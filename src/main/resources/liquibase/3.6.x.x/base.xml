@@ -104,4 +104,6 @@
   <include relativeToChangelogFile="true" file="051-remove-legacy-whonet-export.xml"/>
   <!-- #4596: last_updated on storage_location_print_history for BaseObject optimistic locking -->
   <include relativeToChangelogFile="true" file="057-print-history-add-last-updated.xml"/>
+  <!-- New timestamped migrations (Issue #4517) -->
+  <includeAll path="changes/" relativeToChangelogFile="true" errorIfMissingOrEmpty="false"/>
 </databaseChangeLog>
