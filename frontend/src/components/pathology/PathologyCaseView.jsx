@@ -1038,7 +1038,10 @@ function PathologyCaseView() {
       "/rest/displayList/IMMUNOHISTOCHEMISTRY_MARKERS_TESTS",
       setImmunoHistoChemistryTests,
     );
-    getFromOpenElisServer("/rest/users", setTechnicianUsers);
+    getFromOpenElisServer(
+      "/rest/users/Results/labUnit/Pathology",
+      setTechnicianUsers,
+    );
     getFromOpenElisServer("/rest/users/Pathologist", setPathologistUsers);
     reloadCase();
 
