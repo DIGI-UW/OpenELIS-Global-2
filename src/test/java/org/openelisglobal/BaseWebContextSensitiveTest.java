@@ -60,7 +60,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@ContextConfiguration(classes = { BaseTestConfig.class, AppTestConfig.class })
+@ContextConfiguration(classes = { BaseTestConfig.class })
 @WebAppConfiguration
 @TestPropertySource("classpath:common.properties")
 @ActiveProfiles("test")
