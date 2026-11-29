@@ -84,6 +84,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 @Import(org.openelisglobal.common.rest.provider.SampleEntryTestsForTypeProviderRestController.class)
 @ComponentScan(basePackages = { "org.openelisglobal.spring", "org.openelisglobal.common.services",
+        // Exclude test classes that end with 'Test' to avoid classpath scanning errors
+        // Regex matches any class name ending with 'Test' in any package.
         "org.openelisglobal.samplebatchentry.service", "org.openelisglobal.patient",
         "org.openelisglobal.patientidentity", "org.openelisglobal.gender", "org.openelisglobal.patientidentitytype",
         "org.openelisglobal.patienttype", "org.openelisglobal.address", "org.openelisglobal.dictionary",
@@ -183,7 +185,9 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
                 // that otherwise collide with production services.
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.compliance.controller.rest.ComplianceReportReissueSecurityTest.*"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.analyzer.controller.AnalyzerPluginConfigRestControllerSecurityTest.*"),
-                @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.alert.controller.rest.AlertRestControllerSecurityTest.*") })
+                @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.alert.controller.rest.AlertRestControllerSecurityTest.*"),
+                // Exclude any test class ending with 'Test'
+                @ComponentScan.Filter(type = FilterType.REGEX, pattern = ".*Test$") })
 @EnableWebMvc
 public class AppTestConfig implements WebMvcConfigurer {
 
