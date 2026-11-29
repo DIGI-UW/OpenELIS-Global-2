@@ -2,7 +2,10 @@ package org.openelisglobal.shipment.service;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -34,7 +37,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ManifestPDFServiceImpl implements ManifestPDFService {
 
-    private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    
+    /**
+     * Formats a Date using the DATE_FORMAT pattern
+     * @param date The date to format
+     * @return Formatted date string or "-" if date is null
+     */
+    private static String formatDate(Date date) {
+        if (date == null) {
+            return "-";
+        }
+        Instant instant = Instant.ofEpochMilli(date.getTime());
+        ZonedDateTime zonedDateTime = ZonedDateTime.ofInstant(instant, ZoneId.systemDefault());
+        return DATE_FORMAT.format(zonedDateTime);
+    }
 
     // Fonts
     private static final Font TITLE_FONT = new Font(Font.HELVETICA, 18, Font.BOLD);
@@ -167,7 +184,7 @@ public class ManifestPDFServiceImpl implements ManifestPDFService {
         addInfoRow(table, "Temperature:", temperature);
 
         // Created date
-        String createdDate = box.getCreatedDate() != null ? DATE_FORMAT.format(box.getCreatedDate()) : "-";
+        String createdDate = formatDate(box.getCreatedDate());
         addInfoRow(table, "Created:", createdDate);
 
         // Created by

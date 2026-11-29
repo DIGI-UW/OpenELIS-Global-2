@@ -1,6 +1,9 @@
 package org.openelisglobal.shipment.barcode;
 
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Date;
 import org.openelisglobal.barcode.LabelField;
@@ -16,7 +19,21 @@ import org.openelisglobal.internationalization.MessageUtil;
  */
 public class ShippingBoxLabel extends Label {
 
-    private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    
+    /**
+     * Formats a Date using the DATE_FORMAT pattern
+     * @param date The date to format
+     * @return Formatted date string or empty string if date is null
+     */
+    private static String formatDate(Date date) {
+        if (date == null) {
+            return "";
+        }
+        Instant instant = Instant.ofEpochMilli(date.getTime());
+        ZonedDateTime zonedDateTime = ZonedDateTime.ofInstant(instant, ZoneId.systemDefault());
+        return DATE_FORMAT.format(zonedDateTime);
+    }
 
     /**
      * Create label for a shipping box
@@ -84,7 +101,7 @@ public class ShippingBoxLabel extends Label {
         belowFields.add(countField);
 
         // Add creation date below barcode
-        String dateStr = createdDate != null ? DATE_FORMAT.format(createdDate) : "";
+        String dateStr = formatDate(createdDate);
         LabelField dateField = new LabelField(MessageUtil.getMessage("barcode.label.info.created", "Created"), dateStr,
                 8);
         dateField.setDisplayFieldName(true);
