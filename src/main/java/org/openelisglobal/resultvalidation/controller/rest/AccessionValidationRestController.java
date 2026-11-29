@@ -873,13 +873,14 @@ public class AccessionValidationRestController extends BaseResultValidationContr
 
         List<IResultUpdate> registered = ValidationUpdateRegister.getRegisteredUpdaters();
         List<IResultUpdate> updaters = new ArrayList<>(registered);
+        IResultUpdate finalLevel = null;
         if (analysisReviewService.isEnabled()) {
             try {
                 if (!analysisReviewService.stateOf(analysis, getSysUserId(request)).finalLevel()) {
                     return signEarlierLevel(analysis, item);
                 }
-                updaters.add(analysisReviewService.finalLevelRecorder(analysis, getSysUserId(request),
-                        item.getSignatureId()));
+                finalLevel = analysisReviewService.finalLevelRecorder(analysis, getSysUserId(request),
+                        item.getSignatureId());
             } catch (org.openelisglobal.validationpolicy.service.ReviewSignRefusedException e) {
                 return reviewRefusal(e);
             }
@@ -894,6 +895,11 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         if (!createUpdateList(items, analysisUpdateList, resultUpdateList, noteUpdateList, deletableList,
                 resultSaveService, !registered.isEmpty()).isEmpty()) {
             return errorResponse(409, "qcHold");
+        }
+        // Accepting one part of the test leaves it awaiting validation, so the last
+        // level is signed only when the test is released.
+        if (finalLevel != null && !analysisUpdateList.isEmpty()) {
+            updaters.add(finalLevel);
         }
         return persistSingleAnalysis(analysisId, items, analysisUpdateList, resultUpdateList, noteUpdateList,
                 deletableList, resultSaveService, updaters, analysisUpdateList.isEmpty() ? "accepted" : "released");
