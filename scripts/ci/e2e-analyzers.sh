@@ -76,6 +76,9 @@ PY
 )
 parity_slug="$(printf '%s' "$(basename "$REPO_ROOT")" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-')"
 export CI_PARITY_IMAGE_PREFIX="oe2-ci-${parity_slug}-${parity_digest}"
+if [[ -n "${OE_CI_DOCKER_RUN:-}" ]]; then
+  export CI_PARITY_IMAGE_PREFIX="${OE_CI_IMAGE_PREFIX}-analyzers"
+fi
 export CI_PARITY_COMPOSE_PROJECT="${CI_PARITY_IMAGE_PREFIX}-$(date -u +%Y%m%d%H%M%S)-$$"
 export CI_PARITY_ANALYZER_SUBNET_PREFIX="10.${parity_octet}"
 export COMPOSE_PROJECT_NAME="$CI_PARITY_COMPOSE_PROJECT"
@@ -325,6 +328,11 @@ if [[ -d "$FRONTEND_DIR/node_modules" ]] && [[ -x "$FRONTEND_DIR/node_modules/.b
 else
   fail "frontend dependencies missing"
 fi
+if [[ -n "${OE_CI_DOCKER_RUN:-}" ]]; then
+  docker compose "${CI_COMPOSE_FILES[@]}" config --format json |
+    python3 "$REPO_ROOT/scripts/ci/owned_docker.py" compose "$CI_PARITY_COMPOSE_PROJECT"
+fi
+
 if [[ "$BUILD_SOURCE" == true && "$PRECHECK_FAILED" == false ]]; then
   note "Building this checkout's worktree-scoped CI images"
   git -C "$REPO_ROOT" rev-parse HEAD > "$ARTIFACT_DIR/source-head.txt"
