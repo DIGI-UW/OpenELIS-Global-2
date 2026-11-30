@@ -6,7 +6,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+
+import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.rest.BaseRestController;
+import org.openelisglobal.common.util.UserContextHolder;
 import org.openelisglobal.storage.service.LabelManagementService;
 import org.openelisglobal.storage.valueholder.StorageDevice;
 import org.openelisglobal.storage.valueholder.StorageRack;
@@ -17,11 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
 
 /**
  * REST Controller for Label Management Handles short code updates, label
@@ -29,12 +29,16 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/storage")
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
 public class LabelManagementRestController extends BaseRestController {
 
     private static final Logger logger = LoggerFactory.getLogger(LabelManagementRestController.class);
 
     @Autowired
     private LabelManagementService labelManagementService;
+
+    @Autowired
+    private UserContextHolder userContextHolder;
 
     /**
      * Generate and return PDF label POST /rest/storage/{type}/{id}/print-label
@@ -72,9 +76,19 @@ public class LabelManagementRestController extends BaseRestController {
                 return;
             }
 
+            String userId;
+            try {
+                userId = getCurrentUserId();
+            } catch (LIMSRuntimeException e) {
+                logger.error("Could not resolve acting user for label print", e);
+                response.setStatus(HttpStatus.UNAUTHORIZED.value());
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.getWriter().write("{\"error\":\"Authentication required to print label\"}");
+                return;
+            }
+
             // Generate label (uses code from entity)
             ByteArrayOutputStream pdfStream;
-            String userId = getCurrentUserId(request);
 
             if (location instanceof StorageDevice) {
                 pdfStream = labelManagementService.generateLabel((StorageDevice) location);
@@ -176,14 +190,9 @@ public class LabelManagementRestController extends BaseRestController {
     }
 
     /**
-     * Get current user ID from request session or security context. Falls back to
-     * default system user if unauthenticated.
+     * Get current user ID from security context
      */
-    private String getCurrentUserId(HttpServletRequest request) {
-        String userId = request != null ? getSysUserId(request) : getSysUserId();
-        if (userId != null && !userId.isBlank()) {
-            return userId;
-        }
-        return "1";
+    private String getCurrentUserId() {
+        return userContextHolder.requireSysUserId();
     }
 }
