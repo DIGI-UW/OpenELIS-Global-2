@@ -158,14 +158,8 @@ public class SampleEditRestController extends BaseSampleEntryController {
                 setSampleOrderInfo(form, sample);
                 form.setSampleLastupdated(StaleSaveGuard.token(sample.getLastupdated()));
                 form.setAbleToCancelResults(hasResults(currentTestList, allowedToCancelResults));
-                String maxAccessionNumber;
-                if (sampleItemList.size() > 0) {
-                    maxAccessionNumber = accessionNumber + "-"
-                            + sampleItemList.get(sampleItemList.size() - 1).getSortOrder();
-                } else {
-                    maxAccessionNumber = accessionNumber + "-0";
-                }
-                form.setMaxAccessionNumber(maxAccessionNumber);
+                form.setMaxAccessionNumber(
+                        accessionNumber + "-" + sampleItemService.getHighestSortOrder(sample.getId()));
                 form.setIsConfirmationSample(sampleService.isConfirmationSample(sample));
             } else {
                 form.setNoSampleFound(Boolean.TRUE);
