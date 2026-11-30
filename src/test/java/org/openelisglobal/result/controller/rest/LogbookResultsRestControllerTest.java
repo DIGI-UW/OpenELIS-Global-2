@@ -23,7 +23,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 
@@ -92,6 +94,12 @@ public class LogbookResultsRestControllerTest extends BaseWebContextSensitiveTes
                 .getDeclaredConstructor(org.openelisglobal.referral.service.ReferralTypeService.class);
         ctor.setAccessible(true);
         controller = ctor.newInstance(referralTypeService);
+
+        Object wired = AopTestUtils.getTargetObject(webApplicationContext.getBean(LogbookResultsRestController.class));
+        ReflectionUtils.doWithFields(LogbookResultsRestController.class, field -> {
+            ReflectionUtils.makeAccessible(field);
+            field.set(controller, field.get(wired));
+        }, field -> field.isAnnotationPresent(Autowired.class));
 
         ReflectionTestUtils.setField(controller, "testSectionService", testSectionService);
         ReflectionTestUtils.setField(controller, "logbookPersistService", logbookPersistService);
