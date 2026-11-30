@@ -13,25 +13,25 @@
  */
 package org.openelisglobal.analyzer.dao;
 
+import java.util.List;
+import java.util.Optional;
+import org.openelisglobal.analyzer.service.AnalyzerTestCapability;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.common.dao.BaseDAO;
 
 public interface AnalyzerDAO extends BaseDAO<Analyzer, String> {
 
-    // public boolean insertData(Analyzer analyzer) throws LIMSRuntimeException;
+    Optional<Analyzer> findByName(String name);
 
-    // public void deleteData(List<Analyzer> results) throws LIMSRuntimeException;
+    List<Analyzer> findAllWithMapping();
 
-    // public List<Analyzer> getAllAnalyzers() throws LIMSRuntimeException;
+    Optional<Analyzer> findByIdWithMapping(String id);
 
-    // public Analyzer readAnalyzer(String idString) throws LIMSRuntimeException;
+    Optional<Analyzer> findByBridgeConnectionId(String bridgeConnectionId);
 
-    // public void getData(Analyzer analyzer) throws LIMSRuntimeException;
+    Optional<Analyzer> findByBridgeConnectionIdForUpdate(String bridgeConnectionId);
 
-    // public void updateData(Analyzer analyzer) throws LIMSRuntimeException;
+    Optional<Analyzer> findByIdForUpdate(String id);
 
-    // public Analyzer getAnalyzerById(Analyzer analyzer) throws
-    // LIMSRuntimeException;
-
-    // public Analyzer getAnalyzerByName(String name) throws LIMSRuntimeException;
+    List<AnalyzerTestCapability> findCapabilitiesByTestId(String testId);
 }

@@ -2,45 +2,63 @@ package org.openelisglobal.test.service;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
+import org.openelisglobal.common.util.CsvParsingUtil;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.localization.service.LocalizationService;
+import org.openelisglobal.localization.service.LocalizationValueService;
 import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Handler for loading test section configuration files. Supports CSV format for
  * defining laboratory test sections/departments.
  *
  * Expected CSV format:
- * testSectionName,description,isActive,sortOrder,isExternal,englishName,frenchName
- * Hematology,Hematology Department,Y,1,N,Hematology,Hématologie
- * Biochemistry,Biochemistry Department,Y,2,N,Biochemistry,Biochimie
- * Serology,Serology Department,Y,3,N,Serology,Sérologie
+ * testSectionName,description,isActive,sortOrder,isExternal,domain,localization:en,localization:fr
+ * Hematology,Hematology Department,Y,1,N,CLINICAL,Hematology,Hématologie
+ * Biochemistry,Biochemistry Department,Y,2,N,CLINICAL,Biochemistry,Biochimie
  *
  * Notes: - First line is the header (required) - testSectionName is required -
  * description defaults to testSectionName if not provided - isActive defaults
  * to "Y" if not specified - sortOrder is optional (auto-assigned if not
- * provided) - isExternal defaults to "N" if not specified - englishName
- * defaults to testSectionName if not provided - frenchName defaults to
- * englishName if not provided - Existing test sections with matching name will
- * be updated
+ * provided) - isExternal defaults to "N" if not specified - domain must be one
+ * of CLINICAL, ENVIRONMENTAL, or VECTOR; defaults to CLINICAL if not specified
+ * - localization:xx columns (where xx is a locale code like en, fr, es) provide
+ * translations - If no localization columns are provided, testSectionName is
+ * used as the default value for the fallback locale (en) - Existing test
+ * sections with matching name will be updated
  */
 @Component
 public class TestSectionConfigurationHandler implements DomainConfigurationHandler {
 
+    private static final String LOCALIZATION_COLUMN_PREFIX = "localization:";
+    private static final int NAME_MAX_LENGTH = 20;
+
     @Autowired
     private TestSectionService testSectionService;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private volatile CsvLoadSummary lastSummary;
+
     @Autowired
     private LocalizationService localizationService;
+
+    @Autowired
+    private LocalizationValueService localizationValueService;
 
     @Override
     public String getDomainName() {
@@ -58,8 +76,23 @@ public class TestSectionConfigurationHandler implements DomainConfigurationHandl
     }
 
     @Override
+    public boolean supportsDryRun() {
+        return true;
+    }
+
+    @Override
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
+        processConfiguration(inputStream, fileName, false);
+    }
+
+    @Override
+    public void processConfiguration(InputStream inputStream, String fileName, boolean dryRun) throws Exception {
+        BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
         // Read and validate header
         String headerLine = reader.readLine();
@@ -76,41 +109,51 @@ public class TestSectionConfigurationHandler implements DomainConfigurationHandl
         int isActiveIndex = findColumnIndex(headers, "isActive");
         int sortOrderIndex = findColumnIndex(headers, "sortOrder");
         int isExternalIndex = findColumnIndex(headers, "isExternal");
-        int englishNameIndex = findColumnIndex(headers, "englishName");
-        int frenchNameIndex = findColumnIndex(headers, "frenchName");
+        int domainIndex = findColumnIndex(headers, "domain");
 
-        List<TestSection> processedSections = new ArrayList<>();
+        // Detect localization columns (localization:en, localization:fr, etc.)
+        Map<String, Integer> localizationColumns = detectLocalizationColumns(headers);
+
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
+        RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager, dryRun);
         String line;
         int lineNumber = 1;
         int nextSortOrder = getNextAvailableSortOrder();
 
-        while ((line = reader.readLine()) != null) {
-            lineNumber++;
-            if (line.trim().isEmpty()) {
-                continue;
-            }
+        try {
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                // Skip empty lines and comments
+                if (line.trim().isEmpty() || line.trim().startsWith("#")) {
+                    continue;
+                }
 
-            try {
                 String[] values = parseCsvLine(line);
-                TestSection section = processCsvLine(values, testSectionNameIndex, descriptionIndex, isActiveIndex,
-                        sortOrderIndex, isExternalIndex, englishNameIndex, frenchNameIndex, lineNumber, fileName,
-                        nextSortOrder);
-                if (section != null) {
-                    processedSections.add(section);
+                int rowLine = lineNumber;
+                int defaultSortOrder = nextSortOrder;
+                LoadedRow<TestSection> result;
+                try {
+                    result = rowTransaction.run(() -> processRow(values, testSectionNameIndex, descriptionIndex,
+                            isActiveIndex, sortOrderIndex, isExternalIndex, domainIndex, localizationColumns, rowLine,
+                            fileName, defaultSortOrder));
+                } catch (Exception e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                summary.record(result, getClass().getSimpleName(), rowLine);
+                if (!result.isSkipped()) {
                     nextSortOrder++;
                 }
-            } catch (Exception e) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration",
-                        "Error processing line " + lineNumber + " in file " + fileName + ": " + e.getMessage());
             }
+        } finally {
+            rowTransaction.close();
         }
 
         // Refresh caches
         testSectionService.refreshNames();
         DisplayListService.getInstance().refreshLists();
 
-        LogEvent.logInfo(this.getClass().getSimpleName(), "processConfiguration",
-                "Successfully loaded " + processedSections.size() + " test sections from " + fileName);
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
     private String[] parseCsvLine(String line) {
@@ -160,6 +203,27 @@ public class TestSectionConfigurationHandler implements DomainConfigurationHandl
         return -1;
     }
 
+    /**
+     * Detects localization columns from headers. Columns must be in the format
+     * "localization:xx" where xx is a locale code (e.g., en, fr, es).
+     *
+     * @param headers the CSV header row
+     * @return map of locale code to column index
+     */
+    private Map<String, Integer> detectLocalizationColumns(String[] headers) {
+        Map<String, Integer> localizationColumns = new HashMap<>();
+        for (int i = 0; i < headers.length; i++) {
+            String header = headers[i].trim().toLowerCase();
+            if (header.startsWith(LOCALIZATION_COLUMN_PREFIX)) {
+                String locale = header.substring(LOCALIZATION_COLUMN_PREFIX.length());
+                if (!locale.isEmpty()) {
+                    localizationColumns.put(locale, i);
+                }
+            }
+        }
+        return localizationColumns;
+    }
+
     private int getNextAvailableSortOrder() {
         List<TestSection> allSections = testSectionService.getAllTestSections();
         int maxSortOrder = 0;
@@ -171,32 +235,32 @@ public class TestSectionConfigurationHandler implements DomainConfigurationHandl
         return maxSortOrder + 1;
     }
 
-    private TestSection processCsvLine(String[] values, int testSectionNameIndex, int descriptionIndex,
-            int isActiveIndex, int sortOrderIndex, int isExternalIndex, int englishNameIndex, int frenchNameIndex,
-            int lineNumber, String fileName, int defaultSortOrder) {
+    private LoadedRow<TestSection> processRow(String[] values, int testSectionNameIndex, int descriptionIndex,
+            int isActiveIndex, int sortOrderIndex, int isExternalIndex, int domainIndex,
+            Map<String, Integer> localizationColumns, int lineNumber, String fileName, int defaultSortOrder) {
 
         String testSectionName = getValueOrEmpty(values, testSectionNameIndex);
 
         if (testSectionName.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine",
-                    "Skipping row " + lineNumber + " in " + fileName + " with missing testSectionName");
-            return null;
+            return LoadedRow.skipped("missing testSectionName");
+        }
+        if (testSectionName.length() > NAME_MAX_LENGTH) {
+            return LoadedRow.skipped(
+                    "testSectionName '" + testSectionName + "' is longer than " + NAME_MAX_LENGTH + " characters");
         }
 
-        // Check if test section already exists
         TestSection existingSection = testSectionService.getTestSectionByName(testSectionName);
 
         if (existingSection != null) {
             updateTestSection(existingSection, values, testSectionName, descriptionIndex, isActiveIndex, sortOrderIndex,
-                    isExternalIndex, englishNameIndex, frenchNameIndex, defaultSortOrder);
+                    isExternalIndex, domainIndex, localizationColumns, defaultSortOrder);
             testSectionService.update(existingSection);
-            LogEvent.logInfo(this.getClass().getSimpleName(), "processCsvLine",
+            LogEvent.logInfo(this.getClass().getSimpleName(), "processRow",
                     "Updated existing test section: " + testSectionName);
-            return existingSection;
-        } else {
-            return createTestSection(values, testSectionName, descriptionIndex, isActiveIndex, sortOrderIndex,
-                    isExternalIndex, englishNameIndex, frenchNameIndex, defaultSortOrder);
+            return LoadedRow.updated(existingSection);
         }
+        return LoadedRow.created(createTestSection(values, testSectionName, descriptionIndex, isActiveIndex,
+                sortOrderIndex, isExternalIndex, domainIndex, localizationColumns, defaultSortOrder));
     }
 
     private String getValueOrEmpty(String[] values, int index) {
@@ -208,8 +272,8 @@ public class TestSectionConfigurationHandler implements DomainConfigurationHandl
     }
 
     private void updateTestSection(TestSection section, String[] values, String testSectionName, int descriptionIndex,
-            int isActiveIndex, int sortOrderIndex, int isExternalIndex, int englishNameIndex, int frenchNameIndex,
-            int defaultSortOrder) {
+            int isActiveIndex, int sortOrderIndex, int isExternalIndex, int domainIndex,
+            Map<String, Integer> localizationColumns, int defaultSortOrder) {
 
         section.setTestSectionName(testSectionName);
 
@@ -242,35 +306,35 @@ public class TestSectionConfigurationHandler implements DomainConfigurationHandl
             section.setIsExternal("Y".equalsIgnoreCase(isExternal) || "true".equalsIgnoreCase(isExternal) ? "Y" : "N");
         }
 
-        // Update localization
-        String englishName = getValueOrEmpty(values, englishNameIndex);
-        String frenchName = getValueOrEmpty(values, frenchNameIndex);
-        updateLocalization(section, englishName, frenchName, testSectionName);
+        // Update domain (preserve existing value if column absent or blank)
+        String domain = getValueOrEmpty(values, domainIndex);
+        if (!domain.isEmpty()) {
+            section.setDomain(domain);
+        }
 
-        section.setSysUserId("1");
+        // Handle localization
+        processLocalization(section, values, testSectionName, localizationColumns);
     }
 
     private TestSection createTestSection(String[] values, String testSectionName, int descriptionIndex,
-            int isActiveIndex, int sortOrderIndex, int isExternalIndex, int englishNameIndex, int frenchNameIndex,
-            int defaultSortOrder) {
+            int isActiveIndex, int sortOrderIndex, int isExternalIndex, int domainIndex,
+            Map<String, Integer> localizationColumns, int defaultSortOrder) {
+
+        // Build translations map
+        Map<String, String> translations = buildTranslationsMap(values, testSectionName, localizationColumns);
 
         // Create localization first
-        String englishName = getValueOrEmpty(values, englishNameIndex);
-        String frenchName = getValueOrEmpty(values, frenchNameIndex);
-
-        if (englishName.isEmpty()) {
-            englishName = testSectionName;
-        }
-        if (frenchName.isEmpty()) {
-            frenchName = englishName;
-        }
-
         Localization localization = new Localization();
         localization.setDescription("test section name");
-        localization.setEnglish(englishName);
-        localization.setFrench(frenchName);
-        localization.setSysUserId("1");
-        localizationService.insert(localization);
+        localization.setEnglish(translations.getOrDefault("en", testSectionName));
+        localization.setFrench(translations.getOrDefault("fr", translations.getOrDefault("en", testSectionName)));
+        String localizationId = localizationService.insert(localization);
+        localization.setId(localizationId);
+
+        // Set all translations using the service (including any beyond en/fr)
+        for (Map.Entry<String, String> entry : translations.entrySet()) {
+            localizationValueService.setTranslation(localizationId, entry.getKey(), entry.getValue(), "1");
+        }
 
         // Create test section
         TestSection section = new TestSection();
@@ -315,7 +379,9 @@ public class TestSectionConfigurationHandler implements DomainConfigurationHandl
             section.setIsExternal("N");
         }
 
-        section.setSysUserId("1");
+        // Set domain; default to CLINICAL if column absent or blank
+        String domain = getValueOrEmpty(values, domainIndex);
+        section.setDomain(domain.isEmpty() ? "CLINICAL" : domain);
 
         String sectionId = testSectionService.insert(section);
         section.setId(sectionId);
@@ -326,21 +392,65 @@ public class TestSectionConfigurationHandler implements DomainConfigurationHandl
         return section;
     }
 
-    private void updateLocalization(TestSection section, String englishName, String frenchName, String defaultName) {
-        if (englishName.isEmpty() && frenchName.isEmpty()) {
-            return;
+    /**
+     * Builds a map of translations from localization columns. If no translations
+     * are provided, uses the default name as the fallback (en) value.
+     */
+    private Map<String, String> buildTranslationsMap(String[] values, String defaultName,
+            Map<String, Integer> localizationColumns) {
+        Map<String, String> translations = new HashMap<>();
+
+        if (localizationColumns.isEmpty()) {
+            // No localization columns provided - use defaultName as the fallback (en) value
+            translations.put("en", defaultName);
+        } else {
+            // Process each localization column
+            for (Map.Entry<String, Integer> entry : localizationColumns.entrySet()) {
+                String locale = entry.getKey();
+                String translationValue = getValueOrEmpty(values, entry.getValue());
+                if (!translationValue.isEmpty()) {
+                    translations.put(locale, translationValue);
+                }
+            }
+
+            // If no valid translations found, use defaultName as fallback
+            if (translations.isEmpty()) {
+                translations.put("en", defaultName);
+            }
         }
 
+        return translations;
+    }
+
+    /**
+     * Processes localization columns and sets up translations for the test section.
+     */
+    private void processLocalization(TestSection section, String[] values, String testSectionName,
+            Map<String, Integer> localizationColumns) {
+
+        Map<String, String> translations = buildTranslationsMap(values, testSectionName, localizationColumns);
+
         Localization localization = section.getLocalization();
-        if (localization != null) {
-            if (!englishName.isEmpty()) {
-                localization.setEnglish(englishName);
+        if (localization == null) {
+            // Create new localization
+            localization = new Localization();
+            localization.setDescription("test section name");
+            localization.setEnglish(translations.getOrDefault("en", testSectionName));
+            localization.setFrench(translations.getOrDefault("fr", translations.getOrDefault("en", testSectionName)));
+            String localizationId = localizationService.insert(localization);
+            localization.setId(localizationId);
+            section.setLocalization(localization);
+
+            // Set all translations
+            for (Map.Entry<String, String> entry : translations.entrySet()) {
+                localizationValueService.setTranslation(localizationId, entry.getKey(), entry.getValue(), "1");
             }
-            if (!frenchName.isEmpty()) {
-                localization.setFrench(frenchName);
+        } else {
+            // Update existing localization translations
+            String localizationId = localization.getId();
+            for (Map.Entry<String, String> entry : translations.entrySet()) {
+                localizationValueService.setTranslation(localizationId, entry.getKey(), entry.getValue(), "1");
             }
-            localization.setSysUserId("1");
-            localizationService.update(localization);
         }
     }
 }

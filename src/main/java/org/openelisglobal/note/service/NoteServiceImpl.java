@@ -9,9 +9,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
+import org.hibernate.Hibernate;
+import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.service.AnalysisServiceImpl;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.services.QAService;
 import org.openelisglobal.common.util.ConfigurationProperties;
@@ -43,7 +46,7 @@ public class NoteServiceImpl extends AuditableBaseObjectServiceImpl<Note, String
 
     public enum NoteType {
         EXTERNAL(Note.EXTERNAL), INTERNAL(Note.INTERNAL), REJECTION_REASON(Note.REJECT_REASON),
-        NON_CONFORMITY(Note.NON_CONFORMITY);
+        NON_CONFORMITY(Note.NON_CONFORMITY), UNCONDITIONAL_ACCEPTANCE_REASON(Note.UNCONDITIONAL_ACCEPTANCE_REASON);
 
         String DBCode;
 
@@ -72,6 +75,8 @@ public class NoteServiceImpl extends AuditableBaseObjectServiceImpl<Note, String
     private SampleQaEventService sampleQAService;
     @Autowired
     private ReferenceTablesService refTableService;
+    @Autowired
+    private AnalysisAnchorService analysisAnchorService;
 
     @PostConstruct
     public void initializeGlobalVariables() {
@@ -146,15 +151,22 @@ public class NoteServiceImpl extends AuditableBaseObjectServiceImpl<Note, String
         Sample sample = null;
         SampleItem sampleItem = null;
 
-        // get parent objects and the qa notes
         if (noteObject.getBoundTo() == BoundTo.ANALYSIS) {
-            sampleItem = ((Analysis) noteObject).getSampleItem();
-            notes.addAll(getNotesChronologicallyByRefIdAndRefTableAndType(sampleItem.getId(),
-                    SampleItemServiceImpl.getSampleItemTableReferenceId(), filter));
-
-            sample = sampleItem.getSample();
-            notes.addAll(baseObjectDAO.getNotesChronologicallyByRefIdAndRefTableAndType(sample.getId(),
-                    SampleServiceImpl.getTableReferenceId(), filter));
+            Analysis analysis = (Analysis) noteObject;
+            sampleItem = analysis.getSampleItem();
+            if (sampleItem != null) {
+                notes.addAll(getNotesChronologicallyByRefIdAndRefTableAndType(sampleItem.getId(),
+                        SampleItemServiceImpl.getSampleItemTableReferenceId(), filter));
+                sample = sampleItem.getSample();
+            } else {
+                // Pool-anchored: resolve the parent Sample via the anchor service
+                // so sample-level non-conformity notes still attach.
+                sample = analysisAnchorService.resolveSample(analysis);
+            }
+            if (sample != null) {
+                notes.addAll(baseObjectDAO.getNotesChronologicallyByRefIdAndRefTableAndType(sample.getId(),
+                        SampleServiceImpl.getTableReferenceId(), filter));
+            }
         } else if (noteObject.getBoundTo() == BoundTo.SAMPLE_ITEM) {
             sampleItem = (SampleItem) noteObject;
             sample = sampleItem.getSample();
@@ -381,7 +393,9 @@ public class NoteServiceImpl extends AuditableBaseObjectServiceImpl<Note, String
     @Override
     @Transactional(readOnly = true)
     public List<Note> getAllNotesByRefIdRefTable(Note note) {
-        return getBaseObjectDAO().getAllNotesByRefIdRefTable(note);
+        List<Note> notes = getBaseObjectDAO().getAllNotesByRefIdRefTable(note);
+        initializeNoteSystemUsers(notes);
+        return notes;
     }
 
     @Override
@@ -390,14 +404,34 @@ public class NoteServiceImpl extends AuditableBaseObjectServiceImpl<Note, String
         Map<String, Object> propertyValues = new HashMap<>();
         propertyValues.put("referenceId", refId);
         propertyValues.put("referenceTableId", table_id);
-        return baseObjectDAO.getAllMatchingOrdered(propertyValues, "lastupdated", false);
+        List<Note> notes = baseObjectDAO.getAllMatchingOrdered(propertyValues, "lastupdated", false);
+        initializeNoteSystemUsers(notes);
+        return notes;
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<Note> getNotesChronologicallyByRefIdAndRefTableAndType(String objectId, String tableId,
             List<String> filter) {
-        return getBaseObjectDAO().getNotesChronologicallyByRefIdAndRefTableAndType(objectId, tableId, filter);
+        List<Note> notes = getBaseObjectDAO().getNotesChronologicallyByRefIdAndRefTableAndType(objectId, tableId,
+                filter);
+        initializeNoteSystemUsers(notes);
+        return notes;
+    }
+
+    private void initializeNoteSystemUsers(List<Note> notes) {
+        if (notes != null) {
+            for (Note note : notes) {
+                if (note != null && note.getSystemUser() != null) {
+                    try {
+                        Hibernate.initialize(note.getSystemUser());
+                    } catch (RuntimeException e) {
+                        LogEvent.logWarn(this.getClass().getSimpleName(), "initializeNoteSystemUsers",
+                                "Failed to initialize note system user: " + e.getMessage());
+                    }
+                }
+            }
+        }
     }
 
     @Override
@@ -438,4 +472,5 @@ public class NoteServiceImpl extends AuditableBaseObjectServiceImpl<Note, String
     public boolean duplicateNoteExists(Note note) {
         return getBaseObjectDAO().duplicateNoteExists(note);
     }
+
 }

@@ -23,6 +23,10 @@
   }
 }
 
+.reports-form .cds--col {
+  margin-bottom: 1rem;
+}
+
 .reports-compliance-box {
   background: var(--cds-layer);
   padding: 1rem 1.5rem;
@@ -49,6 +53,10 @@
 .reports-placeholder {
   padding: 1rem;
   color: var(--cds-text-secondary);
+}
+
+.reports-download-button {
+  margin-left: 1rem;
 }
 
 .reports-footer {

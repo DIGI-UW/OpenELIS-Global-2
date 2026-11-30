@@ -1,5 +1,105 @@
 # AGENTS.md - README for AI Coding Agents
 
+## Start here — do these three things before any other work
+
+These are not optional and not "if needed". Skipping them is the single most
+common way an agent wastes a session in this repository.
+
+### 1. Install the agent command assets
+
+```bash
+python3 scripts/install-agent-skills.py -y claude
+```
+
+This installs `/fix-ci`, `/download-ci-logs`, `/address-pr-comments`,
+`/careful-rebase` and ~22 others, plus the packaged skills.
+
+**`.claude/` is gitignored.** It is created by this script, not by `git clone`
+and not by `git pull`. A second clone or worktree of this repository therefore
+has **no commands at all** until you run the installer there — and nothing warns
+you, the commands are simply absent. Run it once per checkout, including every
+worktree.
+
+### 2. Never judge CI from a run's conclusion
+
+Use `gh pr checks <PR>`. It matches the GitHub UI and exits non-zero unless
+everything passes.
+
+```bash
+gh pr checks 1234                      # the whole picture
+gh pr checks 1234 | grep -E "fail"     # just the failures
+```
+
+The three build checkpoints are `01 Checkpoint - Backend`,
+`02 Checkpoint - Frontend`, and `03 Checkpoint - E2E`. The trusted
+`Validation / Submodule pins` check is also required after its rollout below.
+Early in a run only some checks exist, so **confirm all required checks are
+present and none are `pending`** before calling a PR green.
+
+Do **not** use `gh run watch --exit-status`: `03 Checkpoint - E2E` is posted by
+a `workflow_run` follow-up stage, so the underlying run's own conclusion does
+not tell you whether the checkpoint passed, and `gh run watch` exits 0 on
+failure for this pipeline. Do not write ad hoc `jq` over `statusCheckRollup`
+either: it mixes `CheckRun` nodes (`.conclusion`) with `StatusContext` nodes
+(`.state`), an in-flight check reports an empty conclusion rather than null, and
+a re-run leaves the earlier run of a check in the list. Naive `jq` reports
+passing checks as queued and single checks as "all green";
+`scripts/download-ci-logs.sh` handles all three.
+
+For a commit or branch tip with no PR (develop after a merge), read the same
+checks GitHub shows on that commit:
+`./scripts/download-ci-logs.sh --branch develop --list`. Never list runs by
+branch or commit (`gh run list --branch`/`--commit`,
+`gh api .../actions/runs?head_sha=`), and never read `check-runs`,
+`check-suites` or `commits/<sha>/status`. `workflow_run` runs execute on the
+default branch, so GitHub files every PR's `E2E / Tests` run and every
+Dependabot run under develop's newest commit; those queries show other PRs'
+failures as develop's. The combined status endpoint leaves out check runs.
+
+`03 Checkpoint - E2E` stays pending until every suite has finished. Open the run
+it links (`gh run view <run-id>`) to see shards that have already failed. When
+someone links a run or job, diagnose that job first
+(`gh run view <run-id> --job <job-id> --log`).
+
+`/fix-ci` automates the whole diagnose-fix-push-recheck loop.
+`specs/plans/ci-e2e-architecture-spec.md` is the authority on checkpoint
+semantics.
+
+### 3. Work in the worktree that owns the branch
+
+```bash
+git worktree list
+```
+
+This project keeps several worktrees. When asked to work on a branch or PR, find
+its worktree first and make every edit there — never in the primary directory.
+Note that each worktree needs its own installer run, per step 1.
+
+## Analyzer architecture
+
+What the Analyzer Bridge and OpenELIS each own (profiles, connections, FILE
+watching, mappings, adoption, placement, import, pairing and roles) is specified
+in [specs/analyzers/spec.md](specs/analyzers/spec.md). Read it before analyzer
+work; it, not this file, is the authority.
+
+## OpenELIS Work Product/Engineering Boundary
+
+For analyzer work, `DIGI-UW/openelis-work` is a non-technical product and design
+source only.
+
+- It may define user goals, lab-facing workflows, visible information and
+  states, functional acceptance behavior, and visual/interaction intent.
+- It does not define entities, tables, persistence, JSON structures, APIs,
+  routes, events, payloads, repository ownership, runtime processes,
+  synchronization, migration, or test-layer ownership.
+- Technical-looking labels, annotations, or examples in that repository are
+  non-normative. Do not use them for or against an implementation choice.
+- Derive implementation only from current OpenELIS, Analyzer Bridge, and
+  analyzer-mock code; repository-owned engineering specifications; and an
+  explicit ADR or versioned contract when a new decision is required.
+- Use `openelis-work` screenshots and prototypes for functional and visual
+  comparison, never as an implementation specification.
+
 > **Purpose:** This file provides comprehensive project context for ALL AI
 > coding agents (Claude, Cursor, Copilot, Jules, Aider, etc.). It contains
 > everything an AI agent needs to know to work effectively on OpenELIS Global 2.
@@ -33,7 +133,7 @@ reporting, serving 30+ countries worldwide.
 
 **Governance:**
 
-- **Constitution Authority**: `.specify/memory/constitution.md` (v1.8.1) is the
+- **Constitution Authority**: `.specify/memory/constitution.md` (v1.12.1) is the
   authoritative governance document
 - **All code changes MUST comply with constitutional principles**
 - **Constitution supersedes all other documentation in case of conflict**
@@ -41,7 +141,9 @@ reporting, serving 30+ countries worldwide.
 **Repository:**
 
 - GitHub: `DIGI-UW/OpenELIS-Global-2`
-- Branch strategy: `develop` (main development), `main` (production releases)
+- Branch strategy: `develop` (integration and default branch; development PRs
+  target it), `main` (the latest release; changes only through a reviewed
+  release PR). See [RELEASES.md](RELEASES.md).
 - Feature branches: `feat/{NNN}[-{jira}]-{feature-name}-m{N}-{desc}`
   (recommended) or `{###-feature-name}` (legacy SpecKit numbering only)
 
@@ -104,8 +206,28 @@ mvn clean install -DskipTests
 - **Docker + Docker Compose**: For container orchestration
 - **PostgreSQL 14+**: Database (runs in Docker)
 - **Maven 3.8+**: Build system
-- **Node.js 16+**: Frontend development
+- **Node.js**: Use the version selected by the local CI runner; see
+  `frontend/package.json` for supported development versions.
 - **Git with submodules**: `git submodule update --init --recursive`
+
+### Environment Configuration (.env file) - CRITICAL
+
+**IMPORTANT:** Before running any `docker compose` command, you MUST create a
+`.env` file:
+
+```bash
+cp .env.example .env
+```
+
+Then customize `.env` for your environment (database passwords, domain, etc.).
+
+**Why this matters:**
+
+- `.env` is in `.gitignore` (contains secrets and server-specific settings)
+- **`.env` is intentionally NOT tracked in git** - each developer/server needs
+  their own
+- Docker Compose uses `.env` for `${VAR}` substitution in compose files
+- Missing `.env` causes authentication failures and SSL certificate errors
 
 ---
 
@@ -147,14 +269,18 @@ mvn clean install -DskipTests
 
 **Core Framework:**
 
-- **React 17** (react-scripts 5.0.1)
+- **React 17** (Vite; versions are maintained in `frontend/package.json`)
 - **Carbon Design System v1.15** (@carbon/react v1.15.0) - OFFICIAL UI FRAMEWORK
 - **Carbon Icons** (@carbon/icons-react v11.17.0)
 - **Carbon Charts** (@carbon/charts-react v1.5.2)
 
 **State & Data:**
 
-- **SWR 2.0.3** (data fetching + caching)
+- **No query/cache layer yet.** Data is fetched by hand through
+  `getFromOpenElisServer` callbacks inside `useEffect` (735 calls across 273
+  files). **TanStack Query v4** is the adopted target; see
+  `docs/planning/query-layer-adoption.md`. SWR was listed here but was never
+  installed or used.
 - **React Router DOM 5.2.0** (routing)
 
 **Forms & Validation:**
@@ -167,6 +293,9 @@ mvn clean install -DskipTests
 - **React Intl 5.20.12** - ALL user-facing strings MUST use this
 - Message files: `frontend/src/languages/{locale}.json`
 - Usage: `intl.formatMessage({ id: 'key' })`
+- **Add new keys to `en.json` ONLY** — non-English translations are managed on
+  [Transifex](https://explore.transifex.com/openmrs/openelis-1/) (see Section
+  VII)
 
 **Styling:**
 
@@ -175,8 +304,10 @@ mvn clean install -DskipTests
 
 **Testing:**
 
-- **Cypress 12.17.3** (E2E tests)
-- **Jest + React Testing Library** (unit tests)
+- **Playwright 1.57.0** (E2E tests — **recommended for all new tests**)
+- **Cypress 12.17.3** (E2E tests — **deprecated**, existing tests will be
+  migrated to Playwright)
+- **Vitest + React Testing Library** (unit tests)
 
 **Code Quality:**
 
@@ -217,7 +348,7 @@ jakarta.persistence (Jakarta EE 9)
 
 ## Constitution Principles Summary
 
-> **Full Document:** `.specify/memory/constitution.md` (v1.8.1)
+> **Full Document:** `.specify/memory/constitution.md` (v1.12.1)
 
 The constitution defines 9 core principles that ALL code changes MUST follow:
 
@@ -377,8 +508,25 @@ complex logic.
 
 ### VI. Database Schema Management
 
-**Rule:** All database changes MUST go through Liquibase. NO direct DDL/DML in
-production.
+**Rule:** Database schema changes and conversions of existing historical records
+MUST go through Liquibase. Concepts, catalogs, and configuration defaults MUST
+use configuration files and application configuration loaders.
+
+**Choose the correct path before writing a migration:**
+
+- Tables, columns, indexes, and constraints: Liquibase.
+- Converting existing records to a new schema: Liquibase, with explicit
+  preservation and rollback rules. This does not permit seeding new vocabulary.
+- Dictionary categories and entries, test catalogs, reporting tracks, label
+  presets, and settings defaults: configuration loaders. Inspect the existing
+  handlers and [configuration guide](docs/configuration/README.md) first; extend
+  the loader when a domain is missing.
+- Do not seed or manage concepts through Liquibase `insert`, SQL inserts,
+  `loadData`, or `loadUpdateData`. Existing seed migrations are legacy code, not
+  examples to copy.
+- Configuration imports must be repeatable, preserve referenced IDs and local
+  customizations, and test fresh installation, reload, and upgrade behavior.
+  Moving an existing catalog must not delete or recreate referenced concepts.
 
 **How:**
 
@@ -405,9 +553,22 @@ hardcoded English text.
 - Message files: `frontend/src/languages/{locale}.json`
 - Use `intl.formatMessage({ id: 'storage.location.label' })`
 - Supported locales: en, fr, ar, es, hi, pt, sw
-- New features MUST provide translations for at least en + fr
+- New keys go in `en.json` ONLY — do NOT edit other locale files
 - Date/time formatting via `intl.formatDate()`, `intl.formatTime()`
 - Number formatting via `intl.formatNumber()`
+
+**Translation Workflow (Transifex):**
+
+[Transifex](https://explore.transifex.com/openmrs/openelis-1/) is the source of
+truth for non-English translations. Developers only edit `en.json`:
+
+1. Developer adds i18n key to `en.json` in their PR
+2. `tx-push.yml` uploads `en.json` to Transifex on merge to `develop`
+3. Translators work on Transifex
+4. `tx-pull.yml` pulls translations daily and auto-merges to `develop`
+
+A CI check ("Translation source-of-truth check") blocks PRs that modify
+non-English locale files. The `chore/update-transifex` bot branch is exempt.
 
 **Example:**
 
@@ -468,9 +629,92 @@ delay feedback. Milestone-based delivery enables manageable code reviews.
 **Reference:**
 [GitHub SpecKit SDD Approach](https://github.com/github/spec-kit/blob/main/spec-driven.md)
 
+### X. Legacy Code Removal (NEW in v1.10.0)
+
+**Rule:** When a feature touches legacy or deprecated code, the legacy path MUST
+be addressed — removed, tracked for removal in a paired PR, or filed as a
+priority issue. Never extend legacy code.
+
+**Why:** Legacy code preserved "for compatibility" causes **context drift** —
+developers (and AI agents) naturally gravitate toward extending what exists
+instead of building on the target architecture. This results in the same
+capability built twice, confusion about which path is authoritative, and
+compounding maintenance debt. The legacy path becomes the path of least
+resistance, pulling all future work toward the wrong design.
+
+**How:**
+
+- Do NOT add features to superseded components (entities, readers, handlers)
+- Remove legacy code in the same PR, a paired PR, or a tracked priority issue
+- No dual-write to old and new tables/entities
+- Respect component boundaries (for analyzers, as
+  [specs/analyzers/spec.md](specs/analyzers/spec.md) assigns them)
+- Build on the target architecture, not the legacy one
+
+**Anti-pattern:** Marking code `@Deprecated` without migrating callers or
+tracking removal. Building the same capability in two places because legacy code
+exists in one of them.
+
 ---
 
 ## Development Workflow
+
+### Authoritative Development Stack
+
+Use `scripts/dev-stack` from the root of every clone or worktree. It is the only
+supported interactive development launcher and starts the complete core
+OpenELIS + analyzer harness with checkout-scoped containers, images, networks,
+ports, and volumes.
+
+```bash
+scripts/dev-stack up
+scripts/dev-stack status
+eval "$(scripts/dev-stack env)"  # before Playwright
+scripts/dev-stack down
+```
+
+Never invoke the development Compose files directly or invent per-task Compose
+commands. Never use SQL fixture loaders for feature setup; use property-gated
+application scenario services. `scripts/dev-stack down --volumes --yes` is the
+only supported destructive reset. CI-parity and release tooling are separate
+interfaces and are not replacements for this development path.
+
+Localhost uses random loopback ports and mkcert TLS. Install mkcert as a
+prerequisite; `up` handles first-use system trust before building and may
+request administrator authentication. Later starts reuse trust. Domain-enabled
+dev servers use the same command after setting `LETSENCRYPT_DOMAIN` and
+`LETSENCRYPT_EMAIL` in `.env`; the stack then exposes 80/443 and uses the
+existing Let's Encrypt flow.
+
+### Source development, candidate CI and published deployment
+
+Use the mode matching the work:
+
+- `scripts/dev-stack up` builds this checkout's WAR and runs it, with the
+  frontend source mounted, in the published development images named in the
+  harness compose files. It never builds container images by default; only
+  `up --build` builds them from the checkout, which Bridge, mock, frontend
+  dependency and image build changes need. Without `--build` it warns when the
+  checkout differs from what the published images contain. It initializes only
+  empty submodules, never moves or resets a populated one, and prints a line for
+  each submodule that differs from the recorded commit or has uncommitted
+  changes.
+- `scripts/run-ci-checks.sh` runs the complete local CI package on one committed
+  revision and its recorded submodule commits, concurrently with GitHub after
+  each push. Targeted tests alone are not full parity. Retain and inspect the
+  aggregate result and reports.
+- Published deployments use the released image Compose/installer path described
+  in [the setup guide](docs/dev_setup.md). Pull a coherent version or digest
+  set; do not mount source, a local WAR, or silently build missing application
+  images.
+
+Use the selected Docker context. Native tests and browser tools run on the host;
+see [docs/dev_setup.md](docs/dev_setup.md) for environment export and
+prerequisites. CI implementation is divided into `scripts/ci/backend.sh`,
+`frontend.sh`, `e2e-core.sh`, `e2e-analyzers.sh`, and `e2e-cypress.sh`,
+corresponding to GitHub's jobs. Invoke them through
+`scripts/run-ci-checks.sh --job NAME`. They do not introduce additional public
+startup commands. Dependency caches remain reusable.
 
 ### Initial Setup
 
@@ -478,30 +722,106 @@ delay feedback. Milestone-based delivery enables manageable code reviews.
 # Clone repository with submodules
 git clone https://github.com/DIGI-UW/OpenELIS-Global-2.git
 cd OpenELIS-Global-2
-git submodule update --init --recursive
+
+# Run workspace setup (initializes submodules, hooks, .env)
+bash scripts/setup-workspace.sh
 
 # Verify Java version
 java -version  # Must be Java 21
 # OR use SDKMAN
 sdk env  # Automatically switches to Java 21
 
-# Build DataExport submodule
-cd dataexport
-mvn clean install -DskipTests -Dmaven.test.skip=true
-cd ..
-
-# Build OpenELIS WAR
-mvn clean install -DskipTests -Dmaven.test.skip=true
-
-# Start development containers
-docker compose -f dev.docker-compose.yml up -d
+# Check prerequisites, then build and start the complete source stack
+scripts/dev-stack doctor
+scripts/dev-stack up
 ```
 
 **Access Points:**
 
-- React UI: https://localhost/
-- Legacy UI: https://localhost/api/OpenELIS-Global/
-- FHIR Server: https://fhir.openelis.org:8443/fhir/
+- React UI: output of `scripts/dev-stack url`
+- Legacy UI: `<scripts/dev-stack url>/api/OpenELIS-Global/`
+- FHIR Server: use `FHIR_URL` from `scripts/dev-stack env`
+
+### Git Worktrees
+
+**Every worktree goes in `.worktrees/<short-name>` at the repo root, and every
+new worktree needs `setup-workspace.sh` run inside it.**
+
+```bash
+git worktree add -b <branch> .worktrees/<short-name> <base>
+cd .worktrees/<short-name> && bash scripts/setup-workspace.sh
+```
+
+**Never create a worktree in `/tmp`, `/private/tmp`, or any other system temp
+directory.** macOS reaps those, which destroys the worktree while
+`git worktree list` keeps reporting it, so the failure surfaces later as a
+confusing `not a git repository` error. This has already cost work here:
+`/private/tmp/oe2-reporting-stack-audit.<suffix>` was reaped and took
+`/private/tmp/oe2-reporting-samples-fix` with it, because that worktree's `.git`
+file pointed into the deleted parent. Some `/private/tmp/oe2-*` worktrees may
+still appear in `git worktree list`; they are the legacy mistake, not the
+convention. Relocate one with `git worktree move <old> .worktrees/<short-name>`,
+which preserves commits, and clear dead entries with `git worktree prune`.
+
+**Do not skip the setup step.** `git worktree add` does not initialize
+submodules, so a fresh worktree has all of them empty. Several are build inputs
+rather than optional extras: `./Dockerfile` does
+`WORKDIR /build/dataexport/dataexport-core` and runs maven there, and CI checks
+out with `submodules: recursive`. Skip it and a Docker build fails roughly
+twenty minutes in with `there is no POM in this directory`, which reads like a
+broken Dockerfile rather than a missing checkout step. If you only need the
+submodules, `git submodule update --init --recursive` is the relevant part.
+
+**Analyzer submodule pins.** OpenELIS builds the Bridge and analyzer mock images
+from the `tools/openelis-analyzer-bridge` and `tools/analyzer-mock-server` pins.
+The `Validation / Submodule pins` status applies to pull requests into `develop`
+and every pull request of a stack based on `develop`. Its `pull_request_target`
+workflow executes only the validator and repository mappings from `develop`. The
+PR's exact commit is read through GitHub's tree/blob API as data; PR scripts are
+never executed and submodules are never initialized by this check. The check
+rejects repository URL changes and pins absent from upstream default branches.
+Equivalent GitHub HTTPS and SSH URLs are accepted. A squash merge creates a new
+upstream commit, so update the pin to that merged commit. Dependabot proposes
+submodule bumps daily.
+
+After installing this workflow on `develop`, dispatch `submodule-pins.yml` with
+its `pull_request` input to verify a result, then require
+`Validation / Submodule pins` in the develop branch rules. The manual dispatch
+also supports rechecking a pin after its upstream PR merges. Keep the existing
+three checkpoints required. This check uses the GitHub Actions identity; it
+prevents PR code from replacing the executing validator but does not prevent a
+writer from deliberately forging a same-named Actions status. Stronger identity
+isolation requires a separate GitHub App as the required status source.
+
+The same reasoning applies to anything else worth keeping (evidence, triage
+notes, reports, artifacts): if losing the file would cost something, it does not
+belong in a temp directory.
+
+### Context Recovery After Session Resume
+
+When resuming work after a context reset (compaction, new session, or tool
+restart), **immediately reconstruct the development context** before doing any
+work:
+
+```bash
+# 1. Discover all active worktrees and their branches
+git worktree list
+
+# 2. Check status of each relevant worktree
+git status  # (run in each worktree directory)
+
+# 3. List open PRs and their branches/CI status
+gh pr list --author @me
+```
+
+**Why this matters:** This project frequently uses git worktrees for
+multi-branch work (e.g., a feature branch + a CI fix branch). After a context
+reset, the agent loses track of which worktrees exist and which maps to which
+PR. Without this recovery step, edits land in the wrong branch.
+
+**Rule:** When directed to work on a specific branch or PR, always check
+`git worktree list` first. If a worktree exists for that branch, ALL edits go
+there — never in the primary working directory.
 
 ### SpecKit Workflow (Specification-Driven Development)
 
@@ -511,42 +831,35 @@ every stage.
 
 **Setup (Required for AI Agents):**
 
-Before using SpecKit commands, install them to your AI agent's command
-directory. This is the **single entry point** for SpecKit setup:
+Before using SpecKit commands or packaged skills, install agent command assets:
 
-**Bash (Linux/macOS):**
+**Cross-platform (Python 3.9+):**
 
 ```bash
-# Install commands for all supported AI agents (Cursor + Claude Code)
-./.specify/scripts/bash/install-commands.sh
+# Install legacy + packaged command assets for all supported AI agents
+python3 scripts/install-agent-skills.py
 
 # Or install for specific agent only
-./.specify/scripts/bash/install-commands.sh cursor   # Cursor IDE
-./.specify/scripts/bash/install-commands.sh claude   # Claude Code CLI
+python3 scripts/install-agent-skills.py cursor   # Cursor IDE
+python3 scripts/install-agent-skills.py claude   # Claude Code CLI
 
 # Skip confirmation prompt (for automation/CI)
-./.specify/scripts/bash/install-commands.sh -y all
+python3 scripts/install-agent-skills.py -y all
+
+# Legacy compatibility (SpecKit-only install path)
+python3 scripts/install-speckit-commands.py -y all
 ```
 
-**PowerShell (Windows):**
+> **Note:** A `.python-version` file is provided for version managers (pyenv,
+> asdf, uv). If you use one, it will automatically select Python 3.11.
 
-```powershell
-# Install commands for all supported AI agents
-.\.specify\scripts\powershell\install-commands.ps1
+This compiles command definitions from legacy SpecKit sources
+(`.specify/core/commands/` + `.specify/oe/commands/`) and packaged skills in
+`.ai/skills/` into agent-specific directories (`.cursor/commands/`,
+`.claude/commands/`, plus packaged skill mirrors under `.cursor/skills/` and
+`.claude/skills/`).
 
-# Or install for specific agent only
-.\.specify\scripts\powershell\install-commands.ps1 -Target cursor
-.\.specify\scripts\powershell\install-commands.ps1 -Target claude
-
-# Skip confirmation prompt
-.\.specify\scripts\powershell\install-commands.ps1 -Yes -Target all
-```
-
-This compiles command definitions from `.specify/core/commands/` (upstream
-SpecKit) and `.specify/oe/commands/` (OpenELIS extensions) into agent-specific
-directories (`.cursor/commands/`, `.claude/commands/`).
-
-**CI Validation:** The CI pipeline automatically validates that all 9 SpecKit
+**CI Validation:** The CI pipeline validates that required legacy and packaged
 commands compile correctly and contain valid paths.
 
 **Available Commands:**
@@ -562,6 +875,13 @@ commands compile correctly and contain valid paths.
 - `/speckit.constitution` - Create/update project constitution
 - `/speckit.checklist` - Generate custom quality validation checklist
 - `/speckit.taskstoissues` - Convert tasks.md into GitHub issues
+- `/plan-record-playwright` - Plan feature/PR E2E flows and orchestrate
+  write/audit/record lifecycle with correct project usage
+- `/write-playwright-test` - Playwright test authoring from requirements with
+  project registration and narrow-scope validation
+- `/debug-playwright` - Playwright failure diagnosis using source/runtime
+  evidence
+- `/audit-playwright` - Playwright test quality audit and selector hardening
 
 **Standard Workflow:**
 
@@ -609,8 +929,7 @@ mvn spotless:apply
 mvn spotless:check
 
 # Hot reload (after code changes)
-mvn clean install -DskipTests -Dmaven.test.skip=true
-docker compose -f dev.docker-compose.yml up -d --no-deps --force-recreate oe.openelis.org
+scripts/dev-stack up
 ```
 
 **Frontend:**
@@ -641,16 +960,16 @@ npm run cy:run
 
 ```bash
 # Start development environment
-docker compose -f dev.docker-compose.yml up -d
+scripts/dev-stack up
 
 # Stop all containers
-docker compose -f dev.docker-compose.yml down
+scripts/dev-stack down
 
-# Rebuild specific container (after code changes)
-docker compose -f dev.docker-compose.yml up -d --no-deps --force-recreate oe.openelis.org
+# Explicitly reset this worktree's data
+scripts/dev-stack down --volumes --yes
 
 # View logs
-docker compose -f dev.docker-compose.yml logs -f oe.openelis.org
+scripts/dev-stack logs -f oe.openelis.org
 ```
 
 ### Branch Strategy
@@ -659,8 +978,14 @@ docker compose -f dev.docker-compose.yml logs -f oe.openelis.org
 
 **Primary Branches:**
 
-- **`develop`** - Main development branch (ALL PRs target this)
-- **`main`** - Production releases only (reviewers backport from develop)
+- **`develop`** - Integration and default branch (development PRs target this)
+- **`main`** - The latest release. It changes only through a reviewed release PR
+  from a `release/<X.Y>.x` branch, merged with a merge commit; each release is
+  tagged on `main`.
+- **`release/<X.Y>.x`** - One branch per supported release line. It receives
+  only fixes already merged to `develop`, cherry-picked by the release manager.
+
+See [RELEASES.md](RELEASES.md) for supported lines and versioning.
 
 **Feature Development (Principle IX):**
 
@@ -871,39 +1196,26 @@ detailed guidance, see the Testing Roadmap.
 
 ### Test Data Management
 
-**MANDATORY**: All test types (E2E, backend integration, manual) use the unified
-fixture loading system.
-
 **Reference**: [Test Data Strategy Guide](.specify/guides/test-data-strategy.md)
 for comprehensive guide.
 
-**Key Principles:**
+Test data belongs to its environment:
 
-- Single source of truth: `storage-test-data.sql` contains all test fixtures
-- Unified loader: `load-test-fixtures.sh` used by all test types
-- Dependency validation: Scripts verify required tables exist before loading
-- Comprehensive verification: Automatic verification after loading
-- Safe cleanup: Only removes test-created data, preserves fixtures
+- **Interactive and manual development**: `scripts/dev-stack` creates
+  property-gated application scenarios. Do not load SQL fixtures or reset this
+  database to reproduce CI.
+- **Full local CI**: `scripts/run-ci-checks.sh` owns fresh isolated databases.
+  Its internal lane runners load the same baseline as their GitHub workflows
+  through `load-test-fixtures.sh`. This loader is not a development launcher.
+- **Analyzer workflows**: Create connections, mappings and per-test clinical
+  data through the application APIs; fixture setup must not manufacture the
+  behavior under test.
+- **Backend integration**: Tests own their DBUnit datasets and cleanup.
+  `BaseStorageTest` uses `executeDataSetWithStateManagement`, not the shell
+  fixture loader.
 
-**Quick Start:**
-
-```bash
-# Load test fixtures (basic usage)
-./src/test/resources/load-test-fixtures.sh
-
-# Reset database before loading (clean state)
-./src/test/resources/load-test-fixtures.sh --reset
-
-# Load without verification (faster)
-./src/test/resources/load-test-fixtures.sh --no-verify
-```
-
-**Fixture Loading:**
-
-- **E2E/Cypress**: `cy.loadStorageFixtures()` → Cypress task →
-  `load-test-fixtures.sh`
-- **Backend Integration**: `BaseStorageTest` → `load-test-fixtures.sh`
-- **Manual Testing**: Direct execution of `load-test-fixtures.sh`
+For an isolated Cypress CI job, `cy.loadStorageFixtures()` delegates to the
+internal baseline loader. Keep this CI-only setup inside the owning runner.
 
 **DBUnit datasets (MANDATORY for DB-backed tests):**
 
@@ -1196,18 +1508,23 @@ public class StorageLocationDAOTest extends BaseWebContextSensitiveTest {
 
 **Template:** `.specify/templates/testing/DataJpaTestDao.java.template`
 
-### Frontend Unit Tests (Jest + React Testing Library)
+### Frontend Unit Tests (Vitest + React Testing Library)
 
 **Location:** `frontend/src/components/{feature}/*.test.jsx` or
 `frontend/src/components/{feature}/__tests__/*.test.jsx`
 
+**Project configuration:** Vitest with `globals: true` (see
+`frontend/vite.config.ts`). `vi`, `describe`, `it`, `expect`, `beforeEach`,
+`afterEach` are globally available — use `vi.*` (not `jest.*`).
+`@testing-library/jest-dom` matchers are wired via `frontend/src/setupTests.js`.
+
 **For Comprehensive Guidance**: See
-[Testing Roadmap - Jest + React Testing Library](.specify/guides/testing-roadmap.md#jest--react-testing-library-unit-tests)
+[Testing Roadmap - Vitest + React Testing Library](.specify/guides/testing-roadmap.md#jest--react-testing-library-unit-tests)
 for detailed patterns, code examples, and best practices.
 
 **For Quick Reference**: See
-[Jest Best Practices Guide](.specify/guides/jest-best-practices.md) for common
-patterns and cheat sheets.
+[Vitest Best Practices Guide](.specify/guides/vitest-best-practices.md) for
+common patterns, cheat sheets, and a Vitest↔Jest API mapping table.
 
 **TDD Workflow (MANDATORY for complex logic):**
 
@@ -1216,7 +1533,7 @@ patterns and cheat sheets.
 - **Refactor**: Improve code quality while keeping tests green
 
 **SDD Checkpoint:** After Phase 4 (Frontend), all unit tests MUST pass  
-**Coverage Goal:** >70% (measured via Jest)
+**Coverage Goal:** >70% (measured via Vitest + `@vitest/coverage-v8`)
 
 **Pattern:**
 
@@ -1230,9 +1547,9 @@ import { BrowserRouter } from "react-router-dom";
 import ComponentName from "./ComponentName";
 import messages from "../../../languages/en.json";
 
-// Mock utilities BEFORE imports (Jest hoisting)
-jest.mock("../utils/Utils", () => ({
-  getFromOpenElisServer: jest.fn(),
+// Mock utilities BEFORE imports (Vitest hoists vi.mock automatically)
+vi.mock("../utils/Utils", () => ({
+  getFromOpenElisServer: vi.fn(),
 }));
 
 const renderWithIntl = (component) => {
@@ -1288,7 +1605,7 @@ describe("ComponentName", () => {
 - ❌ Testing implementation details (test user-visible behavior)
 - ❌ Inconsistent import order
 
-**Template:** `.specify/templates/testing/JestComponent.test.jsx.template`
+**Template:** `.specify/templates/testing/VitestComponent.test.jsx.template`
 
 ### ORM Validation Tests (Constitution V.4)
 
@@ -1385,7 +1702,13 @@ public class SampleServiceIntegrationTest extends BaseWebContextSensitiveTest {
 }
 ```
 
-### E2E Tests (Cypress)
+### E2E Tests (Cypress) — DEPRECATED
+
+> **STOP: Do NOT create new Cypress tests.** Cypress is deprecated in this
+> repository. All new E2E tests MUST use Playwright. The Cypress docs below are
+> retained only for maintaining existing tests during migration. See the
+> [Playwright section below](#e2e-tests-playwright--recommended) for the
+> recommended approach.
 
 **Location:** `frontend/cypress/e2e/{feature}.cy.js`
 
@@ -1401,34 +1724,48 @@ common patterns and cheat sheets.
 [Constitution Section V.5](.specify/memory/constitution.md#section-v5-cypress-e2e-testing-best-practices)
 for E2E testing requirements.
 
+**CRITICAL - Environment Note:**
+
+In Claude Code CLI environment (and some CI environments),
+`ELECTRON_RUN_AS_NODE=1` is set, which breaks Cypress. All `npm run cy:*`
+scripts include `unset ELECTRON_RUN_AS_NODE` to work around this. **ALWAYS use
+the npm scripts.**
+
 **Execution Strategy (Constitution V.5):**
 
-- **Development:** Run INDIVIDUAL test files (max 5-10 test cases)
-- **CI/CD:** Run full suite
+1. **During Development:** Run individual tests for fast feedback
+2. **Before Pushing:** Run focused checks for the affected change
+3. **After Each Push:** Run `scripts/run-ci-checks.sh` while GitHub CI runs; it
+   owns the isolated Cypress stacks and the full test package
+
+**Available npm Scripts (use these, NOT direct cypress commands):**
 
 ```bash
-# Development (CORRECT - run individual test)
-npm run cy:run -- --spec "cypress/e2e/storageAssignment.cy.js"
+# Run specific test file
+npm run cy:spec "cypress/e2e/home.cy.js"
 
-# CI/CD only (NOT during development)
+# Run all admin tests
+npm run cy:admin
+
+# Run full suite (development)
 npm run cy:run
+
+# Focused debugging with fail-fast (not full CI parity)
+npm run cy:failfast
+
+# Run specific test with fail-fast
+npm run cy:failfast:spec "cypress/e2e/AdminE2E/userManagement.cy.js"
+
+# Open Cypress UI (interactive mode)
+npm run cy:open
 ```
 
-**Configuration (`cypress.config.js`):**
+**Anti-Pattern:** Reporting a targeted browser run as full CI parity. Use the
+aggregate runner after each push and inspect every lane outcome.
 
-```javascript
-module.exports = defineConfig({
-  video: false, // MUST be disabled by default (Constitution V.5)
-  screenshotOnRunFailure: true, // MUST be enabled (Constitution V.5)
-  defaultCommandTimeout: 10000,
-  e2e: {
-    baseUrl: "https://localhost",
-    testIsolation: true, // Default: true (cy.session() handles caching)
-  },
-  viewportWidth: 1025, // Desktop default
-  viewportHeight: 900,
-});
-```
+Cypress configuration is maintained in `frontend/cypress.config.js`; do not copy
+its timeouts, URLs or viewport settings into this guide. Isolated runners supply
+the URL of their own stack.
 
 **Post-Run Review (MANDATORY - Constitution V.5):**
 
@@ -1483,17 +1820,228 @@ describe("User Story P1: Sample Storage Assignment", () => {
 - ❌ Recreating test data via UI (use API-based setup)
 - ❌ Starting new sessions unnecessarily (use cy.session())
 
+### User-story UAT and implementation E2E ownership
+
+- Original user stories and approved designs in `DIGI-UW/openelis-work` govern
+  acceptance. Implementation specs scope increments and record approved deltas;
+  they do not redefine the story to fit the code.
+- Grist holds the live story-based UAT walkthrough and reviewer feedback. Keep
+  original story/requirement references alongside stable Grist story/step keys.
+- Implementation-specific automated E2E and video proof live with this code.
+  Link assertions, recordings and exact build/test revisions back to the story.
+  Video proof does not establish human acceptance.
+- Run affected checks before merge, refresh video proof for changed workflows,
+  then reuse selected E2E checks on each deployed increment. Human UAT primarily
+  evaluates integrated/post-merge behavior and can begin on usable PR previews.
+- Eventually synchronize story coverage and findings with `DIGI-UW/OpenELIS-QA`;
+  do not duplicate suites or build a new synchronization service in feature
+  work.
+- Cross-project details:
+  [validation ownership](https://github.com/DIGI-UW/openelis-review-tooling/blob/codex/grist-backend-authoring/docs/validation-ownership.md).
+
+### E2E Tests (Playwright) — RECOMMENDED
+
+> **Playwright is the recommended E2E framework** for all new tests. It provides
+> project-based organization, built-in video recording, and faster execution
+> than Cypress.
+>
+> **Execution Contract:**
+>
+> - Always use `npm run pw:test` scripts (never raw `npx playwright test`)
+> - For interactive development, export `scripts/dev-stack env` from the
+>   repository root, then run `npm run pw:test --` from `frontend`. For CI
+>   validation, the full runner owns fresh stacks for the core and analyzer
+>   projects.
+> - `TEST_USER` and `TEST_PASS` are required
+> - Do not create new Cypress tests
+
+**Location:** `frontend/playwright/tests/{feature}.spec.ts` **Config:**
+`frontend/playwright.config.ts` **Helpers:** `frontend/playwright/helpers/`
+**Canonical Guide (single source of truth):**
+`.specify/guides/playwright-best-practices.md` **Operational Reference:**
+`frontend/playwright/README.md`
+
+**Command-first workflow:** Use `/plan-record-playwright` to scope flows and
+project targets, `/write-playwright-test` to author tests, `/audit-playwright`
+to review selectors/quality, and `/debug-playwright` for runtime failures.
+
+#### Playwright Projects
+
+Tests are organized into projects by infrastructure requirement. New test files
+must be explicitly added to a project's `testMatch` allowlist in
+`playwright.config.ts`.
+
+| Project                | Purpose                                        | CI job               | Infra Required   |
+| ---------------------- | ---------------------------------------------- | -------------------- | ---------------- |
+| `core-app`             | Core UI tests (no Bridge)                      | `Playwright Core`    | Build stack only |
+| `core-demo`            | UI demos on build stack + SQL fixtures         | `Playwright Core`    | Build stack only |
+| `core-demo-video`      | `core-demo` + `slowMo` + video                 | Local only           | Build stack only |
+| `harness-foundational` | Analyzer workflows through Bridge and the mock | `Playwright Harness` | Full harness     |
+| `harness-demo`         | UI demos requiring the full analyzer harness   | `Playwright Harness` | Full harness     |
+| `harness-demo-video`   | `harness-demo` + `slowMo` + video              | Local only           | Full harness     |
+| `harness-manual-only`  | Real-hardware / manual-only coverage           | Not run in CI        | Full harness     |
+
+#### CI Workflows
+
+Both jobs run from `e2e-tests.yml` through `e2e-authoritative-reusable.yml`,
+which calls `e2e-playwright-reusable.yml` once per lane.
+
+| Job                  | Compose Files                                                                                                | Projects Run                            | Fixtures Loaded                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ----------------------------------------- |
+| `Playwright Core`    | `build.docker-compose.yml`                                                                                   | `core-app` + `core-demo`                | `load-test-fixtures.sh --profile=core`    |
+| `Playwright Harness` | `build.docker-compose.yml` + `projects/analyzer-harness/docker-compose.base.yml` + `ci.analyzer-harness.yml` | `harness-foundational` + `harness-demo` | `load-test-fixtures.sh --profile=harness` |
+
+#### Key Patterns
+
+- **Allowlist-based `testMatch`**: New test files are NOT auto-discovered. You
+  must add the glob pattern to the appropriate project in
+  `playwright.config.ts`.
+- **`videoPause(page, ms, testInfo)`** (`helpers/video-pause.ts`): Conditional
+  timeout — pauses only in `core-demo-video` / `harness-demo-video`, no-op
+  elsewhere. Use this instead of `page.waitForTimeout()` for video pacing.
+- **`showTitleCard()` / `showStepCard()`** (`helpers/title-card.ts`): DOM
+  overlay helpers for demo videos. Pass `testInfo` to skip overlays in non-video
+  projects.
+- **`testInfo`**: Playwright's 2nd test callback parameter
+  (`async ({ page }, testInfo)`). Provides `testInfo.project.name` to determine
+  which project is running.
+- **`CORE_DEMO_TESTS` / `HARNESS_DEMO_TESTS`**: Shared globs between each demo
+  pair and its `*-demo-video` project — defined in `playwright.config.ts`.
+
+#### Playwright Anti-Patterns (MUST AVOID)
+
+These patterns cause flaky tests and invisible failures. Apply them as hard
+rules when writing or reviewing Playwright code.
+
+**DO NOT: Use `response.ok()` as test pass/fail**
+
+Use `waitForResponse` for synchronization only. The real assertion must be on
+visible UI state. When the backend returns HTTP 500, checking `response.ok()`
+throws before the UI renders its error notification — CI screenshots show stale
+state.
+
+```typescript
+// DO: sync then assert on UI
+const responsePromise = page.waitForResponse("**/api/save");
+await saveButton.click();
+await responsePromise; // sync only — do not check .ok()
+await expect(page.getByText("Saved successfully")).toBeVisible();
+```
+
+**DO NOT: Use `{ force: true }` on Carbon inputs**
+
+Carbon Design System applies `visually-hidden` to `<input type="checkbox">` and
+`<input type="radio">`. The visible, clickable element is the associated
+`<label>`. Click the label instead.
+
+```typescript
+// DO: click the label
+await page.locator('label[for="saveallresults"]').click();
+// or for dynamic IDs:
+await input.locator("xpath=..").locator("label").click();
+
+// DO NOT:
+await checkbox.check({ force: true }); // bypasses actionability checks
+await page.getByLabel("text").check(); // targets hidden input — will fail
+```
+
+**DO NOT: Use `.catch(() => false)` on `isVisible()`**
+
+`locator.isVisible()` returns `boolean` without throwing. The `.catch()` is dead
+code that hides real errors (like strict mode violations matching 2+ elements).
+The `timeout` parameter on `isVisible()` is deprecated and ignored.
+
+```typescript
+// DO:
+if (await element.isVisible()) { ... }
+// For waiting: use web-first assertion
+await expect(element).toBeVisible({ timeout: 5_000 });
+
+// DO NOT:
+if (await element.isVisible({ timeout: 3000 }).catch(() => false)) { ... }
+```
+
+**DO NOT: Replace autocomplete selection with type + Tab**
+
+The `AutoComplete` component's `onSelect` callback sets server-side IDs that
+`onChange` (typing) does not. Typing + Tab leaves `referringSiteId` empty. Wait
+for suggestion dropdown items, then click one. Provide a Tab fallback only for
+when no suggestions appear.
+
+**ALWAYS: Include at least one `expect()` assertion per test.**
+
+**Full guide:** `.specify/guides/playwright-best-practices.md`
+
+#### Available npm Scripts
+
+```bash
+cd frontend
+
+# Run all projects
+npm run pw:test
+
+# Run specific project
+npm run pw:test -- --project=core-app
+npm run pw:test -- --project=core-demo
+npm run pw:test -- --project=harness-foundational
+npm run pw:test -- --project=harness-demo
+
+# Record demo videos (local only)
+npm run pw:test -- --project=core-demo-video
+npm run pw:test -- --project=harness-demo-video
+
+# Run specific test file
+npm run pw:test -- playwright/tests/demo/harness/ogc-1054-m3-guided-setup.spec.ts
+
+# Interactive UI mode
+npm run pw:test:ui
+```
+
+#### Local Execution
+
+For interactive checks, the development launcher owns setup and endpoints:
+
+```bash
+scripts/dev-stack up
+eval "$(scripts/dev-stack env)"
+cd frontend
+npm run pw:test -- --project=core-app <spec-path>
+npm run pw:test -- --project=harness-demo <spec-path>
+npm run pw:test -- --project=core-demo-video <spec-path>
+```
+
+For full CI, run `scripts/run-ci-checks.sh` on the committed candidate. For a
+focused CI reproduction, select `--job NAME`. For native tests and recording,
+follow the development instructions in `frontend/playwright/README.md`. A
+development database and a CI fixture database are different environments; do
+not reset one to imitate the other.
+
+#### Adding New Tests
+
+1. Create test file in `frontend/playwright/tests/`
+2. Add the glob pattern to the appropriate project's `testMatch` array in
+   `playwright.config.ts`
+3. For demo workflow tests, add globs to `CORE_DEMO_TESTS` or
+   `HARNESS_DEMO_TESTS` (each pairs with its `*-demo-video` project)
+4. Use `videoPause()` instead of `page.waitForTimeout()` for any video pacing
+
 ### Testing Resources
 
 **Comprehensive Guides**:
 
+- **Playwright Best Practices (canonical)**:
+  `.specify/guides/playwright-best-practices.md` — Authoritative Playwright
+  testing guidance for humans and agents
+- **Playwright README (operational details)**: `frontend/playwright/README.md` —
+  Project matrix, CI workflows, fixture loading, and local execution guide
 - **Testing Roadmap**: `.specify/guides/testing-roadmap.md` - Comprehensive
   testing guide for all test types (backend and frontend)
 - **Backend Testing Best Practices**:
   `.specify/guides/backend-testing-best-practices.md` - Quick reference for
   backend Java/Spring Framework testing patterns
-- **Jest Best Practices**: `.specify/guides/jest-best-practices.md` - Quick
-  reference for Jest + React Testing Library patterns
+- **Vitest Best Practices**: `.specify/guides/vitest-best-practices.md` - Quick
+  reference for Vitest + React Testing Library patterns (includes a Vitest↔Jest
+  API mapping table for porting existing tests)
 - **Cypress Best Practices**: `.specify/guides/cypress-best-practices.md` -
   Quick reference for Cypress patterns
 
@@ -1509,9 +2057,9 @@ describe("User Story P1: Sample Storage Assignment", () => {
     tests (BaseWebContextSensitiveTest)
   - DAO Tests: `.specify/templates/testing/DataJpaTestDao.java.template` - DAO
     tests (BaseWebContextSensitiveTest)
-  - Jest Component:
-    `.specify/templates/testing/JestComponent.test.jsx.template` - Frontend unit
-    tests
+  - Vitest Component:
+    `.specify/templates/testing/VitestComponent.test.jsx.template` - Frontend
+    unit tests (Vitest `vi.*` APIs, `describe/it/expect` globals)
   - Cypress E2E: `.specify/templates/testing/CypressE2E.cy.js.template` - E2E
     tests
 
@@ -1694,24 +2242,37 @@ import { Grid, Column } from "@carbon/react"; // ✅ CORRECT
 </Grid>;
 ```
 
-### Running Full E2E Suite During Development
+### Running Full E2E Suite During Development (Without Pre-Push Validation)
 
-**Symptom:** Slow feedback (>15 minutes), difficult debugging
+**Symptom:** CI failures that could have been caught locally, wasted CI time
 
-**Cause:** Running all E2E tests instead of individual test files
+**Cause:** Running only individual tests during development, then pushing
+without validating the full suite
 
-**Wrong:**
-
-```bash
-npm run cy:run  # Runs ALL tests (60+ test cases)
-```
-
-**Correct:**
+**Wrong Workflow:**
 
 ```bash
-# Run individual test file (5-10 test cases)
-npm run cy:run -- --spec "cypress/e2e/storageAssignment.cy.js"
+# 1. Run individual test (passes)
+npm run cy:spec "cypress/e2e/home.cy.js"
+# 2. Push without running full suite
+git push  # CI fails 60 minutes later
 ```
+
+**Correct Workflow:**
+
+```bash
+# 1. Run individual tests during development
+npm run cy:spec "cypress/e2e/home.cy.js"
+
+# 2. BEFORE PUSHING: Run full suite with fail-fast (MANDATORY)
+npm run cy:failfast
+
+# 3. Only push if full suite passes
+git push
+```
+
+**Note:** In Claude Code CLI environment, `ELECTRON_RUN_AS_NODE=1` breaks
+Cypress. Always use `npm run cy:*` scripts, NOT direct `npx cypress` commands.
 
 ### javax.persistence vs jakarta.persistence
 
@@ -1751,7 +2312,10 @@ Before creating PR, verify ALL items:
 
 3. **Target Branch:**
 
-   - Always target `develop` (unless hotfix to `main`)
+   - Development PRs target `develop`, including hotfixes. Fixes for a released
+     line are cherry-picked onto its `release/<X.Y>.x` branch after they merge.
+     Release PRs from a release branch target `main` (see
+     [RELEASES.md](RELEASES.md)).
 
 4. **Code Formatting (MANDATORY):**
 
@@ -1800,6 +2364,8 @@ Before creating PR, verify ALL items:
 
     - Schema changes via Liquibase XML (NOT direct SQL)
     - Rollback scripts provided
+    - No concept, catalog, or configuration-default seeds in Liquibase;
+      configuration loaders cover fresh installation, reload, and upgrades
 
 13. **FHIR Resources Validated:**
 
@@ -1816,10 +2382,15 @@ Before creating PR, verify ALL items:
 
 **GitHub Actions workflows (MUST pass):**
 
-- `ci.yml` - Maven build + JaCoCo coverage report
-- `publish-and-test.yml` - Docker image build + integration tests
-- `frontend-qa.yml` - Cypress E2E tests
-- `build-installer.yml` - Offline installer packaging
+- `backend.yml` (`01 - Backend`) — Maven build + Spotless format check + unit
+  tests; reports the required `01 Checkpoint - Backend` check
+- `frontend.yml` (`02 - Frontend`) — Frontend static/unit/image checks; reports
+  the required `02 Checkpoint - Frontend` check
+- `e2e-playwright.yml` (`03 - E2E`) — builds the E2E images; `e2e-tests.yml`
+  then runs Playwright (core + analyzer harness) and the deprecated Cypress
+  suite and reports the required `03 Checkpoint - E2E` check
+- `publish-images.yml` (`Publish Images`) — after `03 - E2E` passes, publishes
+  the tested images to Docker Hub (push to `develop`, and releases)
 
 ### Code Review Standards
 
@@ -1850,6 +2421,19 @@ Before creating PR, verify ALL items:
 - **Pull Request Tips:** `PULL_REQUEST_TIPS.md` (15-point checklist)
 - **Code of Conduct:** `CODE_OF_CONDUCT.md` (community standards)
 - **Dev Setup:** `docs/dev_setup.md` (detailed development environment setup)
+- **E2E CI Architecture:** `specs/plans/ci-e2e-architecture-spec.md` - concise
+  source of truth for fork/non-fork E2E workflow topology, artifact contracts,
+  and checkpoint/status semantics
+- **E2E CI Operator Model:** `specs/plans/e2e-ci-operator-model.md` -
+  operational troubleshooting guide for CI maintainers
+- **Module System Architecture:** `specs/plans/module-system-architecture.md` -
+  research and design for the implementation-specific module/plugin system
+  (backend module JARs, frontend remotes, manifests, roadmap); the module author
+  guide is `docs/modules.md`
+- **Module System Decision Record:** `docs/adr/0001-module-system.md` - the
+  accepted architecture, the Phase 0 decisions (publishing, package naming,
+  strict mode, schema layout, route policy, fail policy, loader engine) and the
+  decision-check results
 
 ### Testing Documentation
 
@@ -1861,8 +2445,8 @@ Before creating PR, verify ALL items:
   E2E-specific fixture guide
 - **Cypress Best Practices:** `.specify/guides/cypress-best-practices.md` -
   Cypress patterns
-- **Jest Best Practices:** `.specify/guides/jest-best-practices.md` - Jest
-  patterns
+- **Vitest Best Practices:** `.specify/guides/vitest-best-practices.md` - Vitest
+  patterns + Vitest↔Jest API mapping
 - **Backend Testing Best Practices:**
   `.specify/guides/backend-testing-best-practices.md` - Backend patterns
 
@@ -1907,11 +2491,13 @@ mvn clean install -DskipTests -Dmaven.test.skip=true
 mvn spotless:apply && cd frontend && npm run format && cd ..
 
 # Hot reload backend
-mvn clean install -DskipTests -Dmaven.test.skip=true
-docker compose -f dev.docker-compose.yml up -d --no-deps --force-recreate oe.openelis.org
+scripts/dev-stack up
 
-# Run individual E2E test (development)
-npm run cy:run -- --spec "cypress/e2e/{feature}.cy.js"
+# E2E tests - ALWAYS use npm scripts (unset ELECTRON_RUN_AS_NODE is required)
+npm run cy:spec "cypress/e2e/{feature}.cy.js"  # Individual test (development)
+npm run cy:admin                                # All admin tests
+npm run cy:failfast                             # Full suite with fail-fast (BEFORE PUSHING)
+npm run cy:failfast:spec "cypress/e2e/..."      # Specific test with fail-fast
 
 # Verify Java version
 java -version  # Must be 21.x.x
@@ -1937,10 +2523,11 @@ sdk env        # SDKMAN auto-switch
 - ✅ React Intl for ALL strings (NO hardcoded text)
 - ✅ Liquibase for ALL schema changes
 - ✅ Format before commit (spotless + prettier)
-- ✅ Individual E2E tests during dev (NOT full suite)
+- ✅ E2E: Use npm scripts (NOT direct cypress commands)
+- ✅ E2E: Run `npm run cy:failfast` BEFORE pushing
 
 ---
 
-**Last Updated:** 2025-12-04 **Constitution Version:** 1.8.0 **Maintained By:**
+**Last Updated:** 2026-10-14 **Constitution Version:** 1.12.1 **Maintained By:**
 OpenELIS Global Core Team **Questions?** Post in GitHub Discussions or weekly
 developer sync

@@ -5,12 +5,20 @@
 
 ---
 
+## Development and CI entrypoints
+
+Follow [the setup guide](docs/dev_setup.md): `scripts/dev-stack up` builds the
+current source WAR into the published development images (`--build` builds the
+images too); `scripts/run-ci-checks.sh` runs the complete committed candidate
+locally in parallel with GitHub after every push. A targeted green suite is not
+full CI parity. Published-image deployment is a separate mode.
+
 ## Documentation Hierarchy
 
 When working on this project, follow this documentation order:
 
 1. **[constitution.md](.specify/memory/constitution.md)** - AUTHORITATIVE
-   governance (v1.7.0, 8 core principles)
+   governance (v1.12.0, 10 core principles)
 2. **[AGENTS.md](AGENTS.md)** - Comprehensive agent onboarding (works for ALL AI
    tools)
 3. **[quickstart.md](specs/001-sample-storage/quickstart.md)** - Step-by-step
@@ -26,29 +34,15 @@ When working on this project, follow this documentation order:
 
 This project uses **GitHub SpecKit** for Specification-Driven Development (SDD).
 
-### Available Slash Commands
+**Setup:** Run `python3 scripts/install-agent-skills.py` to install slash
+commands and packaged skills.
 
-- `/speckit.specify` - Create/update feature specification from description
-- `/speckit.clarify` - Identify underspecified areas (max 5 clarification
-  questions)
-- `/speckit.plan` - Generate implementation plan with constitution check and
-  research
-- `/speckit.tasks` - Generate actionable, dependency-ordered tasks.md
-- `/speckit.implement` - Execute implementation plan (process tasks.md)
-- `/speckit.analyze` - Cross-artifact consistency analysis
-- `/speckit.constitution` - Create/update project constitution
-- `/speckit.checklist` - Generate custom quality validation checklist
+**Full documentation:** See [AGENTS.md](AGENTS.md) § "GitHub SpecKit
+Integration" for:
 
-### Standard Workflow
-
-1. `/speckit.specify "Feature description"` → Creates
-   `specs/{###-feature-name}/spec.md`
-2. `/speckit.clarify` → Resolves ambiguities (max 3 rounds recommended)
-3. `/speckit.plan` → Creates `plan.md` with architecture, research, constitution
-   check
-4. `/speckit.tasks` → Creates `tasks.md` with dependency-ordered task breakdown
-5. `/speckit.implement` → Executes tasks using TDD workflow
-6. `/speckit.analyze` → Validates consistency across spec/plan/tasks
+- Available commands (`/speckit.specify`, `/speckit.plan`, etc.)
+- Standard workflow
+- Command installation options
 
 ---
 
@@ -84,6 +78,22 @@ mvn spotless:apply
 cd frontend && npm run format && cd ..
 ```
 
+**Spotless cache caveat:** spotless tracks "already-clean" files in
+`target/spotless-*` and skips re-checking them in subsequent runs. If your IDE
+(or any other tool) auto-reformats a file _after_ spotless cached it as clean,
+local `mvn spotless:apply` / `spotless:check` will silently skip it — but CI
+runs cold (no cache) and **will** flag the violation. Symptom: PR fails on the
+backend `check formatting` step, but local spotless says the tree is clean. Fix:
+clear the cache before re-running.
+
+```bash
+rm -rf target/spotless-* && mvn spotless:apply
+```
+
+(`mvn clean` doesn't always clear the per-formatter caches; `rm -rf` is the
+reliable form. Particularly common on `pom.xml` after IntelliJ auto-formats on
+save.)
+
 ### Constitution Compliance (MANDATORY)
 
 **ALWAYS check [constitution.md](.specify/memory/constitution.md) BEFORE
@@ -95,12 +105,15 @@ Key principles to verify:
       Valueholder→DAO→Service→Controller→Form)
 - [ ] Carbon Design System (NO Bootstrap/Tailwind)
 - [ ] FHIR R4 compliance (for external-facing entities)
-- [ ] React Intl (NO hardcoded strings)
+- [ ] React Intl (NO hardcoded strings, new keys in `en.json` ONLY — Transifex
+      is source of truth for non-English translations)
 - [ ] Test-Driven Development (TDD workflow)
 - [ ] Liquibase for schema changes
 - [ ] @Transactional in services ONLY (NOT controllers)
 - [ ] Services compile all data within transaction (prevent
       LazyInitializationException)
+- [ ] Test Quality Invariants V.6 (Inversion Test, no assert-on-mock-return,
+      auth ordering tests)
 
 ### TDD Workflow (MANDATORY for SpecKit)
 
@@ -110,19 +123,62 @@ When using `/speckit.implement`, follow **Red-Green-Refactor** cycle:
 2. **Green:** Write minimal code to make test pass
 3. **Refactor:** Improve code quality while keeping tests green
 
-### Individual E2E Test Execution (Constitution V.5)
+### Git Worktrees (MANDATORY)
 
-**Development:** Run tests INDIVIDUALLY (NOT full suite)
+> Durable feature worktrees go in `.worktrees/<short-name>`. Disposable CI
+> checkouts are created and removed by `scripts/run-ci-checks.sh`; do not use
+> those for feature edits. Every durable new worktree needs
+> `scripts/setup-workspace.sh` run inside it (`git worktree add` does not
+> initialize the submodules, several of which are build inputs). Full rules and
+> the reasoning: see [AGENTS.md](AGENTS.md) § "Git Worktrees".
+
+### Post-Compaction Context Recovery (MANDATORY)
+
+**After any context compaction or session resume**, run these commands FIRST —
+before reading files, editing code, or starting analysis:
 
 ```bash
-# CORRECT (individual test file during development)
-npm run cy:run -- --spec "cypress/e2e/{feature}.cy.js"
+# 1. Discover all active worktrees and their branches
+git worktree list
 
-# WRONG (full suite, only for CI/CD)
-npm run cy:run
+# 2. Check status of each relevant worktree
+git status  # (in each worktree path)
+
+# 3. List open PRs and their branches
+gh pr list --author @me
 ```
 
-**Why?** Faster feedback (5 minutes vs 15+ minutes), easier debugging
+**Why:** Compaction drops operational state (active worktrees, open PRs, CI
+status). These commands reconstruct the full dev context in seconds. Without
+this, work targets the wrong branch/directory.
+
+### Cypress E2E — DEPRECATED
+
+> **Do not create new Cypress tests.** See [AGENTS.md](AGENTS.md) "E2E Tests
+> (Cypress) — DEPRECATED" for existing test maintenance scripts and execution
+> constraints.
+
+### Playwright E2E — RECOMMENDED
+
+> See [AGENTS.md](AGENTS.md) "E2E Tests (Playwright)" for the full execution
+> contract, scripts, and project descriptions. Key invariant: always use
+> `npm run pw:test` scripts, never raw `npx playwright test`.
+
+### Playwright Anti-Patterns (CRITICAL)
+
+**DO NOT** introduce these patterns — they cause flaky tests:
+
+1. **`response.ok()` as pass/fail** — Use `waitForResponse` for sync only, then
+   assert on visible UI state (`toBeVisible`, `toHaveURL`, `toHaveText`)
+2. **`{ force: true }` on Carbon inputs** — Click the `<label>` instead; Carbon
+   hides `<input>` elements with `visually-hidden`
+3. **`.catch(() => false)` on `isVisible()`** — `isVisible()` already returns
+   boolean; the catch hides real errors
+4. **`isVisible({ timeout: N })`** — The timeout parameter is deprecated and
+   ignored; use `expect(el).toBeVisible({ timeout: N })` for waiting
+
+**Full guide:** `.specify/guides/playwright-best-practices.md` **Quality
+report:** `.specify/guides/playwright-e2e-quality-report.md`
 
 ---
 
@@ -138,4 +194,21 @@ npm run cy:run
 
 ---
 
-**Last Updated:** 2025-11-09 **Constitution Version:** 1.7.0
+## Active Technologies
+
+- Java 21 LTS (Temurin); JavaScript / React 17 + Spring Framework 6.2
+  (Traditional MVC, **not** Spring Boot), Jakarta EE 9 (`jakarta.*`),
+  Hibernate/JPA, `@carbon/react`, React Intl (spec/ogc-949-unified-test-catalog)
+- PostgreSQL 14+ via JPA/Hibernate; schema changes via Liquibase 4.8
+  (`src/main/resources/liquibase/3.5.x.x/`, latest changeset
+  `039-test-method-links.xml`) (spec/ogc-949-unified-test-catalog)
+
+- Java 21 LTS (OpenJDK/Temurin) + React 17 (JavaScript) (005-eqa-module)
+- PostgreSQL 14+ via JPA/Hibernate, Liquibase 4.8.0 for migrations
+  (005-eqa-module)
+
+**Last Updated:** 2026-04-06 **Constitution Version:** 1.12.0
+
+## Recent Changes
+
+- 005-eqa-module: Added Java 21 LTS (OpenJDK/Temurin) + React 17 (JavaScript)

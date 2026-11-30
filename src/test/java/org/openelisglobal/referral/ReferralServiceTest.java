@@ -8,6 +8,7 @@ import java.sql.Timestamp;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -18,15 +19,24 @@ import org.openelisglobal.referral.form.ReferredOutTestsForm.ReferDateType;
 import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.referral.valueholder.Referral;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.annotation.Transactional;
 
 public class ReferralServiceTest extends BaseWebContextSensitiveTest {
     @Autowired
     ReferralService rService;
 
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     @Before
     public void init() throws Exception {
         executeDataSetWithStateManagement("testdata/referral.xml");
+    }
+
+    @After
+    public void cleanUp() throws Exception {
+        cleanRowsInCurrentConnection(new String[] { "referral", "analysis_qaevent", "qa_event", "analysis",
+                "sample_requester", "sample_organization", "sample_human", "sample_item", "sample", "person", "patient",
+                "provider", "result" });
     }
 
     @Test
@@ -60,7 +70,7 @@ public class ReferralServiceTest extends BaseWebContextSensitiveTest {
         List<Referral> referrals = rService.getSentReferrals();
 
         Assert.assertEquals(1, referrals.size());
-        Assert.assertEquals("African Health Org", referrals.get(0).getOrganizationName());
+        Assert.assertEquals("Health Corporations Ltd", referrals.get(0).getOrganizationName());
     }
 
     @Test
@@ -68,7 +78,7 @@ public class ReferralServiceTest extends BaseWebContextSensitiveTest {
         List<UUID> referrals = rService.getSentReferralUuids();
 
         Assert.assertEquals(1, referrals.size());
-        Assert.assertEquals("436a353f-8ac9-4a30-86db-bb6eda979b57", referrals.get(0).toString());
+        Assert.assertEquals("386e3e0c-013b-425b-ab5f-46f40278c5d3", referrals.get(0).toString());
     }
 
     @Test
@@ -101,16 +111,17 @@ public class ReferralServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    @Transactional
     public void convertToDisplayItem_shouldconvertToDisplayItem() {
-        Referral referral = rService.get("1");
-        ReferralDisplayItem item = rService.convertToDisplayItem(referral);
+        ReferralDisplayItem item = new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .execute(status -> {
+                    Referral referral = rService.get("1");
+                    return rService.convertToDisplayItem(referral);
+                });
         Assert.assertEquals("John", item.getPatientFirstName());
         Assert.assertEquals("Doe", item.getPatientLastName());
     }
 
     @Test
-    @Transactional
     public void getReferralItems_shouldReturnReferralItems() {
 
         ReferredOutTestsForm form = new ReferredOutTestsForm();

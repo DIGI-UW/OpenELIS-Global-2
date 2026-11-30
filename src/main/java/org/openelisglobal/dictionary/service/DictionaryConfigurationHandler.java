@@ -2,39 +2,68 @@ package org.openelisglobal.dictionary.service;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
+import org.openelisglobal.common.util.CsvParsingUtil;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.dictionarycategory.service.DictionaryCategoryService;
 import org.openelisglobal.dictionarycategory.valueholder.DictionaryCategory;
+import org.openelisglobal.dictionaryterminology.service.DictionaryTerminologyMappingService;
+import org.openelisglobal.localization.ShippedLabels;
+import org.openelisglobal.localization.service.LocalizationService;
+import org.openelisglobal.localization.service.LocalizationValueService;
+import org.openelisglobal.localization.service.SupportedLocaleService;
+import org.openelisglobal.localization.valueholder.Localization;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Handler for loading dictionary configuration files. Supports CSV format with
  * dictionary entries and their categories.
  *
  * Expected CSV format:
- * category,dictEntry,localAbbreviation,isActive,sortOrder,loincCode Sample
- * Types,Blood,BLD,Y,1,26881-3 Sample Types,Serum,SER,Y,2,26882-1
+ * category,dictEntry,localAbbreviation,isActive,sortOrder,loincCode,displayKey,localization:en,localization:fr
+ * Sample Types,Blood,BLD,Y,1,26881-3,dictionary.sampleTypes.blood,Blood,Sang
+ * Sample Types,Serum,SER,Y,2,26882-1,dictionary.sampleTypes.serum,Serum,Sérum
  *
  * Notes: - First line is the header (required) - category and dictEntry are
  * required fields - localAbbreviation, isActive, sortOrder, loincCode are
- * optional - isActive defaults to "Y" if not specified
+ * optional - isActive defaults to "Y" if not specified - localization:xx
+ * columns (where xx is a locale code like en, fr, es) provide translations - If
+ * no localization columns are provided, dictEntry is used as the default value
+ * for the fallback locale - displayKey (optional) names the entry's key in the
+ * interface catalogue; an entry OpenELIS ships carries one so its label is
+ * translated in Transifex (OGC-1507), and the localization columns are then
+ * written as shipped labels that never replace a lab's own label
  */
 @Component
 public class DictionaryConfigurationHandler implements DomainConfigurationHandler {
+
+    private static final String LOCALIZATION_COLUMN_PREFIX = "localization:";
 
     @Autowired
     private DictionaryService dictionaryService;
 
     @Autowired
     private DictionaryCategoryService dictionaryCategoryService;
+
+    @Autowired
+    private LocalizationService localizationService;
+
+    @Autowired
+    private LocalizationValueService localizationValueService;
+
+    @Autowired
+    private SupportedLocaleService supportedLocaleService;
+
+    @Autowired
+    private DictionaryTerminologyMappingService answerTerminology;
 
     @Override
     public String getDomainName() {
@@ -52,10 +81,10 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
     }
 
     @Override
+    @Transactional
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
+        BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
-        // Read and validate header
         String headerLine = reader.readLine();
         if (headerLine == null) {
             throw new IllegalArgumentException("Dictionary configuration file " + fileName + " is empty");
@@ -64,13 +93,16 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         String[] headers = parseCsvLine(headerLine);
         validateHeaders(headers, fileName);
 
-        // Get column indices
         int categoryIndex = findColumnIndex(headers, "category");
         int dictEntryIndex = findColumnIndex(headers, "dictEntry");
         int localAbbreviationIndex = findColumnIndex(headers, "localAbbreviation");
         int isActiveIndex = findColumnIndex(headers, "isActive");
         int sortOrderIndex = findColumnIndex(headers, "sortOrder");
         int loincCodeIndex = findColumnIndex(headers, "loincCode");
+        int displayKeyIndex = findColumnIndex(headers, "displayKey");
+
+        // Detect localization columns (localization:en, localization:fr, etc.)
+        Map<String, Integer> localizationColumns = detectLocalizationColumns(headers);
 
         List<Dictionary> processedDictionaries = new ArrayList<>();
         String line;
@@ -78,15 +110,15 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
 
         while ((line = reader.readLine()) != null) {
             lineNumber++;
-            // Skip empty lines
-            if (line.trim().isEmpty()) {
+            // Skip empty lines and comments (lines starting with #)
+            if (line.trim().isEmpty() || line.trim().startsWith("#")) {
                 continue;
             }
 
             try {
                 String[] values = parseCsvLine(line);
                 Dictionary dictionary = processCsvLine(values, categoryIndex, dictEntryIndex, localAbbreviationIndex,
-                        isActiveIndex, sortOrderIndex, loincCodeIndex);
+                        isActiveIndex, sortOrderIndex, loincCodeIndex, displayKeyIndex, localizationColumns);
                 if (dictionary != null) {
                     processedDictionaries.add(dictionary);
                 }
@@ -96,10 +128,35 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             }
         }
 
-        DisplayListService.getInstance().refreshLists();
+        // Refresh display lists if service is available (may be null in unit tests)
+        DisplayListService displayListService = DisplayListService.getInstance();
+        if (displayListService != null) {
+            displayListService.refreshLists();
+        }
 
         LogEvent.logInfo(this.getClass().getSimpleName(), "processConfiguration",
                 "Successfully loaded " + processedDictionaries.size() + " dictionaries from " + fileName);
+    }
+
+    /**
+     * Detects localization columns from headers. Columns must be in the format
+     * "localization:xx" where xx is a locale code (e.g., en, fr, es).
+     *
+     * @param headers the CSV header row
+     * @return map of locale code to column index
+     */
+    private Map<String, Integer> detectLocalizationColumns(String[] headers) {
+        Map<String, Integer> localizationColumns = new HashMap<>();
+        for (int i = 0; i < headers.length; i++) {
+            String header = headers[i].trim().toLowerCase();
+            if (header.startsWith(LOCALIZATION_COLUMN_PREFIX)) {
+                String locale = header.substring(LOCALIZATION_COLUMN_PREFIX.length());
+                if (!locale.isEmpty()) {
+                    localizationColumns.put(locale, i);
+                }
+            }
+        }
+        return localizationColumns;
     }
 
     private String[] parseCsvLine(String line) {
@@ -148,6 +205,23 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         }
     }
 
+    /**
+     * The row a file line updates: a shipped entry by its display key, which a
+     * rename in Test Management leaves alone (it rewrites dictEntry), else the
+     * entry of that name in the category.
+     */
+    private Dictionary findExisting(String dictEntry, String categoryName, String displayKey) {
+        if (!displayKey.isEmpty()) {
+            for (Dictionary keyed : dictionaryService.getAllMatching("nameKey", displayKey)) {
+                if (keyed.getDictionaryCategory() != null
+                        && categoryName.equals(keyed.getDictionaryCategory().getCategoryName())) {
+                    return keyed;
+                }
+            }
+        }
+        return dictionaryService.getDictionaryEntryByNameAndCategoryName(dictEntry, categoryName);
+    }
+
     private int findColumnIndex(String[] headers, String columnName) {
         for (int i = 0; i < headers.length; i++) {
             if (columnName.equalsIgnoreCase(headers[i])) {
@@ -158,9 +232,9 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
     }
 
     private Dictionary processCsvLine(String[] values, int categoryIndex, int dictEntryIndex,
-            int localAbbreviationIndex, int isActiveIndex, int sortOrderIndex, int loincCodeIndex) {
+            int localAbbreviationIndex, int isActiveIndex, int sortOrderIndex, int loincCodeIndex, int displayKeyIndex,
+            Map<String, Integer> localizationColumns) {
 
-        // Get required fields
         String categoryName = getValueOrEmpty(values, categoryIndex);
         String dictEntry = getValueOrEmpty(values, dictEntryIndex);
 
@@ -174,33 +248,37 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             return null;
         }
 
-        // Get or create category
         DictionaryCategory category = getOrCreateCategory(categoryName);
 
-        // Check if dictionary already exists in this category
-        Dictionary existingDict = dictionaryService.getDictionaryByDictEntry(dictEntry);
-        if (existingDict != null && existingDict.getDictionaryCategory() != null
-                && existingDict.getDictionaryCategory().getId().equals(category.getId())) {
-            // Update existing dictionary
+        // CSV `category` column matches dictionary_category.name, consistent with
+        // getOrCreateCategory(categoryName) above. Looking up an existing row by
+        // description would silently fail for legacy categories where name and
+        // description diverge (e.g. id=218: name="Marital Status Demographic
+        // Information", description="Possible marriage status").
+        Dictionary existingDict = findExisting(dictEntry, categoryName,
+                getValueOrEmpty(values, displayKeyIndex).trim());
+        Dictionary saved;
+        if (existingDict != null) {
             updateDictionaryFromCsv(existingDict, values, category, localAbbreviationIndex, isActiveIndex,
-                    sortOrderIndex, loincCodeIndex);
+                    sortOrderIndex, loincCodeIndex, displayKeyIndex, dictEntry, localizationColumns);
             dictionaryService.update(existingDict);
-            return existingDict;
-        } else if (existingDict != null) {
-            // Dictionary exists but in different category, skip
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine",
-                    "Dictionary entry '" + dictEntry + "' already exists in a different category. Skipping.");
-            return null;
+            saved = existingDict;
         } else {
-            // Create new dictionary
             Dictionary newDict = new Dictionary();
             newDict.setDictEntry(dictEntry);
             updateDictionaryFromCsv(newDict, values, category, localAbbreviationIndex, isActiveIndex, sortOrderIndex,
-                    loincCodeIndex);
+                    loincCodeIndex, displayKeyIndex, dictEntry, localizationColumns);
             String dictId = dictionaryService.insert(newDict);
             newDict.setId(dictId);
-            return newDict;
+            saved = newDict;
         }
+        // A row without a loincCode leaves the answer's LOINC mappings as they are,
+        // so they may come from the answer-terminology import instead.
+        String loincCode = getValueOrEmpty(values, loincCodeIndex);
+        if (!loincCode.isEmpty()) {
+            answerTerminology.syncLegacyLoinc(saved.getId(), loincCode, "1");
+        }
+        return saved;
     }
 
     private String getValueOrEmpty(String[] values, int index) {
@@ -212,11 +290,9 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
     }
 
     private DictionaryCategory getOrCreateCategory(String categoryName) {
-        // Try to find existing category by name
         DictionaryCategory category = dictionaryCategoryService.getDictionaryCategoryByName(categoryName);
 
         if (category == null) {
-            // Generate unique abbreviation and try to create category
             category = tryCreateCategoryWithUniqueAbbreviation(categoryName);
         }
 
@@ -224,7 +300,6 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
     }
 
     private DictionaryCategory tryCreateCategoryWithUniqueAbbreviation(String categoryName) {
-        // Generate base abbreviation from category name (first 3-5 chars, uppercase)
         String baseAbbreviation = categoryName.replaceAll("\\s+", "").toUpperCase();
         if (baseAbbreviation.length() > 5) {
             baseAbbreviation = baseAbbreviation.substring(0, 5);
@@ -233,53 +308,48 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         String abbreviation = baseAbbreviation;
         int suffix = 1;
 
-        // Keep trying to create the category with different abbreviations until
-        // successful
         while (suffix <= 99) {
-            try {
-                DictionaryCategory category = new DictionaryCategory();
-                category.setCategoryName(categoryName);
-                // Use category name as description to avoid duplicate description conflicts
-                category.setDescription(categoryName);
-                category.setLocalAbbreviation(abbreviation);
+            DictionaryCategory candidate = new DictionaryCategory();
+            candidate.setCategoryName(categoryName);
+            candidate.setDescription(categoryName);
+            candidate.setLocalAbbreviation(abbreviation);
 
-                String categoryId = dictionaryCategoryService.insert(category);
-                category = dictionaryCategoryService.get(categoryId);
+            // Check for duplicates before inserting to avoid poisoning the JPA session
+            // with a constraint-violation flush (which marks the transaction
+            // rollback-only).
+            if (!dictionaryCategoryService.duplicateDictionaryCategoryExists(candidate)) {
+                String categoryId = dictionaryCategoryService.insert(candidate);
+                DictionaryCategory created = dictionaryCategoryService.get(categoryId);
                 LogEvent.logInfo(this.getClass().getSimpleName(), "tryCreateCategoryWithUniqueAbbreviation",
                         "Created new dictionary category: " + categoryName + " with abbreviation: " + abbreviation);
-                return category;
-
-            } catch (org.openelisglobal.common.exception.LIMSDuplicateRecordException e) {
-                // Duplicate found, try with a suffix
-                LogEvent.logDebug(this.getClass().getSimpleName(), "tryCreateCategoryWithUniqueAbbreviation",
-                        "Abbreviation " + abbreviation + " already exists, trying with suffix " + suffix);
-
-                // Truncate base to make room for suffix
-                int maxBaseLength = 5 - String.valueOf(suffix).length();
-                if (maxBaseLength < 1) {
-                    maxBaseLength = 1;
-                }
-                String truncatedBase = baseAbbreviation.length() > maxBaseLength
-                        ? baseAbbreviation.substring(0, maxBaseLength)
-                        : baseAbbreviation;
-                abbreviation = truncatedBase + suffix;
-                suffix++;
+                return created;
             }
+
+            LogEvent.logDebug(this.getClass().getSimpleName(), "tryCreateCategoryWithUniqueAbbreviation",
+                    "Abbreviation " + abbreviation + " already exists, trying with suffix " + suffix);
+            int maxBaseLength = 5 - String.valueOf(suffix).length();
+            if (maxBaseLength < 1) {
+                maxBaseLength = 1;
+            }
+            String truncatedBase = baseAbbreviation.length() > maxBaseLength
+                    ? baseAbbreviation.substring(0, maxBaseLength)
+                    : baseAbbreviation;
+            abbreviation = truncatedBase + suffix;
+            suffix++;
         }
 
-        // If we exhausted all attempts, throw an exception
         throw new IllegalStateException(
                 "Could not create dictionary category '" + categoryName + "' - exhausted all abbreviation attempts");
     }
 
     private void updateDictionaryFromCsv(Dictionary dictionary, String[] values, DictionaryCategory category,
-            int localAbbreviationIndex, int isActiveIndex, int sortOrderIndex, int loincCodeIndex) {
+            int localAbbreviationIndex, int isActiveIndex, int sortOrderIndex, int loincCodeIndex, int displayKeyIndex,
+            String dictEntry, Map<String, Integer> localizationColumns) {
 
         dictionary.setDictionaryCategory(category);
 
-        // Set optional fields
         String localAbbreviation = getValueOrEmpty(values, localAbbreviationIndex);
-        if (!localAbbreviation.isEmpty()) {
+        if (!localAbbreviation.isEmpty() && !localAbbreviation.equals(dictionary.getLocalAbbreviation())) {
             dictionary.setLocalAbbreviation(localAbbreviation);
         }
 
@@ -305,7 +375,90 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             dictionary.setLoincCode(loincCode);
         }
 
-        // Set system user ID for audit
-        dictionary.setSysUserId("1"); // System user for configuration loading
+        String displayKey = getValueOrEmpty(values, displayKeyIndex).trim();
+        if (!displayKey.isEmpty()) {
+            dictionary.setNameKey(displayKey);
+        }
+
+        // Handle localization
+        processLocalization(dictionary, values, dictEntry, localizationColumns);
+    }
+
+    /**
+     * Processes localization columns and sets up translations for the dictionary
+     * entry. If no localization columns are provided, uses dictEntry as the default
+     * value for the fallback locale (en).
+     *
+     * @param dictionary          the Dictionary entity to update
+     * @param values              the CSV row values
+     * @param dictEntry           the dictionary entry name (used as default if no
+     *                            translations)
+     * @param localizationColumns map of locale code to column index
+     */
+    private void processLocalization(Dictionary dictionary, String[] values, String dictEntry,
+            Map<String, Integer> localizationColumns) {
+
+        // Get or create localization for this dictionary
+        Localization localization = dictionary.getLocalizedDictionaryName();
+        boolean isNewLocalization = false;
+
+        if (localization == null) {
+            localization = new Localization();
+            localization.setDescription("dictionary entry: " + dictEntry);
+            isNewLocalization = true;
+        }
+
+        // Determine what translations to set
+        Map<String, String> translations = new HashMap<>();
+
+        if (localizationColumns.isEmpty()) {
+            // No localization columns provided - use dictEntry as the fallback (en) value
+            translations.put("en", dictEntry);
+        } else {
+            // Process each localization column
+            for (Map.Entry<String, Integer> entry : localizationColumns.entrySet()) {
+                String locale = entry.getKey();
+                String translationValue = getValueOrEmpty(values, entry.getValue());
+                if (!translationValue.isEmpty()) {
+                    translations.put(locale, translationValue);
+                }
+            }
+
+            // If no valid translations found, use dictEntry as fallback
+            if (translations.isEmpty()) {
+                translations.put("en", dictEntry);
+            }
+        }
+
+        if (isNewLocalization) {
+            // For new localization, set initial values using the deprecated setters
+            // which handle both legacy and new systems
+            for (Map.Entry<String, String> entry : translations.entrySet()) {
+                if ("en".equals(entry.getKey())) {
+                    localization.setEnglish(entry.getValue());
+                } else if ("fr".equals(entry.getKey())) {
+                    localization.setFrench(entry.getValue());
+                }
+            }
+
+            // Insert the localization to get an ID
+            String localizationId = localizationService.insert(localization);
+            localization.setId(localizationId);
+            dictionary.setLocalizedDictionaryName(localization);
+
+            // Now set all translations using the service (including any beyond en/fr)
+            for (Map.Entry<String, String> entry : translations.entrySet()) {
+                localizationValueService.setSystemTranslation(localizationId, entry.getKey(), entry.getValue(), "1",
+                        false);
+            }
+        } else {
+            // Update existing localization translations
+            String localizationId = localization.getId();
+            boolean keepSiteLabels = ShippedLabels.isShipped(dictionary.getNameKey());
+            for (Map.Entry<String, String> entry : translations.entrySet()) {
+                localizationValueService.setSystemTranslation(localizationId, entry.getKey(), entry.getValue(), "1",
+                        keepSiteLabels);
+            }
+        }
     }
 }

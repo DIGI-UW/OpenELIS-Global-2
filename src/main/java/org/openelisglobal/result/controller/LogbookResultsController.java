@@ -8,8 +8,10 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
@@ -20,12 +22,12 @@ import org.json.simple.parser.JSONParser;
 import org.json.simple.parser.ParseException;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
-import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.common.paging.PagingUtility;
 import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
@@ -55,6 +57,7 @@ import org.openelisglobal.notifications.entity.Notification;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
+import org.openelisglobal.referral.service.ReferralSetService;
 import org.openelisglobal.referral.service.ReferralTypeService;
 import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralResult;
@@ -75,7 +78,6 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.result.valueholder.ResultInventory;
 import org.openelisglobal.result.valueholder.ResultSignature;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
-import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
@@ -113,16 +115,18 @@ public class LogbookResultsController extends LogbookResultsBaseController {
             "testResult*.referralCanceled", "testResult*.considerRejectReason", "testResult*.hasQualifiedResult",
             "testResult*.shadowResultValue", "testResult*.reflexJSONResult", "testResult*.testDate",
             "testResult*.analysisMethod", "testResult*.testMethod", "testResult*.testKitInventoryId",
-            "testResult*.forceTechApproval", "testResult*.lowerNormalRange", "testResult*.upperNormalRange",
-            "testResult*.lowerCritical", "testResult*.higherCritical", "testResult*.significantDigits",
-            "testResult*.resultValue", "testResult*.qualifiedResultValue", "testResult*.multiSelectResultValues",
-            "testResult*.testMethod", "testResult*.multiSelectResultValues", "testResult*.qualifiedResultValue",
-            "testResult*.qualifiedResultValue", "testResult*.shadowReferredOut", "testResult*.referredOut",
-            "testResult*.referralReasonId", "testResult*.technician", "testResult*.shadowRejected",
-            "testResult*.rejected", "testResult*.rejectReasonId", "testResult*.note", "paging.currentPage", //
+            "testResult*.forceTechApproval", "testResult*.forceTechApprovalNote", "testResult*.lowerNormalRange",
+            "testResult*.upperNormalRange", "testResult*.lowerCritical", "testResult*.higherCritical",
+            "testResult*.reportingDecimalPlaces", "testResult*.resultValue", "testResult*.qualifiedResultValue",
+            "testResult*.multiSelectResultValues", "testResult*.testMethod", "testResult*.multiSelectResultValues",
+            "testResult*.qualifiedResultValue", "testResult*.qualifiedResultValue", "testResult*.shadowReferredOut",
+            "testResult*.referredOut", "testResult*.referralReasonId", "testResult*.technician",
+            "testResult*.shadowRejected", "testResult*.rejected", "testResult*.rejectReasonId", "testResult*.note",
+            "paging.currentPage", //
             "testResult*.refer", "testResult*.referralItem.referralReasonId",
             "testResult*.referralItem.referredInstituteId", "testResult*.referralItem.referredTestId",
-            "testResult*.referralItem.referredSendDate" };
+            "testResult*.referralItem.referredSendDate", "testResult*.expandedUncertainty",
+            "testResult*.coverageFactor" };
 
     @Autowired
     private DictionaryService dictionaryService;
@@ -132,6 +136,8 @@ public class LogbookResultsController extends LogbookResultsBaseController {
     private ResultInventoryService resultInventoryService;
     @Autowired
     private OrganizationService organizationService;
+    @Autowired
+    private ReferralSetService referralSetService;
     @Autowired
     private ResultLimitService resultLimitService;
     @Autowired
@@ -161,7 +167,7 @@ public class LogbookResultsController extends LogbookResultsBaseController {
     private final String REFERRAL_CONFORMATION_ID;
     private static final String REFLEX_ACCESSIONS = "reflex_accessions";
 
-    private LogbookResultsController(ReferralTypeService referralTypeService) {
+    public LogbookResultsController(ReferralTypeService referralTypeService) {
         ReferralType referralType = referralTypeService.getReferralTypeByName("Confirmation");
         if (referralType != null) {
             REFERRAL_CONFORMATION_ID = referralType.getId();
@@ -194,7 +200,8 @@ public class LogbookResultsController extends LogbookResultsBaseController {
 
             // load testSections for drop down
             String resultsRoleId = roleService.getRoleByName(Constants.ROLE_RESULTS).getId();
-            List<IdValuePair> testSections = userService.getUserTestSections(getSysUserId(request), resultsRoleId);
+            List<IdValuePair> testSections = userService.getUserViewerTestSections(getSysUserId(request),
+                    resultsRoleId);
             newForm.setTestSections(testSections);
             newForm.setTestSectionsByName(DisplayListService.getInstance().getList(ListType.TEST_SECTION_BY_NAME));
             newForm.setMethods(DisplayListService.getInstance().getList(ListType.METHODS));
@@ -356,9 +363,26 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         boolean supportReferrals = FormFields.getInstance().useField(Field.ResultsReferral);
         String statusRuleSet = ConfigurationProperties.getInstance().getPropertyValueUpperCase(Property.StatusRules);
 
-        // load testSections for drop down
+        if (form.getTestResult() != null) {
+            for (TestResultItem item : form.getTestResult()) {
+                if ("M".equals(item.getResultType()) || "C".equals(item.getResultType())) {
+
+                    String raw = item.getMultiSelectResultValues();
+
+                    if (raw != null && !raw.isEmpty()) {
+
+                        String json = extractMultiSelectJson(raw);
+
+                        if (json != null) {
+                            item.setMultiSelectResultValues(json);
+                        }
+                    }
+                }
+            }
+        }
+
         String resultsRoleId = roleService.getRoleByName(Constants.ROLE_RESULTS).getId();
-        List<IdValuePair> testSections = userService.getUserTestSections(getSysUserId(request), resultsRoleId);
+        List<IdValuePair> testSections = userService.getUserViewerTestSections(getSysUserId(request), resultsRoleId);
         form.setTestSections(testSections);
         form.setTestSectionsByName(DisplayListService.getInstance().getList(ListType.TEST_SECTION_BY_NAME));
         form.setMethods(DisplayListService.getInstance().getList(ListType.METHODS));
@@ -377,8 +401,7 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         // user
         // ie: empty when another user saved and hasn't reloaded.
 
-        List<Result> checkPagedResults = (List<Result>) request.getSession()
-                .getAttribute(IActionConstants.RESULTS_SESSION_CACHE);
+        List<Result> checkPagedResults = new PagingUtility<Result>().getLoadedPages(request.getSession());
         List<Result> checkResults = (List<Result>) checkPagedResults.get(0);
         if (checkResults.size() == 0) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "LogbookResults()", "Attempted save of stale page.");
@@ -431,34 +454,7 @@ public class LogbookResultsController extends LogbookResultsBaseController {
             }
             List<Analysis> newResultAnalyses = actionDataSet.getNewResults().stream().map(a -> a.result.getAnalysis())
                     .collect(Collectors.toList());
-            List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_VALIDATION);
-            String message = MessageUtil.getMessage("notification.result.stat");
-            StringBuffer sb = new StringBuffer(message);
-            for (String userId : systemUserIds) {
-                List<Analysis> userAnalyses = userService
-                        .filterAnalysesByLabUnitRoles(userId, newResultAnalyses, Constants.ROLE_VALIDATION).stream()
-                        .filter(a -> a.getSampleItem().getSample().getPriority().equals(OrderPriority.STAT))
-                        .collect(Collectors.toList());
-
-                if (userAnalyses != null && !userAnalyses.isEmpty()) {
-                    List<String> userTests = userAnalyses.stream()
-                            .map(a -> AlphanumAccessionValidator
-                                    .convertAlphaNumLabNumForDisplay(a.getSampleItem().getSample().getAccessionNumber())
-                                    + " - " + a.getTest().getLocalizedName())
-                            .collect(Collectors.toList());
-                    String testString = String.join(", ", userTests);
-                    sb.append(testString);
-                    try {
-                        Notification notification = new Notification();
-                        notification.setMessage(sb.toString());
-                        notification.setUser(systemUserService.getUserById(userId));
-                        notification.setCreatedDate(OffsetDateTime.now());
-                        notification.setReadAt(null);
-                        notificationDAO.save(notification);
-                    } catch (Exception e) {
-                    }
-                }
-            }
+            sendStatResultNotifications(newResultAnalyses);
         } catch (LIMSRuntimeException e) {
             String errorMsg;
             if (e.getCause() instanceof StaleObjectStateException) {
@@ -496,31 +492,33 @@ public class LogbookResultsController extends LogbookResultsBaseController {
     private void createAnalysisOnlyUpdates(ResultsUpdateDataSet actionDataSet) {
         for (TestResultItem testResultItem : actionDataSet.getAnalysisOnlyChangeResults()) {
 
-            Analysis analysis = analysisService.get(testResultItem.getAnalysisId());
+            Analysis analysis = ResultUtil.resolveModifiedAnalysis(actionDataSet, testResultItem.getAnalysisId());
             analysis.setSysUserId(getSysUserId(request));
-            analysis.setCompletedDate(DateUtil.convertStringDateToSqlDate(testResultItem.getTestDate()));
+            analysis.setCompletedDate(DateUtil.convertStringDateToTimestampLenient(testResultItem.getTestDate()));
             if (testResultItem.getAnalysisMethod() != null) {
                 analysis.setAnalysisType(testResultItem.getAnalysisMethod());
             }
             if (!GenericValidator.isBlankOrNull(testResultItem.getTestMethod())) {
                 analysis.setMethod(methodService.get(testResultItem.getTestMethod()));
             }
-            actionDataSet.getModifiedAnalysis().add(analysis);
         }
     }
 
     private void createResultsFromItems(ResultsUpdateDataSet actionDataSet, boolean supportReferrals,
             boolean alwaysValidate, boolean useTechnicianName, String statusRuleSet) {
 
+        Set<String> correctedFlagComputedIds = new HashSet<>();
+
         for (TestResultItem testResultItem : actionDataSet.getModifiedItems()) {
 
-            Analysis analysis = analysisService.get(testResultItem.getAnalysisId());
+            Analysis analysis = ResultUtil.resolveModifiedAnalysis(actionDataSet, testResultItem.getAnalysisId());
             analysis.setStatusId(getStatusForTestResult(testResultItem, alwaysValidate));
+            actionDataSet.statusDecidedAtEntry(analysis,
+                    SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
             analysis.setSysUserId(getSysUserId(request));
             if (!GenericValidator.isBlankOrNull(testResultItem.getTestMethod())) {
                 analysis.setMethod(methodService.get(testResultItem.getTestMethod()));
             }
-            actionDataSet.getModifiedAnalysis().add(analysis);
 
             actionDataSet.addToNoteList(noteService.createSavableNote(analysis, NoteType.INTERNAL,
                     testResultItem.getNote(), RESULT_SUBJECT, getSysUserId(request)));
@@ -542,8 +540,13 @@ public class LogbookResultsController extends LogbookResultsBaseController {
             List<Result> results = resultSaveService.createResultsFromTestResultItem(bean,
                     actionDataSet.getDeletableResults());
 
-            analysis.setCorrectedSincePatientReport(
-                    resultSaveService.isUpdatedResult() && analysisService.patientReportHasBeenDone(analysis));
+            boolean correctedSinceReport = resultSaveService.isUpdatedResult()
+                    && analysisService.releasedResultHasBeenReported(analysis);
+            if (correctedFlagComputedIds.add(analysis.getId())) {
+                analysis.setCorrectedSincePatientReport(correctedSinceReport);
+            } else if (correctedSinceReport) {
+                analysis.setCorrectedSincePatientReport(true);
+            }
 
             if (analysisService.hasBeenCorrectedSinceLastPatientReport(analysis)) {
                 Note note = noteService.createSavableNote(analysis, NoteType.EXTERNAL,
@@ -571,17 +574,28 @@ public class LogbookResultsController extends LogbookResultsBaseController {
 
     private void handleReferrals(TestResultItem testResultItem, ReferralItem referralItem, List<Result> results,
             Analysis analysis, ResultsUpdateDataSet actionDataSet) {
+        // See ResultUtil.hasOpenReferral: a test carrying a live referral is not
+        // referred a second time.
+        if (ResultUtil.hasOpenReferral(analysis)) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "handleReferrals",
+                    "refused a second referral on analysis " + analysis.getId()
+                            + ": one is still open. Cancel it before referring the test again.");
+            return;
+        }
         // List<Referral> referrals = new ArrayList<>();
         Referral referral = new Referral();
         referral.setFhirUuid(UUID.randomUUID());
-        referral.setStatus(ReferralStatus.SENT);
+        // See ResultUtil.handleReferrals: DRAFT plus a subcontract row, dispatched
+        // later from the send date or the shipment box (OGC-1188).
+        referral.setStatus(ReferralStatus.DRAFT);
+        referral.setSubcontract(
+                referralSetService.buildSubcontractFromItem(referralItem, actionDataSet.getCurrentUserId()));
         referral.setSysUserId(actionDataSet.getCurrentUserId());
         referral.setReferralTypeId(REFERRAL_CONFORMATION_ID);
-        referral.setRequesterName(testResultItem.getTechnician());
-
         referral.setRequestDate(new Timestamp(new Date().getTime()));
         referral.setSentDate(DateUtil.convertStringDateToTruncatedTimestamp(referralItem.getReferredSendDate()));
-        referral.setRequesterName(referralItem.getReferrer());
+        referral.setRequesterName(ResultUtil.requesterNameFor(referralItem.getReferrer(),
+                testResultItem.getTechnician(), actionDataSet.getCurrentUserId()));
         referral.setOrganization(organizationService.get(referralItem.getReferredInstituteId()));
         referral.setAnalysis(analysis);
 
@@ -697,37 +711,12 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         }
     }
 
+    /**
+     * One status rule for every entry path (OGC-1226 FR-6): the legacy page defers
+     * to {@link ResultUtil#getStatusForTestResult(TestResultItem, boolean)}.
+     */
     private String getStatusForTestResult(TestResultItem testResult, boolean alwaysValidate) {
-        if (testResult.isShadowRejected() && ConfigurationProperties.getInstance()
-                .isPropertyValueEqual(Property.VALIDATE_REJECTED_TESTS, "true")) {
-            return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalRejected);
-        } else if (testResult.isShadowRejected()) {
-            return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
-        } else if (alwaysValidate || !testResult.isValid() || ResultUtil.isForcedToAcceptance(testResult)) {
-            return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance);
-        } else if (noResults(testResult.getShadowResultValue(), testResult.getMultiSelectResultValues(),
-                testResult.getResultType())) {
-            return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted);
-        } else {
-            if (!GenericValidator.isBlankOrNull(testResult.getResultLimitId())) {
-                ResultLimit resultLimit = resultLimitService.get(testResult.getResultLimitId());
-                if (resultLimit.isAlwaysValidate()) {
-                    return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance);
-                }
-                if (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(testResult.getResultType())
-                        && !testResult.getResultValue().equals(resultLimit.getDictionaryNormalId())) {
-                    return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance);
-                }
-            }
-
-            return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized);
-        }
-    }
-
-    private boolean noResults(String value, String multiSelectValue, String type) {
-
-        return (GenericValidator.isBlankOrNull(value) && GenericValidator.isBlankOrNull(multiSelectValue))
-                || (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(type) && "0".equals(value));
+        return ResultUtil.getStatusForTestResult(testResult, alwaysValidate);
     }
 
     private ResultInventory createTestKitLinkIfNeeded(TestResultItem testResult, String testKitName) {
@@ -771,7 +760,7 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         if (statusRuleSet.equals(STATUS_RULES_RETROCI)) {
             if (!SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled)
                     .equals(analysis.getStatusId())) {
-                analysis.setCompletedDate(DateUtil.convertStringDateToSqlDate(testDate));
+                analysis.setCompletedDate(DateUtil.convertStringDateToTimestampLenient(testDate));
                 analysis.setStatusId(
                         SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance));
             }
@@ -780,7 +769,7 @@ public class LogbookResultsController extends LogbookResultsBaseController {
                         AnalysisStatus.TechnicalAcceptance)
                 || (analysis.isReferredOut()
                         && !GenericValidator.isBlankOrNull(testResultItem.getShadowResultValue()))) {
-            analysis.setCompletedDate(DateUtil.convertStringDateToSqlDate(testDate));
+            analysis.setCompletedDate(DateUtil.convertStringDateToTimestampLenient(testDate));
         }
     }
 
@@ -805,6 +794,87 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         return sig;
     }
 
+    private String extractMultiSelectJson(String input) {
+
+        String bestJson = null;
+        int maxKeyCount = 0;
+
+        StringBuilder current = new StringBuilder();
+        boolean inObject = false;
+        int braceDepth = 0;
+
+        for (int i = 0; i < input.length(); i++) {
+            char ch = input.charAt(i);
+
+            if (ch == '{') {
+                inObject = true;
+                braceDepth++;
+                current.setLength(0);
+            }
+
+            if (inObject) {
+                current.append(ch);
+            }
+
+            if (ch == '}') {
+                braceDepth--;
+                if (braceDepth == 0) {
+                    inObject = false;
+
+                    String json = current.toString();
+                    int keyCount = countNumericKeys(json);
+
+                    if (keyCount > maxKeyCount) {
+                        maxKeyCount = keyCount;
+                        bestJson = json;
+                    }
+                }
+            }
+        }
+
+        return bestJson;
+    }
+
+    private int countNumericKeys(String json) {
+        boolean insideQuotes = false;
+        StringBuilder key = new StringBuilder();
+        int count = 0;
+
+        for (int i = 0; i < json.length(); i++) {
+            char ch = json.charAt(i);
+
+            if (ch == '"') {
+                insideQuotes = !insideQuotes;
+
+                if (!insideQuotes) {
+                    // closing quote
+                    if (i + 1 < json.length() && json.charAt(i + 1) == ':') {
+                        if (isDigits(key.toString())) {
+                            count++;
+                        }
+                    }
+                    key.setLength(0);
+                }
+                continue;
+            }
+
+            if (insideQuotes) {
+                key.append(ch);
+            }
+        }
+        return count;
+    }
+
+    private boolean isDigits(String s) {
+        if (s.isEmpty())
+            return false;
+        for (char c : s.toCharArray()) {
+            if (!Character.isDigit(c))
+                return false;
+        }
+        return true;
+    }
+
     private String findLogBookForward(String forward) {
         if (FWD_SUCCESS.equals(forward)) {
             return "resultsLogbookDefinition";
@@ -823,9 +893,9 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         if (FWD_SUCCESS_INSERT.equals(forward)) {
             return "redirect:/AccessionResults";
         } else if (FWD_VALIDATION_ERROR.equals(forward)) {
-            return "accessionResultDefinition";
+            return "redirect:/AccessionResults";
         } else if (FWD_FAIL_INSERT.equals(forward)) {
-            return "accessionResultDefinition";
+            return "redirect:/AccessionResults";
         } else {
             return "PageNotFound";
         }
@@ -868,6 +938,43 @@ public class LogbookResultsController extends LogbookResultsBaseController {
             return "resultsLogbookDefinition";
         } else {
             return "PageNotFound";
+        }
+    }
+
+    void sendStatResultNotifications(List<Analysis> newResultAnalyses) {
+        if (newResultAnalyses == null || newResultAnalyses.isEmpty()) {
+            return;
+        }
+        List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_VALIDATION);
+        if (systemUserIds == null || systemUserIds.isEmpty()) {
+            return;
+        }
+        String message = MessageUtil.getMessage("notification.result.stat");
+        String prefix = (message != null && message.endsWith(" ")) ? message : message + " ";
+        for (String userId : systemUserIds) {
+            List<Analysis> userAnalyses = userService
+                    .filterAnalysesByLabUnitRoles(userId, newResultAnalyses, Constants.ROLE_VALIDATION).stream()
+                    .filter(a -> a.getSampleItem() != null && a.getSampleItem().getSample() != null
+                            && OrderPriority.STAT.equals(a.getSampleItem().getSample().getPriority()))
+                    .collect(Collectors.toList());
+
+            if (userAnalyses != null && !userAnalyses.isEmpty()) {
+                List<String> userTests = userAnalyses.stream()
+                        .map(a -> AlphanumAccessionValidator
+                                .convertAlphaNumLabNumForDisplay(a.getSampleItem().getSample().getAccessionNumber())
+                                + " - " + a.getTest().getLocalizedName())
+                        .collect(Collectors.toList());
+                String testString = String.join(", ", userTests);
+                try {
+                    Notification notification = new Notification();
+                    notification.setMessage(prefix + testString);
+                    notification.setUser(systemUserService.getUserById(userId));
+                    notification.setCreatedDate(OffsetDateTime.now());
+                    notification.setReadAt(null);
+                    notificationDAO.save(notification);
+                } catch (Exception e) {
+                }
+            }
         }
     }
 

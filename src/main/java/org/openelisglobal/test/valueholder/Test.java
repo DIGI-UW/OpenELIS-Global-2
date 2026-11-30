@@ -63,7 +63,17 @@ public class Test extends EnumValueItemImpl {
 
     private String description;
 
+    private String normalizedDescription;
+
     private String loinc;
+
+    // OGC-949 M1 / OGC-936: test catalog v2.5 domain (the AMR flag reuses the
+    // existing antimicrobialResistance field below — no parallel column)
+    private String domain = "CLINICAL";
+
+    private boolean opensMicrobiologyCase;
+    private String microbiologyCaseRole = "DIRECT";
+    private boolean collectedInSets;
 
     private String stickerRequiredFlag;
 
@@ -119,6 +129,10 @@ public class Test extends EnumValueItemImpl {
 
     private Boolean antimicrobialResistance;
 
+    // OGC-704: total allowable error (percent) for Westgard sigma metrics;
+    // null where not configured (sigma renders as "not calculable")
+    private Double tea;
+
     @Override
     public String getSortOrder() {
         return sortOrder;
@@ -127,6 +141,38 @@ public class Test extends EnumValueItemImpl {
     @Override
     public void setSortOrder(String sortOrder) {
         this.sortOrder = sortOrder;
+    }
+
+    public boolean isOpensMicrobiologyCase() {
+        return opensMicrobiologyCase;
+    }
+
+    public void setOpensMicrobiologyCase(boolean value) {
+        opensMicrobiologyCase = value;
+    }
+
+    public String getMicrobiologyCaseRole() {
+        return microbiologyCaseRole;
+    }
+
+    public void setMicrobiologyCaseRole(String value) {
+        microbiologyCaseRole = value;
+    }
+
+    public boolean isCollectedInSets() {
+        return collectedInSets;
+    }
+
+    public void setCollectedInSets(boolean value) {
+        collectedInSets = value;
+    }
+
+    public Double getTea() {
+        return tea;
+    }
+
+    public void setTea(Double tea) {
+        this.tea = tea;
     }
 
     public Test() {
@@ -216,6 +262,23 @@ public class Test extends EnumValueItemImpl {
         this.description = description;
     }
 
+    /**
+     * Normalized description for efficient fuzzy matching. Removes parentheses and
+     * non-alphanumeric characters. Automatically maintained by database trigger.
+     *
+     * @return the normalized description
+     */
+    public String getNormalizedDescription() {
+        return normalizedDescription;
+    }
+
+    /**
+     * @param normalizedDescription the normalized description
+     */
+    public void setNormalizedDescription(String normalizedDescription) {
+        this.normalizedDescription = normalizedDescription;
+    }
+
     @Override
     public String getIsActive() {
         return isActive;
@@ -252,6 +315,14 @@ public class Test extends EnumValueItemImpl {
 
     public void setLoinc(String loinc) {
         this.loinc = loinc;
+    }
+
+    public String getDomain() {
+        return domain;
+    }
+
+    public void setDomain(String domain) {
+        this.domain = domain;
     }
 
     public String getStickerRequiredFlag() {
@@ -474,7 +545,11 @@ public class Test extends EnumValueItemImpl {
 
     @Override
     public String getName() {
-        return getLocalizedTestName().getLocalizedValue();
+        Localization localizedName = getLocalizedTestName();
+        if (localizedName != null && localizedName.getLocalizedValue() != null) {
+            return localizedName.getLocalizedValue();
+        }
+        return description;
     }
 
     public TestResult getDefaultTestResult() {

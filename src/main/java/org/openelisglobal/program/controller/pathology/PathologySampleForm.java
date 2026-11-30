@@ -1,8 +1,11 @@
 package org.openelisglobal.program.controller.pathology;
 
+import jakarta.validation.constraints.Min;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
+import org.openelisglobal.barcode.form.LabelsSectionForm;
+import org.openelisglobal.barcode.form.PostSavePrintDialogForm;
+import org.openelisglobal.program.service.ClinicalAttachmentUpload;
 import org.openelisglobal.program.valueholder.pathology.PathologyBlock;
 import org.openelisglobal.program.valueholder.pathology.PathologyReport;
 import org.openelisglobal.program.valueholder.pathology.PathologyRequest.RequestStatus;
@@ -11,6 +14,11 @@ import org.openelisglobal.program.valueholder.pathology.PathologySlide;
 
 public class PathologySampleForm {
 
+    /**
+     * Nothing reads this any more: the case moves between stages only through the
+     * advance and return transitions, which record who moved it. It still binds so
+     * an older client's post is accepted and has no effect on the stage.
+     */
     private PathologyStatus status;
 
     private List<PathologyBlock> blocks;
@@ -33,6 +41,15 @@ public class PathologySampleForm {
 
     private String microscopyExam;
 
+    /** Null when the client did not post it, so the stored flag stands. */
+    private Boolean decalcificationRequired;
+
+    /**
+     * The processor run, written once on the case's Processing entry. Null when the
+     * client did not post it; ignored whenever no entry would take it.
+     */
+    private String runReference;
+
     private List<String> conclusions;
 
     private String conclusionText;
@@ -46,6 +63,25 @@ public class PathologySampleForm {
     private List<String> immunoHistoChemistryTestIds;
 
     private List<PathologyReportForm> reports;
+
+    @Min(1)
+    private Integer numOrderLabels;
+
+    @Min(1)
+    private Integer numSpecimenLabels;
+
+    @Min(1)
+    private Integer numBlockLabels;
+
+    @Min(1)
+    private Integer numSlideLabels;
+
+    @Min(1)
+    private Integer numFreezerLabels;
+
+    private LabelsSectionForm labelsSection;
+
+    private PostSavePrintDialogForm postSavePrintDialog;
 
     public PathologyStatus getStatus() {
         return status;
@@ -119,6 +155,22 @@ public class PathologySampleForm {
         this.microscopyExam = microscopyExam;
     }
 
+    public Boolean getDecalcificationRequired() {
+        return decalcificationRequired;
+    }
+
+    public void setDecalcificationRequired(Boolean decalcificationRequired) {
+        this.decalcificationRequired = decalcificationRequired;
+    }
+
+    public String getRunReference() {
+        return runReference;
+    }
+
+    public void setRunReference(String runReference) {
+        this.runReference = runReference;
+    }
+
     public String getConclusionText() {
         return conclusionText;
     }
@@ -183,6 +235,62 @@ public class PathologySampleForm {
         this.reports = reports;
     }
 
+    public Integer getNumOrderLabels() {
+        return numOrderLabels;
+    }
+
+    public void setNumOrderLabels(Integer numOrderLabels) {
+        this.numOrderLabels = numOrderLabels;
+    }
+
+    public Integer getNumSpecimenLabels() {
+        return numSpecimenLabels;
+    }
+
+    public void setNumSpecimenLabels(Integer numSpecimenLabels) {
+        this.numSpecimenLabels = numSpecimenLabels;
+    }
+
+    public Integer getNumBlockLabels() {
+        return numBlockLabels;
+    }
+
+    public void setNumBlockLabels(Integer numBlockLabels) {
+        this.numBlockLabels = numBlockLabels;
+    }
+
+    public Integer getNumSlideLabels() {
+        return numSlideLabels;
+    }
+
+    public void setNumSlideLabels(Integer numSlideLabels) {
+        this.numSlideLabels = numSlideLabels;
+    }
+
+    public Integer getNumFreezerLabels() {
+        return numFreezerLabels;
+    }
+
+    public void setNumFreezerLabels(Integer numFreezerLabels) {
+        this.numFreezerLabels = numFreezerLabels;
+    }
+
+    public LabelsSectionForm getLabelsSection() {
+        return labelsSection;
+    }
+
+    public void setLabelsSection(LabelsSectionForm labelsSection) {
+        this.labelsSection = labelsSection;
+    }
+
+    public PostSavePrintDialogForm getPostSavePrintDialog() {
+        return postSavePrintDialog;
+    }
+
+    public void setPostSavePrintDialog(PostSavePrintDialogForm postSavePrintDialog) {
+        this.postSavePrintDialog = postSavePrintDialog;
+    }
+
     public List<String> getImmunoHistoChemistryTestIds() {
         if (immunoHistoChemistryTestIds == null) {
             immunoHistoChemistryTestIds = new ArrayList<>();
@@ -194,7 +302,7 @@ public class PathologySampleForm {
         this.immunoHistoChemistryTestIds = immunoHistoChemistryTestIds;
     }
 
-    public static class PathologySlideForm extends PathologySlide {
+    public static class PathologySlideForm extends PathologySlide implements ClinicalAttachmentUpload {
 
         private static final long serialVersionUID = 3142138533368581327L;
 
@@ -206,14 +314,10 @@ public class PathologySampleForm {
 
         public void setBase64Image(String base64Image) {
             this.base64Image = base64Image;
-            String[] imageInfo = base64Image.split(";base64,", 2);
-
-            setFileType(imageInfo[0]);
-            setImage(Base64.getDecoder().decode(imageInfo[1]));
         }
     }
 
-    public static class PathologyReportForm extends PathologyReport {
+    public static class PathologyReportForm extends PathologyReport implements ClinicalAttachmentUpload {
 
         private static final long serialVersionUID = 3142138533368581327L;
 
@@ -225,10 +329,6 @@ public class PathologySampleForm {
 
         public void setBase64Image(String base64Image) {
             this.base64Image = base64Image;
-            String[] imageInfo = base64Image.split(";base64,", 2);
-
-            setFileType(imageInfo[0]);
-            setImage(Base64.getDecoder().decode(imageInfo[1]));
         }
     }
 

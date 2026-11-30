@@ -39,6 +39,7 @@ public class SiteInformationServiceImpl extends AuditableBaseObjectServiceImpl<S
 
     public SiteInformationServiceImpl() {
         super(SiteInformation.class);
+        this.auditTrailLog = true;
     }
 
     @Override
@@ -422,5 +423,15 @@ public class SiteInformationServiceImpl extends AuditableBaseObjectServiceImpl<S
             updatedSiteInfomration.add(siteInformationDAO.update(si));
         }
         return updatedSiteInfomration;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean changedSince(String id, Long loadedVersion) {
+        if (loadedVersion == null || id == null) {
+            return false;
+        }
+        return getBaseObjectDAO().get(id).map(SiteInformation::getLastupdated)
+                .map(stored -> stored.getTime() != loadedVersion.longValue()).orElse(false);
     }
 }

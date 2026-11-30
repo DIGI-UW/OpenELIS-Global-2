@@ -1,22 +1,29 @@
 package org.openelisglobal.barcode.labeltype;
 
 import java.util.ArrayList;
+import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.barcode.LabelField;
-import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.barcode.util.BarcodeConfigUtil;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
 import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
-import org.openelisglobal.common.services.SampleOrderService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.labelpreset.valueholder.LabelFieldKey;
+import org.openelisglobal.observationhistory.service.ObservationHistoryService;
+import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.person.valueholder.Person;
+import org.openelisglobal.provider.valueholder.Provider;
 import org.openelisglobal.sample.valueholder.Sample;
+import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.vector.service.VectorSamplingSiteService;
+import org.openelisglobal.vector.valueholder.VectorSamplingSite;
 
 /**
  * Stores values and formatting for Order Labels
@@ -26,18 +33,14 @@ import org.openelisglobal.spring.util.SpringContext;
 public class OrderLabel extends Label {
 
     public OrderLabel(String labNo, String facility) {
-        // set dimensions
-        try {
-            width = Float
-                    .parseFloat(ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_BARCODE_WIDTH));
-            height = Float
-                    .parseFloat(ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_BARCODE_HEIGHT));
-        } catch (Exception e) {
-            LogEvent.logError("OrderLabel", "OrderLabel OrderLabel()", e.toString());
-        }
+        // set dimensions (safe parsing for admin-configured DB values)
+        width = BarcodeConfigUtil.parseFloatSafe(
+                ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_LABEL_BARCODE_WIDTH), 2.0f);
+        height = BarcodeConfigUtil.parseFloatSafe(
+                ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_LABEL_BARCODE_HEIGHT), 2.0f);
         // adding fields above bar code
         aboveFields = new ArrayList<>();
-        LabelField labelField = new LabelField(MessageUtil.getMessage("barcode.label.info.patientname"), "", 12);
+        LabelField labelField = new LabelField(MessageUtil.getMessage("barcode.label.info.patientName"), "", 12);
         labelField.setDisplayFieldName(true);
         labelField.setUnderline(true);
         aboveFields.add(labelField);
@@ -71,15 +74,11 @@ public class OrderLabel extends Label {
      * @param from       Source/origin of the sample
      */
     public OrderLabel(String labNo, String sampleType, String quantity, String from) {
-        // set dimensions
-        try {
-            width = Float
-                    .parseFloat(ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_BARCODE_WIDTH));
-            height = Float
-                    .parseFloat(ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_BARCODE_HEIGHT));
-        } catch (Exception e) {
-            LogEvent.logError("OrderLabel", "OrderLabel OrderLabel(labNo, sampleType, quantity, from)", e.toString());
-        }
+        // set dimensions (safe parsing for admin-configured DB values)
+        width = BarcodeConfigUtil.parseFloatSafe(
+                ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_LABEL_BARCODE_WIDTH), 2.0f);
+        height = BarcodeConfigUtil.parseFloatSafe(
+                ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_LABEL_BARCODE_HEIGHT), 2.0f);
 
         // adding fields above bar code
         aboveFields = new ArrayList<>();
@@ -123,15 +122,97 @@ public class OrderLabel extends Label {
      * @param labNo   Code to include in bar code
      */
     public OrderLabel(Patient patient, Sample sample, String labNo) {
-        // set dimensions
-        width = Float.parseFloat(ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_BARCODE_WIDTH));
-        height = Float
-                .parseFloat(ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_BARCODE_HEIGHT));
+        // set dimensions (safe parsing for admin-configured DB values)
+        width = BarcodeConfigUtil.parseFloatSafe(
+                ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_LABEL_BARCODE_WIDTH), 2.0f);
+        height = BarcodeConfigUtil.parseFloatSafe(
+                ConfigurationProperties.getInstance().getPropertyValue(Property.ORDER_LABEL_BARCODE_HEIGHT), 2.0f);
 
-        // get referring facility from sample
-        SampleOrderService sampleOrderService = new SampleOrderService(sample);
-        String referringFacility = StringUtil
-                .replaceNullWithEmptyString(sampleOrderService.getSampleOrderItem().getReferringSiteName());
+        // Determine workflow type to pick the correct site name and requester source
+        ObservationHistoryService observationHistoryService = SpringContext.getBean(ObservationHistoryService.class);
+        String workflowType = observationHistoryService.getRawValueForSample(ObservationType.ENV_WORKFLOW_TYPE,
+                sample.getId());
+        // Provider is stored in sample_human.provider_id — use SampleHumanService.
+        // Use getData() with a fresh Person shell (id only) so session.get() loads it
+        // directly by PK — avoids HQL type-mismatch and detached-proxy issues.
+        SampleHumanService sampleHumanService = SpringContext.getBean(SampleHumanService.class);
+        Provider sampleProvider = sampleHumanService.getProviderForSample(sample);
+        String requesterName = "";
+        if (sampleProvider != null) {
+            Person rawPerson = sampleProvider.getPerson();
+            if (rawPerson != null) {
+                String personId = rawPerson.getId();
+                if (!StringUtil.isNullorNill(personId)) {
+                    Person personShell = new Person();
+                    personShell.setId(personId);
+                    SpringContext.getBean(PersonService.class).getData(personShell);
+                    if (!StringUtil.isNullorNill(personShell.getId())) {
+                        String firstName = StringUtil.replaceNullWithEmptyString(personShell.getFirstName());
+                        String lastName = StringUtil.replaceNullWithEmptyString(personShell.getLastName());
+                        String fullName = (firstName + " " + lastName).trim();
+                        if (!fullName.isEmpty()) {
+                            requesterName = StringUtils.substring(fullName, 0, 30);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Site name differs by workflow: each domain stores it under its own
+        // observation key.
+        // Vector → VS_COLLECTION_SITE_NAME
+        // Environmental → ENV_SAMPLING_SITE_NAME, with fallback to
+        // VS_COLLECTION_SITE_NAME
+        // Clinical → referring site from the requester section.
+        String referringFacility;
+        String envSiteType = null;
+        if ("vector".equals(workflowType)) {
+            String vecSiteName = observationHistoryService.getRawValueForSample(ObservationType.VS_COLLECTION_SITE_NAME,
+                    sample.getId());
+            referringFacility = StringUtil.replaceNullWithEmptyString(vecSiteName);
+            String vecSiteIdStr = observationHistoryService.getRawValueForSample(ObservationType.VS_COLLECTION_SITE_ID,
+                    sample.getId());
+            if (!StringUtil.isNullorNill(vecSiteIdStr)) {
+                try {
+                    VectorSamplingSite vecSite = SpringContext.getBean(VectorSamplingSiteService.class)
+                            .get(Integer.valueOf(vecSiteIdStr.trim()));
+                    if (vecSite != null && !StringUtil.isNullorNill(vecSite.getType())) {
+                        envSiteType = vecSite.getType();
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        } else if ("environmental".equals(workflowType)) {
+            String envSiteName = observationHistoryService.getRawValueForSample(ObservationType.ENV_SAMPLING_SITE_NAME,
+                    sample.getId());
+            if (StringUtil.isNullorNill(envSiteName)) {
+                envSiteName = observationHistoryService.getRawValueForSample(ObservationType.VS_COLLECTION_SITE_NAME,
+                        sample.getId());
+            }
+            referringFacility = StringUtil.replaceNullWithEmptyString(envSiteName);
+            envSiteType = observationHistoryService.getRawValueForSample(ObservationType.ENV_SITE_TYPE, sample.getId());
+            // If type was not stored on the order (e.g. created before type was added,
+            // or site type was blank at entry time), look it up live from the site record.
+            if (StringUtil.isNullorNill(envSiteType)) {
+                String siteIdStr = observationHistoryService.getRawValueForSample(ObservationType.ENV_SAMPLING_SITE_ID,
+                        sample.getId());
+                if (!StringUtil.isNullorNill(siteIdStr)) {
+                    try {
+                        VectorSamplingSiteService siteService = SpringContext.getBean(VectorSamplingSiteService.class);
+                        VectorSamplingSite site = siteService.get(Integer.valueOf(siteIdStr.trim()));
+                        if (site != null) {
+                            envSiteType = site.getType();
+                        }
+                    } catch (NumberFormatException ignored) {
+                        // non-numeric id — skip lookup
+                    }
+                }
+            }
+        } else {
+            org.openelisglobal.common.services.RequesterService requesterService = new org.openelisglobal.common.services.RequesterService(
+                    sample.getId());
+            referringFacility = StringUtil.replaceNullWithEmptyString(requesterService.getReferringSiteName());
+        }
 
         // Handle patient information - may be null for generic samples
         String patientName = " ";
@@ -147,20 +228,50 @@ public class OrderLabel extends Label {
             dob = StringUtil.replaceNullWithEmptyString(patient.getBirthDateForDisplay());
         }
 
+        Set<String> presetFields = LabelFieldPolicy.printedFields(LabelFieldPolicy.ORDER);
+        boolean useDob = LabelFieldPolicy.prints(presetFields, LabelFieldKey.PATIENT_DOB,
+                Property.ORDER_LABEL_FIELD_PATIENT_DOB);
+        boolean usePatientId = LabelFieldPolicy.prints(presetFields, LabelFieldKey.PATIENT_ID,
+                Property.ORDER_LABEL_FIELD_PATIENT_ID);
+        boolean usePatientName = LabelFieldPolicy.prints(presetFields, LabelFieldKey.PATIENT_NAME,
+                Property.ORDER_LABEL_FIELD_PATIENT_NAME);
+        boolean useSiteId = LabelFieldPolicy.prints(presetFields, LabelFieldKey.SITE_ID,
+                Property.ORDER_LABEL_FIELD_SITE_ID);
         // adding fields above bar code
         aboveFields = new ArrayList<>();
-        aboveFields.add(new LabelField(MessageUtil.getMessage("barcode.label.info.patientname"), patientName, 12));
-        aboveFields.add(new LabelField(MessageUtil.getMessage("barcode.label.info.patientdob"), dob, 8));
-        if (patient != null) {
-            aboveFields.add(getAvailableIdField(patient));
-        } else {
-            // Add empty patient ID field for generic samples
-            aboveFields.add(new LabelField(MessageUtil.getMessage("barcode.label.info.patientid"), "", 6));
+        if (usePatientName)
+            aboveFields.add(new LabelField(MessageUtil.getMessage("barcode.label.info.patientName"), patientName, 12));
+        if (useDob)
+            aboveFields.add(new LabelField(MessageUtil.getMessage("barcode.label.info.patientdob"), dob, 8));
+        if (usePatientId)
+            if (patient != null) {
+                aboveFields.add(getAvailableIdField(patient));
+            } else {
+                // Add empty patient ID field for generic samples
+                aboveFields.add(new LabelField(MessageUtil.getMessage("barcode.label.info.patientId"), "", 6));
+            }
+        if (useSiteId) {
+            LabelField siteField = new LabelField(MessageUtil.getMessage("barcode.label.info.site"),
+                    StringUtils.substring(referringFacility, 0, 20), 8);
+            siteField.setDisplayFieldName(true);
+            aboveFields.add(siteField);
         }
-        LabelField siteField = new LabelField(MessageUtil.getMessage("barcode.label.info.site"),
-                StringUtils.substring(referringFacility, 0, 20), 8);
-        siteField.setDisplayFieldName(true);
-        aboveFields.add(siteField);
+
+        if (!requesterName.isEmpty()) {
+            LabelField requesterField = new LabelField(
+                    MessageUtil.getMessageOrDefault("barcode.label.info.requester", null, "Requester"), requesterName,
+                    12);
+            requesterField.setDisplayFieldName(true);
+            aboveFields.add(requesterField);
+        }
+
+        if (!StringUtil.isNullorNill(envSiteType)) {
+            LabelField siteTypeField = new LabelField(
+                    MessageUtil.getMessageOrDefault("barcode.label.info.siteType", null, "Site Type"),
+                    StringUtils.substring(envSiteType, 0, 20), 12);
+            siteTypeField.setDisplayFieldName(true);
+            aboveFields.add(siteTypeField);
+        }
 
         // adding bar code
         if (AccessionFormat.ALPHANUM.toString()
@@ -182,15 +293,15 @@ public class OrderLabel extends Label {
         personService.getData(patient.getPerson());
         String patientId = patientPatientService.getSubjectNumber(patient);
         if (!StringUtil.isNullorNill(patientId)) {
-            return new LabelField(MessageUtil.getMessage("barcode.label.info.patientid"),
+            return new LabelField(MessageUtil.getMessage("barcode.label.info.patientId"),
                     StringUtils.substring(patientId, 0, 25), 12);
         }
         patientId = patientPatientService.getNationalId(patient);
         if (!StringUtil.isNullorNill(patientId)) {
-            return new LabelField(MessageUtil.getMessage("barcode.label.info.patientid"),
+            return new LabelField(MessageUtil.getMessage("barcode.label.info.patientId"),
                     StringUtils.substring(patientId, 0, 25), 12);
         }
-        return new LabelField(MessageUtil.getMessage("barcode.label.info.patientid"), "", 6);
+        return new LabelField(MessageUtil.getMessage("barcode.label.info.patientId"), "", 6);
     }
 
     /*
@@ -248,11 +359,8 @@ public class OrderLabel extends Label {
     @Override
     public int getMaxNumLabels() {
         int max = 0;
-        try {
-            max = Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue(Property.MAX_ORDER_PRINTED));
-        } catch (RuntimeException e) {
-            LogEvent.logError(e);
-        }
+        max = BarcodeConfigUtil.parseIntSafe(
+                ConfigurationProperties.getInstance().getPropertyValue(Property.MAX_ORDER_LABEL_PRINTED), 10);
         return max;
     }
 }

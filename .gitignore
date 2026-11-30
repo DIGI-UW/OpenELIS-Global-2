@@ -7,10 +7,13 @@
 
 #local use files
 liqubase.properties
+id_file
+.env
 
 # IDE files #
 .idea/
 .vscode/
+.metadata/
 .classpath
 .settings/
 .project
@@ -29,13 +32,16 @@ yarn-error.log*
 #Developer specific docker-compose
 /docker-compose.yml
 dev/
+# Track only the explicit test login fixture; other local dev files stay ignored.
+!/dev/
+/dev/*
+!/dev/initial-admin-password
 # Additional build files
 src/main/resources/adminPassword.txt
 /OEInstaller/
 /docs_back
 /bin/
 /.apt_generated/
-*/plugins/*.jar
 Patient/*
 volume/database/data
 volume/letsencrypt/
@@ -46,14 +52,27 @@ volume/logs/*
 volume/ocl/*
 volume/odoo/*
 .specify/temp/
+.specify/audit-reports/*.md
+volume/branding/*
+volume/lucene/*
 
-# AI Agent command directories (populated by .specify/scripts/bash/install-commands.sh)
-# These are compiled from .specify/core/commands/ and .specify/oe/commands/ and should not be tracked
+# AI agent directories -- generated content (rebuilt by installer scripts)
+# These are compiled from legacy .specify sources and packaged skills, and should not be tracked
 .cursor/commands/
+.cursor/skills/
 .claude/commands/
+.claude/skills/
+.claude/logs.txt
 
-# Keep .cursor/ config but not commands
-.cursor/
+# AI agent directories -- tracked config (persists across branches/worktrees)
+# .cursor/rules/           -> tracked (Cursor rules for agent guardrails)
+# .cursor/worktrees.json   -> tracked (Cursor worktree setup config)
+
+# Ignore everything else in .cursor/ and .claude/
+.cursor/*
+!.cursor/rules/
+!.cursor/worktrees.json
+.claude/*
 **/*checksum*.properties
 **/*checksums*.properties
 
@@ -64,11 +83,100 @@ volume/odoo/*
 # These are generated on-the-fly during test runs from authoritative XML sources
 src/test/resources/testdata/*.generated.sql
 
-# Catalyst dev files
-projects/catalyst/.env
-projects/catalyst/logs/
+# Docker volume artifacts (created by dev/CI containers, never commit)
+projects/*/volume/
+
+.dev-docs/
+
+# Playwright test artifacts (generated, not source)
+.playwright-mcp/
+**/playwright-report/
+**/playwright/.cache/
+**/playwright/.auth/
+**/test-results/
+# but the config-import test-results catalog is source, not a Playwright artifact
+!src/main/resources/configuration/test-results/
+!src/main/resources/configuration/test-results/**
+!projects/analyzer-harness/dictionary/test-results/
+!projects/analyzer-harness/dictionary/test-results/**
+!volume/configuration/backend/test-results/
+!volume/configuration/backend/test-results/**
+# Note: frontend/playwright/ test sources are tracked (not ignored)
 *.pyc
 __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+*.bak
+
+cypress-screenshots/
+cypress-videos/
+# Vendor documentation (too large for git - 100MB+ PDFs)
+specs/*/research/AnalyzerDocs/
+
+# 012 analyzer docs (PDFs, large - keep local, not in repo)
+docs/analyzers/012/
+
+# CI artifact downloads (gh run download)
+core-blob-report-*/
+core-screenshots-*/
+core-traces-*/
+core-playwright-report-*/
+harness-blob-report-*/
+harness-screenshots-*/
+harness-traces-*/
+
+# E2E evidence screenshots
+frontend/e2e-evidence/
+e2e-evidence-*.zip
+
+# Miscellaneous dev artifacts
+.devin/
+volume/properties/TotalSystemConfiguration.properties
+volume/properties/SystemConfiguration.properties
+volume/properties/ChangedSystemConfiguration.properties
+
+# Loose debug screenshots in the repo root (subdirectory assets are unaffected).
+/*.png
+/*.jpg
+/*.jpeg
+
+# Real analyzer files from Herbert's Madagascar mount (contain PII)
+# Keep as a working copy for local debugging; never commit.
+docs/debug-local/
+
+# Playwright MCP / Java build metadata
+.playwright-mcp/
+META-INF/
+# The module contracts ship their manifest schema as a META-INF resource.
+!module-contracts/openelis-module-api/src/main/resources/META-INF/
+!module-test/src/test/resources/META-INF/
+
+# Vitest run logs + cache (local test-output scratch)
+frontend/vitest-*.log
+frontend/full_vitest_run.log
+.vite/
+
+# Additional local test-output scratch (Jest / CRA-era, scripted runs)
+frontend/npm-test-*.log
+
+# Playwright demo/report zips at repo root (never commit)
+/playwright-*.zip
+/playwright-demo-report/
+
+# Per-PR scratch session notes (never commit)
+PR-*-STATUS-REPORT.md
+volume/nce-attachments/
+# Generated local development certificates and private keys
+/.dev-stack/tls/
+/.dev-stack/images.json
+/.dev-stack/setup
+/.dev-stack/pulled-terminal
+# Module dev servers started by scripts/dev-stack up --module
+/.dev-stack/modules/
+# Installed module JARs (volume/modules/README.md stays)
+/volume/modules/*.jar
+/volume/modules/*.disabled
+
+# Local installation credentials
+/secrets/

@@ -1,6 +1,7 @@
 package org.openelisglobal.dictionary.service;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +11,11 @@ import org.openelisglobal.common.exception.LIMSFrozenRecordException;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.dictionary.dao.DictionaryDAO;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
+import org.openelisglobal.dictionarycategory.service.DictionaryCategoryService;
+import org.openelisglobal.dictionarycategory.valueholder.DictionaryCategory;
+import org.openelisglobal.localization.service.LocalizationService;
+import org.openelisglobal.localization.service.LocalizationServiceImpl.LocalizationType;
+import org.openelisglobal.localization.valueholder.Localization;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,8 +27,15 @@ public class DictionaryServiceImpl extends AuditableBaseObjectServiceImpl<Dictio
     @Autowired
     protected DictionaryDAO baseObjectDAO;
 
+    @Autowired
+    private LocalizationService localizationService;
+
+    @Autowired
+    private DictionaryCategoryService dictionaryCategoryService;
+
     DictionaryServiceImpl() {
         super(Dictionary.class);
+        this.auditTrailLog = true;
     }
 
     @Override
@@ -45,15 +58,29 @@ public class DictionaryServiceImpl extends AuditableBaseObjectServiceImpl<Dictio
     public String insert(Dictionary dictionary) {
         if (duplicateDictionaryExists(dictionary)) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + dictionary.getDictEntry());
-        } else {
-            return super.insert(dictionary);
         }
+        // Auto-create localization record if not present
+        if (dictionary.getLocalizedDictionaryName() == null && dictionary.getDictEntry() != null) {
+            Localization localization = createLocalizationForDictionary(dictionary);
+            localization.setSysUserId(dictionary.getSysUserId());
+            localizationService.insert(localization);
+            dictionary.setLocalizedDictionaryName(localization);
+        }
+        return super.insert(dictionary);
+    }
+
+    private Localization createLocalizationForDictionary(Dictionary dictionary) {
+        Localization localization = new Localization();
+        localization.setDescription(LocalizationType.DICTIONARY_NAME.getDBDescription());
+        localization.setEnglish(dictionary.getDictEntry());
+        return localization;
     }
 
     @Override
     @Transactional
     public void delete(Dictionary dictionary) {
         Dictionary oldData = get(dictionary.getId());
+        getBaseObjectDAO().evict(oldData);
         oldData.setIsActive(IActionConstants.NO);
         oldData.setSysUserId(dictionary.getSysUserId());
         updateDelete(oldData);
@@ -151,6 +178,12 @@ public class DictionaryServiceImpl extends AuditableBaseObjectServiceImpl<Dictio
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<Dictionary> findDuplicates(Dictionary dictionary) {
+        return getBaseObjectDAO().findDuplicates(dictionary);
+    }
+
+    @Override
     public boolean isDictionaryFrozen(Dictionary dictionary) {
         return getBaseObjectDAO().isDictionaryFrozen(dictionary);
     }
@@ -173,6 +206,18 @@ public class DictionaryServiceImpl extends AuditableBaseObjectServiceImpl<Dictio
 
     @Override
     @Transactional(readOnly = true)
+    public Dictionary getDictionaryEntryByNameAndCategoryName(String dictionaryName, String categoryName) {
+        Map<String, Object> properties = new HashMap<>();
+        properties.put("dictEntry", dictionaryName);
+        // The DB column is dictionary_category.NAME but the JPA attribute on
+        // DictionaryCategory is `categoryName` (see @Column(name = "NAME") on
+        // private String categoryName).
+        properties.put("dictionaryCategory.categoryName", categoryName);
+        return getMatch(properties).orElse(null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<Dictionary> getDictionaryEntrysByCategoryNameLocalizedSort(String dictionaryCategoryName) {
         return getBaseObjectDAO().getDictionaryEntrysByCategoryNameLocalizedSort(dictionaryCategoryName);
     }
@@ -181,5 +226,26 @@ public class DictionaryServiceImpl extends AuditableBaseObjectServiceImpl<Dictio
     @Transactional(readOnly = true)
     public Dictionary getDataForId(String dictId) {
         return getBaseObjectDAO().getDataForId(dictId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Dictionary> getActiveSortedEntriesByCategoryName(String categoryName) {
+        DictionaryCategory category = dictionaryCategoryService.getDictionaryCategoryByName(categoryName);
+        if (category == null || category.getId() == null) {
+            return new ArrayList<>();
+        }
+        List<Dictionary> entries = getDictionaryEntriesByCategoryId(category.getId());
+        if (entries == null) {
+            return new ArrayList<>();
+        }
+        List<Dictionary> active = new ArrayList<>();
+        for (Dictionary d : entries) {
+            if (IActionConstants.YES.equals(d.getIsActive())) {
+                active.add(d);
+            }
+        }
+        active.sort(Comparator.comparingInt(d -> d.getSortOrder() != null ? d.getSortOrder() : Integer.MAX_VALUE));
+        return active;
     }
 }

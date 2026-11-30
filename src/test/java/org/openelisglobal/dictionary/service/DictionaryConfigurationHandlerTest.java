@@ -2,13 +2,14 @@ package org.openelisglobal.dictionary.service;
 
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.util.List;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -20,6 +21,10 @@ import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.dictionarycategory.service.DictionaryCategoryService;
 import org.openelisglobal.dictionarycategory.valueholder.DictionaryCategory;
+import org.openelisglobal.localization.service.LocalizationService;
+import org.openelisglobal.localization.service.LocalizationValueService;
+import org.openelisglobal.localization.service.SupportedLocaleService;
+import org.openelisglobal.localization.valueholder.Localization;
 
 @RunWith(MockitoJUnitRunner.class)
 public class DictionaryConfigurationHandlerTest {
@@ -29,6 +34,18 @@ public class DictionaryConfigurationHandlerTest {
 
     @Mock
     private DictionaryCategoryService dictionaryCategoryService;
+
+    @Mock
+    private LocalizationService localizationService;
+
+    @Mock
+    private LocalizationValueService localizationValueService;
+
+    @Mock
+    private SupportedLocaleService supportedLocaleService;
+
+    @Mock
+    private org.openelisglobal.dictionaryterminology.service.DictionaryTerminologyMappingService answerTerminology;
 
     @InjectMocks
     private DictionaryConfigurationHandler handler;
@@ -44,6 +61,9 @@ public class DictionaryConfigurationHandlerTest {
         testCategory.setId("1");
         testCategory.setCategoryName("Test Category");
         testCategory.setDescription("Test Description");
+
+        // Mock localization service to return IDs for inserts
+        when(localizationService.insert(any(Localization.class))).thenReturn("1", "2", "3", "4", "5");
     }
 
     @Test
@@ -73,7 +93,6 @@ public class DictionaryConfigurationHandlerTest {
         when(dictionaryCategoryService.get("1")).thenReturn(testCategory);
 
         // Mock dictionary service to return null (dictionaries don't exist)
-        when(dictionaryService.getDictionaryByDictEntry(anyString())).thenReturn(null);
         when(dictionaryService.insert(any(Dictionary.class))).thenReturn("1", "2");
 
         // When
@@ -103,7 +122,8 @@ public class DictionaryConfigurationHandlerTest {
         existingDict.setDictEntry("Existing Entry");
         existingDict.setDictionaryCategory(testCategory);
 
-        when(dictionaryService.getDictionaryByDictEntry("Existing Entry")).thenReturn(existingDict);
+        when(dictionaryService.getDictionaryEntryByNameAndCategoryName("Existing Entry", "Test Category"))
+                .thenReturn(existingDict);
         when(dictionaryService.update(any(Dictionary.class))).thenReturn(existingDict);
 
         // When
@@ -113,6 +133,64 @@ public class DictionaryConfigurationHandlerTest {
         verify(dictionaryCategoryService, times(0)).insert(any(DictionaryCategory.class));
         verify(dictionaryService, times(1)).update(any(Dictionary.class));
         verify(dictionaryService, times(0)).insert(any(Dictionary.class));
+    }
+
+    /**
+     * OGC-1507: a shipped entry's displayKey is stored, and its file translations
+     * are written as OpenELIS's labels that keep a lab's own label; a site entry
+     * without a key in the catalogue is rewritten from its file as before.
+     */
+    @Test
+    public void aShippedEntryStoresItsKeyAndKeepsTheLabsOwnLabels() throws Exception {
+        String csv = "category,dictEntry,localAbbreviation,isActive,sortOrder,displayKey,localization:en,localization:fr\n"
+                + "Test Category,Positive,POS,Y,1,dictionary.testResults.positive,Positive,Positif\n"
+                + "Test Category,Lab Own,LO,Y,2,,Lab own,Propre au labo\n";
+        when(dictionaryCategoryService.getDictionaryCategoryByName("Test Category")).thenReturn(testCategory);
+        Dictionary shipped = existing("1", "Positive", "7");
+        Dictionary siteOwn = existing("2", "Lab Own", "8");
+        when(dictionaryService.getDictionaryEntryByNameAndCategoryName("Positive", "Test Category"))
+                .thenReturn(shipped);
+        when(dictionaryService.getDictionaryEntryByNameAndCategoryName("Lab Own", "Test Category")).thenReturn(siteOwn);
+
+        handler.processConfiguration(new ByteArrayInputStream(csv.getBytes("UTF-8")), "test.csv");
+
+        assertEquals("dictionary.testResults.positive", shipped.getNameKey());
+        assertEquals(null, siteOwn.getNameKey());
+        verify(localizationValueService).setSystemTranslation("7", "fr", "Positif", "1", true);
+        verify(localizationValueService).setSystemTranslation("7", "en", "Positive", "1", true);
+        verify(localizationValueService).setSystemTranslation("8", "fr", "Propre au labo", "1", false);
+    }
+
+    /**
+     * OGC-1507: Test Management's rename rewrites a shipped option's dictEntry, so
+     * its file line finds the row by display key instead of adding a second one.
+     */
+    @Test
+    public void aRenamedShippedEntryIsFoundByItsKey() throws Exception {
+        String csv = "category,dictEntry,displayKey,localization:en\n"
+                + "Test Category,Yeast cell,dictionary.candidaKohResults.yeastCell,Yeast cell\n";
+        when(dictionaryCategoryService.getDictionaryCategoryByName("Test Category")).thenReturn(testCategory);
+        Dictionary renamed = existing("1482", "Yeast cells seen", "9");
+        renamed.setNameKey("dictionary.candidaKohResults.yeastCell");
+        when(dictionaryService.getAllMatching("nameKey", "dictionary.candidaKohResults.yeastCell"))
+                .thenReturn(List.of(renamed));
+
+        handler.processConfiguration(new ByteArrayInputStream(csv.getBytes("UTF-8")), "test.csv");
+
+        verify(dictionaryService).update(renamed);
+        verify(dictionaryService, never()).insert(any(Dictionary.class));
+        assertEquals("the lab's rename stands", "Yeast cells seen", renamed.getDictEntry());
+    }
+
+    private Dictionary existing(String id, String entry, String localizationId) {
+        Dictionary dictionary = new Dictionary();
+        dictionary.setId(id);
+        dictionary.setDictEntry(entry);
+        dictionary.setDictionaryCategory(testCategory);
+        Localization localization = new Localization();
+        localization.setId(localizationId);
+        dictionary.setLocalizedDictionaryName(localization);
+        return dictionary;
     }
 
     @Test
@@ -172,7 +250,6 @@ public class DictionaryConfigurationHandlerTest {
         when(dictionaryCategoryService.get("1")).thenReturn(testCategory);
 
         // Mock dictionary service
-        when(dictionaryService.getDictionaryByDictEntry(anyString())).thenReturn(null);
         when(dictionaryService.insert(any(Dictionary.class))).thenReturn("1", "2");
 
         // When
@@ -195,7 +272,6 @@ public class DictionaryConfigurationHandlerTest {
         when(dictionaryCategoryService.get("1")).thenReturn(testCategory);
 
         // Mock dictionary service
-        when(dictionaryService.getDictionaryByDictEntry("Entry with, comma")).thenReturn(null);
         when(dictionaryService.insert(any(Dictionary.class))).thenReturn("1");
 
         // When
@@ -218,7 +294,6 @@ public class DictionaryConfigurationHandlerTest {
         when(dictionaryCategoryService.get("1")).thenReturn(testCategory);
 
         // Mock dictionary service
-        when(dictionaryService.getDictionaryByDictEntry(anyString())).thenReturn(null);
         when(dictionaryService.insert(any(Dictionary.class))).thenReturn("1", "2");
 
         // When
@@ -241,7 +316,6 @@ public class DictionaryConfigurationHandlerTest {
         when(dictionaryCategoryService.get("1")).thenReturn(testCategory);
 
         // Mock dictionary service
-        when(dictionaryService.getDictionaryByDictEntry(anyString())).thenReturn(null);
         when(dictionaryService.insert(any(Dictionary.class))).thenReturn("1");
 
         // When
@@ -279,7 +353,6 @@ public class DictionaryConfigurationHandlerTest {
         when(dictionaryCategoryService.get("2")).thenReturn(categoryB);
 
         // Mock dictionary service
-        when(dictionaryService.getDictionaryByDictEntry(anyString())).thenReturn(null);
         when(dictionaryService.insert(any(Dictionary.class))).thenReturn("1", "2", "3");
 
         // When
