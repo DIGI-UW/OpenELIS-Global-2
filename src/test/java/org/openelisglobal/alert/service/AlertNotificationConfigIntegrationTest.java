@@ -31,7 +31,9 @@ public class AlertNotificationConfigIntegrationTest extends BaseWebContextSensit
     public void setUp() throws Exception {
         executeDataSetWithStateManagement("testdata/alert_notification_config.xml");
         cleanRowsInCurrentConnection(new String[] { "notification_config_option", "site_information" });
-        executeDataSetWithStateManagement("testdata/system-user.xml");
+        // Fixture provides testuser; authenticate as that user so audit
+        // attribution lands on a real fixture user.
+        authenticateAs("testuser");
     }
 
     @Test
@@ -99,6 +101,96 @@ public class AlertNotificationConfigIntegrationTest extends BaseWebContextSensit
         assertEquals("Escalation enabled should be true", "true", escalationEnabled.getValue());
         assertEquals("Escalation delay should be 45", "45", escalationDelay.getValue());
         assertEquals("Supervisor email should match", "escalation@lab.com", supervisorEmail.getValue());
+    }
+
+    @Test
+    public void testSaveAlertNotificationConfig_AcceptsStringEscalationDelayMinutes() {
+        Map<String, Object> config = new HashMap<>();
+        config.put("alertConfigs", new HashMap<>());
+        config.put("escalationEnabled", true);
+        config.put("escalationDelayMinutes", "15");
+        config.put("supervisorEmail", "escalation@lab.com");
+
+        alertNotificationConfigService.saveAlertNotificationConfig(config, TEST_SYS_USER_ID);
+
+        SiteInformation escalationDelay = siteInformationService
+                .getSiteInformationByName("alert.escalation.delayMinutes");
+
+        assertNotNull("Escalation delay setting should exist", escalationDelay);
+        assertEquals("Escalation delay should be saved from string input", "15", escalationDelay.getValue());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testSaveAlertNotificationConfig_RejectsNonNumericEscalationDelayMinutes() {
+        Map<String, Object> config = new HashMap<>();
+        config.put("alertConfigs", new HashMap<>());
+        config.put("escalationEnabled", true);
+        config.put("escalationDelayMinutes", "abc");
+        config.put("supervisorEmail", "escalation@lab.com");
+
+        alertNotificationConfigService.saveAlertNotificationConfig(config, TEST_SYS_USER_ID);
+    }
+
+    @Test
+    public void testSaveAlertNotificationConfig_DefaultsNullEscalationDelayMinutes() {
+        Map<String, Object> config = new HashMap<>();
+        config.put("alertConfigs", new HashMap<>());
+        config.put("escalationEnabled", true);
+        config.put("escalationDelayMinutes", null);
+        config.put("supervisorEmail", "escalation@lab.com");
+
+        alertNotificationConfigService.saveAlertNotificationConfig(config, TEST_SYS_USER_ID);
+
+        SiteInformation escalationDelay = siteInformationService
+                .getSiteInformationByName("alert.escalation.delayMinutes");
+
+        assertNotNull("Escalation delay setting should exist", escalationDelay);
+        assertEquals("Null delay should default to 15", "15", escalationDelay.getValue());
+    }
+
+    @Test
+    public void testSaveAlertNotificationConfig_DefaultsBlankEscalationDelayMinutes() {
+        Map<String, Object> config = new HashMap<>();
+        config.put("alertConfigs", new HashMap<>());
+        config.put("escalationEnabled", true);
+        config.put("escalationDelayMinutes", "   ");
+        config.put("supervisorEmail", "escalation@lab.com");
+
+        alertNotificationConfigService.saveAlertNotificationConfig(config, TEST_SYS_USER_ID);
+
+        SiteInformation escalationDelay = siteInformationService
+                .getSiteInformationByName("alert.escalation.delayMinutes");
+
+        assertNotNull("Escalation delay setting should exist", escalationDelay);
+        assertEquals("Blank delay should default to 15", "15", escalationDelay.getValue());
+    }
+
+    @Test
+    public void testSaveAlertNotificationConfig_AcceptsNumericNumberEscalationDelayMinutes() {
+        Map<String, Object> config = new HashMap<>();
+        config.put("alertConfigs", new HashMap<>());
+        config.put("escalationEnabled", true);
+        config.put("escalationDelayMinutes", Long.valueOf(15));
+        config.put("supervisorEmail", "escalation@lab.com");
+
+        alertNotificationConfigService.saveAlertNotificationConfig(config, TEST_SYS_USER_ID);
+
+        SiteInformation escalationDelay = siteInformationService
+                .getSiteInformationByName("alert.escalation.delayMinutes");
+
+        assertNotNull("Escalation delay setting should exist", escalationDelay);
+        assertEquals("Numeric Number delay should be saved", "15", escalationDelay.getValue());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testSaveAlertNotificationConfig_RejectsNonIntegralNumberEscalationDelayMinutes() {
+        Map<String, Object> config = new HashMap<>();
+        config.put("alertConfigs", new HashMap<>());
+        config.put("escalationEnabled", true);
+        config.put("escalationDelayMinutes", Double.valueOf(15.5));
+        config.put("supervisorEmail", "escalation@lab.com");
+
+        alertNotificationConfigService.saveAlertNotificationConfig(config, TEST_SYS_USER_ID);
     }
 
     @Test
