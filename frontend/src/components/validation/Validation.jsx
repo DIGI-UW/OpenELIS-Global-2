@@ -406,12 +406,22 @@ const Validation = (props) => {
     if (!includeAutoValidated || !autoValidatedAccession) {
       return;
     }
+    // A late answer for the accession searched before must not replace these.
+    let current = true;
+    setAutoValidatedRows(null);
     getFromOpenElisServer(
       `/rest/AccessionValidation/auto-validated?accessionNumber=${encodeURIComponent(
         autoValidatedAccession,
       )}`,
-      (rows) => setAutoValidatedRows(Array.isArray(rows) ? rows : []),
+      (rows) => {
+        if (current) {
+          setAutoValidatedRows(Array.isArray(rows) ? rows : []);
+        }
+      },
     );
+    return () => {
+      current = false;
+    };
   }, [includeAutoValidated, autoValidatedAccession]);
 
   /**
