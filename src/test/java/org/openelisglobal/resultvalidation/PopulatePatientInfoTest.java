@@ -16,6 +16,7 @@ import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
+import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultvalidation.action.util.ResultValidationItem;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
@@ -54,6 +55,9 @@ public class PopulatePatientInfoTest {
     @Mock
     private AnalysisAnchorService analysisAnchorService;
 
+    @Mock
+    private ResultService resultService;
+
     private Patient patient;
     private Sample sample;
     private Analysis analysis;
@@ -76,8 +80,7 @@ public class PopulatePatientInfoTest {
         when(analysis.getSampleItem()).thenReturn(sampleItem);
         when(analysis.getId()).thenReturn("100");
 
-        AnalysisAnchor anchor = mock(AnalysisAnchor.class);
-        when(anchor.getSample()).thenReturn(sample);
+        AnalysisAnchor anchor = new AnalysisAnchor(sample, sampleItem);
         when(analysisAnchorService.resolveAnchor(analysis)).thenReturn(anchor);
 
         when(sampleHumanService.getPatientForSample(sample)).thenReturn(patient);
@@ -147,6 +150,7 @@ public class PopulatePatientInfoTest {
     @Test
     public void testResultItemToAnalysisItem_propagatesPatientInfo() {
         ResultValidationItem validationItem = new ResultValidationItem();
+        validationItem.setTestName("Glucose");
         validationItem.setPatientName("Doe John");
         validationItem.setPatientInfo("NAT-001, M, 01/01/1990");
         validationItem.setAnalysis(analysis);
@@ -170,6 +174,7 @@ public class PopulatePatientInfoTest {
         // so we can verify by calling testResultItemToAnalysisItem for the first item
         // and then simulating the condensed-copy logic that the production code does.
         ResultValidationItem item = new ResultValidationItem();
+        item.setTestName("Glucose");
         item.setPatientName("Doe John");
         item.setPatientInfo("NAT-001, M, 01/01/1990");
         item.setAnalysis(analysis);
