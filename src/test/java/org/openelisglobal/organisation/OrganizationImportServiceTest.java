@@ -87,7 +87,7 @@ public class OrganizationImportServiceTest {
         organizationImportService.importOrganizationList();
 
         verify(fhirUtil, times(1)).getFhirClient(anyString());
-        verify(organizationService, times(1)).deactivateAllOrganizations();
+        verify(organizationService, times(1)).deactivateOrganizationsFromSource("REGISTRY");
         verify(fhirPersistanceService, atLeastOnce()).updateFhirResourcesInFhirStore(anyMap());
     }
 
@@ -113,7 +113,7 @@ public class OrganizationImportServiceTest {
 
         verify(fhirUtil, times(1)).getAccessToken("http://fhir.test/auth", "admin_user", "admin_password");
         verify(fhirUtil, times(1)).getFhirClient("http://fhir.test/store", "token-5432");
-        verify(organizationService, times(1)).deactivateAllOrganizations();
+        verify(organizationService, times(1)).deactivateOrganizationsFromSource("REGISTRY");
         verify(fhirPersistanceService, atLeastOnce()).updateFhirResourcesInFhirStore(anyMap());
     }
 
@@ -122,7 +122,7 @@ public class OrganizationImportServiceTest {
         ReflectionTestUtils.setField(organizationImportService, "facilityFhirStore", "");
         organizationImportService.importOrganizationList();
         verify(fhirUtil, never()).getFhirClient(anyString());
-        verify(organizationService, never()).deactivateAllOrganizations();
+        verify(organizationService, never()).deactivateOrganizationsFromSource(anyString());
     }
 
     @Test
@@ -152,7 +152,7 @@ public class OrganizationImportServiceTest {
         organizationImportService.importOrganizationList();
 
         verify(fhirUtil, times(1)).getFhirClient(anyString());
-        verify(organizationService, times(1)).deactivateAllOrganizations();
+        verify(organizationService, times(1)).deactivateOrganizationsFromSource("REGISTRY");
         verify(fhirPersistanceService, atLeastOnce()).updateFhirResourcesInFhirStore(anyMap());
     }
 
@@ -191,7 +191,7 @@ public class OrganizationImportServiceTest {
         organizationImportService.importOrganizationList();
 
         verify(fhirUtil, times(1)).getFhirClient(anyString());
-        verify(organizationService, times(1)).deactivateAllOrganizations();
+        verify(organizationService, times(1)).deactivateOrganizationsFromSource("REGISTRY");
         verify(fhirPersistanceService, atLeastOnce()).updateFhirResourcesInFhirStore(anyMap());
     }
 
@@ -231,7 +231,7 @@ public class OrganizationImportServiceTest {
         organizationImportService.importOrganizationList();
 
         verify(fhirUtil, times(1)).getFhirClient(anyString());
-        verify(organizationService, times(1)).deactivateAllOrganizations();
+        verify(organizationService, times(1)).deactivateOrganizationsFromSource("REGISTRY");
         verify(fhirPersistanceService, atLeastOnce()).updateFhirResourcesInFhirStore(anyMap());
 
     }
@@ -295,7 +295,7 @@ public class OrganizationImportServiceTest {
         organizationImportService.importOrganizationList();
 
         verify(fhirUtil, atLeastOnce()).getFhirClient(anyString());
-        verify(organizationService, atLeastOnce()).deactivateAllOrganizations();
+        verify(organizationService, atLeastOnce()).deactivateOrganizationsFromSource("REGISTRY");
         verify(fhirPersistanceService, atLeastOnce()).updateFhirResourcesInFhirStore(anyMap());
         verify(fhirUtil, atLeastOnce()).getFhirClient(anyString());
     }
