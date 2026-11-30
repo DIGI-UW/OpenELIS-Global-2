@@ -702,6 +702,52 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void addingSamplingAndReferringAnIsolateNameItByLabel() {
+        String id = pick();
+        refer(List.of(id));
+        String tube = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()).getExternalId();
+
+        assertEquals("Gram stain for ISO-1: Gram negative", activity("ISOLATE_CREATED").getNote());
+        assertEquals("Isolate ISO-1 sample " + tube + " created for referral",
+                activity("ISOLATE_SAMPLE_CREATED").getNote());
+        assertTrue(activity("ISOLATE_REFERRED").getNote().startsWith("Isolate ISO-1 referred to M5 reference "));
+        for (String type : List.of("ISOLATE_CREATED", "ISOLATE_SAMPLE_CREATED", "ISOLATE_REFERRED")) {
+            assertFalse(type, activity(type).getNote().contains(id));
+            assertTrue(type, activity(type).getStructuredData().contains("\"isolateId\":\"" + id + "\""));
+        }
+    }
+
+    @Test
+    public void recordingAReceivedIsolatesOriginNamesItAndTheSender() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        var i = reload().isolates.getFirst();
+        var facility = new org.openelisglobal.organization.valueholder.Organization();
+        facility.setOrganizationName("M5 sender " + UUID.randomUUID());
+        facility.setIsActive("Y");
+        facility.setMlsSentinelLabFlag("N");
+        facility.setSysUserId(writer);
+        organizations.insert(facility);
+        var origin = new MicroIsolateWorkspaceRequestForm();
+        origin.originalSpecimenTypeId = c.getSampleTypeId();
+        origin.sendingOrganizationId = facility.getId();
+        origin.reportedOrganismId = organismA;
+
+        workspace.act(c.getId(), i.id(), "received-origin", origin, writer);
+
+        var recorded = activity("RECEIVED_ISOLATE_ORIGIN");
+        assertEquals("Isolate ISO-1 received from " + facility.getOrganizationName(), recorded.getNote());
+        assertTrue(recorded.getStructuredData().contains("\"isolateId\":\"" + i.id() + "\""));
+    }
+
+    private MicroCaseActivity activity(String type) {
+        return activities.getByCaseId(c.getId()).stream().filter(a -> type.equals(a.getActivityType())).findFirst()
+                .orElseThrow();
+    }
+
+    @Test
     public void identificationActivityNamesTheOrganisms() {
         String id = pick();
         workspace.act(c.getId(), id, "identify", identification(id, organismA), writer);
