@@ -15,7 +15,6 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.exception.LocalizedValidationException;
 import org.openelisglobal.inventory.dao.InventoryLotDAO;
-import org.openelisglobal.inventory.valueholder.InventoryEnums.ItemType;
 import org.openelisglobal.inventory.valueholder.InventoryEnums.LotStatus;
 import org.openelisglobal.inventory.valueholder.InventoryEnums.QCStatus;
 import org.openelisglobal.inventory.valueholder.InventoryItem;
@@ -46,7 +45,6 @@ public class InventoryFefoExpiryIntegrationTest extends BaseWebContextSensitiveT
         InventoryItem item = new InventoryItem();
         item.setFhirUuid(UUID.randomUUID());
         item.setName("FEFO expiry fixture " + UUID.randomUUID());
-        item.setItemType(ItemType.REAGENT);
         item.setUnits("tests");
         item.setLowStockThreshold(5);
         item.setIsActive("Y");
@@ -143,6 +141,24 @@ public class InventoryFefoExpiryIntegrationTest extends BaseWebContextSensitiveT
                 inventoryLotService.get(expiredId).getCurrentQuantity());
         assertEquals("the usable lot absorbs the whole consumption", Double.valueOf(6),
                 inventoryLotService.get(usableId).getCurrentQuantity());
+    }
+
+    /**
+     * OGC-1200: a test uses a fraction of a reagent unit (0.5 mL per test on the
+     * Test Catalog); recording that use failed validation because a use had to be
+     * at least one unit.
+     */
+    @Test
+    public void consumeInventoryFEFO_recordsTheFractionOfAUnitATestUses() {
+        Long lotId = createLot("HALF-UNITS", 10, daysFromNow(30));
+
+        inventoryManagementService.consumeInventoryFEFO(itemId, 0.5, null, null, SYS_USER_ID);
+
+        assertEquals(Double.valueOf(9.5), inventoryLotService.get(lotId).getCurrentQuantity());
+        assertEquals(Double.valueOf(0.5),
+                jdbcTemplate.queryForObject(
+                        "SELECT CAST(quantity_used AS double precision) FROM clinlims.inventory_usage WHERE lot_id = ?",
+                        Double.class, lotId));
     }
 
     @Test
