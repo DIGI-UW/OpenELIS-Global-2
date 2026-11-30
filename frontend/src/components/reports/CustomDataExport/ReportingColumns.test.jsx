@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { IntlProvider } from "react-intl";
+import { vi } from "vitest";
 import ReportingColumns from "./ReportingColumns";
 
 // Reporting field labels arrive from the server in English. They are resolved
@@ -58,4 +59,22 @@ test("a catalog field is found and shown by its translated label", () => {
 test("a database-derived field keeps the label the server sent", () => {
   searchFor("malaria");
   expect(screen.getByText("Malaria")).toBeInTheDocument();
+});
+
+test("a database-derived field asks the catalog for no translation", () => {
+  const onError = vi.fn();
+  render(
+    <IntlProvider
+      locale="fr"
+      defaultLocale="en"
+      messages={messages}
+      onError={onError}
+    >
+      <ReportingColumns fields={fields} selected={[]} onChange={() => {}} />
+    </IntlProvider>,
+  );
+  const missing = onError.mock.calls
+    .map(([error]) => String(error?.message))
+    .filter((message) => message.includes("reporting.field."));
+  expect(missing).toEqual([]);
 });

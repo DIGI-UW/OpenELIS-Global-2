@@ -16,16 +16,16 @@ export default function ReportingColumns({ fields, selected, onChange }) {
   // Labels arrive from the server in English. Resolve them here so the browse
   // list, search, the selected list and the announcements all read the same
   // localized text. Fields built from the database (test:, component:,
-  // observation:) have no catalog key, so the server label stands in.
+  // observation:) have no catalog key, so the server label stands in; asking
+  // for them anyway logs a missing-translation error per field.
   const localizedFields = useMemo(
     () =>
-      fields.map((field) => ({
-        ...field,
-        label: intl.formatMessage({
-          id: `reporting.field.${field.id}`,
-          defaultMessage: field.label,
-        }),
-      })),
+      fields.map((field) => {
+        const id = `reporting.field.${field.id}`;
+        return intl.messages?.[id]
+          ? { ...field, label: intl.formatMessage({ id }) }
+          : field;
+      }),
     [fields, intl],
   );
   const groups = useMemo(() => {
