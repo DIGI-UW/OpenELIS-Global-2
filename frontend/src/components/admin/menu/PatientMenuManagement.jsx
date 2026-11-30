@@ -8,7 +8,6 @@ import {
   Grid,
   Column,
   Section,
-  Checkbox,
 } from "@carbon/react";
 import {
   getFromOpenElisServer,
@@ -81,7 +80,7 @@ function PatientMenuManagement() {
 
   useEffect(() => {
     componentMounted.current = true;
-    getFromOpenElisServer("/rest/menu/menu_patient", handleMenuItems);
+    getFromOpenElisServer("/rest/admin/menu/menu_patient", handleMenuItems);
     return () => {
       componentMounted.current = false;
     };

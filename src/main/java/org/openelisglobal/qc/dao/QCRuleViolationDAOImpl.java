@@ -23,7 +23,7 @@ public class QCRuleViolationDAOImpl extends BaseDAOImpl<QCRuleViolation, String>
     }
 
     @Override
-    public List<QCRuleViolation> findByInstrument(Integer instrumentId) throws LIMSRuntimeException {
+    public List<QCRuleViolation> findByInstrument(String instrumentId) throws LIMSRuntimeException {
         try {
             CriteriaBuilder cb = entityManager.getCriteriaBuilder();
             CriteriaQuery<QCRuleViolation> cq = cb.createQuery(QCRuleViolation.class);
@@ -65,7 +65,7 @@ public class QCRuleViolationDAOImpl extends BaseDAOImpl<QCRuleViolation, String>
     }
 
     @Override
-    public List<QCRuleViolation> findByInstrumentAndDateRange(Integer instrumentId, Timestamp startDate,
+    public List<QCRuleViolation> findByInstrumentAndDateRange(String instrumentId, Timestamp startDate,
             Timestamp endDate) throws LIMSRuntimeException {
         try {
             CriteriaBuilder cb = entityManager.getCriteriaBuilder();
@@ -82,7 +82,22 @@ public class QCRuleViolationDAOImpl extends BaseDAOImpl<QCRuleViolation, String>
     }
 
     @Override
-    public List<QCRuleViolation> findUnresolvedByInstrument(Integer instrumentId) throws LIMSRuntimeException {
+    public List<QCRuleViolation> findByDateRange(Timestamp startDate, Timestamp endDate) throws LIMSRuntimeException {
+        try {
+            CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+            CriteriaQuery<QCRuleViolation> cq = cb.createQuery(QCRuleViolation.class);
+            Root<QCRuleViolation> root = cq.from(QCRuleViolation.class);
+            cq.where(cb.greaterThanOrEqualTo(root.get("violationDateTime"), startDate),
+                    cb.lessThanOrEqualTo(root.get("violationDateTime"), endDate));
+            cq.orderBy(cb.desc(root.get("violationDateTime")));
+            return entityManager.createQuery(cq).getResultList();
+        } catch (RuntimeException e) {
+            throw new LIMSRuntimeException("Error retrieving QC violations by date range", e);
+        }
+    }
+
+    @Override
+    public List<QCRuleViolation> findUnresolvedByInstrument(String instrumentId) throws LIMSRuntimeException {
         try {
             CriteriaBuilder cb = entityManager.getCriteriaBuilder();
             CriteriaQuery<QCRuleViolation> cq = cb.createQuery(QCRuleViolation.class);

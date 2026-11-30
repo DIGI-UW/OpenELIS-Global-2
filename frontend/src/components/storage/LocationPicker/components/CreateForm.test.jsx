@@ -16,6 +16,7 @@ import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import CreateForm from "./CreateForm";
 import * as Utils from "../../../utils/Utils";
+import messages from "../../../../languages/en.json";
 
 vi.mock("../../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
@@ -138,6 +139,52 @@ describe("CreateForm — cascading dropdowns", () => {
   });
 });
 
+describe("CreateForm — translations", () => {
+  it("has an en.json message for every level label", () => {
+    mockRoomsApi([]);
+    const onError = vi.fn();
+    render(
+      <IntlProvider locale="en" messages={messages} onError={onError}>
+        <CreateForm selection={{}} onLevelChange={vi.fn()} />
+      </IntlProvider>,
+    );
+    const missing = onError.mock.calls
+      .map(([err]) => err)
+      .filter((err) => err.code === "MISSING_TRANSLATION")
+      .map((err) => err.descriptor?.id);
+    expect(missing).toEqual([]);
+  });
+
+  it("labels the device-type dropdown with a real prompt, not the raw pattern", () => {
+    Utils.getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.startsWith("/rest/storage/devices/types")) cb(["FREEZER"]);
+      else cb([]);
+    });
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CreateForm
+          selection={{ room: { id: 1, name: "Main Lab" } }}
+          onLevelChange={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /add new device/i }));
+
+    expect(screen.getByText("Select device type")).toBeInTheDocument();
+    expect(screen.queryByText("Select {level}")).not.toBeInTheDocument();
+  });
+
+  it("renders no 'Add new' buttons when allowCreate is false", () => {
+    mockRoomsApi([]);
+    renderWithIntl(
+      <CreateForm selection={{}} onLevelChange={vi.fn()} allowCreate={false} />,
+    );
+    expect(screen.queryAllByRole("button", { name: /add new/i })).toHaveLength(
+      0,
+    );
+  });
+});
+
 describe("CreateForm — inline create", () => {
   it("renders an 'Add new' button per level", () => {
     mockRoomsApi([]);
@@ -149,13 +196,17 @@ describe("CreateForm — inline create", () => {
     ).toBeGreaterThanOrEqual(5);
   });
 
-  it("opens an inline-create dialog when 'Add new' for Room is clicked", () => {
+  it("renders the inline-create form when 'Add new' for Room is clicked", () => {
     mockRoomsApi([]);
     renderWithIntl(<CreateForm selection={{}} onLevelChange={vi.fn()} />);
     const addButtons = screen.getAllByRole("button", { name: /add new/i });
     fireEvent.click(addButtons[0]);
-    // Carbon Modal renders role=dialog
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // The form is now rendered inline as a <section role="group"> directly
+    // under the corresponding level row (no nested Carbon Modal — that pattern
+    // had focus-trap conflicts with the outer LocationPickerModal).
+    expect(
+      screen.getByRole("group", { name: /create new room/i }),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText(/^name$/i)).toBeInTheDocument();
   });
 

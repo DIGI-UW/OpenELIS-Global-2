@@ -1,25 +1,22 @@
 package org.openelisglobal.storage.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.services.IStatusService;
-import org.openelisglobal.common.services.StatusService.SampleStatus;
-import org.openelisglobal.sampleitem.dao.SampleItemDAO;
-import org.openelisglobal.sampleitem.valueholder.SampleItem;
-import org.openelisglobal.storage.dao.SampleStorageAssignmentDAO;
+import org.openelisglobal.common.util.ControllerUtills;
 import org.openelisglobal.storage.form.SampleAssignmentForm;
 import org.openelisglobal.storage.form.SampleDisposalForm;
 import org.openelisglobal.storage.form.SampleMovementForm;
+import org.openelisglobal.storage.form.SampleUsageForm;
 import org.openelisglobal.storage.service.SampleStorageService;
 import org.openelisglobal.storage.service.StorageDashboardService;
 import org.openelisglobal.storage.service.StorageLocationService;
-import org.openelisglobal.storage.valueholder.SampleStorageAssignment;
 import org.openelisglobal.storage.valueholder.StorageDevice;
 import org.openelisglobal.storage.valueholder.StorageRack;
 import org.openelisglobal.storage.valueholder.StorageShelf;
@@ -55,12 +52,6 @@ public class SampleStorageRestController extends BaseRestController {
     private StorageLocationService storageLocationService;
 
     @Autowired
-    private SampleStorageAssignmentDAO sampleStorageAssignmentDAO;
-
-    @Autowired
-    private SampleItemDAO sampleItemDAO;
-
-    @Autowired
     private StorageDashboardService storageDashboardService;
 
     @Autowired
@@ -70,14 +61,14 @@ public class SampleStorageRestController extends BaseRestController {
      * Get all SampleItems with storage assignments GET /rest/storage/sample-items
      * Supports filtering by location and status (FR-065) Supports pagination
      * (OGC-150)
-     * 
+     *
      * Response fields: - id: Numeric ID (String representation) - primary
      * identifier - sampleItemId: @deprecated Use 'id' field instead. Kept for
      * backward compatibility. - sampleItemExternalId: External ID - user-friendly
      * identifier (e.g., "EXT-1765401458866") - sampleAccessionNumber: Parent Sample
      * accession number - status: Current status ("active" or "disposed") -
      * location: Hierarchical location path (e.g., "Main Lab > Freezer 1 > Shelf A")
-     * 
+     *
      * @param countOnly If "true", returns metrics only
      * @param location  Optional location filter (hierarchical path substring)
      * @param status    Optional status filter (active, disposed, etc.)
@@ -105,44 +96,8 @@ public class SampleStorageRestController extends BaseRestController {
             }
 
             if ("true".equals(countOnly)) {
-                // Return count metrics only
-                List<SampleStorageAssignment> allAssignments = sampleStorageAssignmentDAO.getAll();
-
-                long totalSampleItems = allAssignments.size();
-                long active = 0;
-                long disposed = 0;
-
-                // Load SampleItem for each assignment to check status
-                // sampleItem is now @Transient, so we need to load it manually
-                // assignment.getSampleItemId() is Integer, sampleItemDAO.get() expects String
-                for (SampleStorageAssignment assignment : allAssignments) {
-                    if (assignment.getSampleItemId() != null) {
-                        String sampleItemIdStr = assignment.getSampleItemId().toString();
-                        Optional<SampleItem> sampleItemOpt = sampleItemDAO.get(sampleItemIdStr);
-                        if (sampleItemOpt.isPresent()) {
-                            SampleItem sampleItem = sampleItemOpt.get();
-                            if (sampleItem.getStatusId() == null
-                                    || !statusService.matches(sampleItem.getStatusId(), SampleStatus.Disposed)) {
-                                active++;
-                            } else {
-                                disposed++;
-                            }
-                        }
-                    }
-                }
-
-                // Count unique storage locations (rooms, devices, shelves, racks)
-                long storageLocations = storageLocationService.getRooms().size()
-                        + storageLocationService.getAllDevices().size() + storageLocationService.getAllShelves().size()
-                        + storageLocationService.getAllRacks().size();
-
-                Map<String, Object> metrics = new HashMap<>();
-                metrics.put("totalSampleItems", totalSampleItems);
-                metrics.put("active", active);
-                metrics.put("disposed", disposed);
-                metrics.put("storageLocations", storageLocations);
-
-                List<Map<String, Object>> response = new ArrayList<>();
+                Map<String, Long> metrics = sampleStorageService.getStorageMetrics();
+                List<Map<String, Long>> response = new ArrayList<>();
                 response.add(metrics);
                 return ResponseEntity.ok(response);
             } else if (StringUtils.hasText(location) || StringUtils.hasText(status)) {
@@ -197,26 +152,14 @@ public class SampleStorageRestController extends BaseRestController {
     }
 
     /**
-     * Translate the internal raw-statusId {@code status} field on a sample map to
-     * the spec-compliant enum string before serializing to the client. Spec
-     * contract: specs/001-sample-storage/contracts/storage-api.json:862,885 —
-     * {@code "status": { "enum": ["active", "disposed"] }}. Filter logic in
+     * Translate the raw-statusId {@code status} field to the spec-compliant enum
+     * string before serializing to the client. Filter logic in
      * StorageDashboardServiceImpl still consumes the raw ID via
      * {@code statusService.matches}; this translation happens only at the response
      * boundary.
      */
     private void normalizeStatusForResponse(Map<String, Object> sample) {
-        Object raw = sample.get("status");
-        if (!(raw instanceof String) || ((String) raw).isEmpty()) {
-            sample.put("status", "active");
-            return;
-        }
-        String statusId = (String) raw;
-        if (statusService.matches(statusId, SampleStatus.Disposed)) {
-            sample.put("status", "disposed");
-        } else {
-            sample.put("status", "active");
-        }
+        SampleStatusResponse.normalize(sample, statusService);
     }
 
     /**
@@ -247,11 +190,32 @@ public class SampleStorageRestController extends BaseRestController {
     }
 
     /**
+     * OGC-649 (Storage audit-trail viewer, follow-up to OGC-60): list all
+     * movement-audit rows for a SampleItem in chronological order. Movements are
+     * insert-only per SampleStorageMovement entity (@Immutable); this endpoint is
+     * read-only. Returns an empty list (200) when the sample has no movements.
+     */
+    @GetMapping("/{sampleItemId}/movements")
+    public ResponseEntity<List<Map<String, Object>>> getSampleItemMovements(@PathVariable String sampleItemId) {
+        try {
+            if (sampleItemId == null || sampleItemId.trim().isEmpty()) {
+                return ResponseEntity.badRequest().build();
+            }
+            // OGC-738a: delegate to the service so each row also carries
+            // movedByUserName resolved from systemUserService.
+            return ResponseEntity.ok(sampleStorageService.getSampleItemMovementsWithUserNames(sampleItemId));
+        } catch (Exception e) {
+            logger.error("Error getting movements for SampleItem: " + sampleItemId, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    /**
      * Assign SampleItem to storage position POST /rest/storage/sample-items/assign
-     * 
+     *
      * Accepts: External ID, accession number, or numeric ID (flexible identifier
      * resolution via resolveSampleItem())
-     * 
+     *
      * @param form SampleAssignmentForm containing sampleItemId (flexible
      *             identifier), locationId, locationType, etc.
      * @return Assignment details including hierarchical location path
@@ -519,11 +483,11 @@ public class SampleStorageRestController extends BaseRestController {
     /**
      * Dispose SampleItem POST /rest/storage/sample-items/dispose Marks sample as
      * disposed and clears storage location
-     * 
+     *
      * Accepts: External ID, accession number, or numeric ID (flexible identifier
      * resolution via resolveSampleItem()) Response includes sampleItemId (numeric
      * ID) for consistency with other endpoints.
-     * 
+     *
      * @param form SampleDisposalForm containing sampleItemId (flexible identifier),
      *             reason, method, notes
      * @return Disposal details including previous location and disposal timestamp
@@ -535,6 +499,13 @@ public class SampleStorageRestController extends BaseRestController {
             if (logger.isDebugEnabled()) {
                 logger.debug("Disposing SampleItem {}: reason={}, method={}", form.getSampleItemId(), form.getReason(),
                         form.getMethod());
+            }
+
+            String sysUserId = ControllerUtills.getSysUserId();
+            if (sysUserId == null) {
+                Map<String, Object> error = new HashMap<>();
+                error.put("message", "Authentication required for disposal");
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
             }
 
             // Service layer handles all business logic
@@ -559,6 +530,59 @@ public class SampleStorageRestController extends BaseRestController {
             logger.error("Error disposing SampleItem", e);
             Map<String, Object> error = new HashMap<>();
             error.put("message", "An error occurred during disposal: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+        }
+    }
+
+    /**
+     * Record usage against a SampleItem's remaining quantity. POST
+     * /rest/storage/sample-items/record-usage
+     *
+     * <p>
+     * OGC-1026 (Results Entry v3 R7): partial use decrements the remaining quantity
+     * and answers 400 for an amount above it; {@code markUsedUp} zeroes it.
+     * Exhaustion is remaining == 0 — disposal remains an explicit follow-up via
+     * /dispose.
+     *
+     * @param form SampleUsageForm containing sampleItemId (flexible identifier),
+     *             amountUsed (decimal string, required unless markUsedUp),
+     *             markUsedUp
+     * @return quantity snapshot: sampleItemId, quantity, remainingQuantity,
+     *         exhausted
+     */
+    @PostMapping("/record-usage")
+    public ResponseEntity<Map<String, Object>> recordSampleUsage(@Valid @RequestBody SampleUsageForm form,
+            HttpServletRequest request) {
+        try {
+            String sysUserId = ControllerUtills.getSysUserId(request);
+            if (sysUserId == null) {
+                Map<String, Object> error = new HashMap<>();
+                error.put("message", "Authentication required for recording usage");
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
+            }
+
+            java.math.BigDecimal amountUsed = null;
+            if (form.getAmountUsed() != null && !form.getAmountUsed().trim().isEmpty()) {
+                try {
+                    amountUsed = new java.math.BigDecimal(form.getAmountUsed().trim());
+                } catch (NumberFormatException e) {
+                    Map<String, Object> error = new HashMap<>();
+                    error.put("message", "Amount used must be a number");
+                    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+                }
+            }
+
+            Map<String, Object> response = sampleStorageService.recordSampleUsage(form.getSampleItemId(), amountUsed,
+                    form.isMarkUsedUp(), sysUserId);
+            return ResponseEntity.status(HttpStatus.OK).body(response);
+        } catch (org.openelisglobal.common.exception.LIMSRuntimeException | IllegalArgumentException e) {
+            Map<String, Object> error = new HashMap<>();
+            error.put("message", e.getMessage());
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+        } catch (Exception e) {
+            logger.error("Error recording usage for SampleItem", e);
+            Map<String, Object> error = new HashMap<>();
+            error.put("message", "An error occurred while recording usage: " + e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
         }
     }

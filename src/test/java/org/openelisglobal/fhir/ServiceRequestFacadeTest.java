@@ -12,8 +12,14 @@ import java.io.IOException;
 import java.util.Arrays;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory;
+import org.openelisglobal.common.provider.validation.IAccessionNumberGenerator;
+import org.openelisglobal.common.provider.validation.IAccessionNumberValidator;
+import org.openelisglobal.common.provider.validation.IAccessionNumberValidator.ValidationResults;
 import org.openelisglobal.fhir.providers.ServiceRequestProvider;
+import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -36,6 +42,25 @@ public class ServiceRequestFacadeTest extends BaseWebContextSensitiveTest {
     @Before
     public void setUp() throws Exception {
 
+        IAccessionNumberValidator mockValidator = Mockito.mock(IAccessionNumberValidator.class);
+        IAccessionNumberGenerator mockGenerator = Mockito.mock(IAccessionNumberGenerator.class);
+
+        Mockito.when(mockValidator.validFormat(Mockito.anyString(), Mockito.anyBoolean()))
+                .thenReturn(ValidationResults.SUCCESS);
+
+        Mockito.when(mockValidator.getMaxAccessionLength()).thenReturn(10);
+        Mockito.when(mockValidator.getMinAccessionLength()).thenReturn(5);
+
+        Mockito.when(mockGenerator.getChangeableLength()).thenReturn(5);
+        Mockito.when(mockGenerator.getInvarientLength()).thenReturn(5);
+
+        // AccessionNumberUtil resolves the factory from the Spring context on each
+        // call; AppTestConfig registers it as a Mockito mock. Stub that context
+        // bean rather than reflecting a (now removed) static field on the util.
+        AccessionNumberValidatorFactory mockFactory = SpringContext.getBean(AccessionNumberValidatorFactory.class);
+        Mockito.when(mockFactory.getValidator(Mockito.any())).thenReturn(mockValidator);
+        Mockito.when(mockFactory.getGenerator(Mockito.any())).thenReturn(mockGenerator);
+
         fhirServlet = new RestfulServer(FhirContext.forR4());
         fhirServlet.setResourceProviders(Arrays.asList(serviceRequestProvider));
 
@@ -45,7 +70,7 @@ public class ServiceRequestFacadeTest extends BaseWebContextSensitiveTest {
 
         objectMapper = new ObjectMapper();
         executeDataSetWithStateManagement("testdata/facade-servicerequest.xml");
-
+        ensureReferenceTables("PATIENT", "PERSON", "PATIENT_IDENTITY", "sample_human");
     }
 
     @Test
@@ -64,6 +89,7 @@ public class ServiceRequestFacadeTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void readPractitioner_withNonExistentId_shouldReturn404() throws Exception {
+
         String nonExistentUuid = "00000000-0000-0000-0000-000000000000";
         MockHttpServletRequest request = buildFhirRequest("GET", "/ServiceRequest/" + nonExistentUuid);
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -102,4 +128,5 @@ public class ServiceRequestFacadeTest extends BaseWebContextSensitiveTest {
         assertNotNull(response);
         org.junit.Assert.assertTrue(response.getStatus() != 404);
     }
+
 }

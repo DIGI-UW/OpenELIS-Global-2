@@ -7,11 +7,11 @@ import java.util.List;
  */
 public class InstrumentQCStatus {
 
-    private Integer instrumentId;
+    private String instrumentId;
     private String instrumentName;
     private String instrumentType;
     private String instrumentLocation;
-    private String complianceColor; // GREEN, YELLOW, RED
+    private String complianceColor; // GREEN, YELLOW, RED, NOT_CONFIGURED
     private int unresolvedRejections;
     private int unresolvedWarnings;
     private List<String> triggeredRules;
@@ -21,11 +21,11 @@ public class InstrumentQCStatus {
     private String lastViolationTime;
     private int activeControlLots;
 
-    public Integer getInstrumentId() {
+    public String getInstrumentId() {
         return instrumentId;
     }
 
-    public void setInstrumentId(Integer instrumentId) {
+    public void setInstrumentId(String instrumentId) {
         this.instrumentId = instrumentId;
     }
 

@@ -2,14 +2,16 @@ import React, { useState, useEffect } from "react";
 import {
   Dropdown,
   Button,
-  Modal,
   TextInput,
+  NumberInput,
   InlineNotification,
 } from "@carbon/react";
 import { Add } from "@carbon/icons-react";
 import { useIntl, FormattedMessage } from "react-intl";
 import { getFromOpenElisServer } from "../../../utils/Utils";
 import useCreateLocation from "../../pages/hooks/useCreateLocation";
+import { STORAGE_LEVELS } from "../../storageLevels";
+import "./CreateForm.css";
 
 /**
  * CreateForm — 5-level cascading dropdown UI for the LocationPicker.
@@ -34,64 +36,12 @@ import useCreateLocation from "../../pages/hooks/useCreateLocation";
  *   POST /rest/storage/{rooms|devices|shelves|racks|boxes}
  */
 
-// Backend naming inconsistency captured here so callers don't branch:
-//   - GET list parent param: "{parent}Id"   (e.g. roomId, deviceId)
-//   - POST body parent field: "parent{Parent}Id" (e.g. parentRoomId)
-//   - Identifier field: "name" for Room/Device, "label" for Shelf/Rack/Box
-const LEVELS = [
-  {
-    key: "room",
-    label: "Room",
-    labelId: "storage.nav.room",
-    endpoint: "rooms",
-    parentLevel: null,
-    listParam: null,
-    createParam: null,
-    createField: "name",
-  },
-  {
-    key: "device",
-    label: "Device",
-    labelId: "storage.nav.device",
-    endpoint: "devices",
-    parentLevel: "room",
-    listParam: "roomId",
-    createParam: "parentRoomId",
-    createField: "name",
-  },
-  {
-    key: "shelf",
-    label: "Shelf",
-    labelId: "storage.nav.shelf",
-    endpoint: "shelves",
-    parentLevel: "device",
-    listParam: "deviceId",
-    createParam: "parentDeviceId",
-    createField: "label",
-  },
-  {
-    key: "rack",
-    label: "Rack",
-    labelId: "storage.nav.rack",
-    endpoint: "racks",
-    parentLevel: "shelf",
-    listParam: "shelfId",
-    createParam: "parentShelfId",
-    createField: "label",
-  },
-  {
-    key: "box",
-    label: "Box",
-    labelId: "storage.nav.box",
-    endpoint: "boxes",
-    parentLevel: "rack",
-    listParam: "rackId",
-    createParam: "parentRackId",
-    createField: "label",
-  },
-];
-
-export default function CreateForm({ selection, onLevelChange }) {
+// allowCreate=false (OrderLabel) turns the cascade into a pick-only browser.
+export default function CreateForm({
+  selection,
+  onLevelChange,
+  allowCreate = true,
+}) {
   const intl = useIntl();
   const createLocation = useCreateLocation();
   const [options, setOptions] = useState({
@@ -101,12 +51,32 @@ export default function CreateForm({ selection, onLevelChange }) {
     rack: [],
     box: [],
   });
-  const [inlineCreate, setInlineCreate] = useState(null); // { level, name } | null
+  const [inlineCreate, setInlineCreate] = useState(null); // { level, name, type? } | null
   const [createError, setCreateError] = useState(null);
+  // Device types are pulled from the backend (StorageDevice.DeviceType enum)
+  // so adding/removing a value only touches the Java enum.
+  const [deviceTypes, setDeviceTypes] = useState([]);
+
+  useEffect(() => {
+    getFromOpenElisServer("/rest/storage/devices/types", (response) => {
+      if (Array.isArray(response)) {
+        setDeviceTypes(response);
+      }
+    });
+  }, []);
 
   const openInlineCreate = (level) => {
     setCreateError(null);
-    setInlineCreate({ level, name: "" });
+    setInlineCreate({
+      level,
+      name: "",
+      type: level === "device" ? "" : null,
+      // Box requires a code (10 chars max) and grid dimensions (rows/cols, min 1)
+      // per StorageBoxForm validation. Picker collects them inline.
+      ...(level === "box"
+        ? { code: "", rows: "", columns: "" }
+        : { code: null, rows: null, columns: null }),
+    });
   };
 
   const closeInlineCreate = () => {
@@ -194,17 +164,49 @@ export default function CreateForm({ selection, onLevelChange }) {
 
   const handleCreate = async () => {
     if (!inlineCreate || !inlineCreate.name.trim()) return;
-    const { level, name } = inlineCreate;
-    const meta = LEVELS.find((l) => l.key === level);
+    const { level, name, type, code, rows, columns } = inlineCreate;
+    // Device requires a type per StorageDeviceForm validation; refuse to
+    // submit without one (the Create button is also disabled in that state).
+    if (level === "device" && !type) return;
+    // Box requires a non-blank code and grid dimensions ≥ 1 per StorageBoxForm.
+    if (
+      level === "box" &&
+      (!code?.trim() ||
+        !Number.isInteger(Number(rows)) ||
+        Number(rows) < 1 ||
+        !Number.isInteger(Number(columns)) ||
+        Number(columns) < 1)
+    ) {
+      return;
+    }
+    const meta = STORAGE_LEVELS.find((l) => l.key === level);
     // Map to the right backend field — Room/Device use `name`,
-    // Shelf/Rack/Box use `label` (see LEVELS.createField).
-    const body = { [meta.createField]: name.trim(), active: true };
+    // Shelf/Rack/Box use `label` (see storageLevels.nameField).
+    const body = { [meta.nameField]: name.trim(), active: true };
+    if (level === "device") {
+      body.type = type;
+    }
+    if (level === "box") {
+      body.code = code.trim();
+      body.rows = Number(rows);
+      body.columns = Number(columns);
+    }
+    if (level === "rack") {
+      // storage_rack.code is NOT NULL on the DB. Derive a code from the
+      // label here on the frontend (uppercase, alnum only, max 10 chars)
+      // so the picker doesn't fail with a constraint error.
+      body.code = name
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 10);
+    }
     // Devices/shelves/racks/boxes need their parent id; the picker
     // disables the "Add new" button until the parent is selected so we
     // can rely on it being present here. Backend uses `parent{Parent}Id`
     // for POST bodies (distinct from GET's `{parent}Id` query param).
-    if (meta.parentLevel) {
-      body[meta.createParam] = selection[meta.parentLevel].id;
+    if (meta.parentKey) {
+      body[meta.parentField] = selection[meta.parentKey].id;
     }
     try {
       const response = await createLocation(meta.endpoint, body);
@@ -226,10 +228,159 @@ export default function CreateForm({ selection, onLevelChange }) {
     }
   };
 
+  // Inline create form, rendered directly under the row whose "Add new"
+  // button opened it. No nested Carbon Modal — modal-on-modal violates
+  // Carbon's design guidance and produces fighting sentinel focus traps
+  // that leave inner inputs unfocusable.
+  const renderInlineCreate = () => {
+    const levelMeta = STORAGE_LEVELS.find((l) => l.key === inlineCreate.level);
+    const heading = intl.formatMessage(
+      {
+        id: "storage.picker.inlineCreate.heading",
+        defaultMessage: "Create new {level}",
+      },
+      {
+        level: intl
+          .formatMessage({
+            id: levelMeta.labelId,
+            defaultMessage: levelMeta.label,
+          })
+          .toLowerCase(),
+      },
+    );
+    const submitDisabled =
+      !inlineCreate.name.trim() ||
+      (inlineCreate.level === "device" && !inlineCreate.type) ||
+      (inlineCreate.level === "box" &&
+        (!inlineCreate.code?.trim() ||
+          !(Number(inlineCreate.rows) >= 1) ||
+          !(Number(inlineCreate.columns) >= 1)));
+    return (
+      <section
+        className="storage-location-picker-inline-create"
+        role="group"
+        aria-label={heading}
+      >
+        <h5>{heading}</h5>
+        {createError && (
+          <InlineNotification
+            kind="error"
+            role="alert"
+            lowContrast
+            hideCloseButton
+            title={intl.formatMessage({
+              id: "storage.picker.inlineCreate.error.title",
+              defaultMessage: "Could not create location",
+            })}
+            subtitle={createError}
+          />
+        )}
+        <TextInput
+          id="location-picker-inline-create-name"
+          labelText={intl.formatMessage({
+            id: "label.name",
+            defaultMessage: "Name",
+          })}
+          value={inlineCreate.name}
+          onChange={(e) =>
+            setInlineCreate({ ...inlineCreate, name: e.target.value })
+          }
+        />
+        {inlineCreate.level === "device" && (
+          <Dropdown
+            id="location-picker-inline-create-device-type"
+            titleText={intl.formatMessage({
+              id: "storage.device.type",
+              defaultMessage: "Device type",
+            })}
+            label={intl.formatMessage({
+              id: "storage.picker.selectDeviceType",
+              defaultMessage: "Select device type",
+            })}
+            items={deviceTypes}
+            itemToString={(item) => item || ""}
+            selectedItem={inlineCreate.type || null}
+            onChange={({ selectedItem }) =>
+              setInlineCreate({
+                ...inlineCreate,
+                type: selectedItem || "",
+              })
+            }
+          />
+        )}
+        {inlineCreate.level === "box" && (
+          <>
+            <TextInput
+              id="location-picker-inline-create-box-code"
+              labelText={intl.formatMessage({
+                id: "label.code",
+                defaultMessage: "Code",
+              })}
+              helperText={intl.formatMessage({
+                id: "storage.box.code.helper",
+                defaultMessage: "Up to 10 characters",
+              })}
+              maxLength={10}
+              value={inlineCreate.code || ""}
+              onChange={(e) =>
+                setInlineCreate({ ...inlineCreate, code: e.target.value })
+              }
+            />
+            <NumberInput
+              id="location-picker-inline-create-box-rows"
+              label={intl.formatMessage({
+                id: "storage.box.rows",
+                defaultMessage: "Rows",
+              })}
+              min={1}
+              value={inlineCreate.rows === "" ? "" : Number(inlineCreate.rows)}
+              onChange={(_e, { value }) =>
+                setInlineCreate({ ...inlineCreate, rows: value })
+              }
+            />
+            <NumberInput
+              id="location-picker-inline-create-box-columns"
+              label={intl.formatMessage({
+                id: "storage.box.columns",
+                defaultMessage: "Columns",
+              })}
+              min={1}
+              value={
+                inlineCreate.columns === "" ? "" : Number(inlineCreate.columns)
+              }
+              onChange={(_e, { value }) =>
+                setInlineCreate({ ...inlineCreate, columns: value })
+              }
+            />
+          </>
+        )}
+        <div className="storage-location-picker-inline-create-actions">
+          <Button
+            kind="primary"
+            size="sm"
+            onClick={handleCreate}
+            disabled={submitDisabled}
+          >
+            <FormattedMessage
+              id="label.button.create"
+              defaultMessage="Create"
+            />
+          </Button>
+          <Button kind="ghost" size="sm" onClick={closeInlineCreate}>
+            <FormattedMessage
+              id="label.button.cancel"
+              defaultMessage="Cancel"
+            />
+          </Button>
+        </div>
+      </section>
+    );
+  };
+
   return (
     <div className="storage-location-picker-create-form">
-      {LEVELS.map(({ key, label, labelId, parentLevel }) => {
-        const parentValue = parentLevel ? selection[parentLevel] : true;
+      {STORAGE_LEVELS.map(({ key, label, labelId, parentKey }) => {
+        const parentValue = parentKey ? selection[parentKey] : true;
         const enabled = parentValue != null;
         const items = options[key] || [];
         const levelLabel = intl.formatMessage({
@@ -237,108 +388,58 @@ export default function CreateForm({ selection, onLevelChange }) {
           defaultMessage: label,
         });
         return (
-          <div key={key} className="storage-location-picker-create-row">
-            <Dropdown
-              id={`location-picker-${key}`}
-              titleText={levelLabel}
-              label={intl.formatMessage(
-                {
-                  id: "storage.picker.select",
-                  defaultMessage: "Select {level}",
-                },
-                { level: levelLabel.toLowerCase() },
-              )}
-              items={items}
-              itemToString={(item) =>
-                item ? item.name || item.label || "" : ""
-              }
-              selectedItem={selection[key] || null}
-              disabled={!enabled}
-              onChange={({ selectedItem }) => {
-                onLevelChange(
-                  key,
-                  selectedItem
-                    ? {
-                        id: selectedItem.id,
-                        name: selectedItem.name || selectedItem.label,
-                      }
-                    : undefined,
-                );
-              }}
-            />
-            <Button
-              kind="ghost"
-              size="sm"
-              renderIcon={Add}
-              disabled={!enabled}
-              onClick={() => openInlineCreate(key)}
-            >
-              <FormattedMessage
-                id="storage.picker.addNew"
-                defaultMessage="Add new"
+          <React.Fragment key={key}>
+            <div className="storage-location-picker-create-row">
+              <Dropdown
+                id={`location-picker-${key}`}
+                titleText={levelLabel}
+                label={intl.formatMessage(
+                  {
+                    id: "storage.picker.select",
+                    defaultMessage: "Select {level}",
+                  },
+                  { level: levelLabel.toLowerCase() },
+                )}
+                items={items}
+                itemToString={(item) =>
+                  item ? item.name || item.label || "" : ""
+                }
+                selectedItem={selection[key] || null}
+                disabled={!enabled}
+                onChange={({ selectedItem }) => {
+                  onLevelChange(
+                    key,
+                    selectedItem
+                      ? {
+                          id: selectedItem.id,
+                          name: selectedItem.name || selectedItem.label,
+                        }
+                      : undefined,
+                  );
+                }}
               />
-            </Button>
-          </div>
+              {allowCreate && (
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  renderIcon={Add}
+                  disabled={!enabled}
+                  onClick={() => openInlineCreate(key)}
+                >
+                  {intl.formatMessage(
+                    {
+                      id: "storage.picker.addNewLevel",
+                      defaultMessage: "Add new {level}",
+                    },
+                    { level: levelLabel },
+                  )}
+                </Button>
+              )}
+            </div>
+            {allowCreate && inlineCreate?.level === key && renderInlineCreate()}
+          </React.Fragment>
         );
       })}
-
-      {inlineCreate && (
-        <Modal
-          open
-          modalHeading={intl.formatMessage(
-            {
-              id: "storage.picker.inlineCreate.heading",
-              defaultMessage: "Create new {level}",
-            },
-            {
-              level: intl
-                .formatMessage({
-                  id: LEVELS.find((l) => l.key === inlineCreate.level).labelId,
-                  defaultMessage: LEVELS.find(
-                    (l) => l.key === inlineCreate.level,
-                  ).label,
-                })
-                .toLowerCase(),
-            },
-          )}
-          primaryButtonText={intl.formatMessage({
-            id: "label.button.create",
-            defaultMessage: "Create",
-          })}
-          secondaryButtonText={intl.formatMessage({
-            id: "label.button.cancel",
-            defaultMessage: "Cancel",
-          })}
-          onRequestSubmit={handleCreate}
-          onRequestClose={closeInlineCreate}
-          onSecondarySubmit={closeInlineCreate}
-        >
-          {createError && (
-            <InlineNotification
-              kind="error"
-              role="alert"
-              lowContrast
-              hideCloseButton
-              title={intl.formatMessage({
-                id: "storage.picker.inlineCreate.error.title",
-                defaultMessage: "Could not create location",
-              })}
-              subtitle={createError}
-            />
-          )}
-          <TextInput
-            id="location-picker-inline-create-name"
-            labelText={intl.formatMessage({
-              id: "label.name",
-              defaultMessage: "Name",
-            })}
-            value={inlineCreate.name}
-            onChange={(e) =>
-              setInlineCreate({ ...inlineCreate, name: e.target.value })
-            }
-          />
-        </Modal>
-      )}
     </div>
   );
 }

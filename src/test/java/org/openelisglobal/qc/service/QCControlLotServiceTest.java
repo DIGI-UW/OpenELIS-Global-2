@@ -33,6 +33,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 public class QCControlLotServiceTest {
 
     @Mock
+    private org.openelisglobal.test.service.TestService testService;
+
+    @Mock
     private QCControlLotDAO controlLotDAO;
 
     @Mock
@@ -49,13 +52,28 @@ public class QCControlLotServiceTest {
 
     private QCControlLot testControlLot;
 
+    @Test
+    public void instrumentLotsIncludeTheirMappedTestName() {
+        QCControlLot secondLot = QCControlLotBuilder.create().withId("second-lot").withTestId("1").build();
+        when(controlLotDAO.getActiveByInstrument("1")).thenReturn(List.of(testControlLot, secondLot));
+        org.openelisglobal.test.valueholder.Test test = mock(org.openelisglobal.test.valueholder.Test.class);
+        when(test.getId()).thenReturn("1");
+        when(test.getLocalizedName()).thenReturn("Hemoglobin");
+        when(testService.getTestsByIds(List.of("1"))).thenReturn(List.of(test));
+        assertEquals("Hemoglobin", controlLotService.getActiveControlLotsByInstrument("1").get(0).getTestName());
+        assertEquals("Hemoglobin", secondLot.getTestName());
+        verify(testService).getTestsByIds(List.of("1"));
+        verifyNoMoreInteractions(testService);
+    }
+
     @Before
     public void setUp() {
-        // Inject the mocked statisticsDAO into the real validator
+        // Inject the mocked DAOs into the real validator
         ReflectionTestUtils.setField(validator, "statisticsDAO", statisticsDAO);
+        ReflectionTestUtils.setField(validator, "controlLotDAO", controlLotDAO);
 
         testControlLot = QCControlLotBuilder.create().withId("test-lot-1").withProductName("Hematology Control Level 1")
-                .withLotNumber("LOT-2025-001").withTestId(1).withInstrumentId(1).build();
+                .withLotNumber("LOT-2025-001").withTestId("1").withInstrumentId("1").build();
     }
 
     /**
@@ -136,6 +154,116 @@ public class QCControlLotServiceTest {
     }
 
     /**
+     * A second live lot with the same (lotNumber, testId, controlLevel) must be
+     * refused before insert — duplicate rows split the lot's statistics between two
+     * controlLotIds.
+     */
+    @Test
+    public void testCreateControlLot_DuplicateLiveLot_ShouldThrowAndNotInsert() {
+        // Arrange: an ACTIVE lot with the same uniqueness key already exists
+        QCControlLot duplicate = QCControlLotBuilder.create().withId("new-lot").withLotNumber("UAT-BENCH-13")
+                .withTestId("13").withControlLevel("NORMAL").withCalculationMethod("MANUFACTURER_FIXED")
+                .withManufacturerValues(100.0, 5.0).build();
+        QCControlLot existing = QCControlLotBuilder.create().withId("existing-lot").withLotNumber("UAT-BENCH-13")
+                .withTestId("13").withControlLevel("NORMAL").withStatus("ACTIVE").build();
+        when(controlLotDAO.getNonExpiredByLotTestAndLevel("UAT-BENCH-13", "13", "NORMAL"))
+                .thenReturn(Arrays.asList(existing));
+
+        // Act + Assert
+        try {
+            controlLotService.createControlLot(duplicate);
+            fail("Expected IllegalArgumentException for duplicate live lot");
+        } catch (IllegalArgumentException e) {
+            assertTrue("Message should name the conflicting lot number: " + e.getMessage(),
+                    e.getMessage().contains("UAT-BENCH-13"));
+            assertTrue("Message should name the conflicting lot's status: " + e.getMessage(),
+                    e.getMessage().contains("ACTIVE"));
+        }
+        verify(controlLotDAO, never()).insert(any(QCControlLot.class));
+    }
+
+    /**
+     * On update, the lot's own row is not a duplicate of itself.
+     */
+    @Test
+    public void testUpdateControlLot_OnlyMatchIsItself_ShouldNotThrow() {
+        QCControlLot lot = QCControlLotBuilder.create().withId("self-lot").withLotNumber("UAT-BENCH-13")
+                .withTestId("13").withControlLevel("NORMAL").withCalculationMethod("MANUFACTURER_FIXED")
+                .withManufacturerValues(100.0, 5.0).withStatus("ESTABLISHMENT").build();
+        when(controlLotDAO.getNonExpiredByLotTestAndLevel("UAT-BENCH-13", "13", "NORMAL"))
+                .thenReturn(Arrays.asList(lot));
+        when(controlLotDAO.insert(any(QCControlLot.class))).thenReturn("self-lot");
+        when(controlLotDAO.get("self-lot")).thenReturn(Optional.of(lot));
+        when(statisticsDAO.findLatestByControlLot("self-lot"))
+                .thenReturn(new org.openelisglobal.qc.valueholder.QCStatistics());
+
+        controlLotService.createControlLot(lot);
+
+        // The write going through is the claim; the returned lot is the one this
+        // test handed the stubbed DAO, so it says nothing.
+        verify(controlLotDAO, times(1)).insert(any(QCControlLot.class));
+    }
+
+    /**
+     * Releases before the uniqueness rule kept one live row of the same lot per
+     * instrument, and upgraded sites still hold those pairs. Editing one of them
+     * adds no live row to the key, so it must go through.
+     */
+    @Test
+    public void testUpdateControlLot_UpgradedDuplicateKeepsItsKey_ShouldNotThrow() {
+        QCControlLot lot = QCControlLotBuilder.create().withId("lot-analyzer-a").withLotNumber("QC-LOT-777")
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus("ACTIVE").build();
+        QCControlLot twin = QCControlLotBuilder.create().withId("lot-analyzer-b").withLotNumber("QC-LOT-777")
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus("ACTIVE").build();
+        when(controlLotDAO.isStoredLiveUnderKey("lot-analyzer-a", "QC-LOT-777", "5", "NORMAL")).thenReturn(true);
+        lenient().when(controlLotDAO.getNonExpiredByLotTestAndLevel("QC-LOT-777", "5", "NORMAL"))
+                .thenReturn(Arrays.asList(lot, twin));
+        when(statisticsDAO.findLatestByControlLot("lot-analyzer-a"))
+                .thenReturn(new org.openelisglobal.qc.valueholder.QCStatistics());
+
+        validator.validate(lot);
+    }
+
+    /**
+     * Retiring a lot never adds a live row, so it is allowed even while its twin is
+     * live — the duplicate message itself tells the user to retire one of them.
+     */
+    @Test
+    public void testUpdateControlLot_RetireUpgradedDuplicate_ShouldNotThrow() {
+        QCControlLot lot = QCControlLotBuilder.create().withId("lot-analyzer-a").withLotNumber("QC-LOT-777")
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus("EXPIRED").build();
+        QCControlLot twin = QCControlLotBuilder.create().withId("lot-analyzer-b").withLotNumber("QC-LOT-777")
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus("ACTIVE").build();
+        lenient().when(controlLotDAO.getNonExpiredByLotTestAndLevel("QC-LOT-777", "5", "NORMAL"))
+                .thenReturn(Arrays.asList(twin));
+
+        validator.validate(lot);
+    }
+
+    /**
+     * Moving a lot onto a key another live lot already holds adds a live row to
+     * that key, so it is still refused.
+     */
+    @Test
+    public void testUpdateControlLot_MovedOntoALiveKey_ShouldThrow() {
+        QCControlLot lot = QCControlLotBuilder.create().withId("lot-analyzer-a").withLotNumber("QC-LOT-888")
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus("ACTIVE").build();
+        QCControlLot other = QCControlLotBuilder.create().withId("lot-other").withLotNumber("QC-LOT-888")
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus("ACTIVE").build();
+        when(controlLotDAO.getNonExpiredByLotTestAndLevel("QC-LOT-888", "5", "NORMAL"))
+                .thenReturn(Arrays.asList(other));
+        when(statisticsDAO.findLatestByControlLot("lot-analyzer-a"))
+                .thenReturn(new org.openelisglobal.qc.valueholder.QCStatistics());
+
+        try {
+            validator.validate(lot);
+            fail("Expected IllegalArgumentException for a lot moved onto a live key");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("QC-LOT-888"));
+        }
+    }
+
+    /**
      * Test activating a control lot in establishment phase Per US6: Should
      * transition from ESTABLISHMENT to ACTIVE
      */
@@ -189,16 +317,16 @@ public class QCControlLotServiceTest {
         // Arrange
         QCControlLot activeLot1 = QCControlLotBuilder.create().withId("lot-1").asActive().build();
         QCControlLot activeLot2 = QCControlLotBuilder.create().withId("lot-2").asActive().build();
-        when(controlLotDAO.getActiveByTestAndInstrument(1, 1)).thenReturn(Arrays.asList(activeLot1, activeLot2));
+        when(controlLotDAO.getActiveByTestAndInstrument("1", "1")).thenReturn(Arrays.asList(activeLot1, activeLot2));
 
         // Act
-        List<QCControlLot> results = controlLotService.getActiveControlLots(1, 1);
+        List<QCControlLot> results = controlLotService.getActiveControlLots("1", "1");
 
         // Assert — service returns exactly what DAO returns
         assertEquals("Should return 2 lots from DAO", 2, results.size());
         assertEquals("lot-1", results.get(0).getId());
         assertEquals("lot-2", results.get(1).getId());
-        verify(controlLotDAO).getActiveByTestAndInstrument(1, 1);
+        verify(controlLotDAO).getActiveByTestAndInstrument("1", "1");
     }
 
     /**
@@ -257,14 +385,14 @@ public class QCControlLotServiceTest {
         Timestamp pastDate = new Timestamp(System.currentTimeMillis() - 86400000L); // Yesterday
         testControlLot.setStatus("ACTIVE");
         testControlLot.setExpirationDate(pastDate);
-        when(controlLotDAO.getActiveByTestAndInstrument(1, 1)).thenReturn(Arrays.asList(testControlLot));
+        when(controlLotDAO.getActiveByTestAndInstrument("1", "1")).thenReturn(Arrays.asList(testControlLot));
         when(controlLotDAO.update(any(QCControlLot.class))).thenReturn(testControlLot);
 
         // Act
-        controlLotService.checkAndExpireLots(1, 1);
+        controlLotService.checkAndExpireLots("1", "1");
 
         // Assert
-        verify(controlLotDAO, times(1)).getActiveByTestAndInstrument(1, 1);
+        verify(controlLotDAO, times(1)).getActiveByTestAndInstrument("1", "1");
         verify(controlLotDAO, times(1)).update(argThat(lot -> "EXPIRED".equals(lot.getStatus())));
     }
 
@@ -277,11 +405,11 @@ public class QCControlLotServiceTest {
     @Test
     public void testCreateControlLot_ShouldSeedRuleConfigsWhenNoneExist() {
         // Arrange
-        QCControlLot lot = QCControlLotBuilder.create().withId("lot-seed-1").withTestId(5).withInstrumentId(10)
+        QCControlLot lot = QCControlLotBuilder.create().withId("lot-seed-1").withTestId("5").withInstrumentId("10")
                 .withCalculationMethod("INITIAL_RUNS").withInitialRunsCount(20).build();
         when(controlLotDAO.insert(any(QCControlLot.class))).thenReturn("lot-seed-1");
         when(controlLotDAO.get("lot-seed-1")).thenReturn(Optional.of(lot));
-        when(ruleConfigService.findByTestAndInstrument(5, 10)).thenReturn(Arrays.asList());
+        when(ruleConfigService.findByTestAndInstrument("5", "10")).thenReturn(Arrays.asList());
 
         // Act
         QCControlLot result = controlLotService.createControlLot(lot);
@@ -291,8 +419,8 @@ public class QCControlLotServiceTest {
         assertEquals("lot-seed-1", result.getId());
 
         // Assert — should check for existing configs and create defaults
-        verify(ruleConfigService).findByTestAndInstrument(5, 10);
-        verify(ruleConfigService).createDefaultConfig(5, 10);
+        verify(ruleConfigService).findByTestAndInstrument("5", "10");
+        verify(ruleConfigService).createDefaultConfig("5", "10");
     }
 
     /**
@@ -302,7 +430,7 @@ public class QCControlLotServiceTest {
     @Test
     public void testCreateControlLot_ShouldNotReseedRuleConfigsWhenAlreadyExist() {
         // Arrange
-        QCControlLot lot = QCControlLotBuilder.create().withId("lot-seed-2").withTestId(5).withInstrumentId(10)
+        QCControlLot lot = QCControlLotBuilder.create().withId("lot-seed-2").withTestId("5").withInstrumentId("10")
                 .withCalculationMethod("INITIAL_RUNS").withInitialRunsCount(20).build();
         when(controlLotDAO.insert(any(QCControlLot.class))).thenReturn("lot-seed-2");
         when(controlLotDAO.get("lot-seed-2")).thenReturn(Optional.of(lot));
@@ -310,14 +438,14 @@ public class QCControlLotServiceTest {
         // Existing configs already present
         WestgardRuleConfig existingConfig = new WestgardRuleConfig();
         existingConfig.setRuleCode("1₃ₛ");
-        when(ruleConfigService.findByTestAndInstrument(5, 10)).thenReturn(Arrays.asList(existingConfig));
+        when(ruleConfigService.findByTestAndInstrument("5", "10")).thenReturn(Arrays.asList(existingConfig));
 
         // Act
         controlLotService.createControlLot(lot);
 
         // Assert — should check but NOT create
-        verify(ruleConfigService).findByTestAndInstrument(5, 10);
-        verify(ruleConfigService, never()).createDefaultConfig(anyInt(), anyInt());
+        verify(ruleConfigService).findByTestAndInstrument("5", "10");
+        verify(ruleConfigService, never()).createDefaultConfig(anyString(), anyString());
     }
 
 }

@@ -13,6 +13,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.qa.security.QaPermissions;
+import org.openelisglobal.qc.dto.BenchQcSummaryRow;
 import org.openelisglobal.qc.dto.InstrumentQCStatus;
 import org.openelisglobal.qc.dto.QCDashboardSummary;
 import org.openelisglobal.qc.dto.RuleConfigSummary;
@@ -24,11 +26,13 @@ import org.openelisglobal.qc.service.QCDashboardService;
 import org.openelisglobal.qc.service.QCStatisticsService;
 import org.openelisglobal.qc.service.WestgardRuleConfigService;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCSource;
 import org.openelisglobal.qc.valueholder.QCStatistics;
 import org.openelisglobal.qc.valueholder.WestgardRuleConfig;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,12 +52,13 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/qc")
+@PreAuthorize("hasRole('ADMIN')")
 public class QCRestController extends BaseRestController {
 
     private static final String[] ALLOWED_FIELDS = new String[] { "id", "productName", "lotNumber", "manufacturer",
             "controlLevel", "testId", "instrumentId", "calculationMethod", "initialRunsCount", "manufacturerMean",
             "manufacturerStdDev", "activationDate", "expirationDate", "status", "unitOfMeasure", "internalNotes",
-            "externalNotes" };
+            "externalNotes", "qcFrequencyType", "qcFrequencyHours", "shiftDefinitionHours", "qcRequired" };
 
     @Autowired
     private QCControlLotService controlLotService;
@@ -73,14 +78,39 @@ public class QCRestController extends BaseRestController {
     }
 
     /**
-     * Get all active control lots for a specific test and instrument. GET
-     * /rest/qc/controlLots?testId={testId}&instrumentId={instrumentId}
+     * Get active control lots. GET
+     * /rest/qc/controlLots?[instrumentId={instrumentId}][&testId={testId}]
+     *
+     * <p>
+     * Both parameters are optional but at least one is required:
+     * <ul>
+     * <li>{@code instrumentId} alone — every active lot on that analyzer (the
+     * control-chart detail page).
+     * <li>both — active lots for that test on that analyzer (the dashboard's
+     * control-chart tab).
+     * <li>{@code testId} alone — active <em>bench</em> lots for that test, i.e. the
+     * ones with no analyzer, which is what a manual quantitative capture picks from
+     * (OGC-1147). Deliberately not "all lots for this test regardless of analyzer":
+     * a bench run cannot use an analyzer lot's limits.
+     * </ul>
      */
     @GetMapping("/controlLots")
-    public ResponseEntity<List<QCControlLot>> getActiveControlLots(@RequestParam Integer testId,
-            @RequestParam Integer instrumentId) {
+    public ResponseEntity<List<QCControlLot>> getActiveControlLots(@RequestParam(required = false) String testId,
+            @RequestParam(required = false) String instrumentId) {
+        boolean hasTest = StringUtils.isNotBlank(testId);
+        boolean hasInstrument = StringUtils.isNotBlank(instrumentId);
+        if (!hasTest && !hasInstrument) {
+            return ResponseEntity.badRequest().build();
+        }
         try {
-            List<QCControlLot> controlLots = controlLotService.getActiveControlLots(testId, instrumentId);
+            List<QCControlLot> controlLots;
+            if (!hasInstrument) {
+                controlLots = controlLotService.getActiveBenchControlLots(testId);
+            } else if (hasTest) {
+                controlLots = controlLotService.getActiveControlLots(testId, instrumentId);
+            } else {
+                controlLots = controlLotService.getActiveControlLotsByInstrument(instrumentId);
+            }
             return ResponseEntity.ok(controlLots);
         } catch (Exception e) {
             LogEvent.logError("QCRestController", "getActiveControlLots", e.getMessage());
@@ -302,8 +332,8 @@ public class QCRestController extends BaseRestController {
      * /rest/qc/ruleConfig?testId={testId}&instrumentId={instrumentId}
      */
     @GetMapping("/ruleConfig")
-    public ResponseEntity<List<WestgardRuleConfig>> getRuleConfigurations(@RequestParam Integer testId,
-            @RequestParam Integer instrumentId) {
+    public ResponseEntity<List<WestgardRuleConfig>> getRuleConfigurations(@RequestParam String testId,
+            @RequestParam String instrumentId) {
         try {
             List<WestgardRuleConfig> configs = ruleConfigService.findByTestAndInstrument(testId, instrumentId);
             return ResponseEntity.ok(configs);
@@ -318,8 +348,8 @@ public class QCRestController extends BaseRestController {
      * /rest/qc/ruleConfig/enabled?testId={testId}&instrumentId={instrumentId}
      */
     @GetMapping("/ruleConfig/enabled")
-    public ResponseEntity<List<WestgardRuleConfig>> getEnabledRuleConfigurations(@RequestParam Integer testId,
-            @RequestParam Integer instrumentId) {
+    public ResponseEntity<List<WestgardRuleConfig>> getEnabledRuleConfigurations(@RequestParam String testId,
+            @RequestParam String instrumentId) {
         try {
             List<WestgardRuleConfig> configs = ruleConfigService.findEnabledByTestAndInstrument(testId, instrumentId);
             return ResponseEntity.ok(configs);
@@ -374,8 +404,8 @@ public class QCRestController extends BaseRestController {
      * /rest/qc/ruleConfig/preset?testId={testId}&instrumentId={instrumentId}&preset={preset}
      */
     @PostMapping("/ruleConfig/preset")
-    public ResponseEntity<Object> applyPresetConfiguration(@RequestParam Integer testId,
-            @RequestParam Integer instrumentId, @RequestParam String preset) {
+    public ResponseEntity<Object> applyPresetConfiguration(@RequestParam String testId,
+            @RequestParam String instrumentId, @RequestParam String preset) {
         try {
             List<WestgardRuleConfig> updatedConfigs = ruleConfigService.applyPreset(testId, instrumentId, preset);
             return ResponseEntity.ok(updatedConfigs);
@@ -394,8 +424,8 @@ public class QCRestController extends BaseRestController {
      * POST /rest/qc/ruleConfig/defaults?testId={testId}&instrumentId={instrumentId}
      */
     @PostMapping("/ruleConfig/defaults")
-    public ResponseEntity<Object> createDefaultRuleConfigurations(@RequestParam Integer testId,
-            @RequestParam Integer instrumentId) {
+    public ResponseEntity<Object> createDefaultRuleConfigurations(@RequestParam String testId,
+            @RequestParam String instrumentId) {
         try {
             // Check if configs already exist
             List<WestgardRuleConfig> existing = ruleConfigService.findByTestAndInstrument(testId, instrumentId);
@@ -419,8 +449,8 @@ public class QCRestController extends BaseRestController {
      * /rest/qc/ruleConfig/validate?testId={testId}&instrumentId={instrumentId}
      */
     @PostMapping("/ruleConfig/validate")
-    public ResponseEntity<Object> validateRuleConfiguration(@RequestParam Integer testId,
-            @RequestParam Integer instrumentId) {
+    public ResponseEntity<Object> validateRuleConfiguration(@RequestParam String testId,
+            @RequestParam String instrumentId) {
         try {
             List<WestgardRuleConfig> configs = ruleConfigService.findByTestAndInstrument(testId, instrumentId);
             ruleConfigService.validateRuleConfig(configs);
@@ -467,9 +497,32 @@ public class QCRestController extends BaseRestController {
     // ==================== Dashboard Endpoints (T120/T121) ====================
 
     /**
-     * Get dashboard summary with aggregate violation counts. GET
-     * /rest/qc/dashboard/summary?months=1
+     * Bench QC activity, grouped by lab unit and test.
+     * /rest/qc/dashboard/bench?months=1[&amp;source=MANUAL|RDT]
+     *
+     * <p>
+     * A separate listing rather than a source filter over
+     * {@code /dashboard/instruments}: that endpoint's rows <i>are</i> analyzers,
+     * and a manual or RDT control has none, so filtering it by source can only ever
+     * return an empty instrument list (OGC-1147).
      */
+    @GetMapping("/dashboard/bench")
+    @PreAuthorize(QaPermissions.VIEW_QC)
+    public ResponseEntity<List<BenchQcSummaryRow>> getBenchQcSummary(
+            @RequestParam(value = "months", defaultValue = "1") int months,
+            @RequestParam(value = "source", required = false) String source) {
+        try {
+            QCSource parsed = QCSource.parseBenchFilter(source);
+            Timestamp[] range = computeDateRange(months);
+            return ResponseEntity.ok(dashboardService.getBenchQcSummary(range[0], range[1], parsed));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().build();
+        } catch (Exception e) {
+            LogEvent.logError(this.getClass().getName(), "getBenchQcSummary", e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
     @GetMapping("/dashboard/summary")
     public ResponseEntity<QCDashboardSummary> getDashboardSummary(
             @RequestParam(value = "months", defaultValue = "1") int months) {
@@ -505,7 +558,7 @@ public class QCRestController extends BaseRestController {
      * /rest/qc/dashboard/instruments/{instrumentId}?months=1
      */
     @GetMapping("/dashboard/instruments/{instrumentId}")
-    public ResponseEntity<InstrumentQCStatus> getInstrumentQCStatus(@PathVariable("instrumentId") Integer instrumentId,
+    public ResponseEntity<InstrumentQCStatus> getInstrumentQCStatus(@PathVariable("instrumentId") String instrumentId,
             @RequestParam(value = "months", defaultValue = "1") int months) {
         try {
             Timestamp[] range = computeDateRange(months);

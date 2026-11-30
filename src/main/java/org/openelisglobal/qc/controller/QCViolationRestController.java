@@ -11,6 +11,7 @@ import org.openelisglobal.qc.service.QCRuleViolationService;
 import org.openelisglobal.qc.valueholder.QCRuleViolation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/qc/violations")
+@PreAuthorize("hasRole('ADMIN')")
 public class QCViolationRestController {
 
     @Autowired
@@ -41,7 +43,7 @@ public class QCViolationRestController {
      * @return List of violations
      */
     @GetMapping
-    public ResponseEntity<List<QCViolationForm>> getViolations(@RequestParam(required = false) Integer instrumentId,
+    public ResponseEntity<List<QCViolationForm>> getViolations(@RequestParam(required = false) String instrumentId,
             @RequestParam(required = false) String severity,
             @RequestParam(required = false, defaultValue = "false") Boolean unresolved) {
 

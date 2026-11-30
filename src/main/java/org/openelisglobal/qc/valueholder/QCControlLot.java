@@ -1,9 +1,11 @@
 package org.openelisglobal.qc.valueholder;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import java.sql.Timestamp;
 import java.util.UUID;
+import org.hibernate.annotations.Type;
 import org.openelisglobal.common.valueholder.BaseObject;
 
 /**
@@ -38,13 +40,35 @@ public class QCControlLot extends BaseObject<String> {
     @Column(name = "control_level", nullable = false, length = 50)
     private String controlLevel;
 
+    // testId and instrumentId reference Test.id and Analyzer.id, which are
+    // both `String` in Java bridged to a NUMERIC(10,0) SQL column via
+    // LIMSStringNumberUserType. Match that pattern here so callers don't
+    // need Integer.valueOf(parent.getId()) — per PR #3112 (OGC-346).
     @NotNull
     @Column(name = "test_id", nullable = false)
-    private Integer testId;
+    @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
+    private String testId;
 
-    @NotNull
-    @Column(name = "instrument_id", nullable = false)
-    private Integer instrumentId;
+    @Transient
+    private String testName;
+
+    @JsonProperty("testName")
+    public String getTestName() {
+        return testName;
+    }
+
+    public void setTestName(String testName) {
+        this.testName = testName;
+    }
+
+    // Nullable since OGC-1147: a bench control lot for a manual method has no
+    // analyzer to point at. qc-024 dropped the NOT NULL; the Bean Validation
+    // @NotNull that used to sit here is enforced by Hibernate on insert, so it had
+    // to go too or the relaxed column would still be unreachable. Analyzer lots
+    // keep populating it and the FK from qc-008 simply skips the check when NULL.
+    @Column(name = "instrument_id")
+    @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
+    private String instrumentId;
 
     @NotNull
     @Column(name = "calculation_method", nullable = false, length = 50)
@@ -72,6 +96,19 @@ public class QCControlLot extends BaseObject<String> {
 
     @Column(name = "sys_user_id", nullable = false)
     private Integer systemUserId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "qc_frequency_type", nullable = false, length = 20)
+    private QCFrequencyType qcFrequencyType = QCFrequencyType.DAILY;
+
+    @Column(name = "qc_frequency_hours")
+    private Integer qcFrequencyHours;
+
+    @Column(name = "shift_definition_hours")
+    private Integer shiftDefinitionHours = 8;
+
+    @Column(name = "qc_required", nullable = false)
+    private Boolean qcRequired = Boolean.TRUE;
 
     @PrePersist
     protected void onCreate() {
@@ -133,19 +170,19 @@ public class QCControlLot extends BaseObject<String> {
         this.controlLevel = controlLevel;
     }
 
-    public Integer getTestId() {
+    public String getTestId() {
         return testId;
     }
 
-    public void setTestId(Integer testId) {
+    public void setTestId(String testId) {
         this.testId = testId;
     }
 
-    public Integer getInstrumentId() {
+    public String getInstrumentId() {
         return instrumentId;
     }
 
-    public void setInstrumentId(Integer instrumentId) {
+    public void setInstrumentId(String instrumentId) {
         this.instrumentId = instrumentId;
     }
 
@@ -211,5 +248,37 @@ public class QCControlLot extends BaseObject<String> {
 
     public void setSystemUserId(Integer systemUserId) {
         this.systemUserId = systemUserId;
+    }
+
+    public QCFrequencyType getQcFrequencyType() {
+        return qcFrequencyType;
+    }
+
+    public void setQcFrequencyType(QCFrequencyType qcFrequencyType) {
+        this.qcFrequencyType = qcFrequencyType;
+    }
+
+    public Integer getQcFrequencyHours() {
+        return qcFrequencyHours;
+    }
+
+    public void setQcFrequencyHours(Integer qcFrequencyHours) {
+        this.qcFrequencyHours = qcFrequencyHours;
+    }
+
+    public Integer getShiftDefinitionHours() {
+        return shiftDefinitionHours;
+    }
+
+    public void setShiftDefinitionHours(Integer shiftDefinitionHours) {
+        this.shiftDefinitionHours = shiftDefinitionHours;
+    }
+
+    public Boolean getQcRequired() {
+        return qcRequired;
+    }
+
+    public void setQcRequired(Boolean qcRequired) {
+        this.qcRequired = qcRequired;
     }
 }

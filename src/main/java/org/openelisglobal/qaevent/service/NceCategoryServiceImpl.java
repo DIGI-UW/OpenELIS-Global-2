@@ -19,6 +19,7 @@ public class NceCategoryServiceImpl extends AuditableBaseObjectServiceImpl<NceCa
 
     NceCategoryServiceImpl() {
         super(NceCategory.class);
+        this.auditTrailLog = true;
     }
 
     @Override
@@ -38,6 +39,16 @@ public class NceCategoryServiceImpl extends AuditableBaseObjectServiceImpl<NceCa
                 result.add(new IdValuePair(cat.getId() != null ? String.valueOf(cat.getId()) : "",
                         cat.getLocalizedName()));
             }
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<IdValuePair> getAllCategoriesAsIdValuePairs() {
+        List<IdValuePair> result = new ArrayList<>();
+        for (NceCategory row : baseObjectDAO.getAllNceCategory()) {
+            result.add(new IdValuePair(String.valueOf(row.getId()), row.getLocalizedName()));
         }
         return result;
     }
