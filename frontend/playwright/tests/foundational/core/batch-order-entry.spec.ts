@@ -150,7 +150,7 @@ async function expectSavedOrder(
     { waitUntil: "domcontentloaded" },
   );
   await expect(
-    page.getByRole("button", { name: `Accession Number : ${labNumber}` }),
+    page.getByRole("button", { name: `Lab Number : ${labNumber}` }),
   ).toBeVisible({ timeout: NAV_TIMEOUT });
   await expect(
     page.getByRole("button", { name: `National ID : ${patient.nationalId}` }),

@@ -79,11 +79,7 @@ test.describe("OGC-1652 Location columns in Custom Data Export", () => {
     await page
       .getByRole("button", { name: "Start a new export", exact: true })
       .click();
-    for (const type of [
-      /^Sample & Testing/,
-      /^Referrals/,
-      /^Non-Conformance/,
-    ]) {
+    for (const type of [/^Sample & Testing/, /^Referrals/, /^Nonconformity/]) {
       await page.getByRole("radio", { name: type }).click();
       const available = page.getByRole("region", { name: "Available fields" });
       const group = available.getByRole("button", {

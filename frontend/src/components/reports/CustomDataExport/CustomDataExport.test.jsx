@@ -822,7 +822,7 @@ test("Sample & Testing applies the period to the chosen date and sends that choi
   await period();
   const basis = screen.getByLabelText("Date basis");
   expect(basis).toHaveValue("collectionDate");
-  expect(screen.getByText(/Uses specimen collection dates in UTC/)).toBeVisible();
+  expect(screen.getByText(/Uses sample collection dates in UTC/)).toBeVisible();
   fireEvent.change(basis, { target: { value: "orderEnteredDate" } });
   expect(screen.getByText(/Uses order entry dates in UTC/)).toBeVisible();
   review();

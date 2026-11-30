@@ -240,7 +240,7 @@ describe("QAOverview", () => {
       0,
       2,
       null,
-      "1 of 2 instruments in control",
+      "1 of 2 analyzers in control",
     ],
     [
       "fully in-control inventory",
@@ -249,7 +249,7 @@ describe("QAOverview", () => {
       0,
       2,
       "green",
-      "2 of 2 instruments in control",
+      "2 of 2 analyzers in control",
     ],
     [
       "warning with an unconfigured instrument",
@@ -258,7 +258,7 @@ describe("QAOverview", () => {
       0,
       2,
       "amber",
-      "0 of 2 instruments in control",
+      "0 of 2 analyzers in control",
     ],
     [
       "rejection with an unconfigured instrument",
@@ -267,7 +267,7 @@ describe("QAOverview", () => {
       1,
       2,
       "red",
-      "0 of 2 instruments in control",
+      "0 of 2 analyzers in control",
     ],
   ])(
     "QC overview and inspector agree for %s",
