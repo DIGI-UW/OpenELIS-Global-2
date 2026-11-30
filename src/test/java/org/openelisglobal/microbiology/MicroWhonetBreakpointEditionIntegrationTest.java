@@ -470,7 +470,7 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
         String text = fileText();
         assertTrue(text.contains("Table 2A-1\t" + mic) && text.contains("Table 2A-1\t" + disk));
         return text.replace("Table 2A-1\t" + mic, "Table 2A-1\t\tAMK\tAMK_NM\t\t\t\t4\t").replace("Table 2A-1\t" + disk,
-                "Table 2A-1\t\tAMK\tAMK_ND30\t\t\t\t20\t");
+                "Table 2A-1\t\tAMK\tAMK_ND30\t\t-\t\t20\t");
     }
 
     private static BigDecimal value(String text) {
