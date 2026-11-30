@@ -149,8 +149,9 @@ public class BatchWorkplanQcServiceImpl implements BatchWorkplanQcService {
 
         return new ControlLotQcResponse(lot.getId(), lot.getLotNumber(), lot.getProductName(), lot.getManufacturer(),
                 lot.getControlLevel(), test.testId(), test.testName(), test.testSectionId(), lot.getInstrumentId(),
-                bench, lot.getStatus(), lot.getExpirationDate(), lot.getQcFrequencyType(), lot.getQcFrequencyHours(),
-                lot.getShiftDefinitionHours(), !Boolean.FALSE.equals(lot.getQcRequired()), status, lastPassingAt,
+                bench, lot.getStatus() == null ? null : lot.getStatus().name(), lot.getExpirationDate(),
+                lot.getQcFrequencyType(), lot.getQcFrequencyHours(), lot.getShiftDefinitionHours(),
+                !Boolean.FALSE.equals(lot.getQcRequired()), status, lastPassingAt,
                 nextDue == null ? null : Timestamp.from(nextDue.toInstant()), pending,
                 bench && INLINE_ENTRY_STATUSES.contains(status), new ArrayList<>(ruleCodes),
                 openRejections.stream().map(QCRuleViolation::getId).collect(Collectors.toList()), lastRun, runs);
