@@ -453,6 +453,27 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aReidentifiedIsolateIsListedAsTheOldOrganismRemovedAndTheNewOneAdded() {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(),
+                microReport(
+                        isolateWithId("isolate", "Klebsiella pneumoniae", "SUSCEPTIBLE", "Ampicillin", "Gentamicin")),
+                ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture),
+                microReport(isolateWithId("isolate", "Escherichia coli", "RESISTANT", "Ampicillin")), ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        String summary = jdbcTemplate.queryForObject(
+                "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2", String.class,
+                SAMPLE);
+        assertEquals("Removed: Klebsiella pneumoniae; Added: Escherichia coli", summary);
+        assertFalse(summary, summary.contains("Escherichia coli, Gentamicin"));
+    }
+
+    @Test
     public void anOrderStaysPartialUntilItsMicrobiologyCaseIsFinallyReleased() throws Exception {
         release("9302");
         MicroCase culture = openCase();
@@ -956,12 +977,17 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     private MicroPatientReportForm.Isolate isolate(String organism, String interpretation, String... agents) {
+        return isolateWithId(organism, organism, interpretation, agents);
+    }
+
+    private MicroPatientReportForm.Isolate isolateWithId(String id, String organism, String interpretation,
+            String... agents) {
         List<MicroPatientReportForm.Susceptibility> rows = new ArrayList<>();
         for (String agent : agents) {
             rows.add(new MicroPatientReportForm.Susceptibility(agent, agent, agent, "run", "1", "mg/L", interpretation,
                     "EUCAST", "2026", "EXACT"));
         }
-        return new MicroPatientReportForm.Isolate(organism, "ISO-1", organism, rows, rows.size());
+        return new MicroPatientReportForm.Isolate(id, "ISO-1", organism, rows, rows.size());
     }
 
     private MicroReportProjectionResult microReport(MicroPatientReportForm.Isolate... isolates) {

@@ -1041,11 +1041,11 @@ public class ReportQueueServiceImpl implements ReportQueueService {
             Map<String, MicroPatientReportForm.Isolate> before = new LinkedHashMap<>();
             if (was != null) {
                 microPatientReports.decode(was.getStructuredContent()).isolates
-                        .forEach(isolate -> before.put(isolate.id(), isolate));
+                        .forEach(isolate -> before.put(isolateKey(isolate), isolate));
             }
             for (MicroPatientReportForm.Isolate isolate : microPatientReports
                     .decode(now.getStructuredContent()).isolates) {
-                MicroPatientReportForm.Isolate old = before.remove(isolate.id());
+                MicroPatientReportForm.Isolate old = before.remove(isolateKey(isolate));
                 if (old == null) {
                     added.add(isolate.organism());
                     continue;
@@ -1066,6 +1066,10 @@ public class ReportQueueServiceImpl implements ReportQueueService {
             }
             before.values().forEach(isolate -> removed.add(isolate.organism()));
         }
+    }
+
+    private static String isolateKey(MicroPatientReportForm.Isolate isolate) {
+        return isolate.id() + "\n" + isolate.organism();
     }
 
     private static String category(String interpretation) {
