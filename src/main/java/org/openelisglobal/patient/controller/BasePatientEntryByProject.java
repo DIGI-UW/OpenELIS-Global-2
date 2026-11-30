@@ -20,12 +20,22 @@ import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.organization.util.OrganizationTypeList;
 import org.openelisglobal.patient.form.PatientEntryByProjectForm;
 import org.openelisglobal.patient.saving.IAccessioner;
+import org.openelisglobal.patient.saving.IPatientEditUpdate;
+import org.openelisglobal.patient.saving.IPatientEntry;
+import org.openelisglobal.patient.saving.IPatientEntryAfterAnalyzer;
+import org.openelisglobal.patient.saving.IPatientEntryAfterSampleEntry;
+import org.openelisglobal.patient.saving.IPatientSecondEntry;
 import org.openelisglobal.patient.saving.RequestType;
 import org.openelisglobal.patient.valueholder.ObservationData;
 import org.openelisglobal.sample.form.ProjectData;
+import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.validation.Errors;
 
 public abstract class BasePatientEntryByProject extends BaseController {
+
+    private static final List<Class<? extends IPatientEntry>> PATIENT_ACCESSIONERS = List.of(IPatientEditUpdate.class,
+            IPatientSecondEntry.class, IPatientEntry.class, IPatientEntryAfterSampleEntry.class,
+            IPatientEntryAfterAnalyzer.class);
 
     private static final String[] BASE_ALLOWED_FIELDS = new String[] { "patientUpdateStatus", "patientPK", "samplePK",
             "receivedDateForDisplay", "receivedTimeForDisplay", "interviewDate", "interviewTime", "subjectNumber",
@@ -164,6 +174,20 @@ public abstract class BasePatientEntryByProject extends BaseController {
             return FWD_FAIL_INSERT;
         }
         return forward;
+    }
+
+    protected String saveFirstMatchingAccessioner(HttpServletRequest request, PatientEntryByProjectForm form,
+            String sysUserId) {
+        for (Class<? extends IPatientEntry> accessionerType : PATIENT_ACCESSIONERS) {
+            IPatientEntry accessioner = SpringContext.getBean(accessionerType);
+            accessioner.setRequest(request);
+            accessioner.setFieldsFromForm(form);
+            accessioner.setSysUserId(sysUserId);
+            if (accessioner.canAccession()) {
+                return handleSave(request, accessioner);
+            }
+        }
+        return FWD_FAIL_INSERT;
     }
 
     /**
