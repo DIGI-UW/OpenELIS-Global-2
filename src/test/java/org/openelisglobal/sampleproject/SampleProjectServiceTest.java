@@ -62,9 +62,8 @@ public class SampleProjectServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void getSampleProjectBySampleId_shouldReturnNullForNullInput() {
-        // After fixing bytea comparison error, null input is handled gracefully
-        SampleProject sampleProject = sampleProjectService.getSampleProjectBySampleId(null);
-        assertNull(sampleProject);
+        SampleProject result = sampleProjectService.getSampleProjectBySampleId(null);
+        assertNull(result);
     }
 
     @Test
