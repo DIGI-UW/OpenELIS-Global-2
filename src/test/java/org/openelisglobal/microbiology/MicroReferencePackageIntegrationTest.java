@@ -1772,6 +1772,33 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aPanelDefaultCanNameAWhonetSpeciesGroupOrFamilyCode() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.73", "WHONETGROUPS");
+        load(fixture);
+        loadWhonetOrganisms(
+                "WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS"
+                        + "\tSPECIES_GROUP\tFAMILY_CODE",
+                "qmi\t\tQuerococcus mitis\tC\tQUE\tQuerococcus\tSVI\tQEB\n"
+                        + "qor\t\tQuerococcus oralis\tC\tQUE\tQuerococcus\tSVI\tQEB\n"
+                        + "qpy\t\tQuerococcus pyogenes\tC\tQUE\tQuerococcus\t\tQEB\n"
+                        + "rfr\t\tRexella freundii\tC\tREX\tRexella\t\tQEB\n"
+                        + "sma\t\tSorella marcescens\tC\tSOR\tSorella\t\tQEB\n");
+        writePanels("panelName,antibioticWhonetCode,defaultFor\nWhonet species group panel," + fixture.antibiotic
+                + ",SVI\nWhonet genus panel," + fixture.antibiotic + ",Querococcus; Rexella\nWhonet family panel,"
+                + fixture.antibiotic + ",QEB\n");
+
+        var result = reloadPanels(false);
+
+        assertFalse(result.toString(), result.hasErrors());
+        assertTrue(labGroups(organisms.findByWhonetCodeIgnoreCase("qmi").orElseThrow()).isEmpty());
+        assertEquals("Whonet species group panel", defaultPanel("qmi"));
+        assertEquals("Whonet species group panel", defaultPanel("qor"));
+        assertEquals("Whonet genus panel", defaultPanel("qpy"));
+        assertEquals("Whonet genus panel", defaultPanel("rfr"));
+        assertEquals("Whonet family panel", defaultPanel("sma"));
+    }
+
+    @Test
     public void panelOrganismCoverageCountsAWhonetRuleOnlyForTheOrganismsItsLevelCovers() throws Exception {
         var fixture = new ReferencePackageFixture("2099.72", "WHONETCOVERAGE");
         load(fixture);
@@ -1803,7 +1830,11 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     private void loadWhonetOrganisms(String rows) throws Exception {
-        String table = "WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS\n" + rows;
+        loadWhonetOrganisms("WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS", rows);
+    }
+
+    private void loadWhonetOrganisms(String header, String rows) throws Exception {
+        String table = header + "\n" + rows;
         whonetOrganismTable.processConfiguration(
                 new java.io.ByteArrayInputStream(table.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                 "Organisms.txt");
