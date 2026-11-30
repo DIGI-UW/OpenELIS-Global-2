@@ -9,7 +9,9 @@ export const SAMPLE_TYPE_SECTIONS = [
   "associated-tests",
   "display-order",
   "disposal",
+  "containers",
   "terminology",
+  "localization",
 ];
 
 export const DEFAULT_SAMPLE_TYPE_SECTION = SAMPLE_TYPE_SECTIONS[0]; // "basic-info"

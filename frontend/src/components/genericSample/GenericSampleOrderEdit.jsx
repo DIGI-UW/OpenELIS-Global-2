@@ -13,9 +13,10 @@ import PageBreadCrumb from "../common/PageBreadCrumb";
 import CustomDatePicker from "../common/CustomDatePicker";
 import CustomTimePicker from "../common/CustomTimePicker";
 import CustomSelect from "../common/CustomSelect";
+import SearchableSelect from "../common/SearchableSelect";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
 import Questionnaire from "../common/Questionnaire";
-import { getFromOpenElisServer } from "../utils/Utils";
+import { getFromOpenElisServer, labNumberForSearch } from "../utils/Utils";
 import config from "../../config.json";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import { NotificationContext } from "../layout/Layout";
@@ -123,8 +124,8 @@ export default function GenericSampleOrderEdit({
       });
     }
     if (showUom) {
-      getFromOpenElisServer("/rest/UomCreate", (res) => {
-        setUoms(res.existingUomList || []);
+      getFromOpenElisServer("/rest/uom", (res) => {
+        setUoms(Array.isArray(res) ? res : []);
       });
     }
     if (showNotebookSelection) {
@@ -189,7 +190,7 @@ export default function GenericSampleOrderEdit({
     setOrderFound(false);
 
     // Extract base accession number (remove any suffix like "-1")
-    const baseAccessionNumber = accessionNumber.split("-")[0];
+    const baseAccessionNumber = labNumberForSearch(accessionNumber);
 
     getFromOpenElisServer(
       `${searchEndpoint}?accessionNumber=${encodeURIComponent(baseAccessionNumber)}`,
@@ -317,7 +318,13 @@ export default function GenericSampleOrderEdit({
             addNotification({
               kind: NotificationKinds.success,
               title: intl.formatMessage({ id: "genericSample.edit.success" }),
-              message: `Accession Number: ${data.accessionNumber || searchAccessionNumber}`,
+              message: intl.formatMessage(
+                { id: "genericSample.edit.success.accession" },
+                {
+                  accessionNumber:
+                    data.accessionNumber || searchAccessionNumber,
+                },
+              ),
             });
           }
           // Optionally reload the data
@@ -474,7 +481,7 @@ export default function GenericSampleOrderEdit({
               </Column>
               {showSampleType && (
                 <Column lg={8} md={8} sm={4}>
-                  <CustomSelect
+                  <SearchableSelect
                     id="sampleType"
                     labelText={
                       <FormattedMessage
@@ -488,7 +495,9 @@ export default function GenericSampleOrderEdit({
                       id: s.id,
                       value: s.value,
                     }))}
-                    placeholder="Select sample type"
+                    placeholder={intl.formatMessage({
+                      id: "sample.select.type",
+                    })}
                   />
                 </Column>
               )}
@@ -517,7 +526,7 @@ export default function GenericSampleOrderEdit({
                 )}
                 {showUom && (
                   <Column lg={8} md={8} sm={4}>
-                    <CustomSelect
+                    <SearchableSelect
                       id="sampleUnitOfMeasure"
                       labelText={
                         <FormattedMessage
@@ -530,7 +539,9 @@ export default function GenericSampleOrderEdit({
                         updateDefaultField("sampleUnitOfMeasure", v)
                       }
                       options={uoms.map((u) => ({ id: u.id, value: u.value }))}
-                      placeholder="Select units"
+                      placeholder={intl.formatMessage({
+                        id: "sample.uom.search",
+                      })}
                     />
                   </Column>
                 )}
@@ -634,7 +645,9 @@ export default function GenericSampleOrderEdit({
                       id: n.id,
                       value: n.title,
                     }))}
-                    placeholder="Select a notebook (optional)"
+                    placeholder={intl.formatMessage({
+                      id: "notebook.select.optional",
+                    })}
                   />
                 </Column>
               </Grid>
