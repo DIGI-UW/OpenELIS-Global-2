@@ -5,6 +5,5 @@
         first_name="Test" is_active="Y" is_employee="Y" />
 
     <notification_config_option />
-    <site_information />
 
 </dataset>
