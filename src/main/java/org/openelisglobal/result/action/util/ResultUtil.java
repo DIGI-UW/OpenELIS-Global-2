@@ -393,12 +393,9 @@ public class ResultUtil {
             // OGC-1026 (R7, FR-G1): the clinical interpretation goes with the
             // result to the report — an EXTERNAL note under its own subject
             if (!GenericValidator.isBlankOrNull(testResultItem.getInterpretation())) {
-                Note interpretationNote = scopedToComponent(noteService.createSavableNote(analysis, NoteType.EXTERNAL,
+                actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.EXTERNAL,
                         testResultItem.getInterpretation().trim(), INTERPRETATION_SUBJECT,
-                        actionDataSet.getCurrentUserId()), testResultItem);
-                if (!noteService.duplicateNoteExists(interpretationNote)) {
-                    actionDataSet.addToNoteList(interpretationNote);
-                }
+                        actionDataSet.getCurrentUserId()), testResultItem));
             }
 
             if (testResultItem.isShadowRejected()) {
