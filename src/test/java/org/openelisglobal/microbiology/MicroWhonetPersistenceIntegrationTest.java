@@ -16,6 +16,8 @@ import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.eqa.service.SampleEQAService;
+import org.openelisglobal.eqa.valueholder.SampleEQA;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetExportRunDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
@@ -64,6 +66,9 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
 
     @Autowired
     private MicroWhonetDatasetService datasetService;
+
+    @Autowired
+    private SampleEQAService sampleEQAService;
 
     @Autowired
     private MicroCaseDAO caseDAO;
@@ -139,11 +144,11 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
         assertTrue(reportService.previewMicrobiologyExport(exportQuery).rows.stream()
                 .anyMatch(row -> scenario.accessionNumber.equals(row.accessionNumber)));
 
-        String sampleId = caseDAO.get(scenario.caseId).orElseThrow().getSampleId();
-        jdbcTemplate.update(
-                "INSERT INTO clinlims.sample_eqa (id, sample_id, is_eqa_sample, eqa_priority, sys_user_id,"
-                        + " last_updated) VALUES (nextval('clinlims.sample_eqa_seq'), ?, true, 'STANDARD', ?, NOW())",
-                Long.valueOf(sampleId), scenarioActor);
+        SampleEQA eqa = new SampleEQA();
+        eqa.setSampleId(Long.valueOf(caseDAO.get(scenario.caseId).orElseThrow().getSampleId()));
+        eqa.setIsEqaSample(true);
+        eqa.setSysUserId(scenarioActor);
+        sampleEQAService.insert(eqa);
 
         MicroWhonetPreviewForm preview = reportService.previewMicrobiologyExport(exportQuery);
         assertTrue(preview.rows.stream().noneMatch(row -> scenario.accessionNumber.equals(row.accessionNumber)));
