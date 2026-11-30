@@ -104,6 +104,7 @@ const BasicInfoSection = ({ testId }) => {
   const [loading, setLoading] = useState(!isCreate);
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [activating, setActivating] = useState(false);
   const [staleSave, setStaleSave] = useState(null);
   const [form, setForm] = useState(null);
   const [pendingDomain, setPendingDomain] = useState(null);
@@ -454,6 +455,17 @@ const BasicInfoSection = ({ testId }) => {
               id: "error.testCatalog.basicInfo.invalidValue",
             }),
           });
+        } else if (res && res.status === 409 && res.conflict === "code") {
+          setCodeError(true);
+          addNotification({
+            kind: "error",
+            title: intl.formatMessage({
+              id: "label.testCatalog.section.basic-info",
+            }),
+            message: intl.formatMessage({
+              id: "error.testCatalog.codeExists",
+            }),
+          });
         } else if (
           res &&
           res.status === 409 &&
@@ -481,10 +493,12 @@ const BasicInfoSection = ({ testId }) => {
   };
 
   const handleActivate = (gapsAcknowledged) => {
+    setActivating(true);
     postToOpenElisServerJsonResponse(
       `/rest/test-catalog/tests/${testId}/activate`,
       JSON.stringify(gapsAcknowledged ? { gapsAcknowledged } : {}),
       (res) => {
+        setActivating(false);
         if (res && (res.status === 422 || res.statusCode === 422)) {
           // FR-57/FR-59 — incomplete test: surface the checklist, never silently
           // succeed or flip the toggle.
@@ -734,7 +748,14 @@ const BasicInfoSection = ({ testId }) => {
           id: "label.testCatalog.basicInfo.code",
         })}
         value={form.code || ""}
-        onChange={(e) => update({ code: e.target.value })}
+        invalid={codeError}
+        invalidText={intl.formatMessage({
+          id: "error.testCatalog.codeExists",
+        })}
+        onChange={(e) => {
+          setCodeError(false);
+          update({ code: e.target.value });
+        }}
       />
       <TextArea
         id="basic-info-description"
@@ -1040,6 +1061,7 @@ const BasicInfoSection = ({ testId }) => {
           kind="primary"
           disabled={
             saving ||
+            activating ||
             Boolean(staleSave) ||
             timeHoldingInvalid ||
             invalidThresholds.length > 0 ||
