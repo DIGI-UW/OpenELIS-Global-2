@@ -303,17 +303,18 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
                 reportItem.setAccessionNumber(AlphanumAccessionValidator
                         .convertAlphaNumLabNumForDisplay(reportItem.getAccessionNumber().split("-")[0]));
             } else {
-                reportItem.setAccessionNumber(reportItem.getAccessionNumber().split("-")[0]);
+                reportItem.setAccessionNumber(AccessionNumberUtil
+                        .getAccessionNumberFromSampleItemAccessionNumber(reportItem.getAccessionNumber()));
             }
             reportItem.setCompleteFlag(MessageUtil
                     .getMessage(sampleCompleteMap.get(reportItem.getAccessionNumber()) ? "report.status.complete"
                             : "report.status.partial"));
             if (reportItem.isCorrectedResult()) {
-                // The report is French only
+                String correctedResult = MessageUtil.getMessage("report.corrected.result");
                 if (reportItem.getNote() != null && reportItem.getNote().length() > 0) {
-                    reportItem.setNote("Résultat corrigé<br/>" + reportItem.getNote());
+                    reportItem.setNote(correctedResult + "<br/>" + reportItem.getNote());
                 } else {
-                    reportItem.setNote("Résultat corrigé");
+                    reportItem.setNote(correctedResult);
                 }
             }
 
