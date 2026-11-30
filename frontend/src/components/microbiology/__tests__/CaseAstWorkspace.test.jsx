@@ -747,7 +747,7 @@ it("starts a run only after the technician picks a clinical indication", async (
     t("choose"),
     "Meningitis",
     "Endocarditis",
-    "Neither (other than meningitis or endocarditis)",
+    "Neither meningitis nor endocarditis",
     "Not stated",
   ]);
   expect(save).toBeDisabled();

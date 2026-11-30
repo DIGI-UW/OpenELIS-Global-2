@@ -908,7 +908,7 @@ export default function CaseAstWorkspace({
                   />
                   <SelectItem
                     value="NON_MENINGITIS"
-                    text={t("clinicalContext.neither")}
+                    text={t("clinicalContext.NON_MENINGITIS")}
                   />
                   <SelectItem
                     value="NOT_STATED"
