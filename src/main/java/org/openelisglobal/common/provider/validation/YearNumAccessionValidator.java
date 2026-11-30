@@ -15,8 +15,9 @@
  */
 package org.openelisglobal.common.provider.validation;
 
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
@@ -36,7 +37,7 @@ public class YearNumAccessionValidator implements IAccessionNumberGenerator {
     private static final int YEAR_END = 2;
     private int acccessionLength = 8;
     private static final boolean NEED_PROGRAM_CODE = false;
-    private static Set<String> REQUESTED_NUMBERS = new HashSet<>();
+    private static final Set<String> REQUESTED_NUMBERS = ConcurrentHashMap.newKeySet();
     private final boolean useSeparator;
     private final String separator;
     private final int separatorLength;
@@ -126,26 +127,20 @@ public class YearNumAccessionValidator implements IAccessionNumberGenerator {
 
     @Override
     public String getNextAvailableAccessionNumber(String prefix, boolean reserve) {
-        String nextAccessionNumber;
 
         String curLargestAccessionNumber = sampleService.getLargestAccessionNumberWithPrefix(prefix);
+        String nextAccessionNumber = curLargestAccessionNumber == null ? createFirstAccessionNumber(prefix)
+                : incrementAccessionNumber(curLargestAccessionNumber);
 
-        if (curLargestAccessionNumber == null) {
-            if (REQUESTED_NUMBERS.isEmpty()) {
-                nextAccessionNumber = createFirstAccessionNumber(prefix);
-            } else {
-                nextAccessionNumber = REQUESTED_NUMBERS.iterator().next();
+        if (reserve) {
+            while (!REQUESTED_NUMBERS.add(nextAccessionNumber)) {
+                nextAccessionNumber = incrementAccessionNumber(nextAccessionNumber);
             }
         } else {
-            nextAccessionNumber = incrementAccessionNumber(curLargestAccessionNumber);
+            while (REQUESTED_NUMBERS.contains(nextAccessionNumber)) {
+                nextAccessionNumber = incrementAccessionNumber(nextAccessionNumber);
+            }
         }
-
-        while (REQUESTED_NUMBERS.contains(nextAccessionNumber)) {
-            nextAccessionNumber = incrementAccessionNumber(nextAccessionNumber);
-        }
-
-        REQUESTED_NUMBERS.add(nextAccessionNumber);
-
         return nextAccessionNumber;
     }
 
