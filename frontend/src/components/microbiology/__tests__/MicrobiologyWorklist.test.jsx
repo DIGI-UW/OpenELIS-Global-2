@@ -9,11 +9,22 @@ import { vi } from "vitest";
 import MicrobiologyWorklist from "../MicrobiologyWorklist";
 import messages from "../../../languages/en.json";
 import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
+import { ConfigurationContext } from "../../layout/Layout";
+import { getFromOpenElisServer } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
 
 vi.mock("../MicrobiologyTime", async (importOriginal) => ({
   ...(await importOriginal()),
   labTimeZone: () => "Asia/Tokyo",
 }));
+
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 
 vi.mock("../CaseWorkspaceService", () => ({
   searchCases: vi.fn().mockResolvedValue({ labUnits: [] }),
@@ -27,26 +38,37 @@ const renderWorklist = (
   userSessionDetails = { roles: ["Global Administrator"] },
 ) =>
   render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <IntlProvider locale="en" messages={messages}>
-        <UserSessionDetailsContext.Provider value={{ userSessionDetails }}>
-          <MicrobiologyWorklist service={service} now={now} />
-        </UserSessionDetailsContext.Provider>
-        <Route
-          render={({ location }) => (
-            <output data-testid="microbiology-current-url">
-              {location.pathname}
-              {location.search}
-            </output>
-          )}
-        />
-      </IntlProvider>
-    </MemoryRouter>,
+    <ConfigurationContext.Provider
+      value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+    >
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <IntlProvider locale="en" messages={messages}>
+          <UserSessionDetailsContext.Provider value={{ userSessionDetails }}>
+            <MicrobiologyWorklist service={service} now={now} />
+          </UserSessionDetailsContext.Provider>
+          <Route
+            render={({ location }) => (
+              <output data-testid="microbiology-current-url">
+                {location.pathname}
+                {location.search}
+              </output>
+            )}
+          />
+        </IntlProvider>
+      </MemoryRouter>
+    </ConfigurationContext.Provider>,
   );
 
 describe("MicrobiologyWorklist", () => {
+  beforeEach(async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Asia/Tokyo" }),
+    );
+    await loadLabClock();
+  });
   afterEach(() => {
     vi.useRealTimers();
+    resetLabClock();
   });
 
   it("shows due action and critical communication", async () => {
@@ -107,8 +129,13 @@ describe("MicrobiologyWorklist", () => {
       await screen.findByRole("heading", { name: "Microbiology worklist" }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByText("Aug 06, 06:30 PM", {
+      await screen.findByText("06/08/2026 18:30 GMT+9", {
         selector: ".microbiology-worklist__last-activity span",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("06/08/2026 18:30 GMT+9", {
+        selector: ".microbiology-worklist__activity-meta span",
       }),
     ).toBeInTheDocument();
     expect(service.getWorklistRows).toHaveBeenCalledWith({
@@ -743,6 +770,7 @@ describe("MicrobiologyWorklist", () => {
     expect(row).toHaveTextContent("LAB-1001");
     expect(row).toHaveTextContent("Mendez, Olivia");
     expect(row).toHaveTextContent("Gram-negative standard panel");
+    expect(row).toHaveTextContent("06/08/2026 18:30 GMT+9");
     expect(row).toHaveTextContent("Results In");
     expect(row).toHaveTextContent("ESBL");
     expect(row).toHaveTextContent("MDR");
