@@ -118,7 +118,7 @@ public class ResultUtil {
     private static boolean resultEditRoleMissingLogged;
     private static String REFERRAL_CONFORMATION_ID;
 
-  private static final String RESULTS_MODIFIER_ROLE_NAME = "Results modifier";
+    private static final String RESULTS_MODIFIER_ROLE_NAME = "Results modifier";
 
     /**
      * The Results modifier role id, resolved on first use. Was never assigned, so
@@ -134,9 +134,9 @@ public class ResultUtil {
                 RESULT_EDIT_ROLE_ID = editRole.getId();
             } else if (!resultEditRoleMissingLogged) {
                 resultEditRoleMissingLogged = true;
-                LogEvent.logWarn("ResultUtil", "resultEditRoleId",
-                        "Results modifier role '" + RESULTS_MODIFIER_ROLE_NAME
-                                + "' not found; non-admin result editing is denied when roleRequiredForModifyResults is enabled");
+                LogEvent.logWarn("ResultUtil", "resultEditRoleId", "Results modifier role '"
+                        + RESULTS_MODIFIER_ROLE_NAME
+                        + "' not found; non-admin result editing is denied when roleRequiredForModifyResults is enabled");
             }
         }
         return RESULT_EDIT_ROLE_ID;
