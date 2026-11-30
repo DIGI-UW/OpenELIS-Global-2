@@ -14,14 +14,16 @@ export const useLabTimestamp = () => {
   const intl = useIntl();
   const { pattern } = useSiteDateFormat();
   return (value) => {
-    if (value == null) return intl.formatMessage({ id: "not.available" });
-    const zone = new Intl.DateTimeFormat(intl.locale, {
-      timeZone: labTimeZone(),
-      timeZoneName: "short",
-    })
-      .formatToParts(new Date(value))
+    const date = new Date(value);
+    if (value == null || Number.isNaN(date.getTime()))
+      return intl.formatMessage({ id: "not.available" });
+    const zone = intl
+      .formatDateToParts(date, {
+        timeZone: labTimeZone(),
+        timeZoneName: "short",
+      })
       .find((part) => part.type === "timeZoneName")?.value;
-    return `${format(labWallClock(value), `${pattern} HH:mm`)} ${zone}`;
+    return `${format(labWallClock(date), `${pattern} HH:mm`)} ${zone}`;
   };
 };
 export const positivityDuration = (intl, hours) => {

@@ -356,7 +356,7 @@ export default function CaseIsolateWorkspace({
   onLogCritical,
 }) {
   const intl = useIntl();
-  const labTimestamp = useLabTimestamp();
+  const date = useLabTimestamp();
   const t = (key, values) =>
     intl.formatMessage(
       { id: labels[key] || `microbiology.isolateWorkspace.${key}` },
@@ -396,7 +396,6 @@ export default function CaseIsolateWorkspace({
       mounted.current = false;
     };
   }, [detail.id, detail.labUnitId, service]);
-  const date = (value) => labTimestamp(value);
   const close = () => {
     setAction(null);
     onClosePick?.();

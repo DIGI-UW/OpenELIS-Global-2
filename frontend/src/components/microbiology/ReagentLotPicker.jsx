@@ -243,11 +243,14 @@ const ReagentLotPicker = ({
               disabled={disabled}
             >
               {(requirement.lots || []).map((lot) => {
-                const expiration = lot.effectiveExpirationDate
-                  ? format(labWallClock(lot.effectiveExpirationDate), pattern)
-                  : intl.formatMessage({
+                const expiry = new Date(lot.effectiveExpirationDate);
+                const expiration = !lot.effectiveExpirationDate
+                  ? intl.formatMessage({
                       id: "microbiology.reagentLots.noExpiry",
-                    });
+                    })
+                  : Number.isNaN(expiry.getTime())
+                    ? intl.formatMessage({ id: "not.available" })
+                    : format(labWallClock(expiry), pattern);
                 const label = intl.formatMessage(
                   { id: "microbiology.reagentLots.option" },
                   {

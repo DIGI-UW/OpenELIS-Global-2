@@ -3,6 +3,16 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { ConfigurationContext } from "../../layout/Layout";
+import { getFromOpenElisServer } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
+
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import ReagentLotPicker, {
@@ -226,21 +236,40 @@ describe("ReagentLotPicker", () => {
     ).toBe("Blood agar lot MEDIA-FEFO expired; pick another lot.");
   });
 
-  it("prints lot expiry in the site's date format", () => {
-    render(
-      <ConfigurationContext.Provider
-        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
-      >
-        <IntlProvider locale="en" messages={messages}>
-          <ReagentLotPicker
-            id="culture-lots"
-            requirements={requirements}
-            selectedLots={{}}
-            onChange={vi.fn()}
-          />
-        </IntlProvider>
-      </ConfigurationContext.Provider>,
+  it("prints lot expiry in the site's date format", async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Pacific/Kiritimati" }),
     );
-    expect(screen.getAllByText(/expires 01\/07\/2026/)).not.toHaveLength(0);
+    await loadLabClock();
+    try {
+      render(
+        <ConfigurationContext.Provider
+          value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <ReagentLotPicker
+              id="culture-lots"
+              requirements={requirements}
+              selectedLots={{}}
+              onChange={vi.fn()}
+            />
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      expect(screen.getAllByText(/expires 01\/07\/2026$/)).not.toHaveLength(0);
+    } finally {
+      resetLabClock();
+    }
   });
+});
+it("says the expiry is not available when the stored date does not parse", () => {
+  renderPicker({
+    requirements: [
+      {
+        ...requirements[0],
+        lots: [{ ...requirements[0].lots[0], effectiveExpirationDate: "x" }],
+      },
+    ],
+  });
+  expect(screen.getAllByText(/expires Not available/)).not.toHaveLength(0);
 });

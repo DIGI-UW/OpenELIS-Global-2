@@ -454,7 +454,7 @@ export default function CaseCultureWorkspace({
   onChanged,
 }) {
   const intl = useIntl();
-  const labTimestamp = useLabTimestamp();
+  const date = useLabTimestamp();
   const t = (key, values) =>
     intl.formatMessage({ id: `microbiology.culture.${key}` }, values);
   const live = useRef(true);
@@ -559,7 +559,6 @@ export default function CaseCultureWorkspace({
     selectedId,
     onEntryActionConsumed,
   ]);
-  const date = (value) => labTimestamp(value);
   const numeric = (value) =>
     value == null ? t("notAvailable") : intl.formatNumber(Number(value));
   const open = (kind, row = null, draft = {}, chooseParent = false) => {
