@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.*;
@@ -45,12 +44,11 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.DateUtil;
-import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
-import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
 import org.openelisglobal.genericsample.form.GenericSampleImportResult;
 import org.openelisglobal.genericsample.form.GenericSampleImportResult.ImportRow;
+import org.openelisglobal.genericsample.form.GenericSampleImportResult.ImportRowError;
 import org.openelisglobal.genericsample.form.GenericSampleOrderForm;
 import org.openelisglobal.notebook.service.NoteBookSampleService;
 import org.openelisglobal.notebook.service.NoteBookService;
@@ -60,6 +58,7 @@ import org.openelisglobal.program.service.ProgramSampleService;
 import org.openelisglobal.program.service.ProgramService;
 import org.openelisglobal.program.valueholder.Program;
 import org.openelisglobal.program.valueholder.ProgramSample;
+import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.openelisglobal.sample.dao.SampleDAO;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.util.AccessionNumberUtil;
@@ -118,13 +117,10 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
     private NoteBookSampleService noteBookSampleService;
 
     @Autowired
-    private FhirPersistanceService fhirPersistanceService;
+    private QuestionnaireStorageService questionnaireStorageService;
 
     @Autowired
     private FhirUtil fhirUtil;
-
-    @Autowired
-    private FhirConfig fhirConfig;
 
     @Autowired
     private BarcodeInfoService barcodeInfoService;
@@ -269,6 +265,29 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
                 .buildPostSavePrintDialog(sample.getAccessionNumber(), labelsSection);
         result.put("labelsSection", labelsSection);
         result.put("postSavePrintDialog", postSavePrintDialog);
+
+        // OGC-285 flow migration — TODO (NEEDS-DESIGN-CALL, do NOT force):
+        // This flow is intentionally NOT migrated to the OGC-285 preset/snapshot
+        // model and remains on the legacy BarcodeWorkflowPrintService above. The
+        // gap is a product/design decision, not missing wiring:
+        // * GenericSampleOrderForm carries only the OGC-284 order/specimen COUNTS
+        // and creates NO tests/analyses (createSampleItem adds no Analysis), so
+        // this order has no test_ids.
+        // * The aggregation (OrderEntryLabelRequestService) emits the Order
+        // column for any order (prints_per_order, test-independent), but emits
+        // the Specimen column ONLY when a test links to the Specimen preset
+        // (prints_per_sample presets surface solely via test->preset links).
+        // * A test-less generic-sample order therefore maps cleanly to the Order
+        // preset but has no test-driven source for its per-specimen count.
+        // Decision needed before migrating: how should a no-test order's Specimen
+        // quantity map onto a preset (e.g. let the no-test flow drive the system
+        // Specimen preset directly, or define a count->preset default), and should
+        // the aggregation surface per-sample presets without a test link. Until
+        // that is decided, mapping the two counts here would re-introduce the
+        // hardcoded specimen model OGC-285 exists to delete and pollute the
+        // reprint-authoritative snapshot (AC-20). See the OGC-285 flow-migration
+        // report. OrderLabelRequestService.persistRequest is ready for the live
+        // hook once the model is decided.
 
         // Save notebook sample and questionnaire response if notebook is selected
         if (form.getNotebookId() != null && form.getFhirQuestionnaire() != null && form.getFhirResponses() != null
@@ -463,10 +482,10 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
             QuestionnaireResponse questionnaireResponse = createQuestionnaireResponse(form.getFhirQuestionnaire(),
                     form.getFhirResponses(), questionnaireResponseUuid);
             LogEvent.logInfo(this.getClass().getSimpleName(), "saveProgramSample",
-                    "Saving QuestionnaireResponse to FHIR store for sample: " + sample.getAccessionNumber());
-            fhirPersistanceService.updateFhirResourceInFhirStore(questionnaireResponse);
+                    "Saving QuestionnaireResponse for sample: " + sample.getAccessionNumber());
+            questionnaireStorageService.saveQuestionnaireResponse(questionnaireResponse);
             LogEvent.logInfo(this.getClass().getSimpleName(), "saveProgramSample",
-                    "QuestionnaireResponse saved successfully to FHIR store");
+                    "QuestionnaireResponse saved successfully");
         }
 
         LogEvent.logInfo(this.getClass().getSimpleName(), "saveProgramSample",
@@ -525,10 +544,10 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
             QuestionnaireResponse questionnaireResponse = createQuestionnaireResponse(form.getFhirQuestionnaire(),
                     form.getFhirResponses(), questionnaireResponseUuid);
             LogEvent.logInfo(this.getClass().getSimpleName(), "saveNotebookSample",
-                    "Saving QuestionnaireResponse to FHIR store for sample: " + sample.getAccessionNumber());
-            fhirPersistanceService.updateFhirResourceInFhirStore(questionnaireResponse);
+                    "Saving QuestionnaireResponse for sample: " + sample.getAccessionNumber());
+            questionnaireStorageService.saveQuestionnaireResponse(questionnaireResponse);
             LogEvent.logInfo(this.getClass().getSimpleName(), "saveNotebookSample",
-                    "QuestionnaireResponse saved successfully to FHIR store");
+                    "QuestionnaireResponse saved successfully");
         }
 
         LogEvent.logInfo(this.getClass().getSimpleName(), "saveNotebookSample",
@@ -986,29 +1005,11 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
     }
 
     private QuestionnaireResponse getQuestionnaireResponseFromFhir(String uuid) {
-        try {
-            if (StringUtils.isBlank(fhirConfig.getLocalFhirStorePath())) {
-                return null;
-            }
-            IGenericClient fhirClient = fhirUtil.getLocalFhirClient();
-            return fhirClient.read().resource(QuestionnaireResponse.class).withId(uuid).execute();
-        } catch (Exception e) {
-            LogEvent.logError("Failed to retrieve QuestionnaireResponse from FHIR store: " + uuid, e);
-            return null;
-        }
+        return questionnaireStorageService.getQuestionnaireResponse(uuid).orElse(null);
     }
 
     private Questionnaire getQuestionnaireFromFhir(String questionnaireId) {
-        try {
-            if (StringUtils.isBlank(fhirConfig.getLocalFhirStorePath())) {
-                return null;
-            }
-            IGenericClient fhirClient = fhirUtil.getLocalFhirClient();
-            return fhirClient.read().resource(Questionnaire.class).withId(questionnaireId).execute();
-        } catch (Exception e) {
-            LogEvent.logError("Failed to retrieve Questionnaire from FHIR store: " + questionnaireId, e);
-            return null;
-        }
+        return questionnaireStorageService.getQuestionnaire(questionnaireId).orElse(null);
     }
 
     private Map<String, Object> extractResponsesFromQuestionnaireResponse(QuestionnaireResponse questionnaireResponse) {
@@ -1127,9 +1128,9 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
                 try {
                     QuestionnaireResponse questionnaireResponse = createQuestionnaireResponse(
                             form.getFhirQuestionnaire(), form.getFhirResponses(), questionnaireResponseUuid);
-                    fhirPersistanceService.updateFhirResourceInFhirStore(questionnaireResponse);
-                } catch (FhirLocalPersistingException e) {
-                    LogEvent.logError("Failed to update QuestionnaireResponse to FHIR store", e);
+                    questionnaireStorageService.saveQuestionnaireResponse(questionnaireResponse);
+                } catch (RuntimeException e) {
+                    LogEvent.logError("Failed to update QuestionnaireResponse", e);
                 }
             }
 
@@ -1179,9 +1180,9 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
                 try {
                     QuestionnaireResponse questionnaireResponse = createQuestionnaireResponse(
                             form.getFhirQuestionnaire(), form.getFhirResponses(), questionnaireResponseUuid);
-                    fhirPersistanceService.updateFhirResourceInFhirStore(questionnaireResponse);
-                } catch (FhirLocalPersistingException e) {
-                    LogEvent.logError("Failed to update QuestionnaireResponse to FHIR store", e);
+                    questionnaireStorageService.saveQuestionnaireResponse(questionnaireResponse);
+                } catch (RuntimeException e) {
+                    LogEvent.logError("Failed to update QuestionnaireResponse", e);
                 }
             }
 
@@ -1229,6 +1230,14 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
                 Map<String, String> row = dataRows.get(i);
                 int rowNumber = i + 2; // 1-based for user display (row 1 is header, row 2 is first data)
 
+                int sampleQuantity = parseSampleQuantity(findValue(row, "samplequantity", "numberofsamples", "qty"));
+                ImportRowError quantityError = sampleQuantityError(rowNumber, sampleQuantity);
+                if (quantityError != null) {
+                    invalidCount++;
+                    result.addError(quantityError);
+                    continue;
+                }
+
                 GenericSampleOrderForm.DefaultFields defaultFields = new GenericSampleOrderForm.DefaultFields();
                 List<String> rowErrors = validateAndPopulateRow(row, defaultFields, rowNumber);
 
@@ -1246,8 +1255,6 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
 
                 if (rowErrors.isEmpty()) {
                     validCount++;
-                    int sampleQuantity = parseSampleQuantity(
-                            findValue(row, "samplequantity", "numberofsamples", "qty"));
                     totalSamples += sampleQuantity;
 
                     ImportRow importRow = new ImportRow(rowNumber, defaultFields, sampleQuantity);
@@ -1282,7 +1289,7 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
             String contentType, String sysUserId) {
         Map<String, Object> result = new HashMap<>();
         List<String> createdAccessionNumbers = new ArrayList<>();
-        List<String> errors = new ArrayList<>();
+        List<Object> errors = new ArrayList<>();
         int totalCreated = 0;
         int totalFailed = 0;
 
@@ -1316,6 +1323,12 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
 
                 // Get sample quantity (look for column with sample quantity)
                 int sampleQuantity = parseSampleQuantity(findValue(row, "samplequantity", "numberofsamples", "qty"));
+                ImportRowError quantityError = sampleQuantityError(rowNumber, sampleQuantity);
+                if (quantityError != null) {
+                    totalFailed++;
+                    errors.add(quantityError);
+                    continue;
+                }
 
                 // Create samples based on quantity
                 // Each sample will auto-generate its own accession number in its own
@@ -1469,7 +1482,7 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
             StringBuilder errorMsg = new StringBuilder("Import failed and transaction rolled back. ");
             if (!errors.isEmpty()) {
                 errorMsg.append("Errors encountered: ");
-                errorMsg.append(String.join("; ", errors));
+                errorMsg.append(errors.stream().map(String::valueOf).collect(Collectors.joining("; ")));
                 errorMsg.append(". ");
             }
             errorMsg.append("Root cause: ").append(e.getMessage());
@@ -1806,6 +1819,19 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
         return null;
     }
 
+    /**
+     * Each sample of a row is committed on its own, so a row's quantity bounds the
+     * work one row can ask for.
+     */
+    static final int MAX_SAMPLES_PER_ROW = 500;
+
+    private ImportRowError sampleQuantityError(int rowNumber, int quantity) {
+        return quantity > MAX_SAMPLES_PER_ROW
+                ? new ImportRowError(rowNumber, "sampleQuantity", "import.error.sampleQuantityLimit",
+                        Map.of("row", rowNumber, "quantity", quantity, "maximum", MAX_SAMPLES_PER_ROW))
+                : null;
+    }
+
     private int parseSampleQuantity(String quantityStr) {
         if (GenericValidator.isBlankOrNull(quantityStr)) {
             return 1; // Default to 1 sample
@@ -2111,22 +2137,7 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
     }
 
     private Questionnaire loadQuestionnaire(String questionnaireId) {
-        if (GenericValidator.isBlankOrNull(questionnaireId)) {
-            return null;
-        }
-
-        try {
-            IGenericClient fhirClient = fhirUtil.getLocalFhirClient();
-            Questionnaire questionnaire = fhirClient.read().resource(Questionnaire.class).withId(questionnaireId)
-                    .execute();
-            LogEvent.logInfo(this.getClass().getSimpleName(), "loadQuestionnaire",
-                    "Loaded questionnaire " + questionnaireId);
-            return questionnaire;
-        } catch (Exception e) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "loadQuestionnaire",
-                    "Unable to load questionnaire " + questionnaireId + ". " + e.getMessage());
-            return null;
-        }
+        return questionnaireStorageService.getQuestionnaire(questionnaireId).orElse(null);
     }
 
     /**

@@ -15,7 +15,6 @@
         <property name="hibernate.jdbc.batch_versioned_data">true</property>
         <!-- <property name="transaction.factory_class">org.hibernate.transaction.JDBCTransactionFactory</property>
             <property name="current_session_context_class">thread</property> -->
-        <property name="hibernate.query.factory_class">org.hibernate.hql.internal.classic.ClassicQueryTranslatorFactory</property>
         <property name="hibernate.cache.provider_class">org.hibernate.cache.NoCacheProvider</property>
         <property name="hibernate.cache.use_second_level_cache">false</property>
         <property name="hibernate.cache.use_query_cache">false</property>
@@ -112,6 +111,9 @@
         <mapping resource="hibernate/hbm/ReferralType.hbm.xml" />
         <mapping resource="hibernate/hbm/Referral.hbm.xml" />
         <mapping resource="hibernate/hbm/ReferralResult.hbm.xml" />
+        <mapping resource="hibernate/hbm/ReferralSubcontract.hbm.xml" />
+        <mapping
+            resource="hibernate/hbm/ReferralStatusHistory.hbm.xml" />
         <mapping resource="hibernate/hbm/TestCodeType.hbm.xml" />
         <mapping
             resource="hibernate/hbm/OrganizationHL7Schema.hbm.xml" />
@@ -121,13 +123,11 @@
         <mapping resource="hibernate/hbm/OrganizationAddress.hbm.xml" />
         <mapping resource="hibernate/hbm/PersonAddress.hbm.xml" />
         <mapping resource="hibernate/hbm/OrganizationContact.hbm.xml" />
-        <mapping resource="hibernate/hbm/Menu.hbm.xml" />
         <mapping resource="hibernate/hbm/CronScheduler.hbm.xml" />
         <mapping resource="hibernate/hbm/ReportExternalExport.hbm.xml" />
         <mapping resource="hibernate/hbm/ReportQueueType.hbm.xml" />
         <mapping resource="hibernate/hbm/ReportExternalImport.hbm.xml" />
         <mapping resource="hibernate/hbm/DocumentTrack.hbm.xml" />
-        <mapping resource="hibernate/hbm/DocumentType.hbm.xml" />
         <mapping resource="hibernate/hbm/QaObservationType.hbm.xml" />
         <mapping resource="hibernate/hbm/QaObservation.hbm.xml" />
         <mapping resource="hibernate/hbm/ElectronicOrder.hbm.xml" />
@@ -152,6 +152,8 @@
             class="org.openelisglobal.qaevent.valueholder.NceSpecimen" />
         <mapping
             class="org.openelisglobal.qaevent.valueholder.NceAttachment" />
+        <mapping
+            class="org.openelisglobal.sample.attachment.valueholder.OrderAttachment" />
         <mapping
             class="org.openelisglobal.qaevent.valueholder.NceHistory" />
         <mapping

@@ -5,27 +5,31 @@ import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../../languages/en.json";
 import CalendarManagement from "../CalendarManagement";
+import { getFromOpenElisServer } from "../../../utils/Utils";
 
-jest.mock("../../../../components/common/PageBreadCrumb", () => {
-  const mockReact = require("react");
-  return function MockBreadCrumb() {
-    return mockReact.createElement("div", { "data-testid": "breadcrumb" });
+vi.mock("../../../../components/common/PageBreadCrumb", () => {
+  return {
+    default: function MockBreadCrumb() {
+      return <div data-testid="breadcrumb" />;
+    },
   };
 });
 
-jest.mock("../../../layout/Layout", () => ({
-  NotificationContext: require("react").createContext({
-    setNotificationVisible: jest.fn(),
-    addNotification: jest.fn(),
+vi.mock("../../../layout/Layout", () => ({
+  NotificationContext: React.createContext({
+    setNotificationVisible: vi.fn(),
+    addNotification: vi.fn(),
   }),
 }));
 
-jest.mock("../../../utils/Utils", () => ({
-  getFromOpenElisServer: jest.fn(),
-  postToOpenElisServerJsonResponse: jest.fn(),
+vi.mock("../../../utils/Utils", async (importOriginal) => ({
+  toLocalIsoDate: (await importOriginal()).toLocalIsoDate,
+  parseIsoDate: (await importOriginal()).parseIsoDate,
+  getFromOpenElisServer: vi.fn(),
+  postToOpenElisServerJsonResponse: vi.fn(),
 }));
 
-const { getFromOpenElisServer } = require("../../../utils/Utils");
+// Replaced inline utils require
 
 const renderWithIntl = (component) => {
   return render(
@@ -70,7 +74,7 @@ const mockHolidays = {
 
 describe("CalendarManagement", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url.includes("/rest/calendar/holidays")) {
         callback(mockHolidays);
@@ -108,6 +112,21 @@ describe("CalendarManagement", () => {
     });
   });
 
+  test("names the date and holiday name fields of the new row", async () => {
+    renderWithIntl(<CalendarManagement />);
+    fireEvent.click(screen.getByTestId("add-holiday-button"));
+    await waitFor(() => {
+      expect(screen.getByLabelText("Date")).toHaveAttribute(
+        "id",
+        "new-holiday-date",
+      );
+    });
+    expect(screen.getByLabelText("Holiday Name")).toHaveAttribute(
+      "id",
+      "new-holiday-name",
+    );
+  });
+
   test("disables save when form is empty", async () => {
     renderWithIntl(<CalendarManagement />);
     fireEvent.click(screen.getByTestId("add-holiday-button"));
@@ -127,7 +146,9 @@ describe("CalendarManagement", () => {
 
   test("renders year dropdown", async () => {
     renderWithIntl(<CalendarManagement />);
-    expect(screen.getByTestId("year-dropdown")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Year/ })).toHaveTextContent(
+      /^\d{4}/,
+    );
   });
 
   test("renders import and export buttons", async () => {
@@ -187,7 +208,7 @@ describe("CalendarManagement", () => {
 
   test("export button constructs URL with config.serverBaseUrl prefix", async () => {
     const originalOpen = window.open;
-    window.open = jest.fn();
+    window.open = vi.fn();
 
     renderWithIntl(<CalendarManagement />);
     await waitFor(() => {

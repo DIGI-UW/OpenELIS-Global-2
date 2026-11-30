@@ -17,6 +17,7 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/sample")
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
 public class SampleRestController extends BaseRestController {
 
     @Autowired
@@ -91,8 +93,8 @@ public class SampleRestController extends BaseRestController {
     private List<SampleSearchForm> convertToForm(Sample sample) {
         List<SampleSearchForm> forms = new ArrayList<SampleSearchForm>();
 
-        Set<Integer> statusList = new HashSet<>();
-        statusList.add(Integer.parseInt(statusService.getStatusID(AnalysisStatus.NotStarted)));
+        Set<String> statusList = new HashSet<>();
+        statusList.add(statusService.getStatusID(AnalysisStatus.NotStarted));
 
         List<Analysis> analyses = analysisService.getAnalysesBySampleIdAndStatusId(sample.getId(), statusList);
 

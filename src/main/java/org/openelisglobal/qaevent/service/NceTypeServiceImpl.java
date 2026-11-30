@@ -18,6 +18,7 @@ public class NceTypeServiceImpl extends AuditableBaseObjectServiceImpl<NceType, 
 
     NceTypeServiceImpl() {
         super(NceType.class);
+        this.auditTrailLog = true;
     }
 
     @Override
@@ -41,6 +42,16 @@ public class NceTypeServiceImpl extends AuditableBaseObjectServiceImpl<NceType, 
             if (type.getActive() == null || Boolean.TRUE.equals(type.getActive())) {
                 result.add(new IdValuePair(String.valueOf(type.getId()), type.getLocalizedName()));
             }
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<IdValuePair> getAllTypesAsIdValuePairs() {
+        List<IdValuePair> result = new ArrayList<>();
+        for (NceType row : baseObjectDAO.getAllNceType()) {
+            result.add(new IdValuePair(String.valueOf(row.getId()), row.getLocalizedName()));
         }
         return result;
     }

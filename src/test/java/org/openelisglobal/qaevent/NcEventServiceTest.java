@@ -12,7 +12,9 @@ import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.qaevent.service.NCEventService;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
+@Transactional
 public class NcEventServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
@@ -21,7 +23,6 @@ public class NcEventServiceTest extends BaseWebContextSensitiveTest {
     @Before
     public void setUp() throws Exception {
         executeDataSetWithStateManagement("testdata/nc-event.xml");
-
     }
 
     @Test
@@ -171,6 +172,7 @@ public class NcEventServiceTest extends BaseWebContextSensitiveTest {
     @Test
     public void deleteAll() {
         List<NcEvent> ncEvents = ncEventService.getAll();
+        ncEvents.forEach(e -> e.setSysUserId(TEST_SYS_USER_ID));
         ncEventService.deleteAll(ncEvents);
         List<NcEvent> ncEvent = ncEventService.getAll();
         assertEquals(0, ncEvent.size());
@@ -179,6 +181,7 @@ public class NcEventServiceTest extends BaseWebContextSensitiveTest {
     @Test
     public void delete() {
         NcEvent ncEvent = ncEventService.get(1);
+        ncEvent.setSysUserId(TEST_SYS_USER_ID);
         ncEventService.delete(ncEvent);
         List<NcEvent> ncEvents = ncEventService.getAll();
         assertEquals(2, ncEvents.size());

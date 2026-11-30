@@ -1,4 +1,6 @@
-export const SampleOrderFormValues = {
+// Every new order gets its own values. A shared object would let one order's
+// entries survive into the next.
+export const createSampleOrderFormValues = () => ({
   rememberSiteAndRequester: false,
   currentDate: null,
   projects: null,
@@ -110,11 +112,16 @@ export const SampleOrderFormValues = {
     priority: "ROUTINE",
     programId: "",
     additionalQuestions: null,
+    domain: "",
     isEQASample: false,
     eqaProgramId: "",
     eqaProviderSampleId: "",
     eqaDeadline: "",
     eqaPriority: "STANDARD",
+    consentGiven: false,
+    consentFormReference: "",
+    consentRecordedAt: "",
+    consentRecordedBy: "",
   },
   initialSampleConditionList: [],
   sampleNatureList: null,
@@ -122,39 +129,7 @@ export const SampleOrderFormValues = {
   warning: false,
   useReferral: false,
   rejectReasonList: null,
-};
-
-export const ReferralItem = {
-  referralId: null,
-  accessionNumber: null,
-  sampleType: null,
-  referringTestName: "",
-  referralResults: "",
-  referralStatus: null,
-  referralDate: null,
-  referrer: "",
-  referredInstituteId: "",
-  referredTestId: "",
-  referredTestIdShadow: null,
-  testSelectionList: null,
-  referredResult: "",
-  referredDictionaryResult: null,
-  referredMultiDictionaryResult: null,
-  referredResultType: "",
-  dictionaryResults: [],
-  referredSendDate: "",
-  referredReportDate: null,
-  pastNotes: null,
-  note: null,
-  additionalTestsXMLWad: null,
-  referralReasonId: "",
-  referralResultId: null,
-  modified: false,
-  additionalTests: null,
-  inLabResultId: null,
-  multiSelectResultValues: null,
-  qualifiedResultValue: null,
-};
+});
 
 export const ModifyOrderFormValues = {
   patientName: "",
@@ -275,6 +250,10 @@ export const ModifyOrderFormValues = {
     eqaProviderSampleId: "",
     eqaDeadline: "",
     eqaPriority: "STANDARD",
+    consentGiven: false,
+    consentFormReference: "",
+    consentRecordedAt: "",
+    consentRecordedBy: "",
   },
   initialSampleConditionList: [],
   sampleNatureList: null,
