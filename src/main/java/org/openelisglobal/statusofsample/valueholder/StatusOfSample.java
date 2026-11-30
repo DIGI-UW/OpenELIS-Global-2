@@ -59,6 +59,9 @@ public class StatusOfSample extends EnumValueItemImpl {
     @Column(name = "is_active")
     private String isActive;
 
+    @Column(name = "display_key")
+    private String displayKey;
+
     public StatusOfSample() {
         super();
     }
@@ -77,12 +80,20 @@ public class StatusOfSample extends EnumValueItemImpl {
 
     @Override
     public String getNameKey() {
-        return super.getNameKey();
+        return displayKey;
     }
 
     @Override
     public void setNameKey(String nameKey) {
+        this.displayKey = nameKey;
         super.setNameKey(nameKey);
+    }
+
+    @PostLoad
+    private void syncLoadedFields() {
+        this.key = id;
+        this.name = description;
+        super.setNameKey(displayKey);
     }
 
     public String getDefaultLocalizedName() {
