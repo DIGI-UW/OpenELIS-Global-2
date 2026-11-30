@@ -142,6 +142,9 @@ public class LogbookResultsRestControllerTest extends BaseWebContextSensitiveTes
         assertEquals("accessionNumber should match labNumber param", "S-TEST-001", result.getAccessionNumber());
         assertTrue("searchFinished should be true after accession lookup", result.isSearchFinished());
         assertNotNull("currentDate should be populated", result.getCurrentDate());
+        assertEquals("S-TEST-001 has one analysis in logbook-db.xml", 1, result.getTestResult().size());
+        assertEquals("the row is analysis 1 of test 1", "1", result.getTestResult().get(0).getAnalysisId());
+        assertEquals("the row is analysis 1 of test 1", "1", result.getTestResult().get(0).getTestId());
     }
 
     @Test
