@@ -7,12 +7,14 @@ import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import messages from "../languages/en.json";
 import UserSessionDetailsContext from "../UserSessionDetailsContext";
-import { ConfigurationContext, NotificationContext } from "./layout/Layout";
-import { getBranding } from "./utils/BrandingUtils";
+import { ConfigurationContext, NotificationContext } from "./layout/contexts";
+import { getBranding, type BrandingConfiguration } from "./utils/BrandingUtils";
 import Login from "./Login";
 
 vi.mock("./utils/BrandingUtils", () => ({
-  getBranding: vi.fn((callback) => callback(null)),
+  getBranding: vi.fn((callback: (branding: unknown) => void) =>
+    callback(undefined),
+  ),
 }));
 
 const renderLogin = () =>
@@ -31,13 +33,18 @@ const renderLogin = () =>
               useOauth: "false",
               useSaml: "false",
             },
+            reloadConfiguration: vi.fn(),
+            supportedLocales: [],
+            enabledLanguages: {},
           }}
         >
           <NotificationContext.Provider
             value={{
-              addNotification: vi.fn(),
               notificationVisible: false,
               setNotificationVisible: vi.fn(),
+              notifications: [],
+              addNotification: vi.fn(),
+              removeNotification: vi.fn(),
             }}
           >
             <Login />
@@ -50,6 +57,8 @@ const renderLogin = () =>
 const LOGO_ALT = "fullsize logo";
 const DEFAULT_LOGO_SRC = "images/openelis_logo_full.png";
 
+type BrandingCallback = (branding: BrandingConfiguration | undefined) => void;
+
 describe("Login", () => {
   beforeEach(() => {
     vi.stubGlobal(
@@ -57,7 +66,9 @@ describe("Login", () => {
       vi.fn(() => new Promise(() => {})),
     );
     sessionStorage.clear();
-    vi.mocked(getBranding).mockImplementation((callback) => callback(null));
+    vi.mocked(getBranding).mockImplementation((callback) =>
+      callback(undefined),
+    );
   });
 
   afterEach(() => {
@@ -74,8 +85,9 @@ describe("Login", () => {
     await user.click(screen.getByRole("button", { name: /^Login/ }));
 
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-    const [, request] = fetch.mock.calls[0];
-    const submitted = new URLSearchParams(request.body);
+    const fetchMock = vi.mocked(fetch);
+    const [, request] = fetchMock.mock.calls[0];
+    const submitted = new URLSearchParams(request?.body as string);
 
     expect(submitted.get("loginName")).toBe("admin");
     expect(submitted.get("password")).toBe("adminADMIN!");
@@ -110,7 +122,9 @@ describe("Login", () => {
   });
 
   test("renders the default logo when no custom logo is configured", async () => {
-    vi.mocked(getBranding).mockImplementation((callback) => callback(null));
+    vi.mocked(getBranding).mockImplementation((callback) =>
+      callback(undefined),
+    );
 
     renderLogin();
 
@@ -146,7 +160,7 @@ describe("Login", () => {
   test("versions the logo by the branding's lastModified, which a replacement changes", async () => {
     const before = "2026-11-30T05:00:00.000Z";
     const after = "2026-11-30T06:30:00.000Z";
-    let brandingCallback;
+    let brandingCallback: BrandingCallback | undefined;
     vi.mocked(getBranding).mockImplementation((callback) => {
       brandingCallback = callback;
       callback({
@@ -165,7 +179,7 @@ describe("Login", () => {
     });
 
     await act(async () => {
-      brandingCallback({
+      brandingCallback?.({
         loginLogoUrl: "/rest/site-branding/logo/login",
         lastModified: before,
       });
@@ -176,7 +190,7 @@ describe("Login", () => {
     );
 
     await act(async () => {
-      brandingCallback({
+      brandingCallback?.({
         loginLogoUrl: "/rest/site-branding/logo/login",
         lastModified: after,
       });
@@ -192,7 +206,7 @@ describe("Login", () => {
       "openelis.loginLogoUrl",
       JSON.stringify({ url: "/images/branding/custom-logo.png", version: 7 }),
     );
-    let brandingCallback;
+    let brandingCallback: BrandingCallback | undefined;
     vi.mocked(getBranding).mockImplementation((callback) => {
       brandingCallback = callback;
       callback({ loginLogoUrl: "/images/branding/custom-logo.png" });
@@ -208,7 +222,7 @@ describe("Login", () => {
     });
 
     await act(async () => {
-      brandingCallback({ loginLogoUrl: "/images/branding/custom-logo.png" });
+      brandingCallback?.({ loginLogoUrl: "/images/branding/custom-logo.png" });
     });
 
     expect(screen.getAllByAltText(LOGO_ALT)[0]).toHaveAttribute(

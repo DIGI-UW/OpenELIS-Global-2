@@ -7,8 +7,7 @@ import React, {
 } from "react";
 import config from "../config.json";
 import "./Style.css";
-import qs from "qs";
-import { FormattedMessage, injectIntl } from "react-intl";
+import { FormattedMessage, injectIntl, type IntlShape } from "react-intl";
 import { HardwareSecurityModule } from "@carbon/icons-react";
 import {
   Form,
@@ -25,27 +24,46 @@ import {
 } from "@carbon/react";
 import { Formik } from "formik";
 import { AlertDialog, NotificationKinds } from "./common/CustomNotification";
-import UserSessionDetailsContext from "../UserSessionDetailsContext";
-import { ConfigurationContext, NotificationContext } from "./layout/Layout";
-import { getBranding } from "./utils/BrandingUtils";
+import UserSessionDetailsContext, {
+  type UserSessionDetailsContextValue,
+} from "../UserSessionDetailsContext";
+import {
+  ConfigurationContext,
+  NotificationContext,
+  type NotificationContextValue,
+} from "./layout/contexts";
+import { getBranding, type BrandingConfiguration } from "./utils/BrandingUtils";
 
 const LOGIN_LOGO_CACHE_KEY = "openelis.loginLogoUrl";
 
-const readCachedLoginLogo = () => {
+interface CachedLoginLogo {
+  url: string;
+  version: number;
+}
+
+const readCachedLoginLogo = (): CachedLoginLogo | null => {
   try {
     const raw = sessionStorage.getItem(LOGIN_LOGO_CACHE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.url === "string") {
-      return { url: parsed.url, version: parsed.version ?? 0 };
+
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      const cached = parsed as { url?: unknown; version?: unknown };
+      if (typeof cached.url === "string") {
+        return {
+          url: cached.url,
+          version: typeof cached.version === "number" ? cached.version : 0,
+        };
+      }
     }
+
     return null;
   } catch {
     return null;
   }
 };
 
-const writeCachedLoginLogo = (url, version) => {
+const writeCachedLoginLogo = (url: string | null, version: number): void => {
   try {
     if (url) {
       sessionStorage.setItem(
@@ -60,20 +78,56 @@ const writeCachedLoginLogo = (url, version) => {
   }
 };
 
-function Login(props) {
-  const { notificationVisible, addNotification, setNotificationVisible } =
-    useContext(NotificationContext);
-  const { configurationProperties } = useContext(ConfigurationContext);
+/** `intl` is injected by react-intl's `injectIntl` HOC. */
+export interface LoginProps {
+  intl: IntlShape;
+}
 
-  const { userSessionDetails, refresh } = useContext(UserSessionDetailsContext);
+interface LoginValues {
+  loginName: string;
+  password: string;
+}
+
+interface LoginConfigurationProperties {
+  useFormLogin?: string;
+  useSaml?: string;
+  useSamlLoginPage?: string;
+  useOauth?: string;
+  oauthUrls?: Array<{ key: string; value: string }>;
+}
+
+interface LoginBranding extends BrandingConfiguration {
+  useHeaderLogoForLogin?: boolean;
+  headerLogoUrl?: string;
+  loginLogoUrl?: string;
+  lastModified?: string;
+}
+
+interface LoginConfigurationContext {
+  configurationProperties: Record<string, unknown>;
+}
+
+function Login(props: LoginProps) {
+  const { notificationVisible, addNotification, setNotificationVisible } =
+    useContext(NotificationContext) as NotificationContextValue;
+  const { configurationProperties: rawConfigurationProperties } = useContext(
+    ConfigurationContext,
+  ) as LoginConfigurationContext;
+  const configurationProperties = rawConfigurationProperties as
+    | LoginConfigurationProperties
+    | undefined;
+
+  const { userSessionDetails, refresh } = useContext(
+    UserSessionDetailsContext,
+  ) as UserSessionDetailsContextValue;
   const [submitting, setSubmitting] = useState(false);
-  const [loginLogoUrl, setLoginLogoUrl] = useState(
+  const [loginLogoUrl, setLoginLogoUrl] = useState<string | null>(
     () => readCachedLoginLogo()?.url ?? null,
   );
-  const [brandingResolved, setBrandingResolved] = useState(
+  const [brandingResolved, setBrandingResolved] = useState<boolean>(
     () => readCachedLoginLogo() !== null,
   );
-  const [logoVersion, setLogoVersion] = useState(
+  const [logoVersion, setLogoVersion] = useState<number>(
     () => readCachedLoginLogo()?.version ?? 0,
   );
   const samlRedirectInitiatedRef = useRef(false);
@@ -82,7 +136,9 @@ function Login(props) {
     configurationProperties?.useSamlLoginPage === "false" &&
     !userSessionDetails.authenticated;
   const userIsActiveRef = useRef(false); // Track if user is actively typing without triggering re-renders
-  const activityResetTimerRef = useRef(null);
+  const activityResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const markUserActive = useCallback(() => {
     userIsActiveRef.current = true;
     if (activityResetTimerRef.current) {
@@ -92,7 +148,7 @@ function Login(props) {
       userIsActiveRef.current = false;
     }, 5000);
   }, []);
-  const firstInput = useRef(null);
+  const firstInput = useRef<HTMLInputElement>(null);
 
   // Auto-redirect to SAML if configured to bypass login page
   useEffect(() => {
@@ -130,16 +186,18 @@ function Login(props) {
   // Colors are handled by App.js
   useEffect(() => {
     getBranding((response) => {
-      if (response === undefined) {
+      const branding = response as LoginBranding | undefined;
+
+      if (branding === undefined) {
         setBrandingResolved(true);
         return;
       }
 
-      let newUrl = null;
-      if (response?.useHeaderLogoForLogin && response.headerLogoUrl) {
-        newUrl = response.headerLogoUrl;
-      } else if (response?.loginLogoUrl) {
-        newUrl = response.loginLogoUrl;
+      let newUrl: string | null = null;
+      if (branding?.useHeaderLogoForLogin && branding.headerLogoUrl) {
+        newUrl = branding.headerLogoUrl;
+      } else if (branding?.loginLogoUrl) {
+        newUrl = branding.loginLogoUrl;
       }
 
       if (!newUrl) {
@@ -149,7 +207,10 @@ function Login(props) {
         return;
       }
 
-      const revision = Date.parse(response.lastModified);
+      const revision =
+        typeof branding?.lastModified === "string"
+          ? Date.parse(branding.lastModified)
+          : Number.NaN;
       const cached = readCachedLoginLogo();
       const newVersion = !Number.isNaN(revision)
         ? revision
@@ -189,8 +250,9 @@ function Login(props) {
                 width="300"
                 height="56"
                 style={{ objectFit: "contain" }}
-                onError={(e) => {
-                  e.target.src = `images/openelis_logo_full.png`;
+                onError={(event: React.SyntheticEvent<HTMLImageElement>) => {
+                  // Fallback to default logo if custom logo fails to load
+                  event.currentTarget.src = `images/openelis_logo_full.png`;
                 }}
               />
             </picture>
@@ -208,19 +270,24 @@ function Login(props) {
     );
   };
 
-  const doLogin = (data) => {
+  const doLogin = (data: LoginValues) => {
     setSubmitting(true);
     fetch(config.serverBaseUrl + "/ValidateLogin?apiCall=true", {
+      //includes the browser sessionId in the Header for Authentication on the backend server
       credentials: "include",
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
       },
-      body: qs.stringify(data),
+      body: new URLSearchParams({
+        loginName: data.loginName,
+        password: data.password,
+      }).toString(),
     })
       .then(async (response) => {
         setSubmitting(false);
-        let data = await response.json();
+        // get json response here
+        const loginResponse = (await response.json()) as { error: string };
         if (response.status === 200) {
           window.location.href = "/";
         } else {
@@ -229,7 +296,7 @@ function Login(props) {
               id: "notification.title",
             }),
             message: props.intl.formatMessage({
-              id: data.error,
+              id: loginResponse.error,
             }),
             kind: NotificationKinds.error,
           });
@@ -321,7 +388,7 @@ function Login(props) {
                     </div>
                   </Stack>
                 ) : (
-                  <Formik
+                  <Formik<LoginValues>
                     initialValues={{
                       loginName: "",
                       password: "",
@@ -412,6 +479,7 @@ function Login(props) {
                                 type="button"
                                 renderIcon={HardwareSecurityModule}
                                 onClick={() => {
+                                  // Use full-page redirect instead of popup to avoid popup blockers
                                   window.location.href =
                                     config.serverBaseUrl +
                                     "/LoginPage?useSAML=true&redirect=true";
