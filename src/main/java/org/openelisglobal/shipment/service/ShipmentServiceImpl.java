@@ -100,8 +100,6 @@ public class ShipmentServiceImpl implements ShipmentService {
     @Override
     public Shipment updateShipment(Shipment shipment) {
         try {
-            // Hibernate @Version handles lastupdated automatically; capture updated
-            // instance
             Shipment updated = shipmentDAO.update(shipment);
             logger.info("Updated shipment with ID: {}", updated.getId());
             return updated;
@@ -118,7 +116,6 @@ public class ShipmentServiceImpl implements ShipmentService {
                     .orElseThrow(() -> new IllegalArgumentException("Shipment not found with ID: " + id));
 
             shipment.setStatus(newStatus);
-            // Manual setLastupdated removed so Hibernate @Version takes over
 
             // Update date fields based on status
             Timestamp now = new Timestamp(System.currentTimeMillis());
