@@ -57,9 +57,7 @@ describe("Login", () => {
       vi.fn(() => new Promise(() => {})),
     );
     sessionStorage.clear();
-    vi.mocked(getBranding).mockImplementation((callback) =>
-      callback(null),
-    );
+    vi.mocked(getBranding).mockImplementation((callback) => callback(null));
   });
 
   afterEach(() => {
@@ -112,9 +110,7 @@ describe("Login", () => {
   });
 
   test("renders the default logo when no custom logo is configured", async () => {
-    vi.mocked(getBranding).mockImplementation((callback) =>
-      callback(null),
-    );
+    vi.mocked(getBranding).mockImplementation((callback) => callback(null));
 
     renderLogin();
 
@@ -147,44 +143,15 @@ describe("Login", () => {
     );
   });
 
-  test("does not bump the cache-busting version when branding is unchanged", async () => {
-    const branding = {
-      loginLogoUrl: "/images/branding/custom-logo.png",
-      logoRevision: 1,
-    };
-    let brandingCallback;
-    vi.mocked(getBranding).mockImplementation((callback) => {
-      brandingCallback = callback;
-      callback(branding);
-    });
-
-    renderLogin();
-
-    await waitFor(() => {
-      expect(screen.getAllByAltText(LOGO_ALT)[0]).toHaveAttribute(
-        "src",
-        expect.stringContaining("?v=1"),
-      );
-    });
-    const initialSrc = screen.getAllByAltText(LOGO_ALT)[0].getAttribute("src");
-
-    await act(async () => {
-      brandingCallback(branding);
-    });
-
-    expect(screen.getAllByAltText(LOGO_ALT)[0].getAttribute("src")).toBe(
-      initialSrc,
+  test("keeps the cached version while the server sends the same logo URL", async () => {
+    sessionStorage.setItem(
+      "openelis.loginLogoUrl",
+      JSON.stringify({ url: "/images/branding/custom-logo.png", version: 7 }),
     );
-  });
-
-  test("bumps the cache-busting version when the logo revision changes", async () => {
     let brandingCallback;
     vi.mocked(getBranding).mockImplementation((callback) => {
       brandingCallback = callback;
-      callback({
-        loginLogoUrl: "/images/branding/custom-logo.png",
-        logoRevision: 1,
-      });
+      callback({ loginLogoUrl: "/images/branding/custom-logo.png" });
     });
 
     renderLogin();
@@ -192,20 +159,39 @@ describe("Login", () => {
     await waitFor(() => {
       expect(screen.getAllByAltText(LOGO_ALT)[0]).toHaveAttribute(
         "src",
-        expect.stringContaining("?v=1"),
+        expect.stringContaining("/images/branding/custom-logo.png?v=7"),
       );
     });
 
     await act(async () => {
-      brandingCallback({
-        loginLogoUrl: "/images/branding/custom-logo.png",
-        logoRevision: 2,
-      });
+      brandingCallback({ loginLogoUrl: "/images/branding/custom-logo.png" });
     });
 
     expect(screen.getAllByAltText(LOGO_ALT)[0]).toHaveAttribute(
       "src",
-      expect.stringContaining("?v=2"),
+      expect.stringContaining("/images/branding/custom-logo.png?v=7"),
     );
+  });
+
+  test("takes a new version when the server sends a different logo URL", async () => {
+    sessionStorage.setItem(
+      "openelis.loginLogoUrl",
+      JSON.stringify({ url: "/images/branding/old-logo.png", version: 7 }),
+    );
+    vi.mocked(getBranding).mockImplementation((callback) => {
+      callback({ loginLogoUrl: "/images/branding/new-logo.png" });
+    });
+
+    renderLogin();
+
+    await waitFor(() => {
+      expect(screen.getAllByAltText(LOGO_ALT)[0]).toHaveAttribute(
+        "src",
+        expect.stringContaining("/images/branding/new-logo.png?v="),
+      );
+    });
+    expect(
+      screen.getAllByAltText(LOGO_ALT)[0].getAttribute("src"),
+    ).not.toContain("?v=7");
   });
 });

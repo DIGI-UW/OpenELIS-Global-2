@@ -81,7 +81,7 @@ function Login(props) {
     configurationProperties?.useSaml === "true" &&
     configurationProperties?.useSamlLoginPage === "false" &&
     !userSessionDetails.authenticated;
-  const userIsActiveRef = useRef(false);
+  const userIsActiveRef = useRef(false); // Track if user is actively typing without triggering re-renders
   const activityResetTimerRef = useRef(null);
   const markUserActive = useCallback(() => {
     userIsActiveRef.current = true;
@@ -94,9 +94,14 @@ function Login(props) {
   }, []);
   const firstInput = useRef(null);
 
+  // Auto-redirect to SAML if configured to bypass login page
   useEffect(() => {
     if (shouldAutoRedirectToSaml && !samlRedirectInitiatedRef.current) {
+      // Mark as initiated to prevent multiple redirects
       samlRedirectInitiatedRef.current = true;
+
+      // Use full-page redirect instead of popup to avoid popup blockers
+      // Add 'redirect=true' parameter to tell backend to redirect to dashboard after auth
       window.location.href =
         config.serverBaseUrl + "/LoginPage?useSAML=true&redirect=true";
     }
@@ -105,6 +110,8 @@ function Login(props) {
   useEffect(() => {
     firstInput?.current?.focus();
 
+    // Poll every 10s, but skip polling while the user is actively typing.
+    // Using a ref (not state) keeps a single stable interval alive across renders.
     const interval = setInterval(() => {
       if (!userIsActiveRef.current) {
         refresh();
@@ -119,6 +126,8 @@ function Login(props) {
     };
   }, [refresh]);
 
+  // Load branding configuration for login logo
+  // Colors are handled by App.js
   useEffect(() => {
     getBranding((response) => {
       if (response === undefined) {
@@ -140,7 +149,8 @@ function Login(props) {
         return;
       }
 
-      const newVersion = response.logoRevision ?? Date.now();
+      const cached = readCachedLoginLogo();
+      const newVersion = cached?.url === newUrl ? cached.version : Date.now();
       writeCachedLoginLogo(newUrl, newVersion);
       setLoginLogoUrl(newUrl);
       setLogoVersion(newVersion);
@@ -155,6 +165,7 @@ function Login(props) {
   }, [userSessionDetails]);
 
   const loginMessage = () => {
+    // Add cache-busting parameter to prevent stale logo display after upload
     const logoSrc = loginLogoUrl
       ? `${config.serverBaseUrl}${loginLogoUrl}?v=${logoVersion}`
       : brandingResolved
