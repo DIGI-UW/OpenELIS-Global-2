@@ -502,8 +502,9 @@ public class ResultsValidationUtility {
      * Populates patientName and patientInfo on the given validation item, using a
      * per-sample cache to avoid N+1 DB lookups. Respects the depersonalize flag.
      *
-     * <p>Uses {@link StringUtil#joinNonBlank} so a missing sex or birth date does
-     * not leave empty "{@code , ,}" segments in the displayed string.
+     * <p>
+     * Uses {@link StringUtil#joinNonBlank} so a missing sex or birth date does not
+     * leave empty "{@code , ,}" segments in the displayed string.
      */
     private void populatePatientInfo(ResultValidationItem validationItem, Analysis analysis,
             Map<String, String[]> samplePatientInfoCache) {
@@ -522,8 +523,7 @@ public class ResultsValidationUtility {
             if (patient != null) {
                 if (depersonalize) {
                     String nationalId = patientService.getNationalId(patient);
-                    patientInfo = GenericValidator.isBlankOrNull(nationalId)
-                            ? patientService.getExternalId(patient)
+                    patientInfo = GenericValidator.isBlankOrNull(nationalId) ? patientService.getExternalId(patient)
                             : nationalId;
                 } else {
                     patientName = patientService.getLastFirstName(patient);

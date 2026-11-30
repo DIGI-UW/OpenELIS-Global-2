@@ -11,8 +11,8 @@ import org.junit.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
-import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.service.AnalysisAnchor;
+import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
@@ -28,15 +28,16 @@ import org.springframework.test.util.ReflectionTestUtils;
 /**
  * Unit tests for patient info population in {@link ResultsValidationUtility}.
  *
- * <p>Covers mozzy11's review requirements:
+ * <p>
+ * Covers mozzy11's review requirements:
  * <ol>
- *   <li>depersonalize OFF — patientInfo built with
- *       {@code StringUtil.joinNonBlank(", ", nationalId, gender, dob)}</li>
- *   <li>depersonalize ON — patientInfo shows only national ID (or external ID
- *       when national ID is blank)</li>
- *   <li>patientInfo propagates into normal {@link AnalysisItem} via
- *       {@code testResultItemToAnalysisItem}</li>
- *   <li>patientInfo propagates into condensed (multi-select) items</li>
+ * <li>depersonalize OFF — patientInfo built with
+ * {@code StringUtil.joinNonBlank(", ", nationalId, gender, dob)}</li>
+ * <li>depersonalize ON — patientInfo shows only national ID (or external ID
+ * when national ID is blank)</li>
+ * <li>patientInfo propagates into normal {@link AnalysisItem} via
+ * {@code testResultItemToAnalysisItem}</li>
+ * <li>patientInfo propagates into condensed (multi-select) items</li>
  * </ol>
  */
 public class PopulatePatientInfoTest {
@@ -151,8 +152,7 @@ public class PopulatePatientInfoTest {
         validationItem.setAnalysis(analysis);
         validationItem.setResult(new Result());
 
-        AnalysisItem analysisItem =
-                utility.testResultItemToAnalysisItem(validationItem, Collections.emptyMap());
+        AnalysisItem analysisItem = utility.testResultItemToAnalysisItem(validationItem, Collections.emptyMap());
 
         assertNotNull(analysisItem);
         assertEquals("Doe John", analysisItem.getPatientName());
@@ -178,12 +178,11 @@ public class PopulatePatientInfoTest {
         item.setQualifiedResultValue("qualified");
 
         // Convert to AnalysisItem (the same path the production code takes)
-        AnalysisItem condensed =
-                utility.testResultItemToAnalysisItem(item, Collections.emptyMap());
+        AnalysisItem condensed = utility.testResultItemToAnalysisItem(item, Collections.emptyMap());
 
         // The production condensed branch copies patientName and patientInfo:
-        //   condensedItem.setPatientName(testResultItem.getPatientName());
-        //   condensedItem.setPatientInfo(testResultItem.getPatientInfo());
+        // condensedItem.setPatientName(testResultItem.getPatientName());
+        // condensedItem.setPatientInfo(testResultItem.getPatientInfo());
         // testResultItemToAnalysisItem already does this copy, verify it:
         assertNotNull(condensed);
         assertEquals("NAT-001, M, 01/01/1990", condensed.getPatientInfo());
