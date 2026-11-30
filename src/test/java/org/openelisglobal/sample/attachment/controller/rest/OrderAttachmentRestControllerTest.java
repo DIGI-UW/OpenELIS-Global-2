@@ -11,7 +11,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
-import org.openelisglobal.config.ControllerSetup;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,7 +22,6 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.test.context.ContextConfiguration;
 
 /**
  * OGC-811 — order attachments are the single attachments API for order entry
@@ -33,7 +31,6 @@ import org.springframework.test.context.ContextConfiguration;
  * returned by the API — component isolation is a backend fact, not a frontend
  * filter.
  */
-@ContextConfiguration(classes = ControllerSetup.class)
 public class OrderAttachmentRestControllerTest extends BaseWebContextSensitiveTest {
 
     @Autowired
