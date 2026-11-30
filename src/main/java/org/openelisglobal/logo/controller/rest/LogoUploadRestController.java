@@ -18,6 +18,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
@@ -29,6 +30,7 @@ import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.InitBinder;
@@ -39,6 +41,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Controller
 @RequestMapping("/rest/logoUpload")
+@PreAuthorize("hasRole('ADMIN')")
 public class LogoUploadRestController {
 
     static final long serialVersionUID = 1L;
@@ -58,20 +61,19 @@ public class LogoUploadRestController {
     }
 
     @PostMapping
-    protected ResponseEntity<Void> doPost(HttpServletRequest request,
+    protected ResponseEntity<?> doPost(HttpServletRequest request,
             @ModelAttribute("logoUploadform") LogoUploadForm form) throws ServletException, IOException {
         String whichLogo = form.getLogoName();
         boolean removeImage = "true".equals(request.getParameter("removeImage"));
 
-        if (removeImage) {
-            removeImage(whichLogo);
-        } else {
-            updateImage(form.getLogoFile(), whichLogo);
+        boolean success = removeImage ? removeImage(whichLogo) : updateImage(form.getLogoFile(), whichLogo);
+        if (!success) {
+            return ResponseEntity.internalServerError().body(Map.of("error", "saveFailed"));
         }
         return ResponseEntity.ok().build();
     }
 
-    private void removeImage(String logoName) {
+    private boolean removeImage(String logoName) {
         File previewFile = new File(imageService.getFullPreviewPath() + imageService.getImageNameFilePath(logoName));
 
         boolean deleteSuccess = previewFile.delete();
@@ -82,7 +84,7 @@ public class LogoUploadRestController {
         SiteInformation logoInformation = siteInformationService.getSiteInformationByName(logoName);
 
         if (logoInformation == null) {
-            return;
+            return true;
         }
 
         String imageId = logoInformation.getValue();
@@ -94,11 +96,13 @@ public class LogoUploadRestController {
                 logoUploadService.removeImage(image, logoInformation);
             } catch (LIMSRuntimeException e) {
                 LogEvent.logError(e);
+                return false;
             }
         }
+        return true;
     }
 
-    private void updateImage(MultipartFile logoFile, String whichLogo) throws ServletException {
+    private boolean updateImage(MultipartFile logoFile, String whichLogo) throws ServletException {
         try {
             if (validToWrite(logoFile)) {
 
@@ -107,23 +111,24 @@ public class LogoUploadRestController {
 
                 logoFile.transferTo(previewFile);
 
-                writeFileImageToDatabase(previewFile, whichLogo);
+                return writeFileImageToDatabase(previewFile, whichLogo);
             }
         } catch (RuntimeException e) {
             throw new ServletException(e);
         } catch (Exception e) {
             throw new ServletException(e);
         }
+        return true;
     }
 
-    private void writeFileImageToDatabase(File file, String logoName) {
+    private boolean writeFileImageToDatabase(File file, String logoName) {
         if (!fileInImageDirectory(file)) {
-            return;
+            return true;
         }
         SiteInformation logoInformation = siteInformationService.getSiteInformationByName(logoName);
 
         if (logoInformation == null) {
-            return;
+            return true;
         }
 
         String imageId = logoInformation.getValue();
@@ -160,7 +165,9 @@ public class LogoUploadRestController {
             logoUploadService.saveImage(image, newImage, imageId, logoInformation);
         } catch (LIMSRuntimeException e) {
             LogEvent.logError(e);
+            return false;
         }
+        return true;
     }
 
     private boolean fileInImageDirectory(File file) {
