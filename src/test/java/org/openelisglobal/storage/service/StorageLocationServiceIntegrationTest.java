@@ -11,7 +11,11 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
-import org.openelisglobal.storage.valueholder.*;
+import org.openelisglobal.storage.valueholder.StorageBox;
+import org.openelisglobal.storage.valueholder.StorageDevice;
+import org.openelisglobal.storage.valueholder.StorageRack;
+import org.openelisglobal.storage.valueholder.StorageRoom;
+import org.openelisglobal.storage.valueholder.StorageShelf;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -334,10 +338,11 @@ public class StorageLocationServiceIntegrationTest extends BaseWebContextSensiti
         storageBox.setParentRack(storageRack);
 
         Integer returnedInteger = storageLocationService.insert(storageBox);
-        assertEquals("Box-5004", storageBox.getLabel());
         assertNotNull(returnedInteger);
-        assertEquals(Integer.valueOf(1), returnedInteger);
-        assertEquals("New Schema Hint", storageBox.getPositionSchemaHint());
+        StorageBox savedBox = (StorageBox) storageLocationService.get(returnedInteger, StorageBox.class);
+        assertNotNull(savedBox);
+        assertEquals("Box-5004", savedBox.getLabel());
+        assertEquals("New Schema Hint", savedBox.getPositionSchemaHint());
     }
 
     @Test
@@ -780,7 +785,15 @@ public class StorageLocationServiceIntegrationTest extends BaseWebContextSensiti
 
     @Test
     public void testCreateRoom_ThrowLIMSRuntimeExceptionWhenFormatResultIsInvalid() {
+        StorageRoom storageRoom = new StorageRoom();
+        storageRoom.setName("Room With A Bad Code");
+        storageRoom.setActive(true);
+        storageRoom.setSysUserId("1");
+        storageRoom.setCode("BAD CODE!");
 
+        LIMSRuntimeException exception = assertThrows(LIMSRuntimeException.class,
+                () -> storageLocationService.createRoom(storageRoom));
+        assertEquals("Code can only contain letters, numbers, hyphens, and underscores", exception.getMessage());
     }
 
     @Test
@@ -1245,7 +1258,7 @@ public class StorageLocationServiceIntegrationTest extends BaseWebContextSensiti
 
     @Test
     public void testIsCodeUniqueForDevice_ReturnTrueWhenNoExistingDeviceFound() {
-        assertTrue(storageLocationService.isCodeUniqueForRoom("CODE-ZERO", 5002));
+        assertTrue(storageLocationService.isCodeUniqueForDevice("CODE-ZERO", 5002));
     }
 
     @Test
