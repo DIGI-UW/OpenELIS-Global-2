@@ -9,6 +9,9 @@ import {
   Tag,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { format } from "date-fns";
+import useSiteDateFormat from "../common/useSiteDateFormat";
+import { labWallClock } from "../utils/labClock";
 
 export const getReagentSelectionKey = (requirement) =>
   `${requirement.analysisId}:${requirement.linkId}`;
@@ -65,6 +68,7 @@ const ReagentLotPicker = ({
   disabled = false,
 }) => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
   const [scanValue, setScanValue] = useState("");
   const [scanFeedback, setScanFeedback] = useState(null);
 
@@ -240,9 +244,7 @@ const ReagentLotPicker = ({
             >
               {(requirement.lots || []).map((lot) => {
                 const expiration = lot.effectiveExpirationDate
-                  ? intl.formatDate(lot.effectiveExpirationDate, {
-                      dateStyle: "medium",
-                    })
+                  ? format(labWallClock(lot.effectiveExpirationDate), pattern)
                   : intl.formatMessage({
                       id: "microbiology.reagentLots.noExpiry",
                     });

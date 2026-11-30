@@ -2,6 +2,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
+import { ConfigurationContext } from "../../layout/Layout";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import ReagentLotPicker, {
@@ -223,5 +224,23 @@ describe("ReagentLotPicker", () => {
         intl,
       ),
     ).toBe("Blood agar lot MEDIA-FEFO expired; pick another lot.");
+  });
+
+  it("prints lot expiry in the site's date format", () => {
+    render(
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <ReagentLotPicker
+            id="culture-lots"
+            requirements={requirements}
+            selectedLots={{}}
+            onChange={vi.fn()}
+          />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+    expect(screen.getAllByText(/expires 01\/07\/2026/)).not.toHaveLength(0);
   });
 });

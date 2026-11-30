@@ -1,7 +1,7 @@
 import {
   labDateTimeInput as localTime,
   labInputInstant,
-  labTimestamp,
+  useLabTimestamp,
   labTimeZone,
 } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
@@ -356,6 +356,7 @@ export default function CaseIsolateWorkspace({
   onLogCritical,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (key, values) =>
     intl.formatMessage(
       { id: labels[key] || `microbiology.isolateWorkspace.${key}` },
@@ -395,7 +396,7 @@ export default function CaseIsolateWorkspace({
       mounted.current = false;
     };
   }, [detail.id, detail.labUnitId, service]);
-  const date = (value) => labTimestamp(intl, value);
+  const date = (value) => labTimestamp(value);
   const close = () => {
     setAction(null);
     onClosePick?.();

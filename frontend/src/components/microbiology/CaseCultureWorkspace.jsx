@@ -1,7 +1,7 @@
 import {
   labDateTimeInput as localTime,
   labInputInstant as instant,
-  labTimestamp,
+  useLabTimestamp,
   labTimeZone,
   positivityDuration,
   extendedEnd,
@@ -82,6 +82,7 @@ function CultureActionForm({
   saving,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const online = useOnline();
   useReturnFocus();
   const t = (key, values) =>
@@ -373,7 +374,6 @@ function CultureActionForm({
             <p>
               {t("newIncubationEnd")}:{" "}
               {labTimestamp(
-                intl,
                 extendedEnd(
                   action.row?.incubationEnds,
                   draft.extendBy,
@@ -454,6 +454,7 @@ export default function CaseCultureWorkspace({
   onChanged,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (key, values) =>
     intl.formatMessage({ id: `microbiology.culture.${key}` }, values);
   const live = useRef(true);
@@ -558,7 +559,7 @@ export default function CaseCultureWorkspace({
     selectedId,
     onEntryActionConsumed,
   ]);
-  const date = (value) => labTimestamp(intl, value);
+  const date = (value) => labTimestamp(value);
   const numeric = (value) =>
     value == null ? t("notAvailable") : intl.formatNumber(Number(value));
   const open = (kind, row = null, draft = {}, chooseParent = false) => {

@@ -4,6 +4,7 @@ import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import ReagentUsageHistory from "../ReagentUsageHistory";
+import { ConfigurationContext } from "../../layout/Layout";
 
 describe("ReagentUsageHistory", () => {
   it("keeps a consumed historical lot visible with its bench context", () => {
@@ -77,5 +78,30 @@ describe("ReagentUsageHistory", () => {
     );
 
     expect(onError.mock.calls.map(([error]) => error.message)).toEqual([]);
+  });
+
+  it("prints the usage time in the site's date format", () => {
+    render(
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <ReagentUsageHistory
+            usages={[
+              {
+                id: "usage-1",
+                usageContext: "CULTURE_SETUP",
+                reagentName: "Blood agar",
+                lotNumber: "MEDIA-1",
+                quantityUsed: 1,
+                usageDate: "2026-08-04T10:00:00Z",
+                currentLotStatus: "ACTIVE",
+              },
+            ]}
+          />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+    expect(screen.getByText(/^04\/08\/2026 \d{2}:00 \S+$/)).toBeInTheDocument();
   });
 });

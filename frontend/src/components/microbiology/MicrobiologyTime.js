@@ -1,15 +1,29 @@
+import { useIntl } from "react-intl";
+import { format } from "date-fns";
+import useSiteDateFormat from "../common/useSiteDateFormat";
 import {
   labDateTimeInput,
   labTimeToInstant,
   labTimeZone,
+  labWallClock,
 } from "../utils/labClock";
 export { labDateTimeInput, labTimeZone };
 export const labInputInstant = (value) =>
   value ? labTimeToInstant(new Date(value)).toISOString() : null;
-export const labTimestamp = (intl, value) =>
-  value == null
-    ? intl.formatMessage({ id: "not.available" })
-    : `${intl.formatDate(new Date(value), { timeZone: labTimeZone() })} ${intl.formatTime(new Date(value), { timeZone: labTimeZone(), timeZoneName: "short" })}`;
+export const useLabTimestamp = () => {
+  const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
+  return (value) => {
+    if (value == null) return intl.formatMessage({ id: "not.available" });
+    const zone = new Intl.DateTimeFormat(intl.locale, {
+      timeZone: labTimeZone(),
+      timeZoneName: "short",
+    })
+      .formatToParts(new Date(value))
+      .find((part) => part.type === "timeZoneName")?.value;
+    return `${format(labWallClock(value), `${pattern} HH:mm`)} ${zone}`;
+  };
+};
 export const positivityDuration = (intl, hours) => {
   if (hours == null || !Number.isFinite(Number(hours)) || Number(hours) < 0)
     return intl.formatMessage({ id: "not.available" });

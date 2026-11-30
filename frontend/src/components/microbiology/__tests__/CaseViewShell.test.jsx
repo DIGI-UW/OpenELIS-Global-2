@@ -130,6 +130,22 @@ describe("canonical case workspace", () => {
       await screen.findByText(/Date of birth: 12\/03\/1968/),
     ).toBeInTheDocument();
   });
+  test("shows the specimen collection time in the site's date format", async () => {
+    setup("?section=case-info", {
+      dateLocale: "fr-FR",
+      samples: [
+        {
+          id: "s1",
+          accessionNumber: "M9-001-1",
+          bodySite: "Blood",
+          collectionDate: "2026-11-05T08:27:00Z",
+        },
+      ],
+    });
+    expect(
+      await screen.findByText(/^05\/11\/2026 \d{2}:27 \S+$/),
+    ).toBeInTheDocument();
+  });
   test.each([
     "",
     "?view=workbench",
