@@ -49,7 +49,7 @@
             <column name="STREET_ADDRESS" length="30" />
         </property>
         <property name="state" type="java.lang.String">
-            <column name="STATE" length="2" />
+            <column name="STATE" length="100" />
         </property>
         <property name="internetAddress" type="java.lang.String">
             <column name="INTERNET_ADDRESS" length="40" />
@@ -87,6 +87,8 @@
             type="java.math.BigDecimal" precision="10" scale="7" />
         <property name="gpsLongitude" column="gps_longitude"
             type="java.math.BigDecimal" precision="10" scale="7" />
+        <property name="gpsSource" column="gps_source"
+            type="java.lang.String" />
         <property name="contactName" column="contact_name"
             type="java.lang.String" length="100" />
         <property name="description" column="description"

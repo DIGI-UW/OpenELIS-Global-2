@@ -8,7 +8,7 @@ import {
   postToOpenElisServerJsonResponse,
   putToOpenElisServerFullResponse,
 } from "../../utils/Utils";
-import { NotificationContext } from "../../layout/Layout";
+import { NotificationContext } from "../../layout/contexts";
 
 vi.mock("../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock("../../utils/Utils", () => ({
     ).padStart(2, "0")}`,
 }));
 
-vi.mock("../../layout/Layout", () => {
+vi.mock("../../layout/contexts", () => {
   // Replaced inline React require
   return {
     NotificationContext: React.createContext({
@@ -113,7 +113,7 @@ describe("MyProgramsPage", () => {
   test("renders page subtitle", () => {
     renderPage();
     expect(
-      screen.getByText("Programs this laboratory participates in"),
+      screen.getByText("Schemes this laboratory participates in"),
     ).toBeTruthy();
   });
 
@@ -256,7 +256,7 @@ describe("MyProgramsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save Enrollment" }));
 
     expect(
-      screen.getByText("Program enrollment created successfully"),
+      screen.getByText("Scheme enrollment created successfully"),
     ).toBeInTheDocument();
   });
 
