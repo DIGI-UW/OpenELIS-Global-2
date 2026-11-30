@@ -10,14 +10,19 @@ import {
   InlineNotification,
   Tile,
 } from "@carbon/react";
+import { ArrowLeft } from "@carbon/react/icons";
 import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../../utils/Utils";
+import { safeInternalPath } from "../../utils/UrlUtils";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import { AlertDialog } from "../../common/CustomNotification";
 import { NotificationContext } from "../../layout/Layout";
 import BasicInfoSection from "./sections/BasicInfoSection";
 import SampleResultsSection from "./sections/SampleResultsSection";
+import ContainersSection from "./sections/ContainersSection";
 import MethodsSection from "./sections/MethodsSection";
 import RangesSection from "./sections/RangesSection";
+import QcTargetsSection from "./sections/QcTargetsSection";
 import StorageSection from "./sections/StorageSection";
 import AnalyzersSection from "./sections/AnalyzersSection";
 import DisplayOrderSection from "./sections/DisplayOrderSection";
@@ -26,6 +31,7 @@ import PanelsSection from "./sections/PanelsSection";
 import ReagentsSection from "./sections/ReagentsSection";
 import LabelsSection from "./sections/LabelsSection";
 import AlertsSection from "./sections/AlertsSection";
+import AccreditationSection from "./sections/AccreditationSection";
 import ReflexCalcSection from "./sections/ReflexCalcSection";
 import LocalizationSection from "./sections/LocalizationSection";
 import { DEFAULT_SECTION, isValidSection } from "./sectionConfig";
@@ -50,10 +56,13 @@ const TestCatalogEditor = () => {
   const base = location.pathname.startsWith("/admin")
     ? "/admin"
     : "/MasterListsPage";
-  const { addNotification, setNotificationVisible } =
+  const returnTo = safeInternalPath(
+    new URLSearchParams(location.search).get("returnTo"),
+  );
+  const { addNotification, setNotificationVisible, notificationVisible } =
     useContext(NotificationContext);
 
-  const [loading, setLoading] = useState(false);
+  const [loadedTestId, setLoadedTestId] = useState(null);
   const [error, setError] = useState(false);
   const [envelope, setEnvelope] = useState(null);
 
@@ -61,32 +70,43 @@ const TestCatalogEditor = () => {
   const isCreate = testId === "new";
   // The active section is driven entirely by the URL.
   const activeSection = isValidSection(section) ? section : DEFAULT_SECTION;
+  const loading = !isCreate && loadedTestId !== testId;
+
+  const handleEnvelope = (res, loadedFor) => {
+    if (res) {
+      setEnvelope(res);
+    }
+    setError(!res);
+    setLoadedTestId(loadedFor);
+  };
 
   useEffect(() => {
     if (!testId || isCreate) {
-      return;
+      return undefined;
     }
-    setLoading(true);
-    setError(false);
-    getFromOpenElisServer(`/rest/test-catalog/tests/${testId}`, handleEnvelope);
+    let current = true;
+    getFromOpenElisServer(`/rest/test-catalog/tests/${testId}`, (res) => {
+      if (current) {
+        handleEnvelope(res, testId);
+      }
+    });
+    return () => {
+      current = false;
+    };
   }, [testId, isCreate]);
 
   // Canonicalize the section into the URL so deep-links + the SideNav agree.
   useEffect(() => {
     if (testId && (!section || !isValidSection(section))) {
-      history.replace(`${base}/TestCatalogEditor/${testId}/${DEFAULT_SECTION}`);
+      const canonicalPath = `${base}/TestCatalogEditor/${testId}/${DEFAULT_SECTION}`;
+      history.replace(
+        location.search
+          ? { pathname: canonicalPath, search: location.search }
+          : canonicalPath,
+      );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testId, section]);
-
-  const handleEnvelope = (res) => {
-    setLoading(false);
-    if (!res) {
-      setError(true);
-      return;
-    }
-    setEnvelope(res);
-  };
 
   const breadcrumbs = [
     { label: "home.label", link: "/" },
@@ -98,7 +118,7 @@ const TestCatalogEditor = () => {
   ];
 
   const handleCancel = () => {
-    history.push(`${base}/TestCatalogList`);
+    history.push(returnTo || `${base}/TestCatalogList`);
   };
 
   // FR-7: open the combined editor over this test's specimen siblings (tests
@@ -124,16 +144,6 @@ const TestCatalogEditor = () => {
         }
       },
     );
-  };
-
-  const handleSavePlaceholder = (messageId) => {
-    // Section save + clone are wired in their own milestones (M4+ / OGC-944).
-    setNotificationVisible(true);
-    addNotification({
-      kind: "info",
-      title: intl.formatMessage({ id: "label.testCatalog.editor" }),
-      message: intl.formatMessage({ id: messageId }),
-    });
   };
 
   // Empty state: no test selected (the list view, M3/OGC-928, links here with a testId).
@@ -192,9 +202,12 @@ const TestCatalogEditor = () => {
 
   return (
     <>
+      {/* Sections raise toasts via NotificationContext; the page must render
+          the AlertDialog for them to be visible (app-wide pattern). */}
+      {notificationVisible === true && <AlertDialog />}
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
       <Grid fullWidth>
-        <Column lg={16} md={8} sm={4}>
+        <Column lg={12} md={6} sm={4}>
           <Section>
             <Heading>
               {isCreate ? (
@@ -207,31 +220,34 @@ const TestCatalogEditor = () => {
             </Heading>
           </Section>
         </Column>
+        <Column
+          lg={4}
+          md={2}
+          sm={4}
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            alignItems: "flex-start",
+          }}
+        >
+          <Button
+            kind="ghost"
+            size="sm"
+            data-testid="test-editor-back-to-list"
+            renderIcon={ArrowLeft}
+            onClick={handleCancel}
+          >
+            <FormattedMessage id="sidenav.label.admin.testCatalog.backToList" />
+          </Button>
+        </Column>
 
-        {/* Header CTAs (Save / Save as new test… / Cancel). Save + clone wire in M4+/OGC-944.
-            Create-in-place owns its own Save/Cancel in the Basic Info section. */}
+        {/* Header actions. Saving is per-section (each section owns its own Save),
+            so the header exposes only cross-cutting navigation actions — no header
+            Save. "Save as new test" belongs to the Add-specimen-variant flow (FR-52)
+            and is surfaced there, not as a header placeholder (FR-78). */}
         {!isCreate && (
           <Column lg={16} md={8} sm={4}>
             <div style={{ display: "flex", gap: "0.5rem", margin: "1rem 0" }}>
-              <Button
-                kind="primary"
-                onClick={() =>
-                  handleSavePlaceholder("label.testCatalog.editor.save.pending")
-                }
-              >
-                <FormattedMessage id="label.button.save" />
-              </Button>
-              <Button
-                kind="secondary"
-                data-cy="save-as-new-test"
-                onClick={() =>
-                  handleSavePlaceholder(
-                    "label.testCatalog.editor.clone.pending",
-                  )
-                }
-              >
-                <FormattedMessage id="label.testCatalog.editor.saveAsNew" />
-              </Button>
               <Button
                 kind="ghost"
                 data-testid="edit-related-tests"
@@ -281,10 +297,14 @@ const TestCatalogEditor = () => {
                 <BasicInfoSection testId={testId} />
               ) : activeSection === "sample-results" ? (
                 <SampleResultsSection testId={testId} />
+              ) : activeSection === "containers" ? (
+                <ContainersSection testId={testId} />
               ) : activeSection === "methods" ? (
                 <MethodsSection testId={testId} />
               ) : activeSection === "ranges" ? (
                 <RangesSection testId={testId} />
+              ) : activeSection === "qc-targets" ? (
+                <QcTargetsSection testId={testId} />
               ) : activeSection === "storage" ? (
                 <StorageSection testId={testId} />
               ) : activeSection === "analyzers" ? (
@@ -294,13 +314,15 @@ const TestCatalogEditor = () => {
               ) : activeSection === "terminology" ? (
                 <TerminologySection testId={testId} />
               ) : activeSection === "panels" ? (
-                <PanelsSection testId={testId} />
+                <PanelsSection testId={testId} testDomain={envelope?.domain} />
               ) : activeSection === "reagents" ? (
                 <ReagentsSection testId={testId} />
               ) : activeSection === "labels" ? (
                 <LabelsSection testId={testId} />
               ) : activeSection === "alerts" ? (
                 <AlertsSection testId={testId} />
+              ) : activeSection === "accreditation" ? (
+                <AccreditationSection testId={testId} />
               ) : activeSection === "reflex-calc" ? (
                 <ReflexCalcSection testId={testId} />
               ) : activeSection === "localization" ? (
