@@ -33,10 +33,10 @@ import { getFromOpenElisServer } from "../utils/Utils";
 const CASE_ID = "4";
 const CASE_URL = "/rest/immunohistochemistry/caseView/" + CASE_ID;
 
-const renderCaseView = () =>
+const renderCaseView = ({ messageOverrides = {} } = {}) =>
   render(
     <MemoryRouter initialEntries={["/ImmunohistochemistryCaseView/" + CASE_ID]}>
-      <IntlProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={{ ...messages, ...messageOverrides }}>
         <NotificationContext.Provider
           value={{
             notificationVisible: false,
@@ -275,5 +275,17 @@ describe("the prior anatomic-pathology results under the patient band", () => {
         ([url]) => url === CASE_URL + "/priorResults",
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe("the loading spinner", () => {
+  it("shows the translated dashboard.loading text while the first load is pending", () => {
+    getFromOpenElisServer.mockImplementation(() => {});
+
+    renderCaseView({
+      messageOverrides: { "dashboard.loading": "Cargando panel..." },
+    });
+
+    expect(screen.getByText("Cargando panel...")).toBeInTheDocument();
   });
 });

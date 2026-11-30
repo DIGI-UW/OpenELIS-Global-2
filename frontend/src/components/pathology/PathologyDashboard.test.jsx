@@ -109,10 +109,10 @@ const dashboardRequests = () =>
     .filter(([url]) => url.startsWith("/rest/pathology/dashboard?"))
     .map(([url]) => requestedStages(url));
 
-const renderDashboard = ({ roles = [] } = {}) =>
+const renderDashboard = ({ roles = [], messageOverrides = {} } = {}) =>
   render(
     <MemoryRouter initialEntries={["/PathologyDashboard"]}>
-      <IntlProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={{ ...messages, ...messageOverrides }}>
         <NotificationContext.Provider value={{ notificationVisible: false }}>
           <UserSessionDetailsContext.Provider
             value={{ userSessionDetails: { roles } }}
@@ -359,4 +359,16 @@ it("keeps the page the user moved to when an earlier search answers late", async
   expect(screen.getByText("ACC11")).toBeInTheDocument();
   expect(screen.queryByText("ACC9")).toBeNull();
   expect(screen.getByText("2 / 2")).toBeInTheDocument();
+});
+
+describe("the loading spinner", () => {
+  it("shows the translated dashboard.loading text while the first load is pending", () => {
+    getFromOpenElisServer.mockImplementation(() => {});
+
+    renderDashboard({
+      messageOverrides: { "dashboard.loading": "Cargando panel..." },
+    });
+
+    expect(screen.getByText("Cargando panel...")).toBeInTheDocument();
+  });
 });
