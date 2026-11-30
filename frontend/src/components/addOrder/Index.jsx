@@ -711,8 +711,6 @@ const Index = () => {
     if ("questionnaire" in orderFormValues.sampleOrderItems) {
       delete orderFormValues.sampleOrderItems.questionnaire;
     }
-    // domain is frontend-only (used for step/validation logic), not a backend field
-    delete orderFormValues.sampleOrderItems.domain;
     if ("readOnly" in orderFormValues.patientProperties) {
       delete orderFormValues.patientProperties.readOnly;
     }
@@ -724,9 +722,17 @@ const Index = () => {
     orderFormValues.sampleOrderItems.providersList = [];
     orderFormValues.sampleOrderItems.paymentOptions = [];
     orderFormValues.sampleOrderItems.testLocationCodeList = [];
+    // domain is frontend-only (used for step/validation logic), not a backend
+    // field. It stays on the form so a failed save keeps the order's steps.
     postToOpenElisServerJsonResponse(
       "/rest/SamplePatientEntry",
-      JSON.stringify(orderFormValues),
+      JSON.stringify({
+        ...orderFormValues,
+        sampleOrderItems: {
+          ...orderFormValues.sampleOrderItems,
+          domain: undefined,
+        },
+      }),
       handlePost,
     );
   };
