@@ -122,7 +122,10 @@ public class ElectronicOrderDAOImpl extends BaseDAOImpl<ElectronicOrder, String>
         return null;
     }
 
-    /** Lower cases each value so it can be compared against {@code lower(eo.externalId)}. */
+    /**
+     * Lower cases each value so it can be compared against
+     * {@code lower(eo.externalId)}.
+     */
     private List<String> toLowerCase(List<String> values) {
         List<String> lowerCased = new ArrayList<>();
         if (values != null) {
