@@ -10,12 +10,17 @@ import static org.junit.Assert.assertTrue;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockMultipartHttpServletRequest;
+import org.springframework.mock.web.MockPart;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 public class SecurityFilterTest {
 
@@ -239,6 +244,114 @@ public class SecurityFilterTest {
     }
 
     @Test
+    public void yamlBody_isReadAsSpringBindsIt() throws Exception {
+        MockHttpServletRequest attack = new MockHttpServletRequest("POST", "/rest/reportnonconformingevent");
+        attack.setContentType("application/yaml");
+        attack.setContent("description: \"\\u003cimg src=x onerror=alert(1)\\u003e\"".getBytes(StandardCharsets.UTF_8));
+        MockFilterChain attackChain = new MockFilterChain();
+        assertRefused(run(attack, attackChain), attackChain);
+
+        byte[] clean = ("description: \"" + LAB_NOTE + "\"").getBytes(StandardCharsets.UTF_8);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/rest/reportnonconformingevent");
+        request.setContentType("application/yaml");
+        request.setContent(clean);
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(request, chain).getStatus());
+        assertArrayEquals(clean, ((HttpServletRequest) chain.getRequest()).getInputStream().readAllBytes());
+    }
+
+    private static MockPart filePart(String name, String contentType, byte[] content) {
+        MockPart part = new MockPart(name, "blob", content);
+        part.getHeaders().setContentType(org.springframework.http.MediaType.parseMediaType(contentType));
+        return part;
+    }
+
+    private static MockPart filePart(String name, String contentType, String content) {
+        return filePart(name, contentType, content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static MockMultipartHttpServletRequest upload(MockPart... parts) {
+        MockMultipartHttpServletRequest upload = new MockMultipartHttpServletRequest();
+        upload.setMethod("POST");
+        for (MockPart part : parts) {
+            upload.addPart(part);
+        }
+        return upload;
+    }
+
+    @Test
+    public void multipart_filePart_isReadByItsContent_whateverTypeItDeclares() throws Exception {
+        String attack = "{\"description\":\"" + ATTACK + "\"}";
+        for (String type : new String[] { "application/json", "text/plain", "application/octet-stream", "image/png",
+                "text/html" }) {
+            MockFilterChain chain = new MockFilterChain();
+            assertRefused(run(upload(filePart("nceData", type, attack)), chain), chain);
+        }
+        MockFilterChain utf16Chain = new MockFilterChain();
+        assertRefused(
+                run(upload(filePart("nceData", "text/plain; charset=UTF-16", attack.getBytes(StandardCharsets.UTF_16))),
+                        utf16Chain),
+                utf16Chain);
+        MockFilterChain untypedChain = new MockFilterChain();
+        assertRefused(
+                run(upload(new MockPart("nceData", "note", attack.getBytes(StandardCharsets.UTF_8))), untypedChain),
+                untypedChain);
+    }
+
+    @Test
+    public void multipart_binaryAndLaboratoryFiles_pass() throws Exception {
+        byte[] png = ("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR<script>alert(1)</script>")
+                .getBytes(StandardCharsets.ISO_8859_1);
+        MockMultipartHttpServletRequest clean = upload(
+                filePart("nceData", "application/json", "{\"description\":\"" + LAB_NOTE + "\"}"),
+                filePart("photo", "image/png", png),
+                filePart("catalog", "text/csv", "test,result,note\nHIV-1 RNA,<50,\"<LOD; onset=2 days\"\n"));
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(clean, chain).getStatus());
+        assertNotNull(chain.getRequest());
+    }
+
+    @Test
+    public void anonymousBody_overTheLimit_isRefusedUnread() throws Exception {
+        byte[] large = ("{\"note\":\"" + "a".repeat(SecurityFilter.ANONYMOUS_BODY_LIMIT) + "\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        MockHttpServletRequest declared = json("POST", "");
+        declared.setContent(large);
+        MockFilterChain declaredChain = new MockFilterChain();
+        assertEquals(413, run(declared, declaredChain).getStatus());
+        assertNull(declaredChain.getRequest());
+
+        MockHttpServletRequest chunked = new MockHttpServletRequest("POST", "/health/x") {
+            @Override
+            public long getContentLengthLong() {
+                return -1;
+            }
+        };
+        chunked.setContentType("application/json");
+        chunked.setContent(large);
+        MockFilterChain chunkedChain = new MockFilterChain();
+        assertEquals(413, run(chunked, chunkedChain).getStatus());
+        assertNull(chunkedChain.getRequest());
+    }
+
+    @Test
+    public void authenticatedBody_overTheAnonymousLimit_isRead() throws Exception {
+        byte[] large = ("{\"note\":\"" + "a".repeat(SecurityFilter.ANONYMOUS_BODY_LIMIT) + "\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("tech", null,
+                List.of(new SimpleGrantedAuthority("ROLE_RESULTS"))));
+        try {
+            MockHttpServletRequest request = json("POST", "");
+            request.setContent(large);
+            MockFilterChain chain = new MockFilterChain();
+            assertEquals(200, run(request, chain).getStatus());
+            assertArrayEquals(large, ((HttpServletRequest) chain.getRequest()).getInputStream().readAllBytes());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     public void jsonBody_onGet_isNotRead() throws Exception {
         MockFilterChain chain = new MockFilterChain();
         assertEquals(200, run(json("GET", "{\"note\":\"" + ATTACK + "\"}"), chain).getStatus());
@@ -255,11 +368,11 @@ public class SecurityFilterTest {
     }
 
     @Test
-    public void multipart_fileContentIsNotRead_butFieldsAre() throws Exception {
+    public void multipart_fieldsAreRead() throws Exception {
         MockMultipartHttpServletRequest upload = new MockMultipartHttpServletRequest();
         upload.setMethod("POST");
-        upload.addFile(new MockMultipartFile("file", "page.html", "text/html",
-                "<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8)));
+        upload.addFile(new MockMultipartFile("file", "photo.png", "image/png",
+                new byte[] { (byte) 0x89, 'P', 'N', 'G', 0, 0, '<', 's', 'v', 'g', '>' }));
         upload.addParameter("description", LAB_NOTE);
         MockFilterChain chain = new MockFilterChain();
         assertEquals(200, run(upload, chain).getStatus());

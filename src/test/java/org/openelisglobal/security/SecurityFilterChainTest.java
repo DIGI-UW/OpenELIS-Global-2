@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.mock.web.MockPart;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -75,14 +76,29 @@ public class SecurityFilterChainTest extends SecuritySliceMockMvcTest {
     }
 
     @Test
-    public void upload_keepsTheFileAndReadsOnlyTheFields() throws Exception {
-        MockMultipartFile file = new MockMultipartFile("file", "page.html", "text/html",
-                "<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8));
+    public void upload_keepsABinaryFileAndReadsTheFields() throws Exception {
+        byte[] png = ("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR<script>alert(1)</script>")
+                .getBytes(StandardCharsets.ISO_8859_1);
+        MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
         mockMvc.perform(
                 multipart("/echo/upload").file(file).param("description", LAB_NOTE).with(user("tech").roles("RESULTS")))
-                .andExpect(status().isOk()).andExpect(content().string("25:" + LAB_NOTE));
+                .andExpect(status().isOk()).andExpect(content().string(png.length + ":" + LAB_NOTE));
         mockMvc.perform(multipart("/echo/upload").file(file).param("description", "<svg onload=alert(1)>")
                 .with(user("tech").roles("RESULTS"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void upload_aTextPartWithMarkup_isRefusedWhateverItsType() throws Exception {
+        MockPart data = new MockPart("nceData", "note.bin",
+                "{\"description\":\"<img src=x onerror=alert(1)>\"}".getBytes(StandardCharsets.UTF_8));
+        data.getHeaders().setContentType(MediaType.APPLICATION_OCTET_STREAM);
+        MockMultipartFile photo = new MockMultipartFile("file", "photo.png", "image/png",
+                new byte[] { (byte) 0x89, 'P', 'N', 'G', 0, 0 });
+        mockMvc.perform(multipart("/echo/upload").file(photo).param("description", LAB_NOTE)
+                .with(user("tech").roles("RESULTS"))).andExpect(status().isOk());
+        mockMvc.perform(multipart("/echo/upload").file(photo).part(data).param("description", LAB_NOTE)
+                .with(user("tech").roles("RESULTS"))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value(SecurityFilter.MESSAGE_KEY));
     }
 
     @Test

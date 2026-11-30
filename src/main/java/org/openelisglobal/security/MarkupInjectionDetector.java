@@ -5,46 +5,51 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.json.JsonReadFeature;
 import java.io.IOException;
-import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
-import org.w3c.dom.Attr;
-import org.w3c.dom.Document;
-import org.w3c.dom.NamedNodeMap;
-import org.w3c.dom.Node;
-import org.w3c.dom.ProcessingInstruction;
-import org.xml.sax.ErrorHandler;
-import org.xml.sax.InputSource;
-import org.xml.sax.SAXParseException;
 
 /**
  * Finds markup that would run script if a value were ever written into a page
- * without escaping. It looks only for markup a browser executes: script-capable
- * elements, event-handler attributes inside a tag, script URLs inside a tag
- * attribute, and a value that is itself a script URL.
+ * without escaping. A value is read the way a browser's HTML tokenizer reads
+ * it: tags with quoted and unquoted attributes, comments with their abrupt
+ * {@code <!-->} close, and {@code <?...>}, {@code <!...>} or CDATA as bogus
+ * comments, in one pass over the text. Quoting tricks such as
+ * {@code <img alt=">" onerror=...>} are therefore seen as the browser sees
+ * them, and no input can make the check slow. Refused:
+ * <ul>
+ * <li>a script-capable element ({@code script}, {@code iframe}, {@code svg},
+ * ...), opening or closing,</li>
+ * <li>an event-handler attribute with a value ({@code onerror=...}),</li>
+ * <li>an attribute value or a text run that is a script URL
+ * ({@code javascript:}, entity-encoded or split by a tab or newline
+ * included),</li>
+ * <li>{@code base}, {@code meta}, {@code link} or {@code form} with an
+ * attribute value,</li>
+ * <li>a DOCTYPE, which could declare entities that an XML reader downstream
+ * expands into markup.</li>
+ * </ul>
  *
- * Laboratory text stays untouched on purpose: a bare {@code <} or {@code >}
- * ({@code <5}, {@code >1:64}), words such as {@code onset=2 days} or
- * {@code expression (gene)}, base64 data URIs for photos, and accented text
- * never match, because none of them forms a tag or a script URL.
+ * Character references are decoded where a browser decodes them, and decoded
+ * text is read again: a value stored after one decoding (the order's sample XML
+ * is read by an XML reader, for one) can be rendered as markup later. Text that
+ * still decodes into more text after a few rounds is refused.
  *
- * A value that is a well-formed XML document (the order entry's sample XML, a
- * FHIR narrative) is read as XML instead: each attribute value, text node,
- * comment and processing instruction is checked on its own, together with
- * script-capable element names and on* attribute names, so user text inside an
- * attribute such as {@code collector='Dr N onsite=yes'} is not mistaken for an
- * event handler. A value that is JSON (a form field some controllers parse
- * again) is read as JSON, so an escaped {@code <script} inside it is seen as
- * the {@code <script} it becomes. JSON is read leniently (single quotes,
- * comments, NaN), so nothing a stricter reader accepts escapes the check; what
- * even the lenient reader cannot parse is read as text.
+ * Laboratory text stays untouched on purpose: a {@code <} that opens no tag
+ * ({@code <5}, {@code < 10}, {@code p<0.05}), words after a {@code <} that are
+ * not event handlers ({@code <LOD; onset=2 days}), base64 photos and accented
+ * text pass. The order's sample XML passes because its attributes are read as
+ * attributes.
+ *
+ * A value that is JSON (a form field some controllers parse again) is read as
+ * JSON, so a bracket written as a unicode escape inside it is seen as the
+ * bracket it becomes. JSON is read leniently (single quotes, comments, NaN), so
+ * nothing a stricter reader accepts escapes the check; what even the lenient
+ * reader cannot parse is read as text with its backslash escapes decoded.
  */
 public final class MarkupInjectionDetector {
 
@@ -59,12 +64,48 @@ public final class MarkupInjectionDetector {
     static final String BODY = "[body]";
 
     /**
-     * How many documents inside documents are opened before the rest is read as
+     * How many JSON documents inside values are opened before the rest is read as
      * text.
      */
-    private static final int MAX_NESTING = 5;
+    private static final int MAX_JSON_NESTING = 5;
+
+    /** How many times decoded text is read again before it is refused. */
+    private static final int MAX_DECODING_DEPTH = 4;
 
     private static final Pattern UNINSPECTED_NAME = Pattern.compile("(?i).*(password|passwd|_csrf).*");
+
+    private static final Set<String> ACTIVE_ELEMENTS = Set.of("script", "iframe", "frame", "frameset", "object",
+            "embed", "applet", "svg", "math", "style", "noscript", "portal", "fencedframe");
+
+    /** Harmful only through an attribute; {@code <base pair coverage>} passes. */
+    private static final Set<String> ATTRIBUTE_ELEMENTS = Set.of("base", "meta", "link", "form");
+
+    /**
+     * Words that look like on* attributes in laboratory text but name no event, so
+     * a browser never runs them.
+     */
+    private static final Set<String> INERT_ON_WORDS = Set.of("onset", "onsets", "online", "only", "once", "one", "ones",
+            "onc", "onco", "oncology", "oncologic", "oncological", "onsite", "ongoing", "onto", "onward", "onwards",
+            "onboard", "onion", "onions", "onus", "onlay", "onlays");
+
+    /** The named character references that produce ASCII punctuation or spacing. */
+    private static final Map<String, String> NAMED_REFERENCES = Map.ofEntries(Map.entry("Tab", "\t"),
+            Map.entry("NewLine", "\n"), Map.entry("excl", "!"), Map.entry("quot", "\""), Map.entry("QUOT", "\""),
+            Map.entry("num", "#"), Map.entry("dollar", "$"), Map.entry("percnt", "%"), Map.entry("amp", "&"),
+            Map.entry("AMP", "&"), Map.entry("apos", "'"), Map.entry("lpar", "("), Map.entry("rpar", ")"),
+            Map.entry("ast", "*"), Map.entry("midast", "*"), Map.entry("plus", "+"), Map.entry("comma", ","),
+            Map.entry("period", "."), Map.entry("sol", "/"), Map.entry("colon", ":"), Map.entry("semi", ";"),
+            Map.entry("lt", "<"), Map.entry("LT", "<"), Map.entry("equals", "="), Map.entry("gt", ">"),
+            Map.entry("GT", ">"), Map.entry("quest", "?"), Map.entry("commat", "@"), Map.entry("lsqb", "["),
+            Map.entry("lbrack", "["), Map.entry("bsol", "\\"), Map.entry("rsqb", "]"), Map.entry("rbrack", "]"),
+            Map.entry("Hat", "^"), Map.entry("lowbar", "_"), Map.entry("UnderBar", "_"), Map.entry("grave", "`"),
+            Map.entry("DiacriticalGrave", "`"), Map.entry("lcub", "{"), Map.entry("lbrace", "{"),
+            Map.entry("verbar", "|"), Map.entry("vert", "|"), Map.entry("VerticalLine", "|"), Map.entry("rcub", "}"),
+            Map.entry("rbrace", "}"), Map.entry("nbsp", " "), Map.entry("NonBreakingSpace", " "));
+
+    /** References a browser decodes without their semicolon, longest first. */
+    private static final List<String> LEGACY_REFERENCES = List.of("nbsp", "quot", "QUOT", "amp", "AMP", "lt", "LT",
+            "gt", "GT");
 
     private static final JsonFactory LENIENT_JSON = JsonFactory.builder().enable(JsonReadFeature.ALLOW_JAVA_COMMENTS,
             JsonReadFeature.ALLOW_YAML_COMMENTS, JsonReadFeature.ALLOW_SINGLE_QUOTES,
@@ -73,66 +114,27 @@ public final class MarkupInjectionDetector {
             JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS, JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS,
             JsonReadFeature.ALLOW_MISSING_VALUES, JsonReadFeature.ALLOW_TRAILING_COMMA).build();
 
-    private static final Pattern LOOKS_LIKE_JSON = Pattern.compile("^\\s*([\\[{][\\s\\S]*[\\]}]|\"[\\s\\S]*\")\\s*$");
-
-    /** Elements that run or embed active content wherever they appear. */
-    private static final Pattern ACTIVE_ELEMENT = Pattern.compile(
-            "</?(script|iframe|frame|frameset|object|embed|applet|svg|math|style|noscript)(?![a-z0-9-])",
-            Pattern.CASE_INSENSITIVE);
-
     /**
-     * Elements that are harmful through their attributes (a base or form target, a
-     * meta refresh, a stylesheet link); a bare word such as "<base pair" has no
-     * attribute and is left alone.
+     * Present exactly when Spring can bind a YAML body (it registers its YAML
+     * converter on the same class), {@code null} otherwise.
      */
-    private static final Pattern ATTRIBUTE_ELEMENT = Pattern.compile("<(base|meta|link|form)(?![a-z0-9-])[^<>]*=",
-            Pattern.CASE_INSENSITIVE);
-
-    /**
-     * An on* event-handler attribute inside a tag, e.g.
-     * {@code <img src=x onerror=...>}.
-     */
-    private static final Pattern EVENT_HANDLER = Pattern.compile("<[a-z!/?][^<>]*?[\\s\"'/]on[a-z]+\\s*=",
-            Pattern.CASE_INSENSITIVE);
-
-    /** A script URL in a tag attribute, e.g. {@code <a href="javascript:...">}. */
-    private static final Pattern SCRIPT_URL_IN_TAG = Pattern.compile(
-            "<[a-z][^<>]*?(href|src|action|formaction|data|background|poster|srcdoc|lowsrc|dynsrc|xlink:href|content)"
-                    + "\\s*=\\s*[\"'`]?\\s*(javascript|vbscript|livescript|data\\s*:\\s*text/html)",
-            Pattern.CASE_INSENSITIVE);
-
-    /** A value that is a script URL, for fields later used as a link. */
-    private static final Pattern SCRIPT_URL_VALUE = Pattern.compile("^(javascript|vbscript|livescript)\\s*:",
-            Pattern.CASE_INSENSITIVE);
-
-    /**
-     * Characters a browser drops anywhere in a URL ("java&#9;script:" still runs).
-     */
-    private static final Pattern URL_DROPPED_CHARS = Pattern.compile("[\\x00-\\x1f\\x7f]");
-
-    /** Characters a browser trims from the start of a URL. */
-    private static final Pattern URL_LEADING_CHARS = Pattern.compile("^[\\x00-\\x20]+");
-
-    private static final Pattern LOOKS_LIKE_XML = Pattern
-            .compile("^\\s*(<\\?xml|<[A-Za-z_][\\w.:-]*[\\s/>])[\\s\\S]*>\\s*$");
-
-    private static final Set<String> ACTIVE_ELEMENT_NAMES = Set.of("script", "iframe", "frame", "frameset", "object",
-            "embed", "applet", "svg", "math", "style", "noscript");
-
-    /**
-     * Harmful only through an attribute, as in the text rule: a FHIR resource's
-     * {@code <meta>}, {@code <link>} or {@code <form>} holds child elements and
-     * passes.
-     */
-    private static final Set<String> ATTRIBUTE_ELEMENT_NAMES = Set.of("base", "meta", "link", "form");
-
-    private static final Pattern EVENT_ATTRIBUTE_NAME = Pattern.compile("^on[a-z]+$", Pattern.CASE_INSENSITIVE);
-
-    private static final DocumentBuilderFactory XML_FACTORY = secureXmlFactory();
-
-    private static final Pattern NUMERIC_ENTITY = Pattern.compile("&#(x[0-9a-f]+|[0-9]+);?", Pattern.CASE_INSENSITIVE);
+    private static final JsonFactory YAML = yamlFactory();
 
     private MarkupInjectionDetector() {
+    }
+
+    private static JsonFactory yamlFactory() {
+        try {
+            return (JsonFactory) Class.forName("com.fasterxml.jackson.dataformat.yaml.YAMLFactory")
+                    .getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            return null;
+        }
+    }
+
+    /** Whether YAML bodies can reach a controller, and so must be read. */
+    public static boolean readsYaml() {
+        return YAML != null;
     }
 
     /**
@@ -144,14 +146,32 @@ public final class MarkupInjectionDetector {
     }
 
     /**
-     * Checks a request value: a well-formed XML document is read node by node, a
-     * JSON document token by token, anything else as text (see
-     * {@link #findViolation(String)}).
+     * Checks a request value: a JSON document is read token by token, anything else
+     * as markup (see {@link #findViolation(String)}).
      *
      * @return the name of the rule the value breaks, or {@code null}
      */
     public static String findViolationInValue(String value) {
         return findViolationInValue(value, 0);
+    }
+
+    /**
+     * @return the name of the rule the value breaks, or {@code null} when the value
+     *         is safe to store
+     */
+    public static String findViolation(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        Deque<Fragment> pending = new ArrayDeque<>();
+        pending.push(new Fragment(value, 0));
+        while (!pending.isEmpty()) {
+            String rule = new Tokenizer(pending.pop(), pending).run();
+            if (rule != null) {
+                return rule;
+            }
+        }
+        return null;
     }
 
     /**
@@ -161,14 +181,7 @@ public final class MarkupInjectionDetector {
      * @return the first violation, or {@code null}
      */
     public static Violation findViolationInJson(byte[] json) {
-        if (json.length == 0) {
-            return null;
-        }
-        try (JsonParser parser = LENIENT_JSON.createParser(json)) {
-            return findViolationInJson(parser, 0);
-        } catch (IOException unreadable) {
-            return asBody(findViolation(new String(json, StandardCharsets.UTF_8)));
-        }
+        return findViolationInDocument(LENIENT_JSON, json);
     }
 
     /**
@@ -182,9 +195,101 @@ public final class MarkupInjectionDetector {
             return null;
         }
         try (JsonParser parser = LENIENT_JSON.createParser(json)) {
-            return findViolationInJson(parser, 0);
-        } catch (IOException unreadable) {
-            return asBody(findViolation(json));
+            return findViolationInTokens(parser, 0);
+        } catch (IOException | RuntimeException unreadable) {
+            return asBody(findViolationInUnreadable(json));
+        }
+    }
+
+    /**
+     * A document no lenient reader parses is read as text with its backslash
+     * escapes decoded, since a looser reader elsewhere (org.json accepts {@code ;}
+     * between members) could still turn {@code <} into {@code <}.
+     */
+    private static String findViolationInUnreadable(String text) {
+        return findViolation(decodeBackslashEscapes(text));
+    }
+
+    /**
+     * Decodes the escapes JSON and YAML strings use for characters. Only used for
+     * detection.
+     */
+    static String decodeBackslashEscapes(String value) {
+        if (value.indexOf('\\') < 0) {
+            return value;
+        }
+        StringBuilder decoded = new StringBuilder(value.length());
+        int i = 0;
+        while (i < value.length()) {
+            char c = value.charAt(i);
+            if (c != '\\' || i + 1 >= value.length()) {
+                decoded.append(c);
+                i++;
+                continue;
+            }
+            char kind = value.charAt(i + 1);
+            int hexDigits = kind == 'u' ? 4 : kind == 'x' ? 2 : 0;
+            if (hexDigits > 0 && i + 2 + hexDigits <= value.length()) {
+                int code = 0;
+                int j = i + 2;
+                for (; j < i + 2 + hexDigits; j++) {
+                    int digit = asciiDigit(value.charAt(j), true);
+                    if (digit < 0) {
+                        break;
+                    }
+                    code = code * 16 + digit;
+                }
+                if (j == i + 2 + hexDigits) {
+                    decoded.append((char) code);
+                    i = j;
+                    continue;
+                }
+            }
+            switch (kind) {
+            case 't':
+                decoded.append('\t');
+                break;
+            case 'n':
+                decoded.append('\n');
+                break;
+            case 'r':
+                decoded.append('\r');
+                break;
+            case '/':
+            case '"':
+            case '\'':
+            case '\\':
+                decoded.append(kind);
+                break;
+            default:
+                decoded.append(c).append(kind);
+            }
+            i += 2;
+        }
+        return decoded.toString();
+    }
+
+    /**
+     * Checks every key and string value of a YAML body, as Spring's YAML converter
+     * would bind it. Without the YAML reader, the body is read as text.
+     *
+     * @return the first violation, or {@code null}
+     */
+    public static Violation findViolationInYaml(byte[] yaml) {
+        if (YAML == null) {
+            return asBody(findViolationInUnreadable(new String(yaml, StandardCharsets.UTF_8)));
+        }
+        return findViolationInDocument(YAML, yaml);
+    }
+
+    private static Violation findViolationInDocument(JsonFactory factory, byte[] body) {
+        if (body.length == 0) {
+            return null;
+        }
+        try (JsonParser parser = factory.createParser(body)) {
+            return findViolationInTokens(parser, 0);
+        } catch (IOException | RuntimeException unreadable) {
+            return asBody(findViolationInUnreadable(new String(body, StandardCharsets.UTF_8)));
         }
     }
 
@@ -196,31 +301,35 @@ public final class MarkupInjectionDetector {
         if (value == null || value.isEmpty()) {
             return null;
         }
-        if (depth < MAX_NESTING) {
-            if (value.indexOf('<') >= 0 && LOOKS_LIKE_XML.matcher(value).matches()) {
-                Document document = parseXml(value);
-                if (document != null) {
-                    String rule = findViolationInXml(document);
-                    return rule != null ? rule : findScriptUrlInTag(value);
-                }
+        if (looksLikeJson(value)) {
+            if (depth >= MAX_JSON_NESTING) {
+                return "nested-markup";
             }
-            if (LOOKS_LIKE_JSON.matcher(value).matches()) {
-                try (JsonParser parser = LENIENT_JSON.createParser(value)) {
-                    Violation violation = findViolationInJson(parser, depth + 1);
-                    return violation == null ? null : violation.rule();
-                } catch (IOException notJson) {
-                    return findViolation(value);
-                }
+            try (JsonParser parser = LENIENT_JSON.createParser(value)) {
+                Violation violation = findViolationInTokens(parser, depth + 1);
+                return violation == null ? null : violation.rule();
+            } catch (IOException | RuntimeException notJson) {
+                return findViolationInUnreadable(value);
             }
         }
         return findViolation(value);
     }
 
+    private static boolean looksLikeJson(String value) {
+        String trimmed = value.strip();
+        if (trimmed.length() < 2) {
+            return false;
+        }
+        char first = trimmed.charAt(0);
+        char last = trimmed.charAt(trimmed.length() - 1);
+        return (first == '{' && last == '}') || (first == '[' && last == ']') || (first == '"' && last == '"');
+    }
+
     /**
-     * Reads a JSON document to its end. An array item has no field name, so it is
-     * always read, even next to a password field.
+     * Reads a JSON or YAML document to its end. An array item has no field name, so
+     * it is always read, even next to a password field.
      */
-    private static Violation findViolationInJson(JsonParser parser, int depth) throws IOException {
+    private static Violation findViolationInTokens(JsonParser parser, int depth) throws IOException {
         JsonToken token;
         while ((token = parser.nextToken()) != null) {
             if (token == JsonToken.FIELD_NAME) {
@@ -243,175 +352,396 @@ public final class MarkupInjectionDetector {
     }
 
     /**
-     * @return the name of the rule the value breaks, or {@code null} when the value
-     *         is safe to store
+     * Whether a value is a script URL once a browser has trimmed it: leading spaces
+     * and control characters go, and a tab, newline or other control character
+     * inside is dropped ({@code java<tab>script:} runs).
      */
-    public static String findViolation(String value) {
-        if (value == null || value.isEmpty()) {
-            return null;
+    static boolean isScriptUrl(String value) {
+        int length = value.length();
+        int i = 0;
+        while (i < length && value.charAt(i) <= ' ') {
+            i++;
         }
-        if (value.indexOf('<') >= 0) {
-            if (ACTIVE_ELEMENT.matcher(value).find()) {
-                return "active-element";
+        StringBuilder scheme = new StringBuilder(12);
+        while (i < length && scheme.length() < 12) {
+            char c = toAsciiLower(value.charAt(i++));
+            if (c < ' ' || c == 0x7f) {
+                continue;
             }
-            if (ATTRIBUTE_ELEMENT.matcher(value).find()) {
-                return "attribute-element";
-            }
-            if (EVENT_HANDLER.matcher(value).find()) {
-                return "event-handler";
+            scheme.append(c);
+            if (c == ':') {
+                break;
             }
         }
-        String compact = URL_DROPPED_CHARS.matcher(decodeEntities(value)).replaceAll("");
-        if (compact.indexOf('<') >= 0 && SCRIPT_URL_IN_TAG.matcher(compact).find()) {
-            return "script-url";
+        String found = scheme.toString();
+        if (found.equals("javascript:") || found.equals("vbscript:") || found.equals("livescript:")) {
+            return true;
         }
-        if (SCRIPT_URL_VALUE.matcher(URL_LEADING_CHARS.matcher(compact).replaceAll("")).find()) {
-            return "script-url";
+        if (!found.equals("data:")) {
+            return false;
         }
-        return null;
+        while (i < length && value.charAt(i) <= ' ') {
+            i++;
+        }
+        StringBuilder mediaType = new StringBuilder(9);
+        while (i < length && mediaType.length() < 9) {
+            char c = toAsciiLower(value.charAt(i++));
+            if (c < ' ' || c == 0x7f) {
+                continue;
+            }
+            mediaType.append(c);
+        }
+        return mediaType.toString().equals("text/html");
     }
 
     /**
-     * A script URL in a tag attribute, read from the raw text. An XML reader turns
-     * a tab or newline in an attribute into a space, which a browser reading the
-     * same text as HTML would drop instead ({@code href="java<tab>script:"} runs),
-     * so a value read as XML is also checked as written.
+     * Decodes character references the way a browser does: numeric ones with or
+     * without their semicolon, the named ones that produce ASCII punctuation, and
+     * the legacy names a browser accepts without a semicolon. Only used for
+     * detection; the stored value is unchanged.
      */
-    private static String findScriptUrlInTag(String value) {
-        String compact = URL_DROPPED_CHARS.matcher(decodeEntities(value)).replaceAll("");
-        return SCRIPT_URL_IN_TAG.matcher(compact).find() ? "script-url" : null;
-    }
-
-    /**
-     * Reads every node of a parsed XML value. A comment or processing instruction
-     * is checked too: an HTML parser ends {@code <!-->} and {@code <?x >} at their
-     * first {@code >}, so markup after it would run.
-     */
-    private static String findViolationInXml(Node node) {
-        switch (node.getNodeType()) {
-        case Node.DOCUMENT_NODE:
-            for (Node child = node.getFirstChild(); child != null; child = child.getNextSibling()) {
-                String rule = findViolationInXml(child);
-                if (rule != null) {
-                    return rule;
-                }
-            }
-            return null;
-        case Node.COMMENT_NODE:
-            return findViolation(node.getNodeValue());
-        case Node.PROCESSING_INSTRUCTION_NODE:
-            ProcessingInstruction instruction = (ProcessingInstruction) node;
-            return findViolation(instruction.getTarget() + " " + instruction.getData());
-        case Node.ELEMENT_NODE:
-            String name = (node.getLocalName() == null ? node.getNodeName() : node.getLocalName())
-                    .toLowerCase(Locale.ROOT);
-            if (ACTIVE_ELEMENT_NAMES.contains(name)) {
-                return "active-element";
-            }
-            NamedNodeMap attributes = node.getAttributes();
-            for (int i = 0; i < attributes.getLength(); i++) {
-                Attr attribute = (Attr) attributes.item(i);
-                if (XMLConstants.XMLNS_ATTRIBUTE_NS_URI.equals(attribute.getNamespaceURI())) {
-                    continue;
-                }
-                if (ATTRIBUTE_ELEMENT_NAMES.contains(name)) {
-                    return "attribute-element";
-                }
-                String attributeName = attribute.getLocalName() == null ? attribute.getName()
-                        : attribute.getLocalName();
-                if (EVENT_ATTRIBUTE_NAME.matcher(attributeName).matches()) {
-                    return "event-handler";
-                }
-                String rule = findViolation(attribute.getValue());
-                if (rule != null) {
-                    return rule;
-                }
-            }
-            for (Node child = node.getFirstChild(); child != null; child = child.getNextSibling()) {
-                String rule = findViolationInXml(child);
-                if (rule != null) {
-                    return rule;
-                }
-            }
-            return null;
-        case Node.TEXT_NODE:
-        case Node.CDATA_SECTION_NODE:
-            return findViolation(node.getNodeValue());
-        default:
-            return null;
-        }
-    }
-
-    private static Document parseXml(String value) {
-        try {
-            DocumentBuilder builder = XML_FACTORY.newDocumentBuilder();
-            builder.setErrorHandler(SILENT_ERRORS);
-            return builder.parse(new InputSource(new StringReader(value)));
-        } catch (Exception notXml) {
-            return null;
-        }
-    }
-
-    private static final ErrorHandler SILENT_ERRORS = new ErrorHandler() {
-        @Override
-        public void warning(SAXParseException exception) {
-        }
-
-        @Override
-        public void error(SAXParseException exception) throws SAXParseException {
-            throw exception;
-        }
-
-        @Override
-        public void fatalError(SAXParseException exception) throws SAXParseException {
-            throw exception;
-        }
-    };
-
-    private static DocumentBuilderFactory secureXmlFactory() {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        factory.setXIncludeAware(false);
-        factory.setExpandEntityReferences(false);
-        try {
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-        } catch (ParserConfigurationException e) {
-            throw new IllegalStateException("XML parser cannot be secured", e);
-        }
-        return factory;
-    }
-
-    /**
-     * Decodes the character references a browser decodes inside an attribute before
-     * it reads a URL scheme, so {@code &#106;avascript:} is seen as
-     * {@code javascript:}. {@code &lt;} stays encoded: an encoded bracket never
-     * opens a tag. Only used for detection; the stored value is unchanged.
-     */
-    static String decodeEntities(String value) {
+    static String decodeCharacterReferences(String value) {
         if (value.indexOf('&') < 0) {
             return value;
         }
-        Matcher matcher = NUMERIC_ENTITY.matcher(value);
-        StringBuilder decoded = new StringBuilder();
-        while (matcher.find()) {
-            String code = matcher.group(1);
-            int codePoint;
-            try {
-                codePoint = code.charAt(0) == 'x' || code.charAt(0) == 'X' ? Integer.parseInt(code.substring(1), 16)
-                        : Integer.parseInt(code);
-            } catch (NumberFormatException e) {
-                codePoint = -1;
+        StringBuilder decoded = new StringBuilder(value.length());
+        int i = 0;
+        while (i < value.length()) {
+            char c = value.charAt(i);
+            int consumed = c == '&' ? decodeReference(value, i, decoded) : 0;
+            if (consumed == 0) {
+                decoded.append(c);
+                i++;
+            } else {
+                i += consumed;
             }
-            boolean decodable = Character.isValidCodePoint(codePoint) && codePoint != '<' && codePoint != '>';
-            String replacement = decodable ? new String(Character.toChars(codePoint)) : matcher.group();
-            matcher.appendReplacement(decoded, Matcher.quoteReplacement(replacement));
         }
-        matcher.appendTail(decoded);
-        return decoded.toString().replace("&colon;", ":").replace("&Tab;", "\t").replace("&NewLine;", "\n")
-                .replace("&lpar;", "(").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
+        return decoded.toString();
+    }
+
+    private static int decodeReference(String value, int ampersand, StringBuilder decoded) {
+        int length = value.length();
+        int i = ampersand + 1;
+        if (i < length && value.charAt(i) == '#') {
+            i++;
+            boolean hex = i < length && (value.charAt(i) == 'x' || value.charAt(i) == 'X');
+            if (hex) {
+                i++;
+            }
+            int digitsStart = i;
+            long codePoint = 0;
+            while (i < length) {
+                int digit = asciiDigit(value.charAt(i), hex);
+                if (digit < 0) {
+                    break;
+                }
+                codePoint = Math.min(codePoint * (hex ? 16 : 10) + digit, 0x110000);
+                i++;
+            }
+            if (i == digitsStart) {
+                return 0;
+            }
+            if (i < length && value.charAt(i) == ';') {
+                i++;
+            }
+            int character = (int) codePoint;
+            if (character == 0 || character > Character.MAX_CODE_POINT
+                    || (character >= Character.MIN_SURROGATE && character <= Character.MAX_SURROGATE)) {
+                character = 0xfffd;
+            }
+            decoded.appendCodePoint(character);
+            return i - ampersand;
+        }
+        int nameStart = i;
+        while (i < length && i - nameStart < 32 && isAsciiAlphanumeric(value.charAt(i))) {
+            i++;
+        }
+        String name = value.substring(nameStart, i);
+        if (i < length && value.charAt(i) == ';' && NAMED_REFERENCES.containsKey(name)) {
+            decoded.append(NAMED_REFERENCES.get(name));
+            return i + 1 - ampersand;
+        }
+        for (String legacy : LEGACY_REFERENCES) {
+            if (name.startsWith(legacy)) {
+                decoded.append(NAMED_REFERENCES.get(legacy));
+                return 1 + legacy.length();
+            }
+        }
+        return 0;
+    }
+
+    private static int asciiDigit(char c, boolean hex) {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (hex && c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        }
+        if (hex && c >= 'A' && c <= 'F') {
+            return c - 'A' + 10;
+        }
+        return -1;
+    }
+
+    private static boolean isAsciiAlphanumeric(char c) {
+        return isAsciiAlpha(c) || (c >= '0' && c <= '9');
+    }
+
+    private static boolean isAsciiAlpha(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    private static char toAsciiLower(char c) {
+        return c >= 'A' && c <= 'Z' ? (char) (c + ('a' - 'A')) : c;
+    }
+
+    private static boolean isHtmlWhitespace(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r';
+    }
+
+    private static boolean isEventHandler(String attributeName) {
+        if (attributeName.length() <= 2 || !attributeName.startsWith("on") || INERT_ON_WORDS.contains(attributeName)) {
+            return false;
+        }
+        for (int i = 2; i < attributeName.length(); i++) {
+            char c = attributeName.charAt(i);
+            if (c < 'a' || c > 'z') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Text to read, and how many decodings or nestings produced it. */
+    private record Fragment(String text, int depth) {
+    }
+
+    /**
+     * One pass over a fragment, following the HTML tokenizer's data, tag, attribute
+     * and comment states. Text that needs another reading (a decoded text run, an
+     * attribute value, a comment's content) is queued rather than read recursively.
+     */
+    private static final class Tokenizer {
+        private final String text;
+        private final int length;
+        private final int depth;
+        private final Deque<Fragment> pending;
+        private int pos;
+
+        Tokenizer(Fragment fragment, Deque<Fragment> pending) {
+            this.text = fragment.text();
+            this.length = text.length();
+            this.depth = fragment.depth();
+            this.pending = pending;
+        }
+
+        String run() {
+            int dataStart = 0;
+            while (pos < length) {
+                if (text.charAt(pos) != '<' || !opensMarkup(pos)) {
+                    pos++;
+                    continue;
+                }
+                String rule = data(dataStart, pos);
+                if (rule == null) {
+                    rule = markup();
+                }
+                if (rule != null) {
+                    return rule;
+                }
+                dataStart = pos;
+            }
+            return data(dataStart, length);
+        }
+
+        private boolean opensMarkup(int at) {
+            if (at + 1 >= length) {
+                return false;
+            }
+            char next = text.charAt(at + 1);
+            if (isAsciiAlpha(next) || next == '!' || next == '?') {
+                return true;
+            }
+            return next == '/' && at + 2 < length;
+        }
+
+        private String markup() {
+            char next = text.charAt(pos + 1);
+            if (next == '!') {
+                int after = pos + 2;
+                if (text.startsWith("--", after)) {
+                    return comment(after + 2);
+                }
+                if (text.regionMatches(true, after, "doctype", 0, 7)) {
+                    return "doctype";
+                }
+                return bogusComment(after);
+            }
+            if (next == '?') {
+                return bogusComment(pos + 1);
+            }
+            if (next == '/') {
+                char third = text.charAt(pos + 2);
+                if (isAsciiAlpha(third)) {
+                    return tag(pos + 2);
+                }
+                if (third == '>') {
+                    pos += 3;
+                    return null;
+                }
+                return bogusComment(pos + 2);
+            }
+            return tag(pos + 1);
+        }
+
+        private String comment(int start) {
+            if (start < length && text.charAt(start) == '>') {
+                pos = start + 1;
+                return null;
+            }
+            if (start + 1 < length && text.charAt(start) == '-' && text.charAt(start + 1) == '>') {
+                pos = start + 2;
+                return null;
+            }
+            int close = text.indexOf("-->", start);
+            int bangClose = text.indexOf("--!>", start);
+            int contentEnd;
+            if (close < 0 && bangClose < 0) {
+                contentEnd = length;
+                pos = length;
+            } else if (bangClose >= 0 && (close < 0 || bangClose < close)) {
+                contentEnd = bangClose;
+                pos = bangClose + 4;
+            } else {
+                contentEnd = close;
+                pos = close + 3;
+            }
+            return readAgain(text.substring(start, contentEnd));
+        }
+
+        private String bogusComment(int start) {
+            int close = text.indexOf('>', start);
+            int contentEnd = close < 0 ? length : close;
+            pos = close < 0 ? length : close + 1;
+            return readAgain(text.substring(start, contentEnd));
+        }
+
+        private String tag(int nameStart) {
+            int i = nameStart;
+            StringBuilder name = new StringBuilder();
+            while (i < length) {
+                char c = text.charAt(i);
+                if (isHtmlWhitespace(c) || c == '/' || c == '>') {
+                    break;
+                }
+                name.append(toAsciiLower(c));
+                i++;
+            }
+            String tagName = name.toString();
+            if (ACTIVE_ELEMENTS.contains(tagName)) {
+                pos = i;
+                return "active-element";
+            }
+            boolean attributeElement = ATTRIBUTE_ELEMENTS.contains(tagName);
+            while (i < length) {
+                char c = text.charAt(i);
+                if (isHtmlWhitespace(c) || c == '/') {
+                    i++;
+                    continue;
+                }
+                if (c == '>') {
+                    pos = i + 1;
+                    return null;
+                }
+                StringBuilder attributeName = new StringBuilder();
+                if (c == '=') {
+                    attributeName.append('=');
+                    i++;
+                }
+                while (i < length) {
+                    c = text.charAt(i);
+                    if (isHtmlWhitespace(c) || c == '/' || c == '>' || c == '=') {
+                        break;
+                    }
+                    attributeName.append(toAsciiLower(c));
+                    i++;
+                }
+                while (i < length && isHtmlWhitespace(text.charAt(i))) {
+                    i++;
+                }
+                if (i >= length || text.charAt(i) != '=') {
+                    continue;
+                }
+                i++;
+                while (i < length && isHtmlWhitespace(text.charAt(i))) {
+                    i++;
+                }
+                String value;
+                if (i < length && (text.charAt(i) == '"' || text.charAt(i) == '\'')) {
+                    int close = text.indexOf(text.charAt(i), i + 1);
+                    int valueEnd = close < 0 ? length : close;
+                    value = decodeCharacterReferences(text.substring(i + 1, valueEnd));
+                    i = close < 0 ? length : close + 1;
+                } else {
+                    int valueStart = i;
+                    while (i < length && !isHtmlWhitespace(text.charAt(i)) && text.charAt(i) != '>') {
+                        i++;
+                    }
+                    value = decodeCharacterReferences(text.substring(valueStart, i));
+                }
+                String rule = attribute(attributeElement, attributeName.toString(), value);
+                if (rule != null) {
+                    pos = i;
+                    return rule;
+                }
+            }
+            pos = length;
+            return null;
+        }
+
+        private String attribute(boolean attributeElement, String name, String value) {
+            if (attributeElement) {
+                return "attribute-element";
+            }
+            if (isEventHandler(name)) {
+                return "event-handler";
+            }
+            if (isScriptUrl(value)) {
+                return "script-url";
+            }
+            return readAgain(value);
+        }
+
+        private String data(int start, int end) {
+            if (start >= end) {
+                return null;
+            }
+            String run = text.substring(start, end);
+            if (isScriptUrl(run)) {
+                return "script-url";
+            }
+            if (run.indexOf('&') < 0) {
+                return null;
+            }
+            String decoded = decodeCharacterReferences(run);
+            if (decoded.equals(run)) {
+                return null;
+            }
+            if (isScriptUrl(decoded)) {
+                return "script-url";
+            }
+            return readAgain(decoded);
+        }
+
+        private String readAgain(String content) {
+            if (content.indexOf('<') < 0 && content.indexOf('&') < 0) {
+                return null;
+            }
+            if (depth >= MAX_DECODING_DEPTH) {
+                return "nested-markup";
+            }
+            pending.push(new Fragment(content, depth + 1));
+            return null;
+        }
     }
 }
