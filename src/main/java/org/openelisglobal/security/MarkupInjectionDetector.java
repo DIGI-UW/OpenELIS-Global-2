@@ -112,12 +112,12 @@ public final class MarkupInjectionDetector {
     private static final Set<String> EVENT_HANDLERS = Set.of("onabort", "onactivate", "onafterprint",
             "onanimationcancel", "onanimationend", "onanimationiteration", "onanimationstart", "onauxclick",
             "onbeforeactivate", "onbeforecopy", "onbeforecut", "onbeforedeactivate", "onbeforeinput", "onbeforematch",
-            "onbeforepaste", "onbeforeprint", "onbeforescriptexecute", "onbeforetoggle", "onbeforeunload", "onbegin",
-            "onblur", "onbounce", "oncancel", "oncanplay", "oncanplaythrough", "onchange", "onclick", "onclose",
-            "oncommand", "oncontentvisibilityautostatechange", "oncontextlost", "oncontextmenu", "oncontextrestored",
-            "oncopy", "oncuechange", "oncut", "ondblclick", "ondeactivate", "ondrag", "ondragend", "ondragenter",
-            "ondragexit", "ondragleave", "ondragover", "ondragstart", "ondrop", "ondurationchange", "onemptied",
-            "onend", "onended", "onerror", "onfinish", "onfocus", "onfocusin", "onfocusout", "onformdata",
+            "onbeforepaste", "onbeforeprint", "onafterscriptexecute", "onbeforescriptexecute", "onbeforetoggle",
+            "onbeforeunload", "onbegin", "onblur", "onbounce", "oncancel", "oncanplay", "oncanplaythrough", "onchange",
+            "onclick", "onclose", "oncommand", "oncontentvisibilityautostatechange", "oncontextlost", "oncontextmenu",
+            "oncontextrestored", "oncopy", "oncuechange", "oncut", "ondblclick", "ondeactivate", "ondrag", "ondragend",
+            "ondragenter", "ondragexit", "ondragleave", "ondragover", "ondragstart", "ondrop", "ondurationchange",
+            "onemptied", "onend", "onended", "onerror", "onfinish", "onfocus", "onfocusin", "onfocusout", "onformdata",
             "onfullscreenchange", "onfullscreenerror", "ongotpointercapture", "onhashchange", "oninput", "oninvalid",
             "onkeydown", "onkeypress", "onkeyup", "onlanguagechange", "onload", "onloadeddata", "onloadedmetadata",
             "onloadend", "onloadstart", "onlostpointercapture", "onmessage", "onmessageerror", "onmousedown",
@@ -212,9 +212,9 @@ public final class MarkupInjectionDetector {
 
     /**
      * Checks the text of binary content (a file holding NUL characters, an image or
-     * a PDF read as text). The rules that guard XML and repeated decoding are left
-     * out: a binary file is not read by those, and its random bytes would trip
-     * them. Every rule that marks markup a browser runs still applies.
+     * a PDF read as text). Only the limit on repeated decoding is left out: its
+     * random bytes would trip it, and decoded text is still read up to that limit.
+     * Every other rule, the DOCTYPE one included, applies.
      *
      * @return the name of the rule the text breaks, or {@code null}
      */
@@ -227,7 +227,7 @@ public final class MarkupInjectionDetector {
             return null;
         }
         Deque<Fragment> pending = new ArrayDeque<>();
-        pending.push(new Fragment(value, 0));
+        pending.push(new Fragment(value, 0, false));
         while (!pending.isEmpty()) {
             String rule = new Tokenizer(pending.pop(), pending, binary, false).run();
             if (rule != null) {
@@ -325,14 +325,18 @@ public final class MarkupInjectionDetector {
         }
     }
 
+    /**
+     * Whether a JSON reader would accept the start of the value: Jackson reads the
+     * first value and ignores what follows it, so the end of the value does not
+     * matter.
+     */
     private static boolean looksLikeJson(String value) {
         String trimmed = value.strip();
-        if (trimmed.length() < 2) {
+        if (trimmed.isEmpty()) {
             return false;
         }
         char first = trimmed.charAt(0);
-        char last = trimmed.charAt(trimmed.length() - 1);
-        return (first == '{' && last == '}') || (first == '[' && last == ']') || (first == '"' && last == '"');
+        return first == '{' || first == '[' || first == '"';
     }
 
     /**
@@ -602,8 +606,12 @@ public final class MarkupInjectionDetector {
         return false;
     }
 
-    /** Text to read, and how many decodings or nestings produced it. */
-    private record Fragment(String text, int depth) {
+    /**
+     * Text to read, how many decodings or nestings produced it, and whether it is
+     * page content already (what follows a tag a quote broke out of), which is not
+     * read for a further breakout.
+     */
+    private record Fragment(String text, int depth, boolean content) {
     }
 
     /**
@@ -620,18 +628,29 @@ public final class MarkupInjectionDetector {
         private final Deque<Fragment> pending;
         private final boolean binary;
         private final boolean breakout;
+        private final boolean content;
         private int pos;
 
         Tokenizer(Fragment fragment, Deque<Fragment> pending, boolean binary, boolean breakout) {
             this.text = fragment.text();
             this.length = text.length();
             this.depth = fragment.depth();
+            this.content = fragment.content();
             this.pending = pending;
             this.binary = binary;
             this.breakout = breakout;
         }
 
         String run() {
+            if (!breakout && !content) {
+                String rule = quoteBreakout();
+                if (rule == null && text.contains("<![CDATA[")) {
+                    rule = readAgain(unwrapCdata(text));
+                }
+                if (rule != null) {
+                    return rule;
+                }
+            }
             int dataStart = 0;
             while (pos < length) {
                 if (text.charAt(pos) != '<' || !opensMarkup(pos)) {
@@ -676,7 +695,7 @@ public final class MarkupInjectionDetector {
                 if (text.startsWith("--", after)) {
                     return comment(after + 2);
                 }
-                if (!binary && text.regionMatches(true, after, "doctype", 0, 7)) {
+                if (text.regionMatches(true, after, "doctype", 0, 7)) {
                     return "doctype";
                 }
                 return bogusComment(after);
@@ -838,14 +857,17 @@ public final class MarkupInjectionDetector {
          * A browser reads what follows these elements as text up to their own end tag;
          * markup after that end tag is live again. The text is checked as text, read
          * again as markup for readers that do not know these elements, and the scan
-         * resumes at the end tag.
+         * resumes at the end tag. Without an end tag (an XML {@code <title/>}, or
+         * {@code plaintext}) the rest is text to a browser, so the scan simply goes on
+         * reading it as markup, which keeps a document of many such elements from
+         * nesting one reading inside another.
          */
         private String rawText(String tagName) {
             int start = pos;
-            int end = length;
+            int end = -1;
             if (!tagName.equals("plaintext")) {
                 int search = start;
-                while (true) {
+                while (end < 0) {
                     int close = text.indexOf("</", search);
                     if (close < 0) {
                         break;
@@ -855,11 +877,13 @@ public final class MarkupInjectionDetector {
                         char c = text.charAt(after);
                         if (isHtmlWhitespace(c) || c == '/' || c == '>') {
                             end = close;
-                            break;
                         }
                     }
                     search = close + 2;
                 }
+            }
+            if (end < 0) {
+                return isScriptUrl(text.substring(start)) ? "script-url" : null;
             }
             String rule = data(start, end);
             if (rule == null) {
@@ -877,9 +901,8 @@ public final class MarkupInjectionDetector {
             if (isScriptUrl(run)) {
                 return "script-url";
             }
-            String rule = breakout ? null : quoteBreakout(run);
-            if (rule != null || run.indexOf('&') < 0) {
-                return rule;
+            if (run.indexOf('&') < 0) {
+                return null;
             }
             String decoded = decodeCharacterReferences(run);
             if (decoded.equals(run)) {
@@ -892,22 +915,51 @@ public final class MarkupInjectionDetector {
         }
 
         /**
-         * Text written into a quoted attribute ends that attribute at its first
-         * matching quote; what follows is read as the rest of the tag.
+         * A value written into a quoted attribute ends that attribute at its first
+         * matching quote, wherever that quote sits in the value (inside what reads as a
+         * comment or another attribute here); what follows is read as the rest of the
+         * tag.
          */
-        private String quoteBreakout(String run) {
+        private String quoteBreakout() {
             for (char quote : new char[] { '"', '\'' }) {
-                int at = run.indexOf(quote);
+                int at = text.indexOf(quote);
                 if (at < 0) {
                     continue;
                 }
-                String rule = new Tokenizer(new Fragment(run, depth), pending, binary, true)
-                        .attributesAfterQuote(at + 1);
+                Tokenizer rest = new Tokenizer(new Fragment(text, depth, false), pending, binary, true);
+                String rule = rest.attributesAfterQuote(at + 1);
                 if (rule != null) {
                     return rule;
                 }
+                if (rest.pos < length) {
+                    pending.push(new Fragment(text.substring(rest.pos), depth, true));
+                }
             }
             return null;
+        }
+
+        /**
+         * An XML reader joins a CDATA section's text to the text around it, so
+         * {@code <![CDATA[<]]>img ...>} reads as a tag to it while a browser reads a
+         * comment and text. The value is read again with each section replaced by its
+         * text.
+         */
+        private static String unwrapCdata(String value) {
+            StringBuilder unwrapped = new StringBuilder(value.length());
+            int i = 0;
+            while (i < value.length()) {
+                int open = value.indexOf("<![CDATA[", i);
+                if (open < 0) {
+                    unwrapped.append(value, i, value.length());
+                    break;
+                }
+                unwrapped.append(value, i, open);
+                int close = value.indexOf("]]>", open + 9);
+                int contentEnd = close < 0 ? value.length() : close;
+                unwrapped.append(value, open + 9, contentEnd);
+                i = close < 0 ? value.length() : close + 3;
+            }
+            return unwrapped.toString();
         }
 
         private String readAgain(String content) {
@@ -917,7 +969,7 @@ public final class MarkupInjectionDetector {
             if (depth >= MAX_DECODING_DEPTH) {
                 return binary ? null : "nested-markup";
             }
-            pending.push(new Fragment(content, depth + 1));
+            pending.push(new Fragment(content, depth + 1, false));
             return null;
         }
     }

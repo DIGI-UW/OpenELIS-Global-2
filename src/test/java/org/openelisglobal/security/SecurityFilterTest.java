@@ -314,7 +314,7 @@ public class SecurityFilterTest {
 
     @Test
     public void multipart_binaryAndLaboratoryFiles_pass() throws Exception {
-        byte[] png = ("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR<!DOCTYPE x>&amp;amp;amp;amp;amp;amp;lt;b&gt;")
+        byte[] png = ("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR&amp;amp;amp;amp;amp;amp;lt;b&gt;\"x' >")
                 .getBytes(StandardCharsets.ISO_8859_1);
         MockMultipartHttpServletRequest clean = upload(
                 filePart("nceData", "application/json", "{\"description\":\"" + LAB_NOTE + "\"}"),
@@ -366,9 +366,62 @@ public class SecurityFilterTest {
     }
 
     @Test
-    public void jsonBody_onGet_isNotRead() throws Exception {
+    public void body_onAnyMethod_isRead() throws Exception {
+        for (String method : new String[] { "GET", "OPTIONS", "PUT" }) {
+            MockFilterChain chain = new MockFilterChain();
+            assertEquals(method, 400, run(json(method, "{\"note\":\"" + ATTACK + "\"}"), chain).getStatus());
+        }
+    }
+
+    @Test
+    public void formBody_thatTomcatLeavesUnparsed_isReadAndDecoded() throws Exception {
+        for (String body : new String[] { "<img src=x onerror=alert(1)>",
+                "prefix=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E", "a=1&%3Csvg%20onload%3Dalert(1)%3E=2" }) {
+            MockHttpServletRequest put = new MockHttpServletRequest("PUT", "/rest/shipping-box/box-label-prefix");
+            put.setContentType("application/x-www-form-urlencoded");
+            put.setContent(body.getBytes(StandardCharsets.UTF_8));
+            MockFilterChain chain = new MockFilterChain();
+            assertRefused(run(put, chain), chain);
+        }
+        MockHttpServletRequest capitalised = new MockHttpServletRequest("POST", "/rest/shipping-box/box-label-prefix");
+        capitalised.addHeader("Content-Type", "Application/X-WWW-Form-Urlencoded");
+        capitalised.setContent("<img src=x onerror=alert(1)>".getBytes(StandardCharsets.UTF_8));
+        MockFilterChain capitalisedChain = new MockFilterChain();
+        assertRefused(run(capitalised, capitalisedChain), capitalisedChain);
+
+        MockHttpServletRequest clean = new MockHttpServletRequest("PUT", "/rest/x");
+        clean.setContentType("application/x-www-form-urlencoded");
+        clean.setContent("note=onset%3D2%20days%20%3C5&password=%3Cscript%3E".getBytes(StandardCharsets.UTF_8));
+        MockFilterChain cleanChain = new MockFilterChain();
+        assertEquals(200, run(clean, cleanChain).getStatus());
+    }
+
+    @Test
+    public void anyBodyOverTheLimit_isRefusedUnread() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("tech", null,
+                List.of(new SimpleGrantedAuthority("ROLE_RESULTS"))));
+        try {
+            MockHttpServletRequest huge = new MockHttpServletRequest("POST", "/rest/does-not-exist") {
+                @Override
+                public long getContentLengthLong() {
+                    return SecurityFilter.BODY_LIMIT + 1L;
+                }
+            };
+            huge.setContentType("application/json");
+            MockFilterChain chain = new MockFilterChain();
+            assertEquals(413, run(huge, chain).getStatus());
+            assertNull(chain.getRequest());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    public void anonymousFilePart_overTheLimit_isRefused() throws Exception {
+        byte[] large = new byte[SecurityFilter.ANONYMOUS_BODY_LIMIT + 1];
         MockFilterChain chain = new MockFilterChain();
-        assertEquals(200, run(json("GET", "{\"note\":\"" + ATTACK + "\"}"), chain).getStatus());
+        assertEquals(413, run(upload(filePart("logo", "image/png", large)), chain).getStatus());
+        assertNull(chain.getRequest());
     }
 
     private static MockHttpServletRequest body(String contentType, byte[] content) {

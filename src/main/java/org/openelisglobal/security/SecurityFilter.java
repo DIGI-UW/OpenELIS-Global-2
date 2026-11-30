@@ -13,6 +13,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URLDecoder;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -47,17 +48,18 @@ import org.springframework.web.util.UriUtils;
  * </ul>
  * Text is read in the charset it declares and as UTF-8, so a mislabelled
  * charset hides nothing. Content holding a NUL character is binary (an image, a
- * PDF, a spreadsheet) and is read without the XML and repeated-decoding rules,
- * which its random bytes would trip. Fields, cookies and headers whose name
- * holds a password, and the Authorization header, are not read.
+ * PDF, a spreadsheet) and is read without the repeated-decoding limit, which
+ * its random bytes would trip. Fields, cookies and headers whose name holds a
+ * password, and the Authorization header, are not read.
  *
  * It sits in the Spring Security chains after authorization (see
  * {@link SecurityConfig}), so encoding and multipart handling have run and a
  * protected path is only read for an authorised user. The analyzer bridge and
- * ingress chains, where instrument messages arrive, are left out. On the paths
- * open to everyone, an anonymous body over {@value #ANONYMOUS_BODY_LIMIT} bytes
- * is refused with a 413 instead of being read, so the check cannot be used to
- * make the server buffer large bodies for anyone.
+ * ingress chains, where instrument messages arrive, are left out. A body over
+ * {@value #BODY_LIMIT} bytes, or over {@value #ANONYMOUS_BODY_LIMIT} bytes (a
+ * file part included) on the paths open to everyone, is refused with a 413
+ * instead of being read, so the check cannot be used to make the server buffer
+ * large bodies.
  */
 public class SecurityFilter extends OncePerRequestFilter {
 
@@ -65,32 +67,41 @@ public class SecurityFilter extends OncePerRequestFilter {
 
     static final int ANONYMOUS_BODY_LIMIT = 1024 * 1024;
 
-    private static final Set<String> BODY_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
+    static final int BODY_LIMIT = 50 * 1024 * 1024;
 
     private static final Set<String> UNREAD_HEADERS = Set.of("authorization", "cookie", "proxy-authorization");
 
+    /** Marks a file part over the anonymous limit. */
+    private static final Violation TOO_LARGE = new Violation("", "too-large");
+
     enum BodyKind {
-        JSON, YAML, TEXT, UNREAD
+        JSON, YAML, FORM, TEXT, UNREAD
     }
 
+    /**
+     * The parameters are read first: for a form body Tomcat parses (a POST with the
+     * exact form type) that consumes the body, and any other body is then read here
+     * whatever the method, since Spring still hands it to a
+     * {@code @RequestBody String}.
+     */
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         HttpServletRequest forwarded = request;
+        boolean anonymous = isAnonymous();
+        int limit = anonymous ? ANONYMOUS_BODY_LIMIT : BODY_LIMIT;
+        Map<String, String[]> parameters = request.getParameterMap();
         Violation violation = null;
 
-        BodyKind kind = BODY_METHODS.contains(request.getMethod()) ? bodyKind(request.getContentType(), false)
-                : BodyKind.UNREAD;
+        BodyKind kind = bodyKind(request.getContentType(), false);
         if (kind != BodyKind.UNREAD) {
-            boolean anonymous = isAnonymous();
-            if (anonymous && request.getContentLengthLong() > ANONYMOUS_BODY_LIMIT) {
-                refuseTooLarge(request, response);
+            if (request.getContentLengthLong() > limit) {
+                refuseTooLarge(request, response, limit);
                 return;
             }
-            InputStream in = request.getInputStream();
-            byte[] body = anonymous ? in.readNBytes(ANONYMOUS_BODY_LIMIT + 1) : in.readAllBytes();
-            if (anonymous && body.length > ANONYMOUS_BODY_LIMIT) {
-                refuseTooLarge(request, response);
+            byte[] body = request.getInputStream().readNBytes(limit + 1);
+            if (body.length > limit) {
+                refuseTooLarge(request, response, limit);
                 return;
             }
             if (body.length > 0) {
@@ -99,10 +110,14 @@ public class SecurityFilter extends OncePerRequestFilter {
             }
         }
         if (violation == null) {
-            violation = findInParameters(request.getParameterMap());
+            violation = findInParameters(parameters);
         }
         if (violation == null && isMultipart(request)) {
-            violation = findInFileParts(request);
+            violation = findInFileParts(request, anonymous ? ANONYMOUS_BODY_LIMIT : Long.MAX_VALUE);
+            if (violation == TOO_LARGE) {
+                refuseTooLarge(request, response, ANONYMOUS_BODY_LIMIT);
+                return;
+            }
         }
         if (violation == null) {
             violation = findInHeadersAndPath(request);
@@ -130,11 +145,11 @@ public class SecurityFilter extends OncePerRequestFilter {
                 || authentication instanceof AnonymousAuthenticationToken;
     }
 
-    private static void refuseTooLarge(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    private static void refuseTooLarge(HttpServletRequest request, HttpServletResponse response, long limit)
+            throws IOException {
         LogEvent.logWarn(SecurityFilter.class.getSimpleName(), "doFilterInternal",
                 "Refused " + request.getMethod() + " " + StringUtil.snipToMaxLength(request.getRequestURI(), 120)
-                        + " from " + request.getRemoteAddr() + ": anonymous body over " + ANONYMOUS_BODY_LIMIT
-                        + " bytes");
+                        + " from " + request.getRemoteAddr() + ": body over " + limit + " bytes");
         response.setStatus(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
         response.setContentType("application/json");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -146,9 +161,9 @@ public class SecurityFilter extends OncePerRequestFilter {
     }
 
     /**
-     * JSON and YAML are parsed. A form or multipart request body is read through
-     * its parameters and parts instead; any other body, and every file part, is
-     * read as text.
+     * JSON and YAML are parsed, and a form body is read as text and as its decoded
+     * fields. A multipart request body is read through its parameters and parts
+     * instead; any other body, and every file part, is read as text.
      */
     static BodyKind bodyKind(String contentType, boolean filePart) {
         String mediaType = mediaType(contentType);
@@ -160,9 +175,11 @@ public class SecurityFilter extends OncePerRequestFilter {
                 || (mediaType.startsWith("application/") && mediaType.endsWith("+yaml")))) {
             return BodyKind.YAML;
         }
-        if (!filePart
-                && (mediaType.equals("application/x-www-form-urlencoded") || mediaType.startsWith("multipart/"))) {
+        if (!filePart && mediaType.startsWith("multipart/")) {
             return BodyKind.UNREAD;
+        }
+        if (!filePart && mediaType.equals("application/x-www-form-urlencoded")) {
+            return BodyKind.FORM;
         }
         return BodyKind.TEXT;
     }
@@ -181,15 +198,45 @@ public class SecurityFilter extends OncePerRequestFilter {
         case YAML:
             return MarkupInjectionDetector
                     .findViolationInYaml(unicode ? body : new String(body, declared).getBytes(StandardCharsets.UTF_8));
+        case FORM:
         case TEXT:
-            String rule = findInText(new String(body, StandardCharsets.UTF_8));
+            String rule = findInText(new String(body, StandardCharsets.UTF_8), kind == BodyKind.FORM);
             if (rule == null && declared != null && !declared.equals(StandardCharsets.UTF_8)) {
-                rule = findInText(new String(body, declared));
+                rule = findInText(new String(body, declared), kind == BodyKind.FORM);
             }
             return rule == null ? null : new Violation(MarkupInjectionDetector.BODY, rule);
         default:
             return null;
         }
+    }
+
+    private static String findInText(String text, boolean form) {
+        String rule = findInText(text);
+        if (rule != null || !form) {
+            return rule;
+        }
+        for (String field : text.split("&")) {
+            int equals = field.indexOf('=');
+            String name = equals < 0 ? field : field.substring(0, equals);
+            String value = equals < 0 ? "" : field.substring(equals + 1);
+            try {
+                name = URLDecoder.decode(name, StandardCharsets.UTF_8);
+                value = URLDecoder.decode(value, StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException undecodable) {
+                continue;
+            }
+            if (MarkupInjectionDetector.isUninspectedName(name)) {
+                continue;
+            }
+            rule = findInText(name);
+            if (rule == null) {
+                rule = findInText(value);
+            }
+            if (rule != null) {
+                return rule;
+            }
+        }
+        return null;
     }
 
     private static String findInText(String text) {
@@ -221,7 +268,7 @@ public class SecurityFilter extends OncePerRequestFilter {
      * {@code @RequestPart} string parameter receives one whatever type it declares,
      * so every file part is read here by its content.
      */
-    static Violation findInFileParts(HttpServletRequest request) throws IOException {
+    static Violation findInFileParts(HttpServletRequest request, long partLimit) throws IOException {
         Iterable<Part> parts;
         try {
             parts = request.getParts();
@@ -231,6 +278,9 @@ public class SecurityFilter extends OncePerRequestFilter {
         for (Part part : parts) {
             if (part.getSubmittedFileName() == null || MarkupInjectionDetector.isUninspectedName(part.getName())) {
                 continue;
+            }
+            if (part.getSize() > partLimit) {
+                return TOO_LARGE;
             }
             byte[] content;
             try (InputStream in = part.getInputStream()) {

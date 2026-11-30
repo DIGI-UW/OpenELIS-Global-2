@@ -172,12 +172,40 @@ public class MarkupInjectionDetectorTest {
     }
 
     @Test
-    public void binaryText_skipsOnlyTheXmlAndDecodingRules() {
-        String binary = "\u0089PNG\r\n\u001a\n\u0000<!DOCTYPE x>&amp;amp;amp;amp;amp;amp;lt;b&gt;";
+    public void binaryText_skipsOnlyTheDecodingLimit() {
+        String binary = "\u0089PNG\r\n\u001a\n\u0000&amp;amp;amp;amp;amp;amp;lt;b&gt;";
         assertNull(MarkupInjectionDetector.findViolationInBinary(binary));
         assertNotNull(MarkupInjectionDetector.findViolationInValue(binary));
         assertNotNull(MarkupInjectionDetector.findViolationInBinary("\u0000,<img src=x onerror=alert(1)>,"));
         assertNotNull(MarkupInjectionDetector.findViolationInBinary("\u0000<script>alert(1)</script>"));
+        assertEquals("doctype", MarkupInjectionDetector.findViolationInBinary(
+                "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY a \"&#38;#60;img src=x on\">]><r>&a;</r>\u0000"));
+    }
+
+    @Test
+    public void thirdReviewBypasses_areFound() {
+        String[] attacks = { "<!-- \" autofocus onfocus=alert(1) x=\"-->",
+                "<b title='\" autofocus onfocus=alert(1) x=\"'>", "\" <!-- autofocus onfocus=alert(1) x=\"",
+                "\" <? autofocus onfocus=alert(1) x=\"", "\" </ autofocus onfocus=alert(1) x=\"",
+                "<!-- ' autofocus onfocus=alert(1) x='-->", "' <!-- autofocus onfocus=alert(1) x='",
+                "\" onafterscriptexecute=alert(1) x=\"",
+                "{\"description\":\"\\u003cimg\\u0020src=x\\u0020onerror=alert(1)\\u003e\"}x",
+                "[\"\\u003csvg onload=alert(1)\\u003e\"] trailing",
+                "<data><![CDATA[<]]>img src=x onerror=alert(1)></data>",
+                "--!><a href=\"</textarea><a href=\"&#106;avascript:&#34; http-equiv=refresh<x",
+                "&#38;#60;<image src=\"&Tab;>&lt;script:&#38;#60;<svg/>",
+                "\t</java<x<a href='><a href='&#106;avascript:" };
+        for (String attack : attacks) {
+            assertNotNull("not found: " + attack, MarkupInjectionDetector.findViolationInValue(attack));
+        }
+        StringBuilder bundle = new StringBuilder("<Bundle xmlns=\"http://hl7.org/fhir\">");
+        for (int i = 0; i < 8; i++) {
+            bundle.append("<entry><resource><Questionnaire><title value=\"Intake ").append(i)
+                    .append(", onset &lt;5 days\"/><status value=\"active\"/></Questionnaire></resource></entry>");
+        }
+        bundle.append("</Bundle>");
+        assertNull(MarkupInjectionDetector.findViolationInValue(bundle.toString()));
+        assertNull(MarkupInjectionDetector.findViolationInValue("<title>Lipid panel</title><p>Ref &lt;5</p>"));
     }
 
     @Test
