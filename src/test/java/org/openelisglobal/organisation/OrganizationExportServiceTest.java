@@ -1,17 +1,23 @@
 package org.openelisglobal.organisation;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.parser.IParser;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Endpoint;
 import org.hl7.fhir.r4.model.Reference;
+import org.hl7.fhir.r4.model.Resource;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -126,7 +132,6 @@ public class OrganizationExportServiceTest {
 
     @Test
     public void testExportFhirOrganizationsFromOrganizations_WithParentOrg() throws Exception {
-
         Organization parentOrg = new Organization();
         parentOrg.setId("2");
 
@@ -140,25 +145,27 @@ public class OrganizationExportServiceTest {
         org.hl7.fhir.r4.model.Organization parentFhirOrg = new org.hl7.fhir.r4.model.Organization();
         parentFhirOrg.setId("54235");
 
+        Bundle bundle = new Bundle();
         when(organizationService.getActiveOrganizations()).thenReturn(List.of(mockOrg));
-        when(fhirTransformService.transformToFhirOrganization(any(Organization.class)))
-                .thenReturn(new org.hl7.fhir.r4.model.Organization());
-        when(fhirTransformService.createReferenceFor(any(org.hl7.fhir.r4.model.Organization.class)))
-                .thenReturn(new Reference());
-        when(fhirPersistanceService.makeTransactionBundleForCreate(any())).thenReturn(new Bundle());
+        when(fhirTransformService.transformToFhirOrganization(mockOrg)).thenReturn(fhirOrg);
+        when(fhirTransformService.transformToFhirOrganization(parentOrg)).thenReturn(parentFhirOrg);
+        when(fhirTransformService.createReferenceFor(parentFhirOrg)).thenReturn(new Reference("Organization/54235"));
+        when(fhirPersistanceService.makeTransactionBundleForCreate(any())).thenReturn(bundle);
 
         when(fhirContext.newJsonParser()).thenReturn(fhirParser);
         when(fhirParser.setPrettyPrint(true)).thenReturn(fhirParser);
-        when(fhirParser.encodeResourceToString(any())).thenReturn("{ \"resourceType\": \"Bundle\" }");
+        when(fhirParser.encodeResourceToString(bundle)).thenReturn("{ \"resourceType\": \"Bundle\" }");
 
         String jsonResult = organizationExportService.exportFhirOrganizationsFromOrganizations(true);
 
-        // Then
-        assertNotNull(jsonResult);
-        verify(fhirTransformService, times(1)).createReferenceFor(any(org.hl7.fhir.r4.model.Organization.class));
-        verify(fhirPersistanceService, times(1)).makeTransactionBundleForCreate(any());
-        verify(fhirTransformService, times(1)).createReferenceFor(any(org.hl7.fhir.r4.model.Organization.class));
-
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Resource>> resources = ArgumentCaptor.forClass(Map.class);
+        verify(fhirPersistanceService).makeTransactionBundleForCreate(resources.capture());
+        assertEquals(Set.of("8768", "54235"), resources.getValue().keySet());
+        assertSame(fhirOrg, resources.getValue().get("8768"));
+        assertSame(parentFhirOrg, resources.getValue().get("54235"));
+        assertEquals("Organization/54235", fhirOrg.getPartOf().getReference());
+        assertEquals("{ \"resourceType\": \"Bundle\" }", jsonResult);
     }
 
     @Test

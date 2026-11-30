@@ -275,6 +275,20 @@ public class OrganizationServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void testSave_ShouldTreatDifferentCaseAndSurroundingSpacesAsDuplicate() {
+        Organization organization = new Organization();
+        organization.setId("8");
+        organization.setOrganizationName("  global HEALTH org  ");
+        organization.setIsActive("Y");
+        organization.setMlsSentinelLabFlag("N");
+        organization.setOrganization(organisationService.get("3"));
+
+        assertThrows(LIMSDuplicateRecordException.class, () -> {
+            organisationService.save(organization);
+        });
+    }
+
+    @Test
     public void testUpdate_ShouldThrowExceptionForDuplicateRecords() {
         Organization organization = new Organization();
         organization.setId("8");
