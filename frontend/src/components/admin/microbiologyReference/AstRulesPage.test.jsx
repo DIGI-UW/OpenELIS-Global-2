@@ -173,7 +173,7 @@ const indications = [
   "Any",
   "Meningitis",
   "Endocarditis",
-  "Neither (other than meningitis or endocarditis)",
+  "Neither meningitis nor endocarditis",
 ];
 const optionNames = (select) =>
   within(select)
