@@ -471,7 +471,7 @@ describe("ValidationReviewPanel (OGC-1028)", () => {
     });
     expect(screen.getByText("Validate & release")).toBeDisabled();
     expect(screen.getByTestId("review-qc-hold-hint")).toHaveTextContent(
-      "Release blocked: a failed QC control holds this result, through an open non-conformity or a failed control in the run it came from.",
+      "Release blocked: failed quality control holds this result, through an open non-conformity or a failed control, blank or duplicate in the run it came from.",
     );
     expect(screen.getByText("Validate & release")).toHaveAttribute(
       "aria-describedby",
@@ -517,7 +517,7 @@ describe("ValidationReviewPanel (OGC-1028)", () => {
     });
     expect(screen.getByText("Validate & release")).toBeDisabled();
     expect(screen.getByTestId("review-qc-hold-hint")).toHaveTextContent(
-      "Release blocked: a failed QC control holds this result",
+      "Release blocked: failed quality control holds this result",
     );
   });
 
