@@ -15,41 +15,48 @@ import java.util.regex.Pattern;
 
 /**
  * Finds markup that would run script if a value were ever written into a page
- * without escaping. A value is read the way a browser's HTML tokenizer reads
- * it: tags with quoted and unquoted attributes, comments with their abrupt
- * {@code <!-->} close, and {@code <?...>}, {@code <!...>} or CDATA as bogus
- * comments, in one pass over the text. Quoting tricks such as
- * {@code <img alt=">" onerror=...>} are therefore seen as the browser sees
- * them, and no input can make the check slow. Refused:
+ * without escaping, as element content or inside a quoted attribute. A value is
+ * read the way a browser's HTML tokenizer reads it, in one pass: tags with
+ * quoted and unquoted attributes, comments with their early closes
+ * ({@code <!-->}, {@code --!>}), {@code <?...>}, {@code <!...>} and CDATA as
+ * bogus comments, and the raw text of {@code textarea}, {@code title},
+ * {@code xmp}, {@code noembed}, {@code noframes} and {@code plaintext}. Quoting
+ * and comment tricks are therefore seen as the browser sees them, and no input
+ * makes the check slower than linear. Refused:
  * <ul>
  * <li>a script-capable element ({@code script}, {@code iframe}, {@code svg},
- * ...), opening or closing,</li>
- * <li>an event-handler attribute with a value ({@code onerror=...}),</li>
+ * ...), opening or closing;</li>
+ * <li>an on* attribute with a value inside a tag, unless the word names no
+ * event ({@code onset=});</li>
+ * <li>a known event-handler attribute after a quote, which would break out of a
+ * quoted attribute the value is written into ({@code " onfocus=...});</li>
  * <li>an attribute value or a text run that is a script URL
  * ({@code javascript:}, entity-encoded or split by a tab or newline
- * included),</li>
- * <li>{@code base}, {@code meta}, {@code link} or {@code form} with an
- * attribute value,</li>
+ * included);</li>
+ * <li>{@code base}, {@code meta}, {@code link} or {@code form} with the
+ * attribute that makes them harmful ({@code href}, {@code http-equiv},
+ * {@code action}, ...);</li>
  * <li>a DOCTYPE, which could declare entities that an XML reader downstream
  * expands into markup.</li>
  * </ul>
  *
  * Character references are decoded where a browser decodes them, and decoded
- * text is read again: a value stored after one decoding (the order's sample XML
- * is read by an XML reader, for one) can be rendered as markup later. Text that
- * still decodes into more text after a few rounds is refused.
+ * text, attribute values, comments and raw text are read again as markup: a
+ * value stored after one decoding (the order's sample XML is read by an XML
+ * reader, for one) can be rendered as markup later. Text that still decodes
+ * into more text after a few rounds is refused.
  *
  * Laboratory text stays untouched on purpose: a {@code <} that opens no tag
- * ({@code <5}, {@code < 10}, {@code p<0.05}), words after a {@code <} that are
- * not event handlers ({@code <LOD; onset=2 days}), base64 photos and accented
- * text pass. The order's sample XML passes because its attributes are read as
- * attributes.
+ * ({@code <5}, {@code < 10}, {@code p<0.05}), words after a {@code <} that name
+ * no event ({@code <LOD; onset=2 days}), base64 photos and accented text pass.
+ * The order's sample XML passes because its attributes are read as attributes.
  *
  * A value that is JSON (a form field some controllers parse again) is read as
- * JSON, so a bracket written as a unicode escape inside it is seen as the
- * bracket it becomes. JSON is read leniently (single quotes, comments, NaN), so
- * nothing a stricter reader accepts escapes the check; what even the lenient
- * reader cannot parse is read as text with its backslash escapes decoded.
+ * it is and again as JSON, so a bracket written as a unicode escape inside it
+ * is seen as the bracket it becomes. JSON is read leniently (single quotes,
+ * comments, NaN), so nothing a stricter reader accepts escapes the check; what
+ * even the lenient reader cannot parse is also read with its backslash escapes
+ * decoded.
  */
 public final class MarkupInjectionDetector {
 
@@ -64,8 +71,7 @@ public final class MarkupInjectionDetector {
     static final String BODY = "[body]";
 
     /**
-     * How many JSON documents inside values are opened before the rest is read as
-     * text.
+     * How many JSON documents inside values are opened before the value is refused.
      */
     private static final int MAX_JSON_NESTING = 5;
 
@@ -74,19 +80,60 @@ public final class MarkupInjectionDetector {
 
     private static final Pattern UNINSPECTED_NAME = Pattern.compile("(?i).*(password|passwd|_csrf).*");
 
-    private static final Set<String> ACTIVE_ELEMENTS = Set.of("script", "iframe", "frame", "frameset", "object",
-            "embed", "applet", "svg", "math", "style", "noscript", "portal", "fencedframe");
+    private static final Set<String> ACTIVE_ELEMENTS = Set.of("script", "iframe", "object", "embed", "applet", "svg",
+            "math", "style", "noscript", "portal", "fencedframe");
 
-    /** Harmful only through an attribute; {@code <base pair coverage>} passes. */
-    private static final Set<String> ATTRIBUTE_ELEMENTS = Set.of("base", "meta", "link", "form");
+    /** Elements whose content a browser reads as text up to their own end tag. */
+    private static final Set<String> RAW_TEXT_ELEMENTS = Set.of("textarea", "title", "xmp", "noembed", "noframes",
+            "plaintext");
+
+    /**
+     * Harmful only through these attributes: {@code <base pair coverage>} and
+     * {@code <link id=12>} pass.
+     */
+    private static final Map<String, Set<String>> ELEMENT_RISK_ATTRIBUTES = Map.of("base", Set.of("href", "target"),
+            "meta", Set.of("http-equiv", "content", "charset"), "link", Set.of("href", "rel", "imagesrcset"), "form",
+            Set.of("action", "target"));
 
     /**
      * Words that look like on* attributes in laboratory text but name no event, so
      * a browser never runs them.
      */
     private static final Set<String> INERT_ON_WORDS = Set.of("onset", "onsets", "online", "only", "once", "one", "ones",
-            "onc", "onco", "oncology", "oncologic", "oncological", "onsite", "ongoing", "onto", "onward", "onwards",
-            "onboard", "onion", "onions", "onus", "onlay", "onlays");
+            "onc", "onco", "oncology", "oncologic", "oncological", "oncologist", "oncotic", "oncogene", "oncogenes",
+            "oncogenic", "onchocerca", "onchocerciasis", "onychomycosis", "onycholysis", "onfile", "onsite", "ongoing",
+            "onto", "onward", "onwards", "onboard", "onion", "onions", "onus", "onlay", "onlays");
+
+    /**
+     * Event-handler attributes browsers run, for a quote that breaks out of an
+     * attribute; there is no tag in front of it, so only real handler names count.
+     * Vendor-prefixed handlers are matched by prefix.
+     */
+    private static final Set<String> EVENT_HANDLERS = Set.of("onabort", "onactivate", "onafterprint",
+            "onanimationcancel", "onanimationend", "onanimationiteration", "onanimationstart", "onauxclick",
+            "onbeforeactivate", "onbeforecopy", "onbeforecut", "onbeforedeactivate", "onbeforeinput", "onbeforematch",
+            "onbeforepaste", "onbeforeprint", "onbeforescriptexecute", "onbeforetoggle", "onbeforeunload", "onbegin",
+            "onblur", "onbounce", "oncancel", "oncanplay", "oncanplaythrough", "onchange", "onclick", "onclose",
+            "oncommand", "oncontentvisibilityautostatechange", "oncontextlost", "oncontextmenu", "oncontextrestored",
+            "oncopy", "oncuechange", "oncut", "ondblclick", "ondeactivate", "ondrag", "ondragend", "ondragenter",
+            "ondragexit", "ondragleave", "ondragover", "ondragstart", "ondrop", "ondurationchange", "onemptied",
+            "onend", "onended", "onerror", "onfinish", "onfocus", "onfocusin", "onfocusout", "onformdata",
+            "onfullscreenchange", "onfullscreenerror", "ongotpointercapture", "onhashchange", "oninput", "oninvalid",
+            "onkeydown", "onkeypress", "onkeyup", "onlanguagechange", "onload", "onloadeddata", "onloadedmetadata",
+            "onloadend", "onloadstart", "onlostpointercapture", "onmessage", "onmessageerror", "onmousedown",
+            "onmouseenter", "onmouseleave", "onmousemove", "onmouseout", "onmouseover", "onmouseup", "onmousewheel",
+            "onmove", "onoffline", "ononline", "onpagehide", "onpagereveal", "onpageshow", "onpageswap", "onpaste",
+            "onpause", "onplay", "onplaying", "onpointercancel", "onpointerdown", "onpointerenter", "onpointerleave",
+            "onpointermove", "onpointerout", "onpointerover", "onpointerrawupdate", "onpointerup", "onpopstate",
+            "onprogress", "onratechange", "onrejectionhandled", "onrepeat", "onreset", "onresize", "onscroll",
+            "onscrollend", "onscrollsnapchange", "onscrollsnapchanging", "onsearch", "onsecuritypolicyviolation",
+            "onseeked", "onseeking", "onselect", "onselectionchange", "onselectstart", "onshow", "onslotchange",
+            "onstalled", "onstart", "onstorage", "onsubmit", "onsuspend", "ontimeupdate", "ontoggle", "ontouchcancel",
+            "ontouchend", "ontouchmove", "ontouchstart", "ontransitioncancel", "ontransitionend", "ontransitionrun",
+            "ontransitionstart", "onunhandledrejection", "onunload", "onvolumechange", "onwaiting", "onwheel",
+            "onzoom");
+
+    private static final List<String> VENDOR_HANDLER_PREFIXES = List.of("onwebkit", "onmoz", "onms");
 
     /** The named character references that produce ASCII punctuation or spacing. */
     private static final Map<String, String> NAMED_REFERENCES = Map.ofEntries(Map.entry("Tab", "\t"),
@@ -146,8 +193,8 @@ public final class MarkupInjectionDetector {
     }
 
     /**
-     * Checks a request value: a JSON document is read token by token, anything else
-     * as markup (see {@link #findViolation(String)}).
+     * Checks a request value as markup and, when it is JSON, every name and string
+     * inside it too.
      *
      * @return the name of the rule the value breaks, or {@code null}
      */
@@ -160,13 +207,29 @@ public final class MarkupInjectionDetector {
      *         is safe to store
      */
     public static String findViolation(String value) {
+        return scan(value, false);
+    }
+
+    /**
+     * Checks the text of binary content (a file holding NUL characters, an image or
+     * a PDF read as text). The rules that guard XML and repeated decoding are left
+     * out: a binary file is not read by those, and its random bytes would trip
+     * them. Every rule that marks markup a browser runs still applies.
+     *
+     * @return the name of the rule the text breaks, or {@code null}
+     */
+    public static String findViolationInBinary(String text) {
+        return scan(text, true);
+    }
+
+    private static String scan(String value, boolean binary) {
         if (value == null || value.isEmpty()) {
             return null;
         }
         Deque<Fragment> pending = new ArrayDeque<>();
         pending.push(new Fragment(value, 0));
         while (!pending.isEmpty()) {
-            String rule = new Tokenizer(pending.pop(), pending).run();
+            String rule = new Tokenizer(pending.pop(), pending, binary, false).run();
             if (rule != null) {
                 return rule;
             }
@@ -202,12 +265,100 @@ public final class MarkupInjectionDetector {
     }
 
     /**
-     * A document no lenient reader parses is read as text with its backslash
-     * escapes decoded, since a looser reader elsewhere (org.json accepts {@code ;}
-     * between members) could still turn {@code <} into {@code <}.
+     * Checks every key and string value of a YAML body, as Spring's YAML converter
+     * would bind it. Without the YAML reader, the body is read as text.
+     *
+     * @return the first violation, or {@code null}
+     */
+    public static Violation findViolationInYaml(byte[] yaml) {
+        if (YAML == null) {
+            return asBody(findViolationInUnreadable(new String(yaml, StandardCharsets.UTF_8)));
+        }
+        return findViolationInDocument(YAML, yaml);
+    }
+
+    private static Violation findViolationInDocument(JsonFactory factory, byte[] body) {
+        if (body.length == 0) {
+            return null;
+        }
+        try (JsonParser parser = factory.createParser(body)) {
+            return findViolationInTokens(parser, 0);
+        } catch (IOException | RuntimeException unreadable) {
+            return asBody(findViolationInUnreadable(new String(body, StandardCharsets.UTF_8)));
+        }
+    }
+
+    /**
+     * A document no lenient reader parses is read as it is and with its backslash
+     * escapes decoded, since a looser reader elsewhere (org.json accepts a
+     * semicolon between members) could still turn a unicode escape into a bracket.
      */
     private static String findViolationInUnreadable(String text) {
-        return findViolation(decodeBackslashEscapes(text));
+        String rule = findViolation(text);
+        return rule != null ? rule : findViolation(decodeBackslashEscapes(text));
+    }
+
+    private static Violation asBody(String rule) {
+        return rule == null ? null : new Violation(BODY, rule);
+    }
+
+    /**
+     * The value is stored as it is, so it is read as markup first; when it is JSON
+     * a controller may parse it again, so its contents are read too.
+     */
+    private static String findViolationInValue(String value, int depth) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        String rule = findViolation(value);
+        if (rule != null || !looksLikeJson(value)) {
+            return rule;
+        }
+        if (depth >= MAX_JSON_NESTING) {
+            return "nested-markup";
+        }
+        try (JsonParser parser = LENIENT_JSON.createParser(value)) {
+            Violation violation = findViolationInTokens(parser, depth + 1);
+            return violation == null ? null : violation.rule();
+        } catch (IOException | RuntimeException notJson) {
+            return findViolation(decodeBackslashEscapes(value));
+        }
+    }
+
+    private static boolean looksLikeJson(String value) {
+        String trimmed = value.strip();
+        if (trimmed.length() < 2) {
+            return false;
+        }
+        char first = trimmed.charAt(0);
+        char last = trimmed.charAt(trimmed.length() - 1);
+        return (first == '{' && last == '}') || (first == '[' && last == ']') || (first == '"' && last == '"');
+    }
+
+    /**
+     * Reads a JSON or YAML document to its end. An array item has no field name, so
+     * it is always read, even next to a password field.
+     */
+    private static Violation findViolationInTokens(JsonParser parser, int depth) throws IOException {
+        JsonToken token;
+        while ((token = parser.nextToken()) != null) {
+            if (token == JsonToken.FIELD_NAME) {
+                String rule = findViolation(parser.currentName());
+                if (rule != null) {
+                    return new Violation(parser.currentName(), rule);
+                }
+            } else if (token == JsonToken.VALUE_STRING) {
+                String field = parser.currentName();
+                if (isUninspectedName(field)) {
+                    continue;
+                }
+                String rule = findViolationInValue(parser.getText(), depth);
+                if (rule != null) {
+                    return new Violation(field == null ? ARRAY_ITEM : field, rule);
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -270,91 +421,11 @@ public final class MarkupInjectionDetector {
     }
 
     /**
-     * Checks every key and string value of a YAML body, as Spring's YAML converter
-     * would bind it. Without the YAML reader, the body is read as text.
-     *
-     * @return the first violation, or {@code null}
-     */
-    public static Violation findViolationInYaml(byte[] yaml) {
-        if (YAML == null) {
-            return asBody(findViolationInUnreadable(new String(yaml, StandardCharsets.UTF_8)));
-        }
-        return findViolationInDocument(YAML, yaml);
-    }
-
-    private static Violation findViolationInDocument(JsonFactory factory, byte[] body) {
-        if (body.length == 0) {
-            return null;
-        }
-        try (JsonParser parser = factory.createParser(body)) {
-            return findViolationInTokens(parser, 0);
-        } catch (IOException | RuntimeException unreadable) {
-            return asBody(findViolationInUnreadable(new String(body, StandardCharsets.UTF_8)));
-        }
-    }
-
-    private static Violation asBody(String rule) {
-        return rule == null ? null : new Violation(BODY, rule);
-    }
-
-    private static String findViolationInValue(String value, int depth) {
-        if (value == null || value.isEmpty()) {
-            return null;
-        }
-        if (looksLikeJson(value)) {
-            if (depth >= MAX_JSON_NESTING) {
-                return "nested-markup";
-            }
-            try (JsonParser parser = LENIENT_JSON.createParser(value)) {
-                Violation violation = findViolationInTokens(parser, depth + 1);
-                return violation == null ? null : violation.rule();
-            } catch (IOException | RuntimeException notJson) {
-                return findViolationInUnreadable(value);
-            }
-        }
-        return findViolation(value);
-    }
-
-    private static boolean looksLikeJson(String value) {
-        String trimmed = value.strip();
-        if (trimmed.length() < 2) {
-            return false;
-        }
-        char first = trimmed.charAt(0);
-        char last = trimmed.charAt(trimmed.length() - 1);
-        return (first == '{' && last == '}') || (first == '[' && last == ']') || (first == '"' && last == '"');
-    }
-
-    /**
-     * Reads a JSON or YAML document to its end. An array item has no field name, so
-     * it is always read, even next to a password field.
-     */
-    private static Violation findViolationInTokens(JsonParser parser, int depth) throws IOException {
-        JsonToken token;
-        while ((token = parser.nextToken()) != null) {
-            if (token == JsonToken.FIELD_NAME) {
-                String rule = findViolation(parser.currentName());
-                if (rule != null) {
-                    return new Violation(parser.currentName(), rule);
-                }
-            } else if (token == JsonToken.VALUE_STRING) {
-                String field = parser.currentName();
-                if (isUninspectedName(field)) {
-                    continue;
-                }
-                String rule = findViolationInValue(parser.getText(), depth);
-                if (rule != null) {
-                    return new Violation(field == null ? ARRAY_ITEM : field, rule);
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
      * Whether a value is a script URL once a browser has trimmed it: leading spaces
      * and control characters go, and a tab, newline or other control character
-     * inside is dropped ({@code java<tab>script:} runs).
+     * inside is dropped ({@code java<tab>script:} runs). A data URL counts only as
+     * HTML ({@code data:text/html,} or {@code ;base64,}), so a note reading "Data:
+     * text/html export attached" passes.
      */
     static boolean isScriptUrl(String value) {
         int length = value.length();
@@ -391,7 +462,13 @@ public final class MarkupInjectionDetector {
             }
             mediaType.append(c);
         }
-        return mediaType.toString().equals("text/html");
+        if (!mediaType.toString().equals("text/html")) {
+            return false;
+        }
+        while (i < length && value.charAt(i) <= ' ') {
+            i++;
+        }
+        return i >= length || value.charAt(i) == ',' || value.charAt(i) == ';';
     }
 
     /**
@@ -499,7 +576,8 @@ public final class MarkupInjectionDetector {
         return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r';
     }
 
-    private static boolean isEventHandler(String attributeName) {
+    /** Any on* name inside a tag, unless it is a word that names no event. */
+    private static boolean isOnAttribute(String attributeName) {
         if (attributeName.length() <= 2 || !attributeName.startsWith("on") || INERT_ON_WORDS.contains(attributeName)) {
             return false;
         }
@@ -512,27 +590,45 @@ public final class MarkupInjectionDetector {
         return true;
     }
 
+    private static boolean isEventHandler(String attributeName) {
+        if (EVENT_HANDLERS.contains(attributeName)) {
+            return true;
+        }
+        for (String prefix : VENDOR_HANDLER_PREFIXES) {
+            if (attributeName.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Text to read, and how many decodings or nestings produced it. */
     private record Fragment(String text, int depth) {
     }
 
     /**
-     * One pass over a fragment, following the HTML tokenizer's data, tag, attribute
-     * and comment states. Text that needs another reading (a decoded text run, an
-     * attribute value, a comment's content) is queued rather than read recursively.
+     * One pass over a fragment, following the HTML tokenizer's data, tag,
+     * attribute, comment and raw-text states. Text that needs another reading (a
+     * decoded text run, an attribute value, a comment's content, raw text) is
+     * queued rather than read recursively. In breakout mode the fragment is read as
+     * the rest of a tag whose quoted attribute it has just closed.
      */
     private static final class Tokenizer {
         private final String text;
         private final int length;
         private final int depth;
         private final Deque<Fragment> pending;
+        private final boolean binary;
+        private final boolean breakout;
         private int pos;
 
-        Tokenizer(Fragment fragment, Deque<Fragment> pending) {
+        Tokenizer(Fragment fragment, Deque<Fragment> pending, boolean binary, boolean breakout) {
             this.text = fragment.text();
             this.length = text.length();
             this.depth = fragment.depth();
             this.pending = pending;
+            this.binary = binary;
+            this.breakout = breakout;
         }
 
         String run() {
@@ -554,6 +650,14 @@ public final class MarkupInjectionDetector {
             return data(dataStart, length);
         }
 
+        /**
+         * Reads attributes from {@code start} as if a quoted attribute had just closed
+         * there.
+         */
+        String attributesAfterQuote(int start) {
+            return attributes(start, "");
+        }
+
         private boolean opensMarkup(int at) {
             if (at + 1 >= length) {
                 return false;
@@ -572,7 +676,7 @@ public final class MarkupInjectionDetector {
                 if (text.startsWith("--", after)) {
                     return comment(after + 2);
                 }
-                if (text.regionMatches(true, after, "doctype", 0, 7)) {
+                if (!binary && text.regionMatches(true, after, "doctype", 0, 7)) {
                     return "doctype";
                 }
                 return bogusComment(after);
@@ -583,7 +687,7 @@ public final class MarkupInjectionDetector {
             if (next == '/') {
                 char third = text.charAt(pos + 2);
                 if (isAsciiAlpha(third)) {
-                    return tag(pos + 2);
+                    return tag(pos + 2, true);
                 }
                 if (third == '>') {
                     pos += 3;
@@ -591,9 +695,13 @@ public final class MarkupInjectionDetector {
                 }
                 return bogusComment(pos + 2);
             }
-            return tag(pos + 1);
+            return tag(pos + 1, false);
         }
 
+        /**
+         * A comment ends at the first {@code -->} or {@code --!>}, found in one forward
+         * pass so that many unclosed comments cannot make the scan quadratic.
+         */
         private String comment(int start) {
             if (start < length && text.charAt(start) == '>') {
                 pos = start + 1;
@@ -603,18 +711,23 @@ public final class MarkupInjectionDetector {
                 pos = start + 2;
                 return null;
             }
-            int close = text.indexOf("-->", start);
-            int bangClose = text.indexOf("--!>", start);
-            int contentEnd;
-            if (close < 0 && bangClose < 0) {
-                contentEnd = length;
-                pos = length;
-            } else if (bangClose >= 0 && (close < 0 || bangClose < close)) {
-                contentEnd = bangClose;
-                pos = bangClose + 4;
-            } else {
-                contentEnd = close;
-                pos = close + 3;
+            int contentEnd = length;
+            pos = length;
+            int i = start;
+            while (i + 2 < length) {
+                if (text.charAt(i) == '-' && text.charAt(i + 1) == '-') {
+                    if (text.charAt(i + 2) == '>') {
+                        contentEnd = i;
+                        pos = i + 3;
+                        break;
+                    }
+                    if (text.charAt(i + 2) == '!' && i + 3 < length && text.charAt(i + 3) == '>') {
+                        contentEnd = i;
+                        pos = i + 4;
+                        break;
+                    }
+                }
+                i++;
             }
             return readAgain(text.substring(start, contentEnd));
         }
@@ -626,7 +739,7 @@ public final class MarkupInjectionDetector {
             return readAgain(text.substring(start, contentEnd));
         }
 
-        private String tag(int nameStart) {
+        private String tag(int nameStart, boolean endTag) {
             int i = nameStart;
             StringBuilder name = new StringBuilder();
             while (i < length) {
@@ -642,7 +755,16 @@ public final class MarkupInjectionDetector {
                 pos = i;
                 return "active-element";
             }
-            boolean attributeElement = ATTRIBUTE_ELEMENTS.contains(tagName);
+            String rule = attributes(i, tagName);
+            if (rule == null && !endTag && RAW_TEXT_ELEMENTS.contains(tagName)) {
+                rule = rawText(tagName);
+            }
+            return rule;
+        }
+
+        private String attributes(int start, String tagName) {
+            Set<String> riskAttributes = ELEMENT_RISK_ATTRIBUTES.getOrDefault(tagName, Set.of());
+            int i = start;
             while (i < length) {
                 char c = text.charAt(i);
                 if (isHtmlWhitespace(c) || c == '/') {
@@ -689,7 +811,7 @@ public final class MarkupInjectionDetector {
                     }
                     value = decodeCharacterReferences(text.substring(valueStart, i));
                 }
-                String rule = attribute(attributeElement, attributeName.toString(), value);
+                String rule = attribute(riskAttributes, attributeName.toString(), value);
                 if (rule != null) {
                     pos = i;
                     return rule;
@@ -699,17 +821,52 @@ public final class MarkupInjectionDetector {
             return null;
         }
 
-        private String attribute(boolean attributeElement, String name, String value) {
-            if (attributeElement) {
+        private String attribute(Set<String> riskAttributes, String name, String value) {
+            if (riskAttributes.contains(name)) {
                 return "attribute-element";
             }
-            if (isEventHandler(name)) {
+            if (breakout ? isEventHandler(name) : isOnAttribute(name)) {
                 return "event-handler";
             }
             if (isScriptUrl(value)) {
                 return "script-url";
             }
-            return readAgain(value);
+            return breakout ? null : readAgain(value);
+        }
+
+        /**
+         * A browser reads what follows these elements as text up to their own end tag;
+         * markup after that end tag is live again. The text is checked as text, read
+         * again as markup for readers that do not know these elements, and the scan
+         * resumes at the end tag.
+         */
+        private String rawText(String tagName) {
+            int start = pos;
+            int end = length;
+            if (!tagName.equals("plaintext")) {
+                int search = start;
+                while (true) {
+                    int close = text.indexOf("</", search);
+                    if (close < 0) {
+                        break;
+                    }
+                    int after = close + 2 + tagName.length();
+                    if (after < length && text.regionMatches(true, close + 2, tagName, 0, tagName.length())) {
+                        char c = text.charAt(after);
+                        if (isHtmlWhitespace(c) || c == '/' || c == '>') {
+                            end = close;
+                            break;
+                        }
+                    }
+                    search = close + 2;
+                }
+            }
+            String rule = data(start, end);
+            if (rule == null) {
+                rule = readAgain(text.substring(start, end));
+            }
+            pos = end;
+            return rule;
         }
 
         private String data(int start, int end) {
@@ -720,8 +877,9 @@ public final class MarkupInjectionDetector {
             if (isScriptUrl(run)) {
                 return "script-url";
             }
-            if (run.indexOf('&') < 0) {
-                return null;
+            String rule = breakout ? null : quoteBreakout(run);
+            if (rule != null || run.indexOf('&') < 0) {
+                return rule;
             }
             String decoded = decodeCharacterReferences(run);
             if (decoded.equals(run)) {
@@ -733,12 +891,31 @@ public final class MarkupInjectionDetector {
             return readAgain(decoded);
         }
 
+        /**
+         * Text written into a quoted attribute ends that attribute at its first
+         * matching quote; what follows is read as the rest of the tag.
+         */
+        private String quoteBreakout(String run) {
+            for (char quote : new char[] { '"', '\'' }) {
+                int at = run.indexOf(quote);
+                if (at < 0) {
+                    continue;
+                }
+                String rule = new Tokenizer(new Fragment(run, depth), pending, binary, true)
+                        .attributesAfterQuote(at + 1);
+                if (rule != null) {
+                    return rule;
+                }
+            }
+            return null;
+        }
+
         private String readAgain(String content) {
-            if (content.indexOf('<') < 0 && content.indexOf('&') < 0) {
+            if (breakout || (content.indexOf('<') < 0 && content.indexOf('&') < 0)) {
                 return null;
             }
             if (depth >= MAX_DECODING_DEPTH) {
-                return "nested-markup";
+                return binary ? null : "nested-markup";
             }
             pending.push(new Fragment(content, depth + 1));
             return null;

@@ -77,7 +77,7 @@ public class SecurityFilterChainTest extends SecuritySliceMockMvcTest {
 
     @Test
     public void upload_keepsABinaryFileAndReadsTheFields() throws Exception {
-        byte[] png = ("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR<script>alert(1)</script>")
+        byte[] png = ("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR<!DOCTYPE x>")
                 .getBytes(StandardCharsets.ISO_8859_1);
         MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", png);
         mockMvc.perform(

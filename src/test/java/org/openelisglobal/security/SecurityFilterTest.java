@@ -299,8 +299,22 @@ public class SecurityFilterTest {
     }
 
     @Test
+    public void multipart_aNulCharacterOrAWrongCharset_hidesNothing() throws Exception {
+        MockFilterChain nulChain = new MockFilterChain();
+        assertRefused(
+                run(upload(filePart("holidays", "text/csv", "2026-12-25,<img src=x onerror=alert(1)>,false,\0\n")),
+                        nulChain),
+                nulChain);
+        MockFilterChain charsetChain = new MockFilterChain();
+        assertRefused(run(
+                upload(filePart("holidays", "text/csv; charset=UTF-16BE",
+                        "2026-12-25,<img src=x onerror=alert(1)>,false\n".getBytes(StandardCharsets.UTF_8))),
+                charsetChain), charsetChain);
+    }
+
+    @Test
     public void multipart_binaryAndLaboratoryFiles_pass() throws Exception {
-        byte[] png = ("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR<script>alert(1)</script>")
+        byte[] png = ("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR<!DOCTYPE x>&amp;amp;amp;amp;amp;amp;lt;b&gt;")
                 .getBytes(StandardCharsets.ISO_8859_1);
         MockMultipartHttpServletRequest clean = upload(
                 filePart("nceData", "application/json", "{\"description\":\"" + LAB_NOTE + "\"}"),
@@ -357,14 +371,67 @@ public class SecurityFilterTest {
         assertEquals(200, run(json("GET", "{\"note\":\"" + ATTACK + "\"}"), chain).getStatus());
     }
 
+    private static MockHttpServletRequest body(String contentType, byte[] content) {
+        MockHttpServletRequest request = new MockHttpServletRequest("PUT", "/rest/shipping-box/box-label-prefix");
+        if (contentType != null) {
+            request.addHeader("Content-Type", contentType);
+        }
+        request.setContent(content);
+        return request;
+    }
+
     @Test
-    public void plainTextBody_isNotRead() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/importAnalyzer");
-        request.setContentType("text/plain");
-        request.setContent("H|\\^&|||<script>|||".getBytes(StandardCharsets.UTF_8));
+    public void anyOtherBody_isReadAsText_sinceAStringParameterTakesIt() throws Exception {
+        byte[] attack = "<img src=x onerror=alert(1)>".getBytes(StandardCharsets.UTF_8);
+        for (String type : new String[] { "text/plain", "text/xml", "application/octet-stream", null,
+                "text/plain; charset=UTF-16BE" }) {
+            MockFilterChain chain = new MockFilterChain();
+            assertRefused(run(body(type, attack), chain), chain);
+        }
+
+        byte[] astm = "H|\\^&|||LIS\rR|1|^^^GLU|<5|mg/dL||N\rC|1|L|<LOD; onset=2 days\r"
+                .getBytes(StandardCharsets.UTF_8);
+        MockFilterChain astmChain = new MockFilterChain();
+        assertEquals(200, run(body("text/plain", astm), astmChain).getStatus());
+        assertArrayEquals(astm, ((HttpServletRequest) astmChain.getRequest()).getInputStream().readAllBytes());
+
+        byte[] fhirXml = ("<Composition xmlns=\"http://hl7.org/fhir\"><meta><versionId value=\"1\"/></meta>"
+                + "<title value=\"Haemoglobin &lt;150\"/><text><div xmlns=\"http://www.w3.org/1999/xhtml\">"
+                + "<p>Ref &lt;150, onset=2 days</p></div></text></Composition>").getBytes(StandardCharsets.UTF_8);
+        MockFilterChain fhirChain = new MockFilterChain();
+        assertEquals(200, run(body("application/fhir+xml", fhirXml), fhirChain).getStatus());
+    }
+
+    @Test
+    public void formBody_isLeftToTheParameterParser() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/SampleEdit");
+        request.setContentType("application/x-www-form-urlencoded");
+        request.addParameter("note", LAB_NOTE);
         MockFilterChain chain = new MockFilterChain();
         assertEquals(200, run(request, chain).getStatus());
         assertSame(request, chain.getRequest());
+    }
+
+    @Test
+    public void headersAndPath_areReadLikeFields() throws Exception {
+        MockHttpServletRequest header = new MockHttpServletRequest("POST", "/OrganizationSave");
+        header.addHeader("description", "<img src=x onerror=alert(1)>");
+        MockFilterChain headerChain = new MockFilterChain();
+        assertRefused(run(header, headerChain), headerChain);
+
+        MockHttpServletRequest path = new MockHttpServletRequest("GET",
+                "/rest/patient/%3Cimg%20src=x%20onerror=alert(1)%3E");
+        MockFilterChain pathChain = new MockFilterChain();
+        assertRefused(run(path, pathChain), pathChain);
+
+        MockHttpServletRequest browser = new MockHttpServletRequest("GET", "/rest/patient/12");
+        browser.addHeader("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36");
+        browser.addHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        browser.addHeader("sec-ch-ua", "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\"");
+        browser.addHeader("Cookie", "note=<img src=x onerror=alert(1)>");
+        browser.addHeader("Authorization", "Basic PHNjcmlwdD4=");
+        MockFilterChain browserChain = new MockFilterChain();
+        assertEquals(200, run(browser, browserChain).getStatus());
     }
 
     @Test

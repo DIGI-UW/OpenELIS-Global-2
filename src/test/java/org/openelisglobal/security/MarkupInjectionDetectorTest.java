@@ -146,6 +146,51 @@ public class MarkupInjectionDetectorTest {
     }
 
     @Test
+    public void secondReviewBypasses_areFound() {
+        String[] attacks = { "[/*<img src=x onerror=alert(1)>*/]", "[\"<img src=x alt=\\u0022 onerror=alert(1)//>\"]",
+                "[<img src=x alt=\\\" onerror=alert(1)//>]",
+                "<xmp><a title=\"</xmp><img src=x title='\">' onerror=alert(1)>",
+                "<textarea><a title=\"</textarea><img src=x title='\">' onerror=alert(1)>",
+                "<title><a title=\"</title><img src=x title='\">' onerror=alert(1)>",
+                "<noembed><a title=\"</noembed><img src=x title='\">' onerror=alert(1)>",
+                "<noframes><a title=\"</noframes><img src=x title='\">' onerror=alert(1)>",
+                "<samples><sample collector='&lt;xmp&gt;&lt;a title=\"&lt;/xmp&gt;&lt;img src=x title=&apos;\"&gt;&apos; onerror=alert(1)&gt;'/></samples>",
+                "\" autofocus onfocus=alert(1) x=\"", "' onmouseover='alert(1)",
+                "x\" style=x onpointerenter=alert(1) \"", "\" href=\"javascript:alert(1)",
+                "<plaintext><img src=x onerror=alert(1)>" };
+        for (String attack : attacks) {
+            assertNotNull("not found: " + attack, MarkupInjectionDetector.findViolationInValue(attack));
+        }
+        String[] laboratoryText = { "In-frame deletion <frame 2> exon 19", "Insert <base length=500bp>",
+                "<link id=12> between samples", "Data: text/html export attached",
+                "Microfilariae <LOD onchocerca=negative", "Hb <A2 onfile=yes",
+                "Patient said \"onset 2 days ago\", fever", "Ref \"normal\" <5 onload test pending",
+                "Result 'positive' onset=2 days" };
+        for (String text : laboratoryText) {
+            assertNull("refused: " + text, MarkupInjectionDetector.findViolationInValue(text));
+        }
+    }
+
+    @Test
+    public void binaryText_skipsOnlyTheXmlAndDecodingRules() {
+        String binary = "\u0089PNG\r\n\u001a\n\u0000<!DOCTYPE x>&amp;amp;amp;amp;amp;amp;lt;b&gt;";
+        assertNull(MarkupInjectionDetector.findViolationInBinary(binary));
+        assertNotNull(MarkupInjectionDetector.findViolationInValue(binary));
+        assertNotNull(MarkupInjectionDetector.findViolationInBinary("\u0000,<img src=x onerror=alert(1)>,"));
+        assertNotNull(MarkupInjectionDetector.findViolationInBinary("\u0000<script>alert(1)</script>"));
+    }
+
+    @Test
+    public void manyUnclosedComments_areReadInLinearTime() {
+        long start = System.nanoTime();
+        MarkupInjectionDetector.findViolationInValue("<!---->".repeat(150_000));
+        MarkupInjectionDetector.findViolationInValue("<!--x--!>".repeat(110_000));
+        MarkupInjectionDetector.findViolationInValue("<!-- -- -".repeat(110_000));
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertTrue("comments took " + millis + " ms", millis < 5_000);
+    }
+
+    @Test
     public void attributesWithoutAValue_orOnWordsThatNameNoEvent_pass() {
         assertNull(MarkupInjectionDetector.findViolation("<img src=x onerror>"));
         assertNull(MarkupInjectionDetector.findViolation("<LOD onset=2 online=yes only=1 once=daily>"));
@@ -236,10 +281,13 @@ public class MarkupInjectionDetectorTest {
             assertNotNull("not found: " + attack, MarkupInjectionDetector.findViolationInValue(attack));
         }
         String[] laboratoryText = { "[{\"id\":\"12\",\"note\":\"onset=2 days <5\"}]", "[see note] onset=2 days",
-                "\"quoted note\"", "{\"password\":\"<script>\"}", "{\"values\":[\"<5\",\">1:64\"]}", "[]", "{a<b}" };
+                "\"quoted note\"", "{\"password\":\"\\u003cscript\\u003e\"}", "{\"values\":[\"<5\",\">1:64\"]}", "[]",
+                "{a<b}" };
         for (String text : laboratoryText) {
             assertNull("refused: " + text, MarkupInjectionDetector.findViolationInValue(text));
         }
+        assertNotNull("a field holding this text stores it as written",
+                MarkupInjectionDetector.findViolationInValue("{\"password\":\"<script>\"}"));
     }
 
     @Test

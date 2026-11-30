@@ -15,6 +15,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.openelisglobal.common.log.LogEvent;
@@ -25,30 +27,37 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Refuses a request that would store script-bearing markup, with a 400, before
  * it reaches a controller. What counts as markup is
- * {@link MarkupInjectionDetector}. Read:
+ * {@link MarkupInjectionDetector}. Every part of a request a controller can
+ * bind is read:
  * <ul>
  * <li>query, form and multipart fields, through the request parameters;</li>
- * <li>JSON and YAML bodies (YAML only when Spring can bind it), parsed and
- * decoded the way Spring's converters decode them, so a bracket written as a
- * JSON unicode escape is seen as the bracket it will be stored as, then handed
- * on byte for byte;</li>
- * <li>multipart file parts that hold text, whatever type they declare, since a
- * {@code @RequestPart} string parameter receives any of them.</li>
+ * <li>the body: JSON and YAML (YAML only when Spring can bind it) parsed and
+ * decoded the way Spring's converters decode them, any other body read as text,
+ * since a {@code @RequestBody String} parameter takes any content type; the
+ * body is then handed on byte for byte;</li>
+ * <li>multipart file parts, by their content, since a {@code @RequestPart}
+ * string parameter takes one whatever type it declares;</li>
+ * <li>request headers and the decoded path, which Spring binds into
+ * {@code @ModelAttribute} forms.</li>
  * </ul>
- * Not read: binary file parts (images, PDFs, spreadsheets), text, XML and
- * binary request bodies (instrument and interface messages, where one refused
- * message would lose its results), and fields whose name holds a password.
+ * Text is read in the charset it declares and as UTF-8, so a mislabelled
+ * charset hides nothing. Content holding a NUL character is binary (an image, a
+ * PDF, a spreadsheet) and is read without the XML and repeated-decoding rules,
+ * which its random bytes would trip. Fields, cookies and headers whose name
+ * holds a password, and the Authorization header, are not read.
  *
  * It sits in the Spring Security chains after authorization (see
  * {@link SecurityConfig}), so encoding and multipart handling have run and a
- * protected path is only read for an authorised user. On the paths open to
- * everyone, an anonymous body over {@value #ANONYMOUS_BODY_LIMIT} bytes is
- * refused with a 413 instead of being read, so the check cannot be used to make
- * the server buffer large bodies for anyone.
+ * protected path is only read for an authorised user. The analyzer bridge and
+ * ingress chains, where instrument messages arrive, are left out. On the paths
+ * open to everyone, an anonymous body over {@value #ANONYMOUS_BODY_LIMIT} bytes
+ * is refused with a 413 instead of being read, so the check cannot be used to
+ * make the server buffer large bodies for anyone.
  */
 public class SecurityFilter extends OncePerRequestFilter {
 
@@ -57,6 +66,8 @@ public class SecurityFilter extends OncePerRequestFilter {
     static final int ANONYMOUS_BODY_LIMIT = 1024 * 1024;
 
     private static final Set<String> BODY_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
+
+    private static final Set<String> UNREAD_HEADERS = Set.of("authorization", "cookie", "proxy-authorization");
 
     enum BodyKind {
         JSON, YAML, TEXT, UNREAD
@@ -78,7 +89,7 @@ public class SecurityFilter extends OncePerRequestFilter {
             }
             InputStream in = request.getInputStream();
             byte[] body = anonymous ? in.readNBytes(ANONYMOUS_BODY_LIMIT + 1) : in.readAllBytes();
-            if (body.length > ANONYMOUS_BODY_LIMIT && anonymous) {
+            if (anonymous && body.length > ANONYMOUS_BODY_LIMIT) {
                 refuseTooLarge(request, response);
                 return;
             }
@@ -92,6 +103,9 @@ public class SecurityFilter extends OncePerRequestFilter {
         }
         if (violation == null && isMultipart(request)) {
             violation = findInFileParts(request);
+        }
+        if (violation == null) {
+            violation = findInHeadersAndPath(request);
         }
 
         if (violation != null) {
@@ -127,16 +141,17 @@ public class SecurityFilter extends OncePerRequestFilter {
         response.getWriter().write("{\"error\":\"The request body is too large.\"}");
     }
 
+    private static String mediaType(String contentType) {
+        return contentType == null ? "" : contentType.toLowerCase(Locale.ROOT).split(";", 2)[0].trim();
+    }
+
     /**
-     * JSON is what the application's own pages send, and YAML binds to the same
-     * forms. A file part declared otherwise is text when it reads as text (see
-     * {@link #findInFileParts}).
+     * JSON and YAML are parsed. A form or multipart request body is read through
+     * its parameters and parts instead; any other body, and every file part, is
+     * read as text.
      */
     static BodyKind bodyKind(String contentType, boolean filePart) {
-        if (contentType == null) {
-            return filePart ? BodyKind.TEXT : BodyKind.UNREAD;
-        }
-        String mediaType = contentType.toLowerCase().split(";", 2)[0].trim();
+        String mediaType = mediaType(contentType);
         if (mediaType.equals("application/json")
                 || (mediaType.startsWith("application/") && mediaType.endsWith("+json"))) {
             return BodyKind.JSON;
@@ -145,16 +160,20 @@ public class SecurityFilter extends OncePerRequestFilter {
                 || (mediaType.startsWith("application/") && mediaType.endsWith("+yaml")))) {
             return BodyKind.YAML;
         }
-        return filePart ? BodyKind.TEXT : BodyKind.UNREAD;
+        if (!filePart
+                && (mediaType.equals("application/x-www-form-urlencoded") || mediaType.startsWith("multipart/"))) {
+            return BodyKind.UNREAD;
+        }
+        return BodyKind.TEXT;
     }
 
     /**
      * Decodes a body as Spring's converters do: a declared charset that is not a
      * Unicode one is used as declared, otherwise JSON's encoding is detected from
-     * the bytes.
+     * the bytes. Text is read in its declared charset and as UTF-8.
      */
     static Violation findInBody(BodyKind kind, byte[] body, Charset declared) {
-        boolean unicode = declared == null || declared.name().toUpperCase().startsWith("UTF-");
+        boolean unicode = declared == null || declared.name().toUpperCase(Locale.ROOT).startsWith("UTF-");
         switch (kind) {
         case JSON:
             return unicode ? MarkupInjectionDetector.findViolationInJson(body)
@@ -163,15 +182,19 @@ public class SecurityFilter extends OncePerRequestFilter {
             return MarkupInjectionDetector
                     .findViolationInYaml(unicode ? body : new String(body, declared).getBytes(StandardCharsets.UTF_8));
         case TEXT:
-            String text = new String(body, declared == null ? StandardCharsets.UTF_8 : declared);
-            if (text.indexOf('\0') >= 0) {
-                return null;
+            String rule = findInText(new String(body, StandardCharsets.UTF_8));
+            if (rule == null && declared != null && !declared.equals(StandardCharsets.UTF_8)) {
+                rule = findInText(new String(body, declared));
             }
-            String rule = MarkupInjectionDetector.findViolationInValue(text);
             return rule == null ? null : new Violation(MarkupInjectionDetector.BODY, rule);
         default:
             return null;
         }
+    }
+
+    private static String findInText(String text) {
+        return text.indexOf('\0') >= 0 ? MarkupInjectionDetector.findViolationInBinary(text)
+                : MarkupInjectionDetector.findViolationInValue(text);
     }
 
     /**
@@ -190,18 +213,13 @@ public class SecurityFilter extends OncePerRequestFilter {
     }
 
     private static boolean isMultipart(HttpServletRequest request) {
-        String contentType = request.getContentType();
-        return contentType != null && contentType.toLowerCase().startsWith("multipart/");
+        return mediaType(request.getContentType()).startsWith("multipart/");
     }
 
     /**
      * Parts sent with a file name are left out of the request parameters, yet a
      * {@code @RequestPart} string parameter receives one whatever type it declares,
-     * so every file part is read here by its content: JSON or YAML when declared
-     * so, otherwise as text decoded with its declared charset. A part holding a NUL
-     * character is binary (an image, a PDF, a spreadsheet) and is skipped; neither
-     * a JSON reader nor the database accepts that character in text, so skipping it
-     * lets nothing through.
+     * so every file part is read here by its content.
      */
     static Violation findInFileParts(HttpServletRequest request) throws IOException {
         Iterable<Part> parts;
@@ -214,12 +232,12 @@ public class SecurityFilter extends OncePerRequestFilter {
             if (part.getSubmittedFileName() == null || MarkupInjectionDetector.isUninspectedName(part.getName())) {
                 continue;
             }
-            BodyKind kind = bodyKind(part.getContentType(), true);
             byte[] content;
             try (InputStream in = part.getInputStream()) {
                 content = in.readAllBytes();
             }
-            Violation violation = findInBody(kind, content, declaredCharset(part.getContentType()));
+            Violation violation = findInBody(bodyKind(part.getContentType(), true), content,
+                    declaredCharset(part.getContentType()));
             if (violation != null) {
                 return new Violation(part.getName(), violation.rule());
             }
@@ -244,6 +262,41 @@ public class SecurityFilter extends OncePerRequestFilter {
                 String rule = MarkupInjectionDetector.findViolationInValue(value);
                 if (rule != null) {
                     return new Violation(name, rule);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Spring binds request headers and path variables into {@code @ModelAttribute}
+     * forms by name, so both are read like fields.
+     */
+    static Violation findInHeadersAndPath(HttpServletRequest request) {
+        for (String name : Collections.list(request.getHeaderNames())) {
+            if (UNREAD_HEADERS.contains(name.toLowerCase(Locale.ROOT))
+                    || MarkupInjectionDetector.isUninspectedName(name)) {
+                continue;
+            }
+            for (String value : Collections.list(request.getHeaders(name))) {
+                String rule = MarkupInjectionDetector.findViolationInValue(value);
+                if (rule != null) {
+                    return new Violation("header " + name, rule);
+                }
+            }
+        }
+        String uri = request.getRequestURI();
+        if (uri != null) {
+            String path;
+            try {
+                path = UriUtils.decode(uri, StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException undecodable) {
+                path = uri;
+            }
+            for (String segment : path.split("/")) {
+                String rule = MarkupInjectionDetector.findViolationInValue(segment);
+                if (rule != null) {
+                    return new Violation("[path]", rule);
                 }
             }
         }
