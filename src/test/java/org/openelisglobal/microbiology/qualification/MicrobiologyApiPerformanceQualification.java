@@ -35,6 +35,8 @@ import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointStandard;
 import org.openelisglobal.microbiology.valueholder.MicroCaseStage;
+import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
+import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.SpringVersion;
 import org.springframework.http.MediaType;
@@ -89,6 +91,7 @@ public class MicrobiologyApiPerformanceQualification extends BaseWebContextSensi
     private DataSource dataSource;
 
     private String growingCulture(String caseId, String actor) {
+        fixtures.ensureCultureAtmosphere();
         var options = cultures.getOptions(caseId);
         var medium = options.media.stream()
                 .filter(m -> (!options.requireTrackedMedia || m.trackLots()) && (!m.trackLots() || !m.lots().isEmpty()))
@@ -154,9 +157,18 @@ public class MicrobiologyApiPerformanceQualification extends BaseWebContextSensi
         MicroAstPanel panel = qualificationPanel();
         MicroBreakpointStandard standard = qualificationStandard();
         MicroAntibiotic antibiotic = qualificationAntibiotic();
+        String organismId = isolateService.getIsolatesForCase(dense.caseId()).stream()
+                .filter(isolate -> dense.isolateIds().contains(isolate.getId())).findFirst().orElseThrow()
+                .getOrganismId();
         List<MicroAstRun> writeRuns = new ArrayList<>(TOTAL_WRITE_OPERATIONS);
         for (int index = 0; index < TOTAL_WRITE_OPERATIONS; index++) {
-            writeRuns.add(astService.startRun(dense.isolateIds().get(0), panel.getId(), standard.getId(), userId));
+            String isolateId = isolateService.createIsolate(dense.caseId(), "QWRITE-" + index, "Gram negative rods",
+                    "Qualification write colonies " + index, MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, userId)
+                    .getId();
+            isolateService.updateIdentification(isolateId, organismId, "Qualification write organism " + index,
+                    MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                    "MALDI_TOF", new BigDecimal("99.5"), userId);
+            writeRuns.add(astService.startRun(isolateId, panel.getId(), standard.getId(), userId));
         }
         measurements
                 .add(PerformanceEvidence.measure("ast-reading-save", WARMUPS, MEASURED, 500, (iteration, warmup) -> {
