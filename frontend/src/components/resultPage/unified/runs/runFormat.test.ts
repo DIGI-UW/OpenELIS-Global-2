@@ -93,5 +93,6 @@ describe("what a test lacks (OGC-1200 FR-H1)", () => {
     expect(testVerdictText(intl, "PASS_WITH_WARNING", ["BLANK"])).toBe(
       "Pass with warning",
     );
+    expect(testVerdictText(intl, "NOT_EVALUATED", [])).toBe("Not evaluated");
   });
 });

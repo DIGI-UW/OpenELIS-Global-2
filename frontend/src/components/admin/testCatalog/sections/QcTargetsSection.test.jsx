@@ -211,6 +211,9 @@ describe("QcTargetsSection", () => {
     });
     renderSection();
     const blankRequired = await screen.findByTestId("qc-policy-blank-required");
+    expect(
+      screen.getByLabelText("Duplicate: When it fails", { selector: "select" }),
+    ).toBe(screen.getByTestId("qc-policy-duplicate-when-fails"));
     expect(screen.getByTestId("qc-policy-blank-when-missing")).toBeDisabled();
     expect(screen.getByTestId("qc-policy-blank-limit")).toHaveValue("0.5");
 

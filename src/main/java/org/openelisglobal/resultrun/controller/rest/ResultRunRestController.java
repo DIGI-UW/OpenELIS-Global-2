@@ -172,6 +172,17 @@ public class ResultRunRestController extends BaseRestController {
         return ResponseEntity.ok(runQcService.duplicateCandidates(id, testId));
     }
 
+    /** The answers a blank or duplicate of a qualitative test may read. */
+    @GetMapping(value = "/{id}/qc-items/outcomes", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<IdValuePair>> qcOutcomes(HttpServletRequest request, @PathVariable Long id,
+            @RequestParam String testId) {
+        RunViewer viewer = viewer(request);
+        if (resultRunService.getHeader(id, viewer).isEmpty() || !viewer.testIds().contains(testId)) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(runQcService.qcOutcomes(testId));
+    }
+
     /** What the page sends to decide a held test (FR-C5). */
     public record TestDecision(String action, String reason, boolean fileNce) {
     }

@@ -222,7 +222,7 @@ public class TestCatalogQcTargetsRestController {
             }
             if (!isLimit(body.policy.blankCeiling) || !isLimit(body.policy.rpdLimit)) {
                 return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
-                        .body("The blank ceiling and RPD limit must be numbers of zero or more");
+                        .body("The blank ceiling and RPD limit must be numbers from 0 up to 9,999,999,999");
             }
         }
         String sysUserId = ControllerUtills.getSysUserId(request);
@@ -352,12 +352,16 @@ public class TestCatalogQcTargetsRestController {
         }
     }
 
+    /** What test_qc_threshold's numeric(15,5) limits hold. */
+    private static final java.math.BigDecimal MAX_LIMIT = java.math.BigDecimal.TEN.pow(10);
+
     private static boolean isLimit(String value) {
         if (value == null || value.isBlank()) {
             return true;
         }
         try {
-            return new java.math.BigDecimal(value.trim()).signum() >= 0;
+            java.math.BigDecimal limit = new java.math.BigDecimal(value.trim());
+            return limit.signum() >= 0 && limit.compareTo(MAX_LIMIT) < 0;
         } catch (NumberFormatException e) {
             return false;
         }

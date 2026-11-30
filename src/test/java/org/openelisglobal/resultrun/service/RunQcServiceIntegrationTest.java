@@ -843,7 +843,9 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
 
         ResultRunQcItem duplicate = item(TEST, RunQcItemKind.DUPLICATE, "100", parent);
         assertEquals(QcItemRules.Evaluation.NOT_EVALUATED, duplicate.getEvaluation());
-        assertEquals(RunTestVerdict.PASS, runQcService.testVerdicts(run.getId()).get(TEST));
+        assertEquals("nothing judged yet is not a pass", RunTestVerdict.NOT_EVALUATED,
+                runQcService.testVerdicts(run.getId()).get(TEST));
+        assertEquals("NOT_EVALUATED", runQcService.qcBlock(run.getId()).overall());
 
         jdbc.update("INSERT INTO clinlims.result (id, analysis_id, value, lastupdated) VALUES"
                 + " (nextval('clinlims.result_seq'), ?::numeric, '130', now())", parent);
@@ -1003,9 +1005,61 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
                 String.class, itemId);
     }
 
+    /**
+     * FR-C11: a qualitative duplicate of a dictionary test is judged on the
+     * answers, whatever the sample's answer is stored as, and the form offers those
+     * answers.
+     */
+    @Test
+    public void aDuplicateOfADictionaryTestIsJudgedOnItsAnswers() {
+        jdbc.update("INSERT INTO clinlims.dictionary (id, is_active, dict_entry, lastupdated) VALUES"
+                + " (97401, 'Y', 'Positive', NOW()), (97402, 'Y', 'Negative', NOW())");
+        jdbc.update("INSERT INTO clinlims.test_result (id, test_id, tst_rslt_type, value, is_active, sort_order,"
+                + " lastupdated) VALUES (97411, ?::numeric, 'D', '97401', true, 1, NOW()),"
+                + " (97412, ?::numeric, 'D', '97402', true, 2, NOW())", TEST, TEST);
+        String accession = orderOf(TEST);
+        stagedRow(run.getId(), accession, TEST);
+        String parent = analysisOf(accession);
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, value, result_type, lastupdated) VALUES"
+                + " (nextval('clinlims.result_seq'), ?::numeric, '97401', 'D', now())", parent);
+        entityManager.flush();
+
+        assertEquals(List.of("97401", "97402"),
+                runQcService.qcOutcomes(TEST).stream().map(org.openelisglobal.common.util.IdValuePair::getId).toList());
+        ResultRunQcItem agreeing = itemReading(TEST, RunQcItemKind.DUPLICATE, "97401", parent);
+        assertEquals(QcItemRules.Evaluation.PASS, agreeing.getEvaluation());
+        assertEquals("Outcomes = Positive / Positive", agreeing.getDetail());
+        assertEquals("a typed answer matches the sample's stored answer", QcItemRules.Evaluation.PASS,
+                itemReading(TEST, RunQcItemKind.DUPLICATE, "Positive", parent).getEvaluation());
+        ResultRunQcItem disagreeing = itemReading(TEST, RunQcItemKind.DUPLICATE, "97402", parent);
+        assertEquals(QcItemRules.Evaluation.FAIL, disagreeing.getEvaluation());
+        assertEquals("the item reads as the answer", "Negative", line(run.getId(), TEST).items().stream()
+                .filter(itemLine -> disagreeing.getId().equals(itemLine.id())).findFirst().orElseThrow().observed());
+        assertEquals(QcItemRules.Evaluation.FAIL,
+                itemReading(TEST, RunQcItemKind.BLANK, "97401", null).getEvaluation());
+        assertEquals(QcItemRules.Evaluation.PASS,
+                itemReading(TEST, RunQcItemKind.BLANK, "97402", null).getEvaluation());
+    }
+
+    private ResultRunQcItem itemReading(String testId, RunQcItemKind kind, String outcome, String parentAnalysisId) {
+        ResultRunQcItem item = runQcService.recordQcItem(run.getId(),
+                new RunQcItemForm(testId, kind, null, outcome, parentAnalysisId), "1");
+        entityManager.flush();
+        return item;
+    }
+
     @Test
     public void aBlankOrDuplicateWithoutAValueOrOnADecidedTestIsRefused() {
         stagedRow(run.getId(), orderOf(TEST), TEST);
+        for (RunQcItemForm tooLarge : List.of(new RunQcItemForm(TEST, RunQcItemKind.BLANK, "10000000000", null, null),
+                new RunQcItemForm(TEST, RunQcItemKind.BLANK, null, "x".repeat(41), null))) {
+            try {
+                runQcService.recordQcItem(run.getId(), tooLarge, "1");
+                fail("a value the column cannot hold is refused");
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("below 10,000,000,000"));
+            }
+        }
         try {
             item(TEST, RunQcItemKind.BLANK, " ", null);
             fail("a blank without a value is refused");

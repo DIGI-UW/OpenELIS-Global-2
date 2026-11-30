@@ -299,6 +299,16 @@ public class TestCatalogQcTargetsIntegrationTest extends BaseWebContextSensitive
         body.policy.rpdLimit = "-1";
         assertEquals(422, controller.saveTargets(testId(), body, authedRequest()).getStatusCode().value());
         body.policy.rpdLimit = "15";
+        body.policy.blankRequired = false;
+        body.policy.blankCeiling = "12345678901";
+        assertEquals("a ceiling the column cannot hold is refused", 422,
+                controller.saveTargets(testId(), body, authedRequest()).getStatusCode().value());
+        assertTrue("and nothing of that save is stored",
+                controller.getTargets(testId()).getBody().policy.blankRequired);
+        body.policy.blankRequired = true;
+        body.policy.blankCeiling = null;
+        body.policy.rpdLimit = "-1";
+        body.policy.rpdLimit = "15";
         body.policy.duplicateWhenFails = "SOMETIMES";
         assertEquals(422, controller.saveTargets(testId(), body, authedRequest()).getStatusCode().value());
         jdbc.update("DELETE FROM clinlims.test_qc_threshold WHERE test_id = ?", TEST_ID);

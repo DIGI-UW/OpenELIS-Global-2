@@ -143,6 +143,12 @@ public interface RunQcService {
     java.util.List<org.openelisglobal.common.util.IdValuePair> duplicateCandidates(Long runId, String testId);
 
     /**
+     * A qualitative test's answers a blank or duplicate may read: {dictionary id,
+     * label}. Empty for a test that reads a number.
+     */
+    java.util.List<org.openelisglobal.common.util.IdValuePair> qcOutcomes(String testId);
+
+    /**
      * Decides a held test of a run (FR-C5): Retest and Reject take its values out
      * of review (Reject may file a non-conformity); Accept despite the QC failure
      * needs a reason and files a non-conformity linked to the test's analyses, and

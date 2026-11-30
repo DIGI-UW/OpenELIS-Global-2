@@ -78,6 +78,40 @@ describe("OGC-1200 lab blanks and duplicates on a run", () => {
     );
   });
 
+  it("offers a qualitative test's answers and records the one picked", () => {
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (url: string, callback: (body: unknown) => void) =>
+        url === "/rest/result-runs/7/qc-items/outcomes?testId=11"
+          ? callback([
+              { id: "1438", value: "Positive" },
+              { id: "1439", value: "Negative" },
+            ])
+          : callback([]),
+    );
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: (body: unknown) => void) =>
+        callback(QC),
+    );
+    renderBlock();
+
+    fireEvent.click(screen.getByTestId("run-qc-record-item"));
+    expect(screen.queryByLabelText("Value read")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Outcome read"), {
+      target: { value: "1439" },
+    });
+    fireEvent.click(screen.getByTestId("run-qc-item-save"));
+
+    const [url, body] =
+      utilsMock.postToOpenElisServerJsonResponse.mock.calls[0];
+    expect(url).toBe("/rest/result-runs/7/qc-items");
+    expect(JSON.parse(body)).toMatchObject({
+      testId: "11",
+      kind: "BLANK",
+      value: null,
+      outcome: "1439",
+    });
+  });
+
   it("records a duplicate of one of the run's samples and shows the run's new QC", () => {
     utilsMock.getFromOpenElisServer.mockImplementation(
       (url: string, callback: (body: unknown) => void) =>

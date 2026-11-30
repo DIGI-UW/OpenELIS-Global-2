@@ -61,6 +61,7 @@ import org.openelisglobal.testcatalog.service.TestQcPolicyService;
 import org.openelisglobal.testcatalog.service.TestQcTargetService;
 import org.openelisglobal.testcatalog.valueholder.TestQcPolicy;
 import org.openelisglobal.testcatalog.valueholder.TestQcTarget;
+import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl.ResultType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -122,6 +123,12 @@ public class RunQcServiceImpl implements RunQcService {
     @Lazy
     @Autowired
     private org.openelisglobal.testresultcomponent.service.TestResultComponentService testResultComponentService;
+    @Lazy
+    @Autowired
+    private org.openelisglobal.testresult.service.TestResultService testResultService;
+    @Lazy
+    @Autowired
+    private org.openelisglobal.dictionary.service.DictionaryService dictionaryService;
 
     @Override
     @Transactional(readOnly = true)
@@ -181,6 +188,11 @@ public class RunQcServiceImpl implements RunQcService {
      * passed (a control the analyzer sent counts as one recorded), and with none
      * recorded, No control when the test requires one per run, else Not required.
      */
+    /** What result_run_qc_item.observed_value (numeric(15,5)) holds. */
+    static final BigDecimal MAX_ITEM_VALUE = BigDecimal.TEN.pow(10);
+    /** The length of result_run_qc_item.observed_outcome. */
+    static final int MAX_OUTCOME_LENGTH = 40;
+
     static RunTestVerdict verdictOf(List<QCResult> covering, TestQcPolicy policy) {
         return verdictOf(covering, List.of(), policy, false);
     }
@@ -206,7 +218,14 @@ public class RunQcServiceImpl implements RunQcService {
         if (items.stream().anyMatch(item -> item.getEvaluation() == QcItemRules.Evaluation.FAIL)) {
             return RunTestVerdict.PASS_WITH_WARNING;
         }
-        return controls.isEmpty() && items.isEmpty() ? RunTestVerdict.NOT_REQUIRED : RunTestVerdict.PASS;
+        if (controls.isEmpty() && items.isEmpty()) {
+            return RunTestVerdict.NOT_REQUIRED;
+        }
+        if (controls.isEmpty()
+                && items.stream().noneMatch(item -> item.getEvaluation() == QcItemRules.Evaluation.PASS)) {
+            return RunTestVerdict.NOT_EVALUATED;
+        }
+        return RunTestVerdict.PASS;
     }
 
     /**
@@ -630,6 +649,9 @@ public class RunQcServiceImpl implements RunQcService {
         if (verdicts.contains(RunTestVerdict.PASS_WITH_WARNING)) {
             return RunTestVerdict.PASS_WITH_WARNING.name();
         }
+        if (verdicts.contains(RunTestVerdict.NOT_EVALUATED)) {
+            return RunTestVerdict.NOT_EVALUATED.name();
+        }
         if (verdicts.contains(RunTestVerdict.PASS)) {
             return RunTestVerdict.PASS.name();
         }
@@ -638,7 +660,10 @@ public class RunQcServiceImpl implements RunQcService {
 
     private RunQcBlock.ItemLine itemLine(ResultRunQcItem item) {
         String observed = item.getObservedValue() != null ? item.getObservedValue().stripTrailingZeros().toPlainString()
-                : item.getObservedOutcome();
+                : qcOutcomes(item.getTestId()).stream()
+                        .filter(answer -> answer.getId().equals(item.getObservedOutcome()))
+                        .map(org.openelisglobal.common.util.IdValuePair::getValue).findFirst()
+                        .orElse(item.getObservedOutcome());
         String parentAccession = null;
         if (item.getParentAnalysisId() != null) {
             org.openelisglobal.analysis.valueholder.Analysis parent = analysisService
@@ -673,6 +698,10 @@ public class RunQcServiceImpl implements RunQcService {
         String outcome = StringUtils.trimToNull(form.outcome());
         if (value == null && outcome == null) {
             throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.qcItemValue"));
+        }
+        if (value != null && value.abs().compareTo(MAX_ITEM_VALUE) >= 0
+                || outcome != null && outcome.length() > MAX_OUTCOME_LENGTH) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.qcItemTooLarge"));
         }
         if (form.kind() == RunQcItemKind.DUPLICATE && (StringUtils.isBlank(form.parentAnalysisId())
                 || !analysesOfRunTest(runId, form.testId()).contains(form.parentAnalysisId()))) {
@@ -751,6 +780,41 @@ public class RunQcServiceImpl implements RunQcService {
      * neither passed nor failed. A qualitative blank must read Negative or Not
      * detected, and a qualitative pair must agree.
      */
+    @Override
+    @Transactional(readOnly = true)
+    public List<org.openelisglobal.common.util.IdValuePair> qcOutcomes(String testId) {
+        if (StringUtils.isBlank(testId)) {
+            return List.of();
+        }
+        Map<String, org.openelisglobal.common.util.IdValuePair> answers = new LinkedHashMap<>();
+        for (org.openelisglobal.testresult.valueholder.TestResult answer : testResultService
+                .getActiveTestResultsByTest(testId)) {
+            if (ResultType.isDictionaryVariant(answer.getTestResultType()) && StringUtils.isNumeric(answer.getValue())
+                    && !answers.containsKey(answer.getValue())) {
+                org.openelisglobal.dictionary.valueholder.Dictionary entry = dictionaryService
+                        .getDictionaryById(answer.getValue());
+                if (entry != null) {
+                    answers.put(answer.getValue(),
+                            new org.openelisglobal.common.util.IdValuePair(entry.getId(), entry.getDisplayValue()));
+                }
+            }
+        }
+        return List.copyOf(answers.values());
+    }
+
+    /**
+     * A qualitative outcome as the rules read it: one of the test's dictionary
+     * answers, by id, reads as its base entry; anything else as written.
+     */
+    private String outcomeEntry(String testId, String outcome) {
+        if (outcome == null || !StringUtils.isNumeric(outcome)
+                || qcOutcomes(testId).stream().noneMatch(answer -> outcome.equals(answer.getId()))) {
+            return outcome;
+        }
+        org.openelisglobal.dictionary.valueholder.Dictionary entry = dictionaryService.getDictionaryById(outcome);
+        return entry == null ? outcome : entry.getDictEntry();
+    }
+
     private void evaluate(ResultRunQcItem item) {
         org.openelisglobal.qc.valueholder.TestQcThreshold threshold = testService.getQcThreshold(item.getTestId())
                 .orElse(null);
@@ -759,27 +823,32 @@ public class RunQcServiceImpl implements RunQcService {
             outcome = item.getObservedValue() != null
                     ? QcItemRules.blank(item.getObservedValue(),
                             threshold == null ? null : threshold.getBlankThreshold())
-                    : QcItemRules.qualitativeBlank(item.getObservedOutcome());
+                    : QcItemRules.qualitativeBlank(outcomeEntry(item.getTestId(), item.getObservedOutcome()));
         } else {
-            String parentValue = parentValueOf(item.getParentAnalysisId());
+            Result parent = parentResultOf(item.getParentAnalysisId());
+            String parentValue = parent == null ? null : parent.getValue();
             outcome = item.getObservedValue() != null
                     ? QcItemRules.duplicate(numberOf(parentValue), item.getObservedValue(),
                             threshold == null ? null : threshold.getRpdThreshold(), loqOf(item.getTestId()))
-                    : QcItemRules.qualitativeDuplicate(parentValue, item.getObservedOutcome());
+                    : QcItemRules.qualitativeDuplicate(
+                            parent != null && ResultType.isDictionaryVariant(parent.getResultType())
+                                    ? outcomeEntry(item.getTestId(), parentValue)
+                                    : parentValue,
+                            outcomeEntry(item.getTestId(), item.getObservedOutcome()));
         }
         item.setEvaluation(outcome.evaluation());
         item.setDetail(outcome.detail());
     }
 
-    private String parentValueOf(String analysisId) {
+    private Result parentResultOf(String analysisId) {
         org.openelisglobal.analysis.valueholder.Analysis parent = StringUtils.isNumeric(analysisId)
                 ? analysisService.getMatch("id", analysisId).orElse(null)
                 : null;
         if (parent == null) {
             return null;
         }
-        return resultService.getResultsByAnalysis(parent).stream().map(Result::getValue).filter(StringUtils::isNotBlank)
-                .findFirst().orElse(null);
+        return resultService.getResultsByAnalysis(parent).stream()
+                .filter(result -> StringUtils.isNotBlank(result.getValue())).findFirst().orElse(null);
     }
 
     private BigDecimal loqOf(String testId) {

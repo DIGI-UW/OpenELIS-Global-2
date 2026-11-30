@@ -46,6 +46,7 @@ const RunQcItemForm: React.FC<RunQcItemFormProps> = ({
   const [outcome, setOutcome] = useState("");
   const [parent, setParent] = useState("");
   const [samples, setSamples] = useState<SampleOption[]>([]);
+  const [answers, setAnswers] = useState<SampleOption[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
     kind: "success" | "error";
@@ -68,6 +69,23 @@ const RunQcItemForm: React.FC<RunQcItemFormProps> = ({
     );
     return () => controller.abort();
   }, [open, kind, testId, runId]);
+
+  useEffect(() => {
+    if (!open || !testId) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    getFromOpenElisServer(
+      `/rest/result-runs/${runId}/qc-items/outcomes?testId=${testId}`,
+      (body?: SampleOption[]) => {
+        if (!controller.signal.aborted) {
+          setAnswers(Array.isArray(body) ? body : []);
+        }
+      },
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [open, testId, runId]);
 
   const reset = () => {
     setValue("");
@@ -159,6 +177,7 @@ const RunQcItemForm: React.FC<RunQcItemFormProps> = ({
         onChange={(event) => {
           setTestId(event.target.value);
           setParent("");
+          setOutcome("");
         }}
       >
         {tests.map((test) => (
@@ -211,18 +230,34 @@ const RunQcItemForm: React.FC<RunQcItemFormProps> = ({
           )}
         </>
       )}
-      <TextInput
-        id={`run-${runId}-qc-item-value`}
-        labelText={intl.formatMessage({ id: "run.qc.item.value" })}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-      />
-      <TextInput
-        id={`run-${runId}-qc-item-outcome`}
-        labelText={intl.formatMessage({ id: "run.qc.item.outcome" })}
-        value={outcome}
-        onChange={(event) => setOutcome(event.target.value)}
-      />
+      {answers.length > 0 ? (
+        <Select
+          id={`run-${runId}-qc-item-answer`}
+          labelText={intl.formatMessage({ id: "run.qc.item.answer" })}
+          value={outcome}
+          onChange={(event) => setOutcome(event.target.value)}
+        >
+          <SelectItem value="" text="" />
+          {answers.map((answer) => (
+            <SelectItem key={answer.id} value={answer.id} text={answer.value} />
+          ))}
+        </Select>
+      ) : (
+        <>
+          <TextInput
+            id={`run-${runId}-qc-item-value`}
+            labelText={intl.formatMessage({ id: "run.qc.item.value" })}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          <TextInput
+            id={`run-${runId}-qc-item-outcome`}
+            labelText={intl.formatMessage({ id: "run.qc.item.outcome" })}
+            value={outcome}
+            onChange={(event) => setOutcome(event.target.value)}
+          />
+        </>
+      )}
       {message && (
         <InlineNotification
           kind={message.kind}

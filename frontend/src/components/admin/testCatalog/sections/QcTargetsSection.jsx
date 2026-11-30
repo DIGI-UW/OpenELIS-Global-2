@@ -910,7 +910,20 @@ const QcTargetsSection = ({ testId }) => {
                   id={`qc-policy-${kind}-${field}`}
                   data-testid={`qc-policy-${kind}-${field}`}
                   size="sm"
-                  labelText={intl.formatMessage({ id: label })}
+                  labelText={intl.formatMessage(
+                    { id: "admin.testCatalog.qc.policy.kindField" },
+                    {
+                      kind: intl.formatMessage({ id: label }),
+                      field: intl.formatMessage({
+                        id:
+                          field === "required"
+                            ? "admin.testCatalog.qc.policy.required"
+                            : field === "when-missing"
+                              ? "admin.testCatalog.qc.policy.whenMissing"
+                              : "admin.testCatalog.qc.policy.whenFails",
+                      }),
+                    },
+                  )}
                   hideLabel
                   disabled={
                     field === "when-missing" && !policy[`${kind}Required`]
