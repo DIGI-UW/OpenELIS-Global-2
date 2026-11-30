@@ -87,6 +87,36 @@ public class AlertServiceImpl extends BaseObjectServiceImpl<Alert, Long> impleme
 
     @Override
     @Transactional
+    public Alert createAlert(AlertType alertType, String entityType, String entityRef, AlertSeverity severity,
+            String message, String contextDataJson) {
+
+        Alert existingAlert = findDuplicateAlertByRef(alertType, entityType, entityRef);
+        if (existingAlert != null) {
+            existingAlert.setDuplicateCount(existingAlert.getDuplicateCount() + 1);
+            existingAlert.setLastDuplicateTime(OffsetDateTime.now());
+            alertDAO.update(existingAlert);
+            return existingAlert;
+        }
+
+        Alert alert = new Alert();
+        alert.setAlertType(alertType);
+        alert.setAlertEntityType(entityType);
+        alert.setAlertEntityRef(entityRef);
+        alert.setSeverity(severity);
+        alert.setStatus(AlertStatus.OPEN);
+        alert.setStartTime(OffsetDateTime.now());
+        alert.setMessage(message);
+        alert.setContextData(contextDataJson);
+        alert.setDuplicateCount(0);
+
+        Long id = alertDAO.insert(alert);
+        Alert createdAlert = alertDAO.get(id).orElse(alert);
+        eventPublisher.publishEvent(new AlertCreatedEvent(this, createdAlert));
+        return createdAlert;
+    }
+
+    @Override
+    @Transactional
     public Alert acknowledgeAlert(Long alertId, Integer userId) {
         return acknowledgeAlert(alertId, userId, null);
     }
@@ -96,24 +126,28 @@ public class AlertServiceImpl extends BaseObjectServiceImpl<Alert, Long> impleme
     public Alert acknowledgeAlert(Long alertId, Integer userId, String acknowledgmentNotes) {
         Alert alert = alertDAO.get(alertId)
                 .orElseThrow(() -> new IllegalArgumentException("Alert not found: " + alertId));
+        if (alert.getStatus() != AlertStatus.OPEN) {
+            throw new IllegalStateException("Only an open alert can be acknowledged");
+        }
 
         SystemUser user = systemUserService.get(userId.toString());
         if (user == null) {
             throw new IllegalArgumentException("User not found: " + userId);
         }
 
+        AlertStatus previousStatus = alert.getStatus();
+        String notes = acknowledgmentNotes == null || acknowledgmentNotes.isBlank() ? null : acknowledgmentNotes;
+
         alert.setStatus(AlertStatus.ACKNOWLEDGED);
         alert.setAcknowledgedAt(OffsetDateTime.now());
         alert.setAcknowledgedBy(user);
-        // Assigned unconditionally, as resolveAlert does with resolutionNotes: a
-        // re-acknowledgment moves acknowledgedAt forward, so leaving an earlier note
-        // in place would attribute it to an acknowledgment that did not produce it,
-        // and a note entered by mistake could never be cleared.
-        alert.setAcknowledgmentNotes(
-                acknowledgmentNotes == null || acknowledgmentNotes.isBlank() ? null : acknowledgmentNotes);
+        alert.setAcknowledgmentNotes(notes);
 
         Alert updatedAlert = alertDAO.update(alert);
-        eventPublisher.publishEvent(new AlertAcknowledgedEvent(this, updatedAlert, userId.longValue()));
+
+        eventPublisher.publishEvent(new AlertAcknowledgedEvent(this, updatedAlert, userId.longValue(), alertId, notes,
+                previousStatus, AlertStatus.ACKNOWLEDGED, updatedAlert.getAcknowledgedAt()));
+
         return updatedAlert;
     }
 
@@ -143,6 +177,18 @@ public class AlertServiceImpl extends BaseObjectServiceImpl<Alert, Long> impleme
     @Transactional(readOnly = true)
     public List<Alert> getAlertsByEntity(String entityType, Long entityId) {
         return alertDAO.getAlertsByEntity(entityType, entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Alert> getAlertsByEntityRef(String entityType, String entityRef) {
+        return alertDAO.getAlertsByEntityRef(entityType, entityRef);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Alert> getOutstandingAlerts(String entityType, AlertType alertType) {
+        return alertDAO.getOutstandingAlerts(entityType, alertType);
     }
 
     @Override
@@ -185,6 +231,19 @@ public class AlertServiceImpl extends BaseObjectServiceImpl<Alert, Long> impleme
      */
     private Alert findDuplicateAlert(AlertType alertType, String entityType, Long entityId) {
         List<Alert> existingAlerts = alertDAO.getAlertsByEntity(entityType, entityId);
+        return findDuplicateAmong(existingAlerts, alertType);
+    }
+
+    /**
+     * Same one-alert-per-lifecycle rule as {@link #findDuplicateAlert}, for
+     * string-keyed entities.
+     */
+    private Alert findDuplicateAlertByRef(AlertType alertType, String entityType, String entityRef) {
+        List<Alert> existingAlerts = alertDAO.getAlertsByEntityRef(entityType, entityRef);
+        return findDuplicateAmong(existingAlerts, alertType);
+    }
+
+    private Alert findDuplicateAmong(List<Alert> existingAlerts, AlertType alertType) {
         for (Alert existingAlert : existingAlerts) {
             if (existingAlert.getAlertType() == alertType && (existingAlert.getStatus() == AlertStatus.OPEN
                     || existingAlert.getStatus() == AlertStatus.ACKNOWLEDGED)) {

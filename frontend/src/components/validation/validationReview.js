@@ -24,7 +24,19 @@ const KNOWN_ERRORS = [
   "stale",
   "retestNoteRequired",
   "rejectionDisabled",
+  "qcHold",
+  "alreadySigned",
+  "levelAlreadySigned",
+  "roleRequired",
+  "validationRightsRequired",
+  "earlierLevelsUnsigned",
+  "resultChanged",
+  "signatureMismatch",
+  "signatureUnknown",
 ];
+
+/** Codes whose message moved to a new key when its meaning widened. */
+const MESSAGE_OF_ERROR = { qcHold: "qcHeld" };
 
 export const NOTE_CONTEXT_RETEST = "VALIDATION";
 
@@ -33,14 +45,21 @@ export function isStaleResponse(response) {
   return Boolean(response && response.error === "stale");
 }
 
+const RESULT_FLAGS = ["NORMAL", "ABNORMAL", "CRITICAL", "INVALID"];
+
 /**
- * The flag the summary styles the value with. Critical wins (authored critical
+ * The flag the summary styles the value with. The server's own resultFlag wins
+ * when the row carries one (the same four-tier flag Results Entry shows, so the
+ * two screens agree, OGC-1121). Otherwise critical wins (authored critical
  * bound crossed, computed server-side); abnormal/normal only when the row has a
  * reference range — an unranged row shows no flag rather than a false "Normal".
  */
 export function flagFor(row, signals) {
   if (!row) {
     return undefined;
+  }
+  if (RESULT_FLAGS.includes(row.resultFlag)) {
+    return row.resultFlag;
   }
   const derived = signals || triageRows([row])[0].signals;
   if (row.critical) {
@@ -85,7 +104,17 @@ export function displayResult(row) {
     );
     return match ? match.value : (row.result ?? "");
   }
-  return row.result ?? "";
+  if (["M", "C"].includes(row.resultType) && row.multiSelectResultValues) {
+    return Object.values(JSON.parse(row.multiSelectResultValues))
+      .flatMap((group) => String(group).split(","))
+      .map(
+        (id) =>
+          (row.dictionaryResults || []).find((entry) => String(entry.id) === id)
+            ?.value ?? id,
+      )
+      .join(", ");
+  }
+  return row.displayResult ?? row.result ?? "";
 }
 
 export function unitsOnly(units) {
@@ -136,5 +165,5 @@ export function actionPayload(
 export function errorMessageKey(response) {
   const code = response && response.error;
   const known = KNOWN_ERRORS.includes(code) ? code : "generic";
-  return `label.validation.review.error.${known}`;
+  return `label.validation.review.error.${MESSAGE_OF_ERROR[known] ?? known}`;
 }

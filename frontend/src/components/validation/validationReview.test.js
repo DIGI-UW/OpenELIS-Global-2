@@ -31,6 +31,19 @@ const row = (overrides = {}) => ({
 });
 
 describe("flagFor", () => {
+  // OGC-1121: the server's four-tier flag wins when the row carries it.
+  it("prefers the server's resultFlag, including INVALID", () => {
+    expect(flagFor(row({ resultFlag: "INVALID", normal: true }))).toBe(
+      "INVALID",
+    );
+    expect(flagFor(row({ resultFlag: "CRITICAL", normal: true }))).toBe(
+      "CRITICAL",
+    );
+    expect(flagFor(row({ resultFlag: "garbage", normal: false }))).toBe(
+      "ABNORMAL",
+    );
+  });
+
   it("critical wins over the range verdict", () => {
     expect(flagFor(row({ critical: true, normal: false }))).toBe("CRITICAL");
   });
@@ -78,6 +91,22 @@ describe("displayResult / unitsOnly / isEditableHere", () => {
     expect(displayResult(row({ resultType: "D", result: "9" }))).toBe("9");
     expect(displayResult(row({ result: "15" }))).toBe("15");
     expect(displayResult(row({ result: null }))).toBe("");
+  });
+
+  it("names every selection of a multi-select result", () => {
+    expect(
+      displayResult(
+        row({
+          resultType: "M",
+          result: null,
+          multiSelectResultValues: '{"1":"9301,9303"}',
+          dictionaryResults: [
+            { id: 9301, value: "Red" },
+            { id: 9303, value: "Blue" },
+          ],
+        }),
+      ),
+    ).toBe("Red, Blue");
   });
 
   it("strips the parenthesised suffix from units", () => {
@@ -166,6 +195,9 @@ describe("isStaleResponse (OGC-1030)", () => {
     );
     expect(errorMessageKey({ error: "rejectionDisabled" })).toBe(
       "label.validation.review.error.rejectionDisabled",
+    );
+    expect(errorMessageKey({ error: "qcHold" })).toBe(
+      "label.validation.review.error.qcHeld",
     );
   });
 });

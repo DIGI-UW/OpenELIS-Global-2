@@ -91,6 +91,8 @@ public class AlertRestController extends ControllerUtills {
             Integer userId = Integer.valueOf(getSysUserId(httpRequest));
             Alert acknowledgedAlert = alertService.acknowledgeAlert(id, userId, request.getNotes());
             return ResponseEntity.ok(convertToDTO(acknowledgedAlert));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().build();
         } catch (Exception e) {
@@ -158,6 +160,7 @@ public class AlertRestController extends ControllerUtills {
         dto.setAlertType(alert.getAlertType() != null ? alert.getAlertType().name() : null);
         dto.setAlertEntityType(alert.getAlertEntityType());
         dto.setAlertEntityId(alert.getAlertEntityId());
+        dto.setAlertEntityRef(alert.getAlertEntityRef());
         dto.setSeverity(alert.getSeverity() != null ? alert.getSeverity().name() : null);
         dto.setStatus(alert.getStatus() != null ? alert.getStatus().name() : null);
         dto.setStartTime(alert.getStartTime());
