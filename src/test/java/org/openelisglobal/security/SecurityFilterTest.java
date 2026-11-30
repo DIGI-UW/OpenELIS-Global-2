@@ -1,0 +1,294 @@
+package org.openelisglobal.security;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import org.junit.Test;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.mock.web.MockMultipartHttpServletRequest;
+
+public class SecurityFilterTest {
+
+    private static final String ATTACK = "<img src=x onerror=alert(1)>";
+    private static final String LAB_NOTE = "onset=2 days, expression (gene) <5, réanalyse à 14h";
+
+    private final SecurityFilter filter = new SecurityFilter();
+
+    private MockHttpServletResponse run(MockHttpServletRequest request, MockFilterChain chain) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, chain);
+        return response;
+    }
+
+    private static MockHttpServletRequest json(String method, String body) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, "/rest/anything");
+        request.setContentType("application/json");
+        request.setCharacterEncoding("UTF-8");
+        request.setContent(body.getBytes(StandardCharsets.UTF_8));
+        return request;
+    }
+
+    private static void assertRefused(MockHttpServletResponse response, MockFilterChain chain) throws Exception {
+        assertEquals(400, response.getStatus());
+        assertNull("the request must not reach the controller", chain.getRequest());
+        assertTrue(response.getContentType().startsWith("application/json"));
+        assertTrue(response.getContentAsString().contains(SecurityFilter.MESSAGE_KEY));
+    }
+
+    @Test
+    public void formField_withMarkup_isRefused() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/SampleEdit");
+        request.addParameter("note", ATTACK);
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(request, chain), chain);
+    }
+
+    @Test
+    public void formField_withLaboratoryText_reachesTheController() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/SampleEdit");
+        request.addParameter("note", LAB_NOTE);
+        request.addParameter("result", "<5");
+        MockFilterChain chain = new MockFilterChain();
+        MockHttpServletResponse response = run(request, chain);
+        assertEquals(200, response.getStatus());
+        assertSame(request, chain.getRequest());
+    }
+
+    @Test
+    public void queryParameter_onGet_withMarkup_isRefused() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/rest/patient-search");
+        request.addParameter("lastName", "<script>alert(1)</script>");
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(request, chain), chain);
+    }
+
+    @Test
+    public void parameterName_withMarkup_isRefused() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/SampleEdit");
+        request.addParameter("<svg onload=alert(1)>", "x");
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(request, chain), chain);
+    }
+
+    @Test
+    public void passwordFields_areNotRead() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/ChangePasswordLogin");
+        request.addParameter("password", "<script>x");
+        request.addParameter("newPassword", "<svg onload=1>");
+        request.addParameter("_csrf", "<script>");
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(request, chain).getStatus());
+        assertSame(request, chain.getRequest());
+    }
+
+    @Test
+    public void jsonBody_withMarkupAtAnyDepth_isRefused() throws Exception {
+        String[] bodies = { "{\"note\":\"" + ATTACK + "\"}", //
+                "{\"order\":{\"patient\":{\"lastName\":\"<script>alert(1)</script>\"}}}", //
+                "{\"notes\":[\"ok\",\"<a href='javascript:alert(1)'>x</a>\"]}", //
+                "[\"<svg onload=alert(1)>\"]", //
+                "\"javascript:alert(1)\"", //
+                "{\"note\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e\"}", //
+                "{\"<img src=x onerror=alert(1)>\":\"value\"}" };
+        for (String body : bodies) {
+            MockFilterChain chain = new MockFilterChain();
+            MockHttpServletResponse response = run(json("POST", body), chain);
+            assertEquals("not refused: " + body, 400, response.getStatus());
+            assertNull(chain.getRequest());
+        }
+    }
+
+    @Test
+    public void jsonBody_arrayItemAfterAPasswordField_isStillRead() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(json("POST", "[{\"password\":\"x\"},\"<script>alert(1)</script>\"]"), chain), chain);
+    }
+
+    @Test
+    public void jsonBody_passwordValue_isNotRead() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        MockHttpServletResponse response = run(json("POST", "{\"password\":\"<script>x\",\"note\":\"ok\"}"), chain);
+        assertEquals(200, response.getStatus());
+        assertNotNull(chain.getRequest());
+    }
+
+    @Test
+    public void jsonBody_onPutPatchAndDelete_isRead() throws Exception {
+        for (String method : new String[] { "PUT", "PATCH", "DELETE" }) {
+            MockFilterChain chain = new MockFilterChain();
+            assertEquals(method, 400, run(json(method, "{\"note\":\"" + ATTACK + "\"}"), chain).getStatus());
+        }
+    }
+
+    @Test
+    public void vendorJsonBody_isRead() throws Exception {
+        MockHttpServletRequest request = json("POST", "{\"text\":{\"div\":\"<script>alert(1)</script>\"}}");
+        request.setContentType("application/fhir+json; charset=UTF-8");
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(request, chain), chain);
+    }
+
+    @Test
+    public void cleanJsonBody_reachesTheControllerByteForByte() throws Exception {
+        String body = "{\"note\":\"" + LAB_NOTE + "\",\"photo\":\"data:image/png;base64,iVBORw0KGgo=\","
+                + "\"values\":[\"<5\",\">1:64\"],\"nested\":{\"n\":1,\"b\":true,\"x\":null}}";
+        MockFilterChain chain = new MockFilterChain();
+        MockHttpServletResponse response = run(json("POST", body), chain);
+        assertEquals(200, response.getStatus());
+        HttpServletRequest forwarded = (HttpServletRequest) chain.getRequest();
+        assertArrayEquals(body.getBytes(StandardCharsets.UTF_8), forwarded.getInputStream().readAllBytes());
+        StringBuilder read = new StringBuilder();
+        forwarded.getReader().lines().forEach(read::append);
+        assertEquals(body, read.toString());
+    }
+
+    @Test
+    public void emptyJsonBody_reachesTheController() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(json("POST", ""), chain).getStatus());
+        assertNotNull(chain.getRequest());
+    }
+
+    @Test
+    public void malformedJson_isLeftToTheController() throws Exception {
+        String body = "{\"note\": \"onset=2 days\" broken";
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(json("POST", body), chain).getStatus());
+        HttpServletRequest forwarded = (HttpServletRequest) chain.getRequest();
+        assertArrayEquals(body.getBytes(StandardCharsets.UTF_8), forwarded.getInputStream().readAllBytes());
+    }
+
+    @Test
+    public void malformedJson_withMarkupBeforeTheBreak_isRefused() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(json("POST", "{\"note\": \"<script>alert(1)</script>\" broken"), chain), chain);
+    }
+
+    @Test
+    public void jsonBody_thatOnlyALenientReaderAccepts_isStillRead() throws Exception {
+        String[] bodies = { "{'note':'<script>alert(1)</script>'}", "{note: \"<script>alert(1)</script>\"}",
+                "{\"n\": NaN, \"note\": \"<script>alert(1)</script>\"}",
+                "/* c */ {\"note\": \"<script>alert(1)</script>\"}" };
+        for (String body : bodies) {
+            MockFilterChain chain = new MockFilterChain();
+            assertEquals("not refused: " + body, 400, run(json("POST", body), chain).getStatus());
+        }
+    }
+
+    @Test
+    public void jsonInsideAField_isDecodedAndRead() throws Exception {
+        MockHttpServletRequest form = new MockHttpServletRequest("POST", "/BatchTestReassignment");
+        form.setContentType("application/x-www-form-urlencoded");
+        form.addParameter("jsonWad", "{\"1\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e\"}");
+        MockFilterChain formChain = new MockFilterChain();
+        assertRefused(run(form, formChain), formChain);
+
+        MockFilterChain jsonChain = new MockFilterChain();
+        assertRefused(run(json("POST", "{\"jsonWad\":\"{\\\"1\\\":\\\"\\\\u003cscript\\\\u003e\\\"}\"}"), jsonChain),
+                jsonChain);
+
+        MockFilterChain cleanChain = new MockFilterChain();
+        String clean = "{\"jsonWad\":\"{\\\"1\\\":\\\"onset=2 days <5\\\",\\\"2\\\":[\\\"12\\\",\\\"13\\\"]}\"}";
+        assertEquals(200, run(json("POST", clean), cleanChain).getStatus());
+    }
+
+    @Test
+    public void jsonBody_inUtf16_isRead() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/rest/anything");
+        request.setContentType("application/json");
+        request.setContent("{\"note\":\"<script>alert(1)</script>\"}".getBytes(StandardCharsets.UTF_16));
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(request, chain), chain);
+    }
+
+    @Test
+    public void jsonBody_inADeclaredSingleByteCharset_isDecodedAsDeclared() throws Exception {
+        Charset ebcdic = Charset.forName("IBM037");
+        MockHttpServletRequest attack = new MockHttpServletRequest("POST", "/rest/anything");
+        attack.setContentType("application/json; charset=IBM037");
+        attack.setContent("{\"note\":\"<script>alert(1)</script>\"}".getBytes(ebcdic));
+        MockFilterChain attackChain = new MockFilterChain();
+        assertRefused(run(attack, attackChain), attackChain);
+
+        byte[] latin = ("{\"note\":\"" + LAB_NOTE + "\"}").getBytes(StandardCharsets.ISO_8859_1);
+        MockHttpServletRequest clean = new MockHttpServletRequest("POST", "/rest/anything");
+        clean.setContentType("application/json; charset=ISO-8859-1");
+        clean.setContent(latin);
+        MockFilterChain cleanChain = new MockFilterChain();
+        assertEquals(200, run(clean, cleanChain).getStatus());
+        assertArrayEquals(latin, ((HttpServletRequest) cleanChain.getRequest()).getInputStream().readAllBytes());
+    }
+
+    @Test
+    public void jsonBody_withAnUnknownCharset_isReadAsDetected() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/rest/anything");
+        request.addHeader("Content-Type", "application/json; charset=no-such-charset");
+        request.setContent("{\"note\":\"<script>alert(1)</script>\"}".getBytes(StandardCharsets.UTF_8));
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(request, chain), chain);
+    }
+
+    @Test
+    public void jsonBody_onGet_isNotRead() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(json("GET", "{\"note\":\"" + ATTACK + "\"}"), chain).getStatus());
+    }
+
+    @Test
+    public void plainTextBody_isNotRead() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/importAnalyzer");
+        request.setContentType("text/plain");
+        request.setContent("H|\\^&|||<script>|||".getBytes(StandardCharsets.UTF_8));
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(request, chain).getStatus());
+        assertSame(request, chain.getRequest());
+    }
+
+    @Test
+    public void multipart_fileContentIsNotRead_butFieldsAre() throws Exception {
+        MockMultipartHttpServletRequest upload = new MockMultipartHttpServletRequest();
+        upload.setMethod("POST");
+        upload.addFile(new MockMultipartFile("file", "page.html", "text/html",
+                "<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8)));
+        upload.addParameter("description", LAB_NOTE);
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(upload, chain).getStatus());
+
+        MockMultipartHttpServletRequest field = new MockMultipartHttpServletRequest();
+        field.setMethod("POST");
+        field.addParameter("description", ATTACK);
+        MockFilterChain refusedChain = new MockFilterChain();
+        assertRefused(run(field, refusedChain), refusedChain);
+    }
+
+    private static String orderSave(String collector) {
+        String sampleXml = "<?xml version=\\\"1.0\\\" encoding=\\\"utf-8\\\"?><samples requiredBy=''><sample sampleID='4'"
+                + " date='30/11/2026' time='09:15' collector='" + collector + "' tests='401' panels=''"
+                + " storageNotes='onshelf=3' collectionConditions='on ice=yes'/></samples>";
+        return "{\"sampleXML\":\"" + sampleXml + "\",\"patientProperties\":{\"lastName\":\"N'Guessan\","
+                + "\"firstName\":\"Ékoué\"}}";
+    }
+
+    @Test
+    public void orderSave_withUserTextInTheSampleXml_reachesTheController() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        assertEquals(200, run(json("POST", orderSave("Dr N onsite=yes")), chain).getStatus());
+        assertNotNull(chain.getRequest());
+    }
+
+    @Test
+    public void orderSave_withScriptEncodedInTheSampleXml_isRefused() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        assertRefused(run(json("POST", orderSave("&lt;img src=x onerror=alert(1)&gt;")), chain), chain);
+    }
+}
