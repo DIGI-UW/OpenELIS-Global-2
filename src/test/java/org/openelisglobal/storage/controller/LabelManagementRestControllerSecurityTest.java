@@ -8,11 +8,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.Test;
+import org.openelisglobal.common.util.UserContextHolder;
 import org.openelisglobal.security.SecuritySliceMockMvcTest;
 import org.openelisglobal.storage.dao.StorageDeviceDAO;
 import org.openelisglobal.storage.dao.StorageRackDAO;
 import org.openelisglobal.storage.dao.StorageShelfDAO;
 import org.openelisglobal.storage.service.LabelManagementService;
+import org.openelisglobal.systemuser.service.SystemUserService;
+import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
@@ -125,6 +128,21 @@ public class LabelManagementRestControllerSecurityTest extends SecuritySliceMock
         @Bean
         StorageRackDAO storageRackDAO() {
             return mock(StorageRackDAO.class);
+        }
+
+        @Bean
+        SystemUserService systemUserService() {
+            return mock(SystemUserService.class);
+        }
+
+        @Bean
+        SystemUser daemonSystemUser() {
+            return new SystemUser();
+        }
+
+        @Bean
+        UserContextHolder userContextHolder() {
+            return mock(UserContextHolder.class);
         }
 
         @Bean
