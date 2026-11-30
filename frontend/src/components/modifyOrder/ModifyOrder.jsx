@@ -33,6 +33,7 @@ import {
   samplesWithTests,
 } from "../addOrder/orderSamples";
 import useSampleTypeNames from "../addOrder/useSampleTypeNames";
+import { xmlAttribute } from "../utils/xmlAttribute";
 /**
  * The edit page of the workflow an order was entered in, when that is not the
  * clinical one. Environmental and vector orders have no patient, so the
@@ -347,7 +348,7 @@ const ModifyOrder = () => {
             const storagePositionCoordinate =
               storageLocation?.positionCoordinate || "";
 
-            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${sampleItem.sampleXML.collector}' quantity='${sampleItem.sampleXML.quantity ?? ""}' uom='${sampleItem.sampleXML.uom ?? ""}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds='' storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${storagePositionCoordinate}' />`;
+            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${xmlAttribute(sampleItem.sampleXML.collector)}' quantity='${xmlAttribute(sampleItem.sampleXML.quantity)}' uom='${xmlAttribute(sampleItem.sampleXML.uom)}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds='' storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${xmlAttribute(storagePositionCoordinate)}' />`;
           }
         });
         sampleXmlString += "</samples>";
