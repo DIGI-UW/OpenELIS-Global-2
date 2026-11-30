@@ -17,8 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Saving a shipment read earlier, and moving one to a new status, both reach
- * the row. The version column is the last-updated time, so neither save may
- * set it by hand before the update.
+ * the row. The version column is the last-updated time, so neither save may set
+ * it by hand before the update.
  */
 public class ShipmentServiceUpdateTest extends BaseWebContextSensitiveTest {
 
@@ -38,14 +38,16 @@ public class ShipmentServiceUpdateTest extends BaseWebContextSensitiveTest {
         cleanRows();
         jdbc.update("INSERT INTO clinlims.organization (id, name, mls_sentinel_lab_flag, is_active, lastupdated)"
                 + " VALUES ('9960', 'Shipment Update Lab', 'N', 'Y', now()) ON CONFLICT (id) DO NOTHING");
-        jdbc.update("INSERT INTO clinlims.shipping_box (id, box_id, fhir_uuid, destination_facility_id, state,"
-                + " created_date, archived, sys_user_id, lastupdated)"
-                + " VALUES (?, 'BOX-' || ?, gen_random_uuid(), 9960, 'IN_TRANSIT', now(), false, 1, now())",
+        jdbc.update(
+                "INSERT INTO clinlims.shipping_box (id, box_id, fhir_uuid, destination_facility_id, state,"
+                        + " created_date, archived, sys_user_id, lastupdated)"
+                        + " VALUES (?, 'BOX-' || ?, gen_random_uuid(), 9960, 'IN_TRANSIT', now(), false, 1, now())",
                 SHIPMENT, SHIPMENT);
-        jdbc.update("INSERT INTO clinlims.shipment (id, shipping_box_id, courier, tracking_number, status,"
-                + " sys_user_id, lastupdated)"
-                + " VALUES (?, ?, 'DHL', 'TRK-' || ?, 'PENDING', 1, now() - interval '1 hour')", SHIPMENT,
-                SHIPMENT, SHIPMENT);
+        jdbc.update(
+                "INSERT INTO clinlims.shipment (id, shipping_box_id, courier, tracking_number, status,"
+                        + " sys_user_id, lastupdated)"
+                        + " VALUES (?, ?, 'DHL', 'TRK-' || ?, 'PENDING', 1, now() - interval '1 hour')",
+                SHIPMENT, SHIPMENT, SHIPMENT);
     }
 
     @After
@@ -75,8 +77,8 @@ public class ShipmentServiceUpdateTest extends BaseWebContextSensitiveTest {
 
         assertEquals("IN_TRANSIT",
                 jdbc.queryForObject("SELECT status FROM clinlims.shipment WHERE id = ?", String.class, SHIPMENT));
-        assertNotNull(jdbc.queryForObject("SELECT shipped_date FROM clinlims.shipment WHERE id = ?",
-                Timestamp.class, SHIPMENT));
+        assertNotNull(jdbc.queryForObject("SELECT shipped_date FROM clinlims.shipment WHERE id = ?", Timestamp.class,
+                SHIPMENT));
 
         shipmentService.updateShipmentStatus(SHIPMENT, ShipmentStatus.DELIVERED);
 
