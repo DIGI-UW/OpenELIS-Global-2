@@ -72,6 +72,7 @@ vi.mock("../../esignature/ESignatureButton", () => ({
 vi.mock("../../common/PageBreadCrumb", () => ({ default: () => <div /> }));
 
 import UnifiedResults from "./UnifiedResults";
+import { chooseLabUnit } from "./chooseLabUnit.test-utils";
 
 /** A numeric result stored more precisely than its test reports to. */
 const worklistRow = (overrides = {}) => ({
@@ -83,7 +84,7 @@ const worklistRow = (overrides = {}) => ({
   resultType: "N",
   resultValue: "33",
   rawResultValue: "33.7",
-  significantDigits: 0,
+  reportingDecimalPlaces: 0,
   analysisStatusId: "4",
   analysisLastupdated: "1700000000000",
   normalRange: "",
@@ -122,9 +123,7 @@ const renderPage = async (rows = [worklistRow()]) => {
     </IntlProvider>,
   );
   // the page loads its worklist once a Lab Unit is selected
-  fireEvent.change(screen.getByLabelText(/Lab Unit/i), {
-    target: { value: "165" },
-  });
+  chooseLabUnit("Molecular Biology");
   expect(
     screen.getByRole("table", { name: "Results worklist" }),
   ).toBeInTheDocument();
@@ -213,14 +212,12 @@ describe("OGC-1179 — unified Results worklist", () => {
     fireEvent.change(resultField(), { target: { value: "34.55" } });
     expect(screen.getByTestId("save-button")).toBeEnabled();
     expect(
-      screen.getByText(/saved as entered and reported rounded/),
+      screen.getByText(/full entered value is retained/),
     ).toBeInTheDocument();
 
     fireEvent.change(resultField(), { target: { value: "34" } });
     expect(screen.getByTestId("save-button")).toBeEnabled();
-    expect(
-      screen.queryByText(/saved as entered and reported rounded/),
-    ).toBeNull();
+    expect(screen.queryByText(/full entered value is retained/)).toBeNull();
   });
 
   /** #4 — the Status chip and the counts follow the save, without a reload. */
@@ -271,6 +268,60 @@ describe("OGC-1179 — unified Results worklist", () => {
   });
 
   /**
+   * Issue #4899: The interpretation field must not clear after a successful save.
+   */
+  it("keeps the interpretation in the field after a successful save", async () => {
+    await renderPage([
+      worklistRow({ testId: "1", testResultComponentId: "c-n2" }),
+    ]);
+
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: any) =>
+        callback({
+          analysisStatusId: "15",
+          analysisLastupdated: "1700000009999",
+          resultId: "71",
+          resultValue: "34",
+          rawResultValue: "34",
+          analysisNotes: [
+            {
+              text: "Clinically normal range.",
+              subject: "Interpretation",
+              noteType: "E",
+              testResultComponentId: "c-n2",
+            },
+          ],
+        }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Edit/i }));
+    fireEvent.change(resultField(), { target: { value: "34" } });
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    const interpHeader = screen.getByText("Interpretation");
+    fireEvent.click(interpHeader);
+
+    const interpField = screen.getByLabelText(
+      "Interpretation (free text)",
+    ) as HTMLTextAreaElement;
+    fireEvent.change(interpField, {
+      target: { value: "Clinically normal range." },
+    });
+    expect(interpField.value).toBe("Clinically normal range.");
+
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    expect(utilsMock.postToOpenElisServerJsonResponse).toHaveBeenCalled();
+    expect(
+      (
+        screen.getByLabelText(
+          "Interpretation (free text)",
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Clinically normal range.");
+  });
+
+  /**
    * #1 — a row saved and edited again, with no reload between, still edits what
    * is stored.
    *
@@ -284,7 +335,7 @@ describe("OGC-1179 — unified Results worklist", () => {
       worklistRow({
         resultValue: "110.00",
         rawResultValue: "110",
-        significantDigits: 2,
+        reportingDecimalPlaces: 2,
       }),
     ]);
     utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
@@ -382,7 +433,7 @@ describe("OGC-1179 — a save and its sibling component rows", () => {
     resultType: "N",
     resultValue: value,
     rawResultValue: value,
-    significantDigits: 2,
+    reportingDecimalPlaces: 2,
     analysisStatusId: "4",
     analysisLastupdated: "1700000000000",
   });
