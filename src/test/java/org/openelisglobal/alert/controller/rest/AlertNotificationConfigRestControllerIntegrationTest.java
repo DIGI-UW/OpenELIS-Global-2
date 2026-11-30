@@ -43,6 +43,7 @@ public class AlertNotificationConfigRestControllerIntegrationTest extends BaseWe
         super.setUp();
         objectMapper = new ObjectMapper();
         executeDataSetWithStateManagement("testdata/alert_notification_config.xml");
+        authenticateAs("testuser");
         jdbc = new JdbcTemplate(dataSource);
         savedAlertRows = jdbc.queryForList("SELECT * FROM clinlims.site_information WHERE " + ALERT_ROWS);
         jdbc.update("DELETE FROM clinlims.site_information WHERE " + ALERT_ROWS);
