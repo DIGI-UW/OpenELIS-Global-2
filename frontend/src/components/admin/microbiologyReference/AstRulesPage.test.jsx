@@ -173,7 +173,7 @@ const indications = [
   "Any",
   "Meningitis",
   "Endocarditis",
-  "Neither meningitis nor endocarditis",
+  "General breakpoints",
 ];
 const optionNames = (select) =>
   within(select)
@@ -239,7 +239,7 @@ it("names each rule's indication in the list", async () => {
     Ceftriaxone: "Any",
     Amikacin: "Meningitis",
     Gentamicin: "Endocarditis",
-    Ampicillin: "Neither meningitis nor endocarditis",
+    Ampicillin: "General breakpoints",
   });
 });
 
