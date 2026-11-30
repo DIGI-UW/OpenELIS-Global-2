@@ -303,15 +303,6 @@ public class OrganizationServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void testDelete_ShouldPerformSoftDelete() {
-        Organization orgToDelete = organisationService.get("3");
-        organisationService.delete(orgToDelete);
-        Organization updatedOrg = organisationService.get("3");
-        assertNotNull("Organization should still exist in the database (soft delete)", updatedOrg.getId());
-        assertEquals("The isActive flag should be updated to NO/N", "N", updatedOrg.getIsActive());
-    }
-
-    @Test
     public void testGetTotalSearchedOrganizationCount_ReturnNumberOfSearchResults() {
         int resultCount = organisationService.getTotalSearchedOrganizationCount("Health");
         assertEquals(3, resultCount);
@@ -331,4 +322,37 @@ public class OrganizationServiceTest extends BaseWebContextSensitiveTest {
         assertNotNull(returnedOrg);
     }
 
+    @Test
+    public void delete_shouldSoftDeleteBySettingIsActiveToN() {
+        Organization organization = organisationService.getOrganizationById("3");
+        assertNotNull("Precondition: organization must exist", organization);
+
+        organization.setSysUserId("1");
+        organisationService.delete(organization);
+
+        Organization afterDelete = organisationService.getOrganizationById("3");
+        assertNotNull("Record should still exist after soft delete", afterDelete);
+        assertEquals("isActive should be N after soft delete", "N", afterDelete.getIsActive());
+    }
+
+    @Test
+    public void getOrganizationByCode_shouldReturnOrganizationMatchingCode() {
+        // Get a real org that has a code set in the fixture
+        Organization orgWithCode = organisationService.getOrganizationById("3");
+        assertNotNull("Precondition: org must exist", orgWithCode);
+
+        String code = orgWithCode.getCode();
+
+        // Fail loudly if fixture org 3 has no code — silent pass is worse than a
+        // clear failure that tells the next developer to fix the fixture
+        assertNotNull("Precondition: org ID 3 must have a non-null code in the fixture — "
+                + "update testdata/organization.xml to add a code value", code);
+        assertFalse("Precondition: org ID 3 must have a non-empty code in the fixture — "
+                + "update testdata/organization.xml to add a code value", code.isEmpty());
+
+        // Now actually validate the lookup
+        Organization found = organisationService.getOrganizationByCode(code);
+        assertNotNull("Should find organization by its own code", found);
+        assertEquals("Found org should match the original org ID", "3", found.getId());
+    }
 }
