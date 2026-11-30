@@ -1779,8 +1779,9 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
                 + "sep\t\tStaphylococcus epidermidis\tC\tSTA\tStaphylococcus\n"
                 + "eco\t\tEscherichia coli\tC\tESC\tEscherichia\n");
         String drug = antibiotics.findByReference("AMR", fixture.antibiotic).orElseThrow().getId();
-        whonetRule(fixture, drug, "GENUS_CODE", "STA", "2");
-        whonetRule(fixture, drug, "WHONET_ORG_CODE", "sau", null);
+        whonetRule(fixture, drug, "GENUS_CODE", "STA", "2", "64");
+        whonetRule(fixture, drug, "WHONET_ORG_CODE", "sau", null, null);
+        whonetRule(fixture, drug, "GENUS_CODE", "ESC", "2", null);
         var edition = standard(fixture);
         edition.setIsActive("Y");
         edition.setLifecycleStatus("ACTIVE");
@@ -1793,7 +1794,8 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
             assertEquals(Integer.valueOf(1), covered.apply("Staphylococcus epidermidis"));
             assertEquals("A closer rule without values means no breakpoint", Integer.valueOf(0),
                     covered.apply("Staphylococcus aureus ss. aureus"));
-            assertEquals(Integer.valueOf(0), covered.apply("Escherichia coli"));
+            assertEquals("A susceptible-only rule is a breakpoint", Integer.valueOf(1),
+                    covered.apply("Escherichia coli"));
         } finally {
             var loadedAgain = standard(fixture);
             loadedAgain.setIsActive("N");
@@ -1816,17 +1818,15 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     private void whonetRule(ReferencePackageFixture fixture, String antibioticId, String level, String code,
-            String susceptible) {
+            String susceptible, String resistant) {
         var rule = new MicroBreakpointRule();
         rule.setStandardId(standard(fixture).getId());
         rule.setAntibioticId(antibioticId);
         rule.setBreakpointType("MIC");
         rule.setOrganismCodeType(level);
         rule.setOrganismCode(code);
-        if (susceptible != null) {
-            rule.setSusceptibleValue(new BigDecimal(susceptible));
-            rule.setResistantValue(new BigDecimal("64"));
-        }
+        rule.setSusceptibleValue(susceptible == null ? null : new BigDecimal(susceptible));
+        rule.setResistantValue(resistant == null ? null : new BigDecimal(resistant));
         rule.setIsActive("Y");
         rules.insert(rule);
     }

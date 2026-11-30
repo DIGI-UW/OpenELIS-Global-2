@@ -11,9 +11,13 @@ public class MicroAstInterpretationServiceImpl implements MicroAstInterpretation
 
     @Override
     public MicroAstInterpretation interpret(MicroBreakpointRule rule, MicroAstMethod method, BigDecimal rawValue) {
-        if (rule == null || method == null || rawValue == null || rule.getSusceptibleValue() == null
-                || rule.getResistantValue() == null) {
+        if (rule == null || method == null || rawValue == null || rule.getSusceptibleValue() == null) {
             return MicroAstInterpretation.NO_BREAKPOINT;
+        }
+        if (rule.getResistantValue() == null) {
+            int side = rawValue.compareTo(rule.getSusceptibleValue());
+            return (method == MicroAstMethod.ZONE ? side >= 0 : side <= 0) ? MicroAstInterpretation.SUSCEPTIBLE
+                    : MicroAstInterpretation.NO_BREAKPOINT;
         }
         if (method == MicroAstMethod.ZONE) {
             return interpretZone(rule, rawValue);
