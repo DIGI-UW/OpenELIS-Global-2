@@ -73,6 +73,7 @@ public class SamplePatientEntryRestControllerEOrderPrefillTest {
     private MockHttpServletRequest request;
     private AutowireCapableBeanFactory previousFactory;
     private Object previousMessageUtilInstance;
+    private Object previousDisplayListInstance;
 
     @Before
     public void setUp() {
@@ -107,6 +108,7 @@ public class SamplePatientEntryRestControllerEOrderPrefillTest {
         previousMessageUtilInstance = ReflectionTestUtils.getField(MessageUtil.class, "instance");
         MessageUtil.setMessageSource(messageSource);
 
+        previousDisplayListInstance = ReflectionTestUtils.getField(DisplayListService.class, "instance");
         ReflectionTestUtils.setField(DisplayListService.class, "instance", displayListService);
         when(displayListService.getList(any())).thenReturn(Collections.emptyList());
         when(displayListService.getFreshList(any())).thenReturn(Collections.emptyList());
@@ -124,7 +126,7 @@ public class SamplePatientEntryRestControllerEOrderPrefillTest {
 
     @After
     public void tearDown() {
-        ReflectionTestUtils.setField(DisplayListService.class, "instance", null);
+        ReflectionTestUtils.setField(DisplayListService.class, "instance", previousDisplayListInstance);
         ReflectionTestUtils.setField(MessageUtil.class, "instance", previousMessageUtilInstance);
         ReflectionTestUtils.setField(org.openelisglobal.spring.util.SpringContext.class, "factory", previousFactory);
     }
