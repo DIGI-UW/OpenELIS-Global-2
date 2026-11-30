@@ -149,8 +149,13 @@ function Login(props) {
         return;
       }
 
+      const revision = Date.parse(response.lastModified);
       const cached = readCachedLoginLogo();
-      const newVersion = cached?.url === newUrl ? cached.version : Date.now();
+      const newVersion = !Number.isNaN(revision)
+        ? revision
+        : cached?.url === newUrl
+          ? cached.version
+          : Date.now();
       writeCachedLoginLogo(newUrl, newVersion);
       setLoginLogoUrl(newUrl);
       setLogoVersion(newVersion);

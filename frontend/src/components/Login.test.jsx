@@ -143,6 +143,50 @@ describe("Login", () => {
     );
   });
 
+  test("versions the logo by the branding's lastModified, which a replacement changes", async () => {
+    const before = "2026-11-30T05:00:00.000Z";
+    const after = "2026-11-30T06:30:00.000Z";
+    let brandingCallback;
+    vi.mocked(getBranding).mockImplementation((callback) => {
+      brandingCallback = callback;
+      callback({
+        loginLogoUrl: "/rest/site-branding/logo/login",
+        lastModified: before,
+      });
+    });
+
+    renderLogin();
+
+    await waitFor(() => {
+      expect(screen.getAllByAltText(LOGO_ALT)[0]).toHaveAttribute(
+        "src",
+        expect.stringContaining(`?v=${Date.parse(before)}`),
+      );
+    });
+
+    await act(async () => {
+      brandingCallback({
+        loginLogoUrl: "/rest/site-branding/logo/login",
+        lastModified: before,
+      });
+    });
+    expect(screen.getAllByAltText(LOGO_ALT)[0]).toHaveAttribute(
+      "src",
+      expect.stringContaining(`?v=${Date.parse(before)}`),
+    );
+
+    await act(async () => {
+      brandingCallback({
+        loginLogoUrl: "/rest/site-branding/logo/login",
+        lastModified: after,
+      });
+    });
+    expect(screen.getAllByAltText(LOGO_ALT)[0]).toHaveAttribute(
+      "src",
+      expect.stringContaining(`?v=${Date.parse(after)}`),
+    );
+  });
+
   test("keeps the cached version while the server sends the same logo URL", async () => {
     sessionStorage.setItem(
       "openelis.loginLogoUrl",
