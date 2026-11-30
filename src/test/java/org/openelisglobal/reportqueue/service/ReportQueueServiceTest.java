@@ -429,6 +429,30 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void anAmendedMicrobiologyReportListsWhatChangedInTheSummary() {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(),
+                microReport(isolate("Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Gentamicin"),
+                        isolate("Proteus mirabilis", "SUSCEPTIBLE", "Ampicillin")),
+                ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture),
+                microReport(isolate("Escherichia coli", "RESISTANT", "Ampicillin", "Ceftriaxone"),
+                        isolate("Klebsiella pneumoniae", "RESISTANT", "Ampicillin")),
+                ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        assertEquals(
+                "Escherichia coli, Ampicillin Susceptible → Resistant; Removed: Escherichia coli, Gentamicin,"
+                        + " Proteus mirabilis; Added: Escherichia coli, Ceftriaxone, Klebsiella pneumoniae",
+                jdbcTemplate.queryForObject(
+                        "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2",
+                        String.class, SAMPLE));
+    }
+
+    @Test
     public void anOrderStaysPartialUntilItsMicrobiologyCaseIsFinallyReleased() throws Exception {
         release("9302");
         MicroCase culture = openCase();
@@ -928,17 +952,24 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     private MicroReportProjectionResult microReport(String... agents) {
+        return microReport(isolate("Escherichia coli", "RESISTANT", agents));
+    }
+
+    private MicroPatientReportForm.Isolate isolate(String organism, String interpretation, String... agents) {
+        List<MicroPatientReportForm.Susceptibility> rows = new ArrayList<>();
+        for (String agent : agents) {
+            rows.add(new MicroPatientReportForm.Susceptibility(agent, agent, agent, "run", "1", "mg/L", interpretation,
+                    "EUCAST", "2026", "EXACT"));
+        }
+        return new MicroPatientReportForm.Isolate(organism, "ISO-1", organism, rows, rows.size());
+    }
+
+    private MicroReportProjectionResult microReport(MicroPatientReportForm.Isolate... isolates) {
         MicroPatientReportForm report = new MicroPatientReportForm();
         report.labUnitId = "9301";
         report.labUnitName = "Chemistry";
         report.classification = "NOT_APPLICABLE";
-        List<MicroPatientReportForm.Susceptibility> rows = new ArrayList<>();
-        for (String agent : agents) {
-            rows.add(new MicroPatientReportForm.Susceptibility(agent, agent, agent, "run", "1", "mg/L", "RESISTANT",
-                    "EUCAST", "2026", "EXACT"));
-        }
-        report.isolates
-                .add(new MicroPatientReportForm.Isolate("isolate", "ISO-1", "Escherichia coli", rows, rows.size()));
+        report.isolates.addAll(List.of(isolates));
         MicroReportProjectionResult projection = new MicroReportProjectionResult("ISO-1: Escherichia coli", true,
                 List.of());
         projection.structuredContent = microPatientReports.encode(report);
