@@ -331,7 +331,7 @@ const Validation = (props) => {
   const handleQcHold = () =>
     notifyAndRefresh(
       NotificationKinds.error,
-      intl.formatMessage({ id: "label.validation.review.error.qcHeld" }),
+      intl.formatMessage({ id: "label.validation.review.error.qcHeldQc" }),
     );
 
   /**
