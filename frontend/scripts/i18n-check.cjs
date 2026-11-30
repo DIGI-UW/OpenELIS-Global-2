@@ -162,7 +162,7 @@ if (mode === "--duplicates") {
   process.exit(0);
 } else {
   console.error(
-    "Usage: i18n-check.js --duplicates <base-en.json> | --missing | --hook",
+    "Usage: i18n-check.cjs --duplicates <base-en.json> | --missing | --hook",
   );
   process.exit(1);
 }

@@ -105,7 +105,7 @@ jobs:
       - name: Warn when new keys duplicate existing English values
         run: |
           git show origin/${{ github.base_ref }}:frontend/src/languages/en.json > /tmp/base-en.json
-          node frontend/scripts/i18n-check.js --duplicates /tmp/base-en.json
+          node frontend/scripts/i18n-check.cjs --duplicates /tmp/base-en.json
 
   check-missing-keys:
     name: Missing key check (warn-only)
@@ -114,4 +114,4 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Warn for ids referenced in code but missing from en.json
-        run: node frontend/scripts/i18n-check.js --missing
+        run: node frontend/scripts/i18n-check.cjs --missing
