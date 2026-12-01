@@ -42,7 +42,7 @@ public final class MicroPatientReportRows {
                         + (indication.isEmpty() ? "" : " - " + indication);
                 if (row.manualInterpretation()) {
                     manual = true;
-                    interpretation += " *";
+                    interpretation += " †";
                     standard = indication;
                 }
                 rows.add(new MicroPatientReportRow(null, null, row.agent(), safe(row.raw()) + " " + safe(row.units()),
@@ -51,7 +51,7 @@ public final class MicroPatientReportRows {
             }
         }
         if (manual)
-            text(rows, "* " + message("manualInterpretation"));
+            text(rows, "† " + message("manualInterpretation"));
         heading(rows, "additional");
         tests(rows, report.additional, report.notes);
         notes(rows, report.notes, null, null);

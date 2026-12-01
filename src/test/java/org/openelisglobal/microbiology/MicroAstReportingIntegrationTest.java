@@ -550,12 +550,12 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertFalse(byDrug.get(reference.antibiotic().getId()).manualInterpretation());
         var printed = MicroPatientReportRows.of(issued);
         var overridden = printed.stream().filter(r -> "Second agent".equals(r.getAgent())).findFirst().orElseThrow();
-        assertEquals("Resistant *", overridden.getInterpretation());
+        assertEquals("Resistant †", overridden.getInterpretation());
         assertEquals("", overridden.getStandard());
         var calculated = printed.stream().filter(r -> reference.antibiotic().getDisplayName().equals(r.getAgent()))
                 .findFirst().orElseThrow();
         assertTrue(calculated.getStandard().startsWith(byDrug.get(drugB).standard()));
-        assertTrue(printed.stream().anyMatch(r -> "* Interpreted by the laboratory".equals(r.getText())));
+        assertTrue(printed.stream().anyMatch(r -> "† Interpreted by the laboratory".equals(r.getText())));
     }
 
     @Test
