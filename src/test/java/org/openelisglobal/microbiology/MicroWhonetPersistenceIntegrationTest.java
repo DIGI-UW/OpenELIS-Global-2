@@ -17,6 +17,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
+import org.openelisglobal.microbiology.dao.MicroIsolateDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetExportRunDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.form.MicroWhonetExportQueryForm;
@@ -70,6 +71,9 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
 
     @Autowired
     private MicroWhonetExportRunDAO exportRunDAO;
+
+    @Autowired
+    private MicroIsolateDAO isolateDAO;
 
     @Autowired
     private SampleItemService sampleItemService;
@@ -168,6 +172,70 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
                 persisted.getPopulationSelection().getSignificance());
         assertTrue(new String(result.getContent(), java.nio.charset.StandardCharsets.UTF_8)
                 .contains(scenario.accessionNumber));
+    }
+
+    @Test
+    public void firstIsolateTieOnOneSpecimenKeepsTheLowerIsolateNumber() {
+        String performedBy = scenarioActor;
+        MicrobiologyUatScenarioRequestForm request = new MicrobiologyUatScenarioRequestForm();
+        request.scenario = "M4";
+        request.scenarioKey = "integration-m4-tie-" + UUID.randomUUID();
+        MicrobiologyUatScenarioForm scenario = uatScenarioService.provision(request, performedBy);
+
+        Timestamp collectionDate = Timestamp.valueOf("2026-07-14 09:00:00");
+        SampleItem sampleItem = sampleItemService.get(scenario.sampleItemId);
+        sampleItem.setCollectionDate(collectionDate);
+        sampleItem.setSysUserId(performedBy);
+        sampleItemService.update(sampleItem);
+        TypeOfSample sampleType = typeOfSampleService.get(scenario.sampleTypeId);
+        sampleType.setWhonetCode("BLD");
+        sampleType.setSysUserId(performedBy);
+        typeOfSampleService.update(sampleType);
+
+        List<MicroIsolate> byId = new java.util.ArrayList<>();
+        for (String label : List.of("first", "second")) {
+            byId.add(isolateService.createIsolate(scenario.caseId, label, "Gram negative rods",
+                    "Lactose fermenting colonies", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, performedBy));
+        }
+        byId.sort(java.util.Comparator.comparing(MicroIsolate::getId));
+        MicroIsolate isolateTwo = byId.get(0);
+        MicroIsolate isolateOne = byId.get(1);
+        isolateTwo.setIsolateLabel("ISO-2");
+        isolateDAO.update(isolateTwo);
+        isolateOne.setIsolateLabel("ISO-1");
+        isolateDAO.update(isolateOne);
+        entityManager.flush();
+
+        fixtures.prepareAstCase(caseDAO.get(scenario.caseId).orElseThrow(), performedBy);
+        for (MicroIsolate isolate : byId) {
+            isolateService.updateIdentification(isolate.getId(), scenario.organismId,
+                    "Reference organism (integration)", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT,
+                    MicroIsolateIdentificationStatus.CONFIRMED, "MALDI_TOF", new BigDecimal("99.5"), performedBy);
+            MicroAstRun run = astService.startRun(isolate.getId(), scenario.astPanelId,
+                    scenario.activeBreakpointStandardId, performedBy);
+            astService.getPanelAntibiotics(scenario.astPanelId).forEach(ordered -> astService.recordReading(run.getId(),
+                    ordered.getAntibioticId(), MicroAstMethod.MIC, new BigDecimal("4"), performedBy));
+            astService.reviewRun(run.getId(), performedBy);
+        }
+        fixtures.prepareFinalCase(caseDAO.get(scenario.caseId).orElseThrow(), performedBy);
+        reportReleaseService.releaseFinal(scenario.caseId, performedBy);
+        entityManager.flush();
+
+        MicroWhonetExportQueryForm exportQuery = new MicroWhonetExportQueryForm();
+        exportQuery.from = "2026-07-14";
+        exportQuery.to = "2026-07-14";
+        exportQuery.specimen = List.of(scenario.sampleTypeId);
+        exportQuery.organism = List.of(scenario.organismId);
+        exportQuery.significance = List.of(MicroIsolateSignificance.CLINICALLY_SIGNIFICANT.name());
+        exportQuery.includeUnspecified = true;
+        exportQuery.page = 1;
+        exportQuery.pageSize = 20;
+        MicroWhonetPreviewForm preview = new WHONetReportServiceImpl(datasetService, exportRunDAO)
+                .previewMicrobiologyExport(exportQuery);
+
+        assertEquals("FIRST_ISOLATE_7_DAY", preview.dedup);
+        assertEquals(java.util.Set.of(isolateOne.getId()),
+                preview.rows.stream().map(row -> row.isolateId).collect(java.util.stream.Collectors.toSet()));
     }
 
     @Test

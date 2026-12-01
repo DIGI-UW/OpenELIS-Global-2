@@ -570,7 +570,10 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         String basis = NONE.equals(query.dedup) ? COLLECTION_DATE : query.dedupBasis;
         List<Candidate> sorted = candidates.stream()
                 .sorted(Comparator.comparing((Candidate value) -> dedupTimestamp(value, basis))
-                        .thenComparing(value -> value.microCase.getId()).thenComparing(value -> value.isolate.getId()))
+                        .thenComparing(value -> value.microCase.getId())
+                        .thenComparingInt(value -> value.isolate.getIsolateLabel().length())
+                        .thenComparing(value -> value.isolate.getIsolateLabel())
+                        .thenComparing(value -> value.isolate.getId()))
                 .toList();
         if (NONE.equals(query.dedup)) {
             return sorted;
