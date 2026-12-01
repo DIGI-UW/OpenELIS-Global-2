@@ -251,9 +251,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setSampleId("202");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "202");
-        ReflectionTestUtils.setField(tbSampleService, "patientId", "500");
-
         SampleHuman existingSh = new SampleHuman();
         existingSh.setId("sh-1");
         existingSh.setSampleId("202");
@@ -261,7 +258,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(sampleHumanService.getDataBySample(any(SampleHuman.class))).thenReturn(existingSh);
         when(sampleHumanService.update(any(SampleHuman.class))).thenReturn(existingSh);
 
-        String resultId = tbSampleService.persistSampleHumanData(form);
+        String resultId = tbSampleService.persistSampleHumanData(form, "202", "500");
 
         assertEquals("sh-1", resultId);
         verify(sampleHumanService).getDataBySample(any(SampleHuman.class));
@@ -276,12 +273,9 @@ public class TbSampleServicePersistSampleDataTest {
         SampleTbEntryForm form = new SampleTbEntryForm();
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-        ReflectionTestUtils.setField(tbSampleService, "patientId", "500");
-
         when(sampleHumanService.insert(any(SampleHuman.class))).thenReturn("sh-new");
 
-        String resultId = tbSampleService.persistSampleHumanData(form);
+        String resultId = tbSampleService.persistSampleHumanData(form, "101", "500");
 
         assertEquals("sh-new", resultId);
         verify(sampleHumanService).insert(sampleHumanCaptor.capture());
@@ -298,8 +292,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setTbSpecimenNature("spec-1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "202");
-
         SampleItem existingItem = new SampleItem();
         existingItem.setId("si-1");
 
@@ -311,7 +303,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(typeOfSampleService.get("spec-1")).thenReturn(mockTypeOfSample);
         when(sampleItemService.update(any(SampleItem.class))).thenReturn(existingItem);
 
-        String resultId = tbSampleService.persistSampleItemData(form);
+        String resultId = tbSampleService.persistSampleItemData(form, "202");
 
         assertEquals("si-1", resultId);
         verify(sampleItemService).update(existingItem);
@@ -324,8 +316,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setTbSpecimenNature("spec-1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-
         TypeOfSample mockTypeOfSample = new TypeOfSample();
         mockTypeOfSample.setId("spec-1");
 
@@ -335,7 +325,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(statusService.getStatusID(SampleStatus.Entered)).thenReturn("status-entered");
         when(sampleItemService.insert(any(SampleItem.class))).thenReturn("si-new");
 
-        String resultId = tbSampleService.persistSampleItemData(form);
+        String resultId = tbSampleService.persistSampleItemData(form, "101");
 
         assertEquals("si-new", resultId);
         verify(sampleItemService).insert(sampleItemCaptor.capture());
@@ -352,7 +342,7 @@ public class TbSampleServicePersistSampleDataTest {
 
         when(analysisService.insertAll(anyList())).thenReturn(Collections.emptyList());
 
-        List<String> result = tbSampleService.persistAnalysisData(form);
+        List<String> result = tbSampleService.persistAnalysisData(form, null);
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
@@ -366,8 +356,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setNewSelectedTests(Arrays.asList("test-1"));
         form.setTbSpecimenNature("spec-1");
         form.setSysUserId("1");
-
-        ReflectionTestUtils.setField(tbSampleService, "sampleItemId", "si-1");
 
         org.openelisglobal.test.valueholder.Test mockTest = mock(org.openelisglobal.test.valueholder.Test.class);
         when(mockTest.getIsReportable()).thenReturn("Y");
@@ -388,7 +376,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(typeOfSampleService.get("spec-1")).thenReturn(mockTypeOfSample);
         when(analysisService.insertAll(anyList())).thenReturn(Arrays.asList("analysis-1"));
 
-        List<String> result = tbSampleService.persistAnalysisData(form);
+        List<String> result = tbSampleService.persistAnalysisData(form, "si-1");
 
         assertEquals(1, result.size());
         assertEquals("analysis-1", result.get(0));
@@ -415,8 +403,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setReferringSiteCode("org-1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "202");
-
         Sample mockSample = new Sample();
         mockSample.setId("202");
 
@@ -431,7 +417,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(organizationService.get("org-1")).thenReturn(mockOrg);
         when(sampleOrganizationService.update(any(SampleOrganization.class))).thenReturn(existingSo);
 
-        String resultId = tbSampleService.persistSampleOrganizationData(form);
+        String resultId = tbSampleService.persistSampleOrganizationData(form, "202");
 
         assertEquals("so-1", resultId);
         verify(sampleOrganizationService).update(existingSo);
@@ -448,8 +434,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setReferringSiteCode("org-1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "202");
-
         Sample mockSample = new Sample();
         mockSample.setId("202");
 
@@ -461,7 +445,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(organizationService.get("org-1")).thenReturn(mockOrg);
         when(sampleOrganizationService.insert(any(SampleOrganization.class))).thenReturn("so-new");
 
-        String resultId = tbSampleService.persistSampleOrganizationData(form);
+        String resultId = tbSampleService.persistSampleOrganizationData(form, "202");
 
         assertEquals("so-new", resultId);
         verify(sampleOrganizationService).insert(sampleOrganizationCaptor.capture());
@@ -480,8 +464,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setReferringSiteCode("org-1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-
         Sample mockSample = new Sample();
         mockSample.setId("101");
 
@@ -492,7 +474,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(organizationService.get("org-1")).thenReturn(mockOrg);
         when(sampleOrganizationService.insert(any(SampleOrganization.class))).thenReturn("so-new");
 
-        String resultId = tbSampleService.persistSampleOrganizationData(form);
+        String resultId = tbSampleService.persistSampleOrganizationData(form, "101");
 
         assertEquals("so-new", resultId);
         verify(sampleOrganizationService).insert(sampleOrganizationCaptor.capture());
@@ -515,9 +497,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setSelectedTbMethod("M1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-        ReflectionTestUtils.setField(tbSampleService, "patientId", "500");
-
         ObservationHistoryType oht = new ObservationHistoryType();
         oht.setId("oht-1");
         when(observationHistoryTypeService.getByName(anyString())).thenReturn(oht);
@@ -530,7 +509,7 @@ public class TbSampleServicePersistSampleDataTest {
                 .thenReturn(Collections.singletonList(existingObs));
         when(observationHistoryService.update(any(ObservationHistory.class))).thenAnswer(i -> i.getArgument(0));
 
-        List<String> result = tbSampleService.persistObservations(form);
+        List<String> result = tbSampleService.persistObservations(form, "101", "500");
 
         assertEquals(7, result.size());
         verify(observationHistoryService, atLeastOnce()).update(existingObs);
@@ -550,9 +529,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setSelectedTbMethod("M1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-        ReflectionTestUtils.setField(tbSampleService, "patientId", "500");
-
         ObservationHistoryType oht = new ObservationHistoryType();
         oht.setId("oht-1");
         when(observationHistoryTypeService.getByName(anyString())).thenReturn(oht);
@@ -560,7 +536,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(observationHistoryService.getObservationHistoriesBySampleId("101")).thenReturn(Collections.emptyList());
         when(observationHistoryService.insert(any(ObservationHistory.class))).thenReturn("obs-new");
 
-        List<String> result = tbSampleService.persistObservations(form);
+        List<String> result = tbSampleService.persistObservations(form, "101", "500");
 
         assertEquals(7, result.size());
         verify(observationHistoryService, times(7)).insert(any(ObservationHistory.class));

@@ -93,23 +93,19 @@ public class TbSampleServiceImpl implements TbSampleService {
     @Autowired
     private IStatusService statusService;
 
-    private String sampleId;
-    private String patientId;
-    private String sampleItemId;
-
     @Transactional
     @Override
     public boolean persistTbData(SampleTbEntryForm form, HttpServletRequest request) {
         boolean isOK = false;
         try {
-            persistPatientData(form);
+            String patientId = persistPatientData(form).getId();
             createPatientIdentity(form, patientId);
-            sampleId = persistSampleData(form);
-            persistSampleHumanData(form);
-            sampleItemId = persistSampleItemData(form);
-            persistAnalysisData(form);
-            persistSampleOrganizationData(form);
-            persistObservations(form);
+            String sampleId = persistSampleData(form);
+            persistSampleHumanData(form, sampleId, patientId);
+            String sampleItemId = persistSampleItemData(form, sampleId);
+            persistAnalysisData(form, sampleItemId);
+            persistSampleOrganizationData(form, sampleId);
+            persistObservations(form, sampleId, patientId);
             isOK = true;
         } catch (Exception e) {
             isOK = false;
@@ -118,7 +114,7 @@ public class TbSampleServiceImpl implements TbSampleService {
         return isOK;
     }
 
-    List<String> persistObservations(SampleTbEntryForm formData) {
+    List<String> persistObservations(SampleTbEntryForm formData, String sampleId, String patientId) {
         List<ObservationHistory> existingList = observationHistoryService.getObservationHistoriesBySampleId(sampleId);
         Map<String, ObservationHistory> existingByType = new HashMap<>();
         if (existingList != null) {
@@ -131,24 +127,24 @@ public class TbSampleServiceImpl implements TbSampleService {
 
         List<String> resultIds = new ArrayList<>();
         persistObservation("TbOrderReason", ValueType.DICTIONARY, formData.getTbOrderReason(), formData.getSysUserId(),
-                existingByType, resultIds);
+                sampleId, patientId, existingByType, resultIds);
         persistObservation("TbDiagnosticReason", ValueType.DICTIONARY, formData.getTbDiagnosticReason(),
-                formData.getSysUserId(), existingByType, resultIds);
+                formData.getSysUserId(), sampleId, patientId, existingByType, resultIds);
         persistObservation("TbFollowupReason", ValueType.DICTIONARY, formData.getTbFollowupReason(),
-                formData.getSysUserId(), existingByType, resultIds);
+                formData.getSysUserId(), sampleId, patientId, existingByType, resultIds);
         persistObservation("TbSampleAspects", ValueType.DICTIONARY, formData.getTbAspect(), formData.getSysUserId(),
-                existingByType, resultIds);
+                sampleId, patientId, existingByType, resultIds);
         persistObservation("TbFollowupReasonPeriodLine1", ValueType.LITERAL, formData.getTbFollowupPeriodLine1(),
-                formData.getSysUserId(), existingByType, resultIds);
+                formData.getSysUserId(), sampleId, patientId, existingByType, resultIds);
         persistObservation("TbFollowupReasonPeriodLine2", ValueType.LITERAL, formData.getTbFollowupPeriodLine2(),
-                formData.getSysUserId(), existingByType, resultIds);
+                formData.getSysUserId(), sampleId, patientId, existingByType, resultIds);
         persistObservation("TbAnalysisMethod", ValueType.DICTIONARY, formData.getSelectedTbMethod(),
-                formData.getSysUserId(), existingByType, resultIds);
+                formData.getSysUserId(), sampleId, patientId, existingByType, resultIds);
         return resultIds;
     }
 
     private void persistObservation(String typeName, ValueType valueType, String value, String sysUserId,
-            Map<String, ObservationHistory> existingByType, List<String> resultIds) {
+            String sampleId, String patientId, Map<String, ObservationHistory> existingByType, List<String> resultIds) {
         String typeId = getObservationHistoryTypeId(typeName);
         if (typeId == null) {
             return;
@@ -187,8 +183,7 @@ public class TbSampleServiceImpl implements TbSampleService {
             patient.setBirthDate(DateUtil.convertStringDateToTruncatedTimestamp(formData.getPatientBirthDate()));
             patient.setGender(formData.getPatientGender());
             patient.setSysUserId(formData.getSysUserId());
-            patientId = patientService.insert(patient);
-            patient.setId(patientId);
+            patient.setId(patientService.insert(patient));
             return patient;
         } else {
             // update
@@ -197,9 +192,7 @@ public class TbSampleServiceImpl implements TbSampleService {
             oldPatient.setBirthDate(DateUtil.convertStringDateToTimestamp(formData.getPatientBirthDate() + " 00:00"));
             oldPatient.setGender(formData.getPatientGender());
             oldPatient.setSysUserId(formData.getSysUserId());
-            oldPatient = patientService.update(oldPatient);
-            patientId = oldPatient.getId();
-            return oldPatient;
+            return patientService.update(oldPatient);
         }
     }
 
@@ -315,7 +308,7 @@ public class TbSampleServiceImpl implements TbSampleService {
         }
     }
 
-    String persistSampleHumanData(SampleTbEntryForm formData) {
+    String persistSampleHumanData(SampleTbEntryForm formData, String sampleId, String patientId) {
         if (ObjectUtils.isNotEmpty(formData.getSampleId())) {
             SampleHuman lookup = new SampleHuman();
             lookup.setSampleId(sampleId != null ? sampleId : formData.getSampleId());
@@ -336,7 +329,7 @@ public class TbSampleServiceImpl implements TbSampleService {
         return sampleHumanService.insert(sampleHuman);
     }
 
-    String persistSampleItemData(SampleTbEntryForm formData) {
+    String persistSampleItemData(SampleTbEntryForm formData, String sampleId) {
         SampleItem item = new SampleItem();
         if (!ObjectUtils.isEmpty(sampleId)) {
             List<SampleItem> oldSampleItems = sampleItemService.getSampleItemsBySampleId(sampleId);
@@ -357,7 +350,7 @@ public class TbSampleServiceImpl implements TbSampleService {
         return sampleItemService.insert(item);
     }
 
-    List<String> persistAnalysisData(SampleTbEntryForm formData) {
+    List<String> persistAnalysisData(SampleTbEntryForm formData, String sampleItemId) {
         List<Analysis> analysisItems = new ArrayList<Analysis>();
         if (formData.getNewSelectedTests() != null) {
             for (String testId : formData.getNewSelectedTests()) {
@@ -382,7 +375,7 @@ public class TbSampleServiceImpl implements TbSampleService {
         return analysisService.insertAll(analysisItems);
     }
 
-    String persistSampleOrganizationData(SampleTbEntryForm formData) {
+    String persistSampleOrganizationData(SampleTbEntryForm formData, String sampleId) {
         if (ObjectUtils.isNotEmpty(formData.getSampleId())) {
             Sample sample = sampleService.get(formData.getSampleId());
             SampleOrganization existing = sample != null ? sampleOrganizationService.getDataBySample(sample) : null;
