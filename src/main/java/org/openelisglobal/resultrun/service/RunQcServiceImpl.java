@@ -201,9 +201,10 @@ public class RunQcServiceImpl implements RunQcService {
      * FR-C12: Fail if a control failed, or a blank or duplicate failed under a Hold
      * failure policy; No control if a kind the test requires per run is missing (a
      * run of one requires no blank or duplicate, FR-H4); Pass with warning if the
-     * only failures are blanks or duplicates under a Warn policy; Pass if what was
-     * recorded passes; Not required if nothing is required and nothing recorded. An
-     * item Not evaluated or Below LOQ counts as present.
+     * only failures are blanks or duplicates under a Warn policy; Not evaluated if
+     * any control was never judged or only unjudged items were recorded; Pass if
+     * what was recorded passes; Not required if nothing is required and nothing
+     * recorded. An item Not evaluated or Below LOQ counts as present.
      */
     static RunTestVerdict verdictOf(List<QCResult> controls, List<ResultRunQcItem> items, TestQcPolicy policy,
             boolean runOfOne) {
@@ -221,8 +222,9 @@ public class RunQcServiceImpl implements RunQcService {
         if (controls.isEmpty() && items.isEmpty()) {
             return RunTestVerdict.NOT_REQUIRED;
         }
-        if (controls.isEmpty()
-                && items.stream().noneMatch(item -> item.getEvaluation() == QcItemRules.Evaluation.PASS)) {
+        if (controls.stream().anyMatch(control -> control.getRunVerdict() != RunControlVerdict.PASS)
+                || (controls.isEmpty()
+                        && items.stream().noneMatch(item -> item.getEvaluation() == QcItemRules.Evaluation.PASS))) {
             return RunTestVerdict.NOT_EVALUATED;
         }
         return RunTestVerdict.PASS;
