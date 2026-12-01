@@ -84,6 +84,7 @@ import org.springframework.security.saml2.provider.service.registration.RelyingP
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrations;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
@@ -123,6 +124,11 @@ public class SecurityConfig {
      * alone.
      */
     public static final String[] BRIDGE_INGRESS_PATHS = { "/analyzer/fhir" };
+    /**
+     * Prebuilt module frontends served from the module JARs; authenticated session,
+     * no module URL mapping.
+     */
+    public static final String[] MODULE_ASSET_PAGES = { "/modules/**" };
 
     private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval';"
             + " connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
@@ -189,6 +195,17 @@ public class SecurityConfig {
                 .requestCache(requestCache -> requestCache.disable());
     }
 
+    /**
+     * Refuses script-bearing markup in request fields (see {@link SecurityFilter}).
+     * It runs after authorization, once this chain's character encoding and
+     * multipart filters have run, so fields are decoded the way the controllers
+     * read them. The analyzer ingress chains above do not get it: they carry raw
+     * instrument messages.
+     */
+    static void refuseMarkupInFields(HttpSecurity http) {
+        http.addFilterAfter(new SecurityFilter(), AuthorizationFilter.class);
+    }
+
     @Bean
     @Order(2)
     @ConditionalOnProperty(property = "org.itech.login.basic", havingValue = "true", matchIfMissing = true)
@@ -202,6 +219,7 @@ public class SecurityConfig {
         MultipartFilter multipartFilter = new MultipartFilter();
         multipartFilter.setServletContext(SpringContext.getBean(ServletContext.class));
         http.addFilterBefore(multipartFilter, CsrfFilter.class);
+        refuseMarkupInFields(http);
         // for all requests going to a http basic page, use this security configuration
         http.securityMatcher(new BasicAuthRequestedMatcher())
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
@@ -227,6 +245,7 @@ public class SecurityConfig {
         MultipartFilter multipartFilter = new MultipartFilter();
         multipartFilter.setServletContext(SpringContext.getBean(ServletContext.class));
         http.addFilterBefore(multipartFilter, CsrfFilter.class);
+        refuseMarkupInFields(http);
 
         // for all requests going to open pages, use this security configuration
         http.securityMatcher(OPEN_PAGES)
@@ -335,6 +354,7 @@ public class SecurityConfig {
         MultipartFilter multipartFilter = new MultipartFilter();
         multipartFilter.setServletContext(SpringContext.getBean(ServletContext.class));
         http.addFilterBefore(multipartFilter, CsrfFilter.class);
+        refuseMarkupInFields(http);
         OpenSaml4AuthenticationProvider authenticationProvider = new OpenSaml4AuthenticationProvider();
         Converter<ResponseToken, Saml2Authentication> delegate = OpenSaml4AuthenticationProvider
                 .createDefaultResponseAuthenticationConverter();
@@ -412,6 +432,7 @@ public class SecurityConfig {
         MultipartFilter multipartFilter = new MultipartFilter();
         multipartFilter.setServletContext(SpringContext.getBean(ServletContext.class));
         http.addFilterBefore(multipartFilter, CsrfFilter.class);
+        refuseMarkupInFields(http);
         // for all requests going to a http basic page, use this security configuration
         http.securityMatcher(new OAuthRequestedMatcher())
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
@@ -460,6 +481,7 @@ public class SecurityConfig {
         MultipartFilter multipartFilter = new MultipartFilter();
         multipartFilter.setServletContext(SpringContext.getBean(ServletContext.class));
         http.addFilterBefore(multipartFilter, CsrfFilter.class);
+        refuseMarkupInFields(http);
         http.authorizeHttpRequests(auth -> auth
                 // allow all users to access these pages no matter authentication status
                 .dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.INCLUDE, DispatcherType.ERROR)

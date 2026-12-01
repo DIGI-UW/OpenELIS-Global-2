@@ -19,7 +19,6 @@ import {
   Tab,
   Tabs,
   TabList,
-  Tag,
   InlineNotification,
   Stack,
 } from "@carbon/react";
@@ -60,6 +59,24 @@ const TILE_ICONS: Record<string, any> = {
   AVERAGE_TURN_AROUND_TIME: Time,
   DELAYED_TURN_AROUND: WarningSquareFilled,
 };
+
+/**
+ * Class names of a metric tile. Besides "dashboard-tile", each tile carries a
+ * modifier named after its metric type (ORDERS_IN_PROGRESS ->
+ * "dashboard-tile--orders-in-progress") and "dashboard-tile--zero" while its
+ * count is zero, so a site stylesheet can theme tiles through the custom
+ * properties documented in Dashboard.css.
+ */
+export const tileClassName = (type: string, value: unknown) => {
+  const classes = [
+    "dashboard-tile",
+    `dashboard-tile--${type.toLowerCase().replace(/_/g, "-")}`,
+  ];
+  if (value === 0 || (typeof value === "string" && value.trim() === "0")) {
+    classes.push("dashboard-tile--zero");
+  }
+  return classes.join(" ");
+};
 import { useState, useEffect, useContext, useRef } from "react";
 import {
   getFromOpenElisServer,
@@ -68,6 +85,7 @@ import {
 } from "../utils/Utils";
 import { FormattedMessage, useIntl } from "react-intl";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
+import ExtensionSlot from "../../modules/ExtensionSlot";
 import { NotificationContext } from "../layout/Layout";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 
@@ -163,7 +181,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const [selectedTile, setSelectedTile] = useState<Tile>(null);
   // Identifies the tile load in flight, so a superseded response is dropped.
   const latestRequest = useRef(0);
-  const [url, setUrl] = useState("");
   const { userSessionDetails } = useContext(
     UserSessionDetailsContext,
   ) as UserSessionDetails;
@@ -440,7 +457,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     setSelectedTile(tile);
   };
 
-  const renderCell = (cell, row) => {
+  const renderCell = (cell, _row) => {
     if (cell.info.header === "labNumber" && cell.value) {
       return (
         <TableCell key={cell.id}>
@@ -549,7 +566,11 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
 
   return (
     <>
-      {loading && <Loading description="Loading Dasboard..." />}
+      {loading && (
+        <Loading
+          description={intl.formatMessage({ id: "dashboard.loading" })}
+        />
+      )}
       {notificationVisible === true ? <AlertDialog /> : ""}
       {selectedTile == null ? (
         <div className="home-dashboard-container">
@@ -558,7 +579,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
             return (
               <ClickableTile
                 key={index}
-                className="dashboard-tile"
+                className={tileClassName(tile.type, tile.value)}
                 role="button"
                 onClick={() => openTile(tile)}
               >
@@ -591,6 +612,10 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
               </ClickableTile>
             );
           })}
+          <ExtensionSlot
+            name="home.dashboard.cards"
+            context={{ user: userSessionDetails }}
+          />
         </div>
       ) : (
         <div className="dashboard-view">

@@ -7,7 +7,7 @@ import {
   TextInput,
   Loading,
 } from "@carbon/react";
-import { React, useEffect, useState, useContext } from "react";
+import React, { useEffect, useState, useContext } from "react";
 import CustomDatePicker from "../common/CustomDatePicker";
 import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../utils/Utils";
@@ -15,7 +15,7 @@ import { NotificationContext } from "../layout/Layout";
 import { NotificationKinds, AlertDialog } from "../common/CustomNotification";
 
 const EOrderSearch = ({
-  setEOrders = (eOrders) => {
+  setEOrders = (_eOrders) => {
     console.debug("set EOrders default");
   },
   eOrderRef,

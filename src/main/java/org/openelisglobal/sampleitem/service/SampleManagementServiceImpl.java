@@ -20,8 +20,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService;
+import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.dao.SampleItemDAO;
@@ -88,8 +90,8 @@ public class SampleManagementServiceImpl implements SampleManagementService {
 
         // Step 3: Get all sample items for this sample with hierarchy eagerly loaded
         List<SampleItem> sampleItems = sampleItemDAO.getSampleItemsBySampleId(sample.getId());
-        System.out.println("SampleManagementServiceImpl.searchByAccessionNumber: Retrieved " + sampleItems.size()
-                + " sample items for accession number " + accessionNumber);
+        LogEvent.logDebug(this.getClass().getSimpleName(), "searchByAccessionNumber",
+                "Retrieved " + sampleItems.size() + " sample items for accession number " + accessionNumber);
 
         // Step 4: If hierarchy is needed, use getSampleItemsWithHierarchy for eager
         // loading
@@ -97,8 +99,8 @@ public class SampleManagementServiceImpl implements SampleManagementService {
             List<String> sampleItemIds = sampleItems.stream().map(SampleItem::getId).collect(Collectors.toList());
             sampleItems = sampleItemDAO.getSampleItemsWithHierarchy(sampleItemIds);
         }
-        System.out.println("SampleManagementServiceImpl.searchByAccessionNumber: Retrieved2 " + sampleItems.size()
-                + " sample items for accession number " + accessionNumber);
+        LogEvent.logDebug(this.getClass().getSimpleName(), "searchByAccessionNumber", "Loaded the hierarchy of "
+                + sampleItems.size() + " sample items for accession number " + accessionNumber);
         // Step 5: Convert entities to DTOs WITHIN transaction boundary
         List<SampleItemDTO> dtos = sampleItems.stream().map(item -> convertToDTO(item, includeTests))
                 .collect(Collectors.toList());
@@ -124,7 +126,11 @@ public class SampleManagementServiceImpl implements SampleManagementService {
             numberOfAliquots = 1;
         }
 
-        // Step 2: Validate quantity to transfer is positive
+        // Step 2: Validate quantity to transfer is positive and of a size that can
+        // be divided and stored without expanding an exponent into digits
+        if (totalQuantityToTransfer == null || !BoundedDecimal.isBounded(totalQuantityToTransfer)) {
+            throw new IllegalArgumentException("Quantity to transfer must be a plain decimal");
+        }
         if (totalQuantityToTransfer.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Quantity to transfer must be greater than 0");
         }
@@ -181,11 +187,12 @@ public class SampleManagementServiceImpl implements SampleManagementService {
         }
 
         // Step 7: Decrement parent's remaining quantity by total amount
+        SampleItem storedParent = sampleItemService.getStoredCopy(parent.getId());
         parent.decrementRemainingQuantity(totalQuantityToTransfer);
         parent.setSysUserId(sysUserId); // Set for audit trail
 
         // Step 8: Save all entities (parent update + all aliquots insert)
-        sampleItemService.update(parent);
+        sampleItemService.updateAgainst(parent, storedParent);
         for (SampleItem aliquot : createdAliquots) {
             sampleItemService.save(aliquot);
         }

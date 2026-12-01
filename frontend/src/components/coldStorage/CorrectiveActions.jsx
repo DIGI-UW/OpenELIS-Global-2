@@ -43,7 +43,7 @@ import {
   createDevice,
   createRoom,
 } from "./api";
-import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
+import { NotificationKinds } from "../common/CustomNotification";
 import { NotificationContext } from "../layout/Layout";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import { useIntl, FormattedMessage } from "react-intl";
@@ -262,7 +262,7 @@ function statusTag(status, isEdited = false) {
 
 export default function CorrectiveActions() {
   const intl = useIntl();
-  const { notificationVisible, setNotificationVisible, addNotification } =
+  const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   // The retract and create-device writes both require ADMIN, and a denial
@@ -400,7 +400,7 @@ export default function CorrectiveActions() {
       const items = normalizeArray(data);
       const normalizedActions = items.map(normalizeAction);
       setActions(normalizedActions);
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -437,7 +437,7 @@ export default function CorrectiveActions() {
           };
         });
       setDevices(mappedDevices);
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -451,7 +451,7 @@ export default function CorrectiveActions() {
       const data = await fetchUsers();
       const items = normalizeArray(data);
       setUsers(items || []);
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -624,7 +624,7 @@ export default function CorrectiveActions() {
       });
 
       loadCorrectiveActions();
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -674,7 +674,7 @@ export default function CorrectiveActions() {
       });
 
       loadCorrectiveActions();
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -749,7 +749,7 @@ export default function CorrectiveActions() {
       });
 
       loadDevices();
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -837,7 +837,7 @@ export default function CorrectiveActions() {
       });
 
       loadCorrectiveActions();
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -868,7 +868,6 @@ export default function CorrectiveActions() {
 
   return (
     <div style={{ padding: "1rem 0" }}>
-      {notificationVisible === true ? <AlertDialog /> : ""}
       {loading ? (
         <div>Loading corrective actions...</div>
       ) : (

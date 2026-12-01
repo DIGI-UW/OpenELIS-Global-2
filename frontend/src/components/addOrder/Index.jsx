@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   Button,
   InlineNotification,
@@ -38,6 +38,7 @@ import EQAOrderForm, {
   eqaSchemeMissing,
 } from "../eqa/EQAOrderForm";
 import EQAEnrollmentCoverageNotice from "../eqa/EQAEnrollmentCoverageNotice";
+import { xmlAttribute } from "../utils/xmlAttribute";
 import { FormattedMessage, useIntl } from "react-intl";
 import { createOrderEntryValidationSchema } from "../formModel/validationSchema/OrderEntryValidationSchema";
 import config from "../../config.json";
@@ -84,6 +85,7 @@ const Index = () => {
   const [isLoadingReferral, setIsLoadingReferral] = useState(false);
   const isEQAFromUrl =
     new URLSearchParams(window.location.search).get("isEQA") === "true";
+  const loadedReferralId = useRef(null);
   const [orderFormValues, setOrderFormValues] = useState(
     createSampleOrderFormValues,
   );
@@ -158,7 +160,10 @@ const Index = () => {
   }, [orderFormValues.sampleOrderItems.externalOrderNumber]);
 
   const checkOrderReferral = (externalOrderNumber) => {
-    if (externalOrderNumber) {
+    if (
+      externalOrderNumber &&
+      externalOrderNumber !== loadedReferralId.current
+    ) {
       getLabOrder(externalOrderNumber, processLabOrderSuccess);
     }
   };
@@ -303,6 +308,7 @@ const Index = () => {
           labNo: labNumber,
         },
       };
+      loadedReferralId.current = externalId;
       setOrderFormValues(newOrderFormValues);
       // A pure awaiting-specimen order carries no pre-bound sample types; keep
       // the blank sample entry so the Add Sample step stays usable while the
@@ -531,9 +537,6 @@ const Index = () => {
   }
 
   function getNodeNamesByTagName(elements, tag) {
-    let allTestsMap = {};
-    let panelTestsMap = {};
-
     if (elements[tag] === undefined) {
       return [];
     }
@@ -739,7 +742,7 @@ const Index = () => {
     );
     schema
       .validate(orderFormValues, { abortEarly: false })
-      .then((validData) => {
+      .then((_validData) => {
         setErrors([]);
       })
       .catch((errors) => {
@@ -802,7 +805,7 @@ const Index = () => {
               sampleItem.sampleXML?.sampleTemperature || "";
             const specimenOrigin = sampleItem.sampleXML?.specimenOrigin || "";
 
-            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${sampleItem.sampleXML.collector}' quantity='${sampleItem.sampleXML.quantity}' uom='${sampleItem.sampleXML.uom}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='${panels}' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds='' storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${storagePositionCoordinate}' gpsLatitude='${gpsLatitude}' gpsLongitude='${gpsLongitude}' gpsAccuracy='${gpsAccuracy}' gpsCaptureMethod='${gpsCaptureMethod}' collectionMethod='${collectionMethod}' sampleTemperature='${sampleTemperature}' specimenOrigin='${specimenOrigin}' numOrderLabels='${sampleItem.sampleXML?.numOrderLabels || 1}' numSpecimenLabels='${sampleItem.sampleXML?.numSpecimenLabels || 1}'/>`;
+            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${xmlAttribute(sampleItem.sampleXML.collector)}' quantity='${xmlAttribute(sampleItem.sampleXML.quantity)}' uom='${xmlAttribute(sampleItem.sampleXML.uom)}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='${panels}' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds='' storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${xmlAttribute(storagePositionCoordinate)}' gpsLatitude='${gpsLatitude}' gpsLongitude='${gpsLongitude}' gpsAccuracy='${gpsAccuracy}' gpsCaptureMethod='${xmlAttribute(gpsCaptureMethod)}' collectionMethod='${xmlAttribute(collectionMethod)}' sampleTemperature='${xmlAttribute(sampleTemperature)}' specimenOrigin='${xmlAttribute(specimenOrigin)}' numOrderLabels='${sampleItem.sampleXML?.numOrderLabels || 1}' numSpecimenLabels='${sampleItem.sampleXML?.numSpecimenLabels || 1}'/>`;
           }
           if (sampleItem.referralItems.length > 0) {
             // One payload entry per referred test, carrying scalar ids. The server

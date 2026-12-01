@@ -15,6 +15,7 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 import { NotificationContext } from "../layout/Layout";
 import { NotificationKinds } from "../common/CustomNotification";
+import { resolveApiErrorMessage } from "../utils/Utils";
 import {
   VectorDeconvolutionAPI,
   VectorSamplingSiteAPI,
@@ -40,10 +41,10 @@ const STRATEGIES = [
 
 const VectorInlineDeconPanel = ({
   specimens = [],
-  accessionNumber,
+  accessionNumber: _accessionNumber,
   vectorPoolId,
-  parentExternalId,
-  positiveTest,
+  parentExternalId: _parentExternalId,
+  positiveTest: _positiveTest,
   speciesById = {},
   onClose,
   onInitiated,
@@ -62,7 +63,7 @@ const VectorInlineDeconPanel = ({
   const [assignment, setAssignment] = useState({}); // specimenId → poolId (0 = unassigned)
   const [dragOver, setDragOver] = useState(null); // poolId currently hovered as drop target
   const [draggedId, setDraggedId] = useState(null); // specimenId actively being dragged
-  const [notes, setNotes] = useState("");
+  const [notes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const specimensWithSpecies = specimens.filter(
     (sp) => sp.vectorSpeciesId,
@@ -470,9 +471,11 @@ const VectorInlineDeconPanel = ({
         addNotification({
           kind: NotificationKinds.error,
           title: intl.formatMessage({ id: "notification.title" }),
-          message:
-            err.message ||
-            intl.formatMessage({ id: "vectorDec.error.initiateFailed" }),
+          message: resolveApiErrorMessage(
+            intl,
+            err.payload,
+            "vectorDec.error.initiateFailed",
+          ),
         });
         setNotificationVisible(true);
       })
