@@ -87,6 +87,8 @@
   <!-- OGC-1200 slice 10a: lab blanks and duplicates on a run, and what each run of a test must carry of them -->
   <include relativeToChangelogFile="true" file="054-result-run-qc-item.xml"/>
   <include relativeToChangelogFile="true" file="055-test-qc-policy-blank-duplicate.xml"/>
+  <!-- Durable attribution for manual Retry/Dismiss on undelivered analyzer results. -->
+  <include relativeToChangelogFile="true" file="056-analyzer-delivery-action.xml"/>
 
   <!-- Read-only FHIR interface: explicit resource-type reader permissions -->
   <include relativeToChangelogFile="true" file="027-fhir-read-permissions.xml"/>
@@ -98,4 +100,6 @@
   <include file="liquibase/3.5.x.x/125-amr-v2-environmental-migration.xml"/>
   <!-- #3983: remove legacy Reports-based WHONET export menu entry -->
   <include relativeToChangelogFile="true" file="051-remove-legacy-whonet-export.xml"/>
+  <!-- #4596: last_updated on storage_location_print_history for BaseObject optimistic locking -->
+  <include relativeToChangelogFile="true" file="057-print-history-add-last-updated.xml"/>
 </databaseChangeLog>
