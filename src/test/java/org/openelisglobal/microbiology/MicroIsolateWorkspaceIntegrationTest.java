@@ -742,6 +742,42 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertTrue(recorded.getStructuredData().contains("\"isolateId\":\"" + i.id() + "\""));
     }
 
+    @Test
+    public void referringASpecimenNamesItByExternalIdOrAccession() {
+        var request = minimalReferralRequest();
+        allowOnSource(request.testId);
+        String lab = organizations.get(request.referral.getReferredInstituteId()).getOrganizationName();
+        var aliquot = new SampleItem();
+        aliquot.setSample(source.getSample());
+        aliquot.setParentSampleItem(source);
+        aliquot.setTypeOfSample(source.getTypeOfSample());
+        aliquot.setSortOrder("2");
+        aliquot.setExternalId("M5-TUBE-" + UUID.randomUUID().toString().substring(0, 8));
+        aliquot.setStatusId(source.getStatusId());
+        aliquot.setSysUserId(writer);
+        sampleItems.insert(aliquot);
+
+        request.sampleItemId = aliquot.getId();
+        workspace.refer(c.getId(), request, writer);
+        request.sampleItemId = source.getId();
+        workspace.refer(c.getId(), request, writer);
+
+        var notes = activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "ISOLATE_REFERRED".equals(a.getActivityType())).toList();
+        assertEquals(
+                Set.of("Specimen " + aliquot.getExternalId() + " referred to " + lab,
+                        "Specimen " + source.getSample().getAccessionNumber() + " referred to " + lab),
+                notes.stream().map(MicroCaseActivity::getNote).collect(java.util.stream.Collectors.toSet()));
+        for (String id : List.of(aliquot.getId(), source.getId())) {
+            var referral = referrals.getWorkspaceReferrals(List.of(id)).getFirst();
+            assertEquals(1,
+                    notes.stream()
+                            .filter(a -> a.getStructuredData().contains("\"sampleItemId\":\"" + id + "\"")
+                                    && a.getStructuredData().contains("\"referralId\":\"" + referral.getId() + "\""))
+                            .count());
+        }
+    }
+
     private MicroCaseActivity activity(String type) {
         return activities.getByCaseId(c.getId()).stream().filter(a -> type.equals(a.getActivityType())).findFirst()
                 .orElseThrow();
