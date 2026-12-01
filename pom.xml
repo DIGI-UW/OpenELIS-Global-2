@@ -20,7 +20,7 @@
         <hibernate-search.version>6.1.8.Final</hibernate-search.version>
         <postgresql.version>42.7.12</postgresql.version>
         <log4j.version>2.25.5</log4j.version>
-        <springframework.version>6.2.19</springframework.version>
+        <springframework.version>7.0.9</springframework.version>
         <springsecurity.version>6.5.11</springsecurity.version>
         <!-- Module system contracts (module-contracts/), each released on its
             own cadence -->
@@ -728,7 +728,7 @@
         <dependency>
             <groupId>net.sf.jasperreports</groupId>
             <artifactId>jasperreports</artifactId>
-            <version>6.15.0</version>
+            <version>7.0.7</version>
             <exclusions>
                 <exclusion>
                     <groupId>org.bouncycastle</groupId>
