@@ -558,8 +558,13 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
         MockHttpServletRequest request = new MockHttpServletRequest();
         Sample sample = sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER);
         String otherItemStatusBefore = sampleItemService.get(OTHER_SAMPLE_ITEM_ID).getStatusId();
+        String removedItemStatusBefore = sampleItemService.get(EXISTING_SAMPLE_ITEM_ID).getStatusId();
+        clearSampleItemHistory(EXISTING_SAMPLE_ITEM_ID);
 
         sampleEditService.editSample(form, request, sample, true, SYS_USER_ID);
+
+        assertTrue("the removal is in the audit trail", sampleItemUpdateHistory(EXISTING_SAMPLE_ITEM_ID)
+                .contains("<statusId>" + removedItemStatusBefore + "</statusId>"));
 
         String canceledSampleStatus = SpringContext.getBean(IStatusService.class)
                 .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Canceled);
@@ -584,6 +589,53 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
                 updatedAnalyses.contains(EXISTING_ANALYSIS_ID));
         assertTrue("Updated list should carry the second analysis on the removed item",
                 updatedAnalyses.contains(SECOND_ANALYSIS_ON_SAME_ITEM_ID));
+    }
+
+    @Test
+    public void editSample_changingASampleItemsCollectionDate_isRecordedInTheAuditTrail() {
+        clearSampleItemHistory(EXISTING_SAMPLE_ITEM_ID);
+        SampleEditForm form = createBaseForm();
+        SampleEditItem row = new SampleEditItem();
+        row.setAccessionNumber(ACCESSION_NUMBER + "-1");
+        row.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+        row.setAnalysisId(EXISTING_ANALYSIS_ID);
+        row.setSampleItemChanged(true);
+        row.setCollectionDate("15/02/2024");
+        row.setCollectionTime("10:30");
+        form.getExistingTests().add(row);
+
+        sampleEditService.editSample(form, new MockHttpServletRequest(),
+                sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+        assertTrue("the new collection date is in the audit trail",
+                sampleItemUpdateHistory(EXISTING_SAMPLE_ITEM_ID).contains("<collectionDate>"));
+    }
+
+    @Test
+    public void highestSortOrder_countsARemovedSample() throws Exception {
+        executeDataSetWithStateManagement(REMOVE_SAMPLE_DATASET_XML);
+        String canceled = SpringContext.getBean(IStatusService.class)
+                .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Canceled);
+        jdbcTemplate.update("UPDATE clinlims.sample_item SET status_id = ? WHERE id = " + OTHER_SAMPLE_ITEM_ID,
+                Integer.valueOf(canceled));
+        String sampleId = sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER).getId();
+
+        assertEquals("the removed sample's number is still taken", 2, sampleItemService.getHighestSortOrder(sampleId));
+    }
+
+    private void clearSampleItemHistory(String sampleItemId) {
+        jdbcTemplate.update(
+                "DELETE FROM clinlims.history WHERE reference_id = ? AND reference_table ="
+                        + " (SELECT id FROM clinlims.reference_tables WHERE upper(name) = 'SAMPLE_ITEM')",
+                Integer.valueOf(sampleItemId));
+    }
+
+    private String sampleItemUpdateHistory(String sampleItemId) {
+        return String.join("\n", jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h JOIN clinlims.reference_tables r"
+                        + " ON r.id = h.reference_table WHERE upper(r.name) = 'SAMPLE_ITEM' AND h.reference_id = ?"
+                        + " AND h.activity = 'U'",
+                String.class, Integer.valueOf(sampleItemId)));
     }
 
     @Test
