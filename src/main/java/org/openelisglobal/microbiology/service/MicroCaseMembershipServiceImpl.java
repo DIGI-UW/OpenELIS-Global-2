@@ -24,6 +24,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCaseSplit;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.sampletyperequest.valueholder.SampleTypeRequest;
+import org.openelisglobal.test.service.TestService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,11 +40,12 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
     private final MicroCaseAnalysisService caseAnalysisService;
     private final AnalysisService analysisService;
     private final ResultService resultService;
+    private final TestService testService;
 
     public MicroCaseMembershipServiceImpl(MicroCaseDAO caseDAO, MicroCaseSampleDAO sampleDAO,
             MicroCaseRequestDAO requestDAO, MicroCaseSplitDAO splitDAO, MicroCaseActivityDAO activityDAO,
             MicroCaseAnalysisDAO caseAnalysisDAO, MicroCaseAnalysisService caseAnalysisService,
-            AnalysisService analysisService, ResultService resultService) {
+            AnalysisService analysisService, ResultService resultService, TestService testService) {
         this.caseDAO = caseDAO;
         this.sampleDAO = sampleDAO;
         this.requestDAO = requestDAO;
@@ -53,6 +55,7 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         this.caseAnalysisService = caseAnalysisService;
         this.analysisService = analysisService;
         this.resultService = resultService;
+        this.testService = testService;
     }
 
     @Override
@@ -86,7 +89,9 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         ownership.setRequestedAt(now());
         ownership.setRequestedBy(actor);
         requestDAO.insert(ownership);
-        record(caseId, "REQUEST_OWNED", actor, ownership.getId());
+        record(caseId, "REQUEST_OWNED", actor,
+                testName(testId) + " requested on " + request.getTypeOfSample().getDescription(),
+                json("requestId", ownership.getId(), "testId", testId));
         return ownership;
     }
 
@@ -156,7 +161,9 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         ownership.setSampleItemId(sampleItemId);
         ownership.setAnalysisId(analysisId);
         requestDAO.update(ownership);
-        record(microCase.getId(), "REQUEST_FULFILLED", actor, ownership.getId());
+        record(microCase.getId(), "REQUEST_FULFILLED", actor,
+                testName(ownership.getTestId()) + " collected on specimen " + specimenLabel(sample),
+                json("requestId", ownership.getId(), "sampleItemId", sampleItemId, "analysisId", analysisId));
         return ownership;
     }
 
@@ -192,7 +199,7 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         ownership.setCancelledBy(actor);
         ownership.setCancellationReason(reason);
         requestDAO.update(ownership);
-        record(ownership.getCaseId(), "REQUEST_CANCELLED", actor, reason);
+        record(ownership.getCaseId(), "REQUEST_CANCELLED", actor, reason, null);
     }
 
     @Override
@@ -217,7 +224,8 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
             microCase.setSampleItemId(sample.getId());
             caseDAO.update(microCase);
         }
-        record(microCase.getId(), "SAMPLE_JOINED", actor, sample.getId());
+        record(microCase.getId(), "SAMPLE_JOINED", actor, "Specimen " + specimenLabel(sample) + " attached",
+                json("sampleItemId", sample.getId()));
         return member;
     }
 
@@ -275,13 +283,32 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         return new Timestamp(System.currentTimeMillis());
     }
 
-    private void record(String caseId, String type, String actor, String note) {
+    private String testName(String testId) {
+        return testService.get(testId).getLocalizedName();
+    }
+
+    private static String specimenLabel(SampleItem sample) {
+        return sample.getExternalId() == null || sample.getExternalId().isBlank()
+                ? sample.getSample().getAccessionNumber() + "-" + sample.getSortOrder()
+                : sample.getExternalId();
+    }
+
+    private static String json(String... keysAndValues) {
+        var fields = new java.util.StringJoiner(",", "{", "}");
+        for (int k = 0; k < keysAndValues.length; k += 2)
+            if (keysAndValues[k + 1] != null)
+                fields.add("\"" + keysAndValues[k] + "\":\"" + keysAndValues[k + 1] + "\"");
+        return fields.toString();
+    }
+
+    private void record(String caseId, String type, String actor, String note, String structuredData) {
         MicroCaseActivity event = new MicroCaseActivity();
         event.setCaseId(caseId);
         event.setActivityType(type);
         event.setPerformedBy(actor);
         event.setOccurredAt(now());
         event.setNote(note);
+        event.setStructuredData(structuredData);
         activityDAO.insert(event);
     }
 

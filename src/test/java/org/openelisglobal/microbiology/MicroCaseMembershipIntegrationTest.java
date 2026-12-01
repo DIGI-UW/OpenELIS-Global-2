@@ -10,6 +10,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.localization.service.LocalizationService;
+import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.form.MicroCaseDetailForm;
@@ -44,6 +46,10 @@ public class MicroCaseMembershipIntegrationTest extends BaseWebContextSensitiveT
     private MicroCaseAnalysisDAO links;
     @Autowired
     private MicroCaseMembershipService membership;
+    @Autowired
+    private MicroCaseActivityDAO activities;
+    @Autowired
+    private LocalizationService localizationService;
     @Autowired
     private MicroCaseService caseService;
     @Autowired
@@ -102,6 +108,38 @@ public class MicroCaseMembershipIntegrationTest extends BaseWebContextSensitiveT
                 em.createQuery("select count(s) from SampleItem s", Long.class).getSingleResult());
         assertTrue(membership.getCaseSamples(microCase.getId()).isEmpty());
         assertEquals(1, membership.getCaseRequests(microCase.getId()).size());
+    }
+
+    @Test
+    public void membershipActivityNotesNameTheTestAndSpecimenAndKeepIdsInStructuredData() {
+        Localization name = new Localization();
+        name.setDescription("Urine culture");
+        name.setEnglish("Urine culture");
+        name.setSysUserId(actor);
+        localizationService.insert(name);
+        test.setLocalizedTestName(name);
+        em.flush();
+        MicroCaseRequest owned = membership.ownRequest(microCase.getId(), request.getId(), test.getId(),
+                MicroCaseRole.DIRECT, false, actor);
+        Analysis analysis = fixtures.createAnalysis(sample, test);
+        membership.fulfillRequest(owned.getId(), sample.getId(), analysis.getId(), actor);
+        em.flush();
+
+        String testName = "Urine culture";
+        String specimen = sample.getSample().getAccessionNumber() + "-1";
+        java.util.Map<String, MicroCaseActivity> byType = activities.getByCaseId(microCase.getId()).stream()
+                .collect(java.util.stream.Collectors.toMap(MicroCaseActivity::getActivityType, a -> a));
+
+        MicroCaseActivity requested = byType.get("REQUEST_OWNED");
+        assertEquals(testName + " requested on " + sample.getTypeOfSample().getDescription(), requested.getNote());
+        assertTrue(requested.getStructuredData(), requested.getStructuredData().contains(owned.getId()));
+        MicroCaseActivity joined = byType.get("SAMPLE_JOINED");
+        assertEquals("Specimen " + specimen + " attached", joined.getNote());
+        assertTrue(joined.getStructuredData(), joined.getStructuredData().contains(sample.getId()));
+        MicroCaseActivity fulfilled = byType.get("REQUEST_FULFILLED");
+        assertEquals(testName + " collected on specimen " + specimen, fulfilled.getNote());
+        assertTrue(fulfilled.getStructuredData(), fulfilled.getStructuredData().contains(owned.getId())
+                && fulfilled.getStructuredData().contains(analysis.getId()));
     }
 
     @Test
