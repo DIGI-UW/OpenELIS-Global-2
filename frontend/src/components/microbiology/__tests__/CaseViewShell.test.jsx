@@ -112,6 +112,28 @@ describe("canonical case workspace", () => {
     setup();
     expect(await screen.findByText("Program not set")).toBeInTheDocument();
   });
+  test("sums up set-collected bottles in the header with their sites", async () => {
+    const bottle = (id, cultureSetNumber, bodySite) => ({
+      id,
+      label: `M9-001-${id}`,
+      specimenType: "Blood",
+      bodySite,
+      collectedInSets: true,
+      cultureSetNumber,
+    });
+    setup("", {
+      samples: [
+        bottle("1", 1, "Left arm"),
+        bottle("2", 1, "Left arm"),
+        bottle("3", 2, "Right arm"),
+        bottle("4", 2, "Right arm"),
+      ],
+    });
+    const sets = await screen.findByRole("region", { name: "Culture sets" });
+    expect(sets).toHaveTextContent("2 sets, 4 bottles");
+    expect(sets).toHaveTextContent("Set 1: Left arm");
+    expect(sets).toHaveTextContent("Set 2: Right arm");
+  });
   test("names the case's Program instead of the not-set text", async () => {
     setup("", {
       programId: "7",

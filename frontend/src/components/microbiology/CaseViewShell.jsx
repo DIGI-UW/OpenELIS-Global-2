@@ -43,6 +43,7 @@ import "./MicrobiologyCaseView.css";
 import CaseQuestionnaire from "./CaseQuestionnaire";
 import OrderDetailPanel from "./OrderDetailPanel";
 import CaseStatusTags from "./CaseStatusTags";
+import CultureSetSummary from "./CultureSetSummary";
 import CaseReleaseActions from "./CaseReleaseActions";
 import { getMicrobiologyCurrentStep } from "./MicrobiologyCaseState";
 import CaseContextEditor from "./CaseContextEditor";
@@ -469,6 +470,7 @@ export default function CaseViewShell({
                         ),
                       ].join("; ")}
                     </p>
+                    <CultureSetSummary specimens={detail.samples} />
                   </Column>
                   <Column lg={4} md={4} sm={4}>
                     <p className="cds--label">
