@@ -120,7 +120,7 @@ export function MicrobiologyReportBlock({ report }) {
                       </TableCell>
                       <TableCell>
                         {t(`interpretation.${row.interpretation}`)}
-                        {row.manualInterpretation && " *"}
+                        {row.manualInterpretation && " †"}
                       </TableCell>
                       <TableCell>
                         {!row.manualInterpretation &&
@@ -138,7 +138,7 @@ export function MicrobiologyReportBlock({ report }) {
         ))}
         {report.isolates.some((isolate) =>
           isolate.susceptibilities.some((row) => row.manualInterpretation),
-        ) && <p>* {t("manualInterpretation")}</p>}
+        ) && <p>† {t("manualInterpretation")}</p>}
       </section>
       <section>
         <h4>{t("additional")}</h4>
