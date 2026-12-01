@@ -153,7 +153,9 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     private MicroWorklistPageForm getReviewedAstWorklistPage(MicroWorklistQueryForm query) {
         MicroReviewedAstWorklistQuery reviewedQuery = new MicroReviewedAstWorklistQuery(query.stage, query.urgency,
                 query.due, query.q, query.sort, (query.page - 1) * query.pageSize, query.pageSize,
-                query.permittedLabUnitIds);
+                query.permittedLabUnitIds,
+                query.from.isEmpty() ? null : Timestamp.valueOf(LocalDate.parse(query.from).atStartOfDay()),
+                query.to.isEmpty() ? null : Timestamp.valueOf(LocalDate.parse(query.to).plusDays(1).atStartOfDay()));
         List<MicroReviewedAstWorklistRow> selected = astRunDAO.getReviewedWorklistPage(reviewedQuery);
         List<MicroCase> cases = selected.stream().map(MicroReviewedAstWorklistRow::microCase).collect(
                 Collectors.toMap(MicroCase::getId, Function.identity(), (first, ignored) -> first, LinkedHashMap::new))
@@ -300,8 +302,10 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         normalized.permittedLabUnitIds = query.permittedLabUnitIds;
         normalized.grain = AST_GRAIN.equals(query.grain) ? AST_GRAIN : CULTURES_GRAIN;
         normalized.status = statusForGrain(normalized.grain, query.status);
-        normalized.from = AST_GRAIN.equals(normalized.grain) ? filterDate(query.from) : "";
-        normalized.to = AST_GRAIN.equals(normalized.grain) ? filterDate(query.to) : "";
+        boolean periodApplies = AST_GRAIN.equals(normalized.grain)
+                && List.of("reviewed", "all").contains(normalized.status);
+        normalized.from = periodApplies ? filterDate(query.from) : "";
+        normalized.to = periodApplies ? filterDate(query.to) : "";
         normalized.specimen = AST_GRAIN.equals(normalized.grain) ? filterValues(query.specimen) : List.of();
         normalized.organism = AST_GRAIN.equals(normalized.grain) ? filterValues(query.organism) : List.of();
         normalized.origin = AST_GRAIN.equals(normalized.grain) ? filterValues(query.origin) : List.of();

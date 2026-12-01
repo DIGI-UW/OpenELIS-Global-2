@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import java.math.BigDecimal;
 import java.sql.Date;
@@ -238,6 +239,35 @@ public class MicroAstIntegrationTest extends BaseWebContextSensitiveTest {
         page = worklistService.getWorklistPage(query);
         assertEquals(1, page.total);
         assertEquals(inProgress.getId(), page.rows.get(0).astRunId);
+    }
+
+    @Test
+    public void activeAstStatusesIgnoreThePeriodWhileReviewedAndAllKeepIt() {
+        String actor = fixtures.defaultUserId();
+        MicroCase open = fixtures.prepareAstCase(caseService.createOrGetCase(sampleItemId, methodId, actor), actor);
+        collectedOn(sampleItemId);
+        MicroAstRun inProgress = astService.startRun(identified(open, "ISO-1").getId(), referenceData.panel().getId(),
+                referenceData.standard().getId(), actor);
+        reviewedRun(identified(open, "ISO-2"));
+
+        MicroWorklistQueryForm query = new MicroWorklistQueryForm();
+        query.grain = "ast";
+        query.from = "2026-03-11";
+        query.to = "2026-03-31";
+        query.permittedLabUnitIds = java.util.Set.of(open.getLabUnitId());
+        for (String status : List.of("", "in-progress")) {
+            query.status = status;
+            MicroWorklistPageForm page = worklistService.getWorklistPage(query);
+            assertEquals(status, List.of(inProgress.getId()), page.rows.stream().map(row -> row.astRunId).toList());
+            assertEquals(status, 1, page.summary.astInQueue);
+            assertEquals(status, 1, page.summary.astInProgress);
+        }
+        for (String status : List.of("reviewed", "all")) {
+            query.status = status;
+            MicroWorklistPageForm page = worklistService.getWorklistPage(query);
+            assertEquals(status, 0, page.total);
+            assertTrue(status, page.rows.isEmpty());
+        }
     }
 
     private void collectedOn(String id) {
