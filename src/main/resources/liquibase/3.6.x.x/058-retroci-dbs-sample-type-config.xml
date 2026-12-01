@@ -22,7 +22,7 @@
       <column name="id" valueSequenceNext="site_information_seq"/>
       <column name="name" value="retroci.dbs.sampleType"/>
       <column name="value" value="DBS"/>
-      <column name="description" value="Default clinical sample type identifier or local abbreviation for RetroCI DBS accessions (only used on RetroCI installations)"/>
+      <column name="description" value="Sample type (id, local abbreviation or name) for LDBS accessions on RetroCI sites; not used elsewhere"/>
       <column name="value_type" value="text"/>
       <column name="domain_id" valueComputed="(SELECT id FROM site_information_domain WHERE name = 'siteIdentity')"/>
       <column name="encrypted" value="false"/>
