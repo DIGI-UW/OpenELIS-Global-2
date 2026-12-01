@@ -110,6 +110,10 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         }
         String name = maxLength(requireText(request.displayName, "Name"), 255, "Name");
         String code = normalizeOrganismCode(request.whonetCode);
+        String protocol = requireText(request.susceptibilityProtocol, "Susceptibility protocol");
+        if (Stream.of(MicroTbResistanceClassifier.Protocol.values()).map(Enum::name).noneMatch(protocol::equals)) {
+            throw new IllegalArgumentException("Susceptibility protocol must be GENERAL, TB or NTM");
+        }
         assertAvailable(organismDAO.findByDisplayNameIgnoreCase(name), id, "Organism name is already in use");
         assertAvailable(organismDAO.findByWhonetCodeIgnoreCase(code), id, "WHONET code is already in use");
 
@@ -120,8 +124,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         organism.setWhonetCode(code);
         organism.setOclCode(maxLength(trimToNull(request.oclCode), 100, "OCL code"));
         organism.setOrganismGroup(maxLength(trimToNull(request.organismGroup), 100, "Organism group"));
-        organism.setSusceptibilityProtocol(
-                MicroTbResistanceClassifier.Protocol.valueOf(request.susceptibilityProtocol).name());
+        organism.setSusceptibilityProtocol(protocol);
         organism.setGramStain(maxLength(trimToNull(request.gramStain), 20, "Gram stain"));
         String significance = trimToNull(request.initialSignificance);
         significance = significance == null ? null : significance.toUpperCase(Locale.ROOT);

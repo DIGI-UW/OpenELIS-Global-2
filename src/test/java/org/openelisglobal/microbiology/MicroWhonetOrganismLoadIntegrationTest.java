@@ -182,6 +182,21 @@ public class MicroWhonetOrganismLoadIntegrationTest extends BaseWebContextSensit
     }
 
     @Test
+    public void susceptibilityProtocolIsRequiredAndOneOfTheEnumValues() {
+        MicroOrganismAdminForm form = admin.getOrganism("lab-klebsiella");
+        form.susceptibilityProtocol = null;
+        assertEquals("Susceptibility protocol is required", refusal(form));
+        form.susceptibilityProtocol = " ";
+        assertEquals("Susceptibility protocol is required", refusal(form));
+        form.susceptibilityProtocol = "BANANA";
+        assertEquals("Susceptibility protocol must be GENERAL, TB or NTM", refusal(form));
+
+        form.susceptibilityProtocol = "TB";
+        admin.saveOrganism(form.id, form, "1");
+        assertEquals("TB", organisms.get("lab-klebsiella").orElseThrow().getSusceptibilityProtocol());
+    }
+
+    @Test
     public void aValueLongerThanItsColumnIsRefusedNamingTheField() {
         MicroOrganismAdminForm form = admin.getOrganism("lab-klebsiella");
         form.organismGroup = "x".repeat(101);
