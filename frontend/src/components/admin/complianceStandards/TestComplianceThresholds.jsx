@@ -599,12 +599,11 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
     const targetLabel = unlinkTarget.parameterCode || unlinkTarget.displayName;
     deleteFromOpenElisServer(
       `/rest/compliance/thresholds/${unlinkTarget.id}`,
-      (resp) => {
-        // deleteFromOpenElisServer fires the callback regardless of HTTP
-        // outcome; treat anything non-2xx as a failure so the admin learns
-        // the row is still linked. The conflict path (BR-002 / BR-003)
-        // returns 409 and the row stays in place.
-        const ok = !resp || resp === true || (resp.status && resp.status < 300);
+      (status) => {
+        // deleteFromOpenElisServer passes the numeric HTTP status code (0 on
+        // network failure); only 2xx confirms the threshold was unlinked, while
+        // non-2xx (e.g., 409 BR-002 / BR-003 conflict) keeps the row in place.
+        const ok = typeof status === "number" && status >= 200 && status < 300;
         setUnlinkTarget(null);
         if (ok) {
           toast(
