@@ -299,6 +299,7 @@
   "error.labUnit.name.duplicate": "This lab unit name already exists",
   "error.labUnit.name.maxLength": "Name must be {max} characters or less",
   "error.request.unreadable": "Nothing was saved: the server did not accept one of the values sent. Check the form and try again.",
+  "error.request.markupNotAllowed": "Nothing was saved: a field contains HTML or script markup, which is not allowed. Remove it and try again.",
   "error.labUnit.name.required": "Name is required",
   "heading.labUnit.add": "Add New Lab Unit",
   "heading.labUnit.editing": "Editing: {name}",

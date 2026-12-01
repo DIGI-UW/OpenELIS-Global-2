@@ -37,6 +37,7 @@ import {
   todayLocalIso,
 } from "./dateUtils";
 import { restoreRemovedTests } from "./cancelReasons";
+import { xmlAttribute } from "../utils/xmlAttribute";
 
 /**
  * OrderContext - Shared state for the decoupled sample collection workflow.
@@ -144,13 +145,6 @@ export const EMPTY_PROGRESS = {
   cancelledAt: null,
   cancelReason: null,
 };
-
-/** An XML attribute value: the characters XML reserves, escaped. */
-const xmlAttribute = (value) =>
-  String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/'/g, "&apos;");
 
 export const sampleObject = {
   index: 0,
