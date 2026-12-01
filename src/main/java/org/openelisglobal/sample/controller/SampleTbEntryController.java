@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import org.apache.commons.lang3.ObjectUtils;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
 import org.openelisglobal.common.util.DateUtil;
@@ -194,7 +195,7 @@ public class SampleTbEntryController extends BaseSampleEntryController {
             response.put("tests", testsList);
             response.put("panels", newPanelsList);
         } catch (Exception e) {
-            e.printStackTrace();
+            LogEvent.logError(e.getMessage(), e);
         }
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
