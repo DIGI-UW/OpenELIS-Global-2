@@ -55,4 +55,10 @@ public interface ObservationHistoryService extends BaseObjectService<Observation
      * unknown.
      */
     List<ObservationHistory> getObservationHistoriesByType(ObservationType type);
+
+    /**
+     * A copy of the observation as stored, to pass to {@code updateAgainst} after
+     * the loaded observation is changed in place.
+     */
+    ObservationHistory getStoredCopy(String observationHistoryId);
 }
