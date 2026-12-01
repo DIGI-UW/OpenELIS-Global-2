@@ -52,6 +52,10 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroBenchService benchWorkspace;
     @Autowired
+    private MicroBenchPrintService benchPrint;
+    @Autowired
+    private org.openelisglobal.workplan.dao.WorkplanPrintRecordDAO printRecords;
+    @Autowired
     private MicroCaseAnalysisDAO caseAnalyses;
     @Autowired
     private MicroCaseMembershipService membership;
@@ -211,6 +215,97 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         r.inoculatedAt = Timestamp
                 .from(Instant.now().minusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
         return r;
+    }
+
+    @Test
+    public void benchSheetPrintsSiteFormattedTimesAndNoInternalValues() throws Exception {
+        var plain = request();
+        plain.checkIntervalHours = null;
+        var unchecked = service.inoculate(microCase.getId(), plain, actor).get(0);
+        var checked = service.inoculate(microCase.getId(), request(), actor).stream()
+                .filter(row -> !row.id.equals(unchecked.id)).findFirst().orElseThrow();
+        var request = new MicroBenchPrintForm();
+        request.labUnitId = microCase.getLabUnitId();
+        request.caseIds = List.of(microCase.getId());
+        request.cultureIds = List.of(unchecked.id, checked.id);
+
+        var sheet = benchPrint.print(request, actor);
+
+        String text;
+        try (var reader = new org.openpdf.text.pdf.PdfReader(benchPrint.open(sheet.id(), actor))) {
+            text = new org.openpdf.text.pdf.parser.PdfTextExtractor(reader).getTextFromPage(1);
+        }
+        assertFalse(text, text.contains("null"));
+        assertFalse(text, text.replaceAll("\\s", "").contains(microCase.getId()));
+        assertFalse(text, java.util.regex.Pattern.compile("\\d{2}:\\d{2}:\\d{2}\\.\\d").matcher(text).find());
+        assertTrue(text, text.contains(
+                org.openelisglobal.common.util.DateUtil.convertTimestampToStringDateAndTime(sheet.printedAt())));
+        assertTrue(text, text.contains(
+                org.openelisglobal.common.util.DateUtil.convertTimestampToStringDateAndTime(unchecked.inoculatedAt)));
+        assertTrue(text, text.contains("8 hours"));
+    }
+
+    @Test
+    public void benchSheetPrintsTheChosenCultureWithItsAliquotSpecimenAndOnlyItsTests() throws Exception {
+        var aliquotType = fixtures.createTypeOfSample();
+        var aliquot = additionalSource(specimen, 2);
+        aliquot.setTypeOfSample(aliquotType);
+        sampleItems.update(aliquot);
+        pendingCulture(specimen);
+        pendingCulture(aliquot);
+        String aliquotTest = caseAnalyses.getAnalyses(microCase.getId()).stream()
+                .filter(a -> aliquot.getId().equals(a.getSampleItem().getId())).findFirst().orElseThrow().getTest()
+                .getId();
+        create();
+        var request = new MicroBenchPrintForm();
+        request.labUnitId = microCase.getLabUnitId();
+        request.caseIds = List.of(microCase.getId());
+        request.awaitingInoculation = true;
+
+        var pending = printedRows(benchPrint.print(request, actor));
+        assertEquals(1, pending.size());
+        assertTrue(pending.get(0).get("cultureId").isNull());
+        assertEquals(aliquot.getId(), pending.get(0).get("sampleItemId").asText());
+
+        var next = request();
+        next.sourceSampleItemId = aliquot.getId();
+        var second = service.inoculate(microCase.getId(), next, actor).stream()
+                .filter(row -> row.containerIdentifier.equals(next.containerIdentifier)).findFirst().orElseThrow();
+        assertThrows(IllegalArgumentException.class, () -> benchPrint.print(request, actor));
+        request.awaitingInoculation = false;
+        request.cultureIds = List.of(second.id);
+
+        var printed = printedRows(benchPrint.print(request, actor));
+        assertEquals(1, printed.size());
+        assertEquals(second.id, printed.get(0).get("cultureId").asText());
+        assertEquals(aliquot.getId(), printed.get(0).get("sampleItemId").asText());
+        assertEquals(aliquotType.getDescription(), printed.get(0).get("specimenType").asText());
+        assertEquals(1, printed.get(0).get("cultureTests").size());
+        assertEquals(aliquotTest, printed.get(0).get("cultureTests").get(0).get("id").asText());
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode printedRows(MicroBenchPrintForm.SavedSheet sheet) throws Exception {
+        return new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(printRecords.get(sheet.id()).orElseThrow().getSnapshot()).get("rows");
+    }
+
+    @Test
+    public void openingABenchSheetReplaysItsBytesAfterTheCaseChanges() {
+        create();
+        var request = new MicroBenchPrintForm();
+        request.labUnitId = microCase.getLabUnitId();
+        request.caseIds = List.of(microCase.getId());
+        var sheet = benchPrint.print(request, actor);
+        byte[] original = benchPrint.open(sheet.id(), actor);
+        assertEquals("%PDF", new String(original, 0, 4, java.nio.charset.StandardCharsets.US_ASCII));
+
+        var sample = specimen.getSample();
+        sample.setAccessionNumber("CHANGED" + UUID.randomUUID().toString().substring(0, 8));
+        em.merge(sample);
+        em.flush();
+
+        assertArrayEquals(original, benchPrint.open(sheet.id(), actor));
+        assertThrows(AccessDeniedException.class, () -> benchPrint.open(sheet.id(), outsider));
     }
 
     private MicroCultureForm create() {
