@@ -1047,14 +1047,14 @@ public class ReportQueueServiceImpl implements ReportQueueService {
                     .decode(now.getStructuredContent()).isolates) {
                 MicroPatientReportForm.Isolate old = before.remove(isolateKey(isolate));
                 if (old == null) {
-                    added.add(isolate.organism());
+                    added.add(isolateName(isolate));
                     continue;
                 }
                 Map<String, MicroPatientReportForm.Susceptibility> oldRows = new LinkedHashMap<>();
                 old.susceptibilities().forEach(row -> oldRows.put(row.antibioticId(), row));
                 for (MicroPatientReportForm.Susceptibility row : isolate.susceptibilities()) {
                     MicroPatientReportForm.Susceptibility oldRow = oldRows.remove(row.antibioticId());
-                    String name = isolate.organism() + ", " + row.agent();
+                    String name = isolateName(isolate) + ", " + row.agent();
                     if (oldRow == null) {
                         added.add(name);
                     } else if (!nullToEmpty(oldRow.interpretation()).equals(nullToEmpty(row.interpretation()))) {
@@ -1062,10 +1062,14 @@ public class ReportQueueServiceImpl implements ReportQueueService {
                                 category(oldRow.interpretation()), category(row.interpretation()) }));
                     }
                 }
-                oldRows.values().forEach(row -> removed.add(isolate.organism() + ", " + row.agent()));
+                oldRows.values().forEach(row -> removed.add(isolateName(isolate) + ", " + row.agent()));
             }
-            before.values().forEach(isolate -> removed.add(isolate.organism()));
+            before.values().forEach(isolate -> removed.add(isolateName(isolate)));
         }
+    }
+
+    private static String isolateName(MicroPatientReportForm.Isolate isolate) {
+        return isolate.label() + " " + isolate.organism();
     }
 
     private static String isolateKey(MicroPatientReportForm.Isolate isolate) {
