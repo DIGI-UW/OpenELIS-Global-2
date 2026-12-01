@@ -177,6 +177,32 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void susceptibleOnlyRowsLoadAndHaveNoBreakpointBeyondTheSusceptibleValue() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.52", "SONLY");
+        var lines = fixture.files.get("breakpoints.csv").lines().toList();
+        String mic = lines.get(1).replace(",MIC,,MIC,1,,,4,mg/L,", ",MIC,,MIC,1,,,,mg/L,");
+        String zone = lines.get(1).replace(",MIC,,MIC,1,,,4,mg/L,", ",ZONE,,ZONE,20,,,,mm,");
+        fixture.files.put("breakpoints.csv", lines.get(0) + ",disk_content\n" + mic + ",\n" + zone + ",30ug\n");
+        load(fixture);
+        var standard = standard(fixture);
+        var organism = organisms.findByReference("AMR", fixture.organism).orElseThrow();
+        var antibiotic = antibiotics.findByReference("AMR", fixture.antibiotic).orElseThrow();
+        var micRule = rules.findBestRule(standard.getId(), organism.getId(), java.util.Set.of(), antibiotic.getId(),
+                "MIC", null, "MIC");
+        var zoneRule = rules.findContextualRule(standard.getId(), organism.getId(), java.util.Set.of(),
+                antibiotic.getId(), "ZONE", null, "ZONE", null, "30ug");
+
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                interpreter.interpret(micRule, MicroAstMethod.MIC, new BigDecimal("1")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                interpreter.interpret(micRule, MicroAstMethod.MIC, new BigDecimal("2")));
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                interpreter.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("20")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                interpreter.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("19")));
+    }
+
+    @Test
     public void organismAndAntimicrobialFilesListEveryBadRowAndSaveNothing() throws Exception {
         var fixture = new ReferencePackageFixture("2099.56", "BADROWS");
         fixture.files.put("organisms.csv", "source,code,displayName,whonetCode,gramStain\nAMR," + fixture.organism
