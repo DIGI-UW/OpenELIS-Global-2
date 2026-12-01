@@ -87,6 +87,8 @@
   <!-- OGC-1200 slice 10a: lab blanks and duplicates on a run, and what each run of a test must carry of them -->
   <include relativeToChangelogFile="true" file="054-result-run-qc-item.xml"/>
   <include relativeToChangelogFile="true" file="055-test-qc-policy-blank-duplicate.xml"/>
+  <!-- Durable attribution for manual Retry/Dismiss on undelivered analyzer results. -->
+  <include relativeToChangelogFile="true" file="056-analyzer-delivery-action.xml"/>
 
   <!-- Read-only FHIR interface: explicit resource-type reader permissions -->
   <include relativeToChangelogFile="true" file="027-fhir-read-permissions.xml"/>
