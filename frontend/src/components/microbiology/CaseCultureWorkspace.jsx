@@ -223,8 +223,16 @@ function CultureActionForm({
       !!draft.containerIdentifier?.trim() &&
       ((draft.notTracked && !tracked) || !!draft.lotId);
   if (action.kind === "reading") valid = !!draft.readingId;
+  const noteRequired =
+    action.kind === "extension" &&
+    !!draft.reasonId &&
+    draft.reasonId === options.extendReasonOtherId;
   if (action.kind === "extension")
-    valid = Number(draft.extendBy) > 0 && !!draft.unit && !!draft.reasonId;
+    valid =
+      Number(draft.extendBy) > 0 &&
+      !!draft.unit &&
+      !!draft.reasonId &&
+      (!noteRequired || !!draft.note?.trim());
   if (action.kind === "outcome")
     valid =
       !!draft.outcome &&
@@ -409,7 +417,13 @@ function CultureActionForm({
           <MacroTextArea
             id="culture-note"
             context="MICROBIOLOGY_CULTURE_READING"
-            labelText={t("note")}
+            {...requiredProps(noteRequired)}
+            labelText={
+              <>
+                {t("note")}
+                <RequiredMarker required={noteRequired} />
+              </>
+            }
             value={draft.note || ""}
             maxLength={2000}
             onChange={(e) => change("note", e.target.value)}
