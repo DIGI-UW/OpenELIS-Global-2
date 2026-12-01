@@ -4,7 +4,7 @@
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
 
-  <changeSet id="057-retroci-dbs-sample-type-config" author="Satyam087">
+  <changeSet id="058-retroci-dbs-sample-type-config" author="Satyam087">
     <comment>
       Seeds default 'retroci.dbs.sampleType' configuration in site_information for RetroCI mode.
       Allows configuring which sample type (by abbreviation or name) represents DBS instead of

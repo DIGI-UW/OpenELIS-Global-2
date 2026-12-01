@@ -88,7 +88,7 @@
   <include relativeToChangelogFile="true" file="054-result-run-qc-item.xml"/>
   <include relativeToChangelogFile="true" file="055-test-qc-policy-blank-duplicate.xml"/>
   <!-- Seeds default 'retroci.dbs.sampleType' configuration in site_information for RetroCI mode. -->
-  <include relativeToChangelogFile="true" file="057-retroci-dbs-sample-type-config.xml"/>
+  <include relativeToChangelogFile="true" file="058-retroci-dbs-sample-type-config.xml"/>
 
   <!-- Read-only FHIR interface: explicit resource-type reader permissions -->
   <include relativeToChangelogFile="true" file="027-fhir-read-permissions.xml"/>
