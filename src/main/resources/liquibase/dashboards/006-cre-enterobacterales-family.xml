@@ -9,12 +9,12 @@
 
     <changeSet author="openelisglobal" id="OGC-1618-cre-enterobacterales-family">
         <sql>
-            UPDATE clinlims.surveillance_resistance_metric SET organism_codes = 'eco,kpn,EBC'
+            UPDATE clinlims.surveillance_resistance_metric SET organism_codes = 'eco,kpn,EBC', lastupdated = now()
             WHERE metric_key = 'CRE_ENTEROBACTERALES' AND organism_codes = 'eco,kpn';
         </sql>
         <rollback>
             <sql>
-                UPDATE clinlims.surveillance_resistance_metric SET organism_codes = 'eco,kpn'
+                UPDATE clinlims.surveillance_resistance_metric SET organism_codes = 'eco,kpn', lastupdated = now()
                 WHERE metric_key = 'CRE_ENTEROBACTERALES' AND organism_codes = 'eco,kpn,EBC';
             </sql>
         </rollback>

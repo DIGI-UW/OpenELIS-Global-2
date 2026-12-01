@@ -1,6 +1,7 @@
 package org.openelisglobal.dashboard.management.surveillance;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -54,6 +55,11 @@ public class SurveillanceServiceIntegrationTest extends BaseWebContextSensitiveT
                         "SELECT organism_codes FROM"
                                 + " clinlims.surveillance_resistance_metric WHERE metric_key = 'CRE_ENTEROBACTERALES'",
                         String.class));
+        assertTrue(jdbcTemplate.queryForObject(
+                "SELECT cre.lastupdated > mrsa.lastupdated FROM"
+                        + " clinlims.surveillance_resistance_metric cre, clinlims.surveillance_resistance_metric mrsa"
+                        + " WHERE cre.metric_key = 'CRE_ENTEROBACTERALES' AND mrsa.metric_key = 'MRSA'",
+                Boolean.class));
     }
 
     @Test
