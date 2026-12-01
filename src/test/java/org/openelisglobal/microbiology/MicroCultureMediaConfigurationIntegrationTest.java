@@ -1,6 +1,7 @@
 package org.openelisglobal.microbiology;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -182,6 +183,28 @@ public class MicroCultureMediaConfigurationIntegrationTest extends BaseWebContex
                 () -> load(row("Chocolate agar " + testCode, "Plates", "plate", "maybe", testCode, "", "PRIMARY", "",
                         "", "", "", "", "")));
         assertEquals("Line 2: trackLots must be Y or N, was 'maybe'", refused.getMessage());
+    }
+
+    @Test
+    public void aRowNamingAnInactiveMediumIsRefusedBeforeAnythingIsWritten() throws Exception {
+        InventoryItem inactive = new InventoryItem();
+        inactive.setFhirUuid(UUID.randomUUID());
+        inactive.setName(medium);
+        inactive.setUnits("plate");
+        inactive.setTrackLots("Y");
+        inactive.setIsActive("N");
+        inactive.setSysUserId("1");
+        items.insert(inactive);
+        reread();
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> load(bloodAgar()));
+
+        assertEquals("Line 2: medium " + medium + " is inactive", refused.getMessage());
+        reread();
+        InventoryItem stored = items.getByExactName(medium);
+        assertEquals("N", stored.getIsActive());
+        assertFalse(stored.isMicrobiologyMedium());
+        assertEquals(0, links.getByTestId(testId).size());
     }
 
     @Test

@@ -91,7 +91,8 @@ Chocolate agar,Culture media,plate,N,CSFCULT,CSF,SECONDARY,48,HOURS,12,10,CO2,35
 ```
 
 - `mediumName`: the inventory item. The loader matches an existing item by name,
-  ignoring case, or creates one. It marks the item as a microbiology medium.
+  ignoring case, or creates one. It marks the item as a microbiology medium. A
+  row that names an inactive item fails; reactivate the item in Inventory first.
 - `category` and `units`: the item's category and units. `units` is required.
 - `trackLots`: `Y` or `N`. The loader never creates lots. Receive lots in
   Inventory.
@@ -107,9 +108,10 @@ Chocolate agar,Culture media,plate,N,CSFCULT,CSF,SECONDARY,48,HOURS,12,10,CO2,35
 
 A blank optional cell keeps the stored value, so a reload does not clear a value
 that an administrator set. The loader writes a medium or a link only when a
-value differs. A file loads whole or not at all. An unknown test, a sample type
-that the test does not take, an unknown or inactive atmosphere, or an invalid
-culture default fails the file, and the error names the line.
+value differs. A file loads whole or not at all. An inactive medium, an unknown
+test, a sample type that the test does not take, an unknown or inactive
+atmosphere, or an invalid culture default fails the file, and the error names
+the line.
 
 ## How Configuration Loading Works
 

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVRecord;
+import org.openelisglobal.common.util.UserContextHolder;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.inventory.service.InventoryItemService;
@@ -21,12 +22,9 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Loads culture media and their defaults per culture test; lots stay manual.
- */
+/** Lots stay manual: they are received stock, not configuration. */
 @Component
 public class MicroCultureMediaConfigurationHandler implements DomainConfigurationHandler {
-    private static final String SYS_USER_ID = "1";
     private static final List<String> REQUIRED_COLUMNS = List.of("mediumName", "units", "trackLots", "testCode",
             "usageType");
     private static final Set<String> USAGE_TYPES = Set.of("PRIMARY", "SECONDARY");
@@ -37,16 +35,18 @@ public class MicroCultureMediaConfigurationHandler implements DomainConfiguratio
     private final TypeOfSampleTestService sampleTypeTests;
     private final TypeOfSampleService sampleTypes;
     private final DictionaryService dictionary;
+    private final UserContextHolder userContext;
 
     public MicroCultureMediaConfigurationHandler(InventoryItemService items, TestReagentLinkService links,
             TestService tests, TypeOfSampleTestService sampleTypeTests, TypeOfSampleService sampleTypes,
-            DictionaryService dictionary) {
+            DictionaryService dictionary, UserContextHolder userContext) {
         this.items = items;
         this.links = links;
         this.tests = tests;
         this.sampleTypeTests = sampleTypeTests;
         this.sampleTypes = sampleTypes;
         this.dictionary = dictionary;
+        this.userContext = userContext;
     }
 
     public String getDomainName() {
@@ -100,15 +100,19 @@ public class MicroCultureMediaConfigurationHandler implements DomainConfiguratio
         BigDecimal checkInterval = number(row, "cultureCheckIntervalHours");
         BigDecimal loopVolume = number(row, "cultureLoopVolume");
         BigDecimal temperature = number(row, "cultureTemperature");
+        InventoryItem existing = items.getByExactName(name);
+        if (existing != null && !existing.isActive())
+            throw new IllegalArgumentException("medium " + name + " is inactive");
 
+        String user = userContext.getDaemonSysUserId();
         InventoryItem medium = TestReagents.getOrCreateItem(items, name,
-                item -> setMedium(item, category, units, trackLots));
-        if (setMedium(medium, category, units, trackLots))
+                item -> setMedium(item, category, units, trackLots, user));
+        if (setMedium(medium, category, units, trackLots, user))
             items.update(medium);
         // A blank cell keeps the stored default.
         TestReagents.upsertLink(links, test.getId(), medium.getId(), link -> {
             link.setUsageType(usageType);
-            link.setSysUserId(SYS_USER_ID);
+            link.setSysUserId(user);
             if (sampleTypeId != null)
                 link.setSampleTypeId(sampleTypeId);
             if (duration != null)
@@ -126,7 +130,7 @@ public class MicroCultureMediaConfigurationHandler implements DomainConfiguratio
         });
     }
 
-    private static boolean setMedium(InventoryItem item, String category, String units, String trackLots) {
+    private static boolean setMedium(InventoryItem item, String category, String units, String trackLots, String user) {
         boolean changed = !item.isMicrobiologyMedium() || !units.equals(item.getUnits())
                 || !trackLots.equals(item.getTrackLots()) || category != null && !category.equals(item.getCategory());
         item.setMicrobiologyMedium(true);
@@ -134,7 +138,7 @@ public class MicroCultureMediaConfigurationHandler implements DomainConfiguratio
         item.setTrackLots(trackLots);
         if (category != null)
             item.setCategory(category);
-        item.setSysUserId(SYS_USER_ID);
+        item.setSysUserId(user);
         return changed;
     }
 
