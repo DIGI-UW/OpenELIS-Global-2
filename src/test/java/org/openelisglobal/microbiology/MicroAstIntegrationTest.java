@@ -65,6 +65,12 @@ public class MicroAstIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroAntibioticDAO antibiotics;
 
+    @Autowired
+    private org.openelisglobal.microbiology.dao.MicroCaseDAO cases;
+
+    @Autowired
+    private org.openelisglobal.sampleitem.service.SampleItemService sampleItems;
+
     private String sampleItemId;
     private String methodId;
     private ReferenceData referenceData;
@@ -196,6 +202,64 @@ public class MicroAstIntegrationTest extends BaseWebContextSensitiveTest {
         MicroWorklistPageForm secondPage = worklistService.getWorklistPage(query);
         assertEquals(1, secondPage.total);
         assertEquals(0, secondPage.rows.size());
+    }
+
+    @Test
+    public void allAstStatusesKeepReviewedRunsAndAddFinalReleasedCasesInThePeriod() {
+        String actor = fixtures.defaultUserId();
+        MicroCase open = fixtures.prepareAstCase(caseService.createOrGetCase(sampleItemId, methodId, actor), actor);
+        collectedOn(sampleItemId);
+        MicroAstRun inProgress = astService.startRun(identified(open, "ISO-1").getId(), referenceData.panel().getId(),
+                referenceData.standard().getId(), actor);
+        MicroAstRun reviewed = reviewedRun(identified(open, "ISO-2"));
+
+        String releasedSampleItemId = fixtures.createSampleWithSampleItem("OGC1526").getId();
+        collectedOn(releasedSampleItemId);
+        MicroCase released = caseService.createOrGetCase(releasedSampleItemId, methodId, actor);
+        released.setLabUnitId(open.getLabUnitId());
+        released = fixtures.prepareAstCase(released, actor);
+        MicroAstRun releasedRun = reviewedRun(identified(released, "ISO-1"));
+        released.setFinalReleaseState("FINAL_RELEASED");
+        released.setClosedAt(new java.sql.Timestamp(System.currentTimeMillis()));
+        cases.update(released);
+
+        MicroWorklistQueryForm query = new MicroWorklistQueryForm();
+        query.grain = "ast";
+        query.status = "all";
+        query.from = "2026-03-09";
+        query.to = "2026-03-11";
+        query.permittedLabUnitIds = java.util.Set.of(open.getLabUnitId());
+        MicroWorklistPageForm page = worklistService.getWorklistPage(query);
+        assertEquals(3, page.total);
+        assertEquals(java.util.Set.of(inProgress.getId(), reviewed.getId(), releasedRun.getId()),
+                page.rows.stream().map(row -> row.astRunId).collect(java.util.stream.Collectors.toSet()));
+
+        query.status = "";
+        page = worklistService.getWorklistPage(query);
+        assertEquals(1, page.total);
+        assertEquals(inProgress.getId(), page.rows.get(0).astRunId);
+    }
+
+    private void collectedOn(String id) {
+        var item = sampleItems.get(id);
+        item.setCollectionDate(java.sql.Timestamp.valueOf("2026-03-10 08:00:00"));
+        sampleItems.update(item);
+    }
+
+    private MicroIsolate identified(MicroCase microCase, String label) {
+        MicroIsolate isolate = isolateService.createIsolate(microCase.getId(), label, "Gram negative rods",
+                "Lactose fermenting colonies", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT,
+                fixtures.defaultUserId());
+        identify(isolate);
+        return isolate;
+    }
+
+    private MicroAstRun reviewedRun(MicroIsolate isolate) {
+        MicroAstRun run = astService.startRun(isolate.getId(), referenceData.panel().getId(),
+                referenceData.standard().getId(), fixtures.defaultUserId());
+        astService.recordReading(run.getId(), referenceData.antibiotic().getId(), MicroAstMethod.MIC,
+                new BigDecimal("4"), fixtures.defaultUserId());
+        return astService.reviewRun(run.getId(), fixtures.defaultUserId());
     }
 
     @Test
