@@ -34,6 +34,8 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
     private final MicroCaseActivityDAO activities;
     @org.springframework.beans.factory.annotation.Autowired
     private MicroCaseContextService context;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroCaseAnalysisDAO caseAnalyses;
 
     public MicroCaseWorkspaceServiceImpl(MicroCaseSearchDAO searchDAO, MicroCaseDAO cases, MicroCaseRequestDAO requests,
             MicroCaseMembershipService membership, MicrobiologyCaseAccessService access, TestSectionService units,
@@ -126,6 +128,8 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
             f.statusTags.add(0, "REFERRAL_RETURNED");
         if (f.referred)
             f.statusTags.add(0, "REFERRED");
+        var setSampleIds = caseAnalyses.getAnalyses(id).stream().filter(a -> a.getTest().isCollectedInSets())
+                .map(a -> a.getSampleItem().getId()).collect(java.util.stream.Collectors.toSet());
         for (var si : searchDAO.getSamples(id)) {
             MicroCaseSpecimenForm s = new MicroCaseSpecimenForm();
             s.id = si.getId();
@@ -143,6 +147,7 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
             s.containerType = si.getContainer();
             s.collector = si.getCollector();
             s.cultureSetNumber = si.getCultureSetNumber();
+            s.collectedInSets = setSampleIds.contains(si.getId());
             f.samples.add(s);
         }
         Set<Integer> pending = new LinkedHashSet<>();
