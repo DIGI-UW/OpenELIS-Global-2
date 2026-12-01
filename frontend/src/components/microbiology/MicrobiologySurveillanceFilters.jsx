@@ -41,6 +41,7 @@ const MicrobiologySurveillanceFilters = ({
   now,
   disabled = false,
   idPrefix = "microbiology-surveillance",
+  showPeriod = true,
 }) => {
   const intl = useIntl();
   const referenceNow = useMemo(() => now || labNow(), [now]);
@@ -67,82 +68,86 @@ const MicrobiologySurveillanceFilters = ({
 
   return (
     <div className="microbiology-surveillance-filters">
-      <Select
-        id={`${idPrefix}-period`}
-        labelText={intl.formatMessage({
-          id: "microbiology.whonet.period.preset",
-        })}
-        value={period}
-        disabled={disabled}
-        onChange={(event) => updatePeriod(event.target.value)}
-      >
-        <SelectItem
-          value="THIS_MONTH"
-          text={intl.formatMessage({
-            id: "microbiology.whonet.period.thisMonth",
-          })}
-        />
-        <SelectItem
-          value="LAST_MONTH"
-          text={intl.formatMessage({
-            id: "microbiology.whonet.period.lastMonth",
-          })}
-        />
-        <SelectItem
-          value="THIS_QUARTER"
-          text={intl.formatMessage({
-            id: "microbiology.whonet.period.thisQuarter",
-          })}
-        />
-        <SelectItem
-          value="CUSTOM"
-          text={intl.formatMessage({
-            id: "microbiology.whonet.period.custom",
-          })}
-        />
-      </Select>
-      <DatePicker
-        datePickerType="single"
-        dateFormat="Y-m-d"
-        value={state.from}
-        onChange={(_dates, dateString) =>
-          dateString && onChange({ from: dateString })
-        }
-      >
-        <DatePickerInput
-          id={`${idPrefix}-from`}
-          labelText={intl.formatMessage({ id: "microbiology.whonet.from" })}
-          placeholder={intl.formatMessage({
-            id: "microbiology.whonet.date.placeholder",
-          })}
-          invalid={invalidPeriod}
-          invalidText={intl.formatMessage({
-            id: "microbiology.whonet.period.invalid",
-          })}
-          disabled={disabled}
-        />
-      </DatePicker>
-      <DatePicker
-        datePickerType="single"
-        dateFormat="Y-m-d"
-        value={state.to}
-        onChange={(_dates, dateString) =>
-          dateString && onChange({ to: dateString })
-        }
-      >
-        <DatePickerInput
-          id={`${idPrefix}-to`}
-          labelText={intl.formatMessage({ id: "microbiology.whonet.to" })}
-          placeholder={intl.formatMessage({
-            id: "microbiology.whonet.date.placeholder",
-          })}
-          invalid={invalidPeriod}
-          invalidText={intl.formatMessage({
-            id: "microbiology.whonet.period.invalid",
-          })}
-          disabled={disabled}
-        />
-      </DatePicker>
+      {showPeriod && (
+        <>
+          <Select
+            id={`${idPrefix}-period`}
+            labelText={intl.formatMessage({
+              id: "microbiology.whonet.period.preset",
+            })}
+            value={period}
+            disabled={disabled}
+            onChange={(event) => updatePeriod(event.target.value)}
+          >
+            <SelectItem
+              value="THIS_MONTH"
+              text={intl.formatMessage({
+                id: "microbiology.whonet.period.thisMonth",
+              })}
+            />
+            <SelectItem
+              value="LAST_MONTH"
+              text={intl.formatMessage({
+                id: "microbiology.whonet.period.lastMonth",
+              })}
+            />
+            <SelectItem
+              value="THIS_QUARTER"
+              text={intl.formatMessage({
+                id: "microbiology.whonet.period.thisQuarter",
+              })}
+            />
+            <SelectItem
+              value="CUSTOM"
+              text={intl.formatMessage({
+                id: "microbiology.whonet.period.custom",
+              })}
+            />
+          </Select>
+          <DatePicker
+            datePickerType="single"
+            dateFormat="Y-m-d"
+            value={state.from}
+            onChange={(_dates, dateString) =>
+              dateString && onChange({ from: dateString })
+            }
+          >
+            <DatePickerInput
+              id={`${idPrefix}-from`}
+              labelText={intl.formatMessage({ id: "microbiology.whonet.from" })}
+              placeholder={intl.formatMessage({
+                id: "microbiology.whonet.date.placeholder",
+              })}
+              invalid={invalidPeriod}
+              invalidText={intl.formatMessage({
+                id: "microbiology.whonet.period.invalid",
+              })}
+              disabled={disabled}
+            />
+          </DatePicker>
+          <DatePicker
+            datePickerType="single"
+            dateFormat="Y-m-d"
+            value={state.to}
+            onChange={(_dates, dateString) =>
+              dateString && onChange({ to: dateString })
+            }
+          >
+            <DatePickerInput
+              id={`${idPrefix}-to`}
+              labelText={intl.formatMessage({ id: "microbiology.whonet.to" })}
+              placeholder={intl.formatMessage({
+                id: "microbiology.whonet.date.placeholder",
+              })}
+              invalid={invalidPeriod}
+              invalidText={intl.formatMessage({
+                id: "microbiology.whonet.period.invalid",
+              })}
+              disabled={disabled}
+            />
+          </DatePicker>
+        </>
+      )}
       {[
         ["specimen", "specimenTypes", "microbiology.whonet.filter.specimen"],
         ["organism", "organisms", "microbiology.whonet.filter.organism"],

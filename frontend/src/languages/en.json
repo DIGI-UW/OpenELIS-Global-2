@@ -10281,6 +10281,7 @@
   "microbiology.worklist.viewReviewedAst": "View reviewed AST",
   "microbiology.worklist.whonetExport": "Export to WHONET",
   "microbiology.worklist.surveillance.title": "Surveillance scope",
+  "microbiology.worklist.surveillance.activePeriodHint": "Active work shows every unfinished run.",
   "microbiology.worklist.surveillance.description": "Narrow the AST rows by reporting period and structured surveillance fields. Operational queue filters do not change the export population.",
   "microbiology.worklist.ast.automaticResults": "Analyzer results arrive automatically",
   "microbiology.worklist.ast.automaticResultsDetail": "Connected instruments send results directly to the case. Failed or unmatched events are retained in Analyzer Import Issues.",

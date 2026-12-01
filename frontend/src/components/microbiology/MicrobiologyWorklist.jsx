@@ -936,15 +936,21 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 </p>
               </div>
             </div>
-            <>
-              <MicrobiologySurveillanceFilters
-                state={filters}
-                filterOptions={worklist.filterOptions}
-                onChange={(changes) => updateFilters(changes)}
-                now={referenceNow}
-                idPrefix="microbiology-worklist-surveillance"
-              />
-            </>
+            {!["reviewed", "all"].includes(filters.status) && (
+              <p>
+                {intl.formatMessage({
+                  id: "microbiology.worklist.surveillance.activePeriodHint",
+                })}
+              </p>
+            )}
+            <MicrobiologySurveillanceFilters
+              state={filters}
+              filterOptions={worklist.filterOptions}
+              onChange={(changes) => updateFilters(changes)}
+              now={referenceNow}
+              idPrefix="microbiology-worklist-surveillance"
+              showPeriod={["reviewed", "all"].includes(filters.status)}
+            />
           </section>
         )}
         <section

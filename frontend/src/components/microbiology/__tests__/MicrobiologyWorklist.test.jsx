@@ -306,7 +306,7 @@ describe("MicrobiologyWorklist", () => {
 
     renderWorklist(
       service,
-      "/Microbiology/worklist?grain=ast&status=results-in&from=2026-08-01&to=2026-08-31&specimen=blood&organism=organism-1&origin=INPATIENT&significance=CLINICALLY_SIGNIFICANT&urgency=HIGH&q=LAB-001&sort=newest&page=3&pageSize=50",
+      "/Microbiology/worklist?grain=ast&status=reviewed&from=2026-08-01&to=2026-08-31&specimen=blood&organism=organism-1&origin=INPATIENT&significance=CLINICALLY_SIGNIFICANT&urgency=HIGH&q=LAB-001&sort=newest&page=3&pageSize=50",
     );
 
     expect(
@@ -324,7 +324,7 @@ describe("MicrobiologyWorklist", () => {
         organism: ["organism-1"],
         origin: ["INPATIENT"],
         significance: ["CLINICALLY_SIGNIFICANT"],
-        status: "results-in",
+        status: "reviewed",
         q: "LAB-001",
         page: 3,
       }),
@@ -335,6 +335,33 @@ describe("MicrobiologyWorklist", () => {
       "href",
       "/Microbiology/whonet?from=2026-08-01&to=2026-08-31&specimen=blood&organism=organism-1&origin=INPATIENT&significance=CLINICALLY_SIGNIFICANT&includeScreening=false&includeUnspecified=false&includeEnvironmentalIsolates=false&dedup=FIRST_ISOLATE_7_DAY&dedupBasis=COLLECTION_DATE&dedupScope=ANY_SOURCE&excludeContaminants=true&profileSensitivity=INSENSITIVE&source=ast-worklist&step=configure&page=1&pageSize=20",
     );
+  });
+
+  it("shows the AST period only for reviewed and all runs and keeps it meanwhile", async () => {
+    const user = userEvent.setup();
+    const service = {
+      getWorklistRows: vi
+        .fn()
+        .mockResolvedValue({ rows: [], total: 0, page: 1, pageSize: 20 }),
+    };
+
+    renderWorklist(
+      service,
+      "/Microbiology/worklist?grain=ast&from=2026-07-01&to=2026-07-31",
+    );
+
+    expect(
+      await screen.findByText("Active work shows every unfinished run."),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Reporting period")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("From")).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("AST status"), "reviewed");
+    expect(await screen.findByLabelText("From")).toHaveValue("2026-07-01");
+    expect(screen.getByLabelText("To")).toHaveValue("2026-07-31");
+    expect(
+      screen.queryByText("Active work shows every unfinished run."),
+    ).not.toBeInTheDocument();
   });
 
   it("does not advertise WHONET export to validation-only users", async () => {
