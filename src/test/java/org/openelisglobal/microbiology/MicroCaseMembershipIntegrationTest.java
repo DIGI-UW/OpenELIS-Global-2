@@ -131,13 +131,13 @@ public class MicroCaseMembershipIntegrationTest extends BaseWebContextSensitiveT
                 .collect(java.util.stream.Collectors.toMap(MicroCaseActivity::getActivityType, a -> a));
 
         MicroCaseActivity requested = byType.get("REQUEST_OWNED");
-        assertEquals(testName + " requested on " + sample.getTypeOfSample().getDescription(), requested.getNote());
+        assertEquals(testName + " on " + sample.getTypeOfSample().getDescription(), requested.getNote());
         assertTrue(requested.getStructuredData(), requested.getStructuredData().contains(owned.getId()));
         MicroCaseActivity joined = byType.get("SAMPLE_JOINED");
-        assertEquals("Specimen " + specimen + " attached", joined.getNote());
+        assertEquals(specimen, joined.getNote());
         assertTrue(joined.getStructuredData(), joined.getStructuredData().contains(sample.getId()));
         MicroCaseActivity fulfilled = byType.get("REQUEST_FULFILLED");
-        assertEquals(testName + " collected on specimen " + specimen, fulfilled.getNote());
+        assertEquals(testName + " on " + specimen, fulfilled.getNote());
         assertTrue(fulfilled.getStructuredData(), fulfilled.getStructuredData().contains(owned.getId())
                 && fulfilled.getStructuredData().contains(analysis.getId()));
     }

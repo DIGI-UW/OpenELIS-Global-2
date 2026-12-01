@@ -89,8 +89,7 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         ownership.setRequestedAt(now());
         ownership.setRequestedBy(actor);
         requestDAO.insert(ownership);
-        record(caseId, "REQUEST_OWNED", actor,
-                testName(testId) + " requested on " + request.getTypeOfSample().getDescription(),
+        record(caseId, "REQUEST_OWNED", actor, testName(testId) + " on " + request.getTypeOfSample().getDescription(),
                 json("requestId", ownership.getId(), "testId", testId));
         return ownership;
     }
@@ -162,7 +161,7 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         ownership.setAnalysisId(analysisId);
         requestDAO.update(ownership);
         record(microCase.getId(), "REQUEST_FULFILLED", actor,
-                testName(ownership.getTestId()) + " collected on specimen " + specimenLabel(sample),
+                testName(ownership.getTestId()) + " on " + specimenLabel(sample),
                 json("requestId", ownership.getId(), "sampleItemId", sampleItemId, "analysisId", analysisId));
         return ownership;
     }
@@ -224,8 +223,7 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
             microCase.setSampleItemId(sample.getId());
             caseDAO.update(microCase);
         }
-        record(microCase.getId(), "SAMPLE_JOINED", actor, "Specimen " + specimenLabel(sample) + " attached",
-                json("sampleItemId", sample.getId()));
+        record(microCase.getId(), "SAMPLE_JOINED", actor, specimenLabel(sample), json("sampleItemId", sample.getId()));
         return member;
     }
 
