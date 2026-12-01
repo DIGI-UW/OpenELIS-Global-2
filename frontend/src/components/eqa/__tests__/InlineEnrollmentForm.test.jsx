@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
@@ -29,8 +29,28 @@ const mockServer = (cycles = []) =>
       callback([{ id: 200, value: "Basic Metabolic Panel" }]);
     else if (url === "/rest/eqa/my-programs/analytes")
       callback([{ id: 900, value: "Glucose (serum)" }]);
+    else if (url === "/rest/eqa/programs/6/tests")
+      callback([
+        { id: 1, testId: 100, isActive: true },
+        { id: 2, testId: 101, isActive: false },
+      ]);
     else callback([]);
   });
+
+const schemeSelector = () => screen.getByRole("combobox", { name: "Scheme" });
+
+const chooseScheme = (name) => {
+  fireEvent.click(schemeSelector());
+  fireEvent.click(screen.getByRole("option", { name }));
+};
+
+const offeredSchemes = () => {
+  const combobox = schemeSelector();
+  fireEvent.click(combobox);
+  return within(document.getElementById(combobox.getAttribute("aria-controls")))
+    .queryAllByRole("option")
+    .map((option) => option.textContent);
+};
 
 const renderForm = (props) =>
   render(
@@ -48,11 +68,10 @@ describe("InlineEnrollmentForm", () => {
     mockServer();
     renderForm({ enrollment: null, enrollments: ENROLLED });
 
-    const options = Array.from(
-      screen.getByLabelText("Scheme").querySelectorAll("option"),
-    ).map((option) => option.textContent);
-
-    expect(options).toEqual(["Virology PT", "Not listed - type the name"]);
+    expect(offeredSchemes()).toEqual([
+      "Virology PT",
+      "Not listed - type the name",
+    ]);
   });
 
   test("picking a scheme fills the programme name and its provider", () => {
@@ -60,9 +79,7 @@ describe("InlineEnrollmentForm", () => {
     const onSave = vi.fn();
     renderForm({ enrollment: null, enrollments: ENROLLED, onSave });
 
-    fireEvent.change(screen.getByLabelText("Scheme"), {
-      target: { value: "Virology PT" },
-    });
+    chooseScheme("Virology PT");
 
     expect(screen.getByLabelText("Scheme Name")).toHaveValue("Virology PT");
     expect(screen.getByLabelText("Provider")).toHaveValue("NHLS");
@@ -73,6 +90,19 @@ describe("InlineEnrollmentForm", () => {
       programName: "Virology PT",
       provider: "NHLS",
     });
+  });
+
+  test("picking a scheme selects the tests it covers", () => {
+    mockServer();
+    const onSave = vi.fn();
+    renderForm({ enrollment: null, enrollments: ENROLLED, onSave });
+
+    chooseScheme("Virology PT");
+
+    // The test's analyte picker appears once the test is selected.
+    expect(screen.getByLabelText("Glucose")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save Enrollment" }));
+    expect(onSave.mock.calls[0][0].testIds).toEqual([100]);
   });
 
   test("free text stays available for a provider this instance does not carry", () => {
@@ -108,7 +138,7 @@ describe("InlineEnrollmentForm", () => {
       enrollments: ENROLLED,
     });
 
-    expect(screen.getByLabelText("Scheme")).toBeDisabled();
+    expect(schemeSelector()).toBeDisabled();
     expect(screen.getByLabelText("Scheme Name")).toBeDisabled();
     expect(screen.getByLabelText("Provider")).toBeDisabled();
     expect(
@@ -130,7 +160,7 @@ describe("InlineEnrollmentForm", () => {
       enrollments: ENROLLED,
     });
 
-    expect(screen.getByLabelText("Scheme")).toBeEnabled();
+    expect(schemeSelector()).toBeEnabled();
     expect(screen.getByLabelText("Scheme Name")).toBeEnabled();
     expect(screen.getByLabelText("Provider")).toBeEnabled();
   });

@@ -52,7 +52,7 @@ function TestNotificationConfigEdit() {
   const componentMounted = useRef(false);
   const [indMsg, setIndMsg] = useState("0");
   const [loading, setLoading] = useState(true);
-  const [saveButton, setSaveButton] = useState(false);
+  const [saveButton] = useState(false);
   const [sysDefaultMsg, setSysDefaultMsg] = useState(true);
   const [testNotificationConfigEditData, setTestNotificationConfigEditData] =
     useState({});
@@ -62,8 +62,6 @@ function TestNotificationConfigEdit() {
   ] = useState({});
   const [testNamesList, setTestNamesList] = useState([]);
   const [testName, setTestName] = useState("");
-  const [testNotificationConfigMenuList, setTestNotificationConfigMenuList] =
-    useState([]);
 
   useEffect(() => {
     if (testNotificationConfigEditData) {
@@ -222,7 +220,30 @@ function TestNotificationConfigEdit() {
     });
   };
 
+  const subjectWithoutMessage = (templatePath) =>
+    readTemplateField(templatePath, "subjectTemplate").trim() !== "" &&
+    readTemplateField(templatePath, "messageTemplate").trim() === "";
+
+  const TEMPLATE_PATHS = [
+    "config.defaultPayloadTemplate",
+    "config.providerEmail.payloadTemplate",
+    "config.providerSMS.payloadTemplate",
+    "config.patientEmail.payloadTemplate",
+    "config.patientSMS.payloadTemplate",
+  ];
+
   function testNotificationConfigEditSavePostCall() {
+    if (TEMPLATE_PATHS.some(subjectWithoutMessage)) {
+      addNotification({
+        kind: NotificationKinds.error,
+        title: intl.formatMessage({ id: "notification.title" }),
+        message: intl.formatMessage({
+          id: "testnotification.template.messageRequired",
+        }),
+      });
+      setNotificationVisible(true);
+      return;
+    }
     setLoading(true);
     postToOpenElisServerJsonResponse(
       `/rest/TestNotificationConfig`,
@@ -234,7 +255,25 @@ function TestNotificationConfigEdit() {
   }
 
   function testNotificationConfigEditSavePostCallBack(res) {
-    if (res) {
+    if (
+      res &&
+      Array.isArray(res.disallowedFields) &&
+      res.disallowedFields.length > 0
+    ) {
+      addNotification({
+        kind: NotificationKinds.error,
+        title: intl.formatMessage({ id: "notification.title" }),
+        message: intl.formatMessage(
+          { id: "notificationtrigger.template.disallowed" },
+          {
+            fields: res.disallowedFields
+              .map((field) => `[${field}]`)
+              .join(", "),
+          },
+        ),
+      });
+      setNotificationVisible(true);
+    } else if (res && !res.status) {
       addNotification({
         title: intl.formatMessage({
           id: "notification.title",
@@ -278,9 +317,7 @@ function TestNotificationConfigEdit() {
             <Column lg={16} md={8} sm={4}>
               <Section>
                 <Section>
-                  <Heading>
-                    {testName && <FormattedMessage id={`${testName}`} />}
-                  </Heading>
+                  <Heading>{testName}</Heading>
                 </Section>
               </Section>
             </Column>
@@ -390,12 +427,6 @@ function TestNotificationConfigEdit() {
               <FormattedMessage id="testnotification.instructionis.variables.body.0" />
               <br />
               <br />
-              <FormattedMessage id="testnotification.instructionis.variables.body.1" />
-              <br />
-              <br />
-              <FormattedMessage id="testnotification.instructionis.variables.body.2" />
-              <br />
-              <br />
             </Column>
           </Grid>
           <br />
@@ -420,7 +451,7 @@ function TestNotificationConfigEdit() {
                     setSysDefaultMsg(!sysDefaultMsg);
                   }}
                 >
-                  Edit
+                  <FormattedMessage id="button.edit" />
                 </Button>
               </Column>
             </Grid>
@@ -433,7 +464,9 @@ function TestNotificationConfigEdit() {
                 <TextInput
                   id="subject"
                   type="text"
-                  labelText=""
+                  labelText={intl.formatMessage({
+                    id: "testnotification.subjecttemplate",
+                  })}
                   hideLabel={true}
                   disabled={sysDefaultMsg}
                   placeholder={intl.formatMessage({
@@ -471,7 +504,9 @@ function TestNotificationConfigEdit() {
                 <TextArea
                   id="message"
                   type="text"
-                  labelText=""
+                  labelText={intl.formatMessage({
+                    id: "testnotification.messagetemplate",
+                  })}
                   hideLabel={true}
                   disabled={sysDefaultMsg}
                   placeholder={intl.formatMessage({
@@ -524,7 +559,10 @@ function TestNotificationConfigEdit() {
                 <TextInput
                   id="testDefaultSubjectTemplate"
                   type="text"
-                  labelText=""
+                  hideLabel={true}
+                  labelText={intl.formatMessage({
+                    id: "testnotification.subjecttemplate",
+                  })}
                   value={readTemplateField(
                     "config.defaultPayloadTemplate",
                     "subjectTemplate",
@@ -547,7 +585,16 @@ function TestNotificationConfigEdit() {
               <Column lg={16} md={8} sm={4}>
                 <TextArea
                   id="testDefaultMessageTemplate"
-                  labelText=""
+                  invalid={subjectWithoutMessage(
+                    "config.defaultPayloadTemplate",
+                  )}
+                  invalidText={intl.formatMessage({
+                    id: "testnotification.template.messageRequired",
+                  })}
+                  hideLabel={true}
+                  labelText={intl.formatMessage({
+                    id: "testnotification.messagetemplate",
+                  })}
                   value={readTemplateField(
                     "config.defaultPayloadTemplate",
                     "messageTemplate",
@@ -655,7 +702,10 @@ function TestNotificationConfigEdit() {
                     <TextInput
                       id={`${individualChannelKey}-subject`}
                       type="text"
-                      labelText=""
+                      hideLabel={true}
+                      labelText={intl.formatMessage({
+                        id: "testnotification.subjecttemplate",
+                      })}
                       value={readTemplateField(
                         `config.${individualChannelKey}.payloadTemplate`,
                         "subjectTemplate",
@@ -678,7 +728,16 @@ function TestNotificationConfigEdit() {
                   <Column lg={16} md={8} sm={4}>
                     <TextArea
                       id={`${individualChannelKey}-message`}
-                      labelText=""
+                      invalid={subjectWithoutMessage(
+                        `config.${individualChannelKey}.payloadTemplate`,
+                      )}
+                      invalidText={intl.formatMessage({
+                        id: "testnotification.template.messageRequired",
+                      })}
+                      hideLabel={true}
+                      labelText={intl.formatMessage({
+                        id: "testnotification.messagetemplate",
+                      })}
                       value={readTemplateField(
                         `config.${individualChannelKey}.payloadTemplate`,
                         "messageTemplate",
@@ -725,7 +784,16 @@ function TestNotificationConfigEdit() {
                   <Column lg={16} md={8} sm={4}>
                     <TextArea
                       id={`${individualChannelKey}-message`}
-                      labelText=""
+                      invalid={subjectWithoutMessage(
+                        `config.${individualChannelKey}.payloadTemplate`,
+                      )}
+                      invalidText={intl.formatMessage({
+                        id: "testnotification.template.messageRequired",
+                      })}
+                      hideLabel={true}
+                      labelText={intl.formatMessage({
+                        id: "testnotification.messagetemplate",
+                      })}
                       value={readTemplateField(
                         `config.${individualChannelKey}.payloadTemplate`,
                         "messageTemplate",

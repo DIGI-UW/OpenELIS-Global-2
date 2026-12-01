@@ -19,10 +19,10 @@ import {
   Tab,
   Tabs,
   TabList,
-  Tag,
   InlineNotification,
   Stack,
 } from "@carbon/react";
+import useInAppNavigation from "../common/useInAppNavigation";
 import ServerPageArrows from "../common/ServerPageArrows";
 import "./Dashboard.css";
 import {
@@ -59,6 +59,24 @@ const TILE_ICONS: Record<string, any> = {
   AVERAGE_TURN_AROUND_TIME: Time,
   DELAYED_TURN_AROUND: WarningSquareFilled,
 };
+
+/**
+ * Class names of a metric tile. Besides "dashboard-tile", each tile carries a
+ * modifier named after its metric type (ORDERS_IN_PROGRESS ->
+ * "dashboard-tile--orders-in-progress") and "dashboard-tile--zero" while its
+ * count is zero, so a site stylesheet can theme tiles through the custom
+ * properties documented in Dashboard.css.
+ */
+export const tileClassName = (type: string, value: unknown) => {
+  const classes = [
+    "dashboard-tile",
+    `dashboard-tile--${type.toLowerCase().replace(/_/g, "-")}`,
+  ];
+  if (value === 0 || (typeof value === "string" && value.trim() === "0")) {
+    classes.push("dashboard-tile--zero");
+  }
+  return classes.join(" ");
+};
 import { useState, useEffect, useContext, useRef } from "react";
 import {
   getFromOpenElisServer,
@@ -67,6 +85,7 @@ import {
 } from "../utils/Utils";
 import { FormattedMessage, useIntl } from "react-intl";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
+import ExtensionSlot from "../../modules/ExtensionSlot";
 import { NotificationContext } from "../layout/Layout";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 
@@ -117,6 +136,12 @@ const ALL_SECTIONS = "all";
 
 const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const intl = useIntl();
+  const navigate = useInAppNavigation();
+  const orderLink = (type: string, labNumber: string) =>
+    type == "ORDERS_IN_PROGRESS"
+      ? "/Results?accessionNumber=" + encodeURIComponent(labNumber)
+      : "/validation?type=order&accessionNumber=" +
+        encodeURIComponent(labNumber);
 
   const [counts, setCounts] = useState({
     ordersInProgress: 0,
@@ -156,7 +181,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const [selectedTile, setSelectedTile] = useState<Tile>(null);
   // Identifies the tile load in flight, so a superseded response is dropped.
   const latestRequest = useRef(0);
-  const [url, setUrl] = useState("");
   const { userSessionDetails } = useContext(
     UserSessionDetailsContext,
   ) as UserSessionDetails;
@@ -322,7 +346,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       value: counts.ordersRejectedToday,
     },
     {
-      title: <FormattedMessage id="dashboard.unprints.results.label" />,
+      title: <FormattedMessage id="dashboard.unprinted.results.label" />,
       type: "UN_PRINTED_RESULTS",
       value: counts.unPritendResults,
     },
@@ -390,6 +414,11 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     }
   };
 
+  const openTile = (tile) =>
+    tile.type === "UN_PRINTED_RESULTS"
+      ? navigate("/ReportPrintQueue?type=patient&printStatus=unprinted")()
+      : handleMaximizeClick(tile);
+
   const handleMaximizeClick = (tile) => {
     if (
       testSections?.length > 0 ||
@@ -428,7 +457,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     setSelectedTile(tile);
   };
 
-  const renderCell = (cell, row) => {
+  const renderCell = (cell, _row) => {
     if (cell.info.header === "labNumber" && cell.value) {
       return (
         <TableCell key={cell.id}>
@@ -453,12 +482,8 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
               selectedTile.type == "ORDERS_READY_FOR_VALIDATION" ? (
                 <Link
                   style={{ color: "blue" }}
-                  href={
-                    selectedTile.type == "ORDERS_IN_PROGRESS"
-                      ? "/result?type=order&doRange=false&accessionNumber=" +
-                        cell.value
-                      : "validation?type=order&accessionNumber=" + cell.value
-                  }
+                  href={orderLink(selectedTile.type, cell.value)}
+                  onClick={navigate(orderLink(selectedTile.type, cell.value))}
                 >
                   <u>{convertAlphaNumLabNumForDisplay(cell.value)}</u>
                 </Link>
@@ -483,38 +508,38 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const orderHeaders = [
     {
       key: "priority",
-      header: <FormattedMessage id="eorder.priority" />,
+      header: intl.formatMessage({ id: "eorder.priority" }),
     },
     {
       key: "orderDate",
-      header: <FormattedMessage id="sample.label.orderdate" />,
+      header: intl.formatMessage({ id: "sample.label.orderdate" }),
     },
     {
       key: "patientId",
-      header: <FormattedMessage id="patient.id" />,
+      header: intl.formatMessage({ id: "patient.id" }),
     },
     {
       key: "labNumber",
-      header: <FormattedMessage id="eorder.labNumber" />,
+      header: intl.formatMessage({ id: "eorder.labNumber" }),
     },
     {
       key: "testName",
-      header: <FormattedMessage id="eorder.test.name" />,
+      header: intl.formatMessage({ id: "eorder.test.name" }),
     },
   ];
 
   const userHeaders = [
     {
       key: "userFirstName",
-      header: "First Name",
+      header: intl.formatMessage({ id: "login.login.first" }),
     },
     {
       key: "userLastName",
-      header: "Last Name",
+      header: intl.formatMessage({ id: "login.login.last" }),
     },
     {
       key: "countOfOrdersEntered",
-      header: "Orders Entered",
+      header: intl.formatMessage({ id: "dashboard.user.ordersEntered" }),
     },
   ];
 
@@ -541,7 +566,11 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
 
   return (
     <>
-      {loading && <Loading description="Loading Dasboard..." />}
+      {loading && (
+        <Loading
+          description={intl.formatMessage({ id: "dashboard.loading" })}
+        />
+      )}
       {notificationVisible === true ? <AlertDialog /> : ""}
       {selectedTile == null ? (
         <div className="home-dashboard-container">
@@ -550,8 +579,9 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
             return (
               <ClickableTile
                 key={index}
-                className="dashboard-tile"
-                onClick={() => handleMaximizeClick(tile)}
+                className={tileClassName(tile.type, tile.value)}
+                role="button"
+                onClick={() => openTile(tile)}
               >
                 {TileIcon && (
                   <div className="tile-leading-icon">
@@ -562,11 +592,14 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                 <p className="dashboard-tile__subtitle">
                   {tile.subTitle ?? " "}
                 </p>
-                <h2 className="dashboard-tile__value">{tile.value}</h2>
+                <p className="dashboard-tile__value">{tile.value}</p>
 
                 <div className="tile-icon">
                   <div
-                    onClick={() => handleMaximizeClick(tile)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openTile(tile);
+                    }}
                     className="icon-wrapper"
                   >
                     <Maximize
@@ -579,6 +612,10 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
               </ClickableTile>
             );
           })}
+          <ExtensionSlot
+            name="home.dashboard.cards"
+            context={{ user: userSessionDetails }}
+          />
         </div>
       ) : (
         <div className="dashboard-view">
@@ -591,9 +628,9 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                 <p className="dashboard-tile__subtitle-view">
                   {selectedTile.subTitle ?? " "}
                 </p>
-                <h1 className="dashboard-tile__value-view">
+                <p className="dashboard-tile__value-view">
                   {selectedTile.value}
-                </h1>
+                </p>
                 {
                   <div className="tile-icon">
                     <div onClick={handleMinimizeClick} className="icon-wrapper">
@@ -617,7 +654,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                         <p className="dashboard-tile__subtitle">
                           {tile.subTitle}
                         </p>
-                        <h2 className="dashboard-tile__value">{tile.value}</h2>
+                        <p className="dashboard-tile__value">{tile.value}</p>
                       </Tile>
                     ))}
                   </div>

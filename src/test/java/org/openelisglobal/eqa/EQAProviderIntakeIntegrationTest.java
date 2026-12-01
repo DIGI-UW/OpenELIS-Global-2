@@ -4,16 +4,21 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.itextpdf.text.pdf.PdfReader;
-import com.itextpdf.text.pdf.parser.PdfTextExtractor;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.hamcrest.CoreMatchers;
 import org.junit.Before;
 import org.junit.Test;
+import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.config.ControllerSetup;
+import org.openelisglobal.eqa.controller.rest.EQAResultRestController;
 import org.openelisglobal.eqa.dao.EQAPanelSampleDAO;
 import org.openelisglobal.eqa.service.EQAPerformanceReportPDFService;
 import org.openelisglobal.eqa.service.EQAProviderScoringService;
@@ -23,7 +28,13 @@ import org.openelisglobal.eqa.valueholder.EQAPanelSample;
 import org.openelisglobal.eqa.valueholder.EQAProgram;
 import org.openelisglobal.eqa.valueholder.EQASchemeType;
 import org.openelisglobal.eqa.valueholder.EQASubmissionMethod;
+import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.testsupport.PdfText;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
  * Provider-side intake of participant results (OGC-613): phoned and emailed
@@ -234,6 +245,8 @@ public class EQAProviderIntakeIntegrationTest extends EQASpineTestBase {
         // there disappears from a report nobody re-reads.
         assertTrue("the generation stamp survives the block's last row", text.contains("Generated"));
         assertTrue("and so does the laboratory this copy is about", text.contains("Intake lab " + failing));
+        assertTrue("the laboratory is labelled as the participant", text.contains("Participant"));
+        assertTrue("no Laboratory row naming the provider's own site", !text.contains("Laboratory"));
         assertTrue("the analyte the laboratory reported", text.contains("Intake HIV serology test"));
         assertTrue("the value it reported", text.contains("Non-reactive"));
         assertTrue("the target it was judged against", text.contains("Reactive"));
@@ -266,16 +279,7 @@ public class EQAProviderIntakeIntegrationTest extends EQASpineTestBase {
 
     private String providerReportText(long organizationId) throws IOException {
         byte[] pdf = reportService.generateParticipantPerformanceReport(cycle.getId(), organizationId);
-        PdfReader reader = new PdfReader(pdf);
-        try {
-            StringBuilder text = new StringBuilder();
-            for (int page = 1; page <= reader.getNumberOfPages(); page++) {
-                text.append(PdfTextExtractor.getTextFromPage(reader, page)).append('\n');
-            }
-            return text.toString();
-        } finally {
-            reader.close();
-        }
+        return PdfText.of(pdf);
     }
 
     /**
@@ -416,6 +420,19 @@ public class EQAProviderIntakeIntegrationTest extends EQASpineTestBase {
                 String.class, FIRST_ORG, TEST_VL));
     }
 
+    /**
+     * A participant's bundle guards a "+" against spreadsheet formulas as "'+"; the
+     * provider takes the answer in as "+" (OGC-1665 review).
+     */
+    @Test
+    public void aGuardedAnswerInTheBundleIsTakenInWithoutItsGuard() {
+        String csv = "analyte_name,result_value\nIntake HIV serology,'+\n";
+
+        scoringService.importReportedCsv(cycle.getId(), FIRST_ORG, csv, USER);
+
+        assertEquals("+", resultText(FIRST_ORG, TEST_SERO));
+    }
+
     @Test
     public void intakeRefusesATestOutsideTheSchemeAndACycleNotYetShipped() {
         try {
@@ -433,6 +450,25 @@ public class EQAProviderIntakeIntegrationTest extends EQASpineTestBase {
         } catch (IllegalStateException expected) {
             assertTrue(expected.getMessage(), expected.getMessage().contains("PLANNED"));
         }
+        assertEquals(Integer.valueOf(0),
+                jdbc.queryForObject("SELECT count(*) FROM clinlims.eqa_result", Integer.class));
+    }
+
+    @Test
+    public void resultEntryOnAClosedCycleAnswersAConflictThatNamesTheState() throws Exception {
+        EQAResultRestController controller = new EQAResultRestController();
+        ReflectionTestUtils.setField(controller, "scoringService", scoringService);
+        MockMvc rest = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new ControllerSetup()).build();
+        UserSessionData session = new UserSessionData();
+        session.setSytemUserId(1);
+        jdbc.update("UPDATE clinlims.eqa_cycle SET status = 'CLOSED' WHERE id = ?", cycle.getId());
+
+        rest.perform(post("/rest/eqa/cycles/" + cycle.getId() + "/results")
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, session).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"organizationId\": " + FIRST_ORG + ", \"results\": [{\"testId\": " + TEST_VL
+                        + ", \"value\": \"1\"}]}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value(CoreMatchers.containsString("CLOSED")));
         assertEquals(Integer.valueOf(0),
                 jdbc.queryForObject("SELECT count(*) FROM clinlims.eqa_result", Integer.class));
     }

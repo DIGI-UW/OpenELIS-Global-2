@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Column, Form, Grid, Section, Button } from "@carbon/react";
+import { Column, Form, Grid, Section } from "@carbon/react";
 import { FormattedMessage } from "react-intl";
 import "../Style.css";
 import TestSectionSelectForm from "./TestSectionSelectForm";
@@ -15,7 +15,7 @@ export default function WorkplanSearchForm(props) {
   const [isLoading, setIsLoading] = useState(false);
   const [url, setUrl] = useState("");
 
-  let title = "";
+  let title;
   let urlToPost = "";
   const type = props.type;
   switch (type) {
@@ -50,20 +50,41 @@ export default function WorkplanSearchForm(props) {
 
   const getTestsList = (res) => {
     if (mounted.current) {
-      props.createTestsList(res);
       setIsLoading(false);
+      if (res) {
+        props.createTestsList(res);
+      } else {
+        props.onPageFailed?.();
+      }
     }
   };
 
-  /** One server page, the same request for the arrows and for Carbon. */
+  /**
+   * One server page, the same request for the arrows and for Carbon. A page
+   * without paging means the session no longer holds this workplan, having kept
+   * the ones opened since, so the search runs again before the page is read.
+   * A page that fails again leaves the page on screen in place and says so.
+   */
   const loadResultsPage = (pageNumber) => {
     setIsLoading(true);
-    getFromOpenElisServer(url + "&page=" + pageNumber, getTestsList);
+    const pageAddress = url + "&page=" + pageNumber;
+    getFromOpenElisServer(pageAddress, (page) => {
+      if (page?.paging) {
+        getTestsList(page);
+        return;
+      }
+      getFromOpenElisServer(url, () =>
+        getFromOpenElisServer(pageAddress, (retried) =>
+          getTestsList(retried?.paging ? retried : undefined),
+        ),
+      );
+    });
   };
 
   useEffect(() => {
     props.registerPageLoader?.(url ? loadResultsPage : null);
-  }, [url, props.registerPageLoader]);
+    props.registerPageSource?.(url || null);
+  }, [url, props.registerPageLoader, props.registerPageSource]);
 
   useEffect(() => {
     mounted.current = true;

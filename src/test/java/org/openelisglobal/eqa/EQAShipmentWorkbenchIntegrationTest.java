@@ -264,6 +264,20 @@ public class EQAShipmentWorkbenchIntegrationTest extends EQASpineTestBase {
     }
 
     @Test
+    public void aPackedBoxRecordsWhoPackedIt() {
+        shipmentService.saveShipmentDetails(cycle.getId(), ORG_A, "DHL", "TRK-1", null, USER);
+
+        assertEquals(Integer.valueOf(USER), jdbc.queryForObject(
+                "SELECT created_by FROM clinlims.shipping_box WHERE box_id = ?", Integer.class, boxCode(ORG_A)));
+        String packer = jdbc.queryForObject(
+                "SELECT first_name || ' ' || last_name FROM clinlims.system_user WHERE id = ?", String.class,
+                Integer.valueOf(USER));
+        Map<String, Object> row = shipmentService.getShipmentRows(cycle.getId()).stream()
+                .filter(r -> Long.valueOf(ORG_A).equals(r.get("organizationId"))).findFirst().orElseThrow();
+        assertEquals(packer, row.get("boxCreatedBy"));
+    }
+
+    @Test
     public void reSavingDetailsDoesNotPackTheMaterialTwice() {
         shipmentService.saveShipmentDetails(cycle.getId(), ORG_A, "DHL", "TRK-1", null, USER);
         shipmentService.saveShipmentDetails(cycle.getId(), ORG_A, "FedEx", "TRK-2", null, USER);
@@ -710,6 +724,24 @@ public class EQAShipmentWorkbenchIntegrationTest extends EQASpineTestBase {
     }
 
     @Test
+    public void aRemoteReceiptForAClosedCycleTakesTheBoxOutOfFlightWithoutTouchingTheCycle() {
+        addToRoster(ORG_A);
+        clearTheGate();
+        shipmentService.saveShipmentDetails(cycle.getId(), ORG_A, "DHL", "TRK-A", null, USER);
+        shipmentService.markShipped(cycle.getId(), List.of(ORG_A), USER);
+        Integer boxDbId = (Integer) shipmentService.getShipmentRows(cycle.getId()).get(0).get("boxId");
+        jdbc.update("UPDATE clinlims.eqa_cycle SET status = 'CLOSED' WHERE id = ?", cycle.getId());
+
+        shipmentService.applyRemoteDelivery(boxDbId, USER);
+
+        assertEquals("RECEIVED",
+                jdbc.queryForObject("SELECT state FROM clinlims.shipping_box WHERE id = ?", String.class, boxDbId));
+        assertEquals("DELIVERED", jdbc.queryForObject("SELECT status FROM clinlims.shipment WHERE shipping_box_id = ?",
+                String.class, boxDbId));
+        assertEquals(EQACycleStatus.CLOSED, readBack(cycle.getId()).getStatus());
+    }
+
+    @Test
     public void aRemoteReceiptForASupersededBoxDoesNotTouchTheCycle() {
         addToRoster(ORG_A);
         // Reserve covers the repeat, so the original can be superseded in-flight.
@@ -719,7 +751,7 @@ public class EQAShipmentWorkbenchIntegrationTest extends EQASpineTestBase {
         shipmentService.saveShipmentDetails(cycle.getId(), ORG_A, "DHL", "TRK-A", null, USER);
         shipmentService.markShipped(cycle.getId(), List.of(ORG_A), USER);
         Integer originalBoxId = (Integer) shipmentService.getShipmentRows(cycle.getId()).get(0).get("boxId");
-        shipmentService.sendRepeat(cycle.getId(), ORG_A, null, USER);
+        shipmentService.sendRepeat(cycle.getId(), ORG_A, null, null, null, null, USER);
 
         // The stale original arrives after the repeat was dispatched.
         shipmentService.applyRemoteDelivery(originalBoxId, USER);

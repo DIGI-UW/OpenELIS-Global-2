@@ -28,6 +28,7 @@ import CustomCheckBox from "../common/CustomCheckBox";
 import CustomDatePicker from "../common/CustomDatePicker";
 import { NotificationKinds } from "../common/CustomNotification";
 import CustomSelect from "../common/CustomSelect";
+import SearchableSelect from "../common/SearchableSelect";
 import CustomTextInput from "../common/CustomTextInput";
 import CustomTimePicker from "../common/CustomTimePicker";
 import { sampleTypeTestsStructure } from "../data/SampleEntryTestsForTypeProvider";
@@ -88,8 +89,6 @@ const SampleType = (props) => {
   );
   const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
-  const [rejectionReasonsDisabled, setRejectionReasonsDisabled] =
-    useState(true);
   const [selectedPanels, setSelectedPanels] = useState(sample?.panels || []);
   const [panelSearchTerm, setPanelSearchTerm] = useState("");
   const [uomList, setUomList] = useState([]);
@@ -115,8 +114,6 @@ const SampleType = (props) => {
         },
   );
   const [loading, setLoading] = useState(true);
-
-  const defaultSelect = { id: "", value: "Choose Rejection Reason" };
 
   function handleCollectionDate(date) {
     setSampleXml({
@@ -347,19 +344,6 @@ const SampleType = (props) => {
     );
   };
 
-  function removeReferralRequest(test) {
-    let index = 0;
-    for (let x in referralRequests) {
-      if (referralRequests[x].testId === test.id) {
-        const newReferralRequests = referralRequests;
-        newReferralRequests.splice(index, 1);
-        setReferralRequests([...newReferralRequests]);
-        break;
-      }
-      index++;
-    }
-  }
-
   const handleFetchSampleTypeTests = (e, index) => {
     setSelectedTests([]);
     setSelectedPanels([]);
@@ -448,7 +432,6 @@ const SampleType = (props) => {
       ...sampleXml,
       rejected: checked,
     });
-    setRejectionReasonsDisabled(!rejectionReasonsDisabled);
   }
 
   const removedPanelFromSelectedPanels = (panel) => {
@@ -540,21 +523,21 @@ const SampleType = (props) => {
   }, [selectedSampleType.id, testsRetry]);
 
   useEffect(() => {
-    getFromOpenElisServer(`/rest/UomCreate`, fetchUomCreate);
+    getFromOpenElisServer("/rest/uom", fetchUomList);
   }, []);
 
-  const fetchUomCreate = (res) => {
-    if (componentMounted.current && res) {
-      setUomList(res.existingUomList || []);
+  const fetchUomList = (res) => {
+    if (componentMounted.current) {
+      setUomList(Array.isArray(res) ? res : []);
     }
   };
 
   useEffect(() => {
     props.sampleTypeObject({
-      sampleRejected: !rejectionReasonsDisabled,
+      sampleRejected: Boolean(sampleXml.rejected),
       sampleObjectIndex: index,
     });
-  }, [rejectionReasonsDisabled]);
+  }, [sampleXml.rejected]);
 
   useEffect(() => {
     props.sampleTypeObject({
@@ -651,15 +634,22 @@ const SampleType = (props) => {
 
         <CustomCheckBox
           id={"reject_" + index}
+          checked={Boolean(sampleXml.rejected)}
           onChange={(value) => handleRejection(value)}
           label={intl.formatMessage({ id: "sample.reject.label" })}
         />
         {sampleXml.rejected && (
           <CustomSelect
             id={"rejectedReasonId_" + index}
+            labelText={intl.formatMessage({ id: "sample.reject.reason.label" })}
+            aria-required="true"
             options={rejectSampleReasons}
-            disabled={rejectionReasonsDisabled}
+            disabled={!sampleXml.rejected}
             value={sampleXml.rejectionReason}
+            invalid={!sampleXml.rejectionReason}
+            invalidText={intl.formatMessage({
+              id: "sample.reject.reasonRequired",
+            })}
             onChange={(e) => handleReasons(e)}
           />
         )}
@@ -679,11 +669,11 @@ const SampleType = (props) => {
             })}
           />
 
-          <CustomSelect
+          <SearchableSelect
             id={"uomId_" + index}
             labelText={intl.formatMessage({ id: "sample.uom.label" })}
+            placeholder={intl.formatMessage({ id: "sample.uom.search" })}
             options={uomList}
-            disabled={false}
             value={sampleXml.uom}
             onChange={(value) => handleUom(value)}
           />
@@ -846,10 +836,10 @@ const SampleType = (props) => {
               orderLabelText={intl.formatMessage({
                 id: "barcode.labels.order.row",
               })}
-              specimenLabelFormatter={(sampleNumber) =>
+              specimenLabelFormatter={() =>
                 intl.formatMessage(
                   { id: "barcode.labels.sample.row" },
-                  { sampleNumber },
+                  { sampleNumber: index + 1 },
                 )
               }
               runningTotalLabel={intl.formatMessage({

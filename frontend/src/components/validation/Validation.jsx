@@ -40,16 +40,36 @@ import {
   LANE_CLEAR,
   bulkOutcomeKey,
   bulkReleaseRequest,
+  bulkSuccessMessages,
   bulkUnavailableReasons,
   clearRows,
   countByFilter,
+  earlierLevelClearRows,
   filterTriaged,
+  nextLevelOf,
+  reviewStateOf,
+  scopeToSignable,
+  signClearMessages,
   triageRows,
+  waitingForOthers,
 } from "./validationTriage";
 import ValidationReviewPanel from "./ValidationReviewPanel";
+import {
+  isSingleLabNumber,
+  parseLabNumberSearch,
+  searchFromLocation,
+} from "./validationSearch";
 import { flagFor } from "./validationReview";
 import { FlagChip, accentClass } from "../resultPage/unified/flags";
 import "../resultPage/unified/unified-results.scss";
+
+/**
+ * OGC-1608: a part validated on a test that stays open (another part still to
+ * be resulted or validated) has its own message.
+ */
+const ROW_OUTCOME_MESSAGES = {
+  accepted: "label.validation.review.success.partValidated",
+};
 
 const Validation = (props) => {
   const componentMounted = useRef(false);
@@ -102,6 +122,8 @@ const Validation = (props) => {
   const [qcJustification, setQcJustification] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkMode, setBulkMode] = useState("release");
+  const [showWaiting, setShowWaiting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkEsigEnabled, setBulkEsigEnabled] = useState(false);
   const [expandedRowIds, setExpandedRowIds] = useState([]);
@@ -124,7 +146,12 @@ const Validation = (props) => {
     props.results?.accessionNumber ||
     props.results?.resultList?.[0]?.accessionNumber;
 
-  const triaged = triageRows(props.results?.resultList);
+  const allTriaged = triageRows(props.results?.resultList);
+  const waitingCount = allTriaged.filter((item) =>
+    waitingForOthers(item.row),
+  ).length;
+  // OGC-1364 v2: the queue shows what this person can sign; the rest on request.
+  const triaged = scopeToSignable(allTriaged, showWaiting);
   const filterCounts = countByFilter(triaged);
   const visibleRows = filterTriaged(triaged, activeFilter).map(
     (item) => item.row,
@@ -133,16 +160,19 @@ const Validation = (props) => {
     paging: props.results?.paging,
     onPageRequest: (pageNumber) => props.loadPage?.(pageNumber),
   });
-  const triageByRowId = new Map(triaged.map((item) => [item.row.id, item]));
+  const triageByRowId = new Map(allTriaged.map((item) => [item.row.id, item]));
   const clearLaneCount = triaged.filter(
     (item) => item.lane === LANE_CLEAR,
   ).length;
-  const clearLaneRows = clearRows(triaged);
+  const clearLaneRows = clearRows(allTriaged);
+  const earlierRows = earlierLevelClearRows(allTriaged);
+  const earlierLevel = nextLevelOf(earlierRows);
+  const bulkRows = bulkMode === "sign" ? earlierRows : clearLaneRows;
   // OGC-1029 (FR-B4): the whole bulk capability is an admin switch.
   const bulkAllowed =
     configurationProperties?.ALLOW_BULK_RELEASE_CLEAR === "true";
   // OGC-1226 (FR-13): a disabled bulk button always says why, next to itself.
-  const bulkReasons = bulkUnavailableReasons(triaged, { bulkAllowed });
+  const bulkReasons = bulkUnavailableReasons(allTriaged, { bulkAllowed });
 
   const signalName = (key) =>
     intl.formatMessage({
@@ -272,41 +302,51 @@ const Validation = (props) => {
     props.refreshResults?.(Number(props.results?.paging?.currentPage) || 1);
   };
 
-  /**
-   * OGC-1030 (FR-J1) — another validator acted on the row since this page
-   * loaded: say who and when, then refresh so nobody works from a stale queue.
-   */
-  const handleStale = (response) => {
+  const notifyAndRefresh = (kind, message) => {
     addNotification({
-      kind: NotificationKinds.warning,
+      kind,
       title: intl.formatMessage({ id: "notification.title" }),
-      message: intl.formatMessage(
-        { id: "label.validation.review.error.stale" },
-        {
-          who: response?.modifiedBy || "",
-          when: response?.modifiedAt || "",
-        },
-      ),
+      message,
     });
     setNotificationVisible(true);
     refreshQueue();
   };
 
   /**
+   * OGC-1030 (FR-J1) — another validator acted on the row since this page
+   * loaded: say who and when, then refresh so nobody works from a stale queue.
+   */
+  const handleStale = (response) =>
+    notifyAndRefresh(
+      NotificationKinds.warning,
+      intl.formatMessage(
+        { id: "label.validation.review.error.stale" },
+        {
+          who: response?.modifiedBy || "",
+          when: response?.modifiedAt || "",
+        },
+      ),
+    );
+
+  const handleQcHold = () =>
+    notifyAndRefresh(
+      NotificationKinds.error,
+      intl.formatMessage({ id: "label.validation.review.error.qcHeldQc" }),
+    );
+
+  /**
    * OGC-1028 — a per-row action (release / modify / retest / reject) succeeded:
    * refresh the queue so the row's new state is served fresh.
    */
-  const handleRowActionDone = (outcome) => {
-    addNotification({
-      kind: NotificationKinds.success,
-      title: intl.formatMessage({ id: "notification.title" }),
-      message: intl.formatMessage({
-        id: `label.validation.review.success.${outcome}`,
+  const handleRowActionDone = (outcome) =>
+    notifyAndRefresh(
+      NotificationKinds.success,
+      intl.formatMessage({
+        id:
+          ROW_OUTCOME_MESSAGES[outcome] ||
+          `label.validation.review.success.${outcome}`,
       }),
-    });
-    setNotificationVisible(true);
-    refreshQueue();
-  };
+    );
 
   /**
    * Posts the QC failure acknowledgment for the current batch. Resolves on 2xx,
@@ -357,15 +397,11 @@ const Validation = (props) => {
    * OGC-1030 (FR-A4) — the accession's auto-validated results, fetched only when
    * the validator asks for them; an accession search is the only scope served.
    */
-  const accessionSearch = new URLSearchParams(
-    (props.params || "").replace(/^\?/, ""),
-  );
-  const autoValidatedAccession =
-    accessionSearch.get("type") === "order"
-      ? props.results?.accessionNumber ||
-        accessionSearch.get("accessionNumber") ||
-        ""
-      : "";
+  const currentSearch = searchFromLocation("/validation", props.params);
+  const autoValidatedAccession = isSingleLabNumber(currentSearch)
+    ? props.results?.accessionNumber ||
+      parseLabNumberSearch(currentSearch.labNumber).labNumberFrom
+    : "";
   useEffect(() => {
     if (!includeAutoValidated || !autoValidatedAccession) {
       return;
@@ -418,43 +454,45 @@ const Validation = (props) => {
   /**
    * OGC-1029 (FR-B2) — the guarded bulk release: only the Clear lane is sent,
    * and the server re-derives the lane before releasing anything. Skipped rows
-   * (no longer clear) are reported, never released.
+   * (no longer clear) are reported, never released. Whenever the server says
+   * what it released, even nothing, the dialog closes and the queue reloads, so
+   * a lane that went stale is never offered again.
    */
-  const handleReleaseAllClear = () => {
+  const handleReleaseAllClear = (signature) => {
     if (bulkBusy) {
       return;
     }
     setBulkBusy(true);
     postToOpenElisServerJsonResponse(
       "/rest/AccessionValidation/release-clear",
-      JSON.stringify(
-        bulkReleaseRequest(props.results, props.params, clearLaneRows),
-      ),
+      JSON.stringify({
+        ...bulkReleaseRequest(props.results, props.params, clearLaneRows),
+        signatureId: signature?.signatureId ?? null,
+      }),
       (response) => {
         setBulkBusy(false);
         const released = response?.released?.length || 0;
-        const skipped = response?.skipped?.length || 0;
-        if (response?.error || released === 0) {
+        const accepted = response?.accepted?.length || 0;
+        if (response?.error || (released === 0 && accepted === 0)) {
+          const outcomeKey = bulkOutcomeKey(response);
           addNotification({
             kind: NotificationKinds.error,
             title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({ id: bulkOutcomeKey(response) }),
+            message: intl.formatMessage({ id: outcomeKey }),
           });
           setNotificationVisible(true);
+          if (!response?.error && Array.isArray(response?.released)) {
+            setBulkOpen(false);
+            refreshQueue();
+          }
           return;
         }
         addNotification({
           kind: NotificationKinds.success,
           title: intl.formatMessage({ id: "notification.title" }),
-          message: skipped
-            ? intl.formatMessage(
-                { id: "label.validation.bulk.partial" },
-                { released, skipped },
-              )
-            : intl.formatMessage(
-                { id: "label.validation.bulk.success" },
-                { count: released },
-              ),
+          message: bulkSuccessMessages(response)
+            .map((part) => intl.formatMessage({ id: part.id }, part.values))
+            .join(" "),
         });
         setNotificationVisible(true);
         setBulkOpen(false);
@@ -462,7 +500,59 @@ const Validation = (props) => {
       },
     );
   };
-  const renderCell = (row, index, column, id) => {
+  /**
+   * OGC-1364 v2 — signs the next review level of the clear rows at an earlier
+   * level, under one e-signature meaning Reviewed. The server re-derives the
+   * lane and each row's level, and reports what it skipped; once it has said
+   * what it signed, even nothing, the dialog closes and the queue reloads.
+   */
+  const handleSignAllClear = (signature) => {
+    if (bulkBusy) {
+      return;
+    }
+    setBulkBusy(true);
+    postToOpenElisServerJsonResponse(
+      "/rest/AccessionValidation/sign-clear",
+      JSON.stringify({
+        ...bulkReleaseRequest(props.results, props.params, earlierRows),
+        signatureId: signature?.signatureId ?? null,
+      }),
+      (response) => {
+        setBulkBusy(false);
+        const outcome = signClearMessages(response);
+        const signed = response?.signed?.length || 0;
+        addNotification({
+          kind:
+            signed > 0 ? NotificationKinds.success : NotificationKinds.error,
+          title: intl.formatMessage({ id: "notification.title" }),
+          message: intl.formatMessage({ id: outcome.id }, outcome.values),
+        });
+        setNotificationVisible(true);
+        if (!response?.error && Array.isArray(response?.signed)) {
+          setBulkOpen(false);
+          refreshQueue();
+        }
+      },
+    );
+  };
+
+  const signAllClearLabel = () =>
+    earlierLevel
+      ? intl.formatMessage(
+          { id: "label.validation.bulk.signLevelAllClear" },
+          { level: earlierLevel, count: earlierRows.length },
+        )
+      : intl.formatMessage(
+          { id: "label.validation.bulk.signNextLevelAllClear" },
+          { count: earlierRows.length },
+        );
+
+  const openBulk = (mode) => {
+    setBulkMode(mode);
+    setBulkOpen(true);
+  };
+
+  const renderCell = (row, index, column, _id) => {
     let formatLabNum = configurationProperties.AccessionFormat === "ALPHANUM";
     const fullTestName = row.testName;
     const splitIndex = fullTestName.lastIndexOf("(");
@@ -563,7 +653,7 @@ const Validation = (props) => {
             {row.qcHold && (
               <DefinitionTooltip
                 definition={intl.formatMessage({
-                  id: "validation.qcHold.tooltip",
+                  id: "validation.qcHeld.tooltip",
                 })}
                 align="bottom"
                 openOnHover
@@ -605,8 +695,12 @@ const Validation = (props) => {
         if (!triage) {
           return null;
         }
-        const needsReview = triage.lane !== LANE_CLEAR;
-        if (triage.chips.length === 0 && !needsReview) {
+        const review = reviewStateOf(row);
+        const needsReview =
+          !review.blockedReason &&
+          row.selfValidationBlocked !== true &&
+          (triage.lane !== LANE_CLEAR || review.levels > 1);
+        if (triage.chips.length === 0 && !needsReview && review.levels < 2) {
           return null;
         }
         return (
@@ -638,6 +732,18 @@ const Validation = (props) => {
                   </Tag>
                 ))}
               </div>
+            )}
+            {review.levels > 1 && (
+              <Tag
+                type={review.finalLevel ? "purple" : "blue"}
+                size="sm"
+                data-testid={`review-level-${row.id}`}
+              >
+                <FormattedMessage
+                  id="label.validation.review.level.tag"
+                  values={{ level: review.level, levels: review.levels }}
+                />
+              </Tag>
             )}
             {needsReview && (
               <Button
@@ -738,7 +844,7 @@ const Validation = (props) => {
                   style={{ whiteSpace: "nowrap" }}
                   data-testid={`validation-result-value-${row.id}`}
                 >
-                  {row.result}
+                  {row.displayResult ?? row.result}
                 </span>
                 <FlagChip flag={flag === "NORMAL" ? undefined : flag} />
               </div>
@@ -781,7 +887,7 @@ const Validation = (props) => {
                 </Tag>
                 <b>
                   {" "}
-                  <FormattedMessage id="validation.legend.qcHold" />
+                  <FormattedMessage id="validation.legend.qcHeld" />
                 </b>
               </>
             )}
@@ -801,13 +907,24 @@ const Validation = (props) => {
               size="sm"
               data-testid="release-all-clear"
               disabled={!bulkAllowed || clearLaneRows.length === 0 || bulkBusy}
-              onClick={() => setBulkOpen(true)}
+              onClick={() => openBulk("release")}
             >
               {intl.formatMessage(
                 { id: "label.validation.bulk.releaseAllClear" },
                 { count: clearLaneRows.length },
               )}
             </Button>
+            {bulkAllowed && earlierRows.length > 0 && (
+              <Button
+                size="sm"
+                kind="secondary"
+                data-testid="sign-all-clear"
+                disabled={bulkBusy}
+                onClick={() => openBulk("sign")}
+              >
+                {signAllClearLabel()}
+              </Button>
+            )}
             {bulkReasons.length > 0 && (
               <div
                 className="cds--label"
@@ -833,15 +950,23 @@ const Validation = (props) => {
           passiveModal
           size="lg"
           modalHeading={intl.formatMessage({
-            id: "label.validation.bulk.heading",
+            id:
+              bulkMode === "sign"
+                ? "label.validation.bulk.headingSign"
+                : "label.validation.bulk.heading",
           })}
           onRequestClose={() => setBulkOpen(false)}
         >
           <div data-testid="release-all-clear-modal">
             <p data-testid="release-all-clear-body">
               {intl.formatMessage(
-                { id: "label.validation.bulk.bodyClear" },
-                { count: clearLaneRows.length },
+                {
+                  id:
+                    bulkMode === "sign"
+                      ? "label.validation.bulk.bodySign"
+                      : "label.validation.bulk.bodyClear",
+                },
+                { count: bulkRows.length },
               )}
               {bulkEsigEnabled && (
                 <>
@@ -879,7 +1004,7 @@ const Validation = (props) => {
                 </tr>
               </thead>
               <tbody>
-                {clearLaneRows.map((row) => (
+                {bulkRows.map((row) => (
                   <tr
                     key={row.id}
                     data-testid={`release-all-clear-row-${row.id}`}
@@ -890,13 +1015,13 @@ const Validation = (props) => {
                         : row.accessionNumber}
                     </td>
                     <td>{row.testName}</td>
-                    <td>{row.result}</td>
+                    <td>{row.displayResult ?? row.result}</td>
                     <td>{row.normalRange}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {qcAckRequired && !qcAckSatisfied && (
+            {bulkMode === "release" && qcAckRequired && !qcAckSatisfied && (
               <p data-testid="release-all-clear-qc-hint">
                 <FormattedMessage id="label.validation.review.release.qcAckFirst" />
               </p>
@@ -904,34 +1029,47 @@ const Validation = (props) => {
             <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
               <span data-testid="release-all-clear-sign">
                 <ESignatureButton
-                  meaning={SignatureMeaning.VALIDATED_AND_RELEASED}
+                  meaning={
+                    bulkMode === "sign"
+                      ? SignatureMeaning.REVIEWED
+                      : SignatureMeaning.VALIDATED_AND_RELEASED
+                  }
                   context={intl.formatMessage(
                     {
-                      id: "esig.context.releaseAllClear",
-                      defaultMessage:
-                        "Release {count} clear result(s) for {accession}",
+                      id:
+                        bulkMode === "sign"
+                          ? "esig.context.signAllClear"
+                          : "esig.context.releaseAllClear",
                     },
                     {
-                      count: clearLaneRows.length,
+                      count: bulkRows.length,
                       accession:
                         props.results?.accessionNumber ||
-                        clearLaneRows[0]?.accessionNumber ||
+                        bulkRows[0]?.accessionNumber ||
                         "",
                     },
                   )}
                   recordType="VALIDATION_BATCH"
-                  recordId={Number(clearLaneRows[0]?.analysisId) || 0}
+                  recordId={Number(bulkRows[0]?.analysisId) || 0}
                   onBeforeSign={handleBeforeSign}
-                  onSign={handleReleaseAllClear}
+                  onSign={
+                    bulkMode === "sign"
+                      ? handleSignAllClear
+                      : handleReleaseAllClear
+                  }
                   disabled={
-                    bulkBusy || !qcAckSatisfied || clearLaneRows.length === 0
+                    bulkBusy ||
+                    bulkRows.length === 0 ||
+                    (bulkMode === "release" && !qcAckSatisfied)
                   }
                   size="sm"
                 >
-                  {intl.formatMessage(
-                    { id: "label.validation.bulk.releaseAllClear" },
-                    { count: clearLaneRows.length },
-                  )}
+                  {bulkMode === "sign"
+                    ? signAllClearLabel()
+                    : intl.formatMessage(
+                        { id: "label.validation.bulk.releaseAllClear" },
+                        { count: clearLaneRows.length },
+                      )}
                 </ESignatureButton>
               </span>
               <Button
@@ -989,6 +1127,32 @@ const Validation = (props) => {
           </span>
         </div>
       )}
+      {waitingCount > 0 && (
+        <div
+          data-testid="show-waiting-toggle"
+          style={{ margin: "0 0 0.5rem 0" }}
+        >
+          <Toggle
+            id="show-waiting-for-others"
+            size="sm"
+            labelText={intl.formatMessage(
+              { id: "label.validation.review.showWaiting" },
+              { count: waitingCount },
+            )}
+            hideLabel
+            labelA={intl.formatMessage(
+              { id: "label.validation.review.showWaiting" },
+              { count: waitingCount },
+            )}
+            labelB={intl.formatMessage(
+              { id: "label.validation.review.showWaiting" },
+              { count: waitingCount },
+            )}
+            toggled={showWaiting}
+            onToggle={(checked) => setShowWaiting(checked)}
+          />
+        </div>
+      )}
       {showBulkBar && autoValidatedAccession && (
         <div
           data-testid="auto-validated-toggle"
@@ -1044,6 +1208,7 @@ const Validation = (props) => {
                 onActionDone: handleRowActionDone,
                 onNoteChange: handleRowNoteChange,
                 onStale: handleStale,
+                onQcHold: handleQcHold,
               }}
             ></DataTable>
             <Pagination
@@ -1189,6 +1354,12 @@ const Validation = (props) => {
                         <th>
                           <FormattedMessage id="label.validation.autoValidated.releasedOn" />
                         </th>
+                        <th>
+                          <FormattedMessage id="label.validation.autoValidated.savedBy" />
+                        </th>
+                        <th>
+                          <FormattedMessage id="label.validation.autoValidated.rule" />
+                        </th>
                         <th></th>
                       </tr>
                     </thead>
@@ -1207,9 +1378,17 @@ const Validation = (props) => {
                               : row.accessionNumber}
                           </td>
                           <td>{row.testName}</td>
-                          <td>{row.result}</td>
+                          <td>{row.displayResult ?? row.result}</td>
                           <td>{row.normalRange}</td>
-                          <td>{row.resultDate}</td>
+                          <td>{row.autoReleasedAt || row.resultDate}</td>
+                          <td>{row.autoReleasedBy}</td>
+                          <td
+                            data-testid={`auto-validated-rule-${row.analysisId}`}
+                          >
+                            {row.autoReleaseRule || (
+                              <FormattedMessage id="label.validation.autoValidated.notRecorded" />
+                            )}
+                          </td>
                           <td>
                             <Tag size="sm" type="gray">
                               <FormattedMessage id="label.validation.autoValidated.tag" />

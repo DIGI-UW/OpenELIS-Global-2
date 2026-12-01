@@ -43,13 +43,14 @@ import {
   createDevice,
   createRoom,
 } from "./api";
-import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
+import { NotificationKinds } from "../common/CustomNotification";
 import { NotificationContext } from "../layout/Layout";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import { useIntl, FormattedMessage } from "react-intl";
 import AddDeviceModal from "./shared/AddDeviceModal";
 import { toDate } from "./shared/timeUtils";
 import { hasRole, Roles } from "../utils/Utils";
+import { labNow, labTimeToInstant } from "../utils/labClock";
 
 const getColumns = (intl) => [
   {
@@ -261,7 +262,7 @@ function statusTag(status, isEdited = false) {
 
 export default function CorrectiveActions() {
   const intl = useIntl();
-  const { notificationVisible, setNotificationVisible, addNotification } =
+  const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   // The retract and create-device writes both require ADMIN, and a denial
@@ -341,11 +342,15 @@ export default function CorrectiveActions() {
   }, [userSessionDetails]);
 
   const getDateRange = useCallback((filter) => {
-    const end = new Date();
-    let start = new Date();
+    let end = new Date();
+    let start;
 
     if (filter.id === "current_month") {
-      start = new Date(end.getFullYear(), end.getMonth(), 1);
+      const today = labNow();
+      end = labTimeToInstant(today);
+      start = labTimeToInstant(
+        new Date(today.getFullYear(), today.getMonth(), 1),
+      );
     } else if (filter.hours) {
       start = new Date(end.getTime() - filter.hours * 60 * 60 * 1000);
     } else {
@@ -395,7 +400,7 @@ export default function CorrectiveActions() {
       const items = normalizeArray(data);
       const normalizedActions = items.map(normalizeAction);
       setActions(normalizedActions);
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -432,7 +437,7 @@ export default function CorrectiveActions() {
           };
         });
       setDevices(mappedDevices);
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -446,7 +451,7 @@ export default function CorrectiveActions() {
       const data = await fetchUsers();
       const items = normalizeArray(data);
       setUsers(items || []);
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -619,7 +624,7 @@ export default function CorrectiveActions() {
       });
 
       loadCorrectiveActions();
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -669,7 +674,7 @@ export default function CorrectiveActions() {
       });
 
       loadCorrectiveActions();
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -744,7 +749,7 @@ export default function CorrectiveActions() {
       });
 
       loadDevices();
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -832,7 +837,7 @@ export default function CorrectiveActions() {
       });
 
       loadCorrectiveActions();
-    } catch (err) {
+    } catch {
       notify({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "error.title" }),
@@ -863,7 +868,6 @@ export default function CorrectiveActions() {
 
   return (
     <div style={{ padding: "1rem 0" }}>
-      {notificationVisible === true ? <AlertDialog /> : ""}
       {loading ? (
         <div>Loading corrective actions...</div>
       ) : (

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   Checkbox,
   Column,
@@ -10,12 +10,28 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../utils/Utils";
 import CustomDatePicker from "../common/CustomDatePicker";
+import { ConfigurationContext } from "../layout/Layout";
+import { formatIsoDateForBackend } from "../order/dateUtils";
+import SearchableSelect from "../common/SearchableSelect";
+
+const OPEN_FOR_RESULTS = [
+  "PLANNED",
+  "PANEL_RECEIVED",
+  "TESTING",
+  "READY_TO_SUBMIT",
+];
 
 /**
  * A receipt marked not-intact needs the note that says what was wrong with the
  * material. Exported so the wizard's Next button holds on the same
  * rule the receipt service enforces, rather than a second copy of it.
  */
+/** An EQA order names the scheme it belongs to (OGC-1483). */
+export const eqaSchemeMissing = (orderFormValues) => {
+  const order = orderFormValues?.sampleOrderItems || {};
+  return !!order.isEQASample && !String(order.eqaProgramId || "").trim();
+};
+
 export const eqaReceiptNoteMissing = (orderFormValues) => {
   const order = orderFormValues?.sampleOrderItems || {};
   return (
@@ -28,6 +44,8 @@ export const eqaReceiptNoteMissing = (orderFormValues) => {
 const EQAOrderForm = ({ orderFormValues, setOrderFormValues }) => {
   const intl = useIntl();
   const componentMounted = useRef(false);
+  const { configurationProperties = {} } =
+    useContext(ConfigurationContext) || {};
 
   const [myPrograms, setMyPrograms] = useState([]);
   const [cycles, setCycles] = useState([]);
@@ -42,11 +60,17 @@ const EQAOrderForm = ({ orderFormValues, setOrderFormValues }) => {
   const cycleId = sampleOrder.eqaCycleId || "";
   const enrollmentId = sampleOrder.eqaProgramId || "";
 
+  const cycleDeadline = (cycle) =>
+    formatIsoDateForBackend(
+      cycle?.plannedEndDate,
+      configurationProperties.DEFAULT_DATE_LOCALE,
+    );
+
   useEffect(() => {
     componentMounted.current = true;
 
     // Fetch self-enrolled programmes (My Programs)
-    getFromOpenElisServer("/rest/eqa/my-programs", (response) => {
+    getFromOpenElisServer("/rest/eqa/my-programs?active=true", (response) => {
       if (componentMounted.current && Array.isArray(response)) {
         setMyPrograms(response);
       }
@@ -55,7 +79,13 @@ const EQAOrderForm = ({ orderFormValues, setOrderFormValues }) => {
 
     getFromOpenElisServer("/rest/eqa/cycles/mine", (response) => {
       if (componentMounted.current && Array.isArray(response)) {
-        setCycles(response);
+        setCycles(
+          response.filter(
+            (c) =>
+              c.schemeType !== "IN_HOUSE" &&
+              OPEN_FOR_RESULTS.includes(c.status),
+          ),
+        );
       }
       if (componentMounted.current) setListsLoaded((n) => n + 1);
     });
@@ -101,6 +131,8 @@ const EQAOrderForm = ({ orderFormValues, setOrderFormValues }) => {
       sampleOrderItems: {
         ...prev?.sampleOrderItems,
         eqaCycleId: prev?.sampleOrderItems?.eqaCycleId || String(cycle.id),
+        eqaDeadline:
+          prev?.sampleOrderItems?.eqaDeadline || cycleDeadline(cycle),
         eqaProgramId:
           prev?.sampleOrderItems?.eqaProgramId ||
           (enrollment ? String(enrollment.id) : ""),
@@ -175,23 +207,23 @@ const EQAOrderForm = ({ orderFormValues, setOrderFormValues }) => {
           <Grid>
             {/* Programme — from My Programs (self-enrollments) */}
             <Column lg={8} md={4} sm={4}>
-              <Select
+              <SearchableSelect
                 id="eqa-program"
+                required
                 labelText={intl.formatMessage({
                   id: "eqa.order.programme",
                 })}
+                options={myPrograms.map((prog) => ({
+                  id: String(prog.id),
+                  value: prog.programName || prog.name,
+                }))}
                 value={sampleOrder.eqaProgramId || ""}
-                onChange={(e) => updateField("eqaProgramId", e.target.value)}
-              >
-                <SelectItem value="" text="" />
-                {myPrograms.map((prog) => (
-                  <SelectItem
-                    key={prog.id}
-                    value={String(prog.id)}
-                    text={prog.programName || prog.name}
-                  />
-                ))}
-              </Select>
+                invalid={eqaSchemeMissing(orderFormValues)}
+                invalidText={intl.formatMessage({
+                  id: "order.eqa.schemeRequired",
+                })}
+                onChange={(id) => updateField("eqaProgramId", id)}
+              />
             </Column>
 
             {/* Provider Sample ID */}
@@ -215,6 +247,7 @@ const EQAOrderForm = ({ orderFormValues, setOrderFormValues }) => {
                 labelText={intl.formatMessage({
                   id: "eqa.order.deadline",
                 })}
+                updateStateValue={true}
                 value={sampleOrder.eqaDeadline || ""}
                 onChange={(date) => updateField("eqaDeadline", date)}
               />
@@ -242,7 +275,13 @@ const EQAOrderForm = ({ orderFormValues, setOrderFormValues }) => {
                 id="eqa-cycle"
                 labelText={intl.formatMessage({ id: "eqa.order.cycle" })}
                 value={cycleId}
-                onChange={(e) => updateField("eqaCycleId", e.target.value)}
+                onChange={(e) => {
+                  const deadline = cycleDeadline(
+                    cycles.find((c) => String(c.id) === e.target.value),
+                  );
+                  updateField("eqaCycleId", e.target.value);
+                  if (deadline) updateField("eqaDeadline", deadline);
+                }}
               >
                 <SelectItem value="" text="" />
                 {cycles.map((cycle) => (

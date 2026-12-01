@@ -1,59 +1,197 @@
 import React, { useContext, useState, useEffect, useRef } from "react";
 import { useParams } from "react-router-dom";
-import config from "../../config.json";
 import {
-  IconButton,
-  Heading,
-  TextInput,
-  Select,
-  FilterableMultiSelect,
-  SelectItem,
+  Accordion,
   Button,
-  Grid,
   Column,
-  Checkbox,
-  Section,
-  FileUploader,
-  Tag,
-  TextArea,
+  Grid,
+  Heading,
   Loading,
-  InlineLoading,
-  Link,
+  Section,
+  Stack,
+  TextInput,
 } from "@carbon/react";
-import { Launch, Subtract, ArrowLeft, ArrowRight } from "@carbon/react/icons";
 import {
   getFromOpenElisServer,
   postToOpenElisServerFullResponse,
+  postToOpenElisServerJsonResponse,
   postToOpenElisServerForPDF,
   hasRole,
 } from "../utils/Utils";
+import { requestFailed } from "../utils/requestOutcome";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
-import { NotificationContext } from "../layout/Layout";
+import { NotificationContext, ConfigurationContext } from "../layout/contexts";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
+import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 import { FormattedMessage, useIntl } from "react-intl";
 import PatientHeader from "../common/PatientHeader";
-import QuestionnaireResponse from "../common/QuestionnaireResponse";
+import PriorResultsPanel from "../common/PriorResultsPanel";
 import "./PathologyDashboard.css";
+import "./pathologyCaseView.scss";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import PostSavePrintDialog from "../barcodeWorkflow/PostSavePrintDialog";
-import { stageLabel } from "./pathologyStages";
+import CaseViewLayout from "../caseView/CaseViewLayout";
+import CaseSection from "../caseView/CaseSection";
+import CaseActionBar from "../caseView/CaseActionBar";
+import CaseSummaryPanel from "../caseView/CaseSummaryPanel";
+import ProgressRail from "../caseView/ProgressRail";
+import StatusBadge from "../caseView/StatusBadge";
+import { SECTION_STATE } from "../caseView/sectionState";
+import {
+  PATHOLOGY_STAGES,
+  stageDisplayKey,
+  stageLabel,
+} from "./pathologyStages";
+import {
+  advanceBlockedReason,
+  advanceLabelKey,
+  COVERSLIPPING_SECTION_ID,
+  decalcificationFlagFrozen,
+  deriveCaseSections,
+  deriveRailItems,
+  EMBEDDING_SECTION_ID,
+  embeddingStatement,
+  MICROTOMY_SECTION_ID,
+  openRequestNames,
+  PROCESSING_SECTION_ID,
+  railCurrentIndex,
+  returnBlockedReason,
+  sectionBadge,
+  sectionHeader,
+  sectionHoldsRecords,
+  sectionIdOfStage,
+  slideWorkStatement,
+  slideWorkSummaries,
+  stageBadgeKind,
+  STAINING_SECTION_ID,
+} from "./pathologySections";
+import {
+  blockIdentifier,
+  countedRows,
+  embeddingSummary,
+  isEmbeddedRow,
+  nextOutstandingCassette,
+  objectNaming,
+  slideOnBlockName,
+  stripClientKeys,
+} from "./pathologyRows";
+import DeactivateRowDialog from "./DeactivateRowDialog";
+import { focusFirstOf } from "./focus";
+import CaseInformationSection from "./sections/CaseInformationSection";
+import GrossingSection from "./sections/GrossingSection";
+import EmbeddingSection from "./sections/EmbeddingSection";
+import ProcessingSection from "./sections/ProcessingSection";
+import StainingSection from "./sections/StainingSection";
+import CoverslippingSection from "./sections/CoverslippingSection";
+import StagePlaceholderSection from "./sections/StagePlaceholderSection";
+import MicrotomySection from "./sections/MicrotomySection";
+import ReviewSection from "./sections/ReviewSection";
+import FindingsSection from "./sections/FindingsSection";
+import ReportsSection from "./sections/ReportsSection";
 
+// The switch that shows a list's deactivated rows, where focus lands once
+// the row it was on has left the list.
+const SHOW_DEACTIVATED_SWITCH = {
+  block: "#showDeactivatedCassettes",
+  slide: "#showDeactivatedSlides",
+};
+
+// The embedding section's own header, where focus lands once no Embed
+// button it could go to is left.
+const EMBEDDING_SECTION_HEADER = sectionHeader(EMBEDDING_SECTION_ID);
+
+const embedButton = (block) => "#embedCassette-" + block.id;
+
+// The return control, where focus goes back to once the reason row closes,
+// and the reason field it opens.
+const RETURN_STAGE_BUTTON = "#returnStage";
+const RETURN_REASON_ID = "returnStageReason";
+
+// The column a return's reason is stored in.
+const RETURN_REASON_MAX_LENGTH = 255;
+
+// The ids of the sentences that say why a return control cannot be pressed,
+// for the controls' aria-describedby. One case view is on a page at a time.
+const RETURN_BLOCKED_HINT_ID = "returnStageBlockedReason";
+const RETURN_CONFIRM_HINT_ID = "returnStageConfirmReason";
+
+const TISSUE_TYPES_URL = "/rest/dictionary/category/pathology_tissue_types";
+
+const STAINS_URL =
+  "/rest/dictionary/category/" + encodeURIComponent("Pathology Stains");
+
+// What each slide mark at staining or coverslipping posts, the field the
+// value goes in, the row field it is compared with, and the toast that names
+// the slides once it lands.
+// i18n-keys: pathology.toast.*
+const SLIDE_WORK = Object.freeze({
+  STAINED: {
+    path: "/slides/stain-status",
+    field: "status",
+    rowField: "stainStatus",
+    toastKey: "pathology.toast.slidesStained",
+    toastKind: NotificationKinds.success,
+  },
+  UNSATISFACTORY: {
+    path: "/slides/stain-status",
+    field: "status",
+    rowField: "stainStatus",
+    toastKey: "pathology.toast.slidesUnsatisfactory",
+    toastKind: NotificationKinds.info,
+  },
+  PASS: {
+    path: "/slides/coverslip-qc",
+    field: "result",
+    rowField: "coverslipQc",
+    toastKey: "pathology.toast.qcPassed",
+    toastKind: NotificationKinds.success,
+  },
+  FAIL: {
+    path: "/slides/coverslip-qc",
+    field: "result",
+    rowField: "coverslipQc",
+    toastKey: "pathology.toast.qcFailed",
+    toastKind: NotificationKinds.info,
+  },
+});
+
+/**
+ * The anatomic-pathology case, on the shared case-view shell.
+ *
+ * This screen owns the case and nothing else: it loads the case and the lists
+ * the bench picks from, holds the one copy of the case being edited, and hands
+ * each section the slice it works on. The sections hold no case state and read
+ * no context, so what a section shows is always a function of what it was
+ * given, and the save payload has exactly one place it can be built.
+ *
+ * Every edit goes through updateCase, which also marks the form dirty; loading
+ * and re-loading set the case directly and clear the flag, so arriving at a
+ * case never looks like unsaved work. updateCase accepts either a patch object
+ * or a function of the previous case, because an edit to one row of a list has
+ * to read the list it is replacing, and reading it from a closure would let a
+ * second edit in the same tick overwrite the first.
+ */
 function PathologyCaseView() {
   const intl = useIntl();
 
   const componentMounted = useRef(false);
 
   const { pathologySampleId } = useParams();
+  const caseUrl = "/rest/pathology/caseView/" + pathologySampleId;
 
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
+  const configurationProperties =
+    useContext(ConfigurationContext)?.configurationProperties;
 
-  const [pathologySampleInfo, setPathologySampleInfo] = useState({});
+  const [caseInfo, setCaseInfo] = useState({});
+  const [caseLoaded, setCaseLoaded] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  // Bumped on every load so the multiselects, which read their selection once
+  // at mount, are remounted and really show what the server just returned.
+  const [formVersion, setFormVersion] = useState(0);
 
-  const [initialMount, setInitialMount] = useState(false);
-
-  const [statuses, setStatuses] = useState([]);
   const [techniques, setTechniques] = useState([]);
   const [requests, setRequests] = useState([]);
   const [requestStatuses, setRequestStatuses] = useState([]);
@@ -63,9 +201,11 @@ function PathologyCaseView() {
   );
   const [technicianUsers, setTechnicianUsers] = useState([]);
   const [pathologistUsers, setPathologistUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [blocksToAdd, setBlocksToAdd] = useState(1);
-  const [slidesToAdd, setSlidesToAdd] = useState(1);
+  // Null until the list has arrived, so an empty list can only ever mean the
+  // laboratory has configured none.
+  const [tissueTypes, setTissueTypes] = useState(null);
+  const [stains, setStains] = useState(null);
+  const [loadingConclusions, setLoadingConclusions] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [nextPage, setNextPage] = useState(null);
   const [previousPage, setPreviousPage] = useState(null);
@@ -74,6 +214,29 @@ function PathologyCaseView() {
   const [totalApiPages, setTotalApiPages] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [postSavePrintModel, setPostSavePrintModel] = useState(null);
+  const [pendingDeactivation, setPendingDeactivation] = useState(null);
+  // The id of the cassette whose embedding is in flight, so no second one
+  // starts before the first has been read back.
+  const [embeddingId, setEmbeddingId] = useState(null);
+  // True while a move of the case or a slide mark is unanswered or the case
+  // is still being read back after it (see sendHeld). The ref is the guard,
+  // so a second click in the same tick cannot post a second change from a
+  // case the first may already have changed; the state is what renders the
+  // form read-only meanwhile, so nothing typed can be lost to the re-read.
+  const heldRef = useRef(false);
+  const [held, setHeld] = useState(false);
+  // The inline return row: whether it is open, and the reason typed into it.
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnReason, setReturnReason] = useState("");
+  // The selectors, in order of preference, for the control that takes focus
+  // once the case is read back, and, when set, the only controls focus may be
+  // taken from (see focusFirstOf).
+  const focusAfterLoad = useRef(null);
+  const focusOnlyFrom = useRef(null);
+  const releaseAfterLoad = useRef(null);
+  // Mirrors `dirty` for a server answer that arrives after the render that
+  // sent the request, so it can tell whether there is unsaved work to keep.
+  const dirtyRef = useRef(false);
   const [reportParams, setReportParams] = useState({
     0: {
       submited: false,
@@ -81,65 +244,21 @@ function PathologyCaseView() {
     },
   });
 
-  async function displayStatus(response) {
-    var body = await response.json();
-    console.debug(body);
-    setIsSubmitting(false);
-    var status = response.status;
-    setNotificationVisible(true);
-    if (status == "200") {
-      const save1 = document.getElementById("pathology_save");
-      const save2 = document.getElementById("pathology_save2");
-      save1.disabled = true;
-      save2.disabled = true;
-      addNotification({
-        kind: NotificationKinds.success,
-        title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "success.save.msg" }),
-      });
-      setPostSavePrintModel(body?.postSavePrintDialog || null);
-    } else {
-      addNotification({
-        kind: NotificationKinds.error,
-        title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "error.save.msg" }),
-      });
-    }
-  }
+  const isPathologist = hasRole(userSessionDetails, "Pathologist");
+  // The stage the case is stored at. Nothing on this screen edits it: it
+  // changes only by a move, and every move reads the case back, so it is
+  // always the stage the server judges a save or a move by.
+  const stage = caseInfo.status ?? null;
+  const decalcificationRequired = Boolean(caseInfo.decalcificationRequired);
+  const flagFrozen = decalcificationFlagFrozen(stage);
 
-  const reportStatus = async (pdfGenerated, blob, index) => {
-    setNotificationVisible(true);
-    setLoadingReport(false);
-    if (pdfGenerated) {
-      addNotification({
-        kind: NotificationKinds.success,
-        title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "success.report.status" }),
-      });
-      var params = { ...reportParams };
-      if (!params[index]) {
-        params[index] = {};
-      }
-      params[index].submited = true;
-      params[index].reportLink = window.URL.createObjectURL(blob, {
-        type: "application/pdf",
-      });
-      setReportParams(params);
-
-      var newReports = [...pathologySampleInfo.reports];
-      let encodedFile = await toBase64(blob);
-      newReports[index].base64Image = encodedFile;
-      setPathologySampleInfo({
-        ...pathologySampleInfo,
-        reports: newReports,
-      });
-    } else {
-      addNotification({
-        kind: NotificationKinds.error,
-        title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "error.report.status" }),
-      });
-    }
+  const updateCase = (patch) => {
+    setCaseInfo((prev) => ({
+      ...prev,
+      ...(typeof patch === "function" ? patch(prev) : patch),
+    }));
+    dirtyRef.current = true;
+    setDirty(true);
   };
 
   const toBase64 = (file) =>
@@ -150,164 +269,83 @@ function PathologyCaseView() {
       reader.onerror = reject;
     });
 
-  const save = (e) => {
-    if (isSubmitting) {
+  const attachFile = async (listKey, index, file) => {
+    const encodedFile = await toBase64(file);
+    updateCase((prev) => ({
+      [listKey]: (prev[listKey] ?? []).map((item, position) =>
+        position === index ? { ...item, base64Image: encodedFile } : item,
+      ),
+    }));
+  };
+
+  const loadCase = (loaded) => {
+    if (!componentMounted.current) {
       return;
     }
-    setIsSubmitting(true);
-    setPostSavePrintModel(null);
-    let submitValues = {
-      assignedTechnicianId: pathologySampleInfo.assignedTechnicianId,
-      assignedPathologistId: pathologySampleInfo.assignedPathologistId,
-      status: pathologySampleInfo.status,
-      blocks: pathologySampleInfo.blocks,
-      slides: pathologySampleInfo.slides,
-      reports: pathologySampleInfo.reports,
-      grossExam: pathologySampleInfo.grossExam,
-      microscopyExam: pathologySampleInfo.microscopyExam,
-      conclusionText: pathologySampleInfo.conclusionText,
-      release:
-        pathologySampleInfo.release != undefined
-          ? pathologySampleInfo.release
-          : false,
-      referToImmunoHistoChemistry:
-        pathologySampleInfo.referToImmunoHistoChemistry,
-    };
-    if (pathologySampleInfo.immunoHistoChemistryTestIds) {
-      submitValues = {
-        ...submitValues,
-        immunoHistoChemistryTestIds:
-          pathologySampleInfo.immunoHistoChemistryTestIds.map((e) => {
-            return e.id;
-          }),
-      };
+    const release = releaseAfterLoad.current;
+    releaseAfterLoad.current = null;
+    if (!loaded) {
+      release?.();
+      return;
     }
-
-    if (pathologySampleInfo.techniques) {
-      submitValues = {
-        ...submitValues,
-        techniques: pathologySampleInfo.techniques.map((e) => {
-          return e.id;
-        }),
-      };
-    }
-    if (pathologySampleInfo.requests) {
-      submitValues = {
-        ...submitValues,
-        requests: pathologySampleInfo.requests.map((e) => {
-          return { value: e.id, status: e.status };
-        }),
-      };
-    }
-    if (pathologySampleInfo.conclusions) {
-      submitValues = {
-        ...submitValues,
-        conclusions: pathologySampleInfo.conclusions.map((e) => {
-          return e.id;
-        }),
-      };
-    }
-
-    postToOpenElisServerFullResponse(
-      "/rest/pathology/caseView/" + pathologySampleId,
-      JSON.stringify(submitValues),
-      displayStatus,
-    );
-  };
-  let breadcrumbs = [
-    { label: "home.label", link: "/" },
-    { label: "pathology.label.dashboard", link: "/PathologyDashboard" },
-    { label: "breadcrumb.caseView", link: "" },
-  ];
-
-  const setInitialPathologySampleInfo = (e) => {
+    // The case arrives unassigned when nobody has picked it up yet: the person
+    // who opened it is the one doing the work, so record them rather than
+    // asking them to say so. The pathologist half only applies once the case
+    // is actually waiting on a reading.
     if (
-      hasRole(userSessionDetails, "Pathologist") &&
-      !e.assignedPathologistId &&
-      e.status === "READY_PATHOLOGIST"
+      isPathologist &&
+      !loaded.assignedPathologistId &&
+      loaded.status === "READY_PATHOLOGIST"
     ) {
-      e.assignedPathologistId = userSessionDetails.userId;
-      e.assignedPathologist =
-        userSessionDetails.lastName + " " + userSessionDetails.firstName;
+      loaded.assignedPathologistId = userSessionDetails.userId;
+      loaded.assignedPathologist =
+        userSessionDetails.lastName + "," + userSessionDetails.firstName;
     }
-    if (!e.assignedTechnicianId) {
-      e.assignedTechnicianId = userSessionDetails.userId;
-      e.assignedTechnician =
-        userSessionDetails.lastName + " " + userSessionDetails.firstName;
+    if (!loaded.assignedTechnicianId) {
+      loaded.assignedTechnicianId = userSessionDetails.userId;
+      loaded.assignedTechnician =
+        userSessionDetails.lastName + "," + userSessionDetails.firstName;
     }
-    setPathologySampleInfo(e);
-    setLoading(false);
-    setInitialMount(true);
+    setCaseInfo(loaded);
+    release?.();
+    dirtyRef.current = false;
+    setDirty(false);
+    const focusTargets = focusAfterLoad.current;
+    const onlyFrom = focusOnlyFrom.current;
+    focusAfterLoad.current = null;
+    focusOnlyFrom.current = null;
+    if (focusTargets) {
+      focusFirstOf(focusTargets, { onlyFrom });
+    }
+    setCaseLoaded(true);
+    setFormVersion((version) => version + 1);
   };
 
-  useEffect(() => {
-    componentMounted.current = true;
-    setNextPage(null);
-    setPreviousPage(null);
-    setPagination(false);
-    getFromOpenElisServer("/rest/displayList/PATHOLOGY_STATUS", setStatuses);
-    getFromOpenElisServer(
-      "/rest/displayList/PATHOLOGY_TECHNIQUES",
-      setTechniques,
-    );
-    getFromOpenElisServer(
-      "/rest/displayList/PATHOLOGIST_REQUESTS",
-      setRequests,
-    );
-    getFromOpenElisServer(
-      "/rest/displayList/PATHOLOGY_REQUEST_STATUS",
-      setRequestStatuses,
-    );
-    //TODO make conclusions list instead of reusing pathrequest
-    getFromOpenElisServer(
-      "/rest/displayList/IMMUNOHISTOCHEMISTRY_MARKERS_TESTS",
-      setImmunoHistoChemistryTests,
-    );
-    getFromOpenElisServer(
-      "/rest/paginatedDisplayList/PATHOLOGIST_CONCLUSIONS",
-      loadConclusionData,
-    );
-    getFromOpenElisServer("/rest/users", setTechnicianUsers);
-    getFromOpenElisServer("/rest/users/Pathologist", setPathologistUsers);
-    getFromOpenElisServer(
-      "/rest/pathology/caseView/" + pathologySampleId,
-      setInitialPathologySampleInfo,
-    );
-
-    return () => {
-      componentMounted.current = false;
-    };
-  }, []);
-
-  const loadNextCOnclusionsPage = () => {
-    setLoading(true);
-    getFromOpenElisServer(
-      "/rest/paginatedDisplayList/PATHOLOGIST_CONCLUSIONS" +
-        "?page=" +
-        nextPage,
-      loadConclusionData,
-    );
-  };
-
-  const loadPreviousConclusionsPage = () => {
-    setLoading(true);
-    getFromOpenElisServer(
-      "/rest/paginatedDisplayList/PATHOLOGIST_CONCLUSIONS" +
-        "?page=" +
-        previousPage,
-      loadConclusionData,
-    );
+  // The tissue types and stains are read again with the case because a
+  // refused save can mean one was retired since the page loaded, and
+  // reloading is what the bench is told to do about it. A failed read keeps
+  // the list it had.
+  const reloadCase = () => {
+    getFromOpenElisServer(TISSUE_TYPES_URL, (list) => {
+      if (componentMounted.current && Array.isArray(list)) {
+        setTissueTypes(list);
+      }
+    });
+    getFromOpenElisServer(STAINS_URL, (list) => {
+      if (componentMounted.current && Array.isArray(list)) {
+        setStains(list);
+      }
+    });
+    getFromOpenElisServer(caseUrl, loadCase);
   };
 
   const loadConclusionData = (res) => {
-    // If the response object is not null and has displayItems array with length greater than 0 then set it as data.
     if (res && res.displayItems && res.displayItems.length > 0) {
       setConclusions(res.displayItems);
     } else {
       setConclusions([]);
     }
 
-    // Sets next and previous page numbers based on the total pages and current page number.
     if (res && res.paging) {
       const { totalPages, currentPage } = res.paging;
       if (totalPages > 1) {
@@ -328,989 +366,1111 @@ function PathologyCaseView() {
       }
     }
 
-    setLoading(false);
+    setLoadingConclusions(false);
   };
 
-  return (
-    <>
-      <PageBreadCrumb breadcrumbs={breadcrumbs} />
+  const loadConclusionsPage = (page) => {
+    setLoadingConclusions(true);
+    getFromOpenElisServer(
+      "/rest/paginatedDisplayList/PATHOLOGIST_CONCLUSIONS" + "?page=" + page,
+      loadConclusionData,
+    );
+  };
 
-      <Grid fullWidth={true}>
-        <Column lg={16} md={8} sm={4}>
-          <Section>
-            <Section>
-              <Heading>
-                <FormattedMessage id="pathology.label.title" />
-              </Heading>
-            </Section>
-          </Section>
-        </Column>
-      </Grid>
-      <Grid fullWidth={true}>
-        <Column lg={16} md={8} sm={4}>
-          <Section>
-            <Section>
-              <PatientHeader
-                id={pathologySampleInfo.patientPK}
-                lastName={pathologySampleInfo.lastName}
-                firstName={pathologySampleInfo.firstName}
-                gender={pathologySampleInfo.sex}
-                age={pathologySampleInfo.age}
-                orderDate={pathologySampleInfo.requestDate}
-                referringFacility={pathologySampleInfo.referringFacility}
-                department={pathologySampleInfo.department}
-                requester={pathologySampleInfo.requester}
-                accesionNumber={pathologySampleInfo.labNumber}
-                className="patient-header2"
-                isOrderPage={true}
-              >
-                {" "}
-              </PatientHeader>
-            </Section>
-          </Section>
-          <Section>
-            <Section>
-              <div className="patient-header2">
-                <QuestionnaireResponse
-                  questionnaireResponse={
-                    pathologySampleInfo.programQuestionnaireResponse
-                  }
-                />
-              </div>
-            </Section>
-          </Section>
-        </Column>
-      </Grid>
-      <Grid fullWidth={true} className="orderLegendBody">
-        {notificationVisible === true ? <AlertDialog /> : ""}
-        {loading && <Loading description="Loading Dasboard..." />}
-        <Column lg={16} md={8} sm={4}>
+  // The sentence for a refusal the server names by a message id, in the
+  // reader's language, or null when it names none this build knows; the
+  // server's own words are English and are never shown.
+  // i18n-keys: pathology.error.*
+  const translatedRefusal = (body) =>
+    body?.messageKey && intl.messages[body.messageKey]
+      ? intl.formatMessage({ id: body.messageKey }, body.messageArgs ?? {})
+      : null;
+
+  // A network failure never reaches this as a response at all: the post
+  // helper catches it and calls back with nothing. A response whose body is
+  // not the JSON this endpoint promises is no more of a save than that,
+  // whatever status it carried. Either way the screen has to report the
+  // failure and free the form again, because a save left in flight for ever
+  // swallows every later attempt behind the in-flight guard while the button
+  // goes on looking live.
+  async function displayStatus(response) {
+    let body = null;
+    let saved = false;
+    if (response) {
+      try {
+        body = await response.json();
+        saved = response.status === 200;
+      } catch {
+        saved = false;
+      }
+    }
+
+    setIsSubmitting(false);
+    setNotificationVisible(true);
+    if (saved) {
+      addNotification({
+        kind: NotificationKinds.success,
+        title: intl.formatMessage({ id: "notification.title" }),
+        message: intl.formatMessage({ id: "success.save.msg" }),
+      });
+      setPostSavePrintModel(body?.postSavePrintDialog || null);
+      // A release moves the case to a later stage server-side, which changes
+      // which sections are open and what the rail shows, so the saved case is
+      // read back rather than assumed.
+      reloadCase();
+    } else {
+      let messageId = "error.save.msg";
+      if (body?.messageKey === "clinicalAttachment.uploadHint") {
+        messageId = "clinicalAttachment.uploadHint";
+      } else if (response?.status === 400) {
+        messageId = "pathology.error.reloadCase";
+      } else if (body?.conflict === "designation") {
+        messageId = "pathology.error.designationConflict";
+      }
+      addNotification({
+        kind: NotificationKinds.error,
+        title: intl.formatMessage({ id: "notification.title" }),
+        message:
+          translatedRefusal(body) ?? intl.formatMessage({ id: messageId }),
+      });
+    }
+  }
+
+  // Deactivate cannot be pressed while the form is dirty or saving, so this
+  // read-back can never overwrite work that was not yet saved.
+  const onRowDeactivated = (pending) => {
+    const naming = objectNaming(pending.kind, pending.row);
+    focusAfterLoad.current = SHOW_DEACTIVATED_SWITCH[pending.kind];
+    setPendingDeactivation(null);
+    setNotificationVisible(true);
+    addNotification({
+      kind: NotificationKinds.success,
+      title: intl.formatMessage({ id: "notification.title" }),
+      message: intl.formatMessage({ id: naming.toastKey }, naming.values),
+    });
+    reloadCase();
+  };
+
+  // Embed cannot be pressed while the form is dirty or saving, but the bench
+  // can type while the request is out. The answer re-reads the case only when
+  // nothing is waiting to be saved; otherwise it marks the one row as a block
+  // and keeps the rest of the form as it stands. The save copies fields onto
+  // the stored rows by id and reads no version from the screen, so the row's
+  // older stamp does no harm. The transition is not destructive, so it asks
+  // for no confirmation.
+  const embedCassette = (block) => {
+    if (embeddingId !== null) {
+      return;
+    }
+    setEmbeddingId(block.id);
+    const designation = blockIdentifier(block);
+    const next = nextOutstandingCassette(caseInfo.blocks, block);
+    postToOpenElisServerJsonResponse(
+      "/rest/pathology/block/" + block.id + "/embed",
+      JSON.stringify({}),
+      (response) => {
+        if (!componentMounted.current) {
+          return;
+        }
+        setEmbeddingId(null);
+        setNotificationVisible(true);
+        if (isEmbeddedRow(response)) {
+          const targets = next
+            ? [embedButton(next), EMBEDDING_SECTION_HEADER]
+            : EMBEDDING_SECTION_HEADER;
+          addNotification({
+            kind: NotificationKinds.success,
+            title: intl.formatMessage({ id: "notification.title" }),
+            message: intl.formatMessage(
+              { id: "pathology.toast.embedded" },
+              { designation },
+            ),
+          });
+          if (dirtyRef.current) {
+            updateCase((prev) => ({
+              blocks: (prev.blocks ?? []).map((row) =>
+                String(row.id) === String(block.id)
+                  ? { ...row, cassetteState: response.cassetteState }
+                  : row,
+              ),
+            }));
+            focusFirstOf(targets, { unlessHeld: true });
+          } else {
+            focusAfterLoad.current = targets;
+            reloadCase();
+          }
+        } else {
+          addNotification({
+            kind: NotificationKinds.error,
+            title: intl.formatMessage({ id: "notification.title" }),
+            message:
+              translatedRefusal(response) ??
+              intl.formatMessage(
+                { id: "pathology.toast.embedFailed" },
+                { designation },
+              ),
+          });
+          // A refusal can mean another change landed on the row, so a clean
+          // form is read again to show the row as it is stored.
+          const targets = [embedButton(block), EMBEDDING_SECTION_HEADER];
+          if (dirtyRef.current) {
+            focusFirstOf(targets, { unlessHeld: true });
+          } else {
+            focusAfterLoad.current = targets;
+            reloadCase();
+          }
+        }
+      },
+    );
+  };
+
+  // Checks one slide's label against its block (FR-7.3 to FR-7.5) and
+  // resolves what came of it: `{ ok: true, verification }`, `{ ok: false,
+  // mismatch: { slideBarcode, blockBarcode } }` when the label belongs to
+  // another block, or `{ ok: false }` for any other refusal, which is told
+  // here. A check changes nothing the save posts, so a verified slide is
+  // written into the case without marking the form dirty and without reading
+  // the case again, and nothing typed meanwhile is lost. Where focus goes
+  // next, and whether a check is in flight, the section keeps for itself.
+  // Answered after the case view has gone, it resolves nothing, so nothing
+  // is written into a section that went with it.
+  const verifySlideLabel = (slideId, block, slideLabel) =>
+    new Promise((resolve) => {
+      const slide = (caseInfo.slides ?? []).find(
+        (row) => String(row.id) === String(slideId),
+      );
+      const name = slide ? slideOnBlockName(slide, caseInfo.blocks) : "";
+      postToOpenElisServerJsonResponse(
+        "/rest/pathology/slide/" + slideId + "/verify-label",
+        JSON.stringify({ block, slide: slideLabel }),
+        (response) => {
+          if (!componentMounted.current) {
+            return;
+          }
+          if (!requestFailed(response)) {
+            setCaseInfo((prev) => ({
+              ...prev,
+              labelVerifications: {
+                ...(prev.labelVerifications ?? {}),
+                [String(slideId)]: response.labelVerification,
+              },
+            }));
+            setNotificationVisible(true);
+            addNotification({
+              kind: NotificationKinds.success,
+              title: intl.formatMessage({ id: "notification.title" }),
+              message: intl.formatMessage(
+                { id: "pathology.toast.labelVerified" },
+                { slide: name },
+              ),
+            });
+            resolve({ ok: true, verification: response.labelVerification });
+            return;
+          }
+          if (response?.conflict === "label") {
+            resolve({
+              ok: false,
+              mismatch: {
+                slideBarcode: response.messageArgs?.slideBarcode,
+                blockBarcode: response.messageArgs?.blockBarcode,
+              },
+            });
+            return;
+          }
+          setNotificationVisible(true);
+          addNotification({
+            kind: NotificationKinds.error,
+            title: intl.formatMessage({ id: "notification.title" }),
+            message:
+              translatedRefusal(response) ??
+              intl.formatMessage({ id: "pathology.toast.verifyFailed" }),
+          });
+          // A refusal can mean another change landed on the slide, so a
+          // clean form is read again to show the slide as it is stored.
+          if (!dirtyRef.current) {
+            reloadCase();
+          }
+          resolve({ ok: false });
+        },
+      );
+    });
+
+  // Posts a change to the stored case that the page has to read back: a move
+  // to another stage or a slide mark. It is held from the press until the
+  // case has been read again, and the form is read-only meanwhile, so a
+  // second press in that window posts nothing and nothing typed is lost to
+  // the read. Should the form be dirty all the same, it is left as it
+  // stands, and the next save or discard reads the case.
+  //
+  // `onAnswer(response, ok)` tells the person what happened and returns where
+  // focus goes once the case is read back. A success or a refusal (400, 409)
+  // reads the case again, since a refusal can mean another change landed
+  // after the page was read; any other failure lets go at once. Focus moves
+  // only away from the control that started the change, so a person who has
+  // gone on to another control meanwhile keeps it. Resolves `{ ok }` once
+  // the hold is let go, or `{ ok: false }` at once for a second press.
+  const sendHeld = ({ path, body, startedBy, onAnswer }) =>
+    new Promise((resolve) => {
+      if (heldRef.current) {
+        resolve({ ok: false });
+        return;
+      }
+      heldRef.current = true;
+      setHeld(true);
+      postToOpenElisServerJsonResponse(
+        caseUrl + path,
+        JSON.stringify(body),
+        (response) => {
+          if (!componentMounted.current) {
+            return;
+          }
+          const ok = !requestFailed(response);
+          const release = () => {
+            heldRef.current = false;
+            setHeld(false);
+            resolve({ ok });
+          };
+          setNotificationVisible(true);
+          const targets = onAnswer(response, ok);
+          const refused = response?.status === 400 || response?.status === 409;
+          if ((ok || refused) && !dirtyRef.current) {
+            focusAfterLoad.current = targets;
+            focusOnlyFrom.current = startedBy ? [startedBy] : [];
+            releaseAfterLoad.current = release;
+            reloadCase();
+          } else {
+            release();
+          }
+        },
+      );
+    });
+
+  // Moves the case to another stage as its own request, naming the stage the
+  // page shows so a page someone else has overtaken is refused rather than
+  // moving the case twice. A refusal the server names is shown in its own
+  // words.
+  //
+  // Focus follows the case to the section of the stage it now stands at, or
+  // to the return control where that section is not this person's to open.
+  const moveCase = (direction, payload, toastKey, startedBy) =>
+    sendHeld({
+      path: "/" + direction,
+      body: { from: stage, ...payload },
+      startedBy,
+      onAnswer: (response, ok) => {
+        if (ok) {
+          addNotification({
+            kind: NotificationKinds.success,
+            title: intl.formatMessage({ id: "notification.title" }),
+            message: intl.formatMessage(
+              { id: toastKey },
+              { stage: stageLabel(intl, response.status) },
+            ),
+          });
+          setReturnOpen(false);
+          setReturnReason("");
+          const sectionId = sectionIdOfStage(response.status);
+          return sectionId
+            ? [sectionHeader(sectionId), RETURN_STAGE_BUTTON]
+            : [RETURN_STAGE_BUTTON];
+        }
+        const conflict =
+          response?.conflict === "stage" || response?.conflict === "version";
+        addNotification({
+          kind: NotificationKinds.error,
+          title: intl.formatMessage({ id: "notification.title" }),
+          message:
+            translatedRefusal(response) ??
+            intl.formatMessage({
+              id: conflict ? "pathology.error.stageConflict" : "error.save.msg",
+            }),
+        });
+        if (conflict) {
+          // The stage the reason was typed against has gone, so the row is
+          // closed rather than left naming a different target.
+          setReturnOpen(false);
+          setReturnReason("");
+          return direction === "return" ? [RETURN_STAGE_BUTTON] : null;
+        }
+        return null;
+      },
+    });
+
+  // Records a stain status or a coverslip QC result on one slide or a batch
+  // (FR-8.2). The toast names only the slides the mark changed, since the
+  // server leaves a slide that already carries the value as it is. A mark
+  // that holds a slide back (unsatisfactory, failed) is told as information,
+  // not as a success. After a refusal focus goes back where the mark started.
+  const recordSlideWork = ({
+    value,
+    slides,
+    startedBy,
+    focusTargets,
+    refusalFocusTargets,
+  }) => {
+    const work = SLIDE_WORK[value];
+    const changed = slides.filter((slide) => slide[work.rowField] !== value);
+    const names = (list) =>
+      list.map((slide) => slideOnBlockName(slide, caseInfo.blocks)).join(", ");
+    return sendHeld({
+      path: work.path,
+      body: {
+        slideIds: slides.map((slide) => slide.id),
+        [work.field]: value,
+      },
+      startedBy,
+      onAnswer: (response, ok) => {
+        if (ok) {
+          addNotification({
+            kind: work.toastKind,
+            title: intl.formatMessage({ id: "notification.title" }),
+            message:
+              changed.length > 0
+                ? intl.formatMessage(
+                    { id: work.toastKey },
+                    { slides: names(changed) },
+                  )
+                : intl.formatMessage(
+                    { id: "pathology.toast.slidesUnchanged" },
+                    { slides: names(slides) },
+                  ),
+          });
+          return focusTargets;
+        }
+        addNotification({
+          kind: NotificationKinds.error,
+          title: intl.formatMessage({ id: "notification.title" }),
+          message:
+            translatedRefusal(response) ??
+            intl.formatMessage({
+              // The key is the save's: its sentence is the generic "another
+              // save changed this case", which is what a lost mark means.
+              // A key of its own with the same words would only duplicate it.
+              id:
+                response?.conflict === "version"
+                  ? "pathology.error.designationConflict"
+                  : "pathology.toast.slideWorkFailed",
+            }),
+        });
+        return refusalFocusTargets;
+      },
+    });
+  };
+
+  const advanceCase = (event) =>
+    moveCase(
+      "advance",
+      {},
+      "pathology.toast.stageAdvanced",
+      event?.currentTarget,
+    );
+
+  const returnCase = (event) =>
+    moveCase(
+      "return",
+      { reason: returnReason.trim() },
+      "pathology.toast.stageReturned",
+      event?.currentTarget,
+    );
+
+  const openReturn = () => {
+    setReturnOpen(true);
+    focusFirstOf("#" + RETURN_REASON_ID);
+  };
+
+  const cancelReturn = () => {
+    setReturnOpen(false);
+    setReturnReason("");
+    focusFirstOf(RETURN_STAGE_BUTTON);
+  };
+
+  const reportStatus = async (pdfGenerated, blob, index) => {
+    setNotificationVisible(true);
+    setLoadingReport(false);
+    if (pdfGenerated) {
+      addNotification({
+        kind: NotificationKinds.success,
+        title: intl.formatMessage({ id: "notification.title" }),
+        message: intl.formatMessage({ id: "success.report.status" }),
+      });
+      const params = { ...reportParams };
+      if (!params[index]) {
+        params[index] = {};
+      }
+      params[index].submited = true;
+      params[index].reportLink = window.URL.createObjectURL(blob, {
+        type: "application/pdf",
+      });
+      setReportParams(params);
+
+      const encodedFile = await toBase64(blob);
+      updateCase((prev) => ({
+        reports: (prev.reports ?? []).map((report, position) =>
+          position === index ? { ...report, base64Image: encodedFile } : report,
+        ),
+      }));
+    } else {
+      addNotification({
+        kind: NotificationKinds.error,
+        title: intl.formatMessage({ id: "notification.title" }),
+        message: intl.formatMessage({ id: "error.report.status" }),
+      });
+    }
+  };
+
+  const generateReport = (index) => {
+    setLoadingReport(true);
+    postToOpenElisServerForPDF(
+      "/rest/ReportPrint",
+      JSON.stringify({
+        report: "PatientPathologyReport",
+        programSampleId: pathologySampleId,
+      }),
+      (generated, blob) => reportStatus(generated, blob, index),
+    );
+  };
+
+  const save = () => {
+    if (isSubmitting) {
+      return;
+    }
+    setIsSubmitting(true);
+    setPostSavePrintModel(null);
+    let submitValues = {
+      assignedTechnicianId: caseInfo.assignedTechnicianId,
+      assignedPathologistId: caseInfo.assignedPathologistId,
+      blocks: stripClientKeys(caseInfo.blocks),
+      slides: stripClientKeys(caseInfo.slides),
+      reports: caseInfo.reports,
+      grossExam: caseInfo.grossExam,
+      decalcificationRequired,
+      microscopyExam: caseInfo.microscopyExam,
+      conclusionText: caseInfo.conclusionText,
+      release: caseInfo.release != undefined ? caseInfo.release : false,
+      referToImmunoHistoChemistry: caseInfo.referToImmunoHistoChemistry,
+    };
+    // The run reference is written once per processing entry, so it is sent
+    // only while the server says it can still be recorded.
+    if (caseInfo.runReferenceEditable) {
+      submitValues = { ...submitValues, runReference: caseInfo.runReference };
+    }
+    if (caseInfo.coverslipRunReferenceEditable) {
+      submitValues = {
+        ...submitValues,
+        coverslipRunReference: caseInfo.coverslipRunReference,
+      };
+    }
+    if (caseInfo.immunoHistoChemistryTestIds) {
+      submitValues = {
+        ...submitValues,
+        immunoHistoChemistryTestIds: caseInfo.immunoHistoChemistryTestIds.map(
+          (e) => e.id,
+        ),
+      };
+    }
+    if (caseInfo.techniques) {
+      submitValues = {
+        ...submitValues,
+        techniques: caseInfo.techniques.map((e) => e.id),
+      };
+    }
+    if (caseInfo.requests) {
+      submitValues = {
+        ...submitValues,
+        requests: caseInfo.requests.map((e) => {
+          return { value: e.id, status: e.status };
+        }),
+      };
+    }
+    if (caseInfo.conclusions) {
+      submitValues = {
+        ...submitValues,
+        conclusions: caseInfo.conclusions.map((e) => e.id),
+      };
+    }
+
+    postToOpenElisServerFullResponse(
+      caseUrl,
+      JSON.stringify(submitValues),
+      displayStatus,
+    );
+  };
+
+  useEffect(() => {
+    componentMounted.current = true;
+    setNextPage(null);
+    setPreviousPage(null);
+    setPagination(false);
+    getFromOpenElisServer(
+      "/rest/displayList/PATHOLOGY_TECHNIQUES",
+      setTechniques,
+    );
+    getFromOpenElisServer(
+      "/rest/displayList/PATHOLOGIST_REQUESTS",
+      setRequests,
+    );
+    getFromOpenElisServer(
+      "/rest/displayList/PATHOLOGY_REQUEST_STATUS",
+      setRequestStatuses,
+    );
+    getFromOpenElisServer(
+      "/rest/displayList/IMMUNOHISTOCHEMISTRY_MARKERS_TESTS",
+      setImmunoHistoChemistryTests,
+    );
+    getFromOpenElisServer(
+      "/rest/paginatedDisplayList/PATHOLOGIST_CONCLUSIONS",
+      loadConclusionData,
+    );
+    getFromOpenElisServer("/rest/users", setTechnicianUsers);
+    getFromOpenElisServer("/rest/users/Pathologist", setPathologistUsers);
+    reloadCase();
+
+    return () => {
+      componentMounted.current = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const breadcrumbs = [
+    { label: "home.label", link: "/" },
+    { label: "pathology.label.dashboard", link: "/PathologyDashboard" },
+    { label: "breadcrumb.caseView", link: "" },
+  ];
+
+  const knownStage = PATHOLOGY_STAGES.includes(stage);
+  // Staining and coverslipping, counted once for the sections and the
+  // summary below.
+  const slideWork = slideWorkSummaries(caseInfo, configurationProperties);
+  const sections = deriveCaseSections({
+    intl,
+    status: stage,
+    isPathologist,
+    configurationProperties,
+    decalcificationRequired,
+    sectionHasRows: (candidate) => sectionHoldsRecords(candidate.id, caseInfo),
+  });
+  const openNames = openRequestNames(caseInfo.requests);
+
+  const sectionBody = (section, readOnly) => {
+    switch (section.id) {
+      case "pathology-section-case-info":
+        return <CaseInformationSection caseInfo={caseInfo} />;
+      case "pathology-section-grossing":
+        return (
+          <GrossingSection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={readOnly}
+            technicianUsers={technicianUsers}
+            tissueTypes={tissueTypes}
+            decalcificationFlagFrozen={flagFrozen}
+            dirty={dirty}
+            saving={isSubmitting}
+            moving={held}
+            onDeactivate={setPendingDeactivation}
+          />
+        );
+      case PROCESSING_SECTION_ID:
+        return (
+          <ProcessingSection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={readOnly}
+          />
+        );
+      case EMBEDDING_SECTION_ID:
+        return (
+          <EmbeddingSection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={readOnly}
+            dirty={dirty}
+            saving={isSubmitting}
+            moving={held}
+            embeddingId={embeddingId}
+            onEmbed={embedCassette}
+          />
+        );
+      // These two take the section's own read-only state rather than the
+      // one every sibling takes, which also covers a request in flight: a
+      // read-only table drops its selection and buttons, and focus with
+      // them, so a request out holds them (`held`) instead.
+      case STAINING_SECTION_ID:
+        return (
+          <StainingSection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={section.state === SECTION_STATE.READ_ONLY}
+            held={held}
+            untracked={Boolean(section.readOnlyBecauseUntracked)}
+            stains={stains}
+            dirty={dirty}
+            saving={isSubmitting}
+            slideWork={slideWork}
+            onSlideWork={recordSlideWork}
+          />
+        );
+      case COVERSLIPPING_SECTION_ID:
+        return (
+          <CoverslippingSection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={section.state === SECTION_STATE.READ_ONLY}
+            held={held}
+            untracked={Boolean(section.readOnlyBecauseUntracked)}
+            dirty={dirty}
+            saving={isSubmitting}
+            slideWork={slideWork}
+            onSlideWork={recordSlideWork}
+          />
+        );
+      case MICROTOMY_SECTION_ID:
+        return (
+          <MicrotomySection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={readOnly}
+            untracked={Boolean(section.readOnlyBecauseUntracked)}
+            stains={stains}
+            configurationProperties={configurationProperties}
+            onSlideFile={(index, file) => attachFile("slides", index, file)}
+            dirty={dirty}
+            saving={isSubmitting}
+            moving={held}
+            onDeactivate={setPendingDeactivation}
+            onVerifyLabel={verifySlideLabel}
+          />
+        );
+      case "pathology-section-review":
+        return (
+          <ReviewSection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={readOnly}
+            pathologistUsers={pathologistUsers}
+            requests={requests}
+            requestStatuses={requestStatuses}
+            formVersion={formVersion}
+          />
+        );
+      case "pathology-section-findings":
+        return (
+          <FindingsSection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={readOnly}
+            techniques={techniques}
+            conclusions={conclusions}
+            immunoHistoChemistryTests={immunoHistoChemistryTests}
+            pagination={pagination}
+            currentApiPage={currentApiPage}
+            totalApiPages={totalApiPages}
+            previousPage={previousPage}
+            nextPage={nextPage}
+            onPreviousPage={() => loadConclusionsPage(previousPage)}
+            onNextPage={() => loadConclusionsPage(nextPage)}
+            formVersion={formVersion}
+          />
+        );
+      case "pathology-section-reports":
+        return (
+          <ReportsSection
+            caseInfo={caseInfo}
+            updateCase={updateCase}
+            readOnly={readOnly}
+            reportParams={reportParams}
+            loadingReport={loadingReport}
+            onReportFile={(index, file) => attachFile("reports", index, file)}
+            onGenerateReport={generateReport}
+          />
+        );
+      default:
+        return <StagePlaceholderSection />;
+    }
+  };
+
+  // Where the case can be sent on to and back to, as the server computes it
+  // from the stored case with the rule its own move endpoints apply: a stage
+  // the laboratory does not track, or a decalcification grossing did not
+  // flag, is skipped there. The case is read again after every save and
+  // move, and neither move can be pressed with unsaved work, so the stored
+  // case is the one these describe.
+  const nextStage = caseInfo.nextStage ?? null;
+  const previousStage = caseInfo.previousStage ?? null;
+  // A slide mark in flight holds both moves as a move would, since the case
+  // is read back after it.
+  const advanceBlocked = advanceBlockedReason(intl, caseInfo, {
+    storedStatus: stage,
+    dirty,
+    saving: isSubmitting,
+    moving: held,
+    configurationProperties,
+  });
+  const returnBlocked = returnBlockedReason({
+    storedStatus: stage,
+    previousStage,
+    dirty,
+    saving: isSubmitting,
+    moving: held,
+  });
+  // The confirm button's own reason: the return control's first, since a
+  // reason typed into a page that cannot move the case changes nothing.
+  const returnConfirmBlocked =
+    returnBlocked ??
+    (returnReason.trim() === ""
+      ? { key: "pathology.locked.returnReasonRequired" }
+      : null);
+  const blockedText = (blocked) =>
+    blocked ? intl.formatMessage({ id: blocked.key }, blocked.values) : null;
+
+  // One primary whose label names where the case goes next (S-7.2). From
+  // Ready for Pathologist on there is none: the pathologist's own actions
+  // move the case from there. A next stage this build has no label for gets
+  // no primary either, rather than a button with no words.
+  const advanceKey = advanceLabelKey(nextStage);
+  const primary = advanceKey
+    ? {
+        labelKey: advanceKey,
+        disabledReasonKey: advanceBlocked?.key,
+        disabledReasonValues: advanceBlocked?.values,
+        onClick: advanceCase,
+      }
+    : undefined;
+
+  // The stage as text, and the return beside it. A return is not
+  // destructive, so its reason is asked for inline rather than in a modal,
+  // and it stays out of the action group, which holds three buttons at most.
+  const statusControl = (
+    <div className="pathology-case-view__stage-control">
+      <span id="caseStage" className="pathology-case-view__stage-readout">
+        <span className="cds--visually-hidden">
+          <FormattedMessage id="common.status" />{" "}
+        </span>
+        {knownStage ? (
+          stageLabel(intl, stage)
+        ) : (
+          <FormattedMessage id="caseView.label.notRecorded" />
+        )}
+      </span>
+      {!returnOpen && (
+        <>
           <Button
-            id="pathology_save"
-            disabled={isSubmitting}
-            onClick={(e) => {
-              e.preventDefault();
-              save(e);
-            }}
+            kind="ghost"
+            size="sm"
+            id="returnStage"
+            disabled={Boolean(returnBlocked)}
+            title={blockedText(returnBlocked) ?? undefined}
+            aria-describedby={
+              returnBlocked ? RETURN_BLOCKED_HINT_ID : undefined
+            }
+            onClick={openReturn}
           >
-            <FormattedMessage id="label.button.save" />
+            <FormattedMessage id="pathology.action.returnStage" />
           </Button>
-        </Column>
-        {postSavePrintModel?.accessionNumber && (
-          <Column lg={16} md={8} sm={4}>
+          {returnBlocked && (
+            <span id={RETURN_BLOCKED_HINT_ID} className="cds--visually-hidden">
+              {blockedText(returnBlocked)}
+            </span>
+          )}
+        </>
+      )}
+      {returnOpen && (
+        <div className="pathology-case-view__return-row">
+          <TextInput
+            id={RETURN_REASON_ID}
+            size="sm"
+            labelText={
+              <>
+                {intl.formatMessage({ id: "common.reason" })}
+                <RequiredMarker />
+              </>
+            }
+            {...requiredProps()}
+            helperText={intl.formatMessage({
+              id: "pathology.label.returnReasonHelper",
+            })}
+            maxLength={RETURN_REASON_MAX_LENGTH}
+            value={returnReason}
+            onChange={(e) => setReturnReason(e.target.value)}
+          />
+          <Button
+            kind="secondary"
+            size="sm"
+            id="returnStageConfirm"
+            disabled={Boolean(returnConfirmBlocked)}
+            title={blockedText(returnConfirmBlocked) ?? undefined}
+            aria-describedby={
+              returnConfirmBlocked ? RETURN_CONFIRM_HINT_ID : undefined
+            }
+            onClick={returnCase}
+          >
+            <FormattedMessage
+              id="pathology.action.returnTo"
+              values={{
+                stage: previousStage ? stageLabel(intl, previousStage) : "",
+              }}
+            />
+          </Button>
+          {/* Held while the return is out: closing the row then would
+              drop focus on the page while the case still moves. */}
+          <Button
+            kind="ghost"
+            size="sm"
+            id="returnStageCancel"
+            disabled={held}
+            onClick={cancelReturn}
+          >
+            <FormattedMessage id="common.cancel" />
+          </Button>
+          {returnConfirmBlocked && (
+            <span
+              id={RETURN_CONFIRM_HINT_ID}
+              className="case-view__locked-hint"
+            >
+              {blockedText(returnConfirmBlocked)}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const embedding = embeddingStatement(intl, {
+    summary: embeddingSummary(caseInfo.blocks),
+    status: stage,
+    configurationProperties,
+  });
+
+  const staining = slideWorkStatement(intl, {
+    stage: "STAINING",
+    summary: slideWork.STAINING,
+    status: stage,
+    configurationProperties,
+  });
+  const coverslipping = slideWorkStatement(intl, {
+    stage: "COVERSLIPPING",
+    summary: slideWork.COVERSLIPPING,
+    status: stage,
+    configurationProperties,
+  });
+
+  const summaryRows = [
+    {
+      id: "stage",
+      labelKey: "pathology.label.stage",
+      value: knownStage ? stageLabel(intl, stage) : null,
+    },
+    {
+      id: "decalcification",
+      labelKey: "pathology.label.decalcificationRequired",
+      value: decalcificationRequired,
+    },
+    {
+      id: "blocks",
+      labelKey: "pathology.label.cassettes",
+      value: countedRows(caseInfo.blocks).length,
+    },
+    {
+      id: "embedding",
+      labelKey: "pathology.stage.embedding",
+      value: embedding.value,
+      title: embedding.title,
+    },
+    {
+      id: "slides",
+      labelKey: "pathology.label.slides",
+      value: countedRows(caseInfo.slides).length,
+    },
+    {
+      id: "staining",
+      labelKey: "pathology.stage.staining",
+      value: staining.value,
+      title: staining.title,
+    },
+    {
+      id: "coverslipping",
+      labelKey: "pathology.stage.coverslipping",
+      value: coverslipping.value,
+      title: coverslipping.title,
+    },
+    {
+      id: "requests",
+      labelKey: "pathology.label.request",
+      value: intl.formatMessage(
+        { id: "pathology.badge.openRequestCount" },
+        { count: openNames.length },
+      ),
+      // The count is what the row shows (FR-10.10's own layout); resting on
+      // the row is what names the requests behind it.
+      title:
+        openNames.length > 0
+          ? intl.formatMessage(
+              { id: "pathology.badge.openRequests" },
+              { names: openNames.join(", ") },
+            )
+          : undefined,
+    },
+    {
+      id: "conclusion",
+      labelKey: "pathology.label.conclusion",
+      value:
+        (caseInfo.conclusions ?? [])[0]?.value ||
+        caseInfo.conclusionText ||
+        null,
+    },
+    {
+      id: "report",
+      labelKey: "pathology.label.report",
+      value:
+        (caseInfo.reports ?? []).length ||
+        intl.formatMessage({ id: "common.none" }),
+    },
+  ];
+
+  // The title and patient band sit two Sections deep, as the two other
+  // anatomic-pathology case views (immunohistochemistry, cytology) size
+  // theirs; the shared PageTitle was not used because it renders the
+  // breadcrumb's last label and this title carries the lab number. The rest
+  // of the screen stays inside that context, so sub-headings and the summary
+  // title land one level below. The Stack is the rhythm between the blocks.
+  return (
+    <Section>
+      <Section>
+        <Stack gap={6}>
+          <PageBreadCrumb breadcrumbs={breadcrumbs} />
+          <Grid fullWidth={true}>
+            <Column lg={16} md={8} sm={4}>
+              <Heading>
+                {caseLoaded ? (
+                  <FormattedMessage
+                    id="pathology.label.caseTitle"
+                    values={{ labNumber: caseInfo.labNumber }}
+                  />
+                ) : (
+                  <FormattedMessage id="pathology.label.case" />
+                )}
+              </Heading>
+            </Column>
+          </Grid>
+          <PatientHeader
+            id={caseInfo.patientPK}
+            lastName={caseInfo.lastName}
+            firstName={caseInfo.firstName}
+            gender={caseInfo.sex}
+            age={caseInfo.age}
+            orderDate={caseInfo.requestDate}
+            referringFacility={caseInfo.referringFacility}
+            department={caseInfo.department}
+            requester={caseInfo.requester}
+            accesionNumber={caseInfo.labNumber}
+            className="patient-header2"
+            isOrderPage={true}
+            statusTag={
+              knownStage ? (
+                <StatusBadge
+                  kind={stageBadgeKind(stage)}
+                  textKey={stageDisplayKey(stage)}
+                />
+              ) : null
+            }
+            assignedStaff={[
+              {
+                roleKey: "assigned.technician.label",
+                name: caseInfo.assignedTechnician,
+              },
+              {
+                roleKey: "assigned.pathologist.label",
+                name: caseInfo.assignedPathologist,
+              },
+            ]}
+          />
+          <PriorResultsPanel bench="pathology" caseId={pathologySampleId} />
+          {notificationVisible === true ? <AlertDialog /> : ""}
+          {postSavePrintModel?.accessionNumber && (
             <PostSavePrintDialog
               accessionNumber={postSavePrintModel.accessionNumber}
               printableLabelTypes={postSavePrintModel.printableLabelTypes || []}
             />
-          </Column>
-        )}
-        <Column lg={16} md={8} sm={4}>
-          <div> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
-        </Column>
-        <Column lg={4} md={2} sm={2}>
-          <Select
-            id="status"
-            name="status"
-            labelText={intl.formatMessage({ id: "label.button.select.status" })}
-            value={pathologySampleInfo.status}
-            onChange={(event) => {
-              setPathologySampleInfo({
-                ...pathologySampleInfo,
-                status: event.target.value,
-              });
-            }}
-          >
-            <SelectItem
-              disabled
-              value="placeholder"
-              text={intl.formatMessage({ id: "common.status" })}
-            />
-
-            {/* The list arrives from the server in bench order (FR-2.1) with an
-                English value; the stage label is localized here so the option
-                text follows the user's language, while the option value stays
-                the raw enum name the save payload and the backend expect. */}
-            {statuses.map((status, index) => {
-              return (
-                <SelectItem
-                  key={index}
-                  text={stageLabel(intl, status.id, status.value)}
-                  value={status.id}
-                />
-              );
-            })}
-          </Select>
-        </Column>
-        <Column lg={4} md={2} sm={2}>
-          <Select
-            id="assignedTechnician"
-            name="assignedTechnician"
-            labelText={intl.formatMessage({
-              id: "label.button.select.technician",
-            })}
-            value={pathologySampleInfo.assignedTechnicianId}
-            onChange={(event) => {
-              setPathologySampleInfo({
-                ...pathologySampleInfo,
-                assignedTechnicianId: event.target.value,
-              });
-            }}
-          >
-            <SelectItem value="" text="" />
-            {technicianUsers.map((user, index) => {
-              return (
-                <SelectItem key={index} text={user.value} value={user.id} />
-              );
-            })}
-          </Select>
-        </Column>
-
-        <Column lg={4} md={2} sm={2}>
-          <Select
-            id="assignedPathologist"
-            name="assignedPathologist"
-            labelText={
-              <FormattedMessage id="label.button.select.pathologist" />
-            }
-            value={pathologySampleInfo.assignedPathologistId}
-            onChange={(e) => {
-              setPathologySampleInfo({
-                ...pathologySampleInfo,
-                assignedPathologistId: e.target.value,
-              });
-            }}
-          >
-            <SelectItem value="" text="" />
-            {pathologistUsers.map((user, index) => {
-              return (
-                <SelectItem key={index} text={user.value} value={user.id} />
-              );
-            })}
-          </Select>
-        </Column>
-        <Column lg={16} md={8} sm={4}></Column>
-        <Column lg={16} md={8} sm={4}>
-          <div> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
-        </Column>
-        <Column lg={16} md={8} sm={4}>
-          <Grid fullWidth={true} className="gridBoundary">
-            <Column lg={16} md={8} sm={4}>
-              <h5>
-                {" "}
-                <FormattedMessage id="immunohistochemistry.label.reports" />
-              </h5>
-              {loadingReport && <InlineLoading />}
-              <div> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
-            </Column>
-
-            {pathologySampleInfo.reports &&
-              pathologySampleInfo.reports.map((report, index) => {
-                return (
-                  <>
-                    <Column lg={2} md={4} sm={4}>
-                      <IconButton
-                        label={intl.formatMessage({
-                          id: "label.button.remove.report",
-                        })}
-                        onClick={() => {
-                          var info = { ...pathologySampleInfo };
-                          info["reports"].splice(index, 1);
-                          setPathologySampleInfo(info);
-                        }}
-                        kind="tertiary"
-                        size="sm"
-                      >
-                        <Subtract size={18} />{" "}
-                        <FormattedMessage id="immunohistochemistry.label.report" />
-                      </IconButton>
-                    </Column>
-                    <Column lg={2} md={4} sm={4}>
-                      <FileUploader
-                        style={{ marginTop: "-20px" }}
-                        buttonLabel={
-                          <FormattedMessage id="label.button.uploadfile" />
-                        }
-                        iconDescription="file upload"
-                        multiple={false}
-                        accept={["image/jpeg", "image/png", "application/pdf"]}
-                        disabled={reportParams[index]?.submited}
-                        name=""
-                        buttonKind="primary"
-                        size="lg"
-                        filenameStatus="edit"
-                        onChange={async (e) => {
-                          e.preventDefault();
-                          let file = e.target.files[0];
-                          var newReports = [...pathologySampleInfo.reports];
-                          let encodedFile = await toBase64(file);
-                          newReports[index].base64Image = encodedFile;
-                          setPathologySampleInfo({
-                            ...pathologySampleInfo,
-                            reports: newReports,
-                          });
-                        }}
-                        onClick={function noRefCheck() {}}
-                        onDelete={(e) => {
-                          e.preventDefault();
-                        }}
-                      />
-                    </Column>
-                    <Column lg={3}>
-                      <h6>
-                        <FormattedMessage id="pathology.label.report" />
-                      </h6>
-                    </Column>
-                    {pathologySampleInfo.reports[index].image && (
-                      <>
-                        {!reportParams[index]?.submited && (
-                          <Column lg={2} md={1} sm={2}>
-                            <Button
-                              onClick={() => {
-                                var win = window.open();
-                                win.document.write(
-                                  '<iframe src="' +
-                                    report.fileType +
-                                    ";base64," +
-                                    report.image +
-                                    '" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>',
-                                );
-                              }}
-                            >
-                              <Launch />{" "}
-                              <FormattedMessage id="pathology.label.view" />
-                            </Button>
-                          </Column>
-                        )}
-                      </>
-                    )}
-
-                    {reportParams[index]?.submited && (
-                      <Column lg={2} md={1} sm={2}>
-                        <Button
-                          onClick={() => {
-                            window.open(
-                              reportParams[index]?.reportLink,
-                              "_blank",
-                            );
-                          }}
-                        >
-                          <Launch />{" "}
-                          <FormattedMessage id="pathology.label.view" />
-                        </Button>
-                      </Column>
-                    )}
-                    <Column lg={3} md={2} sm={2}>
-                      <Button
-                        disabled={reportParams[index]?.submited}
-                        onClick={(e) => {
-                          setLoadingReport(true);
-                          const form = {
-                            report: "PatientPathologyReport",
-                            programSampleId: pathologySampleId,
-                          };
-                          postToOpenElisServerForPDF(
-                            "/rest/ReportPrint",
-                            JSON.stringify(form),
-                            (e, blob) => reportStatus(e, blob, index),
-                          );
-                        }}
-                      >
-                        {" "}
-                        <FormattedMessage id="button.label.genarateReport" />
-                      </Button>
-                    </Column>
-                    <Column lg={3} md={2} sm={2} />
-                    <Column lg={16} md={8} sm={4}>
-                      <div> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
-                    </Column>
-                  </>
-                );
-              })}
-
-            <Column lg={16} md={8} sm={4}>
-              <Button
-                onClick={() => {
-                  setPathologySampleInfo({
-                    ...pathologySampleInfo,
-                    reports: [
-                      ...(pathologySampleInfo.reports || []),
-                      { id: "", reportType: "PATHOLOGY" },
-                    ],
-                  });
-                }}
-              >
-                <FormattedMessage id="immunohistochemistry.label.addreport" />
-              </Button>
-            </Column>
-          </Grid>
-        </Column>
-
-        <Column lg={16} md={8} sm={4}>
-          <Grid fullWidth={true} className="gridBoundary">
-            <Column lg={16} md={8} sm={4}>
-              <h5>
-                <FormattedMessage id="pathology.label.blocks" />
-              </h5>
-              <div> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
-            </Column>
-            {pathologySampleInfo.blocks &&
-              pathologySampleInfo.blocks.map((block, index) => {
-                return (
-                  <>
-                    <Column lg={2} md={8} sm={4}>
-                      <IconButton
-                        label={intl.formatMessage({
-                          id: "label.button.remove.block",
-                        })}
-                        onClick={() => {
-                          var info = { ...pathologySampleInfo };
-                          info["blocks"].splice(index, 1);
-                          setPathologySampleInfo(info);
-                        }}
-                        kind="tertiary"
-                        size="sm"
-                      >
-                        <Subtract size={18} />{" "}
-                        <FormattedMessage id="pathology.label.block" />
-                      </IconButton>
-                    </Column>
-                    <Column lg={3} md={2} sm={1} key={index}>
-                      <TextInput
-                        id="blockNumber"
-                        labelText={intl.formatMessage({
-                          id: "pathology.label.block.number",
-                        })}
-                        hideLabel={true}
-                        placeholder={intl.formatMessage({
-                          id: "pathology.label.block.number",
-                        })}
-                        value={block.blockNumber}
-                        type="number"
-                        onChange={(e) => {
-                          var newBlocks = [...pathologySampleInfo.blocks];
-                          newBlocks[index].blockNumber = e.target.value;
-                          setPathologySampleInfo({
-                            ...pathologySampleInfo,
-                            blocks: newBlocks,
-                          });
-                        }}
-                      />
-                    </Column>
-                    <Column lg={3} md={2} sm={1}>
-                      <TextInput
-                        id="location"
-                        labelText={intl.formatMessage({
-                          id: "pathology.label.location",
-                        })}
-                        hideLabel={true}
-                        placeholder={intl.formatMessage({
-                          id: "pathology.label.location",
-                        })}
-                        value={block.location}
-                        onChange={(e) => {
-                          var newBlocks = [...pathologySampleInfo.blocks];
-                          newBlocks[index].location = e.target.value;
-                          setPathologySampleInfo({
-                            ...pathologySampleInfo,
-                            blocks: newBlocks,
-                          });
-                        }}
-                      />
-                    </Column>
-                    <Column lg={3} md={2} sm={2}>
-                      <Button
-                        onClick={(e) => {
-                          window.open(
-                            config.serverBaseUrl +
-                              "/LabelMakerServlet?labelType=block&code=" +
-                              block.blockNumber,
-                            "_blank",
-                          );
-                        }}
-                      >
-                        {" "}
-                        <FormattedMessage id="pathology.label.printlabel" />
-                      </Button>
-                    </Column>
-                    <Column lg={5} md={2} sm={0} />
-                    <Column lg={16} md={8} sm={4}>
-                      <div> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
-                    </Column>
-                  </>
-                );
-              })}
-            <Column lg={2} md={8} sm={4}>
-              <TextInput
-                id="blocksToAdd"
-                labelText={intl.formatMessage({
-                  id: "pathology.label.block.add.number",
-                })}
-                hideLabel={true}
-                placeholder={intl.formatMessage({
-                  id: "pathology.label.block.add.number",
-                })}
-                value={blocksToAdd}
-                type="number"
-                onChange={(e) => {
-                  setBlocksToAdd(e.target.value);
-                }}
-              />
-            </Column>
-            <Column lg={14} md={8} sm={4}>
-              <Button
-                onClick={() => {
-                  const maxBlockNumber = pathologySampleInfo.blocks.reduce(
-                    (max, block) => {
-                      const blockNumber = block.blockNumber || 0;
-                      return Math.ceil(Math.max(max, blockNumber));
-                    },
-                    0,
-                  );
-
-                  var allBlocks = pathologySampleInfo.blocks || [];
-                  Array.from({ length: blocksToAdd }, (_, index) => {
-                    allBlocks.push({
-                      id: "",
-                      blockNumber: maxBlockNumber + 1 + index,
-                    });
-                  });
-
-                  setPathologySampleInfo({
-                    ...pathologySampleInfo,
-                    blocks: allBlocks,
-                  });
-                }}
-              >
-                <FormattedMessage id="pathology.label.addblock" />
-              </Button>
-            </Column>
-          </Grid>
-        </Column>
-
-        <Column lg={16} md={8} sm={4}>
-          <Grid fullWidth={true} className="gridBoundary">
-            <Column lg={16} md={8} sm={4}>
-              <h5>
-                <FormattedMessage id="pathology.label.slides" />
-              </h5>
-              <div> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
-            </Column>
-
-            {pathologySampleInfo.slides &&
-              pathologySampleInfo.slides.map((slide, index) => {
-                return (
-                  <>
-                    <Column lg={2} md={8} sm={4}>
-                      <IconButton
-                        label={intl.formatMessage({
-                          id: "label.button.remove.slide",
-                        })}
-                        onClick={() => {
-                          var info = { ...pathologySampleInfo };
-                          info["slides"].splice(index, 1);
-                          setPathologySampleInfo(info);
-                        }}
-                        kind="tertiary"
-                        size="sm"
-                      >
-                        <Subtract size={18} />{" "}
-                        <FormattedMessage id="pathology.label.slide" />
-                      </IconButton>
-                    </Column>
-                    <Column lg={3} md={2} sm={1} key={index}>
-                      <TextInput
-                        id="slideNumber"
-                        labelText={intl.formatMessage({
-                          id: "pathology.label.slide.number",
-                        })}
-                        hideLabel={true}
-                        placeholder={intl.formatMessage({
-                          id: "pathology.label.slide.number",
-                        })}
-                        value={slide.slideNumber}
-                        type="number"
-                        onChange={(e) => {
-                          var newSlides = [...pathologySampleInfo.slides];
-                          newSlides[index].slideNumber = e.target.value;
-                          setPathologySampleInfo({
-                            ...pathologySampleInfo,
-                            slides: newSlides,
-                          });
-                        }}
-                      />
-                    </Column>
-                    <Column lg={3} md={2} sm={1}>
-                      <TextInput
-                        id="location"
-                        labelText={intl.formatMessage({
-                          id: "pathology.label.location",
-                        })}
-                        hideLabel={true}
-                        placeholder={intl.formatMessage({
-                          id: "pathology.label.location",
-                        })}
-                        value={slide.location}
-                        onChange={(e) => {
-                          var newSlides = [...pathologySampleInfo.slides];
-                          newSlides[index].location = e.target.value;
-                          setPathologySampleInfo({
-                            ...pathologySampleInfo,
-                            slides: newSlides,
-                          });
-                        }}
-                      />
-                    </Column>
-                    <Column lg={3} md={1} sm={2}>
-                      <FileUploader
-                        style={{ marginTop: "-10px" }}
-                        buttonLabel={
-                          <FormattedMessage id="label.button.uploadfile" />
-                        }
-                        iconDescription="file upload"
-                        multiple={false}
-                        accept={["image/jpeg", "image/png", "application/pdf"]}
-                        disabled={false}
-                        name=""
-                        buttonKind="primary"
-                        size="lg"
-                        filenameStatus="edit"
-                        onChange={async (e) => {
-                          e.preventDefault();
-                          let file = e.target.files[0];
-                          var newSlides = [...pathologySampleInfo.slides];
-                          let encodedFile = await toBase64(file);
-                          newSlides[index].base64Image = encodedFile;
-                          setPathologySampleInfo({
-                            ...pathologySampleInfo,
-                            slides: newSlides,
-                          });
-                        }}
-                        onClick={function noRefCheck() {}}
-                        onDelete={(e) => {
-                          e.preventDefault();
-                        }}
-                      />
-                    </Column>
-                    <Column lg={3} md={1} sm={2}>
-                      {pathologySampleInfo.slides[index].image && (
-                        <>
-                          <Button
-                            onClick={() => {
-                              var win = window.open();
-                              win.document.write(
-                                '<iframe src="' +
-                                  slide.fileType +
-                                  ";base64," +
-                                  slide.image +
-                                  '" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>',
-                              );
-                            }}
-                          >
-                            <Launch />{" "}
-                            <FormattedMessage id="pathology.label.view" />
-                          </Button>
-                        </>
-                      )}
-                    </Column>
-                    <Column lg={2} md={1} sm={2}>
-                      <Button
-                        onClick={(e) => {
-                          window.open(
-                            config.serverBaseUrl +
-                              "/LabelMakerServlet?labelType=slide&code=" +
-                              slide.slideNumber,
-                            "_blank",
-                          );
-                        }}
-                      >
-                        <FormattedMessage id="pathology.label.printlabel" />
-                      </Button>
-                    </Column>
-                  </>
-                );
-              })}
-
-            <Column lg={2} md={8} sm={4}>
-              <TextInput
-                id="slidesToAdd"
-                labelText={intl.formatMessage({
-                  id: "pathology.label.slide.add.number",
-                })}
-                hideLabel={true}
-                placeholder={intl.formatMessage({
-                  id: "pathology.label.slide.add.number",
-                })}
-                value={slidesToAdd}
-                type="number"
-                onChange={(e) => {
-                  setSlidesToAdd(e.target.value);
-                }}
-              />
-            </Column>
-            <Column lg={14} md={8} sm={4}>
-              <Button
-                onClick={() => {
-                  const maxSlideNumber = pathologySampleInfo.slides.reduce(
-                    (max, slide) => {
-                      const slideNumber = slide.slideNumber || 0;
-                      return Math.ceil(Math.max(max, slideNumber));
-                    },
-                    0,
-                  );
-
-                  var allSlides = pathologySampleInfo.slides || [];
-                  Array.from({ length: slidesToAdd }, (_, index) => {
-                    allSlides.push({
-                      id: "",
-                      slideNumber: maxSlideNumber + 1 + index,
-                    });
-                  });
-
-                  setPathologySampleInfo({
-                    ...pathologySampleInfo,
-                    slides: allSlides,
-                  });
-                }}
-              >
-                <FormattedMessage id="pathology.label.addslide" />
-              </Button>
-            </Column>
-          </Grid>
-        </Column>
-
-        <Column lg={16} md={8} sm={4}></Column>
-        {hasRole(userSessionDetails, "Pathologist") && (
-          <>
-            <Column lg={16} md={8} sm={4}>
-              <Grid fullWidth={true} className="gridBoundary">
-                <Column lg={4} md={8} sm={4}>
-                  {initialMount && (
-                    <FilterableMultiSelect
-                      id="techniques"
-                      titleText={
-                        <FormattedMessage id="pathology.label.techniques" />
-                      }
-                      items={techniques}
-                      itemToString={(item) => (item ? item.value : "")}
-                      initialSelectedItems={pathologySampleInfo.techniques}
-                      onChange={(changes) => {
-                        setPathologySampleInfo({
-                          ...pathologySampleInfo,
-                          techniques: changes.selectedItems,
-                        });
-                      }}
-                      selectionFeedback="top-after-reopen"
-                    />
-                  )}
-                </Column>
-                <Column lg={16} md={8} sm={4}>
-                  {pathologySampleInfo.techniques &&
-                    pathologySampleInfo.techniques.map((technique, index) => (
-                      <Tag
-                        key={index}
-                        filter
-                        onClose={() => {
-                          var info = { ...pathologySampleInfo };
-                          info["techniques"].splice(index, 1);
-                          setPathologySampleInfo(info);
-                        }}
-                      >
-                        {technique.value}
-                      </Tag>
-                    ))}
-                </Column>
-              </Grid>
-            </Column>
-            <Column lg={16} md={8} sm={4}>
-              <Grid fullWidth={true} className="gridBoundary">
-                <Column lg={4} md={8} sm={4}>
-                  {initialMount && (
-                    <FilterableMultiSelect
-                      id="requests"
-                      titleText={
-                        <FormattedMessage id="pathology.label.request" />
-                      }
-                      items={requests}
-                      itemToString={(item) => (item ? item.value : "")}
-                      initialSelectedItems={pathologySampleInfo.requests}
-                      onChange={(changes) => {
-                        setPathologySampleInfo({
-                          ...pathologySampleInfo,
-                          requests: changes.selectedItems,
-                        });
-                      }}
-                      selectionFeedback="top-after-reopen"
-                    />
-                  )}
-                </Column>
-                <Column lg={12} md={4} sm={2} />
-                <Column lg={16} md={8} sm={4}>
-                  <div> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
-                </Column>
-                {pathologySampleInfo.requests &&
-                  pathologySampleInfo.requests.map((request, index) => (
-                    <>
-                      <Column lg={2} md={4} sm={2}>
-                        <Tag
-                          key={index}
-                          filter
-                          onClose={() => {
-                            var info = { ...pathologySampleInfo };
-                            info["requests"].splice(index, 1);
-                            setPathologySampleInfo(info);
-                          }}
-                        >
-                          {request.value}
-                        </Tag>
-                      </Column>
-                      <Column lg={2} md={8} sm={4}>
-                        <Select
-                          id={"requeststatus" + index}
-                          name="requeststatus"
-                          labelText={
-                            <FormattedMessage id="label.button.select.status" />
-                          }
-                          value={request.status ? request.status : "OPENED"}
-                          onChange={(e) => {
-                            var newRequests = [...pathologySampleInfo.requests];
-                            newRequests[index].status = e.target.value;
-                            setPathologySampleInfo({
-                              ...pathologySampleInfo,
-                              requests: newRequests,
-                            });
-                          }}
-                        >
-                          <SelectItem value="" text="" />
-                          {requestStatuses.map((status, index) => {
-                            return (
-                              <SelectItem
-                                key={index}
-                                text={status.value}
-                                value={status.id}
-                              />
-                            );
-                          })}
-                        </Select>
-                      </Column>
-                      <Column lg={12} md={4} sm={2} />
-                      <Column lg={16} md={8} sm={4}>
-                        <div> &nbsp; </div>
-                      </Column>
-                    </>
-                  ))}
-              </Grid>
-            </Column>
-            <Column lg={16} md={8} sm={4}>
-              <Grid fullWidth={true} className="gridBoundary">
-                <Column lg={16} md={8} sm={4}>
-                  <TextArea
-                    labelText={
-                      <FormattedMessage id="pathology.label.grossexam" />
-                    }
-                    value={pathologySampleInfo.grossExam}
-                    onChange={(e) => {
-                      setPathologySampleInfo({
-                        ...pathologySampleInfo,
-                        grossExam: e.target.value,
-                      });
-                    }}
-                  />
-                </Column>
-                <Column lg={16} md={8} sm={4}>
-                  <TextArea
-                    labelText={
-                      <FormattedMessage id="pathology.label.microexam" />
-                    }
-                    value={pathologySampleInfo.microscopyExam}
-                    onChange={(e) => {
-                      setPathologySampleInfo({
-                        ...pathologySampleInfo,
-                        microscopyExam: e.target.value,
-                      });
-                    }}
-                  />
-                </Column>
-              </Grid>
-            </Column>
-            <Column lg={16} md={8} sm={4}>
-              <Grid fullWidth={true} className="gridBoundary">
-                {pagination && (
-                  <Column lg={16} md={8} sm={4}>
-                    <Link>
-                      {currentApiPage} / {totalApiPages}
-                    </Link>
-                    <div style={{ display: "flex", gap: "10px" }}>
-                      <Button
-                        hasIconOnly
-                        iconDescription="previous"
-                        disabled={previousPage != null ? false : true}
-                        onClick={loadPreviousConclusionsPage}
-                        renderIcon={ArrowLeft}
-                        size="sm"
-                      />
-                      <Button
-                        hasIconOnly
-                        iconDescription="next"
-                        disabled={nextPage != null ? false : true}
-                        renderIcon={ArrowRight}
-                        onClick={loadNextCOnclusionsPage}
-                        size="sm"
-                      />
-                    </div>
-                  </Column>
-                )}
-                <Column lg={16}>
-                  <br />
-                  <br />
-                </Column>
-                <Column lg={4} md={8} sm={4}>
-                  {initialMount && (
-                    <FilterableMultiSelect
-                      id="conclusion"
-                      titleText={
-                        <FormattedMessage id="pathology.label.conclusion" />
-                      }
-                      items={conclusions}
-                      itemToString={(item) => (item ? item.value : "")}
-                      initialSelectedItems={pathologySampleInfo.conclusions}
-                      onChange={(changes) => {
-                        setPathologySampleInfo({
-                          ...pathologySampleInfo,
-                          conclusions: changes.selectedItems,
-                        });
-                      }}
-                      selectionFeedback="top-after-reopen"
-                    />
-                  )}
-                </Column>
-                <Column lg={12} md={8} sm={4}>
-                  {pathologySampleInfo.conclusions &&
-                    pathologySampleInfo.conclusions.map((conclusion, index) => (
-                      <Tag
-                        key={index}
-                        filter
-                        onClose={() => {
-                          var info = { ...pathologySampleInfo };
-                          info["conclusions"].splice(index, 1);
-                          setPathologySampleInfo(info);
-                        }}
-                      >
-                        {conclusion.value}
-                      </Tag>
-                    ))}
-                </Column>
-              </Grid>
-            </Column>
-            <Column lg={16} md={8} sm={4}>
-              <Grid fullWidth={true} className="gridBoundary">
-                <Column lg={16} md={8} sm={4}>
-                  <TextArea
-                    labelText={
-                      <FormattedMessage id="pathology.label.textconclusion" />
-                    }
-                    value={pathologySampleInfo.conclusionText}
-                    onChange={(e) => {
-                      setPathologySampleInfo({
-                        ...pathologySampleInfo,
-                        conclusionText: e.target.value,
-                      });
-                    }}
-                  />
-                </Column>
-              </Grid>
-            </Column>
-          </>
-        )}
-        <Column lg={16} md={8} sm={4}>
-          <Grid fullWidth={true} className="gridBoundary">
-            <Column lg={4} md={4} sm={2}>
-              <Checkbox
-                labelText={intl.formatMessage({ id: "pathology.label.refer" })}
-                id="referToImmunoHistoChemistry"
-                onChange={() => {
-                  setPathologySampleInfo({
-                    ...pathologySampleInfo,
-                    referToImmunoHistoChemistry:
-                      !pathologySampleInfo.referToImmunoHistoChemistry,
-                  });
-                }}
-              />
-            </Column>
-            {pathologySampleInfo.referToImmunoHistoChemistry && (
-              <>
-                <Column lg={4} md={4} sm={2}>
-                  <FilterableMultiSelect
-                    id="ihctests"
-                    titleText={
-                      <FormattedMessage id="label.button.select.test" />
-                    }
-                    items={immunoHistoChemistryTests}
-                    itemToString={(item) => (item ? item.value : "")}
-                    onChange={(changes) => {
-                      setPathologySampleInfo({
-                        ...pathologySampleInfo,
-                        immunoHistoChemistryTestIds: changes.selectedItems,
-                      });
-                    }}
-                    selectionFeedback="top-after-reopen"
-                  />
-                </Column>
-                <Column lg={8} md={4} sm={2}>
-                  {pathologySampleInfo.immunoHistoChemistryTestIds &&
-                    pathologySampleInfo.immunoHistoChemistryTestIds.map(
-                      (test, index) => (
-                        <Tag
-                          key={index}
-                          filter
-                          onClose={() => {
-                            var info = { ...pathologySampleInfo };
-                            info["immunoHistoChemistryTestIds"].splice(
-                              index,
-                              1,
-                            );
-                            setPathologySampleInfo(info);
-                          }}
-                        >
-                          {test.value}
-                        </Tag>
-                      ),
-                    )}
-                </Column>
-              </>
-            )}
-          </Grid>
-        </Column>
-        {pathologySampleInfo.assignedPathologistId &&
-          pathologySampleInfo.assignedTechnicianId && (
-            <Column lg={16} md={8} sm={4}>
-              <Checkbox
-                labelText={intl.formatMessage({
-                  id: "pathology.label.release",
-                })}
-                id="release"
-                onChange={() => {
-                  setPathologySampleInfo({
-                    ...pathologySampleInfo,
-                    release: !pathologySampleInfo.release,
-                  });
-                }}
-              />
-            </Column>
           )}
-        <Column lg={16}>
-          <Button
-            id="pathology_save2"
-            disabled={isSubmitting}
-            onClick={(e) => {
-              e.preventDefault();
-              save(e);
-            }}
-          >
-            <FormattedMessage id="label.button.save" />
-          </Button>
-        </Column>
-      </Grid>
-    </>
+          {!caseLoaded ? (
+            <Loading
+              description={intl.formatMessage({ id: "common.loading" })}
+            />
+          ) : (
+            <>
+              {loadingConclusions && (
+                <Loading
+                  description={intl.formatMessage({ id: "common.loading" })}
+                />
+              )}
+              <CaseViewLayout
+                rail={
+                  <ProgressRail
+                    items={deriveRailItems(sections, {
+                      intl,
+                      status: stage,
+                      reportCount: (caseInfo.reports ?? []).length,
+                      openRequestNames: openNames,
+                      caseInfo,
+                      configurationProperties,
+                    })}
+                    currentIndex={railCurrentIndex(sections, stage)}
+                    onNavigate={(id) =>
+                      document
+                        .getElementById(id)
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
+                  />
+                }
+                summary={<CaseSummaryPanel rows={summaryRows} />}
+                actionBar={
+                  <CaseActionBar
+                    status={statusControl}
+                    dirty={dirty}
+                    saving={isSubmitting || held}
+                    onDiscard={reloadCase}
+                    onSaveDraft={save}
+                    primary={primary}
+                  />
+                }
+              >
+                <Accordion>
+                  {sections.map((section) => (
+                    <CaseSection
+                      key={section.id}
+                      id={section.id}
+                      number={section.number}
+                      titleKey={section.titleKey}
+                      state={section.state}
+                      lockedHintKey={section.lockedHintKey}
+                      lockedHintValues={section.lockedHintValues}
+                      badge={sectionBadge(section, {
+                        openRequestCount: openNames.length,
+                        caseInfo,
+                        configurationProperties,
+                      })}
+                      defaultOpen={section.openByDefault}
+                    >
+                      {/* Read-only while a move or a slide mark is out, so
+                          nothing typed can be lost to the read-back that
+                          follows it. */}
+                      {sectionBody(
+                        section,
+                        section.state === SECTION_STATE.READ_ONLY || held,
+                      )}
+                    </CaseSection>
+                  ))}
+                </Accordion>
+              </CaseViewLayout>
+              <DeactivateRowDialog
+                pending={pendingDeactivation}
+                onClose={() => setPendingDeactivation(null)}
+                onRowDeactivated={onRowDeactivated}
+              />
+            </>
+          )}
+        </Stack>
+      </Section>
+    </Section>
   );
 }
 

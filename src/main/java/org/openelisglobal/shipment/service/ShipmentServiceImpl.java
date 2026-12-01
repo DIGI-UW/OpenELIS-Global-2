@@ -121,8 +121,6 @@ public class ShipmentServiceImpl implements ShipmentService {
     @Override
     public Shipment updateShipment(Shipment shipment) {
         try {
-            shipment.setLastupdated(new Timestamp(System.currentTimeMillis()));
-
             if (shipment.getSystemUserId() == null && shipment.getId() != null) {
                 Integer storedUserId = shipmentDAO.findSystemUserIdById(shipment.getId());
                 if (storedUserId == null) {
@@ -131,9 +129,9 @@ public class ShipmentServiceImpl implements ShipmentService {
                 shipment.setSystemUserId(storedUserId);
             }
 
-            shipmentDAO.update(shipment);
-            logger.info("Updated shipment with ID: {}", shipment.getId());
-            return shipment;
+            Shipment updated = shipmentDAO.update(shipment);
+            logger.info("Updated shipment with ID: {}", updated.getId());
+            return updated;
         } catch (LIMSRuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -149,7 +147,6 @@ public class ShipmentServiceImpl implements ShipmentService {
                     .orElseThrow(() -> new LIMSRuntimeException("Shipment not found with ID: " + id));
 
             shipment.setStatus(newStatus);
-            shipment.setLastupdated(new Timestamp(System.currentTimeMillis()));
 
             // Update date fields based on status
             Timestamp now = new Timestamp(System.currentTimeMillis());
@@ -159,9 +156,9 @@ public class ShipmentServiceImpl implements ShipmentService {
                 shipment.setActualDeliveryDate(now);
             }
 
-            shipmentDAO.update(shipment);
-            logger.info("Updated shipment {} status to {}", id, newStatus);
-            return shipment;
+            Shipment updated = shipmentDAO.update(shipment);
+            logger.info("Updated shipment {} status to {}", updated.getId(), newStatus);
+            return updated;
         } catch (LIMSRuntimeException e) {
             throw e;
         } catch (Exception e) {

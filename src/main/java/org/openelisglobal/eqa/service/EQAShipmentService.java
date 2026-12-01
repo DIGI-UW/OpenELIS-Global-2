@@ -57,7 +57,8 @@ public interface EQAShipmentService {
      * SupplyDelivery reads completed), so record the delivery here. When the box is
      * the participant's current shipment this is exactly the Receipt Monitor's
      * "Mark delivered" — cycle auto-advance and audit included; an outdated box (a
-     * repeat superseded it) is closed off quietly without touching the cycle.
+     * repeat superseded it) is closed off quietly without touching the cycle, and
+     * so is a closed cycle's box.
      *
      * @param shippingBoxId the delivered box
      * @param sysUserId     the automated user the delivery is attributed to
@@ -97,6 +98,8 @@ public interface EQAShipmentService {
      * out of band, so the provider records the delivery. When the last active
      * participant's box is delivered, the cycle advances shipped → delivered →
      * submissions_open automatically. Idempotent on a delivered box.
+     *
+     * @throws IllegalStateException when the cycle is closed
      */
     Map<String, Object> markDelivered(Long cycleId, Long organizationId, String sysUserId);
 
@@ -105,8 +108,12 @@ public interface EQAShipmentService {
      * consuming one aliquot per panel sample — from the reserve first; dipping into
      * unreserved production requires a written override note.
      *
-     * @throws IllegalStateException when the inventory cannot cover the repeat, or
-     *                               the reserve is short and no note was given
+     * A blank courier keeps the replaced shipment's.
+     *
+     * @throws IllegalStateException when the cycle is closed, the inventory cannot
+     *                               cover the repeat, or the reserve is short and
+     *                               no note was given
      */
-    Map<String, Object> sendRepeat(Long cycleId, Long organizationId, String overrideNote, String sysUserId);
+    Map<String, Object> sendRepeat(Long cycleId, Long organizationId, String overrideNote, String courier,
+            String trackingNumber, Date estimatedDeliveryDate, String sysUserId);
 }

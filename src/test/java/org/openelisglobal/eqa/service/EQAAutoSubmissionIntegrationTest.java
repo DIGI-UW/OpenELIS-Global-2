@@ -15,19 +15,34 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.eqa.EQASpineTestBase;
+import org.openelisglobal.eqa.service.EQACycleSubmissionService.AutoSubmission;
+import org.openelisglobal.eqa.service.EQACycleSubmissionService.AutoSubmitReason;
 import org.openelisglobal.eqa.valueholder.EQACycle;
 import org.openelisglobal.eqa.valueholder.EQACycleStatus;
 import org.openelisglobal.eqa.valueholder.EQAProgram;
 import org.openelisglobal.eqa.valueholder.EQASchemeType;
+import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
+import org.openelisglobal.result.service.LogbookResultsPersistService;
+import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -84,6 +99,15 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
 
     @Autowired
     private IStatusService statusService;
+
+    @Autowired
+    private AnalysisService analysisService;
+
+    @Autowired
+    private ResultValidationService resultValidationService;
+
+    @Autowired
+    private LogbookResultsPersistService logbookPersistService;
 
     @Autowired
     private FhirConfig fhirConfig;
@@ -178,9 +202,11 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
     private void ensureOrderCatalog() {
         jdbc.update("INSERT INTO clinlims.localization (id, description) SELECT 9901, 'EQA T14'"
                 + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.localization WHERE id = 9901)");
+        // lastupdated is the entity's version: left null, Hibernate takes the row for
+        // an unsaved instance and refuses to save an analysis that points at it.
         jdbc.update("INSERT INTO clinlims.test_section (id, name, description, is_external, sort_order,"
-                + " name_localization_id) SELECT 9901, 'EQA T14', 'EQA T14 section', 'N',"
-                + " 9901, 9901 WHERE NOT EXISTS (SELECT 1 FROM clinlims.test_section WHERE id = 9901)");
+                + " name_localization_id, lastupdated) SELECT 9901, 'EQA T14', 'EQA T14 section', 'N',"
+                + " 9901, 9901, now() WHERE NOT EXISTS (SELECT 1 FROM clinlims.test_section WHERE id = 9901)");
         jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, name_localization_id, lastupdated)"
                 + " SELECT 9901, 'EQA T14 specimen', 'H', 9901, now()"
                 + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.type_of_sample WHERE id = 9901)");
@@ -262,7 +288,7 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
                         + " VALUES (?, ?, 9901, ?, 1, 'ROUTINE', now(), ?::numeric, now(), gen_random_uuid())",
                 analysisId, sampleItemId, testId, statusService.getStatusID(status));
         if (value != null) {
-            // Result type and significant_digits are set the way a configured test
+            // Result type and reporting_decimal_places are set the way a configured test
             // sets them. On a numeric result left at 0 digits,
             // ResultService.getResultValue truncates to the integer part (4.75 ->
             // "4") — real shipped reporting behaviour, not an EQA rule. The bridge
@@ -271,7 +297,7 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
             boolean numeric = value.matches("-?\\d+(\\.\\d+)?");
             jdbc.update(
                     "INSERT INTO clinlims.result (id, analysis_id, analyte_id, result_type, value, sort_order,"
-                            + " significant_digits, is_reportable, lastupdated, fhir_uuid)"
+                            + " reporting_decimal_places, is_reportable, lastupdated, fhir_uuid)"
                             + " VALUES (?, ?, ?, ?, ?, 1, ?, 'Y', now(), gen_random_uuid())",
                     analysisId + 500, analysisId, withAnalyte ? analyteId : null, numeric ? "N" : "A", value,
                     numeric ? 2 : -1);
@@ -352,17 +378,15 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
 
         cycleSubmissionService.advanceCycle(cycle.getId());
 
-        assertEquals("each sample keeps its own value",
-                List.of(VL_ANALYTE + "|APC-26-6-A|505.00|VALIDATED_PARTIAL|null",
-                        VL_ANALYTE + "|APC-26-6-B|1190.00|VALIDATED_PARTIAL|null"),
-                rowsBySample(cycle.getId()));
+        assertEquals("each sample keeps its own value", List.of(VL_ANALYTE + "|APC-26-6-A|505|VALIDATED_PARTIAL|null",
+                VL_ANALYTE + "|APC-26-6-B|1190|VALIDATED_PARTIAL|null"), rowsBySample(cycle.getId()));
         String[] lines = cycleSubmissionService.exportBundleCsv(cycle.getId(), ENROLLMENT).split("\n");
         assertEquals("cycle_id,cycle_name,round_number,analyte_id,analyte_name,result_value,result_unit,"
                 + "submission_status,entered_at,sample_code", lines[0]);
         List<String> valueAndSample = java.util.Arrays.stream(lines).skip(1)
                 .map(line -> line.split(",", -1)[5] + "@" + line.substring(line.lastIndexOf(',') + 1)).sorted()
                 .toList();
-        assertEquals(List.of("1190.00@APC-26-6-B", "505.00@APC-26-6-A"), valueAndSample);
+        assertEquals(List.of("1190@APC-26-6-B", "505@APC-26-6-A"), valueAndSample);
     }
 
     @Test
@@ -381,14 +405,14 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
                 USER);
 
         assertEquals(1, outcome.get("scored"));
-        assertEquals("the score lands on the sample the provider judged, and only there", List
-                .of(VL_ANALYTE + "|APC-26-6-A|505.00|SUBMITTED|null", VL_ANALYTE + "|APC-26-6-B|1190.00|SCORED|1105"),
+        assertEquals("the score lands on the sample the provider judged, and only there",
+                List.of(VL_ANALYTE + "|APC-26-6-A|505|SUBMITTED|null", VL_ANALYTE + "|APC-26-6-B|1190|SCORED|1105"),
                 rowsBySample(cycle.getId()));
         String followup = jdbc.queryForObject(
                 "SELECT participant_result_summary_json FROM" + " clinlims.eqa_participant_followup WHERE cycle_id = ?",
                 String.class, cycle.getId());
         assertTrue("follow-up shows the scored sample's value: " + followup,
-                followup.contains("\"reported\":\"1190.00\""));
+                followup.contains("\"reported\":\"1190\""));
         assertTrue("and the target it was judged against: " + followup, followup.contains("\"target\":\"1105\""));
         assertTrue("and which sample it was: " + followup, followup.contains("\"sampleCode\":\"APC-26-6-B\""));
     }
@@ -407,8 +431,9 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
                 () -> cycleSubmissionService.intakeScores(cycle.getId(), ENROLLMENT,
                         List.of(Map.of("analyteId", VL_ANALYTE, "performance", "questionable")), USER));
         assertTrue(refused.getMessage(), refused.getMessage().contains("must name its sample_code"));
-        assertEquals("nothing is scored", List.of(VL_ANALYTE + "|APC-26-6-A|505.00|SUBMITTED|null",
-                VL_ANALYTE + "|APC-26-6-B|1190.00|SUBMITTED|null"), rowsBySample(cycle.getId()));
+        assertEquals("nothing is scored",
+                List.of(VL_ANALYTE + "|APC-26-6-A|505|SUBMITTED|null", VL_ANALYTE + "|APC-26-6-B|1190|SUBMITTED|null"),
+                rowsBySample(cycle.getId()));
     }
 
     /**
@@ -433,8 +458,8 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
                 () -> cycleSubmissionService.intakeScores(cycle.getId(), ENROLLMENT,
                         List.of(Map.of("analyteId", VL_ANALYTE, "performance", "acceptable")), USER));
         assertTrue(refused.getMessage(), refused.getMessage().contains("HIV viral load has 2 samples"));
-        assertEquals("sample A is still waiting for its own score", List
-                .of(VL_ANALYTE + "|APC-26-6-A|505.00|SUBMITTED|null", VL_ANALYTE + "|APC-26-6-B|1190.00|SCORED|null"),
+        assertEquals("sample A is still waiting for its own score",
+                List.of(VL_ANALYTE + "|APC-26-6-A|505|SUBMITTED|null", VL_ANALYTE + "|APC-26-6-B|1190|SCORED|null"),
                 rowsBySample(cycle.getId()));
     }
 
@@ -488,6 +513,38 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
         assertEquals(1, participantResults(cycle.getId()).size());
     }
 
+    @Test
+    public void validatingTheLastResult_makesTheCycleReadyToSubmitAtOnce() {
+        EQAProgram scheme = externalScheme(true);
+        EQACycle cycle = readBack(insertCycle(scheme, 35));
+        Long roundId = insertRound(cycle, 1, "OPEN");
+        eqaOrder(cycle, roundId);
+        Analysis validated = analysisService.get(String.valueOf(finalizedAnalysis(VL_TEST, VL_ANALYTE, "4.75")));
+
+        resultValidationService.persistdata(new ArrayList<>(), List.of(validated), new ArrayList<>(), new ArrayList<>(),
+                new ArrayList<>(), new ArrayList<>(), null, new ArrayList<>(), USER);
+
+        assertEquals(EQACycleStatus.READY_TO_SUBMIT, readBack(cycle.getId()).getStatus());
+        assertEquals("VALIDATED_PARTIAL", participantResults(cycle.getId()).get(0).get("submission_status"));
+        verify(fhirStub, never()).submitCycleViaFhir(anyLong(), anyLong());
+    }
+
+    @Test
+    public void aResultFinalizedAtEntry_makesTheCycleReadyToSubmitAtOnce() {
+        EQAProgram scheme = externalScheme(true);
+        EQACycle cycle = readBack(insertCycle(scheme, 36));
+        Long roundId = insertRound(cycle, 1, "OPEN");
+        eqaOrder(cycle, roundId);
+        ResultsUpdateDataSet entry = new ResultsUpdateDataSet(USER);
+        entry.getModifiedAnalysis()
+                .add(analysisService.get(String.valueOf(finalizedAnalysis(VL_TEST, VL_ANALYTE, "4.75"))));
+
+        logbookPersistService.persistDataSet(entry, new ArrayList<>(), USER);
+
+        assertEquals(EQACycleStatus.READY_TO_SUBMIT, readBack(cycle.getId()).getStatus());
+        verify(fhirStub, never()).submitCycleViaFhir(anyLong(), anyLong());
+    }
+
     // ---- the window, the cap, and the gates ----
 
     @Test
@@ -507,6 +564,59 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
     }
 
     @Test
+    public void withNoStoreConfigured_theCycleWaitsForAHandSubmissionAndSaysSo() {
+        EQAProgram scheme = externalScheme(false);
+        EQACycle cycle = readBack(insertCycle(scheme, 41));
+        Long roundId = insertRound(cycle, 1, "OPEN");
+        eqaOrder(cycle, roundId);
+        finalizedAnalysis(VL_TEST, VL_ANALYTE, "4.75");
+        when(fhirConfig.getLocalFhirStorePath()).thenReturn("  ");
+        windowElapsed();
+
+        cycleSubmissionService.advanceCycle(cycle.getId());
+
+        assertEquals(EQACycleStatus.READY_TO_SUBMIT, readBack(cycle.getId()).getStatus());
+        assertEquals(AutoSubmitReason.NO_CHANNEL, cycleSubmissionService.autoSubmission(cycle.getId()).reason());
+        verify(fhirStub, never()).submitCycleViaFhir(anyLong(), anyLong());
+    }
+
+    @Test
+    public void insideTheWindow_theReasonIsWaitingUntilAnHourAfterTheCycleWasReady() {
+        EQAProgram scheme = externalScheme(false);
+        EQACycle cycle = readBack(insertCycle(scheme, 42));
+        Long roundId = insertRound(cycle, 1, "OPEN");
+        eqaOrder(cycle, roundId);
+        finalizedAnalysis(VL_TEST, VL_ANALYTE, "4.75");
+
+        cycleSubmissionService.advanceCycle(cycle.getId());
+
+        AutoSubmission auto = cycleSubmissionService.autoSubmission(cycle.getId());
+        Timestamp readyAt = jdbc.queryForObject("SELECT occurred_at FROM clinlims.eqa_cycle_state_transition"
+                + " WHERE cycle_id = ? AND new_state = 'READY_TO_SUBMIT'", Timestamp.class, cycle.getId());
+        assertEquals(AutoSubmitReason.WAITING, auto.reason());
+        assertEquals(readyAt.toInstant().plus(Duration.ofHours(1)), auto.dueAt());
+    }
+
+    @Test
+    public void afterTheWindow_theReasonIsDueAndTheNextSweepSubmits() {
+        EQAProgram scheme = externalScheme(false);
+        EQACycle cycle = readBack(insertCycle(scheme, 43));
+        Long roundId = insertRound(cycle, 1, "OPEN");
+        eqaOrder(cycle, roundId);
+        finalizedAnalysis(VL_TEST, VL_ANALYTE, "4.75");
+        when(fhirStub.submitCycleViaFhir(anyLong(), anyLong())).thenReturn(true);
+        cycleSubmissionService.advanceCycle(cycle.getId());
+        windowElapsed();
+
+        assertEquals(AutoSubmitReason.DUE, cycleSubmissionService.autoSubmission(cycle.getId()).reason());
+        cycleSubmissionService.advanceCycle(cycle.getId());
+
+        assertEquals(EQACycleStatus.SUBMITTED, readBack(cycle.getId()).getStatus());
+        verify(fhirStub).submitCycleViaFhir(cycle.getId(), ENROLLMENT);
+        assertEquals(AutoSubmitReason.NOT_APPLICABLE, cycleSubmissionService.autoSubmission(cycle.getId()).reason());
+    }
+
+    @Test
     public void aSchemeThatRequiresReview_isNeverSubmittedAutomatically() {
         EQAProgram scheme = externalScheme(true);
         EQACycle cycle = readBack(insertCycle(scheme, 4));
@@ -518,6 +628,7 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
         cycleSubmissionService.advanceCycle(cycle.getId());
 
         assertEquals(EQACycleStatus.READY_TO_SUBMIT, readBack(cycle.getId()).getStatus());
+        assertEquals(AutoSubmitReason.HELD_FOR_REVIEW, cycleSubmissionService.autoSubmission(cycle.getId()).reason());
         verify(fhirStub, never()).submitCycleViaFhir(anyLong(), anyLong());
     }
 
@@ -592,6 +703,43 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
         assertEquals(EQACycleStatus.SUBMITTED, readBack(cycle.getId()).getStatus());
     }
 
+    // First post blocks until a second post arrives or 2s pass, so a second
+    // request past the state check is caught posting.
+    @Test
+    public void reviewSubmit_clickedTwiceAtOnce_postsOnceAndRefusesTheSecond() throws Exception {
+        EQACycle cycle = heldAtTheReviewGate(34);
+        AtomicInteger posts = new AtomicInteger();
+        CountDownLatch firstPosting = new CountDownLatch(1);
+        CountDownLatch secondPosting = new CountDownLatch(1);
+        when(fhirStub.submitCycleViaFhir(anyLong(), anyLong())).thenAnswer(call -> {
+            if (posts.incrementAndGet() == 1) {
+                firstPosting.countDown();
+                secondPosting.await(2, TimeUnit.SECONDS);
+            } else {
+                secondPosting.countDown();
+            }
+            return true;
+        });
+
+        ExecutorService clicks = Executors.newFixedThreadPool(2);
+        try {
+            Future<EQACycle> first = clicks.submit(() -> cycleSubmissionService.submitAfterReview(cycle.getId(), USER));
+            assertTrue("the first click never reached the provider", firstPosting.await(10, TimeUnit.SECONDS));
+            Future<EQACycle> second = clicks
+                    .submit(() -> cycleSubmissionService.submitAfterReview(cycle.getId(), USER));
+
+            assertEquals(EQACycleStatus.SUBMITTED, first.get(20, TimeUnit.SECONDS).getStatus());
+            ExecutionException refused = assertThrows(ExecutionException.class, () -> second.get(20, TimeUnit.SECONDS));
+            assertTrue("the second click must be refused as already submitted, not fail: " + refused.getCause(),
+                    refused.getCause() instanceof IllegalStateException);
+        } finally {
+            clicks.shutdownNow();
+        }
+
+        assertEquals("the provider receives the cycle once", 1, posts.get());
+        assertEquals(EQACycleStatus.SUBMITTED, readBack(cycle.getId()).getStatus());
+    }
+
     /**
      * A cycle on a review-gated scheme, walked to READY_TO_SUBMIT by the sweep and
      * left there by the gate — which is the state a reviewer finds it in. Walked
@@ -654,6 +802,7 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
         cycleSubmissionService.advanceCycle(cycle.getId());
         assertEquals(5, attempts(cycle.getId()));
         assertEquals(1, failureAlerts(cycle.getId()));
+        assertEquals(AutoSubmitReason.RETRIES_SPENT, cycleSubmissionService.autoSubmission(cycle.getId()).reason());
     }
 
     /**

@@ -14,11 +14,11 @@ import {
   InlineNotification,
   DataTableSkeleton,
   Modal,
-  DatePicker,
   DatePickerInput,
   TextInput,
   Checkbox,
 } from "@carbon/react";
+import { DatePicker } from "../../common/DatePicker";
 import { Add, Edit, TrashCan, Upload, Download } from "@carbon/react/icons";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -34,14 +34,17 @@ import { NotificationContext } from "../../layout/Layout";
 import WeekendConfig from "./WeekendConfig";
 import CsvImportPreview from "./CsvImportPreview";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import { labNow } from "../../utils/labClock";
 
-const currentYear = new Date().getFullYear();
-const yearOptions = Array.from({ length: 5 }, (_, i) => ({
-  id: String(currentYear - 1 + i),
-  text: String(currentYear - 1 + i),
-}));
+const yearOptionsAround = (currentYear) =>
+  Array.from({ length: 5 }, (_, i) => ({
+    id: String(currentYear - 1 + i),
+    text: String(currentYear - 1 + i),
+  }));
 
 function CalendarManagement() {
+  const [currentYear] = useState(() => labNow().getFullYear());
+  const yearOptions = yearOptionsAround(currentYear);
   const intl = useIntl();
 
   const headers = [
@@ -259,8 +262,10 @@ function CalendarManagement() {
             id="year-dropdown"
             data-testid="year-dropdown"
             titleText={intl.formatMessage({ id: "calendar.management.year" })}
+            label={intl.formatMessage({ id: "calendar.management.year" })}
             items={yearOptions}
             selectedItem={yearOptions.find((y) => y.id === year)}
+            itemToString={(item) => item?.text ?? ""}
             onChange={({ selectedItem }) => setYear(selectedItem.id)}
             style={{ width: "120px" }}
           />
@@ -337,6 +342,10 @@ function CalendarManagement() {
                           >
                             <DatePickerInput
                               id="new-holiday-date"
+                              labelText={intl.formatMessage({
+                                id: "calendar.management.date",
+                              })}
+                              hideLabel
                               placeholder="yyyy-mm-dd"
                               size="sm"
                               autoFocus
@@ -346,6 +355,10 @@ function CalendarManagement() {
                         <TableCell>
                           <TextInput
                             id="new-holiday-name"
+                            labelText={intl.formatMessage({
+                              id: "calendar.management.holidayName",
+                            })}
+                            hideLabel
                             value={editForm.name}
                             onChange={(e) =>
                               setEditForm((f) => ({
@@ -427,6 +440,10 @@ function CalendarManagement() {
                               >
                                 <DatePickerInput
                                   id="edit-holiday-date"
+                                  labelText={intl.formatMessage({
+                                    id: "calendar.management.date",
+                                  })}
+                                  hideLabel
                                   placeholder="yyyy-mm-dd"
                                   size="sm"
                                 />
@@ -435,6 +452,10 @@ function CalendarManagement() {
                             <TableCell>
                               <TextInput
                                 id="edit-holiday-name"
+                                labelText={intl.formatMessage({
+                                  id: "calendar.management.holidayName",
+                                })}
+                                hideLabel
                                 value={editForm.name}
                                 onChange={(e) =>
                                   setEditForm((f) => ({

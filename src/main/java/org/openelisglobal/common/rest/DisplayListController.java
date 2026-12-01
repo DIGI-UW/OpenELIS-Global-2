@@ -31,6 +31,8 @@ import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.common.util.LabelValuePair;
+import org.openelisglobal.common.util.StringUtil;
+import org.openelisglobal.common.valueholder.BaseObject;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.localization.service.LocalizationService;
@@ -42,7 +44,9 @@ import org.openelisglobal.project.service.ProjectService;
 import org.openelisglobal.project.valueholder.Project;
 import org.openelisglobal.provider.service.ProviderService;
 import org.openelisglobal.provider.valueholder.Provider;
+import org.openelisglobal.reports.action.implementation.ExportStudyProjectByDate;
 import org.openelisglobal.reports.action.implementation.ExportTrendsByDate;
+import org.openelisglobal.result.service.ResultEntryAcknowledgementService;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.role.valueholder.Role;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
@@ -90,6 +94,9 @@ public class DisplayListController extends BaseRestController {
 
     @Autowired
     private ProviderService providerService;
+
+    @Autowired
+    private ResultEntryAcknowledgementService acknowledgementService;
 
     @Autowired
     private PersonService personService;
@@ -141,6 +148,21 @@ public class DisplayListController extends BaseRestController {
     protected static List<Integer> statusList;
     protected static List<String> nfsTestIdList;
 
+    /**
+     * The localized text behind a localization id, or "" when the id is blank or
+     * unknown (the shipped default for a label setting is "-1").
+     */
+    private String localizedOrBlank(String localizationId) {
+        if (GenericValidator.isBlankOrNull(localizationId)) {
+            return "";
+        }
+        try {
+            return StringUtil.blankIfNull(localizationService.getLocalizedValueById(localizationId));
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
     private String escapeRegexChars(String regex) {
         // TODO Auto-generated method stub
         return regex;
@@ -165,6 +187,16 @@ public class DisplayListController extends BaseRestController {
         }
 
         return projects;
+    }
+
+    /** The studies the general export by date can write (CIStudyExport). */
+    @GetMapping(value = "studyprojects", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public List<IdValuePair> getStudyExportProjects() {
+        List<IdValuePair> projectList = new ArrayList<>();
+        new ExportStudyProjectByDate().getProjectList()
+                .forEach(project -> projectList.add(new IdValuePair(project.getId(), project.getProjectName())));
+        return projectList;
     }
 
     @GetMapping(value = "trendsprojects", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -275,18 +307,16 @@ public class DisplayListController extends BaseRestController {
     }
 
     /**
-     * Returns methods linked to the given test plus the default method id. Falls
-     * back to all active methods (no default) if the test has no configured links.
+     * Returns the active methods linked to the given test, A to Z, plus the default
+     * method id. Falls back to every active method, A to Z (no default), if the
+     * test has no active links.
      */
     @GetMapping(value = "methods-for-test/{testId}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public MethodsForTestResponse getMethodsForTest(@PathVariable String testId) {
-        List<IdValuePair> methodList = testMethodService.getMethodDisplayListForTest(testId);
-        if (methodList != null) {
-            return new MethodsForTestResponse(methodList, testMethodService.getDefaultMethodId(testId));
-        }
-        return new MethodsForTestResponse(DisplayListService.getInstance().getList(DisplayListService.ListType.METHODS),
-                null);
+        List<IdValuePair> linked = testMethodService.getMethodDisplayListForTest(testId);
+        return new MethodsForTestResponse(testMethodService.getMethodChoicesForTest(testId),
+                linked == null ? null : testMethodService.getDefaultMethodId(testId));
     }
 
     @GetMapping(value = "tests-by-sample", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -322,6 +352,14 @@ public class DisplayListController extends BaseRestController {
 
         configs.put(Property.allowResultRejection.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.allowResultRejection));
+        configs.put(Property.SHOW_FAX_FIELDS.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.SHOW_FAX_FIELDS));
+        configs.put(Property.TRACK_PATIENT_PAYMENT.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.TRACK_PATIENT_PAYMENT));
+        configs.put(Property.USE_BILLING_REFERENCE_NUMBER.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.USE_BILLING_REFERENCE_NUMBER));
+        configs.put(Property.BILLING_REFERENCE_NUMBER_LABEL.toString(), localizedOrBlank(
+                ConfigurationProperties.getInstance().getPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL)));
 
         configs.put(Property.AccessionFormat.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.AccessionFormat));
@@ -329,10 +367,20 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue(Property.USE_ALPHANUM_ACCESSION_PREFIX));
         configs.put(Property.ALERT_FOR_INVALID_RESULTS.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.ALERT_FOR_INVALID_RESULTS));
+        configs.put(Property.customCriticalMessage.toString(),
+                StringUtil.blankIfNull(acknowledgementService.getCustomCriticalMessage()));
         configs.put(Property.DEFAULT_DATE_LOCALE.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.DEFAULT_DATE_LOCALE));
         configs.put(Property.UseExternalPatientInfo.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.UseExternalPatientInfo));
+        configs.put(Property.DEFAULT_ORDER_LABEL_PRINTED.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.DEFAULT_ORDER_LABEL_PRINTED));
+        configs.put(Property.MAX_ORDER_LABEL_PRINTED.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.MAX_ORDER_LABEL_PRINTED));
+        configs.put(Property.DEFAULT_SPECIMEN_LABEL_PRINTED.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.DEFAULT_SPECIMEN_LABEL_PRINTED));
+        configs.put(Property.MAX_SPECIMEN_LABEL_PRINTED.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.MAX_SPECIMEN_LABEL_PRINTED));
         configs.put("DEFAULT_PAGE_SIZE",
                 ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"));
         configs.put("FIRST_NAME_REGEX", FIRST_NAME_REGEX);
@@ -351,8 +399,6 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue(Property.PATIENT_ALIAS_LABEL));
         configs.put(Property.PATIENT_ID_DOCUMENTS_LABEL.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.PATIENT_ID_DOCUMENTS_LABEL));
-        configs.put(Property.RESULTS_ENTRY_UNIFIED_ROUTE.toString(),
-                ConfigurationProperties.getInstance().getPropertyValue(Property.RESULTS_ENTRY_UNIFIED_ROUTE));
         configs.put(Property.REQUESTER_REQUIRED.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.REQUESTER_REQUIRED));
         configs.put(Property.notesRequiredForModifyResults.toString(),
@@ -363,6 +409,8 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue(Property.ALLOW_BULK_RELEASE_CLEAR));
         configs.put(Property.RETEST_NOTE_REQUIRED.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.RETEST_NOTE_REQUIRED));
+        configs.put(Property.QC_FAIL_BLOCKS_VALIDATION.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.QC_FAIL_BLOCKS_VALIDATION));
         // The case view's stage rail renders a stage the deployment has switched off
         // as not applicable rather than hiding it (FR-2.3).
         configs.put(Property.PATHOLOGY_STAGE_DECALCIFICATION_ENABLED.toString(), ConfigurationProperties.getInstance()
@@ -379,6 +427,8 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue(Property.PATHOLOGY_STAGE_COVERSLIPPING_ENABLED));
         configs.put(Property.PATHOLOGY_STAGE_UNDER_REVIEW_ENABLED.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.PATHOLOGY_STAGE_UNDER_REVIEW_ENABLED));
+        configs.put(Property.PATHOLOGY_SCAN_VERIFICATION_REQUIRED.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.PATHOLOGY_SCAN_VERIFICATION_REQUIRED));
         // Required-field settings the order-entry lanes must honour. These have
         // always existed as FormFields, consulted only by the legacy JSP screens,
         // so the React lanes silently overrode what every shipped profile sets.
@@ -694,7 +744,8 @@ public class DisplayListController extends BaseRestController {
             return beans;
         }
         for (TestResultComponent component : components) {
-            String label = StringUtils.isNotBlank(component.getLabel()) ? component.getLabel() : component.getCode();
+            String label = StringUtils.isNotBlank(component.getLocalizedLabel()) ? component.getLocalizedLabel()
+                    : component.getCode();
             String type = StringUtils.isNotBlank(component.getResultType()) ? component.getResultType() : testLevelType;
             beans.add(new TestDisplayBean.ComponentBean(component.getId(), label, type, component.getIsPrimary(),
                     optionsByComponent.get(component.getId())));
@@ -738,11 +789,14 @@ public class DisplayListController extends BaseRestController {
     }
 
     /**
-     * Get dictionary entries by category name.
+     * The entries of a dictionary category still in use, for a picker.
      *
      * <p>
-     * Used by environmental workflow to fetch managed dropdown values (e.g.,
-     * "Sampling Site Type", "Environmental Zone").
+     * They come in the category's own sort order, so a shipped list such as the
+     * pathology stains keeps the order it was shipped in, H&E first. Entries with
+     * the same sort order, or with none, which come last, keep the order by name
+     * this endpoint always gave, so a category that carries no sort order at all,
+     * such as the tissue types a laboratory adds, reads as it did.
      *
      * @param categoryName the dictionary category name
      * @return list of id/value pairs
@@ -750,13 +804,14 @@ public class DisplayListController extends BaseRestController {
     @GetMapping(value = "dictionary/category/{categoryName}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public List<IdValuePair> getDictionaryByCategory(@PathVariable String categoryName) {
-        List<Dictionary> dictionaries = dictionaryService.getDictionaryEntrysByCategoryNameLocalizedSort(categoryName);
-
+        List<Dictionary> entries = new ArrayList<>(
+                dictionaryService.getActiveSortedEntriesByCategoryName(categoryName));
+        BaseObject.sortByLocalizedName(entries);
+        // A stable sort, so entries of one sort order keep the order by name.
+        entries.sort(Comparator.comparing(Dictionary::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder())));
         List<IdValuePair> result = new ArrayList<>();
-        for (Dictionary dict : dictionaries) {
-            if ("Y".equals(dict.getIsActive())) {
-                result.add(new IdValuePair(dict.getId(), dict.getLocalizedName()));
-            }
+        for (Dictionary entry : entries) {
+            result.add(new IdValuePair(entry.getId(), entry.getLocalizedName()));
         }
         return result;
     }
