@@ -48,6 +48,15 @@ public class SurveillanceServiceIntegrationTest extends BaseWebContextSensitiveT
     }
 
     @Test
+    public void theSeededCreMetricAlsoNamesTheWhonetEnterobacteralesFamily() {
+        assertEquals("eco,kpn,EBC",
+                jdbcTemplate.queryForObject(
+                        "SELECT organism_codes FROM"
+                                + " clinlims.surveillance_resistance_metric WHERE metric_key = 'CRE_ENTEROBACTERALES'",
+                        String.class));
+    }
+
+    @Test
     public void specificCodesCountChosenValuesCaseInsensitively() {
         map("HIV", RAPID, "HIV_POSITIVE", 1, "SPECIFIC_CODES", "positive", null, null);
         coded(RAPID, IN_SCOPE, POSITIVE, "8901");

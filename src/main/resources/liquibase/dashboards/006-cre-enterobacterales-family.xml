@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd"
+    logicalFilePath="dashboards/006-cre-enterobacterales-family.xml">
+
+    <changeSet author="openelisglobal" id="OGC-1618-cre-enterobacterales-family">
+        <sql>
+            UPDATE clinlims.surveillance_resistance_metric SET organism_codes = 'eco,kpn,EBC'
+            WHERE metric_key = 'CRE_ENTEROBACTERALES' AND organism_codes = 'eco,kpn';
+        </sql>
+        <rollback>
+            <sql>
+                UPDATE clinlims.surveillance_resistance_metric SET organism_codes = 'eco,kpn'
+                WHERE metric_key = 'CRE_ENTEROBACTERALES' AND organism_codes = 'eco,kpn,EBC';
+            </sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>
