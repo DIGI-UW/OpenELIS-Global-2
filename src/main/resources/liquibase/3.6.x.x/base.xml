@@ -99,5 +99,5 @@
   <!-- #3983: remove legacy Reports-based WHONET export menu entry -->
   <include relativeToChangelogFile="true" file="051-remove-legacy-whonet-export.xml"/>
   <!-- #4596: last_updated on storage_location_print_history for BaseObject optimistic locking -->
-  <include relativeToChangelogFile="true" file="054-print-history-add-last-updated.xml"/>
+  <include relativeToChangelogFile="true" file="057-print-history-add-last-updated.xml"/>
 </databaseChangeLog>
