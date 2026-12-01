@@ -185,7 +185,7 @@ export default function CaseAstWorkspace({
       analyzerInstrumentId: run?.analyzerInstrumentId,
       analyzerCardId: "",
       awaitAnalyzerResults: false,
-      interpretation: "RESISTANT",
+      interpretation: "",
       reason: "",
     });
   };
@@ -302,6 +302,8 @@ export default function CaseAstWorkspace({
     draft &&
     ((draft.adjustPanel && !draft.orderedAntibioticIds?.length) ||
       (needsReason && !draft.reason.trim()) ||
+      (["override", "resolve"].includes(draft.action) &&
+        !draft.interpretation) ||
       (draft.action === "reading" &&
         (draft.rawValue === "" ||
           !Number.isFinite(Number(draft.rawValue)) ||
@@ -777,7 +779,7 @@ export default function CaseAstWorkspace({
                       action: "resolve",
                       antibioticId: drug.antibioticId,
                       evidenceFingerprint: drug.evidenceFingerprint,
-                      interpretation: "RESISTANT",
+                      interpretation: "",
                       reason: "",
                     });
                   }}
@@ -1112,12 +1114,19 @@ export default function CaseAstWorkspace({
             {["override", "resolve"].includes(draft.action) && (
               <Select
                 id="ast-interpretation"
-                labelText={t("interpretation")}
+                {...requiredProps()}
+                labelText={
+                  <>
+                    {t("interpretation")}
+                    <RequiredMarker />
+                  </>
+                }
                 value={draft.interpretation}
                 onChange={(e) =>
                   setDraft({ ...draft, interpretation: e.target.value })
                 }
               >
+                <SelectItem value="" text={t("choose")} />
                 {(draft.action === "resolve"
                   ? ["SUSCEPTIBLE", "RESISTANT"]
                   : ["SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"]
