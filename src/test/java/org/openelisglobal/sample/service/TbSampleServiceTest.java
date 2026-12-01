@@ -16,6 +16,8 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.audittrail.action.workers.AuditTrailItem;
+import org.openelisglobal.common.services.historyservices.PatientHistoryHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
 import org.openelisglobal.observationhistorytype.service.ObservationHistoryTypeService;
@@ -609,5 +611,32 @@ public class TbSampleServiceTest extends BaseWebContextSensitiveTest {
             assertTrue(expected.typeName + " observation should be present with value '" + expected.expectedValue + "'",
                     found);
         }
+    }
+
+    @Test
+    public void persistTbData_newSample_orderAuditTrailShowsTheReferringSiteNotAnotherSamplesObservation() {
+        String otherSamplesValue = "Other sample's reason";
+        SampleTbEntryForm form = createBaseForm();
+        form.setTbOrderReason("999901");
+        form.setTbDiagnosticReason("999902");
+        form.setTbFollowupReason("999903");
+        form.setTbAspect("999904");
+        form.setSelectedTbMethod("999905");
+        assertTrue(tbSampleService.persistTbData(form, null));
+        Sample sample = sampleService.getSampleByAccessionNumber(form.getLabNo());
+        Integer siteRowId = jdbcTemplate.queryForObject("SELECT id FROM clinlims.sample_organization WHERE samp_id = ?",
+                Integer.class, Integer.valueOf(sample.getId()));
+        jdbcTemplate.update("INSERT INTO clinlims.observation_history (id, sample_id, patient_id,"
+                + " observation_history_type_id, value_type, value, lastupdated) SELECT ?, 900, 900, t.id, 'L', ?, now()"
+                + " FROM clinlims.observation_history_type t WHERE t.type_name = 'TbOrderReason'"
+                + " AND NOT EXISTS (SELECT 1 FROM clinlims.observation_history WHERE id = ?)", siteRowId,
+                otherSamplesValue, siteRowId);
+
+        List<AuditTrailItem> items = new PatientHistoryHistoryService(sample).getAuditTrailItems();
+
+        assertTrue("the referring site's insert shows the site",
+                items.stream().anyMatch(item -> "Referring Site A".equals(item.getNewValue())));
+        assertTrue("no row shows an observation the site row only shares an id with",
+                items.stream().noneMatch(item -> otherSamplesValue.equals(item.getNewValue())));
     }
 }
