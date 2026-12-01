@@ -181,7 +181,7 @@ test.describe.serial("OGC-1054 M3 guided analyzer setup", () => {
         await setup.continueToVerify();
 
         await expect(
-          page.getByRole("button", { name: "Edit Instrument" }),
+          page.getByRole("button", { name: "Edit Analyzer" }),
         ).toBeVisible();
         const notConfirmed = page.getByText("Not confirmed", { exact: true });
         const current = page.getByText("Current confirmation");

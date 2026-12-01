@@ -1679,7 +1679,7 @@ test("Non-Conformance preserves event dates, recorded fallbacks and independent 
   await page
     .getByRole("button", { name: "Start a new export", exact: true })
     .click();
-  await page.getByRole("radio", { name: /Nonconformity/ }).click();
+  await page.getByRole("radio", { name: /Non-Conformance/ }).click();
   await expect(
     page.getByRole("heading", { name: "Your CSV columns (0)" }),
   ).toBeVisible();
