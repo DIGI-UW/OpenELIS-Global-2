@@ -54,6 +54,10 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroBenchPrintService benchPrint;
     @Autowired
+    private MicroCaseOrderDetailDAO orderDetails;
+    @Autowired
+    private MicroPatientOriginDAO patientOrigins;
+    @Autowired
     private org.openelisglobal.workplan.dao.WorkplanPrintRecordDAO printRecords;
     @Autowired
     private MicroCaseAnalysisDAO caseAnalyses;
@@ -219,8 +223,32 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void benchSheetPrintsSiteFormattedTimesAndNoInternalValues() throws Exception {
+        String origin = patientOrigins.getByCodes(List.of("INPATIENT")).stream().findFirst().orElseGet(() -> {
+            var inpatient = new MicroPatientOrigin();
+            inpatient.setCode("INPATIENT");
+            inpatient.setDisplayName("Admitted patient");
+            inpatient.setWhonetCode("in");
+            patientOrigins.insert(inpatient);
+            return inpatient;
+        }).getDisplayName();
+        var detail = new MicroCaseOrderDetail();
+        detail.setCaseId(microCase.getId());
+        detail.setPatientOrigin("INPATIENT");
+        orderDetails.insert(detail);
+        var untracked = new InventoryItem();
+        untracked.setCode("M4" + UUID.randomUUID());
+        untracked.setName("M4 untracked medium");
+        untracked.setUnits("plates");
+        untracked.setFhirUuid(UUID.randomUUID());
+        untracked.setMicrobiologyMedium(true);
+        untracked.setTrackLots("N");
+        untracked.setSysUserId(actor);
+        items.insert(untracked);
         var plain = request();
         plain.checkIntervalHours = null;
+        plain.mediumItemId = untracked.getId();
+        plain.lotId = null;
+        plain.notTracked = true;
         var unchecked = service.inoculate(microCase.getId(), plain, actor).get(0);
         var checked = service.inoculate(microCase.getId(), request(), actor).stream()
                 .filter(row -> !row.id.equals(unchecked.id)).findFirst().orElseThrow();
@@ -243,6 +271,9 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         assertTrue(text, text.contains(
                 org.openelisglobal.common.util.DateUtil.convertTimestampToStringDateAndTime(unchecked.inoculatedAt)));
         assertTrue(text, text.contains("8 hours"));
+        assertFalse(text, text.contains("INPATIENT"));
+        assertTrue(text, text.contains(origin));
+        assertFalse(text, text.contains("M4 untracked medium /"));
     }
 
     @Test
