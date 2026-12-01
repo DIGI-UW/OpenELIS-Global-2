@@ -94,6 +94,7 @@ const AST_STATUS_OPTIONS = [
   ["in-progress", "microbiology.worklist.summary.astInProgress"],
   ["results-in", "microbiology.worklist.summary.astResultsIn"],
   ["reviewed", "microbiology.worklist.filter.reviewed"],
+  ["all", "label.all"],
 ];
 const EMPTY_SUMMARY = {
   totalPending: 0,
@@ -886,30 +887,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 </span>
               </ClickableTile>
             ))}
-            {isAstGrain ? (
-              <Tooltip
-                align="top"
-                label={intl.formatMessage({
-                  id: "microbiology.worklist.expertRulesUnavailable",
-                })}
-              >
-                <span
-                  className="microbiology-worklist__future-control"
-                  tabIndex={0}
-                >
-                  <Tile className="microbiology-worklist__summary-card microbiology-worklist__summary-card--disabled">
-                    <span className="microbiology-worklist__summary-value">
-                      -
-                    </span>
-                    <span className="microbiology-worklist__summary-label">
-                      {intl.formatMessage({
-                        id: "microbiology.worklist.summary.expertFlags",
-                      })}
-                    </span>
-                  </Tile>
-                </span>
-              </Tooltip>
-            ) : (
+            {!isAstGrain && (
               <Tile
                 className="microbiology-worklist__summary-card microbiology-worklist__summary-card--static"
                 data-testid="microbiology-worklist-summary-critical"

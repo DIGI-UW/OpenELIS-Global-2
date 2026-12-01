@@ -864,6 +864,46 @@ describe("MicrobiologyWorklist", () => {
     );
   });
 
+  it("lists every AST run under the All status without phase labels", async () => {
+    const user = userEvent.setup();
+    const service = {
+      getWorklistRows: vi.fn().mockResolvedValue({
+        rows: [
+          {
+            rowId: "run-1",
+            grain: "ast",
+            caseId: "case-1",
+            sampleItemId: "1001",
+            isolateId: "isolate-1",
+            astRunId: "run-1",
+            astStatus: "REVIEWED",
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      }),
+    };
+
+    renderWorklist(service, "/Microbiology/worklist?grain=ast");
+
+    await screen.findByTestId("microbiology-worklist-row-run-1");
+    expect(screen.queryByText(/1B/)).not.toBeInTheDocument();
+    expect(screen.getByText("None reported")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("AST status"), "all");
+    await waitFor(() =>
+      expect(screen.getByTestId("microbiology-current-url")).toHaveTextContent(
+        "/Microbiology/worklist?grain=ast&status=all&from=2026-08-01&to=2026-08-31",
+      ),
+    );
+    expect(screen.getByLabelText("AST status")).toHaveValue("all");
+    await waitFor(() =>
+      expect(service.getWorklistRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: "all" }),
+      ),
+    );
+  });
+
   it("exposes an AST summary card as a keyboard-operable canonical link", async () => {
     const user = userEvent.setup();
     const service = {
