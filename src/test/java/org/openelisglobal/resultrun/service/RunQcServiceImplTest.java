@@ -9,6 +9,7 @@ import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.RunControlVerdict;
 import org.openelisglobal.resultrun.form.RunTestVerdict;
 import org.openelisglobal.resultrun.valueholder.ResultRunQcItem;
+import org.openelisglobal.resultrun.valueholder.RunQcItemKind;
 import org.openelisglobal.testcatalog.valueholder.TestQcPolicy;
 
 public class RunQcServiceImplTest {
@@ -89,5 +90,25 @@ public class RunQcServiceImplTest {
 
         assertEquals(RunTestVerdict.NOT_EVALUATED,
                 RunQcServiceImpl.verdictOf(List.of(unjudged), List.of(passedBlank), null, false));
+    }
+
+    @Test
+    public void verdictOfReturnsNotEvaluatedWhenControlIsUnjudgedAndItemFailedWithWarning() {
+        QCResult unjudged = new QCResult();
+        unjudged.setRunVerdict(null);
+        QCResult passed = new QCResult();
+        passed.setRunVerdict(RunControlVerdict.PASS);
+
+        ResultRunQcItem failedBlank = new ResultRunQcItem();
+        failedBlank.setKind(RunQcItemKind.BLANK);
+        failedBlank.setEvaluation(QcItemRules.Evaluation.FAIL);
+
+        TestQcPolicy warnPolicy = new TestQcPolicy();
+        warnPolicy.setBlankWhenFails(TestQcPolicy.WhenMissing.WARN);
+
+        assertEquals(RunTestVerdict.NOT_EVALUATED,
+                RunQcServiceImpl.verdictOf(List.of(unjudged), List.of(failedBlank), warnPolicy, false));
+        assertEquals(RunTestVerdict.PASS_WITH_WARNING,
+                RunQcServiceImpl.verdictOf(List.of(passed), List.of(failedBlank), warnPolicy, false));
     }
 }
