@@ -250,6 +250,19 @@ public class ComplianceReportRestController {
     }
 
     /**
+     * The sample, or null if there is none: {@code get} throws for an unknown id
+     * rather than returning null, which skipped the not-found answers and surfaced
+     * as a 500.
+     */
+    private Sample findSample(Long sampleId) {
+        try {
+            return sampleService.get(String.valueOf(sampleId));
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            return null;
+        }
+    }
+
+    /**
      * Generates the certificate PDF and records the generation (and, for released
      * samples, archives it).
      *
@@ -267,7 +280,7 @@ public class ComplianceReportRestController {
             response.sendError(HttpServletResponse.SC_BAD_REQUEST, "sampleId is required");
             return;
         }
-        Sample sample = sampleService.get(String.valueOf(sampleId));
+        Sample sample = findSample(sampleId);
         if (sample == null) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
@@ -358,7 +371,7 @@ public class ComplianceReportRestController {
         if (request.getSampleId() == null) {
             return ResponseEntity.badRequest().body("sampleId is required");
         }
-        Sample sample = sampleService.get(String.valueOf(request.getSampleId()));
+        Sample sample = findSample(request.getSampleId());
         if (sample == null) {
             return ResponseEntity.notFound().build();
         }
