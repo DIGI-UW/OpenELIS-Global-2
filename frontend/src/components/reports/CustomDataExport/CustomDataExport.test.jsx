@@ -529,7 +529,7 @@ test.each([
       : nc
         ? "Non-Conformance"
         : "Referrals";
-    const groupLabel = nc ? "Non-Conformance / Rejections" : "Referrals";
+    const groupLabel = nc ? "Nonconformity / Rejections" : "Referrals";
     const fieldId = nc ? "ncOccurrenceId" : "referralId";
     const fieldLabel = nc ? "Occurrence ID" : "Referral ID";
     const typeColor = rejections ? "red" : nc ? "magenta" : "teal";
@@ -822,7 +822,7 @@ test("Sample & Testing applies the period to the chosen date and sends that choi
   await period();
   const basis = screen.getByLabelText("Date basis");
   expect(basis).toHaveValue("collectionDate");
-  expect(screen.getByText(/Uses specimen collection dates in UTC/)).toBeVisible();
+  expect(screen.getByText(/Uses sample collection dates in UTC/)).toBeVisible();
   fireEvent.change(basis, { target: { value: "orderEnteredDate" } });
   expect(screen.getByText(/Uses order entry dates in UTC/)).toBeVisible();
   review();
@@ -1131,7 +1131,7 @@ test("configured filters exclude unsupported restored choices from review, save,
   open();
   await useSaved();
   await period();
-  expect(screen.getByRole("combobox", { name: /^Lab sections/ })).toBeVisible();
+  expect(screen.getByRole("combobox", { name: /^Lab units/ })).toBeVisible();
   expect(
     screen.queryByRole("combobox", { name: /^Tests/ }),
   ).not.toBeInTheDocument();
