@@ -408,6 +408,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         setReleaseState(culture, "FINAL_RELEASED");
         PrintOutcome first = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
         assertFalse(PdfText.of(first.getPdf()).contains("Ceftriaxone"));
+        assertFalse(PdfText.of(first.getPdf()).contains("Corrected report."));
 
         microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
 
@@ -423,6 +424,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
                         Boolean.class, SAMPLE));
         String text = PdfText.of(amended.getPdf());
         assertTrue(text, text.contains("Ceftriaxone"));
+        assertTrue(text, text.contains("Corrected report."));
         row = row(list("all"));
         assertEquals("AMENDED", row.getState());
         assertEquals("PRINTED", row.getPrintStatus());
