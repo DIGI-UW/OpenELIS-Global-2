@@ -270,6 +270,36 @@ public class MicroAstIntegrationTest extends BaseWebContextSensitiveTest {
         }
     }
 
+    @Test
+    public void allAstStatusesKeepReviewedRunsOfRejectedCases() {
+        String actor = fixtures.defaultUserId();
+        MicroCase open = fixtures.prepareAstCase(caseService.createOrGetCase(sampleItemId, methodId, actor), actor);
+        MicroCase rejected = periodAstCase("OGC1526B", open.getLabUnitId(), actor);
+        MicroAstRun rejectedRun = reviewedRun(identified(rejected, "ISO-1"));
+        rejected.setStage("REJECTED");
+        rejected.setClosedAt(new java.sql.Timestamp(System.currentTimeMillis()));
+        cases.update(rejected);
+
+        MicroWorklistQueryForm query = new MicroWorklistQueryForm();
+        query.grain = "ast";
+        query.from = "2026-03-09";
+        query.to = "2026-03-11";
+        query.permittedLabUnitIds = java.util.Set.of(open.getLabUnitId());
+        for (String status : List.of("reviewed", "all")) {
+            query.status = status;
+            assertEquals(status, List.of(rejectedRun.getId()),
+                    worklistService.getWorklistPage(query).rows.stream().map(row -> row.astRunId).toList());
+        }
+    }
+
+    private MicroCase periodAstCase(String accession, String labUnitId, String actor) {
+        String id = fixtures.createSampleWithSampleItem(accession).getId();
+        collectedOn(id);
+        MicroCase microCase = caseService.createOrGetCase(id, methodId, actor);
+        microCase.setLabUnitId(labUnitId);
+        return fixtures.prepareAstCase(microCase, actor);
+    }
+
     private void collectedOn(String id) {
         var item = sampleItems.get(id);
         item.setCollectionDate(java.sql.Timestamp.valueOf("2026-03-10 08:00:00"));

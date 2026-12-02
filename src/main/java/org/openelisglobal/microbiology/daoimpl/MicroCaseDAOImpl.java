@@ -75,4 +75,14 @@ public class MicroCaseDAOImpl extends BaseDAOImpl<MicroCase, String> implements 
         return query.list();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<MicroCase> getClosedByCollectionDateRange(Timestamp fromInclusive, Timestamp toExclusive) {
+        return entityManager.unwrap(Session.class).createQuery("select c from MicroCase c"
+                + " join SampleItem sampleItem on sampleItem.id = c.sampleItemId where c.closedAt is not null"
+                + " and sampleItem.collectionDate >= :fromInclusive and sampleItem.collectionDate < :toExclusive"
+                + " order by sampleItem.collectionDate, c.id", MicroCase.class)
+                .setParameter("fromInclusive", fromInclusive).setParameter("toExclusive", toExclusive).list();
+    }
+
 }

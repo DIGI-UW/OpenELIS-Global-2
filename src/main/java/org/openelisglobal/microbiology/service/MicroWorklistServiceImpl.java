@@ -91,8 +91,7 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         if (AST_GRAIN.equals(normalized.grain) && "all".equals(normalized.status) && !normalized.from.isEmpty()
                 && !normalized.to.isEmpty()) {
             Set<String> openIds = sourceCases.stream().map(MicroCase::getId).collect(Collectors.toSet());
-            caseDAO.getFinalizedByCollectionDateRange(
-                    Timestamp.valueOf(LocalDate.parse(normalized.from).atStartOfDay()),
+            caseDAO.getClosedByCollectionDateRange(Timestamp.valueOf(LocalDate.parse(normalized.from).atStartOfDay()),
                     Timestamp.valueOf(LocalDate.parse(normalized.to).plusDays(1).atStartOfDay())).stream()
                     .filter(c -> !openIds.contains(c.getId())).forEach(sourceCases::add);
         }
