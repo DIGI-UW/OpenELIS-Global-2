@@ -6,6 +6,17 @@ import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import CriticalCommunicationPanel from "../CriticalCommunicationPanel";
 import messages from "../../../languages/en.json";
+import { ConfigurationContext } from "../../layout/Layout";
+import { getFromOpenElisServer } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
+
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 
 const renderPanel = (service, props = {}) =>
   render(
@@ -295,5 +306,44 @@ describe("CriticalCommunicationPanel", () => {
         followUpNeeded: false,
       }),
     );
+  });
+
+  it("shows when each logged call was made in the site's date format", async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Pacific/Kiritimati" }),
+    );
+    await loadLabClock();
+    try {
+      render(
+        <ConfigurationContext.Provider
+          value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <CriticalCommunicationPanel
+              caseId="case-1"
+              sampleItemId="sample-1"
+              service={{
+                getCriticalCommunications: vi.fn().mockResolvedValue([
+                  {
+                    id: "comm-1",
+                    recipient: "Provider on call",
+                    message: "Positive blood culture called",
+                    targetType: "CASE",
+                    communicationMethod: "PHONE",
+                    outcome: "CONFIRMED",
+                    communicatedAt: "2026-08-04T10:00:00Z",
+                  },
+                ]),
+              }}
+            />
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      expect(
+        await screen.findByText(/05\/08\/2026 00:00 GMT\+14/),
+      ).toBeInTheDocument();
+    } finally {
+      resetLabClock();
+    }
   });
 });

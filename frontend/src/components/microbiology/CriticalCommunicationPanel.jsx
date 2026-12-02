@@ -12,6 +12,7 @@ import {
 import { useIntl } from "react-intl";
 import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
 import MicrobiologyService from "./MicrobiologyService";
+import { useLabTimestamp } from "./MicrobiologyTime";
 
 const TARGET_TYPES = ["CASE", "ISOLATE", "SAMPLE_ITEM", "RESULT"];
 const METHOD_OPTIONS = ["PHONE", "SMS", "IN_PERSON", "EMAIL"];
@@ -37,6 +38,7 @@ const CriticalCommunicationPanel = ({
   onEntryComplete,
 }) => {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   // i18n-keys: microbiology.critical.outcomes.*
   const outcomeLabel = (value) =>
     intl.formatMessage({ id: `microbiology.critical.outcomes.${value}` });
@@ -353,6 +355,8 @@ const CriticalCommunicationPanel = ({
                     )}
                     {communication.outcome &&
                       ` · ${outcomeLabel(communication.outcome)}`}
+                    {communication.communicatedAt &&
+                      ` · ${labTimestamp(communication.communicatedAt)}`}
                   </p>
                   {communication.followUpNeeded && (
                     <Tag
