@@ -142,4 +142,36 @@ describe("Test date filter on the unified worklist", () => {
 
     expect(sentCollectionDate()).toBe("15/10/2026");
   });
+
+  it("reloads a worklist filtered only by test date on refresh", () => {
+    config.configurationProperties.DEFAULT_DATE_LOCALE = "en-US";
+    window.history.replaceState(
+      null,
+      "",
+      "/Results?collectionDate=10%2F15%2F2026",
+    );
+    renderPage();
+
+    expect(sentCollectionDate()).toBe("10/15/2026");
+  });
+
+  it("keeps the test date when a refreshed URL also has a lab number", () => {
+    config.configurationProperties.DEFAULT_DATE_LOCALE = "en-US";
+    window.history.replaceState(
+      null,
+      "",
+      "/Results?accessionNumber=E2026000001&collectionDate=10%2F15%2F2026",
+    );
+    renderPage();
+
+    const calls = utilsMock.getFromOpenElisServer.mock.calls
+      .map((c: any[]) => String(c[0]))
+      .filter((url) => url.startsWith("/rest/LogbookResults"));
+    const params = new URLSearchParams(calls.slice(-1)[0].split("?")[1]);
+    expect(params.get("labNumber")).toBe("E2026000001");
+    expect(params.get("collectionDate")).toBe("10/15/2026");
+    expect(
+      new URLSearchParams(window.location.search).get("collectionDate"),
+    ).toBe("10/15/2026");
+  });
 });

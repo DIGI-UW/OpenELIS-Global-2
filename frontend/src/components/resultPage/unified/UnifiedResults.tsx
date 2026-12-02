@@ -299,6 +299,8 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const [statusOptions, setStatusOptions] = useState<StatusOption[]>([]);
   const [searchText, setSearchText] = useState<string>("");
   const [collectionDate, setCollectionDate] = useState<string>("");
+  // set by the URL restore when there is no lab unit to trigger the load
+  const [restorePending, setRestorePending] = useState<boolean>(false);
   const [selectedPatient, setSelectedPatient] = useState<PatientRecord | null>(
     null,
   );
@@ -675,7 +677,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const clearPatient = () => {
     setSelectedPatient(null);
     setShowPatientSearch(false);
-    if (selectedLabUnit || searchText) {
+    if (selectedLabUnit || searchText || collectionDate) {
       loadWorklist(undefined, null);
       return;
     }
@@ -732,10 +734,19 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     }
     if (unit) {
       setSelectedLabUnit(unit); // triggers the worklist load effect
-    } else if (accession) {
-      loadWorklist(accession);
+    } else if (accession || date) {
+      // loadWorklist here still sees the empty filters of the first render;
+      // load once the restored accession and date are in state
+      setRestorePending(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (restorePending) {
+      setRestorePending(false);
+      loadWorklist();
+    }
+  }, [restorePending]);
 
   // Keep the status chip in the URL too (client-side filter, no refetch)
   useEffect(() => {
