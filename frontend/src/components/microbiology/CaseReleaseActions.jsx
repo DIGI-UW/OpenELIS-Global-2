@@ -31,6 +31,7 @@ export default function CaseReleaseActions({
   const [confirmUnselected, setConfirmUnselected] = useState(false);
   const [astReasons, setAstReasons] = useState({});
   const [labs, setLabs] = useState([]);
+  const [labsFailed, setLabsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pendingIncomingIds = readiness?.pendingIncomingIds || [];
@@ -79,12 +80,13 @@ export default function CaseReleaseActions({
     setConfirmIncoming(false);
     setConfirmUnselected(false);
     setAstReasons({});
+    setLabsFailed(false);
     setError(null);
     if (astMissing.length > 0)
       service
         .getIsolateOptions(detail.id)
         .then((options) => setLabs(options.referralOrganizations || []))
-        .catch((loadError) => setError(loadError));
+        .catch(() => setLabsFailed(true));
     Promise.all([
       service.getReport(detail.id),
       service.getReportVersions(detail.id),
@@ -200,6 +202,15 @@ export default function CaseReleaseActions({
                 labs={labs}
                 value={astReasons}
                 onChange={setAstReasons}
+              />
+            )}
+            {labsFailed && (
+              <InlineNotification
+                kind="error"
+                title={intl.formatMessage({
+                  id: "microbiology.case.loadError",
+                })}
+                hideCloseButton
               />
             )}
             {pendingIncomingIds.length > 0 && (

@@ -86,19 +86,23 @@ it("releases a significant isolate without AST once a complete reason is given",
     name: messages["microbiology.release.final.confirm"],
   });
   expect(confirm).toBeDisabled();
+  expect(
+    within(dialog).getByLabelText(/no susceptibility result for ISO-1/),
+  ).toHaveAttribute("aria-required", "true");
   fireEvent.change(
-    within(dialog).getByLabelText(
-      "Why is there no susceptibility result for ISO-1?",
-    ),
+    within(dialog).getByLabelText(/no susceptibility result for ISO-1/),
     { target: { value: "REFERENCE_LAB" } },
   );
   expect(confirm).toBeDisabled();
   await within(dialog).findByRole("option", {
     name: "National reference lab",
   });
-  fireEvent.change(within(dialog).getByLabelText("Reference laboratory"), {
-    target: { value: "lab1" },
-  });
+  fireEvent.change(
+    within(dialog).getByLabelText(/Laboratory that performed the testing/),
+    {
+      target: { value: "lab1" },
+    },
+  );
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() =>
@@ -131,12 +135,10 @@ it("explains a refused reason inside the release dialog", async () => {
   );
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(
-    within(dialog).getByLabelText(
-      "Why is there no susceptibility result for ISO-1?",
-    ),
+    within(dialog).getByLabelText(/no susceptibility result for ISO-1/),
     { target: { value: "OTHER" } },
   );
-  fireEvent.change(within(dialog).getByLabelText("Reason"), {
+  fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
     target: { value: "Culture sent for whole genome sequencing" },
   });
   fireEvent.click(

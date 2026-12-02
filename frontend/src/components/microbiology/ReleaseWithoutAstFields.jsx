@@ -1,6 +1,7 @@
 import React from "react";
 import { useIntl } from "react-intl";
 import { Select, SelectItem, Stack, TextArea } from "@carbon/react";
+import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 
 const REASONS = ["NOT_REQUESTED", "REFERENCE_LAB", "REFERRED", "OTHER"];
 
@@ -25,11 +26,18 @@ export default function ReleaseWithoutAstFields({
   onChange,
 }) {
   const intl = useIntl();
+  // i18n-keys: microbiology.release.astNotPerformed.*, microbiology.release.astNotPerformed.reason.*
   const t = (id, values) =>
     intl.formatMessage(
       { id: `microbiology.release.astNotPerformed.${id}` },
       values,
     );
+  const required = (label) => (
+    <>
+      {label}
+      <RequiredMarker />
+    </>
+  );
   const set = (id, patch) =>
     onChange({ ...value, [id]: { ...value[id], ...patch } });
   return (
@@ -41,7 +49,8 @@ export default function ReleaseWithoutAstFields({
           <Stack gap={3} key={isolate.id}>
             <Select
               id={`ast-not-performed-${isolate.id}`}
-              labelText={t("reason", { isolate: isolate.label })}
+              {...requiredProps()}
+              labelText={required(t("reason", { isolate: isolate.label }))}
               value={entry.reason || ""}
               onChange={(e) => set(isolate.id, { reason: e.target.value })}
             >
@@ -50,14 +59,19 @@ export default function ReleaseWithoutAstFields({
                 <SelectItem
                   key={reason}
                   value={reason}
-                  text={t(`reason.${reason}`)}
+                  text={
+                    reason === "OTHER"
+                      ? intl.formatMessage({ id: "microbiology.enum.OTHER" })
+                      : t(`reason.${reason}`)
+                  }
                 />
               ))}
             </Select>
             {entry.reason === "REFERENCE_LAB" && (
               <Select
                 id={`ast-not-performed-lab-${isolate.id}`}
-                labelText={t("laboratory")}
+                {...requiredProps()}
+                labelText={required(t("laboratory"))}
                 value={entry.organizationId || ""}
                 onChange={(e) =>
                   set(isolate.id, { organizationId: e.target.value })
@@ -72,7 +86,10 @@ export default function ReleaseWithoutAstFields({
             {entry.reason === "OTHER" && (
               <TextArea
                 id={`ast-not-performed-note-${isolate.id}`}
-                labelText={t("note")}
+                {...requiredProps()}
+                labelText={required(
+                  intl.formatMessage({ id: "common.reason" }),
+                )}
                 maxCount={4000}
                 enableCounter
                 value={entry.note || ""}
