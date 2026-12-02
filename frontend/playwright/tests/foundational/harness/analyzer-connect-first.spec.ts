@@ -86,11 +86,15 @@ test(
       "20261028160000",
     );
     const sources = page.getByTestId("analyzer-received-sources");
+    // The Bridge lists a sender a moment after the instrument's last frame, so
+    // the check is repeated until it does.
     await expect(async () => {
       await sources
         .getByRole("button", { name: "Check for received senders" })
         .click();
-      await expect(sources.getByText(sender, { exact: false })).toBeVisible();
+      await expect(sources.getByText(sender, { exact: false })).toBeVisible({
+        timeout: 1000,
+      });
     }).toPass({ timeout: 20000 });
     const receivedSource = sources
       .locator('[data-testid^="analyzer-received-source-"]')
