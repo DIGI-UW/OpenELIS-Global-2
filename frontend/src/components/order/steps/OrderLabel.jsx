@@ -217,11 +217,9 @@ const OrderLabel = () => {
   useEffect(() => {
     const initialStorage = {};
     const initialNotes = {};
-    let hasAnyStorage = false;
 
     samples.forEach((sample, index) => {
       if (sample.storageLocationId) {
-        hasAnyStorage = true;
         initialStorage[index] = {
           locationId: sample.storageLocationId,
           locationType: sample.storageLocationType || "device",
@@ -469,7 +467,7 @@ const OrderLabel = () => {
   // hand back a stub window rather than null, which the old null-only check
   // read as success and reported labels as printed that never were.
   const openPrintWindow = (url) => {
-    let printWindow = null;
+    let printWindow;
     try {
       printWindow = window.open(url, "_blank");
     } catch {
