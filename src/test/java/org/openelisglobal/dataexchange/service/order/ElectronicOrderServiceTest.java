@@ -381,6 +381,15 @@ public class ElectronicOrderServiceTest extends BaseWebContextSensitiveTest {
         assertNotNull(orders);
     }
 
+    @Test
+    public void getAllElectronicOrdersMatchingAnyValue_findsTheExternalIdInAnyCase() {
+        for (String typed : List.of("EXT123456", "ext123456", "Ext123456")) {
+            List<ElectronicOrder> orders = electronicOrderDAO.getAllElectronicOrdersMatchingAnyValue(List.of(typed),
+                    "no such patient", ElectronicOrder.SortOrder.STATUS_ID);
+            assertEquals(typed, List.of("1"), orders.stream().map(ElectronicOrder::getId).toList());
+        }
+    }
+
     private Date convertDateFromUtilToSqlDate(String dateString) throws ParseException {
         SimpleDateFormat dateFormater = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         java.util.Date utilDate = dateFormater.parse(dateString);
