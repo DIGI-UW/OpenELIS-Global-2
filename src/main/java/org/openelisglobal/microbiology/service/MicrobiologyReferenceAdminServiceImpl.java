@@ -401,7 +401,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 for (String entry : defaultForEntries(panel.getDefaultFor())) {
                     int rank = specificity(entry, organism.getDisplayName(), organism.getLabGroups());
                     if (organism.getId().equals(whonetSpecies.get(entry))) {
-                        rank = 5;
+                        rank = 6;
                     } else if (whonetOrganism != null) {
                         if (whonetCode("SPECIES_GROUP", entry, whonetOrganism)) {
                             rank = Math.max(rank, 4);
@@ -504,20 +504,19 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         return MicroBreakpointServiceImpl.level(codeType, entry, organism) < MicroBreakpointServiceImpl.NO_LEVEL;
     }
 
-    /**
-     * 5 species, 3 genus, 1 laboratory group, 0 none; WHONET species group (4) and
-     * family (2) codes fit between, as in the breakpoint ladder.
-     */
+    /** 6 organism, 5 species, 3 genus, 1 lab group; WHONET codes take 4 and 2. */
     static int specificity(String entry, String organismName, Set<String> labGroups) {
         if (entry.isBlank() || organismName == null) {
             return 0;
         }
         String name = organismName.trim();
         if (name.equalsIgnoreCase(entry)) {
-            return 5;
+            return 6;
         }
-        if (name.toLowerCase(Locale.ROOT).startsWith(entry.toLowerCase(Locale.ROOT) + " ")) {
-            return 3;
+        String start = entry.toLowerCase(Locale.ROOT);
+        if (name.toLowerCase(Locale.ROOT).startsWith(start + " ")
+                || name.toLowerCase(Locale.ROOT).startsWith(start + ",")) {
+            return entry.trim().contains(" ") ? 5 : 3;
         }
         return labGroups.stream().anyMatch(entry::equalsIgnoreCase) ? 1 : 0;
     }
