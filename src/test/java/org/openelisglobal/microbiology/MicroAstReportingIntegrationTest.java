@@ -14,6 +14,7 @@ import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.form.MicroAstWorkspaceForm;
 import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
 import org.openelisglobal.microbiology.form.MicroDstForm;
+import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm.AstNotPerformed;
 import org.openelisglobal.microbiology.service.*;
 import org.openelisglobal.microbiology.valueholder.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -80,6 +81,12 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     private MicroDstService dst;
     @Autowired
     private MicroCaseReadinessService readiness;
+    @Autowired
+    private MicroReportReleaseService releases;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizationService;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
     @Autowired
     private MicroAstWorkspaceService workspace;
     @Autowired
@@ -436,6 +443,83 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
                 .executeUpdate();
         assertHardAstBlock(significantReadiness(isolate));
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization referenceLab() {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName("Reference laboratory " + UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(writer);
+        organizationService.insert(lab);
+        var type = organizationTypes.getOrganizationTypeByName("referralLab");
+        if (type == null) {
+            type = new org.openelisglobal.organization.valueholder.OrganizationType();
+            type.setName("referralLab");
+            type.setDescription("Referral laboratory");
+            type.setSysUserId(writer);
+            organizationTypes.insert(type);
+        }
+        organizationService.linkOrganizationAndType(lab, type.getId());
+        return lab;
+    }
+
+    private static List<AstNotPerformed> reason(String isolateId, String reason, String labId, String note) {
+        return List.of(new AstNotPerformed(isolateId, reason, labId, note));
+    }
+
+    @Test
+    public void finalReleaseWithoutAReasonStaysBlocked() {
+        significantReadiness(isolate);
+        assertThrows(MicroReleaseBlockedException.class,
+                () -> releases.releaseFinal(c.getId(), validator, List.of(), List.of()));
+    }
+
+    @Test
+    public void aReferenceLaboratoryReasonReleasesTheCaseAndRecordsWhoWhenAndWhy() throws Exception {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        var released = releases.releaseFinal(c.getId(), validator, List.of(),
+                reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        assertEquals("FINAL_RELEASED", released.getFinalReleaseState());
+        var recorded = activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "AST_NOT_PERFORMED_RECORDED".equals(a.getActivityType())).toList();
+        assertEquals(1, recorded.size());
+        assertEquals(validator, recorded.get(0).getPerformedBy());
+        assertNotNull(recorded.get(0).getOccurredAt());
+        var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(recorded.get(0).getStructuredData());
+        assertEquals(isolate, data.get("isolateId").asText());
+        assertEquals("REFERENCE_LAB", data.get("reason").asText());
+        assertEquals(lab.getId(), data.get("organizationId").asText());
+        assertEquals("Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".", recorded.get(0).getNote());
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+    }
+
+    @Test
+    public void anIncompleteOrMisdirectedReasonIsRefused() {
+        significantReadiness(isolate);
+        assertThrows(IllegalArgumentException.class,
+                () -> releases.releaseFinal(c.getId(), validator, List.of(), reason(isolate, "OTHER", null, " ")));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                reason(isolate, "REFERENCE_LAB", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                reason(isolate, "REFERENCE_LAB", "-1", null)));
+        assertThrows(IllegalArgumentException.class,
+                () -> releases.releaseFinal(c.getId(), validator, List.of(), reason(isolate, "NOT_DONE", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                reason(isolate("ISO-2"), "NOT_REQUESTED", null, null)));
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .noneMatch(a -> "AST_NOT_PERFORMED_RECORDED".equals(a.getActivityType())));
+    }
+
+    @Test
+    public void aReasonDoesNotReleaseACaseWithAnOpenRun() {
+        start(isolate);
+        significantReadiness(isolate);
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                reason(isolate, "NOT_REQUESTED", null, null)));
+        assertNotEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
     }
 
     @Test

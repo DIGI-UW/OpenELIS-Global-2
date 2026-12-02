@@ -46,7 +46,8 @@ public class MicroReportReleaseRestController extends MicrobiologyRestController
             @org.springframework.web.bind.annotation.RequestBody(required = false) org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm body,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(toForm(releaseService.releaseFinal(caseId, authenticatedUserId(httpRequest),
-                body == null ? java.util.List.of() : body.confirmedIncomingIds)));
+                body == null ? java.util.List.of() : body.confirmedIncomingIds,
+                body == null ? java.util.List.of() : body.astNotPerformed)));
     }
 
     @PostMapping("/amended")
@@ -55,7 +56,8 @@ public class MicroReportReleaseRestController extends MicrobiologyRestController
             @org.springframework.web.bind.annotation.RequestBody(required = false) org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm body,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(toForm(releaseService.releaseAmended(caseId, authenticatedUserId(httpRequest),
-                body == null ? java.util.List.of() : body.confirmedIncomingIds)));
+                body == null ? java.util.List.of() : body.confirmedIncomingIds,
+                body == null ? java.util.List.of() : body.astNotPerformed)));
     }
 
     private MicroReportReleaseForm toForm(MicroCase microCase) {

@@ -1,5 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
@@ -48,6 +50,19 @@ public class MicroAstReportChoiceService {
             if (MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()))
                 latest(run.getId()).forEach(r -> ids.add(r.getAntibioticId()));
         return ids;
+    }
+
+    public Map<String, String> getAstNotPerformedStatements(String caseId) {
+        Map<String, String> statements = new HashMap<>();
+        for (var activity : activities.getByCaseId(caseId))
+            if (MicroCaseActivityType.AST_NOT_PERFORMED_RECORDED.name().equals(activity.getActivityType()))
+                try {
+                    statements.put(new ObjectMapper().readTree(activity.getStructuredData()).get("isolateId").asText(),
+                            activity.getNote());
+                } catch (JsonProcessingException error) {
+                    throw new IllegalStateException(error);
+                }
+        return statements;
     }
 
     public List<MicroAstReading> getSelectedReadings(String isolateId) {

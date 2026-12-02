@@ -116,6 +116,7 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
             readiness.finalReleaseReady = false;
             readiness.blockers.add("CRITICAL_FOLLOW_UP_REQUIRED");
         }
+        var astNotPerformed = choices.getAstNotPerformedStatements(caseId);
         for (MicroIsolate isolate : isolates) {
             if (isolateWorkspace.mismatch(isolate) && isolate.getMismatchAcknowledgedAt() == null) {
                 readiness.finalReleaseReady = false;
@@ -145,7 +146,7 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
             if (unreviewedWork)
                 addBlocker(readiness, "AST_REVIEW_REQUIRED");
             if (MicroIsolateSignificance.CLINICALLY_SIGNIFICANT.name().equals(isolate.getSignificance())
-                    && choices.getChoices(isolate.getId()).isEmpty()) {
+                    && choices.getChoices(isolate.getId()).isEmpty() && !astNotPerformed.containsKey(isolate.getId())) {
                 readiness.finalReleaseReady = false;
                 if (identified && activeRuns.isEmpty()) {
                     readiness.significantIsolatesAwaitingAstSetup++;
