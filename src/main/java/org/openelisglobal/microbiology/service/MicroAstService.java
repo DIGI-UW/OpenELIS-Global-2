@@ -86,6 +86,8 @@ public interface MicroAstService {
 
     MicroAstRun cancelRun(String runId, String reason, String performedBy);
 
+    MicroAstReading markEnteredInError(String readingId, String reason, String performedBy);
+
     MicroAstRun selectReportableRun(String runId, String performedBy);
 
     List<MicroAstRun> getRunsForIsolate(String isolateId);

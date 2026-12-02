@@ -12,13 +12,18 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.microbiology.dao.MicroAstPanelDAO;
 import org.openelisglobal.microbiology.dao.MicroAstReadingDAO;
+import org.openelisglobal.microbiology.dao.MicroCaseActivityDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroIsolateDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
+import org.openelisglobal.microbiology.form.MicroAstWorkspaceForm;
+import org.openelisglobal.microbiology.service.MicroAstConflictException;
 import org.openelisglobal.microbiology.service.MicroAstPanelAssignmentService;
 import org.openelisglobal.microbiology.service.MicroAstReportChoiceService;
 import org.openelisglobal.microbiology.service.MicroAstService;
+import org.openelisglobal.microbiology.service.MicroAstWorkspaceService;
 import org.openelisglobal.microbiology.service.MicroBreakpointAdminService;
+import org.openelisglobal.microbiology.valueholder.MicroAstInterpretation;
 import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
 import org.openelisglobal.microbiology.valueholder.MicroAstTechnique;
@@ -47,6 +52,10 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
     private MicroAstReadingDAO readings;
     @Autowired
     private MicroAstReportChoiceService choices;
+    @Autowired
+    private MicroAstWorkspaceService workspace;
+    @Autowired
+    private MicroCaseActivityDAO activities;
     @PersistenceContext
     private EntityManager em;
 
@@ -121,5 +130,75 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         em.flush();
         em.clear();
         assertEquals(List.of(next.getId()), ids(choices.getSelectedReadings(isolate)));
+    }
+
+    private void mark(MicroAstReading reading, String reason) {
+        var action = new MicroAstWorkspaceForm.Action();
+        action.isolateId = isolate;
+        action.runId = reading.getAstRunId();
+        action.readingId = reading.getId();
+        action.action = "entered-in-error";
+        action.reason = reason;
+        workspace.act(microCase.getId(), action, actor, false);
+    }
+
+    private String conflict(Runnable call) {
+        return assertThrows(MicroAstConflictException.class, call::run).getMessage();
+    }
+
+    @Test
+    public void markingTheOnlyReadingBlocksReviewUntilItIsEnteredAgainAndRecordsTheCorrection() throws Exception {
+        var run = start();
+        var mistyped = ast.recordReading(run.getId(), drug, new BigDecimal("44"), actor);
+        mark(mistyped, "Typed 44 instead of 4");
+        em.flush();
+        em.clear();
+        var stored = readings.get(mistyped.getId()).orElseThrow();
+        assertNotNull(stored.getEnteredInErrorAt());
+        assertEquals(actor, stored.getEnteredInErrorBy());
+        assertEquals("Typed 44 instead of 4", stored.getEnteredInErrorReason());
+        assertEquals("AST_ORDERED_RESULTS_INCOMPLETE", conflict(() -> ast.reviewRun(run.getId(), actor)));
+
+        var activity = activities.getByCaseId(microCase.getId()).stream()
+                .filter(a -> "AST_READING_ENTERED_IN_ERROR".equals(a.getActivityType())).findFirst().orElseThrow();
+        assertEquals(reference.antibiotic().getDisplayName() + " 44 " + stored.getUnits()
+                + " marked as entered in error: Typed 44 instead of 4", activity.getNote());
+        var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(activity.getStructuredData());
+        assertEquals(mistyped.getId(), data.get("readingId").asText());
+        assertEquals(run.getId(), data.get("astRunId").asText());
+        assertEquals(drug, data.get("antibioticId").asText());
+
+        var corrected = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
+        ast.reviewRun(run.getId(), actor);
+        em.flush();
+        em.clear();
+        assertEquals(List.of(corrected.getId()), ids(choices.getSelectedReadings(isolate)));
+    }
+
+    @Test
+    public void aReadingOnAReviewedRunCannotBeMarked() {
+        var run = start();
+        var reading = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
+        ast.reviewRun(run.getId(), actor);
+        assertEquals("AST_RUN_ALREADY_REVIEWED", conflict(() -> mark(reading, "Too late")));
+    }
+
+    @Test
+    public void markingNeedsAReasonAManualReadingAndOnlyHappensOnce() {
+        var run = start();
+        var reading = ast.recordReading(run.getId(), drug, new BigDecimal("44"), actor);
+        assertEquals("AST_ATTEMPT_REASON_REQUIRED",
+                assertThrows(IllegalArgumentException.class, () -> mark(reading, " ")).getMessage());
+        mark(reading, "Typed 44 instead of 4");
+        assertEquals("AST_READING_ENTERED_IN_ERROR", conflict(() -> mark(reading, "Again")));
+        assertEquals("AST_READING_ENTERED_IN_ERROR", conflict(() -> ast.overrideReading(reading.getId(),
+                MicroAstInterpretation.RESISTANT, "Override a void reading", actor)));
+
+        var analyzer = readings.get(ast.recordReading(run.getId(), drug, new BigDecimal("8"), actor).getId())
+                .orElseThrow();
+        analyzer.setSource("ANALYZER_AUTO");
+        readings.update(analyzer);
+        em.flush();
+        assertEquals("AST_READING_FROM_ANALYZER", conflict(() -> mark(analyzer, "Instrument value")));
     }
 }

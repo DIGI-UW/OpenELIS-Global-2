@@ -1,5 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -10,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.openelisglobal.common.util.BoundedDecimal;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroAstOverrideEventDAO;
 import org.openelisglobal.microbiology.dao.MicroAstPanelAntibioticDAO;
@@ -63,6 +66,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MicroAstServiceImpl implements MicroAstService {
+    private static final ObjectMapper JSON = new ObjectMapper();
     @org.springframework.beans.factory.annotation.Autowired
     private MicroCaseAuthorizationService authorization;
     @org.springframework.beans.factory.annotation.Autowired
@@ -438,6 +442,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         interpretationService.validateOverride(overrideInterpretation, overrideReason);
         MicroAstReading reading = readingDAO.get(readingId)
                 .orElseThrow(() -> new IllegalArgumentException("AST reading not found"));
+        requireLiveReading(reading);
         MicroAstRun run = runDAO.get(reading.getAstRunId())
                 .orElseThrow(() -> new IllegalArgumentException("AST run not found"));
         requireUnreviewedRun(run);
@@ -466,6 +471,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         MicroCaseServiceImpl.requireText(reason, "reason");
         MicroAstReading reading = readingDAO.get(readingId)
                 .orElseThrow(() -> new IllegalArgumentException("AST reading not found"));
+        requireLiveReading(reading);
         if (reading.getOverrideInterpretation() == null || reading.getOverrideInterpretation().isBlank()) {
             throw new MicroAstConflictException("AST_OVERRIDE_NOT_ACTIVE");
         }
@@ -721,6 +727,51 @@ public class MicroAstServiceImpl implements MicroAstService {
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CANCELLED, performedBy, reason.trim(),
                 "{\"astRunId\":\"" + runId + "\"}");
         return updated;
+    }
+
+    @Override
+    @Transactional
+    public MicroAstReading markEnteredInError(String readingId, String reason, String performedBy) {
+        MicroCaseServiceImpl.requireText(readingId, "readingId");
+        requireAttemptReason(reason);
+        MicroAstReading reading = readingDAO.get(readingId)
+                .orElseThrow(() -> new IllegalArgumentException("AST reading not found"));
+        requireLiveReading(reading);
+        if (!"MANUAL_ENTRY".equals(reading.getSource())) {
+            throw new MicroAstConflictException("AST_READING_FROM_ANALYZER");
+        }
+        MicroAstRun run = requireRun(reading.getAstRunId());
+        requireUnreviewedRun(run);
+        MicroIsolate isolate = isolateDAO.get(run.getIsolateId())
+                .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
+        authorization.requireWrite(isolate.getCaseId(), performedBy,
+                org.openelisglobal.common.constants.Constants.ROLE_RESULTS);
+        requireMutableRun(run, isolate.getCaseId());
+        reading.setEnteredInErrorAt(MicroCaseServiceImpl.now());
+        reading.setEnteredInErrorBy(performedBy);
+        reading.setEnteredInErrorReason(reason.trim());
+        MicroAstReading updated = readingDAO.update(reading);
+        String agent = antibioticDAO.get(reading.getAntibioticId()).map(MicroAntibiotic::getDisplayName)
+                .orElse(reading.getAntibioticId());
+        String value = reading.getRawText() != null ? reading.getRawText()
+                : reading.getRawValue() == null ? "" : reading.getRawValue().toPlainString();
+        try {
+            recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_ENTERED_IN_ERROR, performedBy,
+                    MessageUtil.getMessage("microbiology.ast.enteredInError.note",
+                            new Object[] { agent, value, reading.getUnits() == null ? "" : reading.getUnits(),
+                                    reason.trim() }),
+                    JSON.writeValueAsString(Map.of("astRunId", run.getId(), "readingId", readingId, "antibioticId",
+                            reading.getAntibioticId())));
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException(error);
+        }
+        return updated;
+    }
+
+    private static void requireLiveReading(MicroAstReading reading) {
+        if (reading.getEnteredInErrorAt() != null) {
+            throw new MicroAstConflictException("AST_READING_ENTERED_IN_ERROR");
+        }
     }
 
     @Override

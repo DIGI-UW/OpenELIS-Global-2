@@ -13387,6 +13387,7 @@
   "microbiology.enum.TEST_ADDED": "Test added",
   "microbiology.enum.TEST_PANEL_ASSIGNED": "Test assigned to panel",
   "microbiology.enum.TESTED_ELSEWHERE": "Tested elsewhere",
+  "microbiology.enum.AST_READING_ENTERED_IN_ERROR": "AST reading entered in error",
   "microbiology.culture.title": "Culture",
   "microbiology.culture.parentCulture": "Parent culture",
   "microbiology.culture.noEligibleParentRows": "No culture is available for subculture.",
