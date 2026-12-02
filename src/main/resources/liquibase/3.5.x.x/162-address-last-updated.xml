@@ -21,12 +21,6 @@
         <rollback>
             <dropColumn schemaName="clinlims" tableName="organization_address" columnName="last_updated"/>
         </rollback>
-
-        <addColumn tableName="address_part" schemaName="clinlims">
-            <column name="last_updated" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
-                <constraints nullable="true"/>
-            </column>
-        </addColumn>
     </changeSet>
 
     <changeSet id="3.5.x.x-add-last-updated-address-part" author="ariho_seth">
