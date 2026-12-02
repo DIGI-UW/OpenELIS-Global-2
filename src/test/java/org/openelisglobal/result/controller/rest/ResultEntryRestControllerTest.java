@@ -189,6 +189,13 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                 analysisService.get("2").getLastupdated());
     }
 
+    @Test
+    public void save_forAnUnknownAnalysis_returns404() throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/99997/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("99997", "3", "1", "90.0", currentToken("1"))).session(session))
+                .andExpect(status().isNotFound());
+    }
+
     /**
      * OGC-1179 #1/#4 — what a saved row is told about itself.
      *

@@ -335,7 +335,13 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
         }
 
-        Analysis analysis = analysisService.get(analysisId);
+        Analysis analysis;
+        try {
+            analysis = analysisService.get(analysisId);
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            // get() throws for an unknown id instead of returning null.
+            analysis = null;
+        }
         if (analysis == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
