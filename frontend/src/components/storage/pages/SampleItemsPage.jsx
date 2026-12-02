@@ -13,7 +13,7 @@ import {
   Search,
   Tag,
 } from "@carbon/react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { useIntl } from "react-intl";
 import SampleActionsContainer from "../SampleStorage/SampleActionsContainer";
 import DisposeSampleModal from "../SampleStorage/DisposeSampleModal";
 import ViewAuditModal from "../SampleStorage/ViewAuditModal";
@@ -25,6 +25,7 @@ import {
 } from "../LocationPicker/locationSelectionMapper";
 import useSampleStorage from "../hooks/useSampleStorage";
 import useStorageTableData from "../hooks/useStorageTableData";
+import { sampleItemStatus, sampleItemStatusLabel } from "../sampleItemStatus";
 import { NotificationContext } from "../../layout/Layout";
 import { NotificationKinds } from "../../common/CustomNotification";
 import { postToOpenElisServerJsonResponse } from "../../utils/Utils";
@@ -254,7 +255,8 @@ export default function SampleItemsPage() {
       const sampleItemId = String(it.sampleItemId || it.id || "");
       const externalId = it.sampleItemExternalId || null;
       const displayId = externalId || sampleItemId;
-      const isDisposed = it.status === "disposed" || it.status === "Disposed";
+      const status = sampleItemStatus(it.status);
+      const statusLabel = sampleItemStatusLabel(it.status, intl);
       const isStorageSkipped = it.storageSkipped === true;
       const locationPath =
         isStorageSkipped && !it.location && !it.hierarchicalPath
@@ -268,18 +270,7 @@ export default function SampleItemsPage() {
         sampleItemId: displayId,
         sampleAccessionNumber: it.sampleAccessionNumber || "",
         type: it.type || it.sampleType || "",
-        status: (
-          <Tag type={isDisposed ? "red" : "green"}>
-            {isDisposed ? (
-              <FormattedMessage
-                id="storage.status.disposed"
-                defaultMessage="Disposed"
-              />
-            ) : (
-              <FormattedMessage id="label.active" defaultMessage="Active" />
-            )}
-          </Tag>
-        ),
+        status: <Tag type={status.tagType}>{statusLabel}</Tag>,
         location: locationPath,
         actions: (
           <SampleActionsContainer
@@ -290,7 +281,7 @@ export default function SampleItemsPage() {
               sampleItemExternalId: externalId,
               sampleAccessionNumber: it.sampleAccessionNumber || "",
               type: it.type || it.sampleType || "",
-              status: it.status || "Active",
+              status: statusLabel,
               location: locationPath,
               positionCoordinate: it.positionCoordinate || "",
               notes: it.notes || "",
@@ -413,7 +404,8 @@ export default function SampleItemsPage() {
             locationTarget?.sampleItemId ||
             "",
           type: locationTarget?.type || "",
-          status: locationTarget?.status || "Active",
+          status:
+            locationTarget?.status || sampleItemStatusLabel(undefined, intl),
         }}
         currentLocation={locationTargetCurrent}
         onConfirm={handleLocationConfirm}
