@@ -331,7 +331,7 @@ const Validation = (props) => {
   const handleQcHold = () =>
     notifyAndRefresh(
       NotificationKinds.error,
-      intl.formatMessage({ id: "label.validation.review.error.qcHeld" }),
+      intl.formatMessage({ id: "label.validation.review.error.qcHeldQc" }),
     );
 
   /**
@@ -552,7 +552,7 @@ const Validation = (props) => {
     setBulkOpen(true);
   };
 
-  const renderCell = (row, index, column, id) => {
+  const renderCell = (row, index, column, _id) => {
     let formatLabNum = configurationProperties.AccessionFormat === "ALPHANUM";
     const fullTestName = row.testName;
     const splitIndex = fullTestName.lastIndexOf("(");
