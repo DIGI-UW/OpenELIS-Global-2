@@ -51,21 +51,17 @@ public class PatientSearchPopulateRestController {
     @Autowired
     PatientIdentityTypeService patientIdentityTypeService;
 
-    private String ADDRESS_PART_VILLAGE_ID;
-
-    private String ADDRESS_PART_COMMUNE_ID;
-
-    private String ADDRESS_PART_DEPT_ID;
-
     @GetMapping(value = "patient-details", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public PatientInfoBean getPatientResults(@RequestParam String patientID) {
 
         if (!GenericValidator.isBlankOrNull(patientID)) {
-            return getPatientDetails(getPatientForID(patientID));
-        } else {
-            return new PatientInfoBean();
+            Patient patient = getPatientForID(patientID);
+            if (patient != null) {
+                return getPatientDetails(patient);
+            }
         }
+        return new PatientInfoBean();
     }
 
     private Patient getPatientForID(String patientID) {
@@ -82,14 +78,17 @@ public class PatientSearchPopulateRestController {
     }
 
     private PatientInfoBean getPatientDetails(Patient patient) {
+        String addressPartVillageId = null;
+        String addressPartCommuneId = null;
+        String addressPartDeptId = null;
         List<AddressPart> partList = addressPartService.getAll();
         for (AddressPart addressPart : partList) {
             if ("department".equals(addressPart.getPartName())) {
-                ADDRESS_PART_DEPT_ID = addressPart.getId();
+                addressPartDeptId = addressPart.getId();
             } else if ("commune".equals(addressPart.getPartName())) {
-                ADDRESS_PART_COMMUNE_ID = addressPart.getId();
+                addressPartCommuneId = addressPart.getId();
             } else if ("village".equals(addressPart.getPartName())) {
-                ADDRESS_PART_VILLAGE_ID = addressPart.getId();
+                addressPartVillageId = addressPart.getId();
             }
         }
 
@@ -100,12 +99,12 @@ public class PatientSearchPopulateRestController {
         List<PatientIdentity> identityList = PatientUtil.getIdentityListForPatient(patient.getId());
         List<PatientContact> patientContacts = patientContactService.getForPatient(patient.getId());
 
-        String city = getAddress(person, ADDRESS_PART_VILLAGE_ID);
+        String city = getAddress(person, addressPartVillageId);
         if (GenericValidator.isBlankOrNull(city)) {
             city = person.getCity();
         }
-        String commune = getAddress(person, ADDRESS_PART_COMMUNE_ID);
-        String dept = getAddress(person, ADDRESS_PART_DEPT_ID);
+        String commune = getAddress(person, addressPartCommuneId);
+        String dept = getAddress(person, addressPartDeptId);
 
         PatientInfoBean patientInfo = new PatientInfoBean();
         patientInfo.setPatientPK(patient.getId());
