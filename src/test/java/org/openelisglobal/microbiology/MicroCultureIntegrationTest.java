@@ -265,6 +265,7 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         }
         assertFalse(text, text.contains("null"));
         assertFalse(text, text.replaceAll("\\s", "").contains(microCase.getId()));
+        assertFalse(text, text.replaceAll("\\s", "").contains(sheet.id()));
         assertFalse(text, java.util.regex.Pattern.compile("\\d{2}:\\d{2}:\\d{2}\\.\\d").matcher(text).find());
         assertTrue(text, text.contains(
                 org.openelisglobal.common.util.DateUtil.convertTimestampToStringDateAndTime(sheet.printedAt())));

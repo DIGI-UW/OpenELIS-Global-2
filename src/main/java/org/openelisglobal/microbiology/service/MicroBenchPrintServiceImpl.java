@@ -9,7 +9,6 @@ import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.dao.MicroPatientOriginDAO;
 import org.openelisglobal.microbiology.form.*;
-import org.openelisglobal.microbiology.valueholder.MicroPatientOrigin;
 import org.openelisglobal.workplan.dao.WorkplanPrintRecordDAO;
 import org.openelisglobal.workplan.valueholder.WorkplanPrintRecord;
 import org.openpdf.text.*;
@@ -89,7 +88,7 @@ public class MicroBenchPrintServiceImpl implements MicroBenchPrintService {
         var doc = new Document(PageSize.A4.rotate());
         PdfWriter.getInstance(doc, out);
         doc.open();
-        doc.add(new Paragraph(MessageUtil.getMessage("microbiology.bench.sheet") + " " + record.getId()));
+        doc.add(new Paragraph(MessageUtil.getMessage("microbiology.bench.sheet")));
         var header = new Paragraph(
                 rows.get(0).labUnit + " | " + DateUtil.convertTimestampToStringDateAndTime(record.getPrintedAt()));
         header.setSpacingAfter(8f);
@@ -99,9 +98,13 @@ public class MicroBenchPrintServiceImpl implements MicroBenchPrintService {
         for (String key : java.util.List.of("microbiology.bench.accession", "microbiology.bench.patient",
                 "microbiology.bench.specimen", "microbiology.bench.medium", "microbiology.bench.incubation"))
             table.addCell(MessageUtil.getMessage(key));
+        Map<String, String> origins = new HashMap<>();
+        patientOrigins.getByCodes(rows.stream().map(r -> r.origin).filter(Objects::nonNull).distinct().toList())
+                .forEach(o -> origins.put(o.getCode(), o.getDisplayName()));
         for (var row : rows) {
             table.addCell(safe(row.accessionNumber));
-            table.addCell(safe(row.patientName) + "\n" + originLabel(row.origin));
+            table.addCell(safe(row.patientName) + "\n"
+                    + (row.origin == null ? "" : Objects.requireNonNullElse(origins.get(row.origin), row.origin)));
             table.addCell(safe(row.specimenType) + "\n" + row.cultureTests.stream().map(t -> t.getValue())
                     .collect(java.util.stream.Collectors.joining(", ")));
             table.addCell(row.culture == null ? ""
@@ -117,12 +120,6 @@ public class MicroBenchPrintServiceImpl implements MicroBenchPrintService {
         doc.add(table);
         doc.close();
         return out.toByteArray();
-    }
-
-    private String originLabel(String code) {
-        return code == null ? ""
-                : patientOrigins.getByCodes(java.util.List.of(code)).stream().findFirst()
-                        .map(MicroPatientOrigin::getDisplayName).orElse(code);
     }
 
     private String safe(String value) {
