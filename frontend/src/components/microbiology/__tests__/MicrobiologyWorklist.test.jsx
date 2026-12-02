@@ -13,11 +13,6 @@ import { ConfigurationContext } from "../../layout/Layout";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import { loadLabClock, resetLabClock } from "../../utils/labClock";
 
-vi.mock("../MicrobiologyTime", async (importOriginal) => ({
-  ...(await importOriginal()),
-  labTimeZone: () => "Asia/Tokyo",
-}));
-
 vi.mock("../../utils/Utils", async (importOriginal) => {
   const actual = await importOriginal();
   return {
