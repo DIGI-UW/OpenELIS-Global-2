@@ -476,6 +476,8 @@
   "siteInformation.description.pathology.microtomy.scanVerificationRequired": "When on, each slide label is scanned against its block before the case is sent for staining. When off, the technician types the block and slide identifiers as printed, and the same record is kept.",
   "siteInformation.name.pathology.caseView.priorResultsRows": "Pathology: rows in the prior anatomic-pathology results panel",
   "siteInformation.description.pathology.caseView.priorResultsRows": "How many of a patient's earlier anatomic-pathology cases each case view lists before Show all. A whole number from 1 to 50. Any other value means 5.",
+  "siteInformation.name.retroci.dbs.sampleType": "RetroCI: DBS sample type",
+  "siteInformation.description.retroci.dbs.sampleType": "The sample type (its id, local abbreviation or name) used for LDBS accessions on RetroCI sites. Other sites do not use this setting.",
   "admin.page.configuration.formEntryConfigMenu.name": "Name",
   "admin.page.configuration.formEntryConfigMenu.select": "Select",
   "admin.page.configuration.formEntryConfigMenu.value": "Value",
