@@ -125,6 +125,15 @@ public class SampleStorageServiceDisposalTest {
     }
 
     @Test
+    public void getSampleItemLocation_namesARemovedItemCancelled() {
+        testSampleItem.setStatusId("25");
+        when(sampleItemDAO.get(TEST_SAMPLE_ITEM_ID)).thenReturn(java.util.Optional.of(testSampleItem));
+        when(statusService.matches("25", SampleStatus.Canceled)).thenReturn(true);
+
+        assertEquals("cancelled", sampleStorageService.getSampleItemLocation(TEST_SAMPLE_ITEM_ID).get("status"));
+    }
+
+    @Test
     public void testDisposeSampleItem_SetsCorrectNumericStatusId() {
         // Arrange - external ID lookup is mocked in setUp()
         when(sampleStorageAssignmentDAO.findBySampleItemId(TEST_SAMPLE_ITEM_ID)).thenReturn(null);

@@ -151,7 +151,7 @@ public class SampleStorageServiceImpl implements SampleStorageService {
             // Internal map carries the raw DB status ID so
             // StorageDashboardServiceImpl.filterSamples can call
             // statusService.matches without another lookup. The REST layer
-            // translates this to the spec-compliant "active"|"disposed" enum
+            // translates this to the spec-compliant SampleItemStorageStatus enum
             // (specs/001-sample-storage/contracts/storage-api.json:862,885)
             // before serializing to the client — see SampleStatusResponse.
             map.put("status", sampleItem.getStatusId() != null ? sampleItem.getStatusId() : "active");
@@ -532,6 +532,7 @@ public class SampleStorageServiceImpl implements SampleStorageService {
                 sampleItem.getUnitOfMeasure() != null ? sampleItem.getUnitOfMeasure().getUnitOfMeasureName() : null);
         target.put("disposed", statusService.matches(sampleItem.getStatusId(),
                 org.openelisglobal.common.services.StatusService.SampleStatus.Disposed));
+        target.put("status", SampleItemStorageStatus.of(sampleItem.getStatusId(), statusService));
     }
 
     @Override
@@ -2078,9 +2079,11 @@ public class SampleStorageServiceImpl implements SampleStorageService {
     @Override
     @Transactional(readOnly = true)
     public Map<String, Long> getStorageMetrics() {
-        String disposedStatusId = statusService
-                .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Disposed);
-        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId);
+        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(
+                statusService.getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Disposed),
+                statusService.getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Canceled),
+                statusService
+                        .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.SampleRejected));
         metrics.put("storageLocations", storageLocationService.countAllLocations());
         return metrics;
     }
