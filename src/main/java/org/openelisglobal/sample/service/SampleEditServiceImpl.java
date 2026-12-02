@@ -5,8 +5,10 @@ import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
@@ -128,8 +130,10 @@ public class SampleEditServiceImpl implements SampleEditService {
         List<SampleEditItem> existingTests = form.getExistingTests() != null ? form.getExistingTests()
                 : new ArrayList<>();
         List<Analysis> cancelAnalysisList = createRemoveList(existingTests, sysUserId);
-        List<SampleItem> updateSampleItemList = createSampleItemUpdateList(existingTests, sysUserId);
-        List<SampleItem> cancelSampleItemList = createCancelSampleList(existingTests, cancelAnalysisList, sysUserId);
+        Map<String, SampleItem> storedSampleItems = new HashMap<>();
+        List<SampleItem> updateSampleItemList = createSampleItemUpdateList(existingTests, storedSampleItems, sysUserId);
+        List<SampleItem> cancelSampleItemList = createCancelSampleList(existingTests, cancelAnalysisList,
+                storedSampleItems, sysUserId);
         List<Analysis> addAnalysisList = createAddAanlysisList(
                 form.getPossibleTests() != null ? form.getPossibleTests() : new ArrayList<>(), sysUserId,
                 cancelAnalysisList);
@@ -253,7 +257,7 @@ public class SampleEditServiceImpl implements SampleEditService {
         }
 
         for (SampleItem sampleItem : updateSampleItemList) {
-            sampleItemService.update(sampleItem);
+            updateAgainstStoredState(sampleItem, storedSampleItems);
         }
 
         List<String> analysisIds = new ArrayList<>();
@@ -278,7 +282,7 @@ public class SampleEditServiceImpl implements SampleEditService {
         }
 
         for (SampleItem sampleItem : cancelSampleItemList) {
-            sampleItemService.update(sampleItem);
+            updateAgainstStoredState(sampleItem, storedSampleItems);
         }
 
         if (sampleChanged) {
@@ -435,13 +439,27 @@ public class SampleEditServiceImpl implements SampleEditService {
         return result;
     }
 
-    private List<SampleItem> createSampleItemUpdateList(List<SampleEditItem> existingTests, String sysUserId) {
+    /**
+     * Saves an item changed in place against the copy taken before its first
+     * change, once: an item both edited and removed is saved twice, and the second
+     * save diffs against the item as already saved.
+     */
+    private void updateAgainstStoredState(SampleItem sampleItem, Map<String, SampleItem> storedSampleItems) {
+        SampleItem storedState = storedSampleItems.remove(sampleItem.getId());
+        sampleItemService.updateAgainst(sampleItem,
+                storedState != null ? storedState : sampleItemService.getStoredCopy(sampleItem.getId()));
+    }
+
+    private List<SampleItem> createSampleItemUpdateList(List<SampleEditItem> existingTests,
+            Map<String, SampleItem> storedSampleItems, String sysUserId) {
         List<SampleItem> modifyList = new ArrayList<>();
 
         for (SampleEditItem editItem : existingTests) {
             if (editItem.isSampleItemChanged()) {
                 SampleItem sampleItem = sampleItemService.get(editItem.getSampleItemId());
                 if (sampleItem != null) {
+                    storedSampleItems.putIfAbsent(sampleItem.getId(),
+                            sampleItemService.getStoredCopy(sampleItem.getId()));
                     String collectionTime = editItem.getCollectionDate();
                     if (GenericValidator.isBlankOrNull(collectionTime)) {
                         sampleItem.setCollectionDate(null);
@@ -493,7 +511,9 @@ public class SampleEditServiceImpl implements SampleEditService {
 
         String maxAccessionNumber = form.getMaxAccessionNumber();
         if (!GenericValidator.isBlankOrNull(maxAccessionNumber)) {
-            sampleAddService.setInitialSampleItemOrderValue(Integer.parseInt(maxAccessionNumber.split("-")[1]));
+            // <accession>-<sample item number>; the accession may contain a dash itself
+            sampleAddService.setInitialSampleItemOrderValue(
+                    Integer.parseInt(maxAccessionNumber.substring(maxAccessionNumber.lastIndexOf('-') + 1)));
         }
 
         return sampleAddService.createSampleTestCollection();
@@ -506,13 +526,13 @@ public class SampleEditServiceImpl implements SampleEditService {
      * as an empty string on the others, so it cannot mark a group boundary.
      */
     private List<SampleItem> createCancelSampleList(List<SampleEditItem> list, List<Analysis> cancelAnalysisList,
-            String sysUserId) {
+            Map<String, SampleItem> storedSampleItems, String sysUserId) {
         List<SampleItem> cancelList = new ArrayList<>();
         Set<String> removedSampleItemIds = new HashSet<>();
 
         for (SampleEditItem editItem : list) {
             if (editItem.isRemoveSample() && removedSampleItemIds.add(editItem.getSampleItemId())) {
-                SampleItem sampleItem = getCancelableSampleItem(editItem, sysUserId);
+                SampleItem sampleItem = getCancelableSampleItem(editItem, storedSampleItems, sysUserId);
                 if (sampleItem != null) {
                     cancelList.add(sampleItem);
                 }
@@ -648,11 +668,13 @@ public class SampleEditServiceImpl implements SampleEditService {
         return analysis;
     }
 
-    private SampleItem getCancelableSampleItem(SampleEditItem editItem, String sysUserId) {
+    private SampleItem getCancelableSampleItem(SampleEditItem editItem, Map<String, SampleItem> storedSampleItems,
+            String sysUserId) {
         String sampleItemId = editItem.getSampleItemId();
         SampleItem item = sampleItemService.get(sampleItemId);
 
         if (item.getId() != null) {
+            storedSampleItems.putIfAbsent(item.getId(), sampleItemService.getStoredCopy(item.getId()));
             item.setStatusId(CANCELED_SAMPLE_STATUS_ID);
             item.setSysUserId(sysUserId);
             return item;

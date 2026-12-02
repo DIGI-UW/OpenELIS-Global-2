@@ -174,6 +174,12 @@ describe("labNumberForSearch", () => {
     );
     expect(labNumberForSearch(undefined)).toBe("");
   });
+
+  it("keeps the dash of a dashed accession format such as YEARNUM_DASH_SEVEN", () => {
+    expect(labNumberForSearch("26-0000001")).toBe("26-0000001");
+    expect(labNumberForSearch("26-0000001-2")).toBe("26-0000001");
+    expect(labNumberForSearch("26-0000001-12")).toBe("26-0000001");
+  });
 });
 
 // Review of #4474: flatpickr's parser read a typed 10/20/2026 as 1 January of
@@ -368,5 +374,20 @@ describe("resolveApiErrorMessage", () => {
       "This print job has more than 1000 labels. Print fewer labels at a time.",
     );
     expect(singleRefusal).toBe("Each label quantity can be at most 100.");
+  });
+
+  it("shows a request refused for markup in a field as a sentence, not its key (#2492)", () => {
+    expect(
+      resolveApiErrorMessage(
+        intl,
+        {
+          error: "The request contains markup that is not allowed in a field.",
+          messageKey: "error.request.markupNotAllowed",
+        },
+        "server.error.msg",
+      ),
+    ).toBe(
+      "Nothing was saved: a field contains HTML or script markup, which is not allowed. Remove it and try again.",
+    );
   });
 });
