@@ -1,9 +1,12 @@
 package org.openelisglobal.reports.action.implementation;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.util.List;
 import java.util.Locale;
+import org.apache.commons.validator.GenericValidator;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -357,6 +360,54 @@ public class PatientReportComponentUnitsTest extends BaseWebContextSensitiveTest
         ClinicalPatientData row = new ClinicalPatientData();
         ReflectionTestUtils.invokeMethod(report, "reportResultAndConclusion", row);
         return row;
+    }
+
+    /**
+     * The note saying why no range was applied covers every printed part, not only
+     * the first result's: here only the Ct has ranges by sex, and the patient's sex
+     * is not recorded.
+     */
+    @Test
+    public void theRangeNotAppliedNoteCoversALaterPart() {
+        insertSexRanges("vcu-ct");
+
+        String note = reportRowFor(analysisService.get("100")).getNote();
+
+        assertFalse("the Ct prints without a range, so the report says why", GenericValidator.isBlankOrNull(note));
+    }
+
+    /** A reason shared by two parts is given once. */
+    @Test
+    public void aReasonSharedByTwoPartsIsGivenOnce() {
+        insertSexRanges("vcu-load");
+        insertSexRanges("vcu-ct");
+
+        String note = reportRowFor(analysisService.get("100")).getNote();
+
+        assertFalse(GenericValidator.isBlankOrNull(note));
+        assertFalse(note, note.contains("<br/>"));
+    }
+
+    /** A part left off the report (OGC-1127) adds no note. */
+    @Test
+    public void aPartLeftOffTheReportAddsNoNote() {
+        insertSexRanges("vcu-ct");
+        jdbcTemplate.update("UPDATE clinlims.test_result_component SET show_on_report = false WHERE id = 'vcu-ct'");
+
+        String note = reportRowFor(analysisService.get("100")).getNote();
+
+        assertTrue(note, GenericValidator.isBlankOrNull(note));
+    }
+
+    private void insertSexRanges(String componentId) {
+        for (String[] range : new String[][] { { "M", "13", "17" }, { "F", "12", "15" } }) {
+            jdbcTemplate.update("INSERT INTO clinlims.result_limits (id, test_id, component_id, test_result_type_id,"
+                    + " min_age, max_age, gender, low_normal, high_normal, low_valid, high_valid, low_critical,"
+                    + " high_critical, lastupdated) VALUES (nextval('clinlims.result_limits_seq'), 1, ?,"
+                    + " (SELECT id FROM clinlims.type_of_test_result WHERE test_result_type = 'N'), 0, 'Infinity',"
+                    + " ?, ?, ?, 0, 'Infinity', '-Infinity', 'Infinity', NOW())", componentId, range[0],
+                    Double.valueOf(range[1]), Double.valueOf(range[2]));
+        }
     }
 
     private PatientReport report() {
