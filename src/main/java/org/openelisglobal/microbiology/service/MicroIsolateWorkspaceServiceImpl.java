@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.util.IdValuePair;
@@ -22,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @Transactional(readOnly = true)
 public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceService {
+    private static final ObjectMapper JSON = new ObjectMapper();
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService displayUsers;
     private final org.openelisglobal.method.service.MethodService methods;
@@ -511,9 +513,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     }
 
     private static String json(String... keysAndValues) {
-        var fields = new StringJoiner(",", "{", "}");
+        var fields = JSON.createObjectNode();
         for (int k = 0; k < keysAndValues.length; k += 2)
-            fields.add("\"" + keysAndValues[k] + "\":\"" + keysAndValues[k + 1] + "\"");
+            fields.put(keysAndValues[k], keysAndValues[k + 1]);
         return fields.toString();
     }
 
