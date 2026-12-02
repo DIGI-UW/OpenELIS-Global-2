@@ -52,6 +52,7 @@ import org.openelisglobal.role.valueholder.Role;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.storage.service.SampleItemStorageStatus;
 import org.openelisglobal.systemuser.controller.UnifiedSystemUserController;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.service.TestSectionService;
@@ -617,16 +618,18 @@ public class DisplayListController extends BaseRestController {
 
     /**
      * Get sample item status types for filtering (specs/001-sample-storage/spec.md
-     * FR-056) Returns user-friendly status names (active, disposed) for sample item
-     * filtering
+     * FR-056) Returns user-friendly status names (active, disposed, cancelled,
+     * rejected) for sample item filtering; see SampleItemStorageStatus
      */
     @GetMapping(value = "sample-item-status-types", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public List<IdValuePair> getSampleItemStatusTypes() {
         List<IdValuePair> list = new ArrayList<>();
         list.add(new IdValuePair("", "All"));
-        list.add(new IdValuePair("active", "Active"));
-        list.add(new IdValuePair("disposed", "Disposed"));
+        list.add(new IdValuePair(SampleItemStorageStatus.ACTIVE, "Active"));
+        list.add(new IdValuePair(SampleItemStorageStatus.DISPOSED, "Disposed"));
+        list.add(new IdValuePair(SampleItemStorageStatus.CANCELLED, "Cancelled"));
+        list.add(new IdValuePair(SampleItemStorageStatus.REJECTED, "Rejected"));
         return list;
     }
 
