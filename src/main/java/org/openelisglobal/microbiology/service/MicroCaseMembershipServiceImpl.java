@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +42,7 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
     private final AnalysisService analysisService;
     private final ResultService resultService;
     private final TestService testService;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     public MicroCaseMembershipServiceImpl(MicroCaseDAO caseDAO, MicroCaseSampleDAO sampleDAO,
             MicroCaseRequestDAO requestDAO, MicroCaseSplitDAO splitDAO, MicroCaseActivityDAO activityDAO,
@@ -90,7 +92,7 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         ownership.setRequestedBy(actor);
         requestDAO.insert(ownership);
         record(caseId, "REQUEST_OWNED", actor, testName(testId) + " on " + request.getTypeOfSample().getDescription(),
-                json("requestId", ownership.getId(), "testId", testId));
+                JSON.createObjectNode().put("requestId", ownership.getId()).put("testId", testId).toString());
         return ownership;
     }
 
@@ -162,7 +164,8 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         requestDAO.update(ownership);
         record(microCase.getId(), "REQUEST_FULFILLED", actor,
                 testName(ownership.getTestId()) + " on " + specimenLabel(sample),
-                json("requestId", ownership.getId(), "sampleItemId", sampleItemId, "analysisId", analysisId));
+                JSON.createObjectNode().put("requestId", ownership.getId()).put("sampleItemId", sampleItemId)
+                        .put("analysisId", analysisId).toString());
         return ownership;
     }
 
@@ -223,7 +226,8 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
             microCase.setSampleItemId(sample.getId());
             caseDAO.update(microCase);
         }
-        record(microCase.getId(), "SAMPLE_JOINED", actor, specimenLabel(sample), json("sampleItemId", sample.getId()));
+        record(microCase.getId(), "SAMPLE_JOINED", actor, specimenLabel(sample),
+                JSON.createObjectNode().put("sampleItemId", sample.getId()).toString());
         return member;
     }
 
@@ -289,14 +293,6 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         return sample.getExternalId() == null || sample.getExternalId().isBlank()
                 ? sample.getSample().getAccessionNumber() + "-" + sample.getSortOrder()
                 : sample.getExternalId();
-    }
-
-    private static String json(String... keysAndValues) {
-        var fields = new java.util.StringJoiner(",", "{", "}");
-        for (int k = 0; k < keysAndValues.length; k += 2)
-            if (keysAndValues[k + 1] != null)
-                fields.add("\"" + keysAndValues[k] + "\":\"" + keysAndValues[k + 1] + "\"");
-        return fields.toString();
     }
 
     private void record(String caseId, String type, String actor, String note, String structuredData) {
