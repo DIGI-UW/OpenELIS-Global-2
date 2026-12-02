@@ -1074,12 +1074,11 @@ it("explains a resolution the server rejects as invalid", async () => {
   expect(await within(modal).findByText(message)).toBeInTheDocument();
 });
 
-it("does not offer cancel once a run has readings", async () => {
+it("offers to discard an attempt in progress that already has readings", async () => {
   show(workspace("IN_PROGRESS"));
-  expect(await screen.findByText("Ampicillin")).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: t("action.cancel") }),
-  ).not.toBeInTheDocument();
+    await screen.findByRole("button", { name: t("action.cancel") }),
+  ).toBeInTheDocument();
 });
 const ticks = () => {
   const data = workspace("IN_PROGRESS");

@@ -670,7 +670,6 @@ export default function CaseAstWorkspace({
                         ["IN_PROGRESS", "AWAITING_RESULTS"].includes(
                           run.status,
                         ) &&
-                        run.readings.length === 0 &&
                         button("cancel", isolate, run)}
                       {canValidate &&
                         run.status === "QC_FAILED" &&

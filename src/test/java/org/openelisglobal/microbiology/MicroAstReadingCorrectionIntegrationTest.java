@@ -23,6 +23,7 @@ import org.openelisglobal.microbiology.service.MicroAstReportChoiceService;
 import org.openelisglobal.microbiology.service.MicroAstService;
 import org.openelisglobal.microbiology.service.MicroAstWorkspaceService;
 import org.openelisglobal.microbiology.service.MicroBreakpointAdminService;
+import org.openelisglobal.microbiology.service.MicroWhonetReadinessService;
 import org.openelisglobal.microbiology.valueholder.MicroAstInterpretation;
 import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
@@ -56,6 +57,8 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
     private MicroAstWorkspaceService workspace;
     @Autowired
     private MicroCaseActivityDAO activities;
+    @Autowired
+    private MicroWhonetReadinessService whonetReadiness;
     @PersistenceContext
     private EntityManager em;
 
@@ -189,7 +192,13 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         var reading = ast.recordReading(run.getId(), drug, new BigDecimal("44"), actor);
         assertEquals("AST_ATTEMPT_REASON_REQUIRED",
                 assertThrows(IllegalArgumentException.class, () -> mark(reading, " ")).getMessage());
+        var unitless = readings.get(reading.getId()).orElseThrow();
+        unitless.setUnits(null);
+        readings.update(unitless);
         mark(reading, "Typed 44 instead of 4");
+        assertTrue(activities.getByCaseId(microCase.getId()).stream().anyMatch(
+                a -> (reference.antibiotic().getDisplayName() + " 44 marked as entered in error: Typed 44 instead of 4")
+                        .equals(a.getNote())));
         assertEquals("AST_READING_ENTERED_IN_ERROR", conflict(() -> mark(reading, "Again")));
         assertEquals("AST_READING_ENTERED_IN_ERROR", conflict(() -> ast.overrideReading(reading.getId(),
                 MicroAstInterpretation.RESISTANT, "Override a void reading", actor)));
@@ -200,5 +209,30 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         readings.update(analyzer);
         em.flush();
         assertEquals("AST_READING_FROM_ANALYZER", conflict(() -> mark(analyzer, "Instrument value")));
+    }
+
+    @Test
+    public void anUnreviewedAttemptWithReadingsCanBeDiscardedAndItsReadingsReachNoLiveReader() {
+        var run = start();
+        var reading = ast.recordReading(run.getId(), drug, new BigDecimal("44"), actor);
+        var cancel = new MicroAstWorkspaceForm.Action();
+        cancel.isolateId = isolate;
+        cancel.runId = run.getId();
+        cancel.action = "cancel";
+        cancel.reason = "Wrong card read";
+        workspace.act(microCase.getId(), cancel, actor, false);
+        em.flush();
+        em.clear();
+
+        assertTrue(activities.getByCaseId(microCase.getId()).stream().anyMatch(
+                a -> "AST_RUN_CANCELLED".equals(a.getActivityType()) && "Wrong card read".equals(a.getNote())));
+        assertEquals("AST_RUN_NOT_REVIEWABLE", conflict(() -> ast.reviewRun(run.getId(), actor)));
+        assertTrue(choices.getChoices(isolate).isEmpty());
+        assertTrue(readings.getSelectedByRunIds(List.of(run.getId())).isEmpty());
+        assertTrue(whonetReadiness.getReadiness(microCase.getId()).blockers.contains("AST_RESULT_REQUIRED"));
+        var shown = workspace.get(microCase.getId(), actor).isolates.stream().flatMap(i -> i.runs().stream())
+                .filter(r -> r.id.equals(run.getId())).findFirst().orElseThrow();
+        assertEquals("CANCELLED", shown.status);
+        assertEquals(List.of(reading.getId()), shown.readings.stream().map(r -> r.id).toList());
     }
 }

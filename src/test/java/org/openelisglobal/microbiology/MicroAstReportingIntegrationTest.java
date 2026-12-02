@@ -675,9 +675,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 MicroAstTechnique.BROTH_MICRODILUTION, writer);
         ast.recordReading(withReading.getId(), drugB, new BigDecimal("4"), writer);
         cancel.runId = withReading.getId();
-        assertEquals("AST_RUN_CANNOT_BE_CANCELLED",
-                assertThrows(MicroAstConflictException.class, () -> workspace.act(c.getId(), cancel, writer, false))
-                        .getMessage());
+        workspace.act(c.getId(), cancel, writer, false);
+        assertEquals("CANCELLED", runs.get(withReading.getId()).orElseThrow().getStatus());
     }
 
     @Test

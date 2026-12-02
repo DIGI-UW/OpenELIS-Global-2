@@ -718,7 +718,7 @@ public class MicroAstServiceImpl implements MicroAstService {
                 org.openelisglobal.common.constants.Constants.ROLE_RESULTS);
         requireMutableRun(run, isolate.getCaseId());
         if (!Set.of(MicroAstRunStatus.IN_PROGRESS.name(), MicroAstRunStatus.AWAITING_RESULTS.name())
-                .contains(run.getStatus()) || !readingDAO.getByRunId(runId).isEmpty()) {
+                .contains(run.getStatus())) {
             throw new MicroAstConflictException("AST_RUN_CANNOT_BE_CANCELLED");
         }
         run.setStatus(MicroAstRunStatus.CANCELLED.name());
@@ -753,13 +753,13 @@ public class MicroAstServiceImpl implements MicroAstService {
         MicroAstReading updated = readingDAO.update(reading);
         String agent = antibioticDAO.get(reading.getAntibioticId()).map(MicroAntibiotic::getDisplayName)
                 .orElse(reading.getAntibioticId());
-        String value = reading.getRawText() != null ? reading.getRawText()
-                : reading.getRawValue() == null ? "" : reading.getRawValue().toPlainString();
+        String value = (reading.getRawText() != null ? reading.getRawText()
+                : reading.getRawValue() == null ? "" : reading.getRawValue().toPlainString())
+                + (reading.getUnits() == null || reading.getUnits().isBlank() ? "" : " " + reading.getUnits());
         try {
             recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_ENTERED_IN_ERROR, performedBy,
                     MessageUtil.getMessage("microbiology.ast.enteredInError.note",
-                            new Object[] { agent, value, reading.getUnits() == null ? "" : reading.getUnits(),
-                                    reason.trim() }),
+                            new Object[] { agent, value, reason.trim() }),
                     JSON.writeValueAsString(Map.of("astRunId", run.getId(), "readingId", readingId, "antibioticId",
                             reading.getAntibioticId())));
         } catch (JsonProcessingException error) {
