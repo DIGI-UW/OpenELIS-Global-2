@@ -2,10 +2,12 @@ package org.openelisglobal.sample.service;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -215,14 +217,19 @@ public class TbSampleServicePersistSampleDataTest {
         existingSample.setDomain("H");
         existingSample.setStatusId("5");
 
+        Sample storedSample = new Sample();
+        storedSample.setId("202");
+
         when(sampleService.get("202")).thenReturn(existingSample);
-        when(sampleService.update(any(Sample.class))).thenReturn(existingSample);
+        when(sampleService.getStoredCopy("202")).thenReturn(storedSample);
+        when(sampleService.updateAgainst(any(Sample.class), any(Sample.class))).thenReturn(existingSample);
 
         String resultSampleId = tbSampleService.persistSampleData(form);
 
         assertEquals("202", resultSampleId);
         verify(sampleService).get("202");
-        verify(sampleService).update(sampleCaptor.capture());
+        verify(sampleService).updateAgainst(sampleCaptor.capture(), eq(storedSample));
+        verify(sampleService, never()).update(any(Sample.class));
         Sample updated = sampleCaptor.getValue();
         assertEquals("202", updated.getId());
         assertEquals("ACC-EXISTING", updated.getAccessionNumber());
@@ -251,24 +258,87 @@ public class TbSampleServicePersistSampleDataTest {
         form.setSampleId("202");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "202");
-        ReflectionTestUtils.setField(tbSampleService, "patientId", "500");
-
         SampleHuman existingSh = new SampleHuman();
         existingSh.setId("sh-1");
         existingSh.setSampleId("202");
 
         when(sampleHumanService.getDataBySample(any(SampleHuman.class))).thenReturn(existingSh);
-        when(sampleHumanService.update(any(SampleHuman.class))).thenReturn(existingSh);
+        when(sampleHumanService.updateAgainst(any(SampleHuman.class), any(SampleHuman.class))).thenReturn(existingSh);
 
-        String resultId = tbSampleService.persistSampleHumanData(form);
+        String resultId = tbSampleService.persistSampleHumanData(form, "202", "500");
 
         assertEquals("sh-1", resultId);
         verify(sampleHumanService).getDataBySample(any(SampleHuman.class));
-        verify(sampleHumanService).update(existingSh);
+        verify(sampleHumanService).updateAgainst(eq(existingSh), sampleHumanCaptor.capture());
+        SampleHuman stored = sampleHumanCaptor.getValue();
+        assertNotSame(existingSh, stored);
+        assertEquals("sh-1", stored.getId());
+        verify(sampleHumanService).getData(stored);
+        verify(sampleHumanService, never()).update(any(SampleHuman.class));
         verify(sampleHumanService, never()).insert(any(SampleHuman.class));
         assertEquals("500", existingSh.getPatientId());
         assertEquals("1", existingSh.getSysUserId());
+    }
+
+    @Test
+    public void persistSampleHumanData_SameProviderNames_KeepsTheLinkedProvider() {
+        SampleTbEntryForm form = new SampleTbEntryForm();
+        form.setSampleId("202");
+        form.setSysUserId("1");
+        form.setProviderFirstName("Okello");
+        form.setProviderLastName(" Mukasa ");
+
+        SampleHuman existingSh = new SampleHuman();
+        existingSh.setId("sh-1");
+        existingSh.setSampleId("202");
+        existingSh.setProviderId("prov-1");
+        Person providerPerson = new Person();
+        providerPerson.setFirstName("Okello");
+        providerPerson.setLastName("Mukasa");
+        Provider provider = new Provider();
+        provider.setId("prov-1");
+        provider.setPerson(providerPerson);
+
+        when(sampleHumanService.getDataBySample(any(SampleHuman.class))).thenReturn(existingSh);
+        when(providerService.get("prov-1")).thenReturn(provider);
+        when(sampleHumanService.updateAgainst(any(SampleHuman.class), any(SampleHuman.class))).thenReturn(existingSh);
+
+        tbSampleService.persistSampleHumanData(form, "202", "500");
+
+        assertEquals("prov-1", existingSh.getProviderId());
+        verify(providerService, never()).insert(any(Provider.class));
+        verify(personService, never()).insert(any(Person.class));
+    }
+
+    @Test
+    public void persistSampleHumanData_DifferentProviderNames_LinksANewProvider() {
+        SampleTbEntryForm form = new SampleTbEntryForm();
+        form.setSampleId("202");
+        form.setSysUserId("1");
+        form.setProviderFirstName("Ann");
+        form.setProviderLastName("Lee");
+
+        SampleHuman existingSh = new SampleHuman();
+        existingSh.setId("sh-1");
+        existingSh.setSampleId("202");
+        existingSh.setProviderId("prov-1");
+        Person providerPerson = new Person();
+        providerPerson.setFirstName("Okello");
+        providerPerson.setLastName("Mukasa");
+        Provider provider = new Provider();
+        provider.setId("prov-1");
+        provider.setPerson(providerPerson);
+
+        when(sampleHumanService.getDataBySample(any(SampleHuman.class))).thenReturn(existingSh);
+        when(providerService.get("prov-1")).thenReturn(provider);
+        when(personService.insert(any(Person.class))).thenReturn("person-new");
+        when(providerService.insert(any(Provider.class))).thenReturn("prov-new");
+        when(sampleHumanService.updateAgainst(any(SampleHuman.class), any(SampleHuman.class))).thenReturn(existingSh);
+
+        tbSampleService.persistSampleHumanData(form, "202", "500");
+
+        assertEquals("prov-new", existingSh.getProviderId());
+        verify(providerService).insert(any(Provider.class));
     }
 
     @Test
@@ -276,12 +346,9 @@ public class TbSampleServicePersistSampleDataTest {
         SampleTbEntryForm form = new SampleTbEntryForm();
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-        ReflectionTestUtils.setField(tbSampleService, "patientId", "500");
-
         when(sampleHumanService.insert(any(SampleHuman.class))).thenReturn("sh-new");
 
-        String resultId = tbSampleService.persistSampleHumanData(form);
+        String resultId = tbSampleService.persistSampleHumanData(form, "101", "500");
 
         assertEquals("sh-new", resultId);
         verify(sampleHumanService).insert(sampleHumanCaptor.capture());
@@ -298,8 +365,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setTbSpecimenNature("spec-1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "202");
-
         SampleItem existingItem = new SampleItem();
         existingItem.setId("si-1");
 
@@ -309,12 +374,16 @@ public class TbSampleServicePersistSampleDataTest {
         when(sampleItemService.getSampleItemsBySampleId("202")).thenReturn(Collections.singletonList(existingItem));
         when(sampleService.get("202")).thenReturn(new Sample());
         when(typeOfSampleService.get("spec-1")).thenReturn(mockTypeOfSample);
-        when(sampleItemService.update(any(SampleItem.class))).thenReturn(existingItem);
+        SampleItem storedItem = new SampleItem();
+        storedItem.setId("si-1");
+        when(sampleItemService.getStoredCopy("si-1")).thenReturn(storedItem);
+        when(sampleItemService.updateAgainst(any(SampleItem.class), any(SampleItem.class))).thenReturn(existingItem);
 
-        String resultId = tbSampleService.persistSampleItemData(form);
+        String resultId = tbSampleService.persistSampleItemData(form, "202");
 
         assertEquals("si-1", resultId);
-        verify(sampleItemService).update(existingItem);
+        verify(sampleItemService).updateAgainst(existingItem, storedItem);
+        verify(sampleItemService, never()).update(any(SampleItem.class));
         verify(sampleItemService, never()).insert(any(SampleItem.class));
     }
 
@@ -323,8 +392,6 @@ public class TbSampleServicePersistSampleDataTest {
         SampleTbEntryForm form = new SampleTbEntryForm();
         form.setTbSpecimenNature("spec-1");
         form.setSysUserId("1");
-
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
 
         TypeOfSample mockTypeOfSample = new TypeOfSample();
         mockTypeOfSample.setId("spec-1");
@@ -335,7 +402,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(statusService.getStatusID(SampleStatus.Entered)).thenReturn("status-entered");
         when(sampleItemService.insert(any(SampleItem.class))).thenReturn("si-new");
 
-        String resultId = tbSampleService.persistSampleItemData(form);
+        String resultId = tbSampleService.persistSampleItemData(form, "101");
 
         assertEquals("si-new", resultId);
         verify(sampleItemService).insert(sampleItemCaptor.capture());
@@ -352,7 +419,7 @@ public class TbSampleServicePersistSampleDataTest {
 
         when(analysisService.insertAll(anyList())).thenReturn(Collections.emptyList());
 
-        List<String> result = tbSampleService.persistAnalysisData(form);
+        List<String> result = tbSampleService.persistAnalysisData(form, null);
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
@@ -366,8 +433,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setNewSelectedTests(Arrays.asList("test-1"));
         form.setTbSpecimenNature("spec-1");
         form.setSysUserId("1");
-
-        ReflectionTestUtils.setField(tbSampleService, "sampleItemId", "si-1");
 
         org.openelisglobal.test.valueholder.Test mockTest = mock(org.openelisglobal.test.valueholder.Test.class);
         when(mockTest.getIsReportable()).thenReturn("Y");
@@ -388,7 +453,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(typeOfSampleService.get("spec-1")).thenReturn(mockTypeOfSample);
         when(analysisService.insertAll(anyList())).thenReturn(Arrays.asList("analysis-1"));
 
-        List<String> result = tbSampleService.persistAnalysisData(form);
+        List<String> result = tbSampleService.persistAnalysisData(form, "si-1");
 
         assertEquals(1, result.size());
         assertEquals("analysis-1", result.get(0));
@@ -409,13 +474,45 @@ public class TbSampleServicePersistSampleDataTest {
     }
 
     @Test
+    public void persistAnalysisData_TestAlreadyOrderedOnTheItem_IsNotOrderedAgain() {
+        SampleTbEntryForm form = new SampleTbEntryForm();
+        form.setNewSelectedTests(Arrays.asList("test-1", "test-2", "test-2"));
+        form.setTbSpecimenNature("spec-1");
+        form.setSysUserId("1");
+
+        SampleItem sampleItem = new SampleItem();
+        sampleItem.setId("si-1");
+        org.openelisglobal.test.valueholder.Test orderedTest = new org.openelisglobal.test.valueholder.Test();
+        orderedTest.setId("test-1");
+        Analysis ordered = new Analysis();
+        ordered.setTest(orderedTest);
+        org.openelisglobal.test.valueholder.Test newTest = new org.openelisglobal.test.valueholder.Test();
+        newTest.setId("test-2");
+        TypeOfSample typeOfSample = new TypeOfSample();
+        typeOfSample.setDescription("Sputum");
+
+        when(sampleItemService.get("si-1")).thenReturn(sampleItem);
+        when(analysisService.getAnalysesBySampleItemsExcludingByStatusIds(eq(sampleItem), any()))
+                .thenReturn(Collections.singletonList(ordered));
+        when(testService.get("test-2")).thenReturn(newTest);
+        when(typeOfSampleService.get("spec-1")).thenReturn(typeOfSample);
+        when(analysisService.insertAll(anyList())).thenReturn(Arrays.asList("analysis-2"));
+
+        tbSampleService.persistAnalysisData(form, "si-1");
+
+        verify(analysisService).insertAll(analysisListCaptor.capture());
+        List<Analysis> inserted = analysisListCaptor.getValue();
+        assertEquals(1, inserted.size());
+        assertEquals("test-2", inserted.get(0).getTest().getId());
+        verify(testService, never()).get("test-1");
+    }
+
+    @Test
     public void persistSampleOrganizationData_ExistingSampleWithOrganization_UpdatesSampleOrganization() {
         SampleTbEntryForm form = new SampleTbEntryForm();
         form.setSampleId("202");
         form.setReferringSiteCode("org-1");
         form.setSysUserId("1");
-
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "202");
 
         Sample mockSample = new Sample();
         mockSample.setId("202");
@@ -429,12 +526,18 @@ public class TbSampleServicePersistSampleDataTest {
         when(sampleService.get("202")).thenReturn(mockSample);
         when(sampleOrganizationService.getDataBySample(mockSample)).thenReturn(existingSo);
         when(organizationService.get("org-1")).thenReturn(mockOrg);
-        when(sampleOrganizationService.update(any(SampleOrganization.class))).thenReturn(existingSo);
+        when(sampleOrganizationService.updateAgainst(any(SampleOrganization.class), any(SampleOrganization.class)))
+                .thenReturn(existingSo);
 
-        String resultId = tbSampleService.persistSampleOrganizationData(form);
+        String resultId = tbSampleService.persistSampleOrganizationData(form, "202");
 
         assertEquals("so-1", resultId);
-        verify(sampleOrganizationService).update(existingSo);
+        verify(sampleOrganizationService).updateAgainst(eq(existingSo), sampleOrganizationCaptor.capture());
+        SampleOrganization stored = sampleOrganizationCaptor.getValue();
+        assertNotSame(existingSo, stored);
+        assertEquals("so-1", stored.getId());
+        verify(sampleOrganizationService).getData(stored);
+        verify(sampleOrganizationService, never()).update(any(SampleOrganization.class));
         verify(sampleOrganizationService, never()).insert(any(SampleOrganization.class));
         assertEquals(mockSample, existingSo.getSample());
         assertEquals(mockOrg, existingSo.getOrganization());
@@ -448,8 +551,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setReferringSiteCode("org-1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "202");
-
         Sample mockSample = new Sample();
         mockSample.setId("202");
 
@@ -461,7 +562,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(organizationService.get("org-1")).thenReturn(mockOrg);
         when(sampleOrganizationService.insert(any(SampleOrganization.class))).thenReturn("so-new");
 
-        String resultId = tbSampleService.persistSampleOrganizationData(form);
+        String resultId = tbSampleService.persistSampleOrganizationData(form, "202");
 
         assertEquals("so-new", resultId);
         verify(sampleOrganizationService).insert(sampleOrganizationCaptor.capture());
@@ -480,8 +581,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setReferringSiteCode("org-1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-
         Sample mockSample = new Sample();
         mockSample.setId("101");
 
@@ -492,7 +591,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(organizationService.get("org-1")).thenReturn(mockOrg);
         when(sampleOrganizationService.insert(any(SampleOrganization.class))).thenReturn("so-new");
 
-        String resultId = tbSampleService.persistSampleOrganizationData(form);
+        String resultId = tbSampleService.persistSampleOrganizationData(form, "101");
 
         assertEquals("so-new", resultId);
         verify(sampleOrganizationService).insert(sampleOrganizationCaptor.capture());
@@ -515,9 +614,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setSelectedTbMethod("M1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-        ReflectionTestUtils.setField(tbSampleService, "patientId", "500");
-
         ObservationHistoryType oht = new ObservationHistoryType();
         oht.setId("oht-1");
         when(observationHistoryTypeService.getByName(anyString())).thenReturn(oht);
@@ -528,12 +624,17 @@ public class TbSampleServicePersistSampleDataTest {
 
         when(observationHistoryService.getObservationHistoriesBySampleId("101"))
                 .thenReturn(Collections.singletonList(existingObs));
-        when(observationHistoryService.update(any(ObservationHistory.class))).thenAnswer(i -> i.getArgument(0));
+        ObservationHistory storedObs = new ObservationHistory();
+        storedObs.setId("obs-1");
+        when(observationHistoryService.getStoredCopy("obs-1")).thenReturn(storedObs);
+        when(observationHistoryService.updateAgainst(any(ObservationHistory.class), any(ObservationHistory.class)))
+                .thenAnswer(i -> i.getArgument(0));
 
-        List<String> result = tbSampleService.persistObservations(form);
+        List<String> result = tbSampleService.persistObservations(form, "101", "500");
 
         assertEquals(7, result.size());
-        verify(observationHistoryService, atLeastOnce()).update(existingObs);
+        verify(observationHistoryService, atLeastOnce()).updateAgainst(existingObs, storedObs);
+        verify(observationHistoryService, never()).update(any(ObservationHistory.class));
         assertEquals("500", existingObs.getPatientId());
         assertEquals("1", existingObs.getSysUserId());
     }
@@ -550,9 +651,6 @@ public class TbSampleServicePersistSampleDataTest {
         form.setSelectedTbMethod("M1");
         form.setSysUserId("1");
 
-        ReflectionTestUtils.setField(tbSampleService, "sampleId", "101");
-        ReflectionTestUtils.setField(tbSampleService, "patientId", "500");
-
         ObservationHistoryType oht = new ObservationHistoryType();
         oht.setId("oht-1");
         when(observationHistoryTypeService.getByName(anyString())).thenReturn(oht);
@@ -560,7 +658,7 @@ public class TbSampleServicePersistSampleDataTest {
         when(observationHistoryService.getObservationHistoriesBySampleId("101")).thenReturn(Collections.emptyList());
         when(observationHistoryService.insert(any(ObservationHistory.class))).thenReturn("obs-new");
 
-        List<String> result = tbSampleService.persistObservations(form);
+        List<String> result = tbSampleService.persistObservations(form, "101", "500");
 
         assertEquals(7, result.size());
         verify(observationHistoryService, times(7)).insert(any(ObservationHistory.class));
