@@ -251,7 +251,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         panelDAO.insert(panel);
         savePanelRows(panel.getId(), request.antibiotics);
         if (defaultsChanged) {
-            assignPanelDefaults(Map.of(), Set.of(panel.getId()), actorId);
+            assignPanelDefaults(Map.of(), Set.of(panel.getId()), actorId, true);
         }
         return toPanelForm(panel);
     }
@@ -267,6 +267,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         if (current == null || !current.getId().equals(currentPanelId)) {
             throw new MicroReferenceConflictException("A newer AST panel version already exists");
         }
+        Map<String, String> claimedBefore = getClaimedPanelDefaults();
         current.setIsCurrent("N");
         panelDAO.update(current);
 
@@ -291,7 +292,8 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
             assignmentDAO.update(assignment);
         }
         if (defaultsChanged) {
-            assignPanelDefaults(Map.of(), Set.of(published.getId()), actorId);
+            releaseClaims(claimedBefore, assignPanelDefaults(Map.of(), Set.of(published.getId()), actorId, true),
+                    actorId);
         }
         return toPanelForm(published);
     }
@@ -371,10 +373,40 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     @Override
     @Transactional
     public void assignPanelDefaults(Map<String, Integer> lines, String actorId) {
-        assignPanelDefaults(lines, lines.keySet(), actorId);
+        assignPanelDefaults(lines, Map.of(), actorId);
     }
 
-    private void assignPanelDefaults(Map<String, Integer> lines, Set<String> checkedPanelIds, String actorId) {
+    @Override
+    @Transactional
+    public void assignPanelDefaults(Map<String, Integer> lines, Map<String, String> claimedBefore, String actorId) {
+        releaseClaims(claimedBefore, assignPanelDefaults(lines, lines.keySet(), actorId, true), actorId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, String> getClaimedPanelDefaults() {
+        Map<String, String> claimed = new HashMap<>();
+        assignPanelDefaults(Map.of(), Set.of(), null, false)
+                .forEach((organism, panel) -> claimed.put(organism.getId(), panel.getLogicalKey()));
+        return claimed;
+    }
+
+    private void releaseClaims(Map<String, String> claimedBefore, Map<MicroOrganism, MicroAstPanel> winners,
+            String actorId) {
+        Set<String> stillClaimed = winners.keySet().stream().map(MicroOrganism::getId).collect(Collectors.toSet());
+        claimedBefore.forEach((organismId, panelKey) -> organismDAO.get(organismId)
+                .filter(organism -> !stillClaimed.contains(organismId) && organism.getDefaultAstPanelId() != null)
+                .filter(organism -> panelDAO.get(organism.getDefaultAstPanelId()).map(MicroAstPanel::getLogicalKey)
+                        .filter(panelKey::equals).isPresent())
+                .ifPresent(organism -> {
+                    organism.setDefaultAstPanelId(null);
+                    organism.setLastUpdatedBy(actorId);
+                    organismDAO.update(organism);
+                }));
+    }
+
+    private Map<MicroOrganism, MicroAstPanel> assignPanelDefaults(Map<String, Integer> lines,
+            Set<String> checkedPanelIds, String actorId, boolean write) {
         List<MicroAstPanel> claimants = panelDAO.getAll().stream()
                 .filter(p -> "Y".equals(p.getIsCurrent()) && "Y".equals(p.getIsActive())
                         && !defaultForEntries(p.getDefaultFor()).isEmpty())
@@ -454,6 +486,9 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 }
             }
         }
+        if (!write) {
+            return winners;
+        }
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException(String.join("; ", errors));
         }
@@ -464,6 +499,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 organismDAO.update(organism);
             }
         });
+        return winners;
     }
 
     private Map<String, MicroWhonetOrganism> currentWhonetOrganisms() {

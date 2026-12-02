@@ -741,6 +741,84 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void anOrganismRemovedFromDefaultForOnThePanelsPageHasNoDefaultPanel() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.75", "RELEASED");
+        load(fixture);
+        var released = organism("Released organism " + suffix());
+        String panel = filePanel(fixture, "Synthetic released panel " + suffix());
+
+        String claimed = setDefaultFor(panel, released.getDisplayName());
+        assertEquals(claimed, organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
+        setDefaultFor(claimed);
+
+        assertNull(organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
+    public void anOrganismRemovedFromDefaultForTakesThePanelThatStillClaimsIt() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.76", "STILLCLAIMED");
+        load(fixture);
+        String genus = "Stillclaimed" + suffix();
+        var species = organism(genus + " species");
+        String byGenus = setDefaultFor(filePanel(fixture, "Synthetic genus panel " + suffix()), genus);
+        String bySpecies = setDefaultFor(filePanel(fixture, "Synthetic species panel " + suffix()),
+                species.getDisplayName());
+        assertEquals(bySpecies, organisms.get(species.getId()).orElseThrow().getDefaultAstPanelId());
+
+        setDefaultFor(bySpecies);
+
+        assertEquals(byGenus, organisms.get(species.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
+    public void aDefaultPanelSetOnTheOrganismSurvivesItsPanelLosingAClaim() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.77", "HANDSET");
+        load(fixture);
+        var claimed = organism("Claimed organism " + suffix());
+        var handSet = organism("Hand set organism " + suffix());
+        String panel = setDefaultFor(filePanel(fixture, "Synthetic hand set panel " + suffix()),
+                claimed.getDisplayName());
+        var form = referenceAdmin.getOrganism(handSet.getId());
+        form.defaultAstPanelId = panel;
+        referenceAdmin.saveOrganism(form.id, form, "1");
+
+        String published = setDefaultFor(panel);
+
+        assertNull(organisms.get(claimed.getId()).orElseThrow().getDefaultAstPanelId());
+        assertEquals(published, organisms.get(handSet.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
+    public void anOrganismRemovedFromAPanelFilesDefaultForHasNoDefaultPanel() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.78", "FILERELEASED");
+        load(fixture);
+        var released = organism("File released organism " + suffix());
+        String name = "Synthetic file released panel " + suffix();
+        String header = "panelName,antibioticWhonetCode,defaultFor\n";
+        writePanels(header + name + "," + fixture.antibiotic + "," + released.getDisplayName() + "\n");
+        assertFalse(reloadPanels(false).hasErrors());
+        assertEquals(panels.findCurrentByNameIgnoreCase(name).getId(),
+                organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
+
+        writePanels(header + name + "," + fixture.antibiotic + ",\n");
+        assertFalse(reloadPanels(false).hasErrors());
+
+        assertNull(organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    private String filePanel(ReferencePackageFixture fixture, String name) throws Exception {
+        writePanels("panelName,antibioticWhonetCode\n" + name + "," + fixture.antibiotic + "\n");
+        assertFalse(reloadPanels(false).hasErrors());
+        return panels.findCurrentByNameIgnoreCase(name).getId();
+    }
+
+    private String setDefaultFor(String panelId, String... organismNames) {
+        var form = referenceAdmin.getAstPanel(panelId);
+        form.defaultFor = java.util.List.of(organismNames);
+        return referenceAdmin.publishPanelVersion(panelId, form, "1").id;
+    }
+
+    @Test
     public void aPanelsPageDefaultForThatMatchesNoOrganismIsRefused() throws Exception {
         var fixture = new ReferencePackageFixture("2099.67", "PAGEUNMATCHED");
         load(fixture);

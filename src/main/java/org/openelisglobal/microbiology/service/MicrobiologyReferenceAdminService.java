@@ -45,6 +45,10 @@ public interface MicrobiologyReferenceAdminService {
      */
     void assignPanelDefaults(Map<String, Integer> lines, String actorId);
 
+    void assignPanelDefaults(Map<String, Integer> lines, Map<String, String> claimedBefore, String actorId);
+
+    Map<String, String> getClaimedPanelDefaults();
+
     MicroReferenceAdminPageForm<MicroPatientOriginAdminForm> getPatientOrigins(MicroReferenceAdminQueryForm query);
 
     List<MicroReferenceOptionForm> getOptions(String resource);
