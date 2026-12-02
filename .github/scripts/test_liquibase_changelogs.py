@@ -1,9 +1,11 @@
 """Unit tests for Liquibase changelog conventions and CI guard (Issue #4517)."""
 
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
@@ -116,6 +118,15 @@ class LiquibaseChangelogValidationTest(unittest.TestCase):
     def test_git_diff_check_runs_cleanly_on_current_repo(self):
         errors = validator.check_git_diffs(ROOT, "origin/develop", allow_base_xml_override=False)
         self.assertEqual([], errors)
+
+    def test_default_base_ref_falls_back_when_github_base_ref_is_empty(self):
+        for value, expected in (("", "origin/develop"), (None, "origin/develop"), ("develop", "develop")):
+            with self.subTest(value=value):
+                env = {k: v for k, v in os.environ.items() if k != "GITHUB_BASE_REF"}
+                if value is not None:
+                    env["GITHUB_BASE_REF"] = value
+                with mock.patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(expected, validator.default_base_ref())
 
     def test_missing_base_ref_fails(self):
         errors = validator.check_git_diffs(ROOT, "nonexistent-ref-xyz", allow_base_xml_override=False)

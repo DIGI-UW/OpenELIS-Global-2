@@ -228,10 +228,15 @@ def check_git_diffs(repo_root: Path, base_ref: str, allow_base_xml_override: boo
     return errors
 
 
+def default_base_ref() -> str:
+    """GITHUB_BASE_REF for pull requests; origin/develop when it is unset or empty, as on a push."""
+    return os.getenv("GITHUB_BASE_REF") or "origin/develop"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate Liquibase changelogs against repo conventions.")
     parser.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[2]), help="Path to repo root")
-    parser.add_argument("--base-ref", default=os.getenv("GITHUB_BASE_REF", "origin/develop"), help="Base git ref")
+    parser.add_argument("--base-ref", default=default_base_ref(), help="Base git ref")
     parser.add_argument(
         "--allow-base-xml-override",
         action="store_true",
