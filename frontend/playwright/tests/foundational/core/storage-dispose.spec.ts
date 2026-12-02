@@ -110,7 +110,7 @@ test.describe("Storage Dispose", () => {
       await page.goto("/qa/qms/audit-trail?type=order", {
         waitUntil: "domcontentloaded",
       });
-      await page.getByRole("textbox", { name: "Lab No" }).fill(accession);
+      await page.getByRole("textbox", { name: "Lab Number" }).fill(accession);
       const report = page.waitForResponse((response) =>
         response.url().includes("/rest/AuditTrailReport"),
       );
