@@ -36,6 +36,7 @@ public class AnalyzerResultsAcceptServiceResultMappingTest {
         AnalyzerResultItem item = new AnalyzerResultItem();
         item.setTestId("395");
         item.setComponentId("component-mtb");
+        item.setTestResultType("D");
         item.setResult("1379");
 
         assertEquals("639", service.getTestResultForResult(item).getId());
@@ -65,6 +66,7 @@ public class AnalyzerResultsAcceptServiceResultMappingTest {
         AnalyzerResultItem item = new AnalyzerResultItem();
         item.setTestId("395");
         item.setComponentId("component-mtb");
+        item.setTestResultType("D");
         item.setResult("1379");
         assertNull(service.getTestResultForResult(item));
     }
@@ -75,6 +77,7 @@ public class AnalyzerResultsAcceptServiceResultMappingTest {
                 .thenReturn(List.of(option("638", "1378", null), option("639", "1379", null)));
         AnalyzerResultItem item = new AnalyzerResultItem();
         item.setTestId("380");
+        item.setTestResultType("A");
         item.setResult("MTB NOT DETECTED");
 
         assertNull(service.getTestResultForResult(item));
@@ -94,16 +97,28 @@ public class AnalyzerResultsAcceptServiceResultMappingTest {
     }
 
     @Test
-    public void aValueThatIsNoAnswerTakesTheOptionThatHoldsAValue() {
+    public void aNumberIsNeverReadAsTheIdOfAnAnswer() {
         TestResult number = option("640", "", null);
         number.setTestResultType("N");
         when(testResultService.getActiveTestResultsByTest("395"))
                 .thenReturn(List.of(option("638", "1378", null), number));
         AnalyzerResultItem item = new AnalyzerResultItem();
         item.setTestId("395");
-        item.setResult("1950");
+        item.setTestResultType("N");
+        item.setResult("1378");
 
         assertEquals("640", service.getTestResultForResult(item).getId());
+    }
+
+    @Test
+    public void aNumberOnATestThatTakesOnlyAnswersResolvesToNoOption() {
+        when(testResultService.getActiveTestResultsByTest("380")).thenReturn(List.of(option("638", "1378", null)));
+        AnalyzerResultItem item = new AnalyzerResultItem();
+        item.setTestId("380");
+        item.setTestResultType("N");
+        item.setResult("1378");
+
+        assertNull(service.getTestResultForResult(item));
     }
 
     private static TestResult option(String id, String value, String componentId) {

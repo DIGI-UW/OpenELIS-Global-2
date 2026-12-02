@@ -1311,10 +1311,11 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
     }
 
     /**
-     * The option a result is stored on: the answer whose id it carries or, when it
-     * carries none, an option that holds a value. Null when the test has no
-     * options, or takes only answers and the value is none of them. Text is never
-     * read as an answer here; the analyzer's mapping names the answer.
+     * The option a result is stored on. A result staged as an answer takes the
+     * answer whose id it carries; any other result takes an option that holds a
+     * value. Null when its test has no such option. A value is never read as an
+     * answer, by its text or by its digits; the analyzer's mapping names the
+     * answer.
      */
     TestResult getTestResultForResult(AnalyzerResultItem resultItem) {
         List<TestResult> all = testResultService.getActiveTestResultsByTest(resultItem.getTestId());
@@ -1328,12 +1329,14 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             // A rejected result stores no value; its option only ties it to its component.
             return candidates.get(0);
         }
-        String value = resultItem.getResult() == null ? "" : resultItem.getResult().trim();
+        if (!ResultType.isDictionaryVariant(resultItem.getTestResultType())) {
+            return candidates.stream().filter(candidate -> !isAnswer(candidate)).findFirst().orElse(null);
+        }
+        String answer = resultItem.getResult() == null ? "" : resultItem.getResult().trim();
         // Another component of the test can offer the same answer, so the answer is
         // matched among this record's own options, never test-wide.
-        return candidates.stream().filter(candidate -> isAnswer(candidate) && value.equals(candidate.getValue()))
-                .findFirst().or(() -> candidates.stream().filter(candidate -> !isAnswer(candidate)).findFirst())
-                .orElse(null);
+        return candidates.stream().filter(candidate -> isAnswer(candidate) && answer.equals(candidate.getValue()))
+                .findFirst().orElse(null);
     }
 
     private static boolean isAnswer(TestResult option) {
