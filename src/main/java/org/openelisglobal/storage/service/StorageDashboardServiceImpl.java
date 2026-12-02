@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.openelisglobal.common.services.IStatusService;
-import org.openelisglobal.common.services.StatusService.SampleStatus;
 import org.openelisglobal.storage.valueholder.StorageBox;
 import org.openelisglobal.storage.valueholder.StorageDevice;
 import org.openelisglobal.storage.valueholder.StorageRack;
@@ -54,32 +53,13 @@ public class StorageDashboardServiceImpl implements StorageDashboardService {
                 }
             }
 
-            // Status filtering: Support filtering by any status ID from dropdown
-            // Frontend can send "active", "disposed", or any actual status ID.
-            // The map's "status" field carries the raw DB status ID here; the
-            // REST controller translates it to the spec enum ("active"|"disposed")
-            // before responding to the client.
+            // The map's "status" field carries the raw DB status ID here; the REST
+            // controller translates it to the storage name (SampleItemStorageStatus)
+            // before responding. A filter is a storage name or a raw status ID.
             boolean matchesStatus = true;
             if (status != null && !status.isEmpty()) {
-                String statusFilter = status.trim();
-                String sampleStatusId = (String) sample.get("status");
-
-                // Handle legacy "active" and "disposed" labels
-                if ("active".equalsIgnoreCase(statusFilter)) {
-                    // Active: status should be null/empty OR NOT be disposed
-                    if (sampleStatusId == null || sampleStatusId.isEmpty()) {
-                        matchesStatus = true; // No status = active by default
-                    } else {
-                        matchesStatus = !statusService.matches(sampleStatusId, SampleStatus.Disposed);
-                    }
-                } else if ("disposed".equalsIgnoreCase(statusFilter)) {
-                    // Disposed: status should BE disposed
-                    matchesStatus = sampleStatusId != null
-                            && statusService.matches(sampleStatusId, SampleStatus.Disposed);
-                } else {
-                    // Direct status ID comparison for any other status from dropdown
-                    matchesStatus = statusFilter.equals(sampleStatusId);
-                }
+                matchesStatus = SampleItemStorageStatus.matchesFilter((String) sample.get("status"), status,
+                        statusService);
             }
 
             if (matchesLocation && matchesStatus) {
