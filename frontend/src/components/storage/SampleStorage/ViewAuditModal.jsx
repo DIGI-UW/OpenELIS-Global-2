@@ -38,19 +38,21 @@ const ViewAuditModal = ({ open, sample, onClose }) => {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!open || !sample) {
+    const sampleItemId = String(sample?.sampleItemId || sample?.id || "");
+    if (!open || !sampleItemId) {
+      setLoading(false);
       return;
     }
-    const sampleItemId = String(sample.sampleItemId || sample.id || "");
-    if (!sampleItemId) {
-      return;
-    }
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
     setMovements([]);
     getFromOpenElisServer(
       `/rest/storage/sample-items/${encodeURIComponent(sampleItemId)}/movements`,
       (data) => {
+        if (controller.signal.aborted) {
+          return;
+        }
         setLoading(false);
         if (Array.isArray(data)) {
           setMovements(data);
@@ -63,7 +65,9 @@ const ViewAuditModal = ({ open, sample, onClose }) => {
           );
         }
       },
+      controller.signal,
     );
+    return () => controller.abort();
   }, [open, sample, intl]);
 
   const headers = [
