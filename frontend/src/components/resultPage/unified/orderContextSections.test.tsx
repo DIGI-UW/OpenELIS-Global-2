@@ -242,6 +242,27 @@ describe("orderContextSections (FR-C3/C5)", () => {
     ).toBeInTheDocument();
   });
 
+  it("the location picker names the item's stored status, not Active", async () => {
+    getMock.mockImplementation((url: string, cb: (body: unknown) => void) => {
+      if (typeof url === "string" && url.includes("/rest/storage/")) {
+        cb({ status: "cancelled" });
+      }
+    });
+    wrap(
+      <StorageSection
+        open={true}
+        onToggle={() => {}}
+        sampleItemId="41"
+        accessionNumber="DEV1"
+        sampleType="Serum"
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("storage-location-button"));
+
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
+  });
+
   it("confirm translates to the same assign/move REST calls the old page makes", () => {
     const selection = {
       room: { id: 3, name: "Main Lab" },
