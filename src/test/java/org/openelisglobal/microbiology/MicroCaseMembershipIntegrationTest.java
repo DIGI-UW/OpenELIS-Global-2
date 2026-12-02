@@ -132,21 +132,23 @@ public class MicroCaseMembershipIntegrationTest extends BaseWebContextSensitiveT
         java.util.Map<String, MicroCaseActivity> byType = activities.getByCaseId(microCase.getId()).stream()
                 .collect(java.util.stream.Collectors.toMap(MicroCaseActivity::getActivityType, a -> a));
 
+        ObjectMapper json = new ObjectMapper();
         MicroCaseActivity requested = byType.get("REQUEST_OWNED");
         assertEquals(testName + " on " + sample.getTypeOfSample().getDescription(), requested.getNote());
-        assertTrue(requested.getStructuredData(), requested.getStructuredData().contains(owned.getId()));
-        MicroCaseActivity joined = byType.get("SAMPLE_JOINED");
-        assertEquals(specimen, joined.getNote());
-        assertTrue(joined.getStructuredData(), joined.getStructuredData().contains(sample.getId()));
-        MicroCaseActivity fulfilled = byType.get("REQUEST_FULFILLED");
-        assertEquals(testName + " on " + specimen, fulfilled.getNote());
-        assertTrue(fulfilled.getStructuredData(), fulfilled.getStructuredData().contains(owned.getId())
-                && fulfilled.getStructuredData().contains(analysis.getId()));
-        ObjectMapper json = new ObjectMapper();
         JsonNode requestedData = json.readTree(requested.getStructuredData());
+        assertEquals(owned.getId(), requestedData.path("requestId").asText());
+        assertEquals(test.getId(), requestedData.path("testId").asText());
         assertEquals(testName, requestedData.path("testName").asText());
         assertEquals(sample.getTypeOfSample().getDescription(), requestedData.path("specimen").asText());
+        MicroCaseActivity joined = byType.get("SAMPLE_JOINED");
+        assertEquals(specimen, joined.getNote());
+        assertEquals(sample.getId(), json.readTree(joined.getStructuredData()).path("sampleItemId").asText());
+        MicroCaseActivity fulfilled = byType.get("REQUEST_FULFILLED");
+        assertEquals(testName + " on " + specimen, fulfilled.getNote());
         JsonNode fulfilledData = json.readTree(fulfilled.getStructuredData());
+        assertEquals(owned.getId(), fulfilledData.path("requestId").asText());
+        assertEquals(sample.getId(), fulfilledData.path("sampleItemId").asText());
+        assertEquals(analysis.getId(), fulfilledData.path("analysisId").asText());
         assertEquals(testName, fulfilledData.path("testName").asText());
         assertEquals(specimen, fulfilledData.path("specimen").asText());
     }
