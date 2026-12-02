@@ -157,7 +157,7 @@ public class MicroPatientReportService {
             form.validatedResults += rows.size();
             form.isolates.add(new MicroPatientReportForm.Isolate(isolate.getId(), isolate.getIsolateLabel(),
                     organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,
-                    selectedReadings.size()));
+                    choices.getValidatedAntibioticIds(isolate.getId()).size()));
         }
         form.classification = dst.evaluate(caseId).classification;
         form.notes.addAll(0,

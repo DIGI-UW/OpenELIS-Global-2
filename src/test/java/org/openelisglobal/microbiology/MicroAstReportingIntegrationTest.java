@@ -344,6 +344,21 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void previewCountsEveryValidatedAgentNotOnlyTheSelectedOnes() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
+                .executeUpdate();
+        choices.select(isolate, reference.antibiotic().getId(), entered.get(0).getId(), "Only this agent", validator);
+        em.flush();
+        em.clear();
+        var row = reports.preview(c.getId()).isolates.get(0);
+        assertEquals(1, row.susceptibilities().size());
+        assertEquals(2, row.tested());
+    }
+
+    @Test
     public void xpertOrderedAtEntryWithRifResistanceAgainstSusceptiblePhenotypeBlocksRelease() {
         var tb = tbCaseWithXpert("RIF_DETECTED");
         var run = start(tb.isolateId());
