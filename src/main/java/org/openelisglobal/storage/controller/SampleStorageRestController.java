@@ -66,12 +66,14 @@ public class SampleStorageRestController extends BaseRestController {
      * identifier - sampleItemId: @deprecated Use 'id' field instead. Kept for
      * backward compatibility. - sampleItemExternalId: External ID - user-friendly
      * identifier (e.g., "EXT-1765401458866") - sampleAccessionNumber: Parent Sample
-     * accession number - status: Current status ("active" or "disposed") -
-     * location: Hierarchical location path (e.g., "Main Lab > Freezer 1 > Shelf A")
+     * accession number - status: Current status ("active", "disposed", "cancelled"
+     * or "rejected", see SampleItemStorageStatus) - location: Hierarchical location
+     * path (e.g., "Main Lab > Freezer 1 > Shelf A")
      *
      * @param countOnly If "true", returns metrics only
      * @param location  Optional location filter (hierarchical path substring)
-     * @param status    Optional status filter (active, disposed, etc.)
+     * @param status    Optional status filter: active, disposed, cancelled,
+     *                  rejected, or a raw status id
      * @param page      Page number (0-based, default: 0)
      * @param size      Page size (allowed: 25, 50, 100; default: 25)
      */

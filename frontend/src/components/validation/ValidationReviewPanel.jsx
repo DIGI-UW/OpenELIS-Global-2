@@ -931,7 +931,7 @@ const ValidationReviewPanel = ({
               className="unifiedFieldHint"
               data-testid="review-qc-hold-hint"
             >
-              <FormattedMessage id="label.validation.review.error.qcHeld" />
+              <FormattedMessage id="label.validation.review.error.qcHeldQc" />
             </span>
           )}
         </div>

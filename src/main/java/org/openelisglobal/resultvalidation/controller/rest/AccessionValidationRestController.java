@@ -27,7 +27,6 @@ import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.common.services.serviceBeans.ResultSaveBean;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.IdValuePair;
-import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.common.util.validator.GenericValidator;
 import org.openelisglobal.common.validator.BaseErrors;
 import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
@@ -286,26 +285,9 @@ public class AccessionValidationRestController extends BaseResultValidationContr
 
         addFlashMsgsToRequest(request);
 
-        for (AnalysisItem analysisItem : filteredresultList) {
-            Sample itemSample = sampleService.getSampleByAccessionNumber(analysisItem.getAccessionNumber());
-            if (itemSample == null) {
-                continue;
-            }
-            Patient itemPatient = sampleHumanService.getPatientForSample(itemSample);
-            if (itemPatient == null) {
-                continue;
-            }
-            analysisItem
-                    .setPatientName(
-                            itemPatient
-                                    .getPerson() == null
-                                            ? ""
-                                            : (StringUtils.trimToEmpty(itemPatient.getPerson().getLastName()) + " "
-                                                    + StringUtils.trimToEmpty(itemPatient.getPerson().getFirstName()))
-                                                    .trim());
-            analysisItem.setPatientInfo(StringUtil.joinNonBlank(", ", itemPatient.getNationalId(),
-                    itemPatient.getGender(), itemPatient.getBirthDateForDisplay()));
-        }
+        // Patient info (name, nationalId, gender, DOB) is now populated in
+        // ResultsValidationUtility.populatePatientInfo() with a per-sample cache,
+        // avoiding the N+1 lookups the old per-row loop had here.
 
         // Surface failed QC samples for the batch so the frontend can render the
         // S-08 FR-04 acknowledgment panel.
@@ -362,7 +344,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
 
     @PostMapping(value = "AccessionValidation", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
-    public org.springframework.http.ResponseEntity<Object> showAccessionValidationRangeSave(HttpServletRequest request,
+    public org.springframework.http.ResponseEntity<?> showAccessionValidationRangeSave(HttpServletRequest request,
             @Validated(ResultValidationForm.ResultValidation.class) @RequestBody ResultValidationForm form,
             BindingResult result) throws IllegalAccessException, InvocationTargetException, NoSuchMethodException {
 
@@ -465,7 +447,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         } catch (org.openelisglobal.validationpolicy.service.ReviewSignRefusedException e) {
             return refusalForForm(e);
         } catch (LIMSRuntimeException e) {
-            LogEvent.logError(e);
+            return saveFailure(e);
         }
 
         for (IResultUpdate updater : updaters) {
