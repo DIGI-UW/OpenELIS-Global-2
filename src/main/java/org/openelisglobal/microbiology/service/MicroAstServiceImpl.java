@@ -417,7 +417,7 @@ public class MicroAstServiceImpl implements MicroAstService {
                 : defaultUnits(method));
         reading.setCreatedAt(MicroCaseServiceImpl.now());
         reading.setCreatedBy(performedBy);
-        reading.setEntrySequence(readingDAO.getByRunId(reading.getAstRunId()).stream()
+        reading.setEntrySequence(readingDAO.getAllByRunId(reading.getAstRunId()).stream()
                 .mapToLong(MicroAstReading::getEntrySequence).max().orElse(0) + 1);
         readingDAO.insert(reading);
         applyInterpretationRule(run, isolate, reading, performedBy);
@@ -1004,7 +1004,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         reading.setAnalyzerResultReference(trimToNull(analyzerReading.analyzerResultReference()));
         reading.setCreatedAt(MicroCaseServiceImpl.now());
         reading.setCreatedBy(performedBy);
-        reading.setEntrySequence(readingDAO.getByRunId(reading.getAstRunId()).stream()
+        reading.setEntrySequence(readingDAO.getAllByRunId(reading.getAstRunId()).stream()
                 .mapToLong(MicroAstReading::getEntrySequence).max().orElse(0) + 1);
         readingDAO.insert(reading);
         applyInterpretationRule(run, isolate, reading, performedBy);

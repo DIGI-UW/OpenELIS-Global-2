@@ -104,4 +104,6 @@
   <include relativeToChangelogFile="true" file="051-remove-legacy-whonet-export.xml"/>
   <!-- #4596: last_updated on storage_location_print_history for BaseObject optimistic locking -->
   <include relativeToChangelogFile="true" file="057-print-history-add-last-updated.xml"/>
+  <!-- OGC-1603: an AST reading can be marked entered in error -->
+  <include relativeToChangelogFile="true" file="060-microbiology-ast-reading-entered-in-error.xml"/>
 </databaseChangeLog>

@@ -10,5 +10,5 @@ public interface MicroAstReadingDAO extends BaseDAO<MicroAstReading, String> {
 
     List<MicroAstReading> getSelectedByRunIds(List<String> runIds);
 
-    List<MicroAstReading> getByRunIds(List<String> runIds);
+    List<MicroAstReading> getAllByRunId(String runId);
 }
