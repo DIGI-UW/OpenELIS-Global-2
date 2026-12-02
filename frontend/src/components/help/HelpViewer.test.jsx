@@ -108,6 +108,56 @@ describe("HelpViewer", () => {
     );
   });
 
+  test("falls back to the English page with a Tag when the French manifest lacks that page", async () => {
+    global.fetch = mockFetch({
+      "/help-content/fr/manifest.json": {
+        ok: true,
+        json: async () =>
+          manifest("fr", [
+            {
+              slug: "contexte-du-laboratoire",
+              title: "Contexte du laboratoire",
+              headings: [],
+            },
+          ]),
+      },
+      "/help-content/en/manifest.json": {
+        ok: true,
+        json: async () =>
+          manifest("en", [
+            { slug: "lab-context", title: "Lab Context", headings: [] },
+            {
+              slug: "new-feature-preview",
+              title: "New Feature Preview",
+              headings: [],
+            },
+          ]),
+      },
+      "/help-content/en/user/new-feature-preview.html": {
+        ok: true,
+        text: async () => pageHtml("New Feature Preview"),
+      },
+    });
+
+    render(
+      <IntlProvider locale="fr" messages={messages}>
+        <MemoryRouter initialEntries={["/help/new-feature-preview"]}>
+          <Route path="/help/:slug?">
+            <HelpViewer />
+          </Route>
+        </MemoryRouter>
+      </IntlProvider>,
+    );
+
+    expect(
+      await screen.findByText("Body of New Feature Preview."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/English translation/i).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getByText("Contexte du laboratoire")).toBeInTheDocument();
+  });
+
   test("shows a 'page not found' notice when the slug is unknown", async () => {
     global.fetch = mockFetch({
       "/help-content/en/manifest.json": {

@@ -28,16 +28,27 @@ export function useHelpManifest(locale, fallbackLocale) {
     usingFallback: false,
   });
 
+  const loadFallbackManifest = useCallback(async () => {
+    if (!fallbackLocale || fallbackLocale === locale) return null;
+    try {
+      const res = await fetch(manifestUrl(fallbackLocale));
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }, [locale, fallbackLocale]);
+
   const load = useCallback(async () => {
     setState((s) => ({ ...s, status: "loading" }));
     try {
       const res = await fetch(manifestUrl(locale));
       if (res.ok) {
         const manifest = await res.json();
+        const fallbackManifest = await loadFallbackManifest();
         setState({
           status: "ready",
           manifest,
-          fallbackManifest: null,
+          fallbackManifest,
           locale,
           usingFallback: false,
         });
@@ -71,7 +82,7 @@ export function useHelpManifest(locale, fallbackLocale) {
       locale,
       usingFallback: false,
     });
-  }, [locale, fallbackLocale]);
+  }, [locale, fallbackLocale, loadFallbackManifest]);
 
   useEffect(() => {
     load();

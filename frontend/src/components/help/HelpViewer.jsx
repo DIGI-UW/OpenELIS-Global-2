@@ -33,10 +33,20 @@ export default function HelpViewer() {
 
   const activeLocale = normaliseLocale(intl.locale);
   const manifestState = useHelpManifest(activeLocale, "en");
-  const { manifest, locale: effectiveLocale, usingFallback } = manifestState;
+  const {
+    manifest,
+    fallbackManifest,
+    locale: effectiveLocale,
+    usingFallback,
+  } = manifestState;
 
   const resolvedSlug = slug || (manifest ? landingSlug(manifest) : null);
-  const pageState = useHelpPage(manifest, null, resolvedSlug, effectiveLocale);
+  const pageState = useHelpPage(
+    manifest,
+    fallbackManifest,
+    resolvedSlug,
+    effectiveLocale,
+  );
 
   // Deep links: scroll to #heading-id once the page HTML is in the DOM.
   useEffect(() => {
