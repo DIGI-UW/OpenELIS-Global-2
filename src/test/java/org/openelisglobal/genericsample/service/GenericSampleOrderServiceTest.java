@@ -231,6 +231,42 @@ public class GenericSampleOrderServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void updateGenericSampleOrder_recordsTheSampleAndItemChangesInTheAuditTrail() {
+        clearUpdateHistory("SAMPLE", "100");
+        clearUpdateHistory("SAMPLE_ITEM", "100");
+        GenericSampleOrderForm form = new GenericSampleOrderForm();
+        GenericSampleOrderForm.DefaultFields fields = new GenericSampleOrderForm.DefaultFields();
+        fields.setFrom("99");
+        fields.setCollector("Updated Collector");
+        fields.setSampleTypeId("2");
+        form.setDefaultFields(fields);
+
+        Map<String, Object> result = genericSampleOrderService.updateGenericSampleOrder("EXIST-001", form,
+                TEST_SYS_USER_ID);
+
+        assertEquals(Boolean.TRUE, result.get("success"));
+        assertTrue("the sample's referring id change is in the audit trail",
+                updateHistory("SAMPLE", "100").contains("<referringId>"));
+        String itemHistory = updateHistory("SAMPLE_ITEM", "100");
+        assertTrue("the item's previous collector is in the audit trail",
+                itemHistory.contains("<collector>Original Collector</collector>"));
+        assertTrue("the item's previous sample type is in the audit trail", itemHistory.contains("<typeOfSample"));
+    }
+
+    @Test
+    public void updateGenericSampleOrder_withNothingChanged_writesNoItemHistory() {
+        clearUpdateHistory("SAMPLE_ITEM", "100");
+        GenericSampleOrderForm form = new GenericSampleOrderForm();
+        GenericSampleOrderForm.DefaultFields fields = new GenericSampleOrderForm.DefaultFields();
+        fields.setCollector("Original Collector");
+        form.setDefaultFields(fields);
+
+        genericSampleOrderService.updateGenericSampleOrder("EXIST-001", form, TEST_SYS_USER_ID);
+
+        assertEquals("an unchanged item writes no history row", "", updateHistory("SAMPLE_ITEM", "100"));
+    }
+
+    @Test
     public void updateGenericSampleOrder_withCollectionDateAndTime_updatesTimestampOnSampleAndItem() {
         GenericSampleOrderForm form = new GenericSampleOrderForm();
         GenericSampleOrderForm.DefaultFields fields = new GenericSampleOrderForm.DefaultFields();
@@ -359,6 +395,21 @@ public class GenericSampleOrderServiceTest extends BaseWebContextSensitiveTest {
                 TEST_SYS_USER_ID);
 
         assertEquals(Boolean.FALSE, result.get("success"));
+    }
+
+    private void clearUpdateHistory(String table, String referenceId) {
+        jdbcTemplate.update(
+                "DELETE FROM clinlims.history WHERE reference_id = ? AND reference_table ="
+                        + " (SELECT id FROM clinlims.reference_tables WHERE upper(name) = ?)",
+                Integer.valueOf(referenceId), table);
+    }
+
+    private String updateHistory(String table, String referenceId) {
+        return String.join("\n", jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h JOIN clinlims.reference_tables r"
+                        + " ON r.id = h.reference_table WHERE upper(r.name) = ? AND h.reference_id = ?"
+                        + " AND h.activity = 'U'",
+                String.class, table, Integer.valueOf(referenceId)));
     }
 
     private GenericSampleOrderForm buildForm(String labNo, String sampleTypeId, String quantity, String from,
