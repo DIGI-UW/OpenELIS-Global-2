@@ -183,7 +183,8 @@ function PageBody({ state, intl, usingFallback }) {
       {/*
         Pipeline writes sanitize-html output (sanitize-html allowlist in
         frontend/scripts/help-refresh.mjs, FRS §7). We render that as-is; no
-        user-provided HTML reaches here.
+        user-provided HTML reaches here. Only that pipeline may write
+        /help-content/: never point this viewer at any other content.
       */}
       <div
         className="help-viewer__page-body"

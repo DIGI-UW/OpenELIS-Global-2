@@ -19,7 +19,6 @@ import org.openelisglobal.project.valueholder.Project;
 import org.openelisglobal.sample.util.AccessionNumberUtil;
 import org.openelisglobal.sample.util.CI.ProjectForm;
 import org.openelisglobal.search.service.SearchResultsService;
-import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
@@ -32,20 +31,16 @@ import org.springframework.web.bind.annotation.ResponseBody;
 @RequestMapping(value = "/rest/")
 public class CommonValidationsRestController {
 
-    private ResponseObject responseObject;
-
     @Autowired
     protected ProjectService projectService;
 
-    protected SearchResultsService searchResultsService = SpringContext.getBean(SearchResultsService.class);
-
-    public CommonValidationsRestController() {
-        this.responseObject = new ResponseObject();
-    }
+    @Autowired
+    protected SearchResultsService searchResultsService;
 
     @GetMapping(value = "SampleEntryAccessionNumberValidation", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseObject getAccessionNumberValidation(HttpServletRequest request) {
+        ResponseObject responseObject = new ResponseObject();
         String accessionNumber = request.getParameter("accessionNumber");
         String field = request.getParameter("field");
         String recordType = request.getParameter("recordType");
@@ -121,6 +116,7 @@ public class CommonValidationsRestController {
     public ResponseObject accessionNumberGenerator(@RequestParam(required = false) String programCode,
             @RequestParam(defaultValue = "false") Boolean noIncrement,
             @RequestParam(required = false) AccessionFormat format) {
+        ResponseObject responseObject = new ResponseObject();
 
         String nextNumber = null;
         String error = null;
@@ -159,9 +155,7 @@ public class CommonValidationsRestController {
         }
 
         boolean success = !GenericValidator.isBlankOrNull(nextNumber);
-        if (success) {
-            responseObject.setStatus(true);
-        }
+        responseObject.setStatus(success);
         String result = GenericValidator.isBlankOrNull(error) ? nextNumber : error;
         responseObject.setBody(result);
         return responseObject;
@@ -170,6 +164,7 @@ public class CommonValidationsRestController {
     @GetMapping(value = "PhoneNumberValidationProvider", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseObject getPhoneNumberValidation(HttpServletRequest request) {
+        ResponseObject responseObject = new ResponseObject();
 
         String field = request.getParameter("fieldId");
         String phoneNumber = request.getParameter("value");
@@ -192,13 +187,14 @@ public class CommonValidationsRestController {
     @ResponseBody
     public ResponseObject validateSubjectNumberAndNationalId(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
+        ResponseObject responseObject = new ResponseObject();
 
         String fieldId = request.getParameter("fieldId");
         String number = request.getParameter("subjectNumber");
         String numberType = request.getParameter("numberType");
-        String STNumber = numberType.equals("STnumber") ? number : null;
-        String subjectNumber = numberType.equals("subjectNumber") ? number : null;
-        String nationalId = numberType.equals("nationalId") ? number : null;
+        String STNumber = "STnumber".equals(numberType) ? number : null;
+        String subjectNumber = "subjectNumber".equals(numberType) ? number : null;
+        String nationalId = "nationalId".equals(numberType) ? number : null;
 
         responseObject.setStatus(false);
         String queryResponse = "";

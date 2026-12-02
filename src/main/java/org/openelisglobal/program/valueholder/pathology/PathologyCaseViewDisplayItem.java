@@ -1,12 +1,15 @@
 package org.openelisglobal.program.valueholder.pathology;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.hl7.fhir.r4.model.Questionnaire;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
+import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
-import org.openelisglobal.program.valueholder.pathology.PathologyRequest.RequestStatus;
+import org.openelisglobal.systemuser.valueholder.SystemUser;
 
 public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
 
@@ -48,9 +51,9 @@ public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
 
     private List<IdValuePair> techniques;
 
-    private List<RequestDisplayBean> requests;
+    private List<RequestView> requests;
 
-    private List<IdValuePair> conclusions;
+    private List<ConclusionEntry> conclusions;
 
     private String conclusionText;
 
@@ -58,7 +61,89 @@ public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
 
     private String microscopyExam;
 
+    private String reviewNotes;
+
+    private boolean decalcificationRequired;
+
+    /**
+     * The name of every tissue type the case's cassettes hold, by dictionary id, so
+     * an entry retired after a cassette recorded it still reads as a name.
+     */
+    private Map<String, String> tissueTypeNames;
+
+    /**
+     * The name of every stain the case's slides carry, by dictionary id, so a stain
+     * retired after a slide recorded it still reads as a name.
+     */
+    private Map<String, String> stainNames;
+
     private List<PathologyReport> reports;
+
+    /**
+     * Who checked each slide's label against its block, and when, by slide id; a
+     * slide never checked is absent.
+     */
+    private Map<Integer, LabelVerificationView> labelVerifications;
+
+    /** Every stage the case entered, oldest first, as recorded by the server. */
+    private List<StageEventView> stageEvents;
+
+    /** The processor run written on the case's latest Processing entry. */
+    private String runReference;
+
+    /** Whether a case save would write a processor run now. */
+    private boolean runReferenceEditable;
+
+    /**
+     * Who last recorded each slide's stain status, and when, by slide id; a slide
+     * with no status recorded is absent.
+     */
+    private Map<Integer, SlideStampView> stainStamps;
+
+    /**
+     * Who recorded each slide's coverslip check, and when, by slide id; a slide not
+     * checked is absent.
+     */
+    private Map<Integer, SlideStampView> coverslipQcStamps;
+
+    /** The coverslipping batch written on the case's latest Coverslipping entry. */
+    private String coverslipRunReference;
+
+    /** Whether a case save would write a coverslipping batch now. */
+    private boolean coverslipRunReferenceEditable;
+
+    /**
+     * The stage the case would be sent on to, or null; worked out by the server so
+     * the screen and the move read the same rule.
+     */
+    private String nextStage;
+
+    /** The stage the case would be returned to, or null. */
+    private String previousStage;
+
+    /**
+     * Whether a release would be taken now, by the rule the release itself is
+     * refused on.
+     */
+    private boolean releasable;
+
+    /**
+     * The stage at which the findings are written on this deployment (FR-12.1).
+     */
+    private String readingStage;
+
+    /** Whether a save would take a change to the findings now. */
+    private boolean findingsOpen;
+
+    private boolean referredToIhc;
+
+    /** The immunohistochemistry case this case was referred to; null if none. */
+    private Integer ihcCaseId;
+
+    /**
+     * The tests already referred to immunohistochemistry on the order; never null.
+     */
+    private List<String> ihcReferredTestIds = List.of();
 
     public LocalDate getReceivedDate() {
         return receivedDate;
@@ -132,11 +217,11 @@ public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
         this.slides = slides;
     }
 
-    public List<IdValuePair> getConclusions() {
+    public List<ConclusionEntry> getConclusions() {
         return conclusions;
     }
 
-    public void setConclusions(List<IdValuePair> conclusions) {
+    public void setConclusions(List<ConclusionEntry> conclusions) {
         this.conclusions = conclusions;
     }
 
@@ -164,6 +249,30 @@ public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
         this.microscopyExam = microscopyExam;
     }
 
+    public boolean isDecalcificationRequired() {
+        return decalcificationRequired;
+    }
+
+    public void setDecalcificationRequired(boolean decalcificationRequired) {
+        this.decalcificationRequired = decalcificationRequired;
+    }
+
+    public Map<String, String> getTissueTypeNames() {
+        return tissueTypeNames;
+    }
+
+    public void setTissueTypeNames(Map<String, String> tissueTypeNames) {
+        this.tissueTypeNames = tissueTypeNames;
+    }
+
+    public Map<String, String> getStainNames() {
+        return stainNames;
+    }
+
+    public void setStainNames(Map<String, String> stainNames) {
+        this.stainNames = stainNames;
+    }
+
     public String getConclusionText() {
         return conclusionText;
     }
@@ -172,11 +281,11 @@ public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
         this.conclusionText = conclusionText;
     }
 
-    public List<RequestDisplayBean> getRequests() {
+    public List<RequestView> getRequests() {
         return requests;
     }
 
-    public void setRequests(List<RequestDisplayBean> requests) {
+    public void setRequests(List<RequestView> requests) {
         this.requests = requests;
     }
 
@@ -220,25 +329,220 @@ public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
         this.reports = reports;
     }
 
-    public static class RequestDisplayBean extends IdValuePair {
+    public Map<Integer, LabelVerificationView> getLabelVerifications() {
+        return labelVerifications;
+    }
 
-        public RequestDisplayBean(String id, String value) {
-            super(id, value);
+    public void setLabelVerifications(Map<Integer, LabelVerificationView> labelVerifications) {
+        this.labelVerifications = labelVerifications;
+    }
+
+    public List<StageEventView> getStageEvents() {
+        return stageEvents;
+    }
+
+    public void setStageEvents(List<StageEventView> stageEvents) {
+        this.stageEvents = stageEvents;
+    }
+
+    public String getRunReference() {
+        return runReference;
+    }
+
+    public void setRunReference(String runReference) {
+        this.runReference = runReference;
+    }
+
+    public boolean isRunReferenceEditable() {
+        return runReferenceEditable;
+    }
+
+    public void setRunReferenceEditable(boolean runReferenceEditable) {
+        this.runReferenceEditable = runReferenceEditable;
+    }
+
+    public Map<Integer, SlideStampView> getStainStamps() {
+        return stainStamps;
+    }
+
+    public void setStainStamps(Map<Integer, SlideStampView> stainStamps) {
+        this.stainStamps = stainStamps;
+    }
+
+    public Map<Integer, SlideStampView> getCoverslipQcStamps() {
+        return coverslipQcStamps;
+    }
+
+    public void setCoverslipQcStamps(Map<Integer, SlideStampView> coverslipQcStamps) {
+        this.coverslipQcStamps = coverslipQcStamps;
+    }
+
+    public String getCoverslipRunReference() {
+        return coverslipRunReference;
+    }
+
+    public void setCoverslipRunReference(String coverslipRunReference) {
+        this.coverslipRunReference = coverslipRunReference;
+    }
+
+    public boolean isCoverslipRunReferenceEditable() {
+        return coverslipRunReferenceEditable;
+    }
+
+    public void setCoverslipRunReferenceEditable(boolean coverslipRunReferenceEditable) {
+        this.coverslipRunReferenceEditable = coverslipRunReferenceEditable;
+    }
+
+    public String getNextStage() {
+        return nextStage;
+    }
+
+    public void setNextStage(String nextStage) {
+        this.nextStage = nextStage;
+    }
+
+    public String getPreviousStage() {
+        return previousStage;
+    }
+
+    public void setPreviousStage(String previousStage) {
+        this.previousStage = previousStage;
+    }
+
+    public boolean isReleasable() {
+        return releasable;
+    }
+
+    public void setReleasable(boolean releasable) {
+        this.releasable = releasable;
+    }
+
+    public String getReviewNotes() {
+        return reviewNotes;
+    }
+
+    public void setReviewNotes(String reviewNotes) {
+        this.reviewNotes = reviewNotes;
+    }
+
+    public String getReadingStage() {
+        return readingStage;
+    }
+
+    public void setReadingStage(String readingStage) {
+        this.readingStage = readingStage;
+    }
+
+    public boolean isFindingsOpen() {
+        return findingsOpen;
+    }
+
+    public void setFindingsOpen(boolean findingsOpen) {
+        this.findingsOpen = findingsOpen;
+    }
+
+    public boolean isReferredToIhc() {
+        return referredToIhc;
+    }
+
+    public void setReferredToIhc(boolean referredToIhc) {
+        this.referredToIhc = referredToIhc;
+    }
+
+    public Integer getIhcCaseId() {
+        return ihcCaseId;
+    }
+
+    public void setIhcCaseId(Integer ihcCaseId) {
+        this.ihcCaseId = ihcCaseId;
+    }
+
+    public List<String> getIhcReferredTestIds() {
+        return ihcReferredTestIds;
+    }
+
+    public void setIhcReferredTestIds(List<String> ihcReferredTestIds) {
+        this.ihcReferredTestIds = ihcReferredTestIds == null ? List.of() : ihcReferredTestIds;
+    }
+
+    /**
+     * One stage entry as the screen shows it: names and times already rendered, so
+     * nothing on the screen can offer the operator or a date as an input.
+     */
+    public record StageEventView(Integer id, String stage, String direction, String enteredAt, String enteredBy,
+            String completedAt, String completedBy, String reason, String runReference) {
+
+        /**
+         * Called inside the transaction that loaded the entry, since the operators are
+         * associations of the row.
+         */
+        public static StageEventView of(PathologyStageEvent event) {
+            return new StageEventView(event.getId(), event.getStage().name(), event.getDirection().name(),
+                    formatted(event.getEnteredAt()), nameOf(event.getEnteredBy()), formatted(event.getCompletedAt()),
+                    nameOf(event.getCompletedBy()), event.getReason(), event.getRunReference());
         }
 
-        public RequestDisplayBean(String id, String value, RequestStatus status) {
-            super(id, value);
-            this.status = status;
+        private static String formatted(Timestamp timestamp) {
+            return timestamp == null ? null : DateUtil.convertTimestampToStringDateAndConfiguredHourTime(timestamp);
         }
 
-        private RequestStatus status;
-
-        public RequestStatus getStatus() {
-            return status;
+        private static String nameOf(SystemUser user) {
+            return user == null ? null : user.getDisplayName();
         }
+    }
 
-        public void setStatus(RequestStatus status) {
-            this.status = status;
+    /**
+     * A slide label's check against its block: when, formatted as the stage entries
+     * are, and who, by name. The slide row itself carries only the user's id.
+     */
+    public record LabelVerificationView(String verifiedAt, String verifiedBy) {
+
+        /** The check on a slide, or null when its label was never checked. */
+        public static LabelVerificationView of(PathologySlide slide, SystemUser verifier) {
+            if (slide.getLabelVerifiedAt() == null) {
+                return null;
+            }
+            return new LabelVerificationView(
+                    DateUtil.convertTimestampToStringDateAndConfiguredHourTime(slide.getLabelVerifiedAt()),
+                    verifier == null ? null : verifier.getDisplayName());
         }
+    }
+
+    /**
+     * Who recorded something on a slide and when, formatted as the stage entries
+     * are; the slide row itself carries only the user's id.
+     *
+     * <p>
+     * The label check keeps its own {@link LabelVerificationView} with the same two
+     * values under other names, because existing screens, specs and an outside QA
+     * harness already read those names.
+     */
+    public record SlideStampView(String at, String by) {
+
+        /** The stamp, or null when nothing was recorded. */
+        public static SlideStampView of(Timestamp at, SystemUser by) {
+            if (at == null) {
+                return null;
+            }
+            return new SlideStampView(DateUtil.convertTimestampToStringDateAndConfiguredHourTime(at),
+                    by == null ? null : by.getDisplayName());
+        }
+    }
+
+    /**
+     * One bench request as the requests table shows it (FR-10.1), every name
+     * already rendered so the screen never composes one: the block or slide it
+     * names and the one that fulfilled it as the bench prints them, retired or not,
+     * the stain by name, and who raised it and when, formatted as the slide stamps
+     * are. Kind, priority and status are the names of their values. A request on
+     * file from before carries only its id, instruction and status.
+     *
+     * @param instruction what the bench is asked to do: the text as written, or for
+     *                    a request on file the name of the entry it was picked by
+     *                    (the stored value when no entry carries it)
+     */
+    public record RequestView(Integer id, String kind, Integer targetBlockId, Integer targetSlideId, String targetName,
+            String stainId, String stainName, String priority, String instruction, String status, String cancelReason,
+            Integer resultBlockId, Integer resultSlideId, String resultName, String raisedAt, String raisedBy) {
     }
 }
