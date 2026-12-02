@@ -290,7 +290,7 @@ async function ihcDashboardRows(page: Page, accessionNumber: string) {
     await expect(stageFilter).toHaveValue("All", { timeout: 1000 });
   }).toPass({ timeout: NAV_TIMEOUT });
   await page
-    .getByRole("searchbox", { name: "Search by LabNo or Family Name" })
+    .getByRole("searchbox", { name: "Search by Lab Number or Family Name" })
     .fill(accessionNumber);
   return page.getByRole("row").filter({ hasText: accessionNumber });
 }

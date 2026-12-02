@@ -14,12 +14,13 @@ import {
   TableCell,
   Pagination,
   Column,
-  TextInput,
   Checkbox,
   InlineNotification,
 } from "@carbon/react";
 import { Add } from "@carbon/react/icons";
 import { getFromOpenElisServer } from "../utils/Utils";
+import CustomDatePicker from "../common/CustomDatePicker";
+import CustomTimePicker from "../common/CustomTimePicker";
 import SampleType from "../addOrder/SampleType";
 import {
   applySampleTypeUpdate,
@@ -129,8 +130,8 @@ const EditSample = (props) => {
   };
 
   const handleChecked = (e, rowId) => {
-    var tests = [];
-    var updatedTests = [];
+    var tests;
+    var updatedTests;
     if (e.currentTarget.name === "removeSample") {
       tests = orderFormValues.existingTests;
       updatedTests = tests.map((test) => {
@@ -160,6 +161,33 @@ const EditSample = (props) => {
         existingTests: updatedTests,
       });
     }
+  };
+
+  const handleCollectionChange = (rowId, field, value) => {
+    const changedRow = orderFormValues.existingTests.find(
+      (test) => editTestRowId(test) === rowId,
+    );
+    if (!value || !changedRow || (changedRow[field] || "") === value) {
+      return;
+    }
+    const tubeRows = orderFormValues.existingTests.filter(
+      (test) => test.sampleItemId === changedRow.sampleItemId,
+    );
+    const tubeValue = (name) =>
+      tubeRows.map((test) => test[name]).find((current) => current) || "";
+    const collection = {
+      collectionDate: tubeValue("collectionDate"),
+      collectionTime: tubeValue("collectionTime"),
+      [field]: value,
+    };
+    setOrderFormValues({
+      ...orderFormValues,
+      existingTests: orderFormValues.existingTests.map((test) =>
+        test.sampleItemId === changedRow.sampleItemId
+          ? { ...test, ...collection, sampleItemChanged: true }
+          : test,
+      ),
+    });
   };
 
   const sampleTypeObject = (object) => {
@@ -226,21 +254,29 @@ const EditSample = (props) => {
     } else if (cell.info.header === "collectionDate") {
       return (
         <TableCell key={cell.id}>
-          <TextInput
+          <CustomDatePicker
             id={cell.id + cell.info.header}
             labelText=""
             value={cell.value}
-          ></TextInput>
+            updateStateValue={true}
+            disallowFutureDate={true}
+            onChange={(date) =>
+              handleCollectionChange(row.id, "collectionDate", date)
+            }
+          />
         </TableCell>
       );
     } else if (cell.info.header === "collectionTime") {
       return (
         <TableCell key={cell.id}>
-          <TextInput
+          <CustomTimePicker
             id={cell.id + cell.info.header}
             labelText=""
             value={cell.value}
-          ></TextInput>
+            onChange={(time) =>
+              handleCollectionChange(row.id, "collectionTime", time)
+            }
+          />
         </TableCell>
       );
     } else if (cell.info.header === "removeSample") {
