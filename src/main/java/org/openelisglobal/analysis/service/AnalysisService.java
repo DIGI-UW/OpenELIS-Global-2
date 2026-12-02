@@ -20,6 +20,13 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 public interface AnalysisService extends BaseObjectService<Analysis, String> {
     void getData(Analysis analysis);
 
+    /**
+     * A copy of the analysis as stored, to pass to {@code updateAgainst} after
+     * changing the loaded analysis in place. Take it before the first change: in
+     * the same session the audit's own re-read returns the changed instance.
+     */
+    Analysis getStoredCopy(String analysisId);
+
     Analysis getAnalysisById(String analysisId);
 
     List<Analysis> getAnalysisByTestDescriptionAndCompletedDateRange(List<String> descriptions, Date sqlDayOne,
