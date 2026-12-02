@@ -175,8 +175,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                 LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest", "no matching serviceRequest");
             }
 
-            if (serviceRequest != null && serviceRequest.hasSubject()
-                    && !GenericValidator.isBlankOrNull(serviceRequest.getSubject().getReferenceElement().getIdPart())) {
+            if (serviceRequest != null && FhirUtil.refersToPatient(serviceRequest.getSubject())) {
                 patient = localFhirClient.read() //
                         .resource(Patient.class) //
                         .withId(serviceRequest.getSubject().getReferenceElement().getIdPart()) //
@@ -228,7 +227,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                             .withId(serviceRequest.getLocationReferenceFirstRep().getReferenceElement().getIdPart()) //
                             .execute();
                     LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                            "found matching location " + referringOrganization.getIdElement().getIdPart());
+                            "found matching location " + location.getIdElement().getIdPart());
                 } catch (ResourceNotFoundException e) {
                     LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching location");
                 }
@@ -386,7 +385,9 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             org.openelisglobal.organization.valueholder.Organization organization = organizationService
                     .getOrganizationByFhirId(location.getIdElement().getIdPart());
             XMLUtil.appendKeyValue("fhir-id", location.getIdElement().getIdPart(), xml);
-            XMLUtil.appendKeyValue("id", organization.getId(), xml);
+            if (organization != null) {
+                XMLUtil.appendKeyValue("id", organization.getId(), xml);
+            }
         }
         xml.append("</location>");
     }
@@ -534,12 +535,15 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                     "panel matching loinc is: " + panel.getDescription());
 
             if (typeOfSample == null) {
-                typeOfSample = typeOfSampleService.getTypeOfSampleForPanelId(panel.getId()).get(0);
-                LogEvent.logDebug(this.getClass().getSimpleName(), "addToTestOrPanel",
-                        "typeOfSample matching for panel is: " + typeOfSample.getDescription());
-
+                List<TypeOfSample> panelTypes = typeOfSampleService.getTypeOfSampleForPanelId(panel.getId());
+                if (panelTypes != null && !panelTypes.isEmpty()) {
+                    typeOfSample = panelTypes.get(0);
+                    LogEvent.logDebug(this.getClass().getSimpleName(), "addToTestOrPanel",
+                            "typeOfSample matching for panel is: " + typeOfSample.getDescription());
+                }
             }
-            panels.add(new Request(panel.getPanelName(), loinc, typeOfSample.getLocalizedName()));
+            panels.add(new Request(panel.getPanelName(), loinc,
+                    typeOfSample == null ? "" : typeOfSample.getLocalizedName()));
         }
 
     }
@@ -624,6 +628,9 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
 
             if (panel != null) {
                 List<TypeOfSample> typeOfSamples = typeOfSampleService.getTypeOfSampleForPanelId(panel.getId());
+                if (typeOfSamples == null || typeOfSamples.isEmpty()) {
+                    continue;
+                }
                 boolean hasSingleSampleType = typeOfSamples.size() == 1;
                 TypeOfSample singleTypeOfSample = typeOfSamples.get(0);
 

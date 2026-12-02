@@ -57,7 +57,7 @@
         {
           "elementId": "menu_resultvalidation_routine",
           "displayKey": "sidenav.workflow.resultsValidation",
-          "actionURL": "/ResultValidation?type=&test=",
+          "actionURL": "/validation",
           "isActive": true,
           "openInNewWindow": false,
           "hideInOldUI": false,
@@ -179,15 +179,6 @@
                   "openInNewWindow": false,
                   "hideInOldUI": false,
                   "presentationOrder": 6
-                },
-                {
-                  "elementId": "menu_reports_whonet_export",
-                  "displayKey": "reports.export.whonet",
-                  "actionURL": "/Report?type=patient&report=ExportWHONETReportByDate",
-                  "isActive": true,
-                  "openInNewWindow": false,
-                  "hideInOldUI": false,
-                  "presentationOrder": 7
                 }
               ]
             }
@@ -365,7 +356,7 @@
             {
               "elementId": "menu_resultvalidation",
               "displayKey": "banner.menu.resultvalidation",
-              "actionURL": "/ResultValidation?type=&test=",
+              "actionURL": "/validation",
               "isActive": true,
               "openInNewWindow": false,
               "hideInOldUI": false,
