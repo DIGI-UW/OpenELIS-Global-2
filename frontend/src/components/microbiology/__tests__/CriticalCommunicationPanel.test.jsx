@@ -37,7 +37,12 @@ describe("CriticalCommunicationPanel", () => {
       getCriticalCommunications: vi.fn().mockResolvedValue([]),
     };
 
-    renderPanel(service, { projectedResultIds: ["result-1", "result-2"] });
+    renderPanel(service, {
+      projectedResults: [
+        { id: "result-1", label: "Blood culture panel - Organism" },
+        { id: "result-2", label: "Blood culture panel - Gram stain" },
+      ],
+    });
 
     await user.selectOptions(
       await screen.findByLabelText("Critical result target"),
@@ -45,10 +50,45 @@ describe("CriticalCommunicationPanel", () => {
     );
 
     expect(
-      screen.getByRole("option", { name: "result-1" }),
-    ).toBeInTheDocument();
+      screen.getByRole("option", { name: "Blood culture panel - Organism" }),
+    ).toHaveValue("result-1");
     expect(
-      screen.getByRole("option", { name: "result-2" }),
+      screen.getByRole("option", { name: "Blood culture panel - Gram stain" }),
+    ).toHaveValue("result-2");
+    expect(
+      screen.queryByRole("option", { name: "result-1" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers result and isolate targets only when the case has one", async () => {
+    renderPanel({ getCriticalCommunications: vi.fn().mockResolvedValue([]) });
+
+    const targets = await screen.findByLabelText("Critical result target");
+    expect([...targets.options].map((option) => option.value)).toEqual([
+      "CASE",
+      "SAMPLE_ITEM",
+    ]);
+  });
+
+  it("locks a communication opened from a result entry point to that result", async () => {
+    renderPanel(
+      { getCriticalCommunications: vi.fn().mockResolvedValue([]) },
+      {
+        projectedResults: [
+          { id: "result-1", label: "Blood culture panel - Organism" },
+        ],
+        entryTargetType: "RESULT",
+        entryTargetId: "result-1",
+      },
+    );
+
+    const targets = await screen.findByLabelText("Critical result target");
+    expect(targets).toBeDisabled();
+    expect(targets).toHaveValue("RESULT");
+    expect(screen.getByLabelText("Target record")).toBeDisabled();
+    expect(screen.getByLabelText("Target record")).toHaveValue("result-1");
+    expect(
+      screen.getByRole("option", { name: "Blood culture panel - Organism" }),
     ).toBeInTheDocument();
   });
 

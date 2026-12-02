@@ -30,7 +30,7 @@ const CriticalCommunicationPanel = ({
   isReadOnly = false,
   sampleItemId,
   isolates = [],
-  projectedResultIds = [],
+  projectedResults = [],
   entryTargetType = "",
   entryTargetId = "",
   service = MicrobiologyService,
@@ -66,10 +66,10 @@ const CriticalCommunicationPanel = ({
       }));
     }
     if (effectiveTargetType === "RESULT") {
-      return projectedResultIds.map((id) => ({ id, label: id }));
+      return projectedResults;
     }
     return [];
-  }, [effectiveTargetType, isolates, projectedResultIds]);
+  }, [effectiveTargetType, isolates, projectedResults]);
   const defaultTargetId =
     effectiveTargetType === "CASE"
       ? caseId
@@ -215,7 +215,12 @@ const CriticalCommunicationPanel = ({
                 setTargetId("");
               }}
             >
-              {TARGET_TYPES.map((type) => (
+              {TARGET_TYPES.filter(
+                (type) =>
+                  targetLocked ||
+                  ((type !== "RESULT" || projectedResults.length > 0) &&
+                    (type !== "ISOLATE" || isolates.length > 0)),
+              ).map((type) => (
                 <SelectItem
                   key={type}
                   value={type}
