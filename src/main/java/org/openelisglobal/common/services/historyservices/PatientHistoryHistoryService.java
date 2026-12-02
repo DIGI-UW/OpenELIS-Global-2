@@ -90,9 +90,12 @@ public class PatientHistoryHistoryService extends AbstractHistoryService {
 
     @Override
     protected void addInsertion(History history, List<AuditTrailItem> items) {
-        ObservationHistory observation = new ObservationHistory();
-        observation.setId(history.getReferenceId());
-        observation = observationHistoryService.getById(observation);
+        ObservationHistory observation = null;
+        if (OBSERVATION_HISTORY_TABLE_ID.equals(history.getReferenceTable())) {
+            observation = new ObservationHistory();
+            observation.setId(history.getReferenceId());
+            observation = observationHistoryService.getById(observation);
+        }
         if (observation != null) {
             identifier = ObservationHistoryTypeMap.getInstance()
                     .getTypeFromId(observation.getObservationHistoryTypeId());
