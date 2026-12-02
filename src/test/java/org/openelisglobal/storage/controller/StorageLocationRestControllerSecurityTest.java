@@ -24,6 +24,7 @@ import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.security.SecuritySliceMockMvcTest;
 import org.openelisglobal.storage.dao.SampleStorageAssignmentDAO;
 import org.openelisglobal.storage.service.CodeGenerationService;
+import org.openelisglobal.storage.service.CodeValidationService;
 import org.openelisglobal.storage.service.StorageDashboardService;
 import org.openelisglobal.storage.service.StorageDeviceService;
 import org.openelisglobal.storage.service.StorageLocationService;
@@ -192,6 +193,11 @@ public class StorageLocationRestControllerSecurityTest extends SecuritySliceMock
         @Bean
         CodeGenerationService codeGenerationService() {
             return mock(CodeGenerationService.class);
+        }
+
+        @Bean
+        CodeValidationService codeValidationService() {
+            return mock(CodeValidationService.class);
         }
 
         @Bean
