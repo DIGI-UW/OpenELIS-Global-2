@@ -960,3 +960,24 @@ it("Add reading shows a refused save inside the dialog", async () => {
     await within(dialog).findByText("Select an active dictionary option."),
   ).toBeInTheDocument();
 });
+it("Edit inoculated time shows a refused positive time inside the dialog", async () => {
+  const service = api([
+    { ...row, outcome: "GROWTH", positiveAt: row.incubationEnds },
+  ]);
+  service.cultureAction.mockRejectedValue({
+    response: { message: "MICROBIOLOGY_CULTURE_POSITIVE_TIME" },
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit inoculated time" }),
+  );
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Save", exact: true }),
+  );
+  expect(
+    await within(dialog).findByText(
+      "Positive time must be between inoculation and now.",
+    ),
+  ).toBeInTheDocument();
+});

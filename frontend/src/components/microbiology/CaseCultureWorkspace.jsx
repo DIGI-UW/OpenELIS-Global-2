@@ -88,12 +88,21 @@ function CultureActionForm({
   const t = (key, values) =>
     intl.formatMessage({ id: `microbiology.culture.${key}` }, values);
   const [draft, setDraft] = useState(action.draft);
-  const errorField = {
-    MICROBIOLOGY_CULTURE_POSITIVE_TIME: "positiveAt",
-    MICROBIOLOGY_CULTURE_INOCULATED_TIME: "inoculatedAt",
-    MICROBIOLOGY_CULTURE_PARENT_TIME: "inoculatedAt",
-    MICROBIOLOGY_CULTURE_FIRST_READING_LOCK: "inoculatedAt",
-  }[error];
+  const timeField =
+    action.kind === "positive-time" || draft.outcome === "GROWTH"
+      ? "positiveAt"
+      : ["inoculate", "inoculated-time"].includes(action.kind)
+        ? "inoculatedAt"
+        : null;
+  const errorField =
+    {
+      MICROBIOLOGY_CULTURE_POSITIVE_TIME: "positiveAt",
+      MICROBIOLOGY_CULTURE_INOCULATED_TIME: "inoculatedAt",
+      MICROBIOLOGY_CULTURE_PARENT_TIME: "inoculatedAt",
+      MICROBIOLOGY_CULTURE_FIRST_READING_LOCK: "inoculatedAt",
+    }[error] === timeField
+      ? timeField
+      : null;
   const eligibleRows = rows.filter(
     (row) =>
       !row.receivedIsolate &&
