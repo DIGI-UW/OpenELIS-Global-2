@@ -242,7 +242,7 @@ describe("AnalyserResults", () => {
   it("shows the specimen ID the instrument sent when it differs from the accession", () => {
     renderResults([matched("4001", 1, { instrumentSpecimenId: "ACC-1-2" })]);
     expect(screen.getByTestId("InstrumentSpecimenId")).toHaveTextContent(
-      "Instrument sent: ACC-1-2",
+      "Analyzer sent: ACC-1-2",
     );
   });
 
@@ -419,7 +419,7 @@ describe("AnalyserResults", () => {
     ]);
     expect(
       await screen.findByText(
-        "A control for this test failed in this run, so the value is held and cannot be saved here.",
+        "QC for this test failed in this run, so the value is held and cannot be saved here. The run shows which control, blank or duplicate failed.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the run" })).toHaveAttribute(
@@ -440,7 +440,7 @@ describe("AnalyserResults", () => {
     ]);
     expect(
       await screen.findByText(
-        "This test requires a control on every run, and none is recorded in this run, so the value is held and cannot be saved here.",
+        "This run lacks QC this test requires on every run, so the value is held and cannot be saved here. The run shows what is missing.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the run" })).toHaveAttribute(
@@ -774,7 +774,7 @@ describe("AnalyserResults", () => {
     ]);
 
     const reported = await screen.findByTestId("instrument-reported-1005");
-    expect(reported).toHaveTextContent("Instrument reported");
+    expect(reported).toHaveTextContent("Analyzer reported");
     expect(reported).toHaveTextContent("Flag: H");
     expect(reported).toHaveTextContent(
       "Assay: Xpert HIV-1 Viral Load, version 4",
