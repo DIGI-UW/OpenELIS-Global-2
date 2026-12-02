@@ -413,6 +413,15 @@ public class SampleServiceImpl extends AuditableBaseObjectServiceImpl<Sample, St
 
     @Override
     @Transactional(readOnly = true)
+    public Sample getStoredCopy(String sampleId) {
+        Sample storedState = new Sample();
+        storedState.setId(sampleId);
+        getBaseObjectDAO().getData(storedState);
+        return storedState;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<Sample> getConfirmationSamplesReceivedInDateRange(Date receivedDateStart, Date receivedDateEnd) {
         return getBaseObjectDAO().getConfirmationSamplesReceivedInDateRange(receivedDateStart, receivedDateEnd);
     }
@@ -449,6 +458,12 @@ public class SampleServiceImpl extends AuditableBaseObjectServiceImpl<Sample, St
     @Transactional(readOnly = true)
     public String getLargestAccessionNumberWithPrefix(String prefix) {
         return getBaseObjectDAO().getLargestAccessionNumberWithPrefix(prefix);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Sample> getSamplesWithAccessionNumberStartingWith(String prefix, int max) {
+        return getBaseObjectDAO().getSamplesWithAccessionNumberStartingWith(prefix, max);
     }
 
     @Override
