@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.After;
@@ -15,6 +16,8 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.audittrail.action.workers.AuditTrailItem;
+import org.openelisglobal.common.services.historyservices.PatientHistoryHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
 import org.openelisglobal.observationhistorytype.service.ObservationHistoryTypeService;
@@ -348,6 +351,165 @@ public class TbSampleServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void persistTbData_existingPatient_recordsThePatientChangeInTheAuditTrail() {
+        clearUpdateHistory("PATIENT", "900");
+        SampleTbEntryForm form = createBaseForm();
+        form.setTbSubjectNumber(EXISTING_PATIENT_EXTERNAL_ID);
+        form.setPatientGender("F");
+
+        assertTrue(tbSampleService.persistTbData(form, null));
+
+        assertTrue("the patient's previous gender is in the audit trail",
+                updateHistory("PATIENT", "900").contains("<gender>M</gender>"));
+    }
+
+    @Test
+    public void persistTbData_existingSample_recordsTheSampleAndReferringSiteChangesInTheAuditTrail() {
+        Sample existingSample = sampleService.getSampleByAccessionNumber(EXISTING_SAMPLE_ACCESSION_NUMBER);
+        jdbcTemplate.update("INSERT INTO clinlims.organization (id, name, mls_sentinel_lab_flag, lastupdated)"
+                + " VALUES (101, 'Referring Site B', 'Y', now())");
+        jdbcTemplate.update("INSERT INTO clinlims.sample_organization (id, samp_id, org_id, lastupdated)"
+                + " VALUES (nextval('clinlims.sample_org_seq'), 900, 101, now())");
+        try {
+            clearUpdateHistory("SAMPLE", "900");
+            clearUpdateHistory("SAMPLE_ORGANIZATION", jdbcTemplate
+                    .queryForObject("SELECT id FROM clinlims.sample_organization WHERE samp_id = 900", String.class));
+            SampleTbEntryForm form = createBaseForm();
+            form.setSampleId(existingSample.getId());
+
+            assertTrue(tbSampleService.persistTbData(form, null));
+
+            assertTrue("the sample's previous collection date is in the audit trail",
+                    updateHistory("SAMPLE", "900").contains("<collectionDate>"));
+            String sampleOrganizationId = jdbcTemplate
+                    .queryForObject("SELECT id FROM clinlims.sample_organization WHERE samp_id = 900", String.class);
+            assertTrue("the previous referring site is in the audit trail",
+                    updateHistory("SAMPLE_ORGANIZATION", sampleOrganizationId).contains("101"));
+        } finally {
+            cleanFixtureSampleRows();
+            jdbcTemplate.update("DELETE FROM clinlims.organization WHERE id = 101");
+        }
+    }
+
+    @Test
+    public void persistTbData_existingSampleWithAPatientLink_updatesTheLinkAndRecordsItInTheAuditTrail() {
+        Sample existingSample = sampleService.getSampleByAccessionNumber(EXISTING_SAMPLE_ACCESSION_NUMBER);
+        ensureReferenceTable("SAMPLE_HUMAN");
+        String linkId = jdbcTemplate.queryForObject(
+                "INSERT INTO clinlims.sample_human (id, samp_id, patient_id,"
+                        + " lastupdated) VALUES (nextval('clinlims.sample_human_seq'), 900, 900, now()) RETURNING id",
+                String.class);
+        try {
+            clearUpdateHistory("SAMPLE_HUMAN", linkId);
+            SampleTbEntryForm form = createBaseForm();
+            form.setSampleId(existingSample.getId());
+
+            assertTrue(tbSampleService.persistTbData(form, null));
+
+            List<Map<String, Object>> links = jdbcTemplate
+                    .queryForList("SELECT id, patient_id FROM clinlims.sample_human WHERE samp_id = 900");
+            assertEquals("the sample keeps a single patient link", 1, links.size());
+            assertEquals(linkId, String.valueOf(links.get(0).get("id")));
+            assertEquals(patientService.getByExternalId(form.getTbSubjectNumber()).getId(),
+                    String.valueOf(links.get(0).get("patient_id")));
+            assertTrue("the previous patient link is in the audit trail",
+                    updateHistory("SAMPLE_HUMAN", linkId).contains("<patientId>900</patientId>"));
+        } finally {
+            cleanFixtureSampleRows();
+        }
+    }
+
+    @Test
+    public void persistTbData_resaveWithTheSameForm_keepsThePersonAndProviderAndRecordsNoChange() {
+        Sample existingSample = sampleService.getSampleByAccessionNumber(EXISTING_SAMPLE_ACCESSION_NUMBER);
+        ensureReferenceTable("PATIENT");
+        ensureReferenceTable("PERSON");
+        ensureReferenceTable("SAMPLE_HUMAN");
+        SampleTbEntryForm form = createBaseForm();
+        form.setSampleId(existingSample.getId());
+        try {
+            assertTrue(tbSampleService.persistTbData(form, null));
+            Patient patient = patientService.getByExternalId(form.getTbSubjectNumber());
+            String personId = patient.getPerson().getId();
+            String linkId = jdbcTemplate.queryForObject("SELECT id FROM clinlims.sample_human WHERE samp_id = 900",
+                    String.class);
+            String providerId = jdbcTemplate
+                    .queryForObject("SELECT provider_id FROM clinlims.sample_human WHERE samp_id = 900", String.class);
+            Integer persons = jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.person", Integer.class);
+            Integer providers = jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.provider", Integer.class);
+            Integer analyses = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM clinlims.analysis a"
+                            + " JOIN clinlims.sample_item si ON si.id = a.sampitem_id WHERE si.samp_id = 900",
+                    Integer.class);
+            clearUpdateHistory("PATIENT", patient.getId());
+            clearUpdateHistory("PERSON", personId);
+            clearUpdateHistory("SAMPLE_HUMAN", linkId);
+
+            assertTrue(tbSampleService.persistTbData(form, null));
+
+            assertEquals("the patient keeps its person", personId,
+                    patientService.getByExternalId(form.getTbSubjectNumber()).getPerson().getId());
+            assertEquals("the sample keeps its provider", providerId, jdbcTemplate
+                    .queryForObject("SELECT provider_id FROM clinlims.sample_human WHERE samp_id = 900", String.class));
+            assertEquals("no new person", persons,
+                    jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.person", Integer.class));
+            assertEquals("no new provider", providers,
+                    jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.provider", Integer.class));
+            assertEquals("the selected test is not ordered again", analyses,
+                    jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.analysis a JOIN clinlims.sample_item si"
+                            + " ON si.id = a.sampitem_id WHERE si.samp_id = 900", Integer.class));
+            assertEquals("", updateHistory("PATIENT", patient.getId()));
+            assertEquals("", updateHistory("PERSON", personId));
+            assertEquals("", updateHistory("SAMPLE_HUMAN", linkId));
+        } finally {
+            cleanFixtureSampleRows();
+        }
+    }
+
+    @Test
+    public void persistTbData_existingPatientWithANewName_updatesItsPersonAndRecordsTheOldName() {
+        ensureReferenceTable("PERSON");
+        SampleTbEntryForm form = createBaseForm();
+        assertTrue(tbSampleService.persistTbData(form, null));
+        String personId = patientService.getByExternalId(form.getTbSubjectNumber()).getPerson().getId();
+        clearUpdateHistory("PERSON", personId);
+        String previousFirstName = form.getPatientFirstName();
+
+        SampleTbEntryForm renamed = createBaseForm();
+        renamed.setTbSubjectNumber(form.getTbSubjectNumber());
+        renamed.setPatientFirstName("Renamed");
+        assertTrue(tbSampleService.persistTbData(renamed, null));
+
+        Patient patient = patientService.getByExternalId(form.getTbSubjectNumber());
+        assertEquals(personId, patient.getPerson().getId());
+        assertEquals("Renamed", patient.getPerson().getFirstName());
+        assertTrue("the previous first name is in the audit trail",
+                updateHistory("PERSON", personId).contains("<firstName>" + previousFirstName + "</firstName>"));
+    }
+
+    private void cleanFixtureSampleRows() {
+        jdbcTemplate.update("DELETE FROM clinlims.observation_history WHERE sample_id = 900");
+        jdbcTemplate.update("DELETE FROM clinlims.analysis WHERE sampitem_id = 900");
+        jdbcTemplate.update("DELETE FROM clinlims.sample_human WHERE samp_id = 900");
+        jdbcTemplate.update("DELETE FROM clinlims.sample_organization WHERE samp_id = 900");
+    }
+
+    private void clearUpdateHistory(String table, String referenceId) {
+        jdbcTemplate.update(
+                "DELETE FROM clinlims.history WHERE reference_id = ? AND reference_table ="
+                        + " (SELECT id FROM clinlims.reference_tables WHERE upper(name) = ?)",
+                Integer.valueOf(referenceId), table);
+    }
+
+    private String updateHistory(String table, String referenceId) {
+        return String.join("\n", jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h JOIN clinlims.reference_tables r"
+                        + " ON r.id = h.reference_table WHERE upper(r.name) = ? AND h.reference_id = ?"
+                        + " AND h.activity = 'U'",
+                String.class, table, Integer.valueOf(referenceId)));
+    }
+
+    @Test
     public void persistTbData_existingSample_updatesSample() {
         Sample existingSample = sampleService.getSampleByAccessionNumber(EXISTING_SAMPLE_ACCESSION_NUMBER);
         assertNotNull(existingSample);
@@ -358,16 +520,46 @@ public class TbSampleServiceTest extends BaseWebContextSensitiveTest {
         form.setRequestDate(PINNED_DATE);
         form.setReceivedDate(PINNED_DATE);
 
-        boolean result = tbSampleService.persistTbData(form, null);
-        assertTrue("Updating an existing sample should succeed", result);
+        try {
+            boolean result = tbSampleService.persistTbData(form, null);
+            assertTrue("Updating an existing sample should succeed", result);
 
-        form.setTbOrderReason("ReasonUpdated");
-        boolean updateResult = tbSampleService.persistTbData(form, null);
-        assertTrue("Subsequent update of existing sample should succeed", updateResult);
+            form.setTbOrderReason("ReasonUpdated");
+            boolean updateResult = tbSampleService.persistTbData(form, null);
+            assertTrue("Subsequent update of existing sample should succeed", updateResult);
 
-        List<ObservationHistory> obs = observationHistoryService
-                .getObservationHistoriesBySampleId(existingSample.getId());
-        assertEquals("Should maintain exactly 7 observation history records without duplication", 7, obs.size());
+            List<ObservationHistory> obs = observationHistoryService
+                    .getObservationHistoriesBySampleId(existingSample.getId());
+            assertEquals("Should maintain exactly 7 observation history records without duplication", 7, obs.size());
+        } finally {
+            cleanFixtureSampleRows();
+        }
+    }
+
+    @Test
+    public void persistTbData_existingSample_recordsTheObservationChangeInTheAuditTrail() {
+        Sample existingSample = sampleService.getSampleByAccessionNumber(EXISTING_SAMPLE_ACCESSION_NUMBER);
+        ensureReferenceTable("OBSERVATION_HISTORY");
+        SampleTbEntryForm form = createBaseForm();
+        form.setSampleId(existingSample.getId());
+        try {
+            assertTrue(tbSampleService.persistTbData(form, null));
+            String orderReasonId = jdbcTemplate.queryForObject("SELECT oh.id FROM clinlims.observation_history oh"
+                    + " JOIN clinlims.observation_history_type t ON t.id = oh.observation_history_type_id"
+                    + " WHERE oh.sample_id = 900 AND t.type_name = 'TbOrderReason'", String.class);
+            clearUpdateHistory("OBSERVATION_HISTORY", orderReasonId);
+
+            form.setTbOrderReason("ReasonUpdated");
+            assertTrue(tbSampleService.persistTbData(form, null));
+
+            assertEquals("ReasonUpdated",
+                    jdbcTemplate.queryForObject("SELECT value FROM clinlims.observation_history WHERE id = ?",
+                            String.class, Integer.valueOf(orderReasonId)));
+            assertTrue("the previous order reason is in the audit trail",
+                    updateHistory("OBSERVATION_HISTORY", orderReasonId).contains("<value>Reason1</value>"));
+        } finally {
+            cleanFixtureSampleRows();
+        }
     }
 
     @Test
@@ -419,5 +611,32 @@ public class TbSampleServiceTest extends BaseWebContextSensitiveTest {
             assertTrue(expected.typeName + " observation should be present with value '" + expected.expectedValue + "'",
                     found);
         }
+    }
+
+    @Test
+    public void persistTbData_newSample_orderAuditTrailShowsTheReferringSiteNotAnotherSamplesObservation() {
+        String otherSamplesValue = "Other sample's reason";
+        SampleTbEntryForm form = createBaseForm();
+        form.setTbOrderReason("999901");
+        form.setTbDiagnosticReason("999902");
+        form.setTbFollowupReason("999903");
+        form.setTbAspect("999904");
+        form.setSelectedTbMethod("999905");
+        assertTrue(tbSampleService.persistTbData(form, null));
+        Sample sample = sampleService.getSampleByAccessionNumber(form.getLabNo());
+        Integer siteRowId = jdbcTemplate.queryForObject("SELECT id FROM clinlims.sample_organization WHERE samp_id = ?",
+                Integer.class, Integer.valueOf(sample.getId()));
+        jdbcTemplate.update("INSERT INTO clinlims.observation_history (id, sample_id, patient_id,"
+                + " observation_history_type_id, value_type, value, lastupdated) SELECT ?, 900, 900, t.id, 'L', ?, now()"
+                + " FROM clinlims.observation_history_type t WHERE t.type_name = 'TbOrderReason'"
+                + " AND NOT EXISTS (SELECT 1 FROM clinlims.observation_history WHERE id = ?)", siteRowId,
+                otherSamplesValue, siteRowId);
+
+        List<AuditTrailItem> items = new PatientHistoryHistoryService(sample).getAuditTrailItems();
+
+        assertTrue("the referring site's insert shows the site",
+                items.stream().anyMatch(item -> "Referring Site A".equals(item.getNewValue())));
+        assertTrue("no row shows an observation the site row only shares an id with",
+                items.stream().noneMatch(item -> otherSamplesValue.equals(item.getNewValue())));
     }
 }

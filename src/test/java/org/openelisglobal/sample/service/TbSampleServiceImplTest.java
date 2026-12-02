@@ -3,6 +3,7 @@ package org.openelisglobal.sample.service;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -99,15 +100,19 @@ public class TbSampleServiceImplTest {
     }
 
     @Test
-    public void persistSampleData_whenSampleIdProvided_fetchesManagedSampleAndUpdates() {
+    public void persistSampleData_whenSampleIdProvided_updatesAgainstTheStoredSample() {
         Sample existingSample = new Sample();
         existingSample.setId("42");
         existingSample.setAccessionNumber("LAB-TB-001");
         existingSample.setDomain("H");
         existingSample.setStatusId("1");
 
+        Sample storedSample = new Sample();
+        storedSample.setId("42");
         when(sampleService.get("42")).thenReturn(existingSample);
-        when(sampleService.update(any(Sample.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(sampleService.getStoredCopy("42")).thenReturn(storedSample);
+        when(sampleService.updateAgainst(any(Sample.class), any(Sample.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         SampleTbEntryForm form = new SampleTbEntryForm();
         form.setSampleId("42");
@@ -120,7 +125,7 @@ public class TbSampleServiceImplTest {
 
         assertEquals("42", resultId);
         ArgumentCaptor<Sample> captor = ArgumentCaptor.forClass(Sample.class);
-        verify(sampleService).update(captor.capture());
+        verify(sampleService).updateAgainst(captor.capture(), eq(storedSample));
         Sample updated = captor.getValue();
         assertEquals("42", updated.getId());
         assertEquals("LAB-TB-001", updated.getAccessionNumber());
