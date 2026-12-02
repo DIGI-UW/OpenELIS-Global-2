@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class MicroAstReportChoiceService {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final MicroAstReportChoiceDAO choices;
     private final MicroAstReadingDAO readings;
     private final MicroAstRunDAO runs;
@@ -57,7 +58,7 @@ public class MicroAstReportChoiceService {
         for (var activity : activities.getByCaseId(caseId))
             if (MicroCaseActivityType.AST_NOT_PERFORMED_RECORDED.name().equals(activity.getActivityType()))
                 try {
-                    statements.put(new ObjectMapper().readTree(activity.getStructuredData()).get("isolateId").asText(),
+                    statements.put(JSON.readTree(activity.getStructuredData()).get("isolateId").asText(),
                             activity.getNote());
                 } catch (JsonProcessingException error) {
                     throw new IllegalStateException(error);

@@ -133,6 +133,7 @@ public class MicroPatientReportService {
                 form.cultures.add(new MicroPatientReportForm.Culture(row.getId(), row.getContainerIdentifier(),
                         row.getOutcome(), row.getOccurredAt(), row.getOutcomeAt(),
                         MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt())));
+        var astNotPerformed = choices.getAstNotPerformedStatements(caseId);
         for (var isolate : isolates.getByCaseId(caseId)) {
             if (isolate.getCancelledAt() != null || !"CONFIRMED".equals(isolate.getIdentificationStatus())
                     || isolate.getOrganismId() == null)
@@ -157,6 +158,9 @@ public class MicroPatientReportService {
                                 .add(new MicroPatientReportForm.Note(text, null, null, "DRUG", reading.getId(), true)));
             }
             rows.sort(Comparator.comparing(MicroPatientReportForm.Susceptibility::agent));
+            if (selectedReadings.isEmpty() && astNotPerformed.containsKey(isolate.getId()))
+                form.notes.add(new MicroPatientReportForm.Note(astNotPerformed.get(isolate.getId()), null, null, "AST",
+                        isolate.getId(), true));
             form.validatedResults += rows.size();
             form.isolates.add(new MicroPatientReportForm.Isolate(isolate.getId(), isolate.getIsolateLabel(),
                     organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,

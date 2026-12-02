@@ -84,6 +84,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     @Autowired
     private MicroReportReleaseService releases;
     @Autowired
+    private MicroCaseAmendmentService amendments;
+    @Autowired
     private org.openelisglobal.organization.service.OrganizationService organizationService;
     @Autowired
     private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
@@ -520,6 +522,36 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
                 reason(isolate, "NOT_REQUESTED", null, null)));
         assertNotEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+    }
+
+    @Test
+    public void theReportStatesWhyAnIsolateHasNoSusceptibilityUntilAnAmendmentAddsResults() {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        releases.releaseFinal(c.getId(), validator, List.of(), reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        String statement = "Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".";
+        var report = reports.preview(c.getId());
+        assertTrue(report.notes.stream().anyMatch(n -> "AST".equals(n.targetType()) && isolate.equals(n.targetId())
+                && statement.equals(n.text()) && n.fromRule()));
+        var rows = MicroPatientReportRows.of(report);
+        int at = rows.stream().map(r -> r.getText()).toList().indexOf(statement);
+        var headings = rows.subList(0, at).stream().filter(r -> r.getHeading() != null).toList();
+        assertEquals(3, headings.size());
+
+        amendments.openAmendment(c.getId(), "Results returned by the reference laboratory", validator);
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        releases.releaseAmended(c.getId(), validator);
+        em.flush();
+        em.clear();
+        var amended = reports.preview(c.getId());
+        assertEquals(2, amended.isolates.get(0).susceptibilities().size());
+        assertTrue(amended.notes.stream().noneMatch(n -> "AST".equals(n.targetType())));
+        var issued = versions.getVersions(c.getId());
+        assertTrue(issued.get(0).getContent().contains(statement));
+        assertFalse(issued.get(1).getContent().contains(statement));
     }
 
     @Test

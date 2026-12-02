@@ -89,6 +89,7 @@ export function MicrobiologyReportBlock({ report }) {
         )}
         {report.isolates.map((isolate) => (
           <React.Fragment key={isolate.id}>
+            {notesFor("AST", isolate.id)}
             <TableContainer
               title={`${isolate.label}: ${isolate.organism}`}
               description={

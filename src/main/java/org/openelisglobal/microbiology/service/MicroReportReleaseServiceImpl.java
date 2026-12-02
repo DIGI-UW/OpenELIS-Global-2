@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MicroReportReleaseServiceImpl implements MicroReportReleaseService {
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @org.springframework.beans.factory.annotation.Autowired
     private MicroCaseAuthorizationService authorization;
@@ -196,7 +197,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             activity.setPerformedBy(performedBy);
             activity.setNote(statement);
             try {
-                activity.setStructuredData(new ObjectMapper().writeValueAsString(data));
+                activity.setStructuredData(JSON.writeValueAsString(data));
             } catch (JsonProcessingException error) {
                 throw new IllegalStateException(error);
             }
