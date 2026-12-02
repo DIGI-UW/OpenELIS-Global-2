@@ -135,8 +135,8 @@ describe("AddSample test search (OGC-1387)", () => {
   test("each sample's specimen labels are numbered by its place on the form", () => {
     render(<Harness initialSamples={[emptySample(), emptySample()]} />);
 
-    expect(screen.getByText("Specimen labels sample 1")).toBeInTheDocument();
-    expect(screen.getByText("Specimen labels sample 2")).toBeInTheDocument();
+    expect(screen.getByText("Sample labels sample 1")).toBeInTheDocument();
+    expect(screen.getByText("Sample labels sample 2")).toBeInTheDocument();
   });
 
   test("changing the sample type clears the search and its results", () => {
@@ -311,14 +311,6 @@ describe("AddSample carries what the step shows (OGC-1388)", () => {
 });
 
 describe("AddSample when a request fails or is slow (OGC-1389)", () => {
-  const failing = (pattern) => (url, callback) => {
-    if (pattern.test(url)) {
-      callback(undefined);
-      return;
-    }
-    answerImmediately(url, callback);
-  };
-
   test("a failed test list keeps the step, names the sample type and retries", () => {
     let fail = true;
     utilsMock.getFromOpenElisServer.mockImplementation((url, callback) => {
