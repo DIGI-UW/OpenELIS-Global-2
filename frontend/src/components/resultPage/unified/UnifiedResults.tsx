@@ -681,6 +681,8 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       loadWorklist(undefined, null);
       return;
     }
+    // a patient worklist still loading must not fill the cleared table
+    worklistRequest.current++;
     setRows([]);
     setRowStates({});
     const urlState = new URLSearchParams(window.location.search);
@@ -1807,6 +1809,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                 datePickerType="single"
                 dateFormat={dayFirst ? "d/m/Y" : "m/d/Y"}
                 parseDate={parseFilterDate}
+                // shows a date restored from the URL, so leaving the field
+                // does not clear it
+                value={collectionDate}
                 onChange={(dates: Date[]) =>
                   commitFilterDate(dates && dates.length ? dates[0] : false)
                 }

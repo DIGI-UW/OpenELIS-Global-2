@@ -79,6 +79,11 @@ const sentCollectionDate = () => {
   );
 };
 
+const worklistRequests = () =>
+  utilsMock.getFromOpenElisServer.mock.calls
+    .map((c: any[]) => String(c[0]))
+    .filter((url) => url.startsWith("/rest/LogbookResults"));
+
 const pickTestDate = (typed: string) => {
   const date = screen.getByLabelText(/Test date/i);
   fireEvent.change(date, { target: { value: typed } });
@@ -152,6 +157,13 @@ describe("Test date filter on the unified worklist", () => {
     );
     renderPage();
 
+    expect(sentCollectionDate()).toBe("10/15/2026");
+    expect(worklistRequests()).toHaveLength(1);
+    // the field shows the restored date, so leaving it keeps the filter
+    const date = screen.getByLabelText(/Test date/i);
+    expect(date).toHaveValue("10/15/2026");
+    fireEvent.blur(date);
+    fireEvent.click(screen.getByRole("button", { name: /^Load results$/i }));
     expect(sentCollectionDate()).toBe("10/15/2026");
   });
 
