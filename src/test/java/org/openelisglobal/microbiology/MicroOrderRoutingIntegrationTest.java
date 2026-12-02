@@ -7,6 +7,7 @@ import jakarta.persistence.PersistenceContext;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
@@ -17,10 +18,15 @@ import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseRequestDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
+import org.openelisglobal.microbiology.form.MicroWorklistQueryForm;
+import org.openelisglobal.microbiology.form.MicroWorklistRowForm;
 import org.openelisglobal.microbiology.service.MicroCaseMembershipService;
 import org.openelisglobal.microbiology.service.MicroOrderRoutingService;
+import org.openelisglobal.microbiology.service.MicroWorklistService;
+import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
@@ -67,6 +73,8 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
     private org.openelisglobal.program.service.ProgramSampleService programSamples;
     @Autowired
     private org.openelisglobal.sample.service.SampleEditService sampleEdits;
+    @Autowired
+    private MicroWorklistService worklist;
     private Sample order;
     private org.openelisglobal.test.valueholder.Test test;
     private TypeOfSample type;
@@ -77,18 +85,80 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
     public void setUp() throws Exception {
         super.setUp();
         actor = fixtures.defaultUserId();
-        order = new Sample();
-        order.setAccessionNumber("V2-" + UUID.randomUUID().toString().substring(0, 12));
-        order.setEnteredDate(Date.valueOf("2026-01-02"));
-        order.setStatusId(fixtures.ensureSampleEnteredStatus());
-        order.setSysUserId(actor);
-        orders.insert(order);
+        order = newOrder(OrderPriority.ROUTINE);
         type = fixtures.getOrCreateActiveSampleType();
         test = em.find(org.openelisglobal.test.valueholder.Test.class, fixtures.createCatalogTest().getId());
         test.setTestSection(fixtures.createLabUnit());
         test.setOpensMicrobiologyCase(true);
         test.setMicrobiologyCaseRole("DIRECT");
         em.flush();
+    }
+
+    private Sample newOrder(OrderPriority priority) {
+        Sample created = new Sample();
+        created.setAccessionNumber("V2-" + UUID.randomUUID().toString().substring(0, 12));
+        created.setEnteredDate(Date.valueOf("2026-01-02"));
+        created.setStatusId(fixtures.ensureSampleEnteredStatus());
+        created.setPriority(priority);
+        created.setSysUserId(actor);
+        orders.insert(created);
+        return created;
+    }
+
+    private MicroCase routedCase(OrderPriority priority) {
+        order = newOrder(priority);
+        request(test.getId());
+        routing.routeOrder(order, actor);
+        return cases.getByOrder(order.getId()).getFirst();
+    }
+
+    @Test
+    public void aStatOrdersCaseReadsStatAndLeadsTheWorklist() {
+        MicroCase routine = routedCase(OrderPriority.ROUTINE);
+        MicroCase stat = routedCase(OrderPriority.STAT);
+        em.flush();
+        em.clear();
+        MicroWorklistQueryForm query = new MicroWorklistQueryForm();
+        query.permittedLabUnitIds = Set.of(test.getTestSection().getId());
+
+        List<MicroWorklistRowForm> rows = worklist.getWorklistPage(query).rows;
+
+        assertEquals(List.of(stat.getId(), routine.getId()), rows.stream().map(row -> row.caseId).toList());
+        assertEquals("STAT", rows.get(0).priority);
+        assertEquals("HIGH", rows.get(0).urgency);
+        assertEquals("ROUTINE", rows.get(1).priority);
+    }
+
+    @Test
+    public void aCaseFollowsItsOrderWhenTheOrderIsModifiedToStat() {
+        MicroCase routed = routedCase(OrderPriority.ROUTINE);
+        var form = new org.openelisglobal.sample.form.SampleEditForm();
+        form.setAccessionNumber(order.getAccessionNumber());
+        var orderFields = new org.openelisglobal.sample.bean.SampleOrderItem();
+        orderFields.setPriority(OrderPriority.STAT);
+        form.setSampleOrderItems(orderFields);
+
+        sampleEdits.editSample(form, new org.springframework.mock.web.MockHttpServletRequest(), order, false, actor);
+        em.flush();
+        em.clear();
+
+        assertEquals("STAT", cases.get(routed.getId()).orElseThrow().getPriority());
+    }
+
+    @Test
+    public void aCaseReadsItsOrderThroughItsSampleItemAndRoutineWithNoOrder() {
+        SampleItem specimen = fixtures.createSampleWithSampleItem("PRI");
+        specimen.getSample().setPriority(OrderPriority.STAT);
+        MicroCase throughSpecimen = new MicroCase();
+        throughSpecimen.setSampleItemId(specimen.getId());
+        cases.insert(throughSpecimen);
+        MicroCase orphan = new MicroCase();
+        cases.insert(orphan);
+        em.flush();
+        em.clear();
+
+        assertEquals("STAT", cases.get(throughSpecimen.getId()).orElseThrow().getPriority());
+        assertEquals("ROUTINE", cases.get(orphan.getId()).orElseThrow().getPriority());
     }
 
     private SampleTypeRequest request(String ids) {
