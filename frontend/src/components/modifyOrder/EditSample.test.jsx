@@ -10,12 +10,27 @@ import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
 import EditSample from "./EditSample";
 
-const { sampleTypeProps } = vi.hoisted(() => ({ sampleTypeProps: [] }));
+const { sampleTypeProps, pickerProps } = vi.hoisted(() => ({
+  sampleTypeProps: [],
+  pickerProps: [],
+}));
 
 vi.mock("../addOrder/SampleType", () => ({
   default: (props) => {
     sampleTypeProps.push(props);
     return <div />;
+  },
+}));
+vi.mock("../common/CustomDatePicker", () => ({
+  default: (props) => {
+    pickerProps.push({ kind: "date", ...props });
+    return <input id={props.id} readOnly value={props.value || ""} />;
+  },
+}));
+vi.mock("../common/CustomTimePicker", () => ({
+  default: (props) => {
+    pickerProps.push({ kind: "time", ...props });
+    return <input id={props.id} readOnly value={props.value || ""} />;
   },
 }));
 vi.mock("../utils/Utils", async (importOriginal) => {
@@ -66,6 +81,120 @@ describe("EditSample current tests", () => {
       ),
     ).toBe(false);
     errors.mockRestore();
+  });
+});
+
+describe("EditSample collection date and time (OGC-1681)", () => {
+  const row = (analysisId, sampleItemId, accessionNumber) => ({
+    ...test(analysisId, "Test " + analysisId, accessionNumber),
+    analysisId,
+    sampleItemId,
+    collectionDate: "11/30/2026",
+    collectionTime: "08:00",
+  });
+
+  const renderRows = (
+    setOrderFormValues,
+    existingTests = [
+      row("276", "291", "DEV01260000000000454-2"),
+      row("277", "291", ""),
+      row("315", "312", "DEV01260000000000454-3"),
+    ],
+  ) => {
+    window.scrollTo = vi.fn();
+    pickerProps.length = 0;
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <EditSample
+          samples={[]}
+          setSamples={vi.fn()}
+          orderFormValues={{
+            existingTests,
+            possibleTests: [],
+          }}
+          setOrderFormValues={setOrderFormValues}
+          error={() => null}
+        />
+      </IntlProvider>,
+    );
+  };
+  const firstPicker = (kind) => pickerProps.find((p) => p.kind === kind);
+
+  it("gives every row of the edited sample the new date and marks it changed", () => {
+    const setOrderFormValues = vi.fn();
+    renderRows(setOrderFormValues);
+
+    firstPicker("date").onChange("11/28/2026");
+
+    const saved = setOrderFormValues.mock.calls.at(-1)[0].existingTests;
+    expect(
+      saved.map((t) => [
+        t.analysisId,
+        t.collectionDate,
+        Boolean(t.sampleItemChanged),
+      ]),
+    ).toEqual([
+      ["276", "11/28/2026", true],
+      ["277", "11/28/2026", true],
+      ["315", "11/30/2026", false],
+    ]);
+  });
+
+  it("marks nothing changed when a picker reports the value the sample already has", () => {
+    const setOrderFormValues = vi.fn();
+    renderRows(setOrderFormValues);
+
+    firstPicker("time").onChange("08:00");
+    firstPicker("date").onChange("11/30/2026");
+
+    expect(setOrderFormValues).not.toHaveBeenCalled();
+  });
+
+  // The server fills the date and time on a tube's first row only.
+  const datedOnTheFirstRowOnly = () => [
+    row("276", "291", "DEV01260000000000231-1"),
+    { ...row("277", "291", ""), collectionDate: "", collectionTime: "" },
+    { ...row("278", "291", ""), collectionDate: "", collectionTime: "" },
+  ];
+  const collectionOf = (setOrderFormValues) =>
+    setOrderFormValues.mock.calls
+      .at(-1)[0]
+      .existingTests.map((t) => [t.collectionDate, t.collectionTime]);
+
+  it("keeps the tube's date when only the time changes on a later row", () => {
+    const setOrderFormValues = vi.fn();
+    renderRows(setOrderFormValues, datedOnTheFirstRowOnly());
+
+    pickerProps.filter((p) => p.kind === "time")[2].onChange("10:15");
+
+    expect(collectionOf(setOrderFormValues)).toEqual([
+      ["11/30/2026", "10:15"],
+      ["11/30/2026", "10:15"],
+      ["11/30/2026", "10:15"],
+    ]);
+  });
+
+  it("keeps the tube's time when only the date changes", () => {
+    const setOrderFormValues = vi.fn();
+    renderRows(setOrderFormValues, datedOnTheFirstRowOnly());
+
+    firstPicker("date").onChange("11/26/2026");
+
+    expect(collectionOf(setOrderFormValues)).toEqual([
+      ["11/26/2026", "08:00"],
+      ["11/26/2026", "08:00"],
+      ["11/26/2026", "08:00"],
+    ]);
+  });
+
+  it("does not clear the stored date when the picker refuses or clears the input", () => {
+    const setOrderFormValues = vi.fn();
+    renderRows(setOrderFormValues, datedOnTheFirstRowOnly());
+
+    firstPicker("date").onChange("");
+    firstPicker("time").onChange("");
+
+    expect(setOrderFormValues).not.toHaveBeenCalled();
   });
 });
 

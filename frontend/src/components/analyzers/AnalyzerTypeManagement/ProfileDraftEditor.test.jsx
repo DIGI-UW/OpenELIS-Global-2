@@ -257,7 +257,7 @@ it("reloads saved recognition before a subsequent full-profile edit", async () =
       callback(recognition());
     },
   );
-  changeText(screen.getByLabelText("Specimen ID prefix"), "CONTROL-");
+  changeText(screen.getByLabelText("Sample ID prefix"), "CONTROL-");
   expect(screen.getByLabelText("Filename pattern")).toBeDisabled();
   await userEvent.click(
     screen.getByRole("button", { name: "Save control recognition" }),
@@ -487,10 +487,7 @@ it("creates, saves, reopens, recognizes controls and explicitly publishes a new 
       name: messages["analyzerType.recognition.condition.add"],
     }),
   );
-  changeText(
-    screen.getByRole("textbox", { name: "Specimen ID prefix" }),
-    "QC-",
-  );
+  changeText(screen.getByRole("textbox", { name: "Sample ID prefix" }), "QC-");
   expect(
     screen.queryByText("Save control recognition before publishing."),
   ).toBeNull();
@@ -769,7 +766,7 @@ it.each(["ASTM", "HL7"])(
     await choose("Sends orders to the analyzer", "false");
     await choose("Supports a connection test", "true");
     await replace("Manufacturer", "Synthetic manufacturer");
-    await replace("Instrument name in messages", "SYNTHETIC");
+    await replace("Analyzer name in messages", "SYNTHETIC");
     await replace("Analyzer identifier pattern", "^SYNTHETIC$");
     await replace(
       "Protocol version",

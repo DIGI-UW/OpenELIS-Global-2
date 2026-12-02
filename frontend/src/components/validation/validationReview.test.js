@@ -7,7 +7,6 @@ import {
   NOTE_CONTEXT_MODIFICATION,
   NOTE_CONTEXT_VALIDATION,
   NOTE_EXTERNAL,
-  NOTE_INTERNAL,
   actionPayload,
   componentRowsFor,
   displayResult,
@@ -197,7 +196,7 @@ describe("isStaleResponse (OGC-1030)", () => {
       "label.validation.review.error.rejectionDisabled",
     );
     expect(errorMessageKey({ error: "qcHold" })).toBe(
-      "label.validation.review.error.qcHeld",
+      "label.validation.review.error.qcHeldQc",
     );
   });
 });
