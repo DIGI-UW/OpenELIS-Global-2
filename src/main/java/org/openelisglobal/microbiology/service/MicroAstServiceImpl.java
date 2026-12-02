@@ -940,6 +940,12 @@ public class MicroAstServiceImpl implements MicroAstService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<MicroAstReading> getReadingHistoryForRun(String runId) {
+        return readingDAO.getAllByRunId(runId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<MicroAstRunAntibiotic> getOrderedAntibioticsForRun(String runId) {
         return runAntibioticDAO.getByRunId(runId);
     }

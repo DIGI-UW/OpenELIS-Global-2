@@ -88,6 +88,8 @@ public interface MicroAstService {
 
     MicroAstReading markEnteredInError(String readingId, String reason, String performedBy);
 
+    List<MicroAstReading> getReadingHistoryForRun(String runId);
+
     MicroAstRun selectReportableRun(String runId, String performedBy);
 
     List<MicroAstRun> getRunsForIsolate(String isolateId);

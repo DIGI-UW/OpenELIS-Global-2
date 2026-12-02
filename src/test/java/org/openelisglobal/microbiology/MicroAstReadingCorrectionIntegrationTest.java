@@ -235,4 +235,23 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         assertEquals("CANCELLED", shown.status);
         assertEquals(List.of(reading.getId()), shown.readings.stream().map(r -> r.id).toList());
     }
+
+    @Test
+    public void theRunListsAReadingEnteredInErrorOnlyInItsHistoryWithReasonAndUser() {
+        var run = start();
+        var correct = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
+        var mistyped = ast.recordReading(run.getId(), drug, new BigDecimal("44"), actor);
+        mark(mistyped, "Typed 44 instead of 4");
+        em.flush();
+        em.clear();
+        var shown = workspace.get(microCase.getId(), actor).isolates.stream().flatMap(i -> i.runs().stream())
+                .filter(r -> r.id.equals(run.getId())).findFirst().orElseThrow();
+        assertEquals(List.of(correct.getId()), shown.readings.stream().map(r -> r.id).toList());
+        assertEquals(List.of(mistyped.getId()), shown.enteredInError.stream().map(r -> r.id).toList());
+        var history = shown.enteredInError.get(0);
+        assertEquals("Typed 44 instead of 4", history.enteredInErrorReason);
+        assertEquals(actor, history.enteredInErrorBy);
+        assertNotNull(history.enteredInErrorByDisplay);
+        assertNotNull(history.enteredInErrorAt);
+    }
 }

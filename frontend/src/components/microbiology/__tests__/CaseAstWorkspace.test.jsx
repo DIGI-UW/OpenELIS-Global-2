@@ -1239,3 +1239,55 @@ it("words an expert rule override from the rule, not from the stored audit reaso
     screen.queryByText("Expert rule: Klebsiella, Ampicillin always R"),
   ).not.toBeInTheDocument();
 });
+
+it("marks a manual reading entered in error with a required reason", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].runs[0].readings = [
+    { ...reading("r-a", "a", 44), source: "MANUAL_ENTRY" },
+    { ...reading("r-b", "b", 2), source: "ANALYZER_AUTO" },
+  ];
+  const service = show(data);
+  const actions = await screen.findAllByRole("button", {
+    name: t("action.entered-in-error"),
+  });
+  expect(actions).toHaveLength(1);
+  fireEvent.click(actions[0]);
+  const modal = screen.getByRole("dialog");
+  const reason = within(modal).getByLabelText(/^Reason/);
+  expect(reason).toHaveAttribute("aria-required", "true");
+  const save = within(modal).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  expect(save).toBeDisabled();
+  fireEvent.change(reason, { target: { value: "Typed 44 instead of 4" } });
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "entered-in-error",
+        readingId: "r-a",
+        reason: "Typed 44 instead of 4",
+      }),
+      false,
+    ),
+  );
+});
+
+it("keeps a reading entered in error in the run history, struck through with its reason", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].runs[0].enteredInError = [
+    {
+      ...reading("r-x", "a", 44),
+      enteredInErrorReason: "Typed 44 instead of 4",
+      enteredInErrorByDisplay: "Lab Tech",
+      enteredInErrorAt: "2026-10-01T11:00:00Z",
+    },
+  ];
+  show(data);
+  fireEvent.click(await screen.findByText(t("history")));
+  const entry = await screen.findByText(/Typed 44 instead of 4/);
+  expect(entry).toHaveTextContent("Lab Tech");
+  expect(entry.querySelector("s")).toHaveTextContent("Ampicillin: 44 ug/mL");
+});

@@ -43,6 +43,7 @@ const validationActions = [
 ];
 const reasons = [
   "cancel",
+  "entered-in-error",
   "override",
   "revert",
   "select",
@@ -283,6 +284,7 @@ export default function CaseAstWorkspace({
       setBusy(false);
     }
   };
+  // i18n-keys: microbiology.m6.action.*
   const button = (action, isolate, run, reading, antibioticId) => (
     <Button
       key={action}
@@ -315,6 +317,7 @@ export default function CaseAstWorkspace({
         draft.analyzerInstrumentId &&
         !draft.analyzerCardId.trim()));
   const errorKey =
+    // i18n-keys: microbiology.m6.error.*
     typeof error === "string" ? `microbiology.m6.error.${error}` : "";
   const errorMessage =
     errorKey && intl.messages[errorKey]
@@ -633,6 +636,15 @@ export default function CaseAstWorkspace({
                                       reading,
                                       agent.antibioticId,
                                     )}
+                                  {canEnter &&
+                                    reading?.source === "MANUAL_ENTRY" &&
+                                    editable &&
+                                    button(
+                                      "entered-in-error",
+                                      isolate,
+                                      run,
+                                      reading,
+                                    )}
                                   {canValidate &&
                                     reading &&
                                     editable &&
@@ -715,6 +727,24 @@ export default function CaseAstWorkspace({
                               </p>
                             ))}
                           </div>
+                        ))}
+                        {(run.enteredInError || []).map((reading) => (
+                          <p key={reading.id}>
+                            <s>
+                              {
+                                run.orderedAntibiotics.find(
+                                  (a) =>
+                                    a.antibioticId === reading.antibioticId,
+                                )?.antibioticName
+                              }
+                              : {reading.rawText ?? reading.rawValue}{" "}
+                              {reading.units}
+                            </s>{" "}
+                            · {t("enteredInError")}:{" "}
+                            {reading.enteredInErrorReason} ·{" "}
+                            {reading.enteredInErrorByDisplay} ·{" "}
+                            {labTimestamp(intl, reading.enteredInErrorAt)}
+                          </p>
                         ))}
                       </AccordionItem>
                     </Accordion>
@@ -1133,12 +1163,20 @@ export default function CaseAstWorkspace({
               <MacroTextArea
                 id="ast-reason"
                 context="MICROBIOLOGY_OVERRIDE_REASON"
+                {...requiredProps(draft.action === "entered-in-error")}
                 labelText={
-                  panelChanged
-                    ? intl.formatMessage({
-                        id: "microbiology.ast.panelAdjustmentReason",
-                      })
-                    : t("reason")
+                  panelChanged ? (
+                    intl.formatMessage({
+                      id: "microbiology.ast.panelAdjustmentReason",
+                    })
+                  ) : (
+                    <>
+                      {t("reason")}
+                      <RequiredMarker
+                        required={draft.action === "entered-in-error"}
+                      />
+                    </>
+                  )
                 }
                 value={draft.reason}
                 maxLength={4000}
