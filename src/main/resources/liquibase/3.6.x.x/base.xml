@@ -68,6 +68,29 @@
   <include relativeToChangelogFile="true" file="041-test-result-is-critical.xml"/>
   <!-- OGC-1669: order request and next visit dates stored as ISO dates -->
   <include relativeToChangelogFile="true" file="042-observation-dates-to-iso.xml"/>
+  <!-- OGC-1017: validation policy changes audited, and each automatic release recorded with its rule -->
+  <include relativeToChangelogFile="true" file="043-validation-policy-audit-auto-release.xml"/>
+  <!-- OGC-768: environmental order type (regulation-driven or ad-hoc) -->
+  <include relativeToChangelogFile="true" file="044-env-order-branch-observation-type.xml"/>
+  <!-- OGC-1200 slice 5b: the samples a Retest set aside, and the run confirmed as their retest -->
+  <include relativeToChangelogFile="true" file="045-result-run-retest.xml"/>
+  <!-- OGC-1200 slice 7: the run value an exception decision was taken on -->
+  <include relativeToChangelogFile="true" file="046-result-run-event-row.xml"/>
+  <!-- OGC-1200 slice 8: what each run of a test must carry (control required, warn or hold when missing) -->
+  <include relativeToChangelogFile="true" file="047-test-qc-policy.xml"/>
+  <!-- OGC-1200 slice 9a: a released workplan batch is a run -->
+  <include relativeToChangelogFile="true" file="048-result-run-batch.xml"/>
+  <include relativeToChangelogFile="true" file="049-result-run-of-one.xml"/>
+  <include relativeToChangelogFile="true" file="050-inventory-usage-fractional.xml"/>
+  <!-- OGC-1681: a cancelled sample item's status reads Cancelled, not Entered -->
+  <include relativeToChangelogFile="true" file="053-sample-canceled-display-key.xml"/>
+  <!-- OGC-1200 slice 10a: lab blanks and duplicates on a run, and what each run of a test must carry of them -->
+  <include relativeToChangelogFile="true" file="054-result-run-qc-item.xml"/>
+  <include relativeToChangelogFile="true" file="055-test-qc-policy-blank-duplicate.xml"/>
+  <!-- Durable attribution for manual Retry/Dismiss on undelivered analyzer results. -->
+  <include relativeToChangelogFile="true" file="056-analyzer-delivery-action.xml"/>
+  <!-- Seeds default 'retroci.dbs.sampleType' configuration in site_information for RetroCI mode. -->
+  <include relativeToChangelogFile="true" file="058-retroci-dbs-sample-type-config.xml"/>
 
   <!-- Read-only FHIR interface: explicit resource-type reader permissions -->
   <include relativeToChangelogFile="true" file="027-fhir-read-permissions.xml"/>
@@ -77,4 +100,8 @@
   <include relativeToChangelogFile="true" file="014-microbiology-case-result-entry.xml"/>
   <!-- M8 consumes the case structure and site routing above, including on fresh installs. -->
   <include file="liquibase/3.5.x.x/125-amr-v2-environmental-migration.xml"/>
+  <!-- #3983: remove legacy Reports-based WHONET export menu entry -->
+  <include relativeToChangelogFile="true" file="051-remove-legacy-whonet-export.xml"/>
+  <!-- #4596: last_updated on storage_location_print_history for BaseObject optimistic locking -->
+  <include relativeToChangelogFile="true" file="057-print-history-add-last-updated.xml"/>
 </databaseChangeLog>

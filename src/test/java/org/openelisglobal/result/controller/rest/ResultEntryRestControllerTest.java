@@ -781,7 +781,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                     .andExpect(jsonPath("$.testResult[0].analysisNotes[0].text").value("panel note"))
                     .andExpect(jsonPath("$.testResult[0].analysisNotes[0].noteType").value("I"))
                     .andExpect(jsonPath("$.testResult[0].analysisNotes[0].subject").value("Result Note"))
-                    .andExpect(jsonPath("$.testResult[0].analysisNotes[0].author").value("Doe,John"));
+                    .andExpect(jsonPath("$.testResult[0].analysisNotes[0].author").value("John Doe"));
         } finally {
             reset(displayList);
         }
@@ -1320,7 +1320,9 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
                 .content(saveBodyWithExtras("1", "3", "1", "90.0", currentToken("1"),
                         "\"note\":\"\",\"interpretation\":\"Fasting glucose within the reference range.\""))
-                .session(session)).andExpect(status().isOk());
+                .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.analysisNotes").isArray())
+                .andExpect(jsonPath("$.analysisNotes[?(@.subject == 'Interpretation')].text")
+                        .value("Fasting glucose within the reference range."));
 
         Integer notes = jdbc.queryForObject("SELECT count(*) FROM clinlims.note WHERE reference_id = 1"
                 + " AND note_type = 'E' AND subject = 'Interpretation'"

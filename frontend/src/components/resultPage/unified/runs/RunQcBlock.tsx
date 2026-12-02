@@ -16,8 +16,18 @@ import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
 } from "../../../utils/Utils";
-import { formatRunTime } from "./runFormat";
+import useSiteDateFormat from "../../../common/useSiteDateFormat";
+import {
+  describeControl,
+  missingQcItems,
+  missingQcTag,
+  runVerdictTagType,
+  testVerdictText,
+} from "./runFormat";
+import RunQcItems, { RunQcItemLine } from "./RunQcItems";
 import RunTestDecision from "./RunTestDecision";
+import RunRetestLink from "./RunRetestLink";
+import RunQcItemForm from "./RunQcItemForm";
 
 export interface RunControlLine {
   id: string;
@@ -31,6 +41,13 @@ export interface RunControlLine {
   recordedAt?: string | null;
 }
 
+export interface RunLinkItem {
+  runId: number;
+  label: string;
+  count: number;
+  total: number;
+}
+
 export interface RunQcTestLine {
   testId: string;
   testName: string;
@@ -38,6 +55,13 @@ export interface RunQcTestLine {
   controls: RunControlLine[];
   decision?: string | null;
   nceNumber?: string | null;
+  retestOf?: RunLinkItem[];
+  retestSuggestions?: RunLinkItem[];
+  supersededBy?: RunLinkItem[];
+  holdCause?: "QC_FAILED" | "QC_MISSING" | null;
+  whenMissing?: "WARN" | "HOLD" | null;
+  missing?: string[] | null;
+  items?: RunQcItemLine[];
 }
 
 export interface RunQc {
@@ -55,6 +79,9 @@ interface RunQcBlockProps {
   runId: number;
   qc: RunQc;
   onRecorded: (qc: RunQc) => void;
+  onOpenRun?: (runId: number) => void;
+  /** Whether the run still takes values (Open or Held). */
+  active?: boolean;
 }
 
 type Kind = "measured" | "controlLine";
@@ -81,35 +108,25 @@ const emptyDraft = (testId: string): Draft => ({
   outcome: "",
 });
 
-const OUTCOME_LABELS: Record<string, string> = {
-  PASS: "label.qc.pass",
-  FAIL: "label.qc.fail",
-  VALID: "label.results.control.capture.valid",
-  INVALID: "label.results.control.capture.invalid",
-};
-
-const verdictTag = (verdict?: string | null) => {
-  switch (verdict) {
-    case "FAIL":
-    case "HELD":
-      return "red";
-    case "DECIDED":
-      return "purple";
-    case "PASS":
-      return "green";
-    default:
-      return "gray";
-  }
-};
+const verdictTag = runVerdictTagType;
 
 /**
  * OGC-1200 FR-E2: the run header's QC block. The run's overall verdict, one
  * line per test it covers with that test's verdict and each control covering
  * it, and Record control, which adds a control to the run. A failed control
- * holds that test's rows, and only those (FR-C4).
+ * holds that test's rows, and only those (FR-C4); so does a required control
+ * that is missing when the test's policy holds, while a Warn policy only names
+ * it (FR-H1, FR-C7).
  */
-const RunQcBlock: React.FC<RunQcBlockProps> = ({ runId, qc, onRecorded }) => {
+const RunQcBlock: React.FC<RunQcBlockProps> = ({
+  runId,
+  qc,
+  onRecorded,
+  onOpenRun,
+  active = true,
+}) => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
   const recordable = qc.tests.filter((test) => !test.decision);
   const [recording, setRecording] = useState(false);
   const [draft, setDraft] = useState<Draft>(
@@ -198,32 +215,8 @@ const RunQcBlock: React.FC<RunQcBlockProps> = ({ runId, qc, onRecorded }) => {
     );
   };
 
-  const observedText = (observed?: string | null) =>
-    observed && OUTCOME_LABELS[observed]
-      ? intl.formatMessage({ id: OUTCOME_LABELS[observed] })
-      : observed;
-
   const controlText = (control: RunControlLine) =>
-    [
-      control.level,
-      control.lotNumber,
-      observedText(control.observed) &&
-        (control.expected
-          ? intl.formatMessage(
-              { id: "run.qc.observedAgainst" },
-              {
-                observed: observedText(control.observed),
-                expected: control.expected,
-              },
-            )
-          : observedText(control.observed)),
-      control.verdictSource &&
-        intl.formatMessage({ id: `run.qc.source.${control.verdictSource}` }),
-      control.operator,
-      control.recordedAt && formatRunTime(intl, control.recordedAt),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    describeControl(intl, control, pattern);
 
   const outcomes =
     draft.kind === "measured"
@@ -246,7 +239,14 @@ const RunQcBlock: React.FC<RunQcBlockProps> = ({ runId, qc, onRecorded }) => {
           renderIcon={qc.overall === "HELD" ? WarningFilled : undefined}
           data-testid="run-qc-overall"
         >
-          {intl.formatMessage({ id: `run.qc.overall.${qc.overall}` })}
+          {qc.overall === "NO_CONTROL"
+            ? missingQcTag(
+                intl,
+                qc.tests
+                  .filter((test) => test.verdict === "NO_CONTROL")
+                  .flatMap((test) => test.missing ?? []),
+              )
+            : intl.formatMessage({ id: `run.qc.overall.${qc.overall}` })}
         </Tag>
       </h4>
       {qc.tests.length === 0 && (
@@ -258,10 +258,39 @@ const RunQcBlock: React.FC<RunQcBlockProps> = ({ runId, qc, onRecorded }) => {
         {qc.tests.map((test) => (
           <li key={test.testId} data-testid={`run-qc-test-${test.testId}`}>
             <span className="runQcTestName">{test.testName}</span>{" "}
-            <Tag type={verdictTag(test.verdict)} size="sm">
-              {intl.formatMessage({ id: `run.verdict.${test.verdict}` })}
+            <Tag
+              type={verdictTag(test.verdict)}
+              size="sm"
+              data-testid={`run-qc-verdict-${test.testId}`}
+            >
+              {testVerdictText(intl, test.verdict, test.missing)}
             </Tag>
+            {test.verdict === "NO_CONTROL" &&
+              test.whenMissing &&
+              !test.decision && (
+                <p
+                  className="unifiedFieldHint"
+                  data-testid={`run-qc-missing-${test.testId}`}
+                >
+                  <FormattedMessage
+                    id={
+                      test.holdCause === "QC_MISSING"
+                        ? "run.qc.missingItemsHold"
+                        : active
+                          ? "run.qc.missingItemsWarn"
+                          : "run.qc.missingItemsWarnClosed"
+                    }
+                    values={{ items: missingQcItems(intl, test.missing) }}
+                  />
+                </p>
+              )}
             <RunTestDecision runId={runId} test={test} onDecided={onRecorded} />
+            <RunRetestLink
+              runId={runId}
+              test={test}
+              onLinked={onRecorded}
+              onOpenRun={onOpenRun}
+            />
             {test.controls.length > 0 && (
               <ul className="runQcControls">
                 {test.controls.map((control) => (
@@ -281,6 +310,7 @@ const RunQcBlock: React.FC<RunQcBlockProps> = ({ runId, qc, onRecorded }) => {
                 ))}
               </ul>
             )}
+            <RunQcItems items={test.items} />
           </li>
         ))}
       </ul>
@@ -290,6 +320,13 @@ const RunQcBlock: React.FC<RunQcBlockProps> = ({ runId, qc, onRecorded }) => {
           lowContrast
           hideCloseButton
           title={message.text}
+        />
+      )}
+      {active && !recording && (
+        <RunQcItemForm
+          runId={runId}
+          tests={recordable}
+          onRecorded={onRecorded}
         />
       )}
       {!recording ? (

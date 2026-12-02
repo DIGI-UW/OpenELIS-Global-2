@@ -180,6 +180,7 @@ public class UserServiceImpl implements UserService {
                 selectedRoles.add(role);
             }
         }
+        selectedRoles = new ArrayList<>(new LinkedHashSet<>(selectedRoles));
 
         for (int i = 0; i < selectedRoles.size(); i++) {
             if (!currentUserRoles.contains(selectedRoles.get(i))) {
@@ -413,8 +414,12 @@ public class UserServiceImpl implements UserService {
         List<IdValuePair> userSampleTypes = new ArrayList<>();
         if (allTests != null) {
             typeOfSampleService.clearCache();
-            allTests.forEach(test -> sampleIds.addAll(typeOfSampleService.getTypeOfSampleForTest(test.getId()).stream()
-                    .map(e -> e.getId()).collect(Collectors.toList())));
+            allTests.forEach(test -> {
+                List<TypeOfSample> sampleTypes = typeOfSampleService.getTypeOfSampleForTest(test.getId());
+                if (sampleTypes != null) {
+                    sampleIds.addAll(sampleTypes.stream().map(e -> e.getId()).collect(Collectors.toList()));
+                }
+            });
         }
 
         sampleIds.forEach(id -> {

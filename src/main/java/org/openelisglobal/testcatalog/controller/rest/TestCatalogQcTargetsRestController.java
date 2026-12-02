@@ -17,7 +17,9 @@ import org.openelisglobal.qc.service.QCControlLotService;
 import org.openelisglobal.qc.valueholder.QCControlLot;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
+import org.openelisglobal.testcatalog.service.TestQcPolicyService;
 import org.openelisglobal.testcatalog.service.TestQcTargetService;
+import org.openelisglobal.testcatalog.valueholder.TestQcPolicy;
 import org.openelisglobal.testcatalog.valueholder.TestQcTarget;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
@@ -43,6 +45,8 @@ import org.springframework.web.bind.annotation.RestController;
  * control level (Low / Normal / High) for the primary component, each with
  * optional per-lot overrides, plus the target-resolution read Results Entry
  * control capture prefills from (lot override, else level default, else blank).
+ * OGC-1200 FR-H1: the section also holds the test's QC policy, whether each run
+ * must carry a control and what a missing one does, saved with the targets.
  * Same /rest/test-catalog base and ROLE_ADMIN gate as the other sections.
  */
 @RestController
@@ -60,11 +64,12 @@ public class TestCatalogQcTargetsRestController {
     private final QCControlLotService controlLotService;
     private final DictionaryService dictionaryService;
     private final UnitOfMeasureService unitOfMeasureService;
+    private final TestQcPolicyService policyService;
 
     public TestCatalogQcTargetsRestController(TestService testService, TestResultComponentService componentService,
             TestResultService testResultService, TestQcTargetService targetService,
             QCControlLotService controlLotService, DictionaryService dictionaryService,
-            UnitOfMeasureService unitOfMeasureService) {
+            UnitOfMeasureService unitOfMeasureService, TestQcPolicyService policyService) {
         this.testService = testService;
         this.componentService = componentService;
         this.testResultService = testResultService;
@@ -72,6 +77,7 @@ public class TestCatalogQcTargetsRestController {
         this.controlLotService = controlLotService;
         this.dictionaryService = dictionaryService;
         this.unitOfMeasureService = unitOfMeasureService;
+        this.policyService = policyService;
     }
 
     public static class QcTargetDto {
@@ -107,8 +113,29 @@ public class TestCatalogQcTargetsRestController {
         public String name;
     }
 
+    /**
+     * FR-H1: whether every run of the test must carry a control, a blank and a
+     * duplicate, whether a missing one warns (WARN) or holds the test's rows
+     * (HOLD), and whether a failed blank or duplicate holds or warns. A failed
+     * control always holds. Beside the block, the blank ceiling and the duplicate
+     * RPD limit (D-058): left out to keep them, empty to clear them.
+     */
+    public static class QcPolicyDto {
+        public boolean controlRequired;
+        public String controlWhenMissing = TestQcPolicy.WhenMissing.WARN.name();
+        public boolean blankRequired;
+        public String blankWhenMissing = TestQcPolicy.WhenMissing.WARN.name();
+        public String blankWhenFails = TestQcPolicy.WhenMissing.HOLD.name();
+        public boolean duplicateRequired;
+        public String duplicateWhenMissing = TestQcPolicy.WhenMissing.WARN.name();
+        public String duplicateWhenFails = TestQcPolicy.WhenMissing.HOLD.name();
+        public String blankCeiling;
+        public String rpdLimit;
+    }
+
     public static class QcTargets {
         public String testId;
+        public QcPolicyDto policy;
         public boolean quantitative;
         public String unit;
         public List<String> levels = LEVELS;
@@ -186,7 +213,23 @@ public class TestCatalogQcTargetsRestController {
                         .body("An active target already exists for that control level and lot");
             }
         }
-        targetService.saveTargetsForTest(testId, desired, ControllerUtills.getSysUserId(request));
+        TestQcPolicy policy = null;
+        if (body.policy != null) {
+            policy = toPolicy(testId, body.policy);
+            if (policy == null) {
+                return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                        .body("Each when missing and when it fails must be WARN or HOLD");
+            }
+            if (!isLimit(body.policy.blankCeiling) || !isLimit(body.policy.rpdLimit)) {
+                return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                        .body("The blank ceiling and RPD limit must be numbers from 0 up to 9,999,999,999");
+            }
+        }
+        String sysUserId = ControllerUtills.getSysUserId(request);
+        policyService.saveSection(testId, desired, policy, sysUserId);
+        if (body.policy != null && (body.policy.blankCeiling != null || body.policy.rpdLimit != null)) {
+            saveLimits(testId, body.policy, sysUserId);
+        }
         return ResponseEntity.ok(toQcTargets(testId));
     }
 
@@ -271,6 +314,74 @@ public class TestCatalogQcTargetsRestController {
                 + (GenericValidator.isBlankOrNull(lotId) ? "" : lotId);
     }
 
+    /**
+     * The policy asked for, or null when its "when missing" is neither WARN nor
+     * HOLD.
+     */
+    private static TestQcPolicy toPolicy(String testId, QcPolicyDto dto) {
+        TestQcPolicy.WhenMissing controlMissing = actionOf(dto.controlWhenMissing, TestQcPolicy.WhenMissing.WARN);
+        TestQcPolicy.WhenMissing blankMissing = actionOf(dto.blankWhenMissing, TestQcPolicy.WhenMissing.WARN);
+        TestQcPolicy.WhenMissing blankFails = actionOf(dto.blankWhenFails, TestQcPolicy.WhenMissing.HOLD);
+        TestQcPolicy.WhenMissing duplicateMissing = actionOf(dto.duplicateWhenMissing, TestQcPolicy.WhenMissing.WARN);
+        TestQcPolicy.WhenMissing duplicateFails = actionOf(dto.duplicateWhenFails, TestQcPolicy.WhenMissing.HOLD);
+        if (controlMissing == null || blankMissing == null || blankFails == null || duplicateMissing == null
+                || duplicateFails == null) {
+            return null;
+        }
+        TestQcPolicy policy = TestQcPolicy.none(testId);
+        policy.setControlRequired(dto.controlRequired);
+        policy.setControlWhenMissing(controlMissing);
+        policy.setBlankRequired(dto.blankRequired);
+        policy.setBlankWhenMissing(blankMissing);
+        policy.setBlankWhenFails(blankFails);
+        policy.setDuplicateRequired(dto.duplicateRequired);
+        policy.setDuplicateWhenMissing(duplicateMissing);
+        policy.setDuplicateWhenFails(duplicateFails);
+        return policy;
+    }
+
+    /** WARN or HOLD, the default when left out, null when it is neither. */
+    private static TestQcPolicy.WhenMissing actionOf(String value, TestQcPolicy.WhenMissing fallback) {
+        if (GenericValidator.isBlankOrNull(value)) {
+            return fallback;
+        }
+        try {
+            return TestQcPolicy.WhenMissing.valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** What test_qc_threshold's numeric(15,5) limits hold. */
+    private static final java.math.BigDecimal MAX_LIMIT = java.math.BigDecimal.TEN.pow(10);
+
+    private static boolean isLimit(String value) {
+        if (value == null || value.isBlank()) {
+            return true;
+        }
+        try {
+            java.math.BigDecimal limit = new java.math.BigDecimal(value.trim());
+            return limit.signum() >= 0 && limit.compareTo(MAX_LIMIT) < 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static java.math.BigDecimal limitOf(String value) {
+        return value == null || value.isBlank() ? null : new java.math.BigDecimal(value.trim());
+    }
+
+    /** The blank ceiling and RPD limit sent, the recovery window kept as it was. */
+    private void saveLimits(String testId, QcPolicyDto dto, String sysUserId) {
+        org.openelisglobal.qc.valueholder.TestQcThreshold current = testService.getQcThreshold(testId).orElse(null);
+        java.math.BigDecimal blank = dto.blankCeiling != null ? limitOf(dto.blankCeiling)
+                : current == null ? null : current.getBlankThreshold();
+        java.math.BigDecimal rpd = dto.rpdLimit != null ? limitOf(dto.rpdLimit)
+                : current == null ? null : current.getRpdThreshold();
+        testService.saveQcThreshold(testId, blank, rpd, current == null ? null : current.getRecoveryWindowPct(),
+                sysUserId);
+    }
+
     private TestQcTarget toEntity(QcTargetDto dto) {
         TestQcTarget target = new TestQcTarget();
         target.setId(GenericValidator.isBlankOrNull(dto.id) ? null : dto.id);
@@ -287,6 +398,21 @@ public class TestCatalogQcTargetsRestController {
     private QcTargets toQcTargets(String testId) {
         QcTargets out = new QcTargets();
         out.testId = testId;
+        TestQcPolicy policy = policyService.policyOf(testId);
+        out.policy = new QcPolicyDto();
+        out.policy.controlRequired = policy.isControlRequired();
+        out.policy.controlWhenMissing = policy.getControlWhenMissing().name();
+        out.policy.blankRequired = policy.isBlankRequired();
+        out.policy.blankWhenMissing = policy.getBlankWhenMissing().name();
+        out.policy.blankWhenFails = policy.getBlankWhenFails().name();
+        out.policy.duplicateRequired = policy.isDuplicateRequired();
+        out.policy.duplicateWhenMissing = policy.getDuplicateWhenMissing().name();
+        out.policy.duplicateWhenFails = policy.getDuplicateWhenFails().name();
+        org.openelisglobal.qc.valueholder.TestQcThreshold limits = testService.getQcThreshold(testId).orElse(null);
+        out.policy.blankCeiling = limits == null || limits.getBlankThreshold() == null ? ""
+                : limits.getBlankThreshold().stripTrailingZeros().toPlainString();
+        out.policy.rpdLimit = limits == null || limits.getRpdThreshold() == null ? ""
+                : limits.getRpdThreshold().stripTrailingZeros().toPlainString();
         TestResultComponent primary = primaryComponent(testId);
         out.quantitative = isQuantitative(primary);
         out.unit = unitName(primary);

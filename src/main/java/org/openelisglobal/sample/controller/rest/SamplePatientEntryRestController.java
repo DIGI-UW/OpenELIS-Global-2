@@ -58,6 +58,7 @@ import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.OrderTestEdits;
 import org.openelisglobal.sample.service.PatientManagementUpdate;
 import org.openelisglobal.sample.service.SamplePatientEntryService;
+import org.openelisglobal.sample.service.SamplePatientEntryServiceImpl;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.validator.SamplePatientEntryFormValidator;
 import org.openelisglobal.sample.valueholder.OrderPriority;
@@ -391,6 +392,8 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
 
         // Now that sample is loaded, we can initialize program questions (which needs
         // sample.id for updates)
+        prefillElectronicOrderIfPresent(sampleOrder);
+
         if (!GenericValidator.isBlankOrNull(sampleOrder.getProgramId())) {
             updateData.initProgramQuestions(sampleOrder.getProgramId(), sampleOrder.getAdditionalQuestions());
         }
@@ -510,33 +513,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             // model that used to be built here is gone.
             maybePersistLabelRequests(form, updateData, getSysUserId(request));
 
-            if (sampleOrder.getPriority() != null && sampleOrder.getPriority().equals(OrderPriority.STAT)) {
-                List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_RESULTS);
-                Sample statSample = sampleService.getSampleByAccessionNumber(sampleOrder.getLabNo());
-                List<Analysis> analyses = statSample != null ? sampleService.getAnalysis(statSample) : null;
-                String message = MessageUtil.getMessage("notification.order.stat",
-                        AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(sampleOrder.getLabNo()));
-                StringBuffer sb = new StringBuffer(message);
-                for (String userId : systemUserIds) {
-                    List<Analysis> userAnalyses = userService.filterAnalysesByLabUnitRoles(userId, analyses,
-                            Constants.ROLE_RESULTS);
-                    if (userAnalyses != null && !userAnalyses.isEmpty()) {
-                        List<String> tests = userAnalyses.stream().map(a -> a.getTest().getLocalizedName())
-                                .collect(Collectors.toList());
-                        String testString = String.join(", ", tests);
-                        sb.append(testString);
-                        try {
-                            Notification notification = new Notification();
-                            notification.setMessage(sb.toString());
-                            notification.setUser(systemUserService.getUserById(userId));
-                            notification.setCreatedDate(OffsetDateTime.now());
-                            notification.setReadAt(null);
-                            notificationDAO.save(notification);
-                        } catch (Exception e) {
-                        }
-                    }
-                }
-            }
+            sendStatOrderNotifications(sampleOrder);
 
             // String fhir_json = fhirTransformService.CreateFhirFromOESample(updateData,
             // patientUpdate, patientInfo, form, request);
@@ -800,7 +777,61 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         samplePatientService.persistLabelRequests(updateData, form.getLabelPersistRequest(), sysUserId);
     }
 
-    private void setupForm(SamplePatientEntryForm form, HttpServletRequest request, String externalOrderNumber)
+    void prefillElectronicOrderIfPresent(SampleOrderItem sampleOrder) {
+        if (sampleOrder != null && StringUtils.isNotBlank(sampleOrder.getExternalOrderNumber())) {
+            if (!SamplePatientEntryServiceImpl.hasMeaningfulId(sampleOrder.getAdditionalQuestions())
+                    || GenericValidator.isBlankOrNull(sampleOrder.getProgramId())) {
+                List<ElectronicOrder> eOrders = electronicOrderService
+                        .getElectronicOrdersByExternalId(sampleOrder.getExternalOrderNumber());
+                ElectronicOrder eOrder = eOrders.isEmpty() ? null : eOrders.get(eOrders.size() - 1);
+                if (eOrder != null && StringUtils.isNotBlank(eOrder.getData())) {
+                    Task task = fhirUtil.getFhirParser().parseResource(Task.class, eOrder.getData());
+                    samplePatientService.resolveAndPrefillQuestionnaireResponse(sampleOrder, task, eOrder);
+                }
+            }
+        }
+    }
+
+    void sendStatOrderNotifications(SampleOrderItem sampleOrder) {
+        if (sampleOrder == null || !OrderPriority.STAT.equals(sampleOrder.getPriority())) {
+            return;
+        }
+        Sample statSample = sampleService.getSampleByAccessionNumber(sampleOrder.getLabNo());
+        if (statSample == null) {
+            return;
+        }
+        List<Analysis> analyses = sampleService.getAnalysis(statSample);
+        if (analyses == null || analyses.isEmpty()) {
+            return;
+        }
+        List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_RESULTS);
+        if (systemUserIds == null || systemUserIds.isEmpty()) {
+            return;
+        }
+        String message = MessageUtil.getMessage("notification.order.stat",
+                AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(sampleOrder.getLabNo()));
+        String prefix = (message != null && message.endsWith(" ")) ? message : message + " ";
+        for (String userId : systemUserIds) {
+            List<Analysis> userAnalyses = userService.filterAnalysesByLabUnitRoles(userId, analyses,
+                    Constants.ROLE_RESULTS);
+            if (userAnalyses != null && !userAnalyses.isEmpty()) {
+                List<String> tests = userAnalyses.stream().map(a -> a.getTest().getLocalizedName())
+                        .collect(Collectors.toList());
+                String testString = String.join(", ", tests);
+                try {
+                    Notification notification = new Notification();
+                    notification.setMessage(prefix + testString);
+                    notification.setUser(systemUserService.getUserById(userId));
+                    notification.setCreatedDate(OffsetDateTime.now());
+                    notification.setReadAt(null);
+                    notificationDAO.save(notification);
+                } catch (Exception e) {
+                }
+            }
+        }
+    }
+
+    void setupForm(SamplePatientEntryForm form, HttpServletRequest request, String externalOrderNumber)
             throws LIMSRuntimeException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
         SampleOrderService sampleOrderService = new SampleOrderService();
         form.setSampleOrderItems(sampleOrderService.getSampleOrderItem());
@@ -816,7 +847,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         form.getSampleOrderItems().setExternalOrderNumber(externalOrderNumber);
         if (StringUtils.isNotBlank(externalOrderNumber)) {
             List<ElectronicOrder> eOrders = electronicOrderService.getElectronicOrdersByExternalId(externalOrderNumber);
-            ElectronicOrder eOrder = eOrders.isEmpty() ? null : eOrders.get(0);
+            ElectronicOrder eOrder = eOrders.isEmpty() ? null : eOrders.get(eOrders.size() - 1);
             if (eOrder != null) {
                 form.getSampleOrderItems().setPriority(eOrder.getPriority());
                 Task task = fhirUtil.getFhirParser().parseResource(Task.class, eOrder.getData());
@@ -838,6 +869,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
                         }
                     }
                 }
+                samplePatientService.resolveAndPrefillQuestionnaireResponse(form.getSampleOrderItems(), task, eOrder);
             }
         }
         form.setPatientProperties(new PatientManagementInfo());
