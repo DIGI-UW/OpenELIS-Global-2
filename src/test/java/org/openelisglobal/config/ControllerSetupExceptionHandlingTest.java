@@ -1,6 +1,7 @@
 package org.openelisglobal.config;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -8,11 +9,19 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.coldstorage.controller.FreezerMonitoringExceptionHandler;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
+import org.openelisglobal.program.service.InvalidClinicalAttachmentException;
+import org.openelisglobal.sample.valueholder.OrderPriority;
+import org.springframework.context.support.StaticMessageSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The status contract of the app-wide advice.
@@ -26,12 +35,26 @@ import org.springframework.web.bind.annotation.RestController;
  */
 public class ControllerSetupExceptionHandlingTest {
 
+    static class PriorityForm {
+        public OrderPriority priority;
+    }
+
     @RestController
     static class ThrowingController {
+
+        @PostMapping("/priority")
+        public String priority(@RequestBody PriorityForm form) {
+            return form.priority.name();
+        }
 
         @GetMapping("/denied")
         public String denied() {
             throw new AccessDeniedException("Access is denied");
+        }
+
+        @GetMapping("/attachment-invalid")
+        public String invalidAttachment() {
+            throw new InvalidClinicalAttachmentException();
         }
 
         @GetMapping("/broken")
@@ -42,6 +65,26 @@ public class ControllerSetupExceptionHandlingTest {
         @GetMapping("/invalid")
         public String invalid() {
             throw new LIMSRuntimeException("that name is already taken");
+        }
+
+        @GetMapping("/refused")
+        public String refused() {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "paging.currentPage must name a loaded page");
+        }
+
+        @GetMapping("/not-found")
+        public String notFound() {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "holiday not found");
+        }
+
+        @GetMapping("/unauthorized")
+        public String unauthorized() {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Not authenticated");
+        }
+
+        @GetMapping("/server-error-status")
+        public String serverErrorStatus() {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "upstream failed");
         }
     }
 
@@ -60,6 +103,13 @@ public class ControllerSetupExceptionHandlingTest {
     }
 
     @Test
+    public void invalidAttachment_answers400WithATranslatableMessageKey() throws Exception {
+        mockMvc.perform(get("/attachment-invalid")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.messageKey").value("clinicalAttachment.uploadHint"));
+    }
+
+    @Test
     public void unexpectedRuntimeException_still500() throws Exception {
         mockMvc.perform(get("/broken")).andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value(500));
@@ -69,6 +119,66 @@ public class ControllerSetupExceptionHandlingTest {
     public void limsRuntimeException_still500() throws Exception {
         mockMvc.perform(get("/invalid")).andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value(500));
+    }
+
+    @Test
+    public void unreadableBody_answers400WithATranslatableMessageKey() throws Exception {
+        mockMvc.perform(post("/priority").contentType(MediaType.APPLICATION_JSON).content("{\"priority\":\"Routine\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.messageKey").value("error.request.unreadable"));
+    }
+
+    @Test
+    public void readableBody_isNotRefused() throws Exception {
+        mockMvc.perform(post("/priority").contentType(MediaType.APPLICATION_JSON).content("{\"priority\":\"ROUTINE\"}"))
+                .andExpect(status().isOk());
+    }
+
+    /**
+     * The site's message source answers an unknown code with the code itself, so a
+     * problem detail resolved through it carried "problemDetail.*" codes instead of
+     * the reason the server gave.
+     */
+    @Test
+    public void responseStatusException_keepsItsReasonUnderTheSitesMessageSource() throws Exception {
+        StaticMessageSource siteMessages = new StaticMessageSource();
+        siteMessages.setUseCodeAsDefaultMessage(true);
+        ControllerSetup advice = new ControllerSetup();
+        advice.setMessageSource(siteMessages);
+        MockMvc withSiteMessages = MockMvcBuilders.standaloneSetup(new ThrowingController()).setControllerAdvice(advice)
+                .build();
+
+        withSiteMessages.perform(get("/refused")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("paging.currentPage must name a loaded page"))
+                .andExpect(jsonPath("$.title").value("Bad Request"));
+    }
+
+    @Test
+    public void responseStatusException_badRequest_answers400() throws Exception {
+        mockMvc.perform(get("/refused")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.detail").value("paging.currentPage must name a loaded page"))
+                .andExpect(jsonPath("$.title").value("Bad Request"));
+    }
+
+    @Test
+    public void responseStatusException_notFound_answers404() throws Exception {
+        mockMvc.perform(get("/not-found")).andExpect(status().isNotFound()).andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").value("holiday not found"))
+                .andExpect(jsonPath("$.title").value("Not Found"));
+    }
+
+    @Test
+    public void responseStatusException_unauthorized_answers401() throws Exception {
+        mockMvc.perform(get("/unauthorized")).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401)).andExpect(jsonPath("$.detail").value("Not authenticated"))
+                .andExpect(jsonPath("$.title").value("Unauthorized"));
+    }
+
+    @Test
+    public void responseStatusException_serverError_answers500() throws Exception {
+        mockMvc.perform(get("/server-error-status")).andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500)).andExpect(jsonPath("$.detail").value("upstream failed"))
+                .andExpect(jsonPath("$.title").value("Internal Server Error"));
     }
 
     @Test

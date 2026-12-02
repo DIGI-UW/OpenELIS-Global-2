@@ -56,17 +56,12 @@ import LocalizationSection from "../testCatalog/sections/LocalizationSection";
 import DisplayOrderSection from "./sections/DisplayOrderSection";
 import DisposalSection from "./sections/DisposalSection";
 import AssociatedTestsSection from "./sections/AssociatedTestsSection";
-import {
-  Add,
-  Edit,
-  Save,
-  CheckmarkFilled,
-  WarningFilled,
-  ArrowLeft,
-} from "@carbon/react/icons";
+import ContainersSection from "./sections/ContainersSection";
+import { Add, Edit, Save, ArrowLeft } from "@carbon/react/icons";
 import { injectIntl, FormattedMessage } from "react-intl";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
 import useDomains from "../../common/useDomains";
+import StaleSaveNotice, { isStaleConflict } from "../../common/StaleSaveNotice";
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
@@ -87,6 +82,9 @@ let breadcrumbs = [
 // Domain values come from the single /rest/domains source (useDomains); only
 // the tag color palette is presentational and assigned by list position.
 const DOMAIN_TAG_COLORS = ["green", "purple", "teal", "cyan", "magenta"];
+
+/** type_of_sample.description is varchar(40); a new type's name becomes its key. */
+const SAMPLE_TYPE_DESCRIPTION_MAX = 40;
 
 // ─── Main Component ───────────────────────────────────────────────
 
@@ -145,6 +143,7 @@ function SampleTypeManagement({ intl }) {
 
   // Form validation and state
   const [formErrors, setFormErrors] = useState({});
+  const [staleSave, setStaleSave] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [showEditSuccess, setShowEditSuccess] = useState(false);
@@ -171,8 +170,8 @@ function SampleTypeManagement({ intl }) {
 
   // Associated tests for the sample type currently being edited
   const [associatedTests, setAssociatedTests] = useState([]);
-  const [associatedTestsLoading, setAssociatedTestsLoading] = useState(false);
-  const [associatedTestsError, setAssociatedTestsError] = useState(null);
+  const [, setAssociatedTestsLoading] = useState(false);
+  const [, setAssociatedTestsError] = useState(null);
 
   // Fetch sample types from backend or use mock data
   useEffect(() => {
@@ -205,14 +204,15 @@ function SampleTypeManagement({ intl }) {
             const sampleTypeData = sampleTypeList.map((item, index) => ({
               id: item.id || index + 1,
               name: item.name || item.description || "Unknown Sample Type",
-              description:
-                item.description || item.name || "Sample type from database",
-              domain: item.domain || "CLINICAL", // Use the domain directly from the new endpoint
+              description: item.description || "",
+              domain: item.domain || "CLINICAL",
+              microbiologyIsolate: !!item.microbiologyIsolate,
               active: item.isActive !== undefined ? item.isActive : true,
               testCount: item.testCount || 0, // Use actual test count from backend
               abbreviation: item.abbreviation || "",
               sortOrder: item.sortOrder || 0,
               whonetCode: item.whonetCode || "",
+              lastUpdated: item.lastUpdated || null,
             }));
             setSampleTypes(sampleTypeData);
           } else {
@@ -332,16 +332,47 @@ function SampleTypeManagement({ intl }) {
       description: st.description,
       active: st.active,
       domain: st.domain,
+      microbiologyIsolate: !!st.microbiologyIsolate,
       testCount: st.testCount,
       abbreviation: st.abbreviation || "",
       sortOrder: st.sortOrder || 0,
       whonetCode: st.whonetCode || "",
+      lastUpdated: st.lastUpdated || null,
     });
     setWhonetCodeSaved(false);
+    setStaleSave(false);
     setFormErrors({});
     setShowSuccess(false);
     loadAssociatedTests(st.id);
   }, [view, sampleTypeId, sampleTypes, editingType, loadAssociatedTests]);
+
+  // Other sections of this page (Display Order) change the sample type too, so
+  // coming back to Basic Info takes the stored version and sort order; otherwise
+  // the next save here would be refused as stale (OGC-1463).
+  const editingTypeId = editingType ? editingType.id : null;
+  useEffect(() => {
+    if (
+      view !== "editor" ||
+      activeSection !== "basic-info" ||
+      !editingTypeId ||
+      String(editingTypeId) !== String(sampleTypeId)
+    ) {
+      return;
+    }
+    getFromOpenElisServer(`/rest/sample-types/${editingTypeId}`, (res) => {
+      if (res && res.success && res.data) {
+        setEditingType((prev) =>
+          prev && String(prev.id) === String(res.data.id)
+            ? {
+                ...prev,
+                sortOrder: res.data.sortOrder || 0,
+                lastUpdated: res.data.lastUpdated || null,
+              }
+            : prev,
+        );
+      }
+    });
+  }, [view, activeSection, editingTypeId, sampleTypeId]);
 
   // Seed the "add" form once when we land on /SampleTypeManagement/new.
   useEffect(() => {
@@ -426,7 +457,8 @@ function SampleTypeManagement({ intl }) {
         sampleTypes.some(
           (st) =>
             st.name.toLowerCase() === formData.name.trim().toLowerCase() &&
-            st.id !== formData.id,
+            st.id !== formData.id &&
+            st.domain === (formData.domain || "CLINICAL"),
         )
       ) {
         errors.name = "This sample type name already exists";
@@ -445,9 +477,27 @@ function SampleTypeManagement({ intl }) {
         errors.abbreviation = "Abbreviation must be 10 characters or less";
       }
 
+      if (
+        !errors.name &&
+        view === "add" &&
+        formData.name.trim().length > SAMPLE_TYPE_DESCRIPTION_MAX
+      ) {
+        errors.name = intl.formatMessage({
+          id: "error.sampleType.nameTooLong",
+        });
+      }
+      if (
+        !errors.description &&
+        formData.description.trim().length > SAMPLE_TYPE_DESCRIPTION_MAX
+      ) {
+        errors.description = intl.formatMessage({
+          id: "error.sampleType.update.description.400",
+        });
+      }
+
       return errors;
     },
-    [sampleTypes],
+    [sampleTypes, view, intl],
   );
 
   const refreshSampleTypes = useCallback(async () => {
@@ -467,13 +517,15 @@ function SampleTypeManagement({ intl }) {
       const mapped = sampleTypeList.map((item, index) => ({
         id: item.id || index + 1,
         name: item.name || item.description || "",
-        description: item.description || item.name || "",
+        description: item.description || "",
         domain: item.domain || "CLINICAL",
+        microbiologyIsolate: !!item.microbiologyIsolate,
         active: item.isActive !== undefined ? item.isActive : true,
         testCount: item.testCount || 0,
         abbreviation: item.abbreviation || "",
         sortOrder: item.sortOrder || 0,
         whonetCode: item.whonetCode || "",
+        lastUpdated: item.lastUpdated || null,
       }));
       setSampleTypes(mapped);
       return mapped;
@@ -506,8 +558,10 @@ function SampleTypeManagement({ intl }) {
           formName: "sampleTypeCreateForm",
           sampleTypeEnglishName: editingType.name.trim(),
           sampleTypeFrenchName: editingType.name.trim(),
+          description: editingType.description?.trim() || "",
           domain: editingType.domain || "CLINICAL",
           active: !!editingType.active,
+          microbiologyIsolate: !!editingType.microbiologyIsolate,
         };
         await new Promise((resolve, reject) => {
           postToOpenElisServerJsonResponse(
@@ -515,14 +569,32 @@ function SampleTypeManagement({ intl }) {
             JSON.stringify(sampleTypeData),
             (result) => {
               if (result && result.status === 409) {
+                const onDescription = result.field === "description";
                 const duplicate = new Error(
                   intl.formatMessage({
-                    id: "error.sampleType.create.duplicateName",
+                    id: onDescription
+                      ? "error.sampleType.create.duplicateDescription"
+                      : "error.sampleType.create.duplicateName",
                   }),
                 );
-                duplicate.fieldErrors = { name: duplicate.message };
+                duplicate.fieldErrors = onDescription
+                  ? { description: duplicate.message }
+                  : { name: duplicate.message };
                 reject(duplicate);
               } else if (result && result.status === 400) {
+                const descriptionRefused = (result.fieldErrors || []).some(
+                  (fe) => fe.field === "description",
+                );
+                if (descriptionRefused) {
+                  const refusal = new Error(
+                    intl.formatMessage({
+                      id: "error.sampleType.update.description.400",
+                    }),
+                  );
+                  refusal.fieldErrors = { description: refusal.message };
+                  reject(refusal);
+                  return;
+                }
                 const nameRefused = (result.fieldErrors || []).some(
                   (fe) =>
                     fe.field === "sampleTypeEnglishName" ||
@@ -574,14 +646,15 @@ function SampleTypeManagement({ intl }) {
         const updateData = {
           id: editingType.id,
           name: editingType.name?.trim() || editingType.name,
-          description:
-            editingType.description?.trim() || editingType.name?.trim(),
+          description: editingType.description?.trim() || "",
           domain: editingType.domain || "CLINICAL",
           abbreviation: editingType.abbreviation?.trim() || "",
           isActive:
             editingType.active !== undefined ? editingType.active : true,
+          microbiologyIsolate: !!editingType.microbiologyIsolate,
           sortOrder: editingType.sortOrder || 0,
           whonetCode: editingType.whonetCode?.trim() || "",
+          lastUpdated: editingType.lastUpdated || null,
         };
         await new Promise((resolve, reject) => {
           putToOpenElisServerFullResponse(
@@ -592,11 +665,17 @@ function SampleTypeManagement({ intl }) {
                 resolve(response.status);
                 return;
               }
-              let body = null;
+              let body;
               try {
                 body = response ? await response.json() : null;
-              } catch (e) {
+              } catch {
                 body = null;
+              }
+              if (isStaleConflict(response ? response.status : 0, body)) {
+                const stale = new Error("stale");
+                stale.stale = true;
+                reject(stale);
+                return;
               }
               const messageId = body?.field
                 ? `error.sampleType.update.${body.field}.${response.status}`
@@ -630,10 +709,12 @@ function SampleTypeManagement({ intl }) {
                   description: d.description,
                   active: d.isActive,
                   domain: d.domain,
+                  microbiologyIsolate: !!d.microbiologyIsolate,
                   testCount: d.testCount,
                   abbreviation: d.abbreviation || "",
                   sortOrder: d.sortOrder || 0,
                   whonetCode: d.whonetCode || "",
+                  lastUpdated: d.lastUpdated || null,
                 });
               }
               resolve();
@@ -645,6 +726,10 @@ function SampleTypeManagement({ intl }) {
         setFormErrors({});
       }
     } catch (error) {
+      if (error.stale) {
+        setStaleSave(true);
+        return;
+      }
       const operation = view === "add" ? "create" : "update";
       setFormErrors({
         ...(error.fieldErrors || {}),
@@ -1187,9 +1272,25 @@ function SampleTypeManagement({ intl }) {
                 reflect the saved status, mirroring the Test Catalog editor's
                 load-then-render pattern. */}
             {view === "editor" &&
-            !(
-              editingType && String(editingType.id) === String(sampleTypeId)
+            !isLoading &&
+            !sampleTypes.some(
+              (item) => String(item.id) === String(sampleTypeId),
             ) ? (
+              <InlineNotification
+                kind="error"
+                lowContrast
+                hideCloseButton
+                data-testid="sample-type-not-found"
+                title={intl.formatMessage({
+                  id: loadError
+                    ? "label.sampleType.editorLoadError"
+                    : "label.sampleType.notFound",
+                })}
+              />
+            ) : view === "editor" &&
+              !(
+                editingType && String(editingType.id) === String(sampleTypeId)
+              ) ? (
               <div
                 style={{
                   display: "flex",
@@ -1208,6 +1309,11 @@ function SampleTypeManagement({ intl }) {
               <>
                 {activeSection === "basic-info" && (
                   <div>
+                    {staleSave && (
+                      <div style={{ marginBottom: "var(--cds-spacing-06)" }}>
+                        <StaleSaveNotice testId="sample-type-stale-save" />
+                      </div>
+                    )}
                     {(showSuccess || formErrors.submit) && (
                       <div style={{ marginBottom: "var(--cds-spacing-06)" }}>
                         <Stack gap={5}>
@@ -1327,9 +1433,9 @@ function SampleTypeManagement({ intl }) {
                                 }))
                               }
                               helperText={intl.formatMessage({
-                                id: "label.sampleType.domain.helper",
+                                id: "label.sampleType.domain.helperAllDomains",
                                 defaultMessage:
-                                  "Determines which workflow mode (Clinical or Environmental) this sample type appears in.",
+                                  "Determines which workflow mode (Clinical, Environmental or Vector) this sample type appears in.",
                               })}
                             >
                               {domains.map((d) => (
@@ -1364,6 +1470,21 @@ function SampleTypeManagement({ intl }) {
                               }
                             />
 
+                            <Toggle
+                              id="st-microbiology-isolate"
+                              labelText={intl.formatMessage({
+                                id: "microbiology.isolateWorkspace.sampleTypeFlag",
+                              })}
+                              labelA={intl.formatMessage({ id: "label.no" })}
+                              labelB={intl.formatMessage({ id: "label.yes" })}
+                              toggled={!!editingType?.microbiologyIsolate}
+                              onToggle={(checked) =>
+                                setEditingType((prev) => ({
+                                  ...prev,
+                                  microbiologyIsolate: checked,
+                                }))
+                              }
+                            />
                             {view === "editor" && (
                               <TextInput
                                 ref={whonetCodeInputRef}
@@ -1470,6 +1591,7 @@ function SampleTypeManagement({ intl }) {
                             onClick={saveEditor}
                             disabled={
                               isSubmitting ||
+                              staleSave ||
                               Object.entries(formErrors).some(
                                 ([field, message]) =>
                                   field !== "submit" && !!message,
@@ -1612,6 +1734,33 @@ function SampleTypeManagement({ intl }) {
                         </p>
                       ) : (
                         <DisposalSection sampleTypeId={sampleTypeId} />
+                      )}
+                    </Tile>
+                  </div>
+                )}
+
+                {/* OGC-1611 FR-G7, FR-G6b: default container and the tests served. */}
+                {activeSection === "containers" && (
+                  <div>
+                    <Tile
+                      style={{
+                        padding: "var(--cds-spacing-07)",
+                        border: "1px solid var(--cds-border-subtle)",
+                        borderRadius: "var(--cds-border-radius)",
+                      }}
+                    >
+                      {view === "add" ? (
+                        <p
+                          style={{
+                            color: "var(--cds-text-secondary)",
+                            fontSize: "14px",
+                            margin: 0,
+                          }}
+                        >
+                          <FormattedMessage id="label.sampleType.containers.addHint" />
+                        </p>
+                      ) : (
+                        <ContainersSection sampleTypeId={sampleTypeId} />
                       )}
                     </Tile>
                   </div>

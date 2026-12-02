@@ -59,7 +59,7 @@ function UserManagement() {
   const intl = useIntl();
 
   const queryClient = useQueryClient();
-  const componentMounted = useRef(false);
+
   const [page, setPage] = useState(1);
   const [deactivateButton, setDeactivateButton] = useState(true);
   const [modifyButton, setModifyButton] = useState(true);
@@ -69,8 +69,8 @@ function UserManagement() {
   );
   const [selectedRowCombinedUserIDPost, setSelectedRowCombinedUserIDPost] =
     useState([]);
-  const [selectedRowIdsPost, setSelectedRowIdsPost] = useState();
-  const [loading, setLoading] = useState(true);
+  const [, setSelectedRowIdsPost] = useState();
+  const [, setLoading] = useState(true);
   const [isSearching, setIsSearching] = useState(false);
   const [panelSearchTerm, setPanelSearchTerm] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
@@ -249,7 +249,9 @@ function UserManagement() {
           loginName: item.loginName,
           expDate: item.expDate,
           locked: item.locked,
-          disabled: item.disabled,
+          // Carbon reads row.disabled as "this row cannot be selected"; the
+          // account's Disabled column has its own key.
+          accountDisabled: item.disabled,
           active: item.active,
           timeout: item.timeout,
         };
@@ -291,10 +293,6 @@ function UserManagement() {
           name="selectRowCheckbox"
           ariaLabel="selectRows"
           onSelect={() => {
-            const isActiveCell = row.cells.find((cell) =>
-              cell.id.endsWith(":active"),
-            );
-
             if (selectedRowIds.includes(row.id)) {
               setSelectedRowIds(selectedRowIds.filter((id) => id !== row.id));
             } else {
@@ -515,7 +513,7 @@ function UserManagement() {
                       }),
                     },
                     {
-                      key: "disabled",
+                      key: "accountDisabled",
                       header: intl.formatMessage({
                         id: "login.account.disabled",
                       }),
@@ -539,7 +537,7 @@ function UserManagement() {
                     headers,
                     getHeaderProps,
                     getTableProps,
-                    getSelectionProps,
+                    getSelectionProps: _getSelectionProps,
                   }) => (
                     <TableContainer>
                       <Table {...getTableProps()}>
@@ -562,7 +560,7 @@ function UserManagement() {
                                 key={row.id}
                                 onClick={() => {
                                   const id = row.id;
-                                  const CombinedUserID = row.combinedUserID;
+
                                   const isSelected =
                                     selectedRowIds.includes(id);
                                   if (isSelected) {
