@@ -14,12 +14,15 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.configuration.service.CatalogImportServiceImpl;
+import org.openelisglobal.microbiology.dao.MicroAstPanelDAO;
 import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetOrganismDAO;
 import org.openelisglobal.microbiology.form.MicroAstPanelAdminForm;
 import org.openelisglobal.microbiology.form.MicroOrganismAdminForm;
+import org.openelisglobal.microbiology.service.MicroOrganismConfigurationHandler;
 import org.openelisglobal.microbiology.service.MicroWhonetOrganismConfigurationHandler;
 import org.openelisglobal.microbiology.service.MicrobiologyReferenceAdminService;
+import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroWhonetOrganism;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +40,10 @@ public class MicroWhonetOrganismLoadIntegrationTest extends BaseWebContextSensit
     private MicroWhonetOrganismDAO whonetTable;
     @Autowired
     private MicrobiologyReferenceAdminService admin;
+    @Autowired
+    private MicroOrganismConfigurationHandler packageOrganisms;
+    @Autowired
+    private MicroAstPanelDAO panels;
     @Autowired
     private ApplicationContext context;
 
@@ -195,6 +202,44 @@ public class MicroWhonetOrganismLoadIntegrationTest extends BaseWebContextSensit
         form.susceptibilityProtocol = "TB";
         admin.saveOrganism(form.id, form, "1");
         assertEquals("TB", organisms.get("lab-klebsiella").orElseThrow().getSusceptibilityProtocol());
+    }
+
+    @Test
+    public void anOrganismLoadedWithNoWhonetCodeCanBeEditedAndKeepsNoneUntilOneIsTyped() throws Exception {
+        String csv = "source,code,displayName,whonetCode\nPKG,codeless,Codeless package organism,\n";
+        packageOrganisms.processConfiguration(new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)),
+                "organisms.csv");
+        MicroOrganism codeless = organisms.findByDisplayNameIgnoreCase("Codeless package organism").orElseThrow();
+        MicroAstPanel panel = new MicroAstPanel();
+        panel.setName("Codeless organism panel");
+        panels.insert(panel);
+        String panelId = panel.getId();
+        MicroOrganismAdminForm form = admin.getOrganism(codeless.getId());
+        form.defaultAstPanelId = panelId;
+
+        admin.saveOrganism(form.id, form, "1");
+
+        MicroOrganism saved = organisms.get(codeless.getId()).orElseThrow();
+        assertEquals(panelId, saved.getDefaultAstPanelId());
+        assertNull(saved.getWhonetCode());
+        form.whonetCode = "a";
+        assertEquals("Organism WHONET code must be 3-10 letters, digits, + or -", refusal(form));
+        form.whonetCode = "ZQX";
+        admin.saveOrganism(form.id, form, "1");
+        assertEquals("zqx", organisms.get(codeless.getId()).orElseThrow().getWhonetCode());
+        form.whonetCode = " ";
+        assertEquals("WHONET code is required", refusal(form));
+    }
+
+    @Test
+    public void aNewOrganismStillNeedsAWhonetCode() {
+        MicroOrganismAdminForm form = admin.getOrganism("lab-klebsiella");
+        form.id = null;
+        form.displayName = "Brand new organism";
+        form.whonetCode = "";
+
+        assertEquals("WHONET code is required",
+                assertThrows(IllegalArgumentException.class, () -> admin.saveOrganism(null, form, "1")).getMessage());
     }
 
     @Test
