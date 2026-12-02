@@ -36,7 +36,7 @@ const KNOWN_ERRORS = [
 ];
 
 /** Codes whose message moved to a new key when its meaning widened. */
-const MESSAGE_OF_ERROR = { qcHold: "qcHeld" };
+const MESSAGE_OF_ERROR = { qcHold: "qcHeldQc" };
 
 export const NOTE_CONTEXT_RETEST = "VALIDATION";
 
