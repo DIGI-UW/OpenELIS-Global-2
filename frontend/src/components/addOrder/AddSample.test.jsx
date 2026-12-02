@@ -135,8 +135,8 @@ describe("AddSample test search (OGC-1387)", () => {
   test("each sample's specimen labels are numbered by its place on the form", () => {
     render(<Harness initialSamples={[emptySample(), emptySample()]} />);
 
-    expect(screen.getByText("Specimen labels sample 1")).toBeInTheDocument();
-    expect(screen.getByText("Specimen labels sample 2")).toBeInTheDocument();
+    expect(screen.getByText("Sample labels sample 1")).toBeInTheDocument();
+    expect(screen.getByText("Sample labels sample 2")).toBeInTheDocument();
   });
 
   test("changing the sample type clears the search and its results", () => {
