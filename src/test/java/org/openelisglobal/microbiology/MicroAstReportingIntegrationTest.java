@@ -325,6 +325,25 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void validatingANonDefaultPanelSelectsEveryAgentAndKeepsExistingChoices() {
+        var adjusted = ast.startRun(isolate, null, reference.standard().getId(), "Second-line drugs requested",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(drugB, reference.antibiotic().getId()),
+                writer);
+        assertEquals("ADJUSTED", adjusted.getPanelProvenance());
+        var original = enter(adjusted, "4");
+        ast.reviewRun(adjusted.getId(), validator);
+        assertEquals(Map.of(reference.antibiotic().getId(), original.get(0).getId(), drugB, original.get(1).getId()),
+                selected(isolate));
+        var repeat = ast.startRepeatRun(adjusted.getId(), MicroAstAttemptType.RETEST, "Confirm",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        assertEquals(Map.of(reference.antibiotic().getId(), original.get(0).getId(), drugB, original.get(1).getId()),
+                selected(isolate));
+        assertEquals(2, reports.preview(c.getId()).isolates.get(0).susceptibilities().size());
+    }
+
+    @Test
     public void xpertOrderedAtEntryWithRifResistanceAgainstSusceptiblePhenotypeBlocksRelease() {
         var tb = tbCaseWithXpert("RIF_DETECTED");
         var run = start(tb.isolateId());

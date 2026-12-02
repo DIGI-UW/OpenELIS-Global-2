@@ -85,8 +85,6 @@ public class MicroAstReportChoiceService {
 
     @Transactional
     public void defaultFromReviewedRun(MicroAstRun run, String actor) {
-        if (!"ORGANISM_DEFAULT".equals(run.getPanelProvenance()))
-            return;
         var chosen = getChoices(run.getIsolateId());
         for (var reading : latest(run.getId())) {
             if (chosen.stream().anyMatch(c -> c.getAntibioticId().equals(reading.getAntibioticId())))
