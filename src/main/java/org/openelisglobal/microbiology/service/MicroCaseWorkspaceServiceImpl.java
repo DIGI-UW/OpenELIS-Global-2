@@ -2,6 +2,7 @@ package org.openelisglobal.microbiology.service;
 
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -128,7 +129,10 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
             f.statusTags.add(0, "REFERRAL_RETURNED");
         if (f.referred)
             f.statusTags.add(0, "REFERRED");
-        var setSampleIds = caseAnalyses.getAnalyses(id).stream().filter(a -> a.getTest().isCollectedInSets())
+        var routedInSets = new HashMap<String, Boolean>();
+        caseAnalyses.getByCaseId(id).forEach(link -> routedInSets.put(link.getAnalysisId(), link.getCollectedInSets()));
+        var setSampleIds = caseAnalyses.getAnalyses(id).stream()
+                .filter(a -> Objects.requireNonNullElse(routedInSets.get(a.getId()), a.getTest().isCollectedInSets()))
                 .map(a -> a.getSampleItem().getId()).collect(java.util.stream.Collectors.toSet());
         for (var si : searchDAO.getSamples(id)) {
             MicroCaseSpecimenForm s = new MicroCaseSpecimenForm();

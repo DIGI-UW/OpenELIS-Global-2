@@ -353,6 +353,21 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
                         .map(s -> s.collectedInSets).toList());
     }
 
+    @Test
+    public void caseShellKeepsTheRoutedSetsAfterTheTestStopsUsingSets() {
+        test.setMicrobiologyCaseRole("CULTURE");
+        test.setCollectedInSets(true);
+        em.flush();
+        for (int set : new int[] { 1, 2 })
+            routing.routeAnalysis(fixtures.createAnalysis(bottle(set), test), actor);
+        test.setCollectedInSets(false);
+        em.flush();
+
+        var shell = workspace.get(cases.getByOrder(order.getId()).getFirst().getId(), actor);
+
+        assertEquals(List.of(true, true), shell.samples.stream().map(s -> s.collectedInSets).toList());
+    }
+
     private SampleItem bottle(Integer set) {
         SampleItem bottle = new SampleItem();
         bottle.setSample(order);
