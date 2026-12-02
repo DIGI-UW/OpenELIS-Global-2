@@ -413,6 +413,15 @@ public class SampleServiceImpl extends AuditableBaseObjectServiceImpl<Sample, St
 
     @Override
     @Transactional(readOnly = true)
+    public Sample getStoredCopy(String sampleId) {
+        Sample storedState = new Sample();
+        storedState.setId(sampleId);
+        getBaseObjectDAO().getData(storedState);
+        return storedState;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<Sample> getConfirmationSamplesReceivedInDateRange(Date receivedDateStart, Date receivedDateEnd) {
         return getBaseObjectDAO().getConfirmationSamplesReceivedInDateRange(receivedDateStart, receivedDateEnd);
     }
