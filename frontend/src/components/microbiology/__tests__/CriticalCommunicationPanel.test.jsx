@@ -308,6 +308,44 @@ describe("CriticalCommunicationPanel", () => {
     );
   });
 
+  it.each([
+    ["CASE", "case-1"],
+    ["SAMPLE_ITEM", "sample-1"],
+  ])(
+    "does not show the internal id for a %s target and still sends it",
+    async (targetType, targetId) => {
+      const user = userEvent.setup();
+      const service = {
+        getCriticalCommunications: vi.fn().mockResolvedValue([]),
+        logCriticalCommunication: vi.fn().mockResolvedValue({ id: "comm-1" }),
+      };
+      renderPanel(service);
+
+      await user.selectOptions(
+        await screen.findByLabelText("Critical result target"),
+        targetType,
+      );
+      expect(screen.queryByLabelText("Target record")).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue(targetId)).not.toBeInTheDocument();
+      await user.type(screen.getByLabelText("Recipient"), "Provider on call");
+      await user.selectOptions(
+        screen.getByLabelText("Call outcome"),
+        "Confirmed (read back)",
+      );
+      await user.type(screen.getByLabelText("Message"), "Critical value");
+      await user.click(
+        screen.getByRole("button", { name: "Log communication" }),
+      );
+
+      await waitFor(() =>
+        expect(service.logCriticalCommunication).toHaveBeenCalledWith(
+          "case-1",
+          expect.objectContaining({ targetType, targetId }),
+        ),
+      );
+    },
+  );
+
   it("shows when each logged call was made in the site's date format", async () => {
     getFromOpenElisServer.mockImplementationOnce((url, callback) =>
       callback({ timezone: "Pacific/Kiritimati" }),

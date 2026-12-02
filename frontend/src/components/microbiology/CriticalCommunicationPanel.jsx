@@ -241,18 +241,14 @@ const CriticalCommunicationPanel = ({
                   />
                 ))}
               </Select>
-            ) : (
+            ) : ["CASE", "SAMPLE_ITEM"].includes(effectiveTargetType) ? null : (
               <TextInput
                 id="microbiology-critical-target-id"
                 labelText={intl.formatMessage({
                   id: "microbiology.critical.targetId",
                 })}
                 value={effectiveTargetId}
-                disabled={
-                  targetLocked ||
-                  effectiveTargetType === "CASE" ||
-                  effectiveTargetType === "SAMPLE_ITEM"
-                }
+                disabled={targetLocked}
                 onChange={(event) => setTargetId(event.target.value)}
               />
             )}
