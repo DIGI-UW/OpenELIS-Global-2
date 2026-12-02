@@ -127,6 +127,27 @@ describe("Add Order sample XML", () => {
     expect(xml).not.toMatch(/sampleID=''/);
   });
 
+  it("keeps the sample XML well-formed when a field holds an apostrophe, < or &", async () => {
+    const typed = {
+      collector: "Dr N'Guessan onsite=yes",
+      collectionMethod: "venous & on ice=yes",
+      sampleTemperature: "<8 C",
+      specimenOrigin: "Ward 3 (onc), prior <5",
+    };
+    const withText = sample("2", [{ id: "4", name: "Creatinine" }]);
+    withText.sampleXML = { ...withText.sampleXML, ...typed };
+    stepSamples.value = [withText];
+
+    const xml = await submittedSampleXml();
+
+    const parsed = new DOMParser().parseFromString(xml, "application/xml");
+    expect(parsed.getElementsByTagName("parsererror")).toHaveLength(0);
+    const element = parsed.getElementsByTagName("sample")[0];
+    for (const [attribute, value] of Object.entries(typed)) {
+      expect(element.getAttribute(attribute)).toBe(value);
+    }
+  });
+
   it("names a sample with a type but no test on the last step (OGC-1406)", async () => {
     stepSamples.value = [
       sample("2", [{ id: "4", name: "Creatinine" }]),

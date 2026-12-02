@@ -509,7 +509,7 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
         for (int page = 1; page <= pages; page++) {
             String text = PdfText.ofPage(pdf, page);
             assertTrue(text, text.contains("Page " + page + " of " + pages));
-            assertTrue(text, text.contains("TEST SMP METHOD RESULT FLAG REFERENCE RANGE UNITS COMPLETED"));
+            assertTrue(text, text.contains("TEST SMP METHOD RESULT FLAG NORMAL RANGE UNITS COMPLETED"));
             assertTrue(text, text.contains("Legend:"));
             if (page > 1) {
                 assertTrue(text, text.contains("Central Public Health Laboratory Results: final report"));
@@ -562,7 +562,7 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
 
         List<String> lines = lines(PdfText.of(report.renderReport()));
 
-        assertContains(lines, "TEST SMP METHOD RESULT FLAG REFERENCE RANGE UNITS COMPLETED");
+        assertContains(lines, "TEST SMP METHOD RESULT FLAG NORMAL RANGE UNITS COMPLETED");
         assertContains(lines, "Glucose (Serum) 1 6.3 ↑ H 3.9 - 5.8 mmol/L");
     }
 

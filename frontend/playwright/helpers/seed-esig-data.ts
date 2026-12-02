@@ -20,16 +20,10 @@ export interface EsigTestData {
 export async function createEsigSampleOrder(
   page: Page,
 ): Promise<EsigTestData | null> {
-  // UTC-based: server runs UTC (docker-compose TZ), aligning here prevents
-  // midnight-rollover flakes when dev/runner and server fall on different dates.
-  const now = new Date();
-  const today = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}`;
-  const time = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}`;
-
   const accessionNumber = await createSampleOrder(page, {
     labNo: "",
-    receivedDate: today,
-    receivedTime: time,
+    receivedDate: "",
+    receivedTime: "",
   });
 
   if (!accessionNumber) {
