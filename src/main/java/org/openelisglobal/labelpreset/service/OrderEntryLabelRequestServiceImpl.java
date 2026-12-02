@@ -81,7 +81,18 @@ public class OrderEntryLabelRequestServiceImpl implements OrderEntryLabelRequest
             return response;
         }
 
+        // The order's tests, plus any a sample lists that the order list missed,
+        // so every link a cell can need is loaded once.
         List<String> testIds = normalizeTestIds(payload.getTestIds());
+        if (payload.getSamples() != null) {
+            for (OrderEntryLabelRequestPayload.SampleRef sampleRef : payload.getSamples()) {
+                for (String testId : normalizeTestIds(sampleRef.getTestIds())) {
+                    if (!testIds.contains(testId)) {
+                        testIds.add(testId);
+                    }
+                }
+            }
+        }
 
         // Active presets drive both the per-order columns (step 1) and the
         // always-on universal per-sample columns (step 2, FR-014a).
@@ -145,8 +156,12 @@ public class OrderEntryLabelRequestServiceImpl implements OrderEntryLabelRequest
             for (OrderEntryLabelRequestPayload.SampleRef sampleRef : payload.getSamples()) {
                 OrderEntryLabelRequestResponse.SampleRow row = new OrderEntryLabelRequestResponse.SampleRow(
                         sampleRef.getSampleIdLocal());
+                // FR-014: a sample's cells come from its own tests, so a link on a
+                // test ordered on another sample does not set or lock its quantity.
+                List<String> sampleTestIds = sampleRef.getTestIds() == null ? testIds
+                        : normalizeTestIds(sampleRef.getTestIds());
                 for (LabelPreset preset : samplePresets) {
-                    row.getCells().add(buildSampleCell(preset, testIds, linksByTest, configOverrideByTest));
+                    row.getCells().add(buildSampleCell(preset, sampleTestIds, linksByTest, configOverrideByTest));
                 }
                 response.getSampleRows().add(row);
             }
