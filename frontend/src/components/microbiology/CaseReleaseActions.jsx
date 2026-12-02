@@ -11,6 +11,10 @@ import {
 import { returnFocus } from "./returnFocus";
 import { useOnline } from "./OfflineNotice";
 import { serverUnreachable } from "../utils/requestOutcome";
+import ReleaseWithoutAstFields, {
+  astReasonComplete,
+  astReasonPayload,
+} from "./ReleaseWithoutAstFields";
 
 export default function CaseReleaseActions({
   detail,
@@ -25,11 +29,16 @@ export default function CaseReleaseActions({
   const [summary, setSummary] = useState(null);
   const [confirmIncoming, setConfirmIncoming] = useState(false);
   const [confirmUnselected, setConfirmUnselected] = useState(false);
+  const [astReasons, setAstReasons] = useState({});
+  const [labs, setLabs] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pendingIncomingIds = readiness?.pendingIncomingIds || [];
   const unselected = readiness?.astResultsNotSelected || 0;
-  const blocked = !readiness || !readiness.finalReleaseReady;
+  const astMissing = readiness?.astMissingIsolates || [];
+  const blocked =
+    !readiness ||
+    (!readiness.finalReleaseReady && !readiness.releasableWithReason);
   const finalLabel = detail.amendmentOpen
     ? intl.formatMessage({ id: "microbiology.m6.amendedRelease" })
     : blocked && readiness
@@ -59,7 +68,9 @@ export default function CaseReleaseActions({
   const failureTitle = intl.formatMessage({
     id: serverUnreachable(error?.response)
       ? "microbiology.case.serverUnreachable"
-      : "microbiology.release.failed",
+      : error?.response?.message === "MICROBIOLOGY_AST_NOT_PERFORMED_INVALID"
+        ? "microbiology.release.astNotPerformed.invalid"
+        : "microbiology.release.failed",
   });
 
   const openDialog = () => {
@@ -67,7 +78,13 @@ export default function CaseReleaseActions({
     setSummary(null);
     setConfirmIncoming(false);
     setConfirmUnselected(false);
+    setAstReasons({});
     setError(null);
+    if (astMissing.length > 0)
+      service
+        .getIsolateOptions(detail.id)
+        .then((options) => setLabs(options.referralOrganizations || []))
+        .catch((loadError) => setError(loadError));
     Promise.all([
       service.getReport(detail.id),
       service.getReportVersions(detail.id),
@@ -90,6 +107,9 @@ export default function CaseReleaseActions({
         detail.id,
         type,
         type === "preliminary" ? [] : pendingIncomingIds,
+        ...(type !== "preliminary" && astMissing.length > 0
+          ? [astReasonPayload(astMissing, astReasons)]
+          : []),
       );
       await onReleased?.();
       return true;
@@ -155,7 +175,8 @@ export default function CaseReleaseActions({
               !online ||
               !summary ||
               (pendingIncomingIds.length > 0 && !confirmIncoming) ||
-              (unselected > 0 && !confirmUnselected)
+              (unselected > 0 && !confirmUnselected) ||
+              !astMissing.every((i) => astReasonComplete(astReasons[i.id]))
             }
             onRequestClose={() => setOpen(false)}
             onSecondarySubmit={() => setOpen(false)}
@@ -171,6 +192,14 @@ export default function CaseReleaseActions({
             ) : (
               <InlineLoading
                 description={intl.formatMessage({ id: "common.loading" })}
+              />
+            )}
+            {astMissing.length > 0 && (
+              <ReleaseWithoutAstFields
+                isolates={astMissing}
+                labs={labs}
+                value={astReasons}
+                onChange={setAstReasons}
               />
             )}
             {pendingIncomingIds.length > 0 && (

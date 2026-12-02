@@ -49,3 +49,104 @@ it("asks to confirm release when validated AST results are not selected for repo
     expect(service.releaseReport).toHaveBeenCalledWith("c1", "final", []),
   );
 });
+
+const reasonDialog = (releaseReport) => {
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 0 }),
+    getReportVersions: vi.fn().mockResolvedValue([]),
+    getIsolateOptions: vi.fn().mockResolvedValue({
+      referralOrganizations: [{ id: "lab1", value: "National reference lab" }],
+    }),
+    releaseReport,
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={{ id: "c1", canValidate: true }}
+        service={service}
+        readiness={{
+          finalReleaseReady: false,
+          releasableWithReason: true,
+          blockers: ["AST_RESULTS_MISSING"],
+          astMissingIsolates: [{ id: "i1", label: "ISO-1" }],
+        }}
+      />
+    </IntlProvider>,
+  );
+  const final = screen.getByRole("button", { name: /Release final report/ });
+  expect(final).toBeEnabled();
+  fireEvent.click(final);
+  return service;
+};
+
+it("releases a significant isolate without AST once a complete reason is given", async () => {
+  const service = reasonDialog(vi.fn().mockResolvedValue({}));
+  const dialog = await screen.findByRole("dialog");
+  const confirm = await within(dialog).findByRole("button", {
+    name: messages["microbiology.release.final.confirm"],
+  });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(
+    within(dialog).getByLabelText(
+      "Why is there no susceptibility result for ISO-1?",
+    ),
+    { target: { value: "REFERENCE_LAB" } },
+  );
+  expect(confirm).toBeDisabled();
+  await within(dialog).findByRole("option", {
+    name: "National reference lab",
+  });
+  fireEvent.change(within(dialog).getByLabelText("Reference laboratory"), {
+    target: { value: "lab1" },
+  });
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "final",
+      [],
+      [
+        {
+          isolateId: "i1",
+          reason: "REFERENCE_LAB",
+          organizationId: "lab1",
+          note: null,
+        },
+      ],
+    ),
+  );
+});
+
+it("explains a refused reason inside the release dialog", async () => {
+  reasonDialog(
+    vi.fn().mockRejectedValue(
+      Object.assign(new Error("request failed"), {
+        response: {
+          status: 400,
+          message: "MICROBIOLOGY_AST_NOT_PERFORMED_INVALID",
+        },
+      }),
+    ),
+  );
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(
+    within(dialog).getByLabelText(
+      "Why is there no susceptibility result for ISO-1?",
+    ),
+    { target: { value: "OTHER" } },
+  );
+  fireEvent.change(within(dialog).getByLabelText("Reason"), {
+    target: { value: "Culture sent for whole genome sequencing" },
+  });
+  fireEvent.click(
+    within(dialog).getByRole("button", {
+      name: messages["microbiology.release.final.confirm"],
+    }),
+  );
+  expect(
+    await within(dialog).findByText(
+      messages["microbiology.release.astNotPerformed.invalid"],
+    ),
+  ).toBeInTheDocument();
+});
