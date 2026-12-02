@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology.service;
 import java.util.*;
 import org.hl7.fhir.r4.model.Questionnaire;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
+import org.openelisglobal.common.domain.Domain;
 import org.openelisglobal.microbiology.dao.MicroCaseOrderDetailDAO;
 import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.springframework.stereotype.Service;
@@ -15,16 +16,22 @@ public class MicroCaseFinalRequirementsService {
     private final org.openelisglobal.microbiology.dao.MicroCaseDAO cases;
     private final QuestionnaireStorageService questionnaires;
     private final org.openelisglobal.program.service.ProgramService programs;
+    private final org.openelisglobal.program.service.ProgramSampleService programSamples;
+    private final org.openelisglobal.sample.service.SampleService samples;
     private final List<String> requiredFields;
 
     public MicroCaseFinalRequirementsService(MicroCaseOrderDetailDAO details,
             org.openelisglobal.microbiology.dao.MicroCaseDAO cases, QuestionnaireStorageService questionnaires,
             org.openelisglobal.program.service.ProgramService programs,
+            org.openelisglobal.program.service.ProgramSampleService programSamples,
+            org.openelisglobal.sample.service.SampleService samples,
             @org.springframework.beans.factory.annotation.Value("${org.openelisglobal.microbiology.requiredBeforeFinalFields:patientOrigin}") String fields) {
         this.details = details;
         this.cases = cases;
         this.questionnaires = questionnaires;
         this.programs = programs;
+        this.programSamples = programSamples;
+        this.samples = samples;
         requiredFields = Arrays.stream(fields.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
         if (!Set.of("clinicalHistory", "patientOrigin", "admissionDate", "antibioticExposure", "culturePurpose",
                 "numberOfSets").containsAll(requiredFields))
@@ -40,7 +47,7 @@ public class MicroCaseFinalRequirementsService {
         var microCase = cases.get(caseId).orElseThrow(() -> new IllegalArgumentException("Case not found"));
         if (microCase.getSiteId() != null) {
             if (microCase.getProgramId() == null)
-                blockers.add("PROGRAM_REQUIRED");
+                blockers.add(programBlocker(microCase));
             return blockers;
         }
         var detail = details.getByCaseId(caseId);
@@ -58,12 +65,12 @@ public class MicroCaseFinalRequirementsService {
                 blockers.add("CLINICAL_FIELD_REQUIRED:" + field);
         }
         if (microCase.getProgramId() == null) {
-            blockers.add("PROGRAM_REQUIRED");
+            blockers.add(programBlocker(microCase));
             return blockers;
         }
         var program = programs.get(microCase.getProgramId());
         if (program == null || !program.isShowOnMicroCase()) {
-            blockers.add("PROGRAM_REQUIRED");
+            blockers.add(programBlocker(microCase));
             return blockers;
         }
         if (program.getQuestionnaireUUID() != null) {
@@ -85,9 +92,33 @@ public class MicroCaseFinalRequirementsService {
         return blockers;
     }
 
+    private String programBlocker(org.openelisglobal.microbiology.valueholder.MicroCase c) {
+        if (hiddenProgram(c) != null)
+            return "PROGRAM_HIDDEN";
+        var order = c.getSampleId() == null ? null : samples.get(c.getSampleId());
+        boolean environmental = order == null ? c.getSiteId() != null
+                : Domain.fromRaw(order.getDomain()) == Domain.ENVIRONMENTAL;
+        String domain = environmental ? "ENVIRONMENTAL" : "CLINICAL";
+        return programs.getAll().stream().anyMatch(p -> p.isShowOnMicroCase() && "Y".equals(p.getIsActive())
+                && Domain.normalize(p.getDomain()).equals(domain)) ? "PROGRAM_REQUIRED" : "PROGRAM_UNAVAILABLE";
+    }
+
+    private org.openelisglobal.program.valueholder.Program hiddenProgram(
+            org.openelisglobal.microbiology.valueholder.MicroCase c) {
+        var program = c.getProgramId() == null ? null : programs.get(c.getProgramId());
+        if (program == null && c.getSampleId() != null) {
+            var association = programSamples.getProgrammeSampleBySample(Integer.valueOf(c.getSampleId()), null);
+            program = association == null ? null : association.getProgram();
+        }
+        return program == null || program.isShowOnMicroCase() ? null : program;
+    }
+
     public Map<String, String> labels(String caseId) {
         var labels = new LinkedHashMap<String, String>();
         var c = cases.get(caseId).orElseThrow(() -> new IllegalArgumentException("Case not found"));
+        var hidden = hiddenProgram(c);
+        if (hidden != null)
+            labels.put("PROGRAM_HIDDEN", hidden.getProgramName());
         if (c.getSiteId() != null || c.getProgramId() == null)
             return labels;
         var program = programs.get(c.getProgramId());

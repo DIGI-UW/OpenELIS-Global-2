@@ -12,6 +12,19 @@ import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 public class MicroCaseFinalRequirementsServiceTest {
     private final org.openelisglobal.program.service.ProgramService programs = mock(
             org.openelisglobal.program.service.ProgramService.class);
+    private final org.openelisglobal.program.service.ProgramSampleService programSamples = mock(
+            org.openelisglobal.program.service.ProgramSampleService.class);
+    private final org.openelisglobal.sample.service.SampleService samples = mock(
+            org.openelisglobal.sample.service.SampleService.class);
+
+    {
+        var clinical = new org.openelisglobal.program.valueholder.Program();
+        clinical.setShowOnMicroCase(true);
+        var environmental = new org.openelisglobal.program.valueholder.Program();
+        environmental.setShowOnMicroCase(true);
+        environmental.setDomain("ENVIRONMENTAL");
+        when(programs.getAll()).thenReturn(List.of(clinical, environmental));
+    }
 
     @Test
     public void disabledQuestionAndItsRequiredChildrenDoNotBlockFinalRelease() {
@@ -50,8 +63,8 @@ public class MicroCaseFinalRequirementsServiceTest {
         var details = mock(MicroCaseOrderDetailDAO.class);
         var questionnaires = mock(QuestionnaireStorageService.class);
         when(details.getProgramSamples("case")).thenReturn(List.of());
-        var service = new MicroCaseFinalRequirementsService(details, cases(), questionnaires, programs,
-                "patientOrigin");
+        var service = new MicroCaseFinalRequirementsService(details, cases(), questionnaires, programs, programSamples,
+                samples, "patientOrigin");
         assertEquals(List.of("CLINICAL_FIELD_REQUIRED:patientOrigin", "PROGRAM_REQUIRED"), service.blockers("case"));
         verifyZeroInteractions(questionnaires);
     }
@@ -62,7 +75,8 @@ public class MicroCaseFinalRequirementsServiceTest {
         var c = cases.get("case").orElseThrow();
         c.setCulturePurpose("DIAGNOSTIC");
         var service = new MicroCaseFinalRequirementsService(mock(MicroCaseOrderDetailDAO.class), cases,
-                mock(QuestionnaireStorageService.class), programs, "culturePurpose,patientOrigin");
+                mock(QuestionnaireStorageService.class), programs, programSamples, samples,
+                "culturePurpose,patientOrigin");
         assertEquals(List.of("CLINICAL_FIELD_REQUIRED:patientOrigin", "PROGRAM_REQUIRED"), service.blockers("case"));
     }
 
@@ -84,7 +98,8 @@ public class MicroCaseFinalRequirementsServiceTest {
                 .setRequired(true);
         when(details.getProgramSamples("case")).thenReturn(List.of(sample));
         when(questionnaires.getQuestionnaire(program.getQuestionnaireUUID())).thenReturn(Optional.of(questionnaire));
-        var service = new MicroCaseFinalRequirementsService(details, casesWithProgram(), questionnaires, programs, "");
+        var service = new MicroCaseFinalRequirementsService(details, casesWithProgram(), questionnaires, programs,
+                programSamples, samples, "");
         assertEquals(List.of("QUESTIONNAIRE_FIELD_REQUIRED:exposure"), service.blockers("case"));
         assertEquals("Tuberculosis: Previous treatment",
                 service.labels("case").get("QUESTIONNAIRE_FIELD_REQUIRED:exposure"));
@@ -109,8 +124,8 @@ public class MicroCaseFinalRequirementsServiceTest {
         var cases = cases();
         var c = cases.get("case").orElseThrow();
         c.setSiteId("7");
-        var service = new MicroCaseFinalRequirementsService(details, cases, questionnaires, programs,
-                "patientOrigin,clinicalHistory");
+        var service = new MicroCaseFinalRequirementsService(details, cases, questionnaires, programs, programSamples,
+                samples, "patientOrigin,clinicalHistory");
         assertEquals(List.of("PROGRAM_REQUIRED"), service.blockers("case"));
         c.setProgramId("1");
         assertTrue(service.blockers("case").isEmpty());
