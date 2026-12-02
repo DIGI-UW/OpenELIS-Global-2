@@ -470,7 +470,6 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
                 "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2", String.class,
                 SAMPLE);
         assertEquals("Removed: ISO-1 Klebsiella pneumoniae; Added: ISO-1 Escherichia coli", summary);
-        assertFalse(summary, summary.contains("Escherichia coli, Gentamicin"));
     }
 
     @Test
