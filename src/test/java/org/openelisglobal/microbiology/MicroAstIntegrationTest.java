@@ -271,6 +271,27 @@ public class MicroAstIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void allAstStatusesKeepFinalReleasedCasesWhenOnlyOneBoundIsSet() {
+        String actor = fixtures.defaultUserId();
+        MicroCase open = fixtures.prepareAstCase(caseService.createOrGetCase(sampleItemId, methodId, actor), actor);
+        MicroCase released = periodAstCase("OGC1526A", open.getLabUnitId(), actor);
+        MicroAstRun releasedRun = reviewedRun(identified(released, "ISO-1"));
+        released.setFinalReleaseState("FINAL_RELEASED");
+        released.setClosedAt(new java.sql.Timestamp(System.currentTimeMillis()));
+        cases.update(released);
+
+        MicroWorklistQueryForm query = new MicroWorklistQueryForm();
+        query.grain = "ast";
+        query.from = "2026-03-09";
+        query.permittedLabUnitIds = java.util.Set.of(open.getLabUnitId());
+        for (String status : List.of("reviewed", "all")) {
+            query.status = status;
+            assertEquals(status, List.of(releasedRun.getId()),
+                    worklistService.getWorklistPage(query).rows.stream().map(row -> row.astRunId).toList());
+        }
+    }
+
+    @Test
     public void allAstStatusesKeepReviewedRunsOfRejectedCases() {
         String actor = fixtures.defaultUserId();
         MicroCase open = fixtures.prepareAstCase(caseService.createOrGetCase(sampleItemId, methodId, actor), actor);

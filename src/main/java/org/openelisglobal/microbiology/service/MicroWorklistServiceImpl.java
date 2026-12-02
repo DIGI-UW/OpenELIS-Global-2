@@ -88,12 +88,14 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
             return getReviewedAstWorklistPage(normalized);
         }
         List<MicroCase> sourceCases = new ArrayList<>(caseDAO.getOpenCases());
-        if (AST_GRAIN.equals(normalized.grain) && "all".equals(normalized.status) && !normalized.from.isEmpty()
-                && !normalized.to.isEmpty()) {
+        if (AST_GRAIN.equals(normalized.grain) && "all".equals(normalized.status)) {
             Set<String> openIds = sourceCases.stream().map(MicroCase::getId).collect(Collectors.toSet());
-            caseDAO.getClosedByCollectionDateRange(Timestamp.valueOf(LocalDate.parse(normalized.from).atStartOfDay()),
-                    Timestamp.valueOf(LocalDate.parse(normalized.to).plusDays(1).atStartOfDay())).stream()
-                    .filter(c -> !openIds.contains(c.getId())).forEach(sourceCases::add);
+            caseDAO.getClosedByCollectionDateRange(
+                    normalized.from.isEmpty() ? null
+                            : Timestamp.valueOf(LocalDate.parse(normalized.from).atStartOfDay()),
+                    normalized.to.isEmpty() ? null
+                            : Timestamp.valueOf(LocalDate.parse(normalized.to).plusDays(1).atStartOfDay()))
+                    .stream().filter(c -> !openIds.contains(c.getId())).forEach(sourceCases::add);
         }
         List<MicroCase> worklistCases = sourceCases.stream().filter(c -> normalized.permittedLabUnitIds == null
                 || normalized.permittedLabUnitIds.contains(c.getLabUnitId())).toList();
