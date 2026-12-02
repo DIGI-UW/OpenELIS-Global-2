@@ -95,9 +95,23 @@ public class ShipmentServiceImpl implements ShipmentService {
                 shipment.setStatus(ShipmentStatus.PENDING);
             }
 
+            if (shipment.getSystemUserId() == null) {
+                String sysUserId = shipment.getSysUserId();
+                if (sysUserId == null || sysUserId.isBlank()) {
+                    throw new LIMSRuntimeException("System user ID is required for audit but was not provided.");
+                }
+                try {
+                    shipment.setSystemUserId(Integer.parseInt(sysUserId));
+                } catch (NumberFormatException e) {
+                    throw new LIMSRuntimeException("Malformed system user ID provided: " + sysUserId, e);
+                }
+            }
+
             Integer id = shipmentDAO.insert(shipment);
             logger.info("Created shipment with ID: {}", id);
             return shipmentDAO.get(id).orElse(null);
+        } catch (LIMSRuntimeException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("Error creating shipment", e);
             throw new LIMSRuntimeException("Error creating shipment", e);
@@ -107,10 +121,19 @@ public class ShipmentServiceImpl implements ShipmentService {
     @Override
     public Shipment updateShipment(Shipment shipment) {
         try {
-            shipment.setLastupdated(new Timestamp(System.currentTimeMillis()));
-            shipmentDAO.update(shipment);
-            logger.info("Updated shipment with ID: {}", shipment.getId());
-            return shipment;
+            if (shipment.getSystemUserId() == null && shipment.getId() != null) {
+                Integer storedUserId = shipmentDAO.findSystemUserIdById(shipment.getId());
+                if (storedUserId == null) {
+                    throw new LIMSRuntimeException("Shipment not found with ID: " + shipment.getId());
+                }
+                shipment.setSystemUserId(storedUserId);
+            }
+
+            Shipment updated = shipmentDAO.update(shipment);
+            logger.info("Updated shipment with ID: {}", updated.getId());
+            return updated;
+        } catch (LIMSRuntimeException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("Error updating shipment", e);
             throw new LIMSRuntimeException("Error updating shipment", e);
@@ -121,10 +144,9 @@ public class ShipmentServiceImpl implements ShipmentService {
     public Shipment updateShipmentStatus(Integer id, ShipmentStatus newStatus) {
         try {
             Shipment shipment = shipmentDAO.get(id)
-                    .orElseThrow(() -> new IllegalArgumentException("Shipment not found with ID: " + id));
+                    .orElseThrow(() -> new LIMSRuntimeException("Shipment not found with ID: " + id));
 
             shipment.setStatus(newStatus);
-            shipment.setLastupdated(new Timestamp(System.currentTimeMillis()));
 
             // Update date fields based on status
             Timestamp now = new Timestamp(System.currentTimeMillis());
@@ -134,9 +156,11 @@ public class ShipmentServiceImpl implements ShipmentService {
                 shipment.setActualDeliveryDate(now);
             }
 
-            shipmentDAO.update(shipment);
-            logger.info("Updated shipment {} status to {}", id, newStatus);
-            return shipment;
+            Shipment updated = shipmentDAO.update(shipment);
+            logger.info("Updated shipment {} status to {}", updated.getId(), newStatus);
+            return updated;
+        } catch (LIMSRuntimeException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("Error updating shipment status", e);
             throw new LIMSRuntimeException("Error updating shipment status", e);

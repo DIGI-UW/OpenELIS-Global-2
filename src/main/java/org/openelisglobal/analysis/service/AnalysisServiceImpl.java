@@ -609,6 +609,15 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
 
     @Override
     @Transactional(readOnly = true)
+    public Analysis getStoredCopy(String analysisId) {
+        Analysis storedState = new Analysis();
+        storedState.setId(analysisId);
+        getBaseObjectDAO().getData(storedState);
+        return storedState;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Analysis getAnalysisById(String analysisId) {
         return getBaseObjectDAO().getAnalysisById(analysisId);
     }

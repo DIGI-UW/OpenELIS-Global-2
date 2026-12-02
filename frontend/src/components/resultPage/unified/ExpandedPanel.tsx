@@ -28,6 +28,7 @@ import CriticalCallbackAction from "./CriticalCallbackAction";
 import HistorySection from "./HistorySection";
 import InterpretationSection from "./InterpretationSection";
 import ReagentsQcSection from "./ReagentsQcSection";
+import type { WaitingRun } from "./runs/WaitingTag";
 import AliquotsSection from "./AliquotsSection";
 import ReferralAction, {
   ReferralDraft,
@@ -131,6 +132,8 @@ interface ExpandedPanelProps {
   row: PanelRow;
   domain: ResultsDomain;
   editable: boolean;
+  /** Whether attachments can be uploaded/deleted (false for finalized rows). */
+  attachmentsEditable?: boolean;
   editing: boolean;
   /**
    * OGC-1200: the row is resulted from a run (its value waits there, or the
@@ -186,6 +189,8 @@ interface ExpandedPanelProps {
     disposition: NceDisposition,
     rejectReasonId: string,
   ) => void;
+  /** OGC-1200: a control recorded on the row held or released it. */
+  onRowHoldChange?: (waitingRun: WaitingRun | null) => void;
 }
 
 const noteVisibilityTag = (noteType?: string) =>
@@ -214,6 +219,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   row,
   domain,
   editable,
+  attachmentsEditable,
   editing,
   inRun = false,
   testSectionId,
@@ -248,6 +254,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   nceRejectReasonId,
   onNceRejectReasonChange,
   onNceApplyDisposition,
+  onRowHoldChange,
 }) => {
   const intl = useIntl();
   const { configurationProperties } = (useContext(ConfigurationContext) ||
@@ -286,6 +293,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   const [eqaAnalysts, setEqaAnalysts] = useState<
     { id: string; displayName: string }[]
   >([]);
+  const [aliquotsCreated, setAliquotsCreated] = useState(0);
   useEffect(() => {
     if (!eqaSchemeId) {
       return undefined;
@@ -310,6 +318,12 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   // notes and the interpretation are component-scoped on component rows;
   // legacy analysis-level notes (no component id) still show everywhere
   const rowComponentId = row.testResultComponentId as string | undefined;
+  // OGC-1200 FR-D6, FR-D7: the run the row's result is recorded in, or the
+  // open run it waits in, batched in or opened by its control.
+  const rowRunId =
+    (row.runId as number | undefined) ??
+    (row.waitingRun as { runId?: number } | undefined)?.runId ??
+    null;
   const notes = (row.analysisNotes || []).filter((note) =>
     noteVisibleOnRow(note, rowComponentId),
   );
@@ -832,6 +846,10 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
       <ReagentsQcSection
         testId={row.testId as string | undefined}
         analysisId={row.analysisId as string | undefined}
+        runId={rowRunId}
+        hasSavedResult={Boolean(row.resultId)}
+        runOfOneOpen={Boolean(row.runOfOneOpen)}
+        onRowHoldChange={onRowHoldChange}
         editable={editable}
         resultType={row.resultType}
         testSectionId={testSectionId}
@@ -919,6 +937,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
           sampleItemId={row.sampleItemId as string | undefined}
           open={isSectionOpen(sectionLayout, "aliquots", false)}
           onToggle={(open) => toggleSection("aliquots", open)}
+          onCreated={() => setAliquotsCreated((count) => count + 1)}
         />
 
         {domain === "CLINICAL" && (
@@ -951,6 +970,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
           accessionNumber={row.accessionNumber}
           sampleType={row.sampleType}
           editable={editable}
+          refreshToken={aliquotsCreated}
         />
 
         <AttachmentsSection
@@ -959,11 +979,20 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
           accessionNumber={row.accessionNumber}
           analysisId={row.analysisId as string | undefined}
           componentId={row.testResultComponentId as string | undefined}
+          // Non-finalized saved rows still allow managing attachments without
+          // entering result edit mode; finalized/released rows are read-only.
+          editable={
+            attachmentsEditable !== undefined
+              ? attachmentsEditable
+              : String(row.analysisStatusId || "") !== "6"
+          }
         />
 
         <HistorySection
           analysisId={row.analysisId as string | undefined}
           componentId={rowComponentId}
+          runId={rowRunId}
+          testId={row.testId as string | undefined}
           open={isSectionOpen(sectionLayout, "history", false)}
           onToggle={(open) => toggleSection("history", open)}
         />
