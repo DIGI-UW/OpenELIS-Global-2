@@ -444,8 +444,11 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
             return null;
         }
 
-        // Get results in DESC order (as expected by RollingCalculator)
-        List<QCResult> results = resultDAO.findByControlLot(controlLot.getId());
+        // INITIAL_RUNS uses the oldest N runs (ASC); ROLLING uses the newest N runs
+        // (DESC)
+        List<QCResult> results = "INITIAL_RUNS".equals(calculationMethod)
+                ? resultDAO.findByControlLotIdOrderByRunDateTime(controlLot.getId())
+                : resultDAO.findByControlLot(controlLot.getId());
 
         // calculate() returns null if insufficient data for the window size
         return calculator.calculate(controlLot, results);

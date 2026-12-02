@@ -42,14 +42,14 @@ public class QCStatisticsServiceImpl extends AuditableBaseObjectServiceImpl<QCSt
     @Transactional
     public QCStatistics calculateInitialRunsStatistics(String controlLotId, Integer requiredRuns)
             throws IllegalArgumentException {
-        List<QCResult> results = resultDAO.findByControlLot(controlLotId);
+        List<QCResult> results = resultDAO.findByControlLotIdOrderByRunDateTime(controlLotId);
 
         if (results.size() < requiredRuns) {
             throw new IllegalArgumentException(
                     String.format("Insufficient data: %d results found, %d required", results.size(), requiredRuns));
         }
 
-        // Use only the first N results for initial runs
+        // Use only the first (oldest) N results for initial runs
         SampleStatistics stats = SampleStatistics.of(results.subList(0, requiredRuns), SCALE);
 
         QCStatistics statistics = new QCStatistics();

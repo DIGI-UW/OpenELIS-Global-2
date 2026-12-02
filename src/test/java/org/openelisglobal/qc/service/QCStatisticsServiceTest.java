@@ -62,7 +62,7 @@ public class QCStatisticsServiceTest {
         List<QCResult> initialResults = createTestResults("95.0", "100.0", "105.0", "98.0", "102.0", "99.0", "101.0",
                 "97.0", "103.0", "100.0", "96.0", "104.0", "98.0", "102.0", "100.0", "99.0", "101.0", "97.0", "103.0",
                 "100.0");
-        when(resultDAO.findByControlLot(testControlLotId)).thenReturn(initialResults);
+        when(resultDAO.findByControlLotIdOrderByRunDateTime(testControlLotId)).thenReturn(initialResults);
         when(statisticsDAO.insert(any(QCStatistics.class))).thenReturn("test-stats-1");
         when(statisticsDAO.get("test-stats-1")).thenReturn(Optional.of(testStatistics));
 
@@ -81,6 +81,25 @@ public class QCStatisticsServiceTest {
                 computed.getStandardDeviation().compareTo(BigDecimal.ZERO) > 0);
         assertEquals("Should use all 20 values", Integer.valueOf(20), computed.getNumValues());
         assertEquals("Calculation method should be INITIAL_RUNS", "INITIAL_RUNS", computed.getCalculationMethod());
+    }
+
+    @Test
+    public void testCalculateInitialRunsStatistics_WithMoreThanRequiredRuns_ShouldUseOldestRuns() {
+        List<QCResult> ascResults = createTestResults("100.0", "100.0", "100.0", "100.0", "100.0", "100.0", "100.0",
+                "100.0", "100.0", "100.0", "100.0", "100.0", "100.0", "100.0", "100.0", "100.0", "100.0", "100.0",
+                "100.0", "100.0", "200.0", "200.0", "200.0", "200.0", "200.0");
+        when(resultDAO.findByControlLotIdOrderByRunDateTime(testControlLotId)).thenReturn(ascResults);
+        when(statisticsDAO.insert(any(QCStatistics.class))).thenReturn("test-stats-1");
+        when(statisticsDAO.get("test-stats-1")).thenReturn(Optional.of(testStatistics));
+
+        statisticsService.calculateInitialRunsStatistics(testControlLotId, 20);
+
+        ArgumentCaptor<QCStatistics> captor = ArgumentCaptor.forClass(QCStatistics.class);
+        verify(statisticsDAO, times(1)).insert(captor.capture());
+        verify(resultDAO).findByControlLotIdOrderByRunDateTime(testControlLotId);
+        verify(resultDAO, never()).findByControlLot(anyString());
+        assertEquals(0, new BigDecimal("100.0").compareTo(captor.getValue().getMean()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(captor.getValue().getStandardDeviation()));
     }
 
     /**
@@ -162,7 +181,7 @@ public class QCStatisticsServiceTest {
     public void testCalculateInitialRunsStatistics_InsufficientData_ShouldThrowException() {
         // Arrange
         List<QCResult> insufficientResults = createTestResults("100.0", "101.0", "99.0");
-        when(resultDAO.findByControlLot(testControlLotId)).thenReturn(insufficientResults);
+        when(resultDAO.findByControlLotIdOrderByRunDateTime(testControlLotId)).thenReturn(insufficientResults);
 
         // Act
         statisticsService.calculateInitialRunsStatistics(testControlLotId, 20); // Should throw
