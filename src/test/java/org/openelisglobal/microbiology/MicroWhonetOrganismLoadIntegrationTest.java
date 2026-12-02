@@ -16,6 +16,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.configuration.service.CatalogImportServiceImpl;
 import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetOrganismDAO;
+import org.openelisglobal.microbiology.form.MicroAstPanelAdminForm;
 import org.openelisglobal.microbiology.form.MicroOrganismAdminForm;
 import org.openelisglobal.microbiology.service.MicroWhonetOrganismConfigurationHandler;
 import org.openelisglobal.microbiology.service.MicrobiologyReferenceAdminService;
@@ -194,6 +195,20 @@ public class MicroWhonetOrganismLoadIntegrationTest extends BaseWebContextSensit
         form.susceptibilityProtocol = "TB";
         admin.saveOrganism(form.id, form, "1");
         assertEquals("TB", organisms.get("lab-klebsiella").orElseThrow().getSusceptibilityProtocol());
+    }
+
+    @Test
+    public void anAstPanelNeedsAKnownSusceptibilityProtocol() {
+        MicroAstPanelAdminForm panel = new MicroAstPanelAdminForm();
+        panel.name = "Urine panel";
+        panel.susceptibilityProtocol = null;
+        assertEquals("Susceptibility protocol is required", panelRefusal(panel));
+        panel.susceptibilityProtocol = "BANANA";
+        assertEquals("Susceptibility protocol must be GENERAL, TB or NTM", panelRefusal(panel));
+    }
+
+    private String panelRefusal(MicroAstPanelAdminForm panel) {
+        return assertThrows(IllegalArgumentException.class, () -> admin.createPanel(panel, "1")).getMessage();
     }
 
     @Test
