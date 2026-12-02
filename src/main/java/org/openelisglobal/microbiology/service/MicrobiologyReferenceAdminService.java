@@ -43,8 +43,6 @@ public interface MicrobiologyReferenceAdminService {
      * Assigns each active organism its most specific claiming panel; panels in
      * {@code lines} (id to file line) also fail on an unmatched entry.
      */
-    void assignPanelDefaults(Map<String, Integer> lines, String actorId);
-
     void assignPanelDefaults(Map<String, Integer> lines, Map<String, String> claimedBefore, String actorId);
 
     Map<String, String> getClaimedPanelDefaults();

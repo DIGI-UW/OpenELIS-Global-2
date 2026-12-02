@@ -806,6 +806,26 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
         assertNull(organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
     }
 
+    @Test
+    public void anOrganismTakenOutOfAClaimedGroupHasNoDefaultPanel() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.79", "GROUPRELEASED");
+        load(fixture);
+        var leaving = organism("Leaving organism " + suffix());
+        var staying = organism("Staying organism " + suffix());
+        String group = "Released group " + suffix();
+        writeOrganismGroups(GROUPS_HEADER + leaving.getDisplayName() + ",,," + group + "\n" + staying.getDisplayName()
+                + ",,," + group + "\n");
+        assertFalse(reloadOrganismGroups(false).hasErrors());
+        String panel = setDefaultFor(filePanel(fixture, "Synthetic group panel " + suffix()), group);
+        assertEquals(panel, organisms.get(leaving.getId()).orElseThrow().getDefaultAstPanelId());
+
+        writeOrganismGroups(GROUPS_HEADER + staying.getDisplayName() + ",,," + group + "\n");
+        assertFalse(reloadOrganismGroups(false).hasErrors());
+
+        assertNull(organisms.get(leaving.getId()).orElseThrow().getDefaultAstPanelId());
+        assertEquals(panel, organisms.get(staying.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
     private String filePanel(ReferencePackageFixture fixture, String name) throws Exception {
         writePanels("panelName,antibioticWhonetCode\n" + name + "," + fixture.antibiotic + "\n");
         assertFalse(reloadPanels(false).hasErrors());

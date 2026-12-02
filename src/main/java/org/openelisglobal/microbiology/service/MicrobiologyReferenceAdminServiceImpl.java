@@ -372,12 +372,6 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
 
     @Override
     @Transactional
-    public void assignPanelDefaults(Map<String, Integer> lines, String actorId) {
-        assignPanelDefaults(lines, Map.of(), actorId);
-    }
-
-    @Override
-    @Transactional
     public void assignPanelDefaults(Map<String, Integer> lines, Map<String, String> claimedBefore, String actorId) {
         releaseClaims(claimedBefore, assignPanelDefaults(lines, lines.keySet(), actorId, true), actorId);
     }
@@ -394,15 +388,19 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     private void releaseClaims(Map<String, String> claimedBefore, Map<MicroOrganism, MicroAstPanel> winners,
             String actorId) {
         Set<String> stillClaimed = winners.keySet().stream().map(MicroOrganism::getId).collect(Collectors.toSet());
-        claimedBefore.forEach((organismId, panelKey) -> organismDAO.get(organismId)
-                .filter(organism -> !stillClaimed.contains(organismId) && organism.getDefaultAstPanelId() != null)
-                .filter(organism -> panelDAO.get(organism.getDefaultAstPanelId()).map(MicroAstPanel::getLogicalKey)
-                        .filter(panelKey::equals).isPresent())
-                .ifPresent(organism -> {
-                    organism.setDefaultAstPanelId(null);
-                    organism.setLastUpdatedBy(actorId);
-                    organismDAO.update(organism);
-                }));
+        claimedBefore.forEach((organismId, panelKey) -> {
+            if (stillClaimed.contains(organismId)) {
+                return;
+            }
+            organismDAO.get(organismId).filter(organism -> organism.getDefaultAstPanelId() != null)
+                    .filter(organism -> panelDAO.get(organism.getDefaultAstPanelId()).map(MicroAstPanel::getLogicalKey)
+                            .filter(panelKey::equals).isPresent())
+                    .ifPresent(organism -> {
+                        organism.setDefaultAstPanelId(null);
+                        organism.setLastUpdatedBy(actorId);
+                        organismDAO.update(organism);
+                    });
+        });
     }
 
     private Map<MicroOrganism, MicroAstPanel> assignPanelDefaults(Map<String, Integer> lines,
