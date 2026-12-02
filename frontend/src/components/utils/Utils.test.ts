@@ -375,4 +375,19 @@ describe("resolveApiErrorMessage", () => {
     );
     expect(singleRefusal).toBe("Each label quantity can be at most 100.");
   });
+
+  it("shows a request refused for markup in a field as a sentence, not its key (#2492)", () => {
+    expect(
+      resolveApiErrorMessage(
+        intl,
+        {
+          error: "The request contains markup that is not allowed in a field.",
+          messageKey: "error.request.markupNotAllowed",
+        },
+        "server.error.msg",
+      ),
+    ).toBe(
+      "Nothing was saved: a field contains HTML or script markup, which is not allowed. Remove it and try again.",
+    );
+  });
 });

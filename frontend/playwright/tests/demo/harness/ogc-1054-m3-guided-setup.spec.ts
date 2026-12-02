@@ -166,7 +166,7 @@ test.describe.serial("OGC-1054 M3 guided analyzer setup", () => {
         if ("senderId" in connection) {
           await expect(
             setup.surface.getByRole("textbox", {
-              name: "Instrument system name",
+              name: "Analyzer system name",
               exact: true,
             }),
           ).toHaveValue(connection.senderId);
@@ -181,7 +181,7 @@ test.describe.serial("OGC-1054 M3 guided analyzer setup", () => {
         await setup.continueToVerify();
 
         await expect(
-          page.getByRole("button", { name: "Edit Instrument" }),
+          page.getByRole("button", { name: "Edit Analyzer" }),
         ).toBeVisible();
         const notConfirmed = page.getByText("Not confirmed", { exact: true });
         const current = page.getByText("Current confirmation");

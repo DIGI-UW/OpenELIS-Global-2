@@ -97,7 +97,7 @@ async function openSampleStep(page: Page, accessionNumber: string) {
   );
   await expect(
     page.getByRole("button", {
-      name: `Accession Number : ${accessionNumber}`,
+      name: `Lab Number : ${accessionNumber}`,
     }),
   ).toBeVisible({ timeout: NAV_TIMEOUT });
   await page.getByRole("button", { name: "Next", exact: true }).click();
@@ -140,7 +140,7 @@ test.describe("OGC-1514 Modify Order test search on an existing sample", () => {
     await test.step("Open the order's Add Sample step", async () => {
       await page.goto("/SampleEdit", { waitUntil: "domcontentloaded" });
       const search = page.getByRole("textbox", {
-        name: /enter accession number/i,
+        name: /enter lab number/i,
       });
       await expect(search).toBeVisible({ timeout: NAV_TIMEOUT });
       await search.fill(accessionNumber);
@@ -281,7 +281,7 @@ test.describe("OGC-1514 Modify Order test search on an existing sample", () => {
         .click();
       await expect(
         page.getByRole("button", {
-          name: `Accession Number : ${accessionNumber}`,
+          name: `Lab Number : ${accessionNumber}`,
         }),
       ).toBeVisible({ timeout: UI_TIMEOUT });
       await page.getByRole("button", { name: "Next", exact: true }).click();
