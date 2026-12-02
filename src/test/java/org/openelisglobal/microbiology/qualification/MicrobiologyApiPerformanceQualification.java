@@ -35,8 +35,6 @@ import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointStandard;
 import org.openelisglobal.microbiology.valueholder.MicroCaseStage;
-import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
-import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.SpringVersion;
 import org.springframework.http.MediaType;
@@ -162,12 +160,8 @@ public class MicrobiologyApiPerformanceQualification extends BaseWebContextSensi
                 .getOrganismId();
         List<MicroAstRun> writeRuns = new ArrayList<>(TOTAL_WRITE_OPERATIONS);
         for (int index = 0; index < TOTAL_WRITE_OPERATIONS; index++) {
-            String isolateId = isolateService.createIsolate(dense.caseId(), "QWRITE-" + index, "Gram negative rods",
-                    "Qualification write colonies " + index, MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, userId)
-                    .getId();
-            isolateService.updateIdentification(isolateId, organismId, "Qualification write organism " + index,
-                    MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
-                    "MALDI_TOF", new BigDecimal("99.5"), userId);
+            String isolateId = qualificationService
+                    .identifiedIsolate(dense.caseId(), "QWRITE-" + index, organismId, userId).getId();
             writeRuns.add(astService.startRun(isolateId, panel.getId(), standard.getId(), userId));
         }
         measurements
