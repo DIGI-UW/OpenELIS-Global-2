@@ -73,3 +73,61 @@ describe("pool-count validation", () => {
     );
   });
 });
+
+describe("success message", () => {
+  it("names the sub-pools created and their label range, not the specimens moved", async () => {
+    const addNotification = vi.fn();
+    VectorDeconvolutionAPI.initiate.mockResolvedValue({
+      parentSampleId: 700,
+      vectorPoolId: 700,
+      childSampleItemIds: [1, 2, 3, 4, 5, 6],
+      childExternalIds: [null, null, null, null, null, null],
+      childPoolIds: [11, 12, 13],
+      childPoolExternalIds: ["TEST-P01-S1", "TEST-P01-S2", "TEST-P01-S3"],
+      testOrdersCreated: 3,
+      newDeconvolutionStatus: "IN_PROGRESS",
+      aliquotCount: 6,
+    });
+    const view = render(
+      <IntlProvider locale="en" messages={messages}>
+        <NotificationContext.Provider
+          value={{ addNotification, setNotificationVisible: vi.fn() }}
+        >
+          <VectorInlineDeconPanel
+            vectorPoolId={700}
+            accessionNumber="TEST"
+            specimens={Array.from({ length: 6 }, (_, i) => ({
+              sampleItemId: i + 1,
+            }))}
+            onInitiated={vi.fn()}
+          />
+        </NotificationContext.Provider>
+      </IntlProvider>,
+    );
+    fireEvent.click(
+      view.getByText(messages["vectorDec.button.previewGrouping"], {
+        exact: false,
+      }),
+    );
+    fireEvent.click(view.getByText(messages["vectorDec.button.savePools"]));
+
+    await waitForElement(() => {
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            "3 sub-pools created (TEST-P01-S1–TEST-P01-S3), 3 test orders queued. Status → Deconvolution In Progress.",
+        }),
+      );
+      return view.container;
+    });
+  });
+
+  it("has an English message for the test selection heading and hint", () => {
+    expect(messages["vectorDec.testSelection.heading"]).toBe(
+      "Tests for sub-pools",
+    );
+    expect(messages["vectorDec.testSelection.hint"]).toBe(
+      "Uncheck to exclude a test from sub-pools.",
+    );
+  });
+});
