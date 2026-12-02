@@ -80,6 +80,7 @@ function CultureActionForm({
   onSave,
   onClose,
   saving,
+  error,
 }) {
   const intl = useIntl();
   const online = useOnline();
@@ -87,6 +88,12 @@ function CultureActionForm({
   const t = (key, values) =>
     intl.formatMessage({ id: `microbiology.culture.${key}` }, values);
   const [draft, setDraft] = useState(action.draft);
+  const errorField = {
+    MICROBIOLOGY_CULTURE_POSITIVE_TIME: "positiveAt",
+    MICROBIOLOGY_CULTURE_INOCULATED_TIME: "inoculatedAt",
+    MICROBIOLOGY_CULTURE_PARENT_TIME: "inoculatedAt",
+    MICROBIOLOGY_CULTURE_FIRST_READING_LOCK: "inoculatedAt",
+  }[error];
   const eligibleRows = rows.filter(
     (row) =>
       !row.receivedIsolate &&
@@ -205,6 +212,8 @@ function CultureActionForm({
             : undefined
       }
       max={type === "datetime-local" ? localTime() : undefined}
+      invalid={errorField === key}
+      invalidText={errorField === key ? t(error) : undefined}
       onChange={(e) => change(key, e.target.value)}
     />
   );
@@ -271,6 +280,9 @@ function CultureActionForm({
     >
       <Stack gap={5}>
         <OfflineNotice />
+        {error && !errorField && (
+          <InlineNotification kind="error" title={t(error)} hideCloseButton />
+        )}
         {action.kind === "inoculate" && (
           <>
             {action.chooseParent &&
@@ -995,7 +1007,7 @@ export default function CaseCultureWorkspace({
     <Stack gap={5}>
       <h2>{t("title")}</h2>
       {!options && !error && <InlineLoading description={t("loading")} />}
-      {error && (
+      {error && !action && (
         <InlineNotification kind="error" title={t(error)} hideCloseButton />
       )}
       {options && detail.canWrite && options.sources.length > 0 && (
@@ -1016,8 +1028,12 @@ export default function CaseCultureWorkspace({
           detail={detail}
           rows={rows}
           saving={saving}
+          error={error}
           onSave={save}
-          onClose={() => setAction(null)}
+          onClose={() => {
+            setAction(null);
+            setError("");
+          }}
         />
       )}
     </Stack>
