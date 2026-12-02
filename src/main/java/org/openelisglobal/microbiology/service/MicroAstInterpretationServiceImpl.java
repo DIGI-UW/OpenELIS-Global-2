@@ -15,6 +15,9 @@ public class MicroAstInterpretationServiceImpl implements MicroAstInterpretation
             return MicroAstInterpretation.NO_BREAKPOINT;
         }
         if (rule.getResistantValue() == null) {
+            if (isIntermediate(rule, rawValue)) {
+                return MicroAstInterpretation.INTERMEDIATE;
+            }
             int side = rawValue.compareTo(rule.getSusceptibleValue());
             return (method == MicroAstMethod.ZONE ? side >= 0 : side <= 0) ? MicroAstInterpretation.SUSCEPTIBLE
                     : MicroAstInterpretation.NO_BREAKPOINT;
