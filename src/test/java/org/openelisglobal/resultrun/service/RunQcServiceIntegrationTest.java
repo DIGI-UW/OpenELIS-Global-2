@@ -991,6 +991,34 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
         assertEquals(3, events().stream().filter(ResultRunEvent.QC_ITEM_EVALUATED::equals).count());
     }
 
+    /**
+     * A duplicate of a multi-part test repeats its primary part: the sample's other
+     * parts are not what it is compared with, whichever was stored first.
+     */
+    @Test
+    public void aDuplicateOfAMultiPartTestIsComparedWithThePrimaryPart() {
+        jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, display_order, is_active,"
+                + " is_primary, result_type) VALUES ('rq-main', ?::numeric, 'MAIN', 'Main', 1, 'Y', true, 'N'),"
+                + " ('rq-other', ?::numeric, 'OTHER', 'Other', 2, 'Y', false, 'N')", TEST, TEST);
+        jdbc.update("INSERT INTO clinlims.test_result (id, test_id, tst_rslt_type, value, is_active, sort_order,"
+                + " component_id, lastupdated) VALUES (97795, ?::numeric, 'N', '', true, 1, 'rq-main', NOW()),"
+                + " (97796, ?::numeric, 'N', '', true, 2, 'rq-other', NOW())", TEST, TEST);
+        String accession = orderOf(TEST);
+        stagedRow(run.getId(), accession, TEST);
+        String parent = analysisOf(accession);
+        limits(TEST, null, "10");
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, test_result_id, value, lastupdated) VALUES"
+                + " (nextval('clinlims.result_seq'), ?::numeric, 97796, '100', now())", parent);
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, test_result_id, value, lastupdated) VALUES"
+                + " (nextval('clinlims.result_seq'), ?::numeric, 97795, '50', now())", parent);
+        entityManager.flush();
+        entityManager.clear();
+
+        ResultRunQcItem duplicate = item(TEST, RunQcItemKind.DUPLICATE, "102", parent);
+
+        assertEquals("FAIL RPD = 68.4% (threshold 10%)", judgementOf(duplicate.getId()));
+    }
+
     private Result resultOf(String analysisId) {
         Analysis analysis = new Analysis();
         analysis.setId(analysisId);
