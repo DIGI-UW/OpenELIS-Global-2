@@ -101,8 +101,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping(value = "/rest/")
 public class LogbookResultsRestController extends LogbookResultsBaseController {
 
-    private String RESULT_EDIT_ROLE_ID;
-
     private final String[] ALLOWED_FIELDS = new String[] { "accessionNumber", "collectionDate", "recievedDate",
             "selectedTest", "selectedAnalysisStatus", "selectedSampleStatus", "testSectionId", "methodId", "type",
             "currentPageID", "testResult*.accessionNumber", "testResult*.isModified", "testResult*.analysisId",
@@ -418,10 +416,12 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
 
         for (TestResultItem resultItem : filteredTests) {
             AddPatientIdToResult(patient, resultItem);
-            if (patientName != "")
+            if (!GenericValidator.isBlankOrNull(patientName)) {
                 resultItem.setPatientName(patientName);
-            if (patientInfo != "")
+            }
+            if (!GenericValidator.isBlankOrNull(patientInfo)) {
                 resultItem.setPatientInfo(patientInfo);
+            }
         }
 
         return (form);
