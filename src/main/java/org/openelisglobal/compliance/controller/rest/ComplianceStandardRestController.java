@@ -288,8 +288,8 @@ public class ComplianceStandardRestController extends BaseRestController {
 
     @PutMapping("/{id}/parameter-groups/{groupId}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<ParameterGroup> updateParameterGroup(@PathVariable String id, @PathVariable String groupId,
-            @RequestBody ParameterGroup group, HttpServletRequest request) {
+    public ResponseEntity<ParameterGroupListItem> updateParameterGroup(@PathVariable String id,
+            @PathVariable String groupId, @RequestBody ParameterGroup group, HttpServletRequest request) {
         // Not @Valid on the body: the edit form sends the group without its
         // standard, which ParameterGroup requires, so binding validation refused
         // every edit. The stored group, with the edited fields, is checked instead.
@@ -313,7 +313,7 @@ public class ComplianceStandardRestController extends BaseRestController {
             }
 
             ParameterGroup updated = parameterGroupService.update(existing);
-            return ResponseEntity.ok(updated);
+            return ResponseEntity.ok(new ParameterGroupListItem(updated));
         } catch (org.hibernate.ObjectNotFoundException e) {
             return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
