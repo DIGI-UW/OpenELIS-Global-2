@@ -48,6 +48,7 @@ import {
   postToOpenElisServerFullResponse,
   postToOpenElisServer,
   toBase64,
+  labNumberForSearch,
 } from "../utils/Utils";
 import { Add } from "@carbon/icons-react";
 import AddSample from "../addOrder/AddSample";
@@ -70,6 +71,7 @@ import { isStorageAssignmentSuccess } from "../storage/LocationPicker/storageAss
 import GenericSampleOrder from "../genericSample/GenericSampleOrder";
 import GenericSampleOrderEdit from "../genericSample/GenericSampleOrderEdit";
 import GenericSampleOrderImport from "../genericSample/GenericSampleOrderImport";
+import { xmlAttribute } from "../utils/xmlAttribute";
 
 const NoteBookInstanceEntryForm = () => {
   const sampleTypeNames = useSampleTypeNames();
@@ -109,16 +111,16 @@ const NoteBookInstanceEntryForm = () => {
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const [statuses, setStatuses] = useState([]);
   const [types, setTypes] = useState([]);
-  const [technicianUsers, setTechnicianUsers] = useState([]);
+  const [, setTechnicianUsers] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmittingSample, setIsSubmittingSample] = useState(false);
   const [loading, setLoading] = useState(false);
   const [noteBookData, setNoteBookData] = useState(NoteBookInitialData);
-  const [noteBookForm, setNoteBookForm] = useState(NoteBookFormValues);
+  const [noteBookForm] = useState(NoteBookFormValues);
   const [sampleList, setSampleList] = useState([]);
   const [analyzerList, setAnalyzerList] = useState([]);
   const [uploadedFiles, setUploadedFiles] = useState([]);
-  const [addedSampleIds, setAddedSampleIds] = useState([]);
+  const [, setAddedSampleIds] = useState([]);
   const [accession, setAccesiion] = useState("");
   const [initialMount, setInitialMount] = useState(false);
   const [allTests, setAllTests] = useState([]);
@@ -126,7 +128,7 @@ const NoteBookInstanceEntryForm = () => {
   const [sampleTypes, setSampleTypes] = useState([]);
   const [samples, setSamples] = useState([sampleObject]);
   const [orderFormValues, setOrderFormValues] = useState(ModifyOrderFormValues);
-  const [errors, setErrors] = useState([]);
+  const [errors] = useState([]);
   const [selectedTab, setSelectedTab] = useState(TABS.CONTENT);
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState("");
@@ -302,7 +304,7 @@ const NoteBookInstanceEntryForm = () => {
         sampleXmlString = '<?xml version="1.0" encoding="utf-8"?>';
         sampleXmlString += "<samples>";
         samples.map((sampleItem) => {
-          let tests = null;
+          let tests;
           if (sampleItem.tests.length > 0) {
             tests = Object.keys(sampleItem.tests)
               .map(function (i) {
@@ -315,7 +317,7 @@ const NoteBookInstanceEntryForm = () => {
             const storageLocationType = storageLocation?.type || "";
             const storagePositionCoordinate =
               storageLocation?.positionCoordinate || "";
-            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${sampleItem.sampleXML.collector}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds=''  storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${storagePositionCoordinate}' />`;
+            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${xmlAttribute(sampleItem.sampleXML.collector)}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds=''  storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${xmlAttribute(storagePositionCoordinate)}' />`;
           }
         });
         sampleXmlString += "</samples>";
@@ -355,7 +357,7 @@ const NoteBookInstanceEntryForm = () => {
   const closeTagModal = () => setShowTagModal(false);
 
   const handleTagChange = (e) => {
-    const { name, value } = e.target;
+    const { value } = e.target;
     setNewTag(value);
   };
 
@@ -749,7 +751,7 @@ const NoteBookInstanceEntryForm = () => {
     setResultsModalOpen(true);
 
     // Fetch results for this accession
-    const labNumber = accession.split("-")[0];
+    const labNumber = labNumberForSearch(accession);
     const searchEndPoint =
       "/rest/LogbookResults?" +
       "labNumber=" +
@@ -1436,7 +1438,7 @@ const NoteBookInstanceEntryForm = () => {
                       });
                       setNotificationVisible(true);
                     }}
-                    renderCustomContent={(formData, updateField) => (
+                    renderCustomContent={(_formData, _updateField) => (
                       <Grid fullWidth={true}>
                         <Column lg={16} md={8} sm={4}>
                           <div
@@ -2568,7 +2570,7 @@ const NoteBookInstanceEntryForm = () => {
         resultsModalData.testResult.length > 0 ? (
           <UnifiedResults
             key={resultsModalAccession}
-            accessionNumber={resultsModalAccession.split("-")[0]}
+            accessionNumber={labNumberForSearch(resultsModalAccession)}
             embedded
           />
         ) : (
