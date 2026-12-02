@@ -2,6 +2,8 @@ package org.openelisglobal.microbiology;
 
 import static org.junit.Assert.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.sql.Timestamp;
@@ -111,7 +113,7 @@ public class MicroCaseMembershipIntegrationTest extends BaseWebContextSensitiveT
     }
 
     @Test
-    public void membershipActivityNotesNameTheTestAndSpecimenAndKeepIdsInStructuredData() {
+    public void membershipActivityNotesNameTheTestAndSpecimenAndKeepIdsInStructuredData() throws Exception {
         Localization name = new Localization();
         name.setDescription("Urine culture");
         name.setEnglish("Urine culture");
@@ -140,6 +142,13 @@ public class MicroCaseMembershipIntegrationTest extends BaseWebContextSensitiveT
         assertEquals(testName + " on " + specimen, fulfilled.getNote());
         assertTrue(fulfilled.getStructuredData(), fulfilled.getStructuredData().contains(owned.getId())
                 && fulfilled.getStructuredData().contains(analysis.getId()));
+        ObjectMapper json = new ObjectMapper();
+        JsonNode requestedData = json.readTree(requested.getStructuredData());
+        assertEquals(testName, requestedData.path("testName").asText());
+        assertEquals(sample.getTypeOfSample().getDescription(), requestedData.path("specimen").asText());
+        JsonNode fulfilledData = json.readTree(fulfilled.getStructuredData());
+        assertEquals(testName, fulfilledData.path("testName").asText());
+        assertEquals(specimen, fulfilledData.path("specimen").asText());
     }
 
     @Test

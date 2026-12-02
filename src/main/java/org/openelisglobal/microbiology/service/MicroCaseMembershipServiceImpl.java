@@ -91,8 +91,11 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         ownership.setRequestedAt(now());
         ownership.setRequestedBy(actor);
         requestDAO.insert(ownership);
-        record(caseId, "REQUEST_OWNED", actor, testName(testId) + " on " + request.getTypeOfSample().getDescription(),
-                JSON.createObjectNode().put("requestId", ownership.getId()).put("testId", testId).toString());
+        String testName = testName(testId);
+        String specimen = request.getTypeOfSample().getDescription();
+        record(caseId, "REQUEST_OWNED", actor, testName + " on " + specimen,
+                JSON.createObjectNode().put("requestId", ownership.getId()).put("testId", testId)
+                        .put("testName", testName).put("specimen", specimen).toString());
         return ownership;
     }
 
@@ -162,10 +165,11 @@ public class MicroCaseMembershipServiceImpl implements MicroCaseMembershipServic
         ownership.setSampleItemId(sampleItemId);
         ownership.setAnalysisId(analysisId);
         requestDAO.update(ownership);
-        record(microCase.getId(), "REQUEST_FULFILLED", actor,
-                testName(ownership.getTestId()) + " on " + specimenLabel(sample),
+        String testName = testName(ownership.getTestId());
+        String specimen = specimenLabel(sample);
+        record(microCase.getId(), "REQUEST_FULFILLED", actor, testName + " on " + specimen,
                 JSON.createObjectNode().put("requestId", ownership.getId()).put("sampleItemId", sampleItemId)
-                        .put("analysisId", analysisId).toString());
+                        .put("analysisId", analysisId).put("testName", testName).put("specimen", specimen).toString());
         return ownership;
     }
 
