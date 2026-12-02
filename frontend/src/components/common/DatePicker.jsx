@@ -3,12 +3,23 @@ import React, {
   cloneElement,
   forwardRef,
   isValidElement,
+  useMemo,
   useRef,
 } from "react";
 import { DatePicker as CarbonDatePicker } from "@carbon/react";
+import { parseIsoDate } from "../utils/Utils";
 import useTypedDateCommit from "./useTypedDateCommit";
 
 let pickers = 0;
+
+/**
+ * A date of a range as Carbon can show it. Carbon fills a range's two fields
+ * from `new Date(value)`, which reads `yyyy-mm-dd` text as midnight UTC: west
+ * of UTC that is the day before, and the field's text becomes the date at the
+ * next click elsewhere. A local Date is shown as its own day.
+ */
+const localDay = (date) =>
+  (typeof date === "string" && parseIsoDate(date)) || date;
 
 /**
  * Carbon's DatePicker with typed dates committed (OGC-1635): a date typed into
@@ -19,9 +30,14 @@ let pickers = 0;
  * from the start (autoFocus) got it before Carbon made the calendar.
  */
 export const DatePicker = forwardRef(function DatePicker(
-  { children, invalid, ...props },
+  { children, invalid, value, ...props },
   ref,
 ) {
+  const isRange = props.datePickerType === "range";
+  const shown = useMemo(
+    () => (isRange && Array.isArray(value) ? value.map(localDay) : value),
+    [isRange, value],
+  );
   const key = useRef(null);
   if (key.current === null) {
     pickers += 1;
@@ -56,6 +72,7 @@ export const DatePicker = forwardRef(function DatePicker(
     <CarbonDatePicker
       ref={ref}
       {...props}
+      value={shown}
       invalid={Boolean(invalid) || typedDate.picker(key.current).invalid}
     >
       {inputs}
