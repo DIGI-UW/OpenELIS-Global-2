@@ -1,6 +1,5 @@
 package org.openelisglobal.login.form;
 
-import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import org.openelisglobal.common.form.BaseForm;
 import org.openelisglobal.validation.annotations.Password;
@@ -13,33 +12,20 @@ public class ChangePasswordLoginForm extends BaseForm {
     @ValidName(nameType = NameType.USERNAME, message = "username is invalid")
     private String loginName = "";
 
-    // Current password
+    // in validator
     @Password
     private String password;
 
-    // New password
+    // in validator
     @Password
     private String newPassword;
 
-    // Confirm new password
+    // in validator
     @Password
     private String confirmPassword;
 
     public ChangePasswordLoginForm() {
         setFormName("changePasswordLoginForm");
-    }
-
-    // Ensure new password matches confirmation
-    @AssertTrue(message = "New password and confirmation password do not match")
-    public boolean isNewPasswordConfirmed() {
-        if (isEmpty(newPassword) || isEmpty(confirmPassword)) {
-            return true;
-        }
-        return newPassword.equals(confirmPassword);
-    }
-
-    private static boolean isEmpty(String value) {
-        return value == null || value.isEmpty();
     }
 
     public String getLoginName() {
