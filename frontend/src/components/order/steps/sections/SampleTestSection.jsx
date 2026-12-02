@@ -36,6 +36,7 @@ import {
 import SearchableSelect from "../../../common/SearchableSelect";
 import CustomDatePicker from "../../../common/CustomDatePicker";
 import { ConfigurationContext } from "../../../layout/Layout";
+import { withoutSample } from "../../qcSampleLinks";
 
 /**
  * An empty sample row as the manifest adds it, optionally of a sample type
@@ -498,7 +499,7 @@ const SampleTestSection = ({
   };
 
   const handleRemoveSample = (index) => {
-    setSamples(samples.filter((_, i) => i !== index));
+    setSamples(withoutSample(samples, index));
   };
 
   const handleSampleTypeChange = (sampleIndex, sampleTypeId) => {
