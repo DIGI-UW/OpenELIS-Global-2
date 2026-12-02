@@ -168,7 +168,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
       )}
       <h3>{t("microbiology.incoming.title")}</h3>
       {loading && <InlineLoading description={t("common.loading")} />}
-      {error && (
+      {error && !selected && (
         <InlineNotification
           kind="error"
           title={t("microbiology.incoming.error")}
@@ -238,12 +238,22 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
           selectorPrimaryFocus={MODAL_FIRST_FIELD}
           modalHeading={selected.testName}
           onRequestClose={() => {
-            if (!saving) setSelected(null);
+            if (!saving) {
+              setSelected(null);
+              setError(false);
+            }
           }}
           closeButtonLabel={t("button.close")}
         >
           <Stack gap={4}>
             <OfflineNotice />
+            {error && (
+              <InlineNotification
+                kind="error"
+                title={t("microbiology.incoming.error")}
+                hideCloseButton
+              />
+            )}
             <h4>{selected.testName}</h4>
             <p>{selected.rawResultValue}</p>
             <TextInput
@@ -305,7 +315,13 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
             >
               {t("microbiology.incoming.fail")}
             </Button>
-            <Button kind="secondary" onClick={() => setSelected(null)}>
+            <Button
+              kind="secondary"
+              onClick={() => {
+                setSelected(null);
+                setError(false);
+              }}
+            >
               {t("common.cancel")}
             </Button>
           </Stack>
