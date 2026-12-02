@@ -15,4 +15,9 @@ public class MicroCaseReadinessForm {
     public int significantIsolatesAwaitingAstSetup;
     public int isolatesPendingIdentification;
     public int astResultsNotSelected;
+    public boolean releasableWithReason;
+    public List<MissingIsolate> astMissingIsolates = new ArrayList<>();
+
+    public record MissingIsolate(String id, String label) {
+    }
 }

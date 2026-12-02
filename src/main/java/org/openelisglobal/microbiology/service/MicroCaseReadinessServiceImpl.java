@@ -147,9 +147,13 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
             if (MicroIsolateSignificance.CLINICALLY_SIGNIFICANT.name().equals(isolate.getSignificance())
                     && choices.getChoices(isolate.getId()).isEmpty()) {
                 readiness.finalReleaseReady = false;
-                addBlocker(readiness, "AST_REVIEW_REQUIRED");
                 if (identified && activeRuns.isEmpty()) {
                     readiness.significantIsolatesAwaitingAstSetup++;
+                    addBlocker(readiness, "AST_RESULTS_MISSING");
+                    readiness.astMissingIsolates
+                            .add(new MicroCaseReadinessForm.MissingIsolate(isolate.getId(), isolate.getIsolateLabel()));
+                } else {
+                    addBlocker(readiness, "AST_REVIEW_REQUIRED");
                 }
             }
             try {
@@ -160,6 +164,8 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
 
         }
         readiness.finalReleaseReady = readiness.finalReleaseReady && readiness.blockers.isEmpty();
+        readiness.releasableWithReason = !readiness.blockers.isEmpty()
+                && readiness.blockers.stream().allMatch("AST_RESULTS_MISSING"::equals);
         return readiness;
     }
 

@@ -12,6 +12,7 @@ import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.form.MicroAstWorkspaceForm;
+import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
 import org.openelisglobal.microbiology.form.MicroDstForm;
 import org.openelisglobal.microbiology.service.*;
 import org.openelisglobal.microbiology.valueholder.*;
@@ -372,6 +373,69 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var row = reports.preview(c.getId()).isolates.get(0);
         int notSelected = readiness.getReadiness(c.getId()).astResultsNotSelected;
         assertEquals(1, notSelected);
+    }
+
+    private MicroCaseReadinessForm significantReadiness(String isolateId) {
+        var row = isolates.get(isolateId).orElseThrow();
+        row.setSignificance("CLINICALLY_SIGNIFICANT");
+        isolates.update(row);
+        fixtures.prepareFinalCase(c, writer);
+        em.flush();
+        em.clear();
+        return readiness.getReadiness(c.getId());
+    }
+
+    private static void assertHardAstBlock(MicroCaseReadinessForm state) {
+        assertTrue(state.blockers.toString(), state.blockers.contains("AST_REVIEW_REQUIRED"));
+        assertFalse(state.blockers.contains("AST_RESULTS_MISSING"));
+        assertTrue(state.astMissingIsolates.isEmpty());
+        assertFalse(state.releasableWithReason);
+    }
+
+    @Test
+    public void aSignificantIsolateWithNoAstIsTheOnlyBlockerAndCanBeReleasedWithAReason() {
+        var state = significantReadiness(isolate);
+        assertEquals(List.of("AST_RESULTS_MISSING"), state.blockers);
+        assertEquals(List.of(isolate), state.astMissingIsolates.stream().map(i -> i.id()).toList());
+        assertEquals("ISO-1", state.astMissingIsolates.get(0).label());
+        assertTrue(state.releasableWithReason);
+        assertFalse(state.finalReleaseReady);
+    }
+
+    @Test
+    public void anOpenRunOnASignificantIsolateStaysAHardBlock() {
+        start(isolate);
+        var state = significantReadiness(isolate);
+        assertTrue(state.blockers.contains("AST_RUN_OPEN"));
+        assertHardAstBlock(state);
+    }
+
+    @Test
+    public void aFailedQcRunOnASignificantIsolateStaysAHardBlock() {
+        var run = start(isolate);
+        run.setStatus("QC_FAILED");
+        runs.update(run);
+        assertHardAstBlock(significantReadiness(isolate));
+    }
+
+    @Test
+    public void anUnidentifiedSignificantIsolateStaysAHardBlock() {
+        var row = isolates.get(isolate).orElseThrow();
+        row.setIdentificationStatus("PENDING");
+        isolates.update(row);
+        var state = significantReadiness(isolate);
+        assertTrue(state.blockers.contains("ISOLATE_IDENTIFICATION_REQUIRED"));
+        assertHardAstBlock(state);
+    }
+
+    @Test
+    public void validatedAgentsWithNoReportChoiceStayAHardBlock() {
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
+                .executeUpdate();
+        assertHardAstBlock(significantReadiness(isolate));
     }
 
     @Test
