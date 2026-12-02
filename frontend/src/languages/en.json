@@ -1316,6 +1316,7 @@
   "analyzer.results.save.leftInReview": "These selected results were not saved and are still in review: {rows}. Follow the guidance on each row, then save again.",
   "analyzer.results.save.leftInReview.placement": "{row}: choose its analysis or order, or explain the patient mismatch in the note",
   "analyzer.results.save.leftInReview.specimen": "{row}: choose its sample type",
+  "analyzer.results.save.leftInReview.unknownValue": "{row}: its value is not one of the test's answers; map the value on the analyzer's mapping page",
   "analyzer.results.held.otherGuidance": "These results need resolution before acceptance. Follow each row's instructions to review mappings, resolve a control, or remove a failed run from review.",
   "analyzer.placement.chooseSpecimen.help": "Choose the specimen used for this test. Tests saved together must support the same specimen type.",
   "analyzer.placement.state.AWAITING_SPECIMEN": "Specimen decision required",

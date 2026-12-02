@@ -62,6 +62,11 @@ specification is not a claim that the new boundary has shipped.
    one test: the number on the primary, the call and the complementary values
    on components. Qualitative control cartridges go to the QC module; a failed
    run is held with the instrument's error detail, never posted as a result.
+   A place that takes coded answers stores only the answer this analyzer's
+   mapping names for the value sent. A value with no answer mapped is held as
+   an unknown value until the lab maps it or marks it Do not receive. OpenELIS
+   never picks an answer for it and never reads the value's text as one, even
+   when the text equals an answer's name.
 5. **Placement is never silent and never blocked.** A result is pre-ticked only
    when its tube ID or accession resolves to one current analysis with no
    inference and the instrument's patient matches. Everything else is a visible

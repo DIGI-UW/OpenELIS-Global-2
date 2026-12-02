@@ -58,7 +58,7 @@ public class AnalyzerResultsAcceptServiceResultMappingTest {
     }
 
     @Test
-    public void dictionaryMatchFromAnotherComponentCannotOverrideSelectedComponent() {
+    public void anAnswerOfAnotherComponentIsNoAnswerOfTheSelectedOne() {
         TestResult selected = option("638", "1378", "component-mtb");
         TestResult otherComponent = option("639", "1379", "component-rif");
         when(testResultService.getActiveTestResultsByTest("395")).thenReturn(List.of(otherComponent, selected));
@@ -66,7 +66,44 @@ public class AnalyzerResultsAcceptServiceResultMappingTest {
         item.setTestId("395");
         item.setComponentId("component-mtb");
         item.setResult("1379");
-        assertEquals("638", service.getTestResultForResult(item).getId());
+        assertNull(service.getTestResultForResult(item));
+    }
+
+    @Test
+    public void textOnATestThatTakesAnswersResolvesToNoAnswer() {
+        when(testResultService.getActiveTestResultsByTest("380"))
+                .thenReturn(List.of(option("638", "1378", null), option("639", "1379", null)));
+        AnalyzerResultItem item = new AnalyzerResultItem();
+        item.setTestId("380");
+        item.setResult("MTB NOT DETECTED");
+
+        assertNull(service.getTestResultForResult(item));
+    }
+
+    @Test
+    public void aRejectedResultKeepsAnOptionOfItsComponent() {
+        when(testResultService.getActiveTestResultsByTest("395")).thenReturn(
+                List.of(option("639", "1379", "component-rif"), option("638", "1378", "component-mtb")));
+        AnalyzerResultItem item = new AnalyzerResultItem();
+        item.setTestId("395");
+        item.setComponentId("component-mtb");
+        item.setResult("MTB NOT DETECTED");
+        item.setIsRejected(true);
+
+        assertEquals("component-mtb", service.getTestResultForResult(item).getComponentId());
+    }
+
+    @Test
+    public void aValueThatIsNoAnswerTakesTheOptionThatHoldsAValue() {
+        TestResult number = option("640", "", null);
+        number.setTestResultType("N");
+        when(testResultService.getActiveTestResultsByTest("395"))
+                .thenReturn(List.of(option("638", "1378", null), number));
+        AnalyzerResultItem item = new AnalyzerResultItem();
+        item.setTestId("395");
+        item.setResult("1950");
+
+        assertEquals("640", service.getTestResultForResult(item).getId());
     }
 
     private static TestResult option(String id, String value, String componentId) {
