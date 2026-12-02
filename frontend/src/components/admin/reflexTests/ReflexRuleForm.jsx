@@ -27,6 +27,7 @@ import {
 } from "../../common/CustomNotification";
 import { FormattedMessage, useIntl } from "react-intl";
 import "./ReflexStyles.css";
+import "../ruleBuilderAccordion.css";
 
 var defaultTestResultList = {};
 var defaultSampleTests = { conditions: {}, actions: {} };
@@ -122,16 +123,16 @@ function ReflexRule() {
 
   const loadDefaultTestResultList = () => {
     var sampleList = [];
-    ruleList.forEach(function (rule, index) {
+    ruleList.forEach(function (rule, _index) {
       if (rule.conditions) {
-        rule.conditions.forEach(function (condition, conditionIndex) {
+        rule.conditions.forEach(function (condition, _conditionIndex) {
           if (condition.sampleId) {
             sampleList.push(condition.sampleId);
           }
         });
       }
       if (rule.actions) {
-        rule.actions.forEach(function (action, actionIndex) {
+        rule.actions.forEach(function (action, _actionIndex) {
           if (action.sampleId) {
             sampleList.push(action.sampleId);
           }
@@ -265,11 +266,6 @@ function ReflexRule() {
     const list = [...ruleList];
     list[index][field][itemIndex][name] = value;
     setRuleList(list);
-  };
-
-  const handleAddNotificationChange = (value, index, itemIndex, field) => {
-    const e = { target: { name: "addNotification", value: value } };
-    handleRuleFieldItemChange(e, index, itemIndex, field);
   };
 
   const handleTestSelected = (id, index, item_index, field) => {
@@ -414,34 +410,6 @@ function ReflexRule() {
       "/rest/test-display-beans?sampleType=" + value,
       (resp) => fetchTests(resp, index, item_index, field),
     );
-  };
-
-  const handleRuleRemove = (index, id) => {
-    if (id) {
-      postToOpenElisServer(
-        "/rest/deactivate-reflexrule/" + id,
-        {},
-        handleDelete,
-      );
-    }
-  };
-
-  const handleDelete = (status) => {
-    setNotificationVisible(true);
-    if (status == "200") {
-      addNotification({
-        kind: NotificationKinds.success,
-        title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "delete.success.msg" }),
-      });
-      window.location.reload();
-    } else {
-      addNotification({
-        kind: NotificationKinds.error,
-        title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "delete.error.msg" }),
-      });
-    }
   };
 
   const handleRuleAdd = () => {
@@ -656,9 +624,9 @@ function ReflexRule() {
                               toggled={!!rule.active}
                               aria-label="toggle button"
                               id={index + "_toggle"}
-                              labelText={
-                                <FormattedMessage id="rulebuilder.label.toggleRule" />
-                              }
+                              labelText={intl.formatMessage({
+                                id: "rulebuilder.label.toggleRule",
+                              })}
                               onToggle={(e) => toggleRule(e, index)}
                               onClick={handleClick}
                             />
@@ -681,7 +649,7 @@ function ReflexRule() {
                     </Column>
                   </Grid>
                   <div style={{ marginTop: "1rem" }}>
-                    <Accordion>
+                    <Accordion className="ruleBuilderAccordion">
                       <AccordionItem
                         title={
                           <FormattedMessage

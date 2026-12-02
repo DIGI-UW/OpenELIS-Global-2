@@ -1,11 +1,12 @@
 package org.openelisglobal.fhir.search.bundleProviders;
 
+import ca.uhn.fhir.model.api.ResourceMetadataKeyEnum;
+import ca.uhn.fhir.model.valueset.BundleEntrySearchModeEnum;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.Practitioner;
-import org.hl7.fhir.r4.model.ServiceRequest;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.fhir.FhirConstants;
@@ -76,7 +77,8 @@ public class PractitionerBundleProvider extends BaseFhirBundleProvider<Provider,
             throw new IllegalArgumentException("toIndex must be greater than or equal to fromIndex");
         }
 
-        int pageSize = toIndex - fromIndex;
+        int offset = effectiveOffset(fromIndex);
+        int pageSize = effectivePageSize(fromIndex, toIndex);
 
         if (pageSize == 0) {
             return List.of();
@@ -85,56 +87,31 @@ public class PractitionerBundleProvider extends BaseFhirBundleProvider<Provider,
         /*
          * Step 1: Load only the current page of matching Providers.
          */
-        List<Provider> providers = practitionerSearchDao.search(searchParams, fromIndex, pageSize);
+        List<Provider> providers = practitionerSearchDao.search(searchParams, offset, pageSize);
 
         List<IBaseResource> resources = new ArrayList<>();
+        providers.stream().map(this::transformEntity).filter(Objects::nonNull).forEach(resources::add);
+        resources.forEach(
+                resource -> ResourceMetadataKeyEnum.ENTRY_SEARCH_MODE.put(resource, BundleEntrySearchModeEnum.MATCH));
 
-        /*
-         * Step 2: Transform the Providers into matching Practitioners.
-         */
-        providers.stream().map(this::transformEntity).forEach(resources::add);
-
-        /*
-         * Step 3: Return only Practitioners when _revinclude was not requested.
-         */
-        if (!hasServiceRequestRequesterRevInclude()) {
+        boolean wantsServiceRequests = searchParams != null
+                && searchParams.hasRevInclude(FhirConstants.SERVICE_REQUEST_REQUESTER_REV_INCLUDE);
+        if (providers.isEmpty() || !wantsServiceRequests) {
             return resources;
         }
+        int matchCount = resources.size();
 
-        /*
-         * Step 4: Find SampleHuman rows connected to these Providers.
-         *
-         * The DAO internally extracts Provider.id.
-         */
         List<SampleHuman> sampleHumans = sampleHumanSearchDao.findByProviders(providers);
-
         if (sampleHumans.isEmpty()) {
             return resources;
         }
-
-        /*
-         * Step 5: Find Analysis records connected to the SampleHuman samples.
-         *
-         * The DAO internally extracts SampleHuman.sampleId.
-         */
         List<Analysis> analyses = serviceRequestSearchDao.findBySampleHumans(sampleHumans);
 
-        /*
-         * Step 6: Transform Analysis records into ServiceRequests.
-         */
-        analyses.forEach(analysis -> {
-            ServiceRequest serviceRequest = fhirTransformService.transformToServiceRequest(analysis.getId());
+        analyses.stream().map(analysis -> fhirTransformService.transformToServiceRequest(analysis.getId()))
+                .filter(Objects::nonNull).forEach(resources::add);
 
-            if (serviceRequest != null) {
-                resources.add(serviceRequest);
-            }
-        });
-
+        resources.subList(matchCount, resources.size()).forEach(
+                resource -> ResourceMetadataKeyEnum.ENTRY_SEARCH_MODE.put(resource, BundleEntrySearchModeEnum.INCLUDE));
         return resources;
-    }
-
-    private boolean hasServiceRequestRequesterRevInclude() {
-
-        return searchParams != null && searchParams.hasRevInclude(FhirConstants.SERVICE_REQUEST_REQUESTER_REV_INCLUDE);
     }
 }

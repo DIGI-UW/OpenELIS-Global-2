@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React from "react";
 import { useContext, useState, useEffect, useRef } from "react";
 import {
   Form,
@@ -11,7 +11,6 @@ import {
   Toggle,
   Loading,
   Checkbox,
-  ModalWrapper,
   Grid,
   Column,
   Section,
@@ -29,13 +28,18 @@ import {
   OperationType,
   OperationModel,
 } from "../../formModel/innitialValues/CalculatedValueFormSchema";
-import { getFromOpenElisServer, postToOpenElisServer } from "../../utils/Utils";
+import {
+  getFromOpenElisServer,
+  postToOpenElisServerFullResponse,
+  resolveApiErrorMessage,
+} from "../../utils/Utils";
 import { NotificationContext } from "../../layout/Layout";
 import {
   AlertDialog,
   NotificationKinds,
 } from "../../common/CustomNotification";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import "../ruleBuilderAccordion.css";
 
 const breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -85,6 +89,8 @@ const mathFunction: IdValue = {
   id: null,
   value: null,
 };
+
+const OPERAND_TYPES = ["N", "D"];
 
 /** A component of a test, with what it reports and the values it offers. */
 interface TestComponent {
@@ -137,12 +143,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       if (calculations.length > 0) {
         setCalculationList(calculations);
 
-        calculations.forEach((calculation, index) => {
+        calculations.forEach((calculation, _index) => {
           if (calculation.sampleId) {
             sampleList.push(calculation.sampleId);
           }
 
-          calculation.operations.forEach((operation, opeartionIdex) => {
+          calculation.operations.forEach((operation, _operationIndex) => {
             if (operation.sampleId) {
               sampleList.push(operation.sampleId);
             }
@@ -221,34 +227,6 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     setCalculationList([...calculationList, CalculatedValueObj]);
   };
 
-  const handleRuleRemove = (index, id) => {
-    if (id) {
-      postToOpenElisServer(
-        "/rest/deactivate-test-calculation/" + id,
-        {},
-        handleDelete,
-      );
-    }
-  };
-
-  const handleDelete = (status) => {
-    setNotificationVisible(true);
-    if (status == "200") {
-      addNotification({
-        kind: NotificationKinds.success,
-        title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "delete.success.msg" }),
-      });
-      window.location.reload();
-    } else {
-      addNotification({
-        kind: NotificationKinds.error,
-        title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "delete.error.msg" }),
-      });
-    }
-  };
-
   const addOperation = (index: number, type: OperationType) => {
     const list = [...calculationList];
     const operation: OperationModel = {
@@ -314,12 +292,8 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     }
     switch (field) {
       case "TEST_RESULT":
-        // A test qualifies when any of its components reports a number. Asking
-        // the test itself returns its primary component's type, which hid
-        // every test whose numeric parts sit under a coded primary - COVID-19
-        // PCR reporting an interpretation beside two Ct values.
         results[field][index][item_index] =
-          resultList.filter(hasNumericComponent);
+          resultList.filter(hasOperandComponent);
         break;
       case "FINAL_RESULT":
         results[field][index] = resultList;
@@ -348,22 +322,18 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     setCalculationList(list);
   }
 
-  /** A test is usable here when any component of it reports a number. */
-  const hasNumericComponent = (test: any) =>
+  // The test's own result type is only its primary component's.
+  const hasOperandComponent = (test: any) =>
     Array.isArray(test?.resultTypes) && test.resultTypes.length
-      ? test.resultTypes.includes("N")
-      : test?.resultType === "N";
+      ? test.resultTypes.some((type: string) => OPERAND_TYPES.includes(type))
+      : OPERAND_TYPES.includes(test?.resultType);
 
-  /** Only the components that report a number may be chosen as the operand. */
-  const numericComponents = (test: any) =>
-    (test?.components || [])
-      .filter((c: any) => (c.resultType || test?.resultType) === "N")
-      .map((c: any) => ({ id: c.id, value: c.value }));
+  const operandComponents = (test: any) =>
+    allComponents(test).filter((c) => OPERAND_TYPES.includes(c.resultType));
 
   /**
    * Every component of a test, each carrying what it reports and the options it
-   * offers. The operands are restricted to numbers because arithmetic needs
-   * them; the final result is not, and must be able to name a coded component.
+   * offers.
    */
   const allComponents = (test: any): TestComponent[] =>
     (test?.components || []).map((c: any) => ({
@@ -383,8 +353,21 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     list[index].operations[operationIndex].value = id;
     // Changing the test invalidates the component chosen under the old one.
     list[index].operations[operationIndex].componentId = null;
+    clearAnswersAfter(list[index].operations, operationIndex);
     setCalculationList(list);
   }
+
+  // An answer belongs to the operand before it; a new operand voids it.
+  const clearAnswersAfter = (operations: any[], operandIndex: number) => {
+    for (let i = operandIndex + 1; i < operations.length; i++) {
+      if (operations[i].type === "TEST_RESULT") {
+        break;
+      }
+      if (operations[i].type === "ANSWER") {
+        operations[i].value = "";
+      }
+    }
+  };
 
   /**
    * The components the final result may be written to, read from the test the
@@ -393,8 +376,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
    * a test.
    *
    * <p>Every component, not just the numeric ones: a calculation may set a coded
-   * interpretation, and restricting this list to numbers - the rule the operands
-   * follow - left those components unselectable.
+   * interpretation.
    */
   const destinationComponentsFor = (index: number) => {
     const tests = sampleTestList["FINAL_RESULT"][index] || [];
@@ -433,8 +415,40 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     const test = tests.find(
       (t: any) => String(t.id) === String(operand?.value),
     );
-    return numericComponents(test);
+    return operandComponents(test);
   };
+
+  const answersFor = (index: number, operationIndex: number): IdValue[] => {
+    const operations = calculationList[index]?.operations || [];
+    const operandIndex = operations
+      .slice(0, operationIndex)
+      .map((operation) => operation.type)
+      .lastIndexOf("TEST_RESULT");
+    if (operandIndex < 0) {
+      return [];
+    }
+    const components = operandComponentsFor(index, operandIndex);
+    const chosen = operations[operandIndex].componentId;
+    const component =
+      components.find((c) => String(c.id) === String(chosen)) || components[0];
+    return component?.resultList || [];
+  };
+
+  const componentSuffix = (
+    index: number,
+    operationIndex: number,
+    componentId: any,
+  ) => {
+    const component = operandComponentsFor(index, operationIndex).find(
+      (c) => String(c.id) === String(componentId),
+    );
+    return component ? " / " + component.value : "";
+  };
+
+  const answerLabel = (index: number, operationIndex: number, value: any) =>
+    answersFor(index, operationIndex).find(
+      (answer) => String(answer.id) === String(value),
+    )?.value ?? value;
 
   const handleCalculationFieldChange = (e: any, index: number) => {
     const { name, value } = e.target;
@@ -457,13 +471,30 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     const { name, value } = e.target;
     const list = [...calculationList];
     list[index]["operations"][operationIndex][name] = value;
+    if (name === "componentId") {
+      clearAnswersAfter(list[index].operations, operationIndex);
+    }
     setCalculationList(list);
   };
 
-  const handleCalculationSubmited = (status, index) => {
+  const refusalMessage = async (
+    response: Response | undefined,
+    fallbackId: string,
+  ): Promise<string> => {
+    const body = await response
+      ?.clone()
+      .json()
+      .catch(() => null);
+    return resolveApiErrorMessage(intl, body, fallbackId);
+  };
+
+  const handleCalculationSubmited = async (
+    response: Response | undefined,
+    index: number,
+  ) => {
     setIsSubmitting(false);
-    setNotificationVisible(true);
-    if (status == "200") {
+    if (response?.status === 200) {
+      setNotificationVisible(true);
       const element = document.getElementById(
         "submit_" + index,
       ) as HTMLInputElement;
@@ -471,25 +502,21 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: "Succesfuly saved",
+        message: intl.formatMessage({ id: "save.success" }),
       });
     } else {
+      const message = await refusalMessage(
+        response,
+        "error.duplicate.calculationname",
+      );
+      setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: "Duplicate Calculation Name or Error while saving",
+        message,
       });
     }
   };
-
-  function replaceString(
-    string: string,
-    sequenceToReplace: string,
-    replacement: string,
-  ) {
-    const regex = new RegExp(sequenceToReplace, "g");
-    return string.replace(regex, replacement);
-  }
 
   const handleSubmit = (event: any, index: number) => {
     event.preventDefault();
@@ -497,30 +524,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       return;
     }
     setIsSubmitting(true);
-    let mathematicalOperation = "";
     calculationList[index]["operations"].forEach(
       (operation, operationIndex) => {
         operation.order = operationIndex;
-        mathematicalOperation = mathematicalOperation + operation.value + " ";
       },
     );
-    // for the function validation , remove text values
-    mathematicalOperation = replaceString(mathematicalOperation, "AGE", "0");
-    mathematicalOperation = replaceString(mathematicalOperation, "WEIGHT", "0");
-    mathematicalOperation = replaceString(
-      mathematicalOperation,
-      "IS_IN_NORMAL_RANGE",
-      ">=0 && 1<=10",
-    );
-    mathematicalOperation = replaceString(
-      mathematicalOperation,
-      "IS_OUTSIDE_NORMAL_RANGE",
-      "<0 || 1>10",
-    );
-
     try {
-      // Code that might throw an error
-      eval(mathematicalOperation);
       // Same as the reflex builder: the pickers display a default component,
       // and the calculation has to carry the one it is displaying rather than
       // save against none.
@@ -547,17 +556,18 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
               : operation,
         ),
       };
-      postToOpenElisServer(
+      postToOpenElisServerFullResponse(
         "/rest/test-calculation",
         JSON.stringify(calculation),
-        (status) => handleCalculationSubmited(status, index),
+        (response) => handleCalculationSubmited(response, index),
       );
-    } catch (error) {
+    } catch {
+      setIsSubmitting(false);
       setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: "Invalid Calculation Logic : " + error.message,
+        message: intl.formatMessage({ id: "error.invalid.calculation.logic" }),
       });
     }
   };
@@ -579,7 +589,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                 labelText={
                   <FormattedMessage id="rulebuilder.label.selectSample" />
                 }
-                value={operation.sampleId}
+                value={operation.sampleId ?? ""}
                 onChange={(e) => {
                   handleSampleSelected(e, "TEST_RESULT", index, operationIndex);
                   handleOperationFieldChange(
@@ -603,9 +613,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
             <Column lg={3} md={2} sm={1}>
               <AutoComplete
                 id={index + "_" + operationIndex + "_testresult"}
-                label={
-                  <FormattedMessage id="testcalculation.label.searchNumericTest" />
-                }
+                label={<FormattedMessage id="rulebuilder.label.searchTest" />}
                 name="operationtestName"
                 value={operation.value}
                 onSelect={(id) =>
@@ -662,7 +670,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                 labelText={
                   <FormattedMessage id="testcalculation.label.mathFucntion" />
                 }
-                value={operation.value}
+                value={operation.value ?? ""}
                 onChange={(e) => {
                   handleOperationFieldChange(e, index, operationIndex);
                 }}
@@ -689,11 +697,40 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                 labelText={
                   <FormattedMessage id="testcalculation.label.integer" />
                 }
-                value={operation.value}
+                value={operation.value ?? ""}
                 onChange={(e) => {
                   handleOperationFieldChange(e, index, operationIndex);
                 }}
               />
+            </Column>
+            <Column lg={5}> </Column>
+          </>
+        );
+      case "ANSWER":
+        return (
+          <>
+            <Column lg={5}>
+              <Select
+                id={index + "_" + operationIndex + "_answer"}
+                name="value"
+                labelText={
+                  <FormattedMessage id="testcalculation.label.answer" />
+                }
+                value={operation.value ?? ""}
+                onChange={(e) => {
+                  handleOperationFieldChange(e, index, operationIndex);
+                }}
+                required
+              >
+                <SelectItem text="" value="" />
+                {answersFor(index, operationIndex).map((answer, a_index) => (
+                  <SelectItem
+                    text={answer.value}
+                    value={answer.id}
+                    key={a_index}
+                  />
+                ))}
+              </Select>
             </Column>
             <Column lg={5}> </Column>
           </>
@@ -708,7 +745,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                 labelText={
                   <FormattedMessage id="testcalculation.label.patientAttribute" />
                 }
-                value={operation.value}
+                value={operation.value ?? ""}
                 onChange={(e) => {
                   handleOperationFieldChange(e, index, operationIndex);
                 }}
@@ -716,7 +753,6 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
               >
                 <SelectItem text="" value="" />
                 <SelectItem text="Patient Age(Years)" value="AGE" />
-                <SelectItem text="Patient Weight(Kg)" value="WEIGHT" />
               </Select>
             </Column>
             <Column lg={5}> </Column>
@@ -812,8 +848,9 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       const endpoint = e
         ? "/rest/activate-test-calculation/" + calculation.id
         : "/rest/deactivate-test-calculation/" + calculation.id;
-      postToOpenElisServer(endpoint, {}, (status) => {
-        if (status != 200) {
+      postToOpenElisServerFullResponse(endpoint, "{}", async (response) => {
+        if (response?.status !== 200) {
+          const message = await refusalMessage(response, "save.error.msg");
           const revert = [...list];
           revert[index]["active"] = !e;
           setCalculationList(revert);
@@ -821,7 +858,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
           addNotification({
             kind: NotificationKinds.error,
             title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({ id: "save.error.msg" }),
+            message,
           });
         }
       });
@@ -859,7 +896,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                         labelText={
                           <FormattedMessage id="testcalculation.label.name" />
                         }
-                        value={calculation.name}
+                        value={calculation.name ?? ""}
                         onChange={(e) => handleCalculationFieldChange(e, index)}
                       />
                     </div>
@@ -869,9 +906,9 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                         toggled={!!calculation.active}
                         aria-label="toggle button"
                         id={index + "_toggle"}
-                        labelText={
-                          <FormattedMessage id="rulebuilder.label.toggleRule" />
-                        }
+                        labelText={intl.formatMessage({
+                          id: "rulebuilder.label.toggleRule",
+                        })}
                         onToggle={(e) => toggleCalculation(e, index)}
                       />
                     </div>
@@ -888,7 +925,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                     </div>
                   </div>
                   <div style={{ marginTop: "1rem" }}>
-                    <Accordion>
+                    <Accordion className="ruleBuilderAccordion">
                       <AccordionItem
                         title={
                           <FormattedMessage
@@ -983,6 +1020,27 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                     : "0.5rem",
                                 marginRight:
                                   window.innerWidth < 768 ? "0.3rem" : "0.5rem",
+                              }}
+                              renderIcon={Add}
+                              id={index + "_answer"}
+                              kind="tertiary"
+                              size="sm"
+                              onClick={() => addOperation(index, "ANSWER")}
+                            >
+                              <FormattedMessage id="testcalculation.label.answer" />
+                            </Button>
+                          </div>
+                          <div>&nbsp; &nbsp;</div>
+                          <div>
+                            <Button
+                              style={{
+                                marginLeft:
+                                  window.innerWidth > 500 &&
+                                  window.innerWidth < 1800
+                                    ? "0.3rem"
+                                    : "0.5rem",
+                                marginRight:
+                                  window.innerWidth < 768 ? "0.3rem" : "0.5rem",
                                 width: window.innerWidth < 1200 && "7rem",
                               }}
                               renderIcon={Add}
@@ -1020,9 +1078,21 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                           ]?.filter(
                                             (test) =>
                                               test.id == operation.value,
-                                          )[0]?.value + "'"
+                                          )[0]?.value +
+                                          componentSuffix(
+                                            index,
+                                            operationIndex,
+                                            operation.componentId,
+                                          ) +
+                                          "'"
                                         : ""
-                                      : operation.value}{" "}
+                                      : operation.type === "ANSWER"
+                                        ? answerLabel(
+                                            index,
+                                            operationIndex,
+                                            operation.value,
+                                          )
+                                        : operation.value}{" "}
                                     &nbsp;
                                   </div>
                                 ),
@@ -1062,8 +1132,10 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                     <IconButton
                                       renderIcon={Subtract}
                                       id={index + "_removeoperation"}
-                                      kind="danger"
-                                      label=""
+                                      kind="ghost"
+                                      label={intl.formatMessage({
+                                        id: "label.button.remove",
+                                      })}
                                       size="sm"
                                       onClick={() =>
                                         removeOperation(index, operation_index)
@@ -1083,7 +1155,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                     labelText={
                                       <FormattedMessage id="testcalculation.label.insertOperation" />
                                     }
-                                    value={calculation.sampleId}
+                                    value={calculation.sampleId ?? ""}
                                     className="inputSelect"
                                     onChange={(e) => {
                                       addOperationBySelect(
@@ -1105,6 +1177,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                     <SelectItem
                                       text="Integer"
                                       value="INTEGER"
+                                    />
+                                    <SelectItem
+                                      text={intl.formatMessage({
+                                        id: "testcalculation.label.answer",
+                                      })}
+                                      value="ANSWER"
                                     />
                                     <SelectItem
                                       text="Patient Attribute"
@@ -1142,7 +1220,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                 labelText={
                                   <FormattedMessage id="rulebuilder.label.selectSample" />
                                 }
-                                value={calculation.sampleId}
+                                value={calculation.sampleId ?? ""}
                                 className="inputSelect"
                                 onChange={(e) => {
                                   handleSampleSelected(
@@ -1179,7 +1257,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                 onSelect={(id) =>
                                   handleTestSelection(id, index)
                                 }
-                                value={calculation.testId}
+                                value={calculation.testId ?? ""}
                                 suggestions={
                                   sampleTestList["FINAL_RESULT"][index]
                                     ? sampleTestList["FINAL_RESULT"][index]
@@ -1232,7 +1310,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                 labelText={
                                   <FormattedMessage id="rulebuilder.label.addExternalNote" />
                                 }
-                                value={calculation.note}
+                                value={calculation.note ?? ""}
                                 onChange={(e) => {
                                   handleCalculationFieldChange(e, index);
                                 }}

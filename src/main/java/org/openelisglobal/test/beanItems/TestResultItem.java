@@ -17,6 +17,8 @@ package org.openelisglobal.test.beanItems;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.constraints.Pattern;
 import java.io.Serializable;
 import java.text.DecimalFormat;
@@ -28,6 +30,9 @@ import org.openelisglobal.analysis.valueholder.ResultFile;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.common.util.IsoDateNormalizer;
+import org.openelisglobal.common.util.StringUtil;
+import org.openelisglobal.common.util.YesNoBooleanDeserializer;
 import org.openelisglobal.common.util.validator.CustomDateValidator.DateRelation;
 import org.openelisglobal.common.validator.ValidationHelper;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
@@ -35,6 +40,7 @@ import org.openelisglobal.result.action.util.ResultItem;
 import org.openelisglobal.result.form.LogbookResultsForm;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.valueholder.ComplianceEvaluation;
+import org.openelisglobal.resultrun.form.WaitingRun;
 import org.openelisglobal.validation.annotations.SafeHtml;
 import org.openelisglobal.validation.annotations.ValidAccessionNumber;
 import org.openelisglobal.validation.annotations.ValidDate;
@@ -127,8 +133,11 @@ public class TestResultItem implements ResultItem, Serializable {
     private double upperAbnormalRange;
     private double lowerAbnormalRange;
     private String normalRange = "";
-    private double lowerCritical;
-    private double higherCritical;
+    /** Message key saying why no reference range was applied, or null. */
+    private String rangeNotAppliedReason;
+    // Authored critical bounds, null when the range has none (OGC-1121).
+    private Double lowerCritical;
+    private Double higherCritical;
     private List<ComplianceEvaluation> complianceStatuses = Collections.emptyList();
 
     /**
@@ -144,7 +153,7 @@ public class TestResultItem implements ResultItem, Serializable {
      */
     private String criticalRange = "";
 
-    private int significantDigits = 0;
+    private int reportingDecimalPlaces = -1;
 
     private String expandedUncertainty;
 
@@ -198,6 +207,11 @@ public class TestResultItem implements ResultItem, Serializable {
 
     private ResultDisplayType resultDisplayType = ResultDisplayType.TEXT;
     private boolean isModified = false;
+
+    // OGC-1417: the person entering the value has acknowledged it as critical,
+    // or confirmed it although it lies outside the valid range
+    private boolean criticalAcknowledged = false;
+    private boolean invalidResultConfirmed = false;
 
     @Pattern(regexp = ValidationHelper.ID_REGEX, groups = { LogbookResultsForm.LogbookResults.class })
     private String analysisId;
@@ -382,6 +396,17 @@ public class TestResultItem implements ResultItem, Serializable {
     private String sampleType;
     private boolean failedValidation = false;
     private boolean nonconforming = false;
+    private WaitingRun waitingRun;
+    /**
+     * OGC-1200 FR-D6, FR-D7: the run this row's result is recorded in, or its open
+     * run of one.
+     */
+    private Long runId;
+    /**
+     * OGC-1200: the row's run of one is still open, so the row keeps its entry
+     * tools.
+     */
+    private boolean runOfOneOpen;
     private String testSortOrder = null;
     private boolean isReflexGroup = false;
     private int reflexParentGroup = 0;
@@ -419,6 +444,18 @@ public class TestResultItem implements ResultItem, Serializable {
 
     private boolean isEqaSample = false;
     private String eqaPriority;
+
+    /**
+     * The row's scheme captures who ran the sample, so result entry shows the
+     * Analyst column for it.
+     */
+    private boolean eqaPerAnalyst = false;
+
+    /** The scheme the Analyst picker reads its eligible-analyst list from. */
+    private String eqaSchemeId;
+
+    /** The analyst chosen at result entry; round-trips back on save. */
+    private String eqaAnalystId;
 
     // QC profile metadata (null on client samples). Sourced from
     // SampleItemQcProfile.
@@ -481,6 +518,22 @@ public class TestResultItem implements ResultItem, Serializable {
 
     public boolean isRejected() {
         return rejected;
+    }
+
+    public boolean isCriticalAcknowledged() {
+        return criticalAcknowledged;
+    }
+
+    public void setCriticalAcknowledged(boolean criticalAcknowledged) {
+        this.criticalAcknowledged = criticalAcknowledged;
+    }
+
+    public boolean isInvalidResultConfirmed() {
+        return invalidResultConfirmed;
+    }
+
+    public void setInvalidResultConfirmed(boolean invalidResultConfirmed) {
+        this.invalidResultConfirmed = invalidResultConfirmed;
     }
 
     public void setRejected(boolean rejected) {
@@ -663,19 +716,19 @@ public class TestResultItem implements ResultItem, Serializable {
         this.lowerAbnormalRange = lowerAbnormalRange;
     }
 
-    public double getLowerCritical() {
+    public Double getLowerCritical() {
         return lowerCritical;
     }
 
-    public void setLowerCritical(double lowerCritical) {
+    public void setLowerCritical(Double lowerCritical) {
         this.lowerCritical = lowerCritical;
     }
 
-    public double getHigherCritical() {
+    public Double getHigherCritical() {
         return higherCritical;
     }
 
-    public void setHigherCritical(double higherCritical) {
+    public void setHigherCritical(Double higherCritical) {
         this.higherCritical = higherCritical;
     }
 
@@ -691,6 +744,7 @@ public class TestResultItem implements ResultItem, Serializable {
         return reportable ? IActionConstants.YES : IActionConstants.NO;
     }
 
+    @JsonDeserialize(using = YesNoBooleanDeserializer.class)
     public void setReportable(boolean reportable) {
         this.reportable = reportable;
     }
@@ -825,7 +879,7 @@ public class TestResultItem implements ResultItem, Serializable {
     public String getResultValueLog() {
         try {
             DecimalFormat df = new DecimalFormat("###.##");
-            double val = Double.parseDouble(this.resultValue);
+            double val = Double.parseDouble(StringUtil.normalizeScientificNotation(this.resultValue));
             return df.format(Math.log10(val));
         } catch (Exception e) {
             return "--";
@@ -1187,6 +1241,35 @@ public class TestResultItem implements ResultItem, Serializable {
         return nonconforming;
     }
 
+    /**
+     * OGC-1200 FR-D3: the run an analyzer value for this pending test is waiting
+     * in. Set by the server when the worklist loads; never read from a request.
+     */
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public WaitingRun getWaitingRun() {
+        return waitingRun;
+    }
+
+    public void setWaitingRun(WaitingRun waitingRun) {
+        this.waitingRun = waitingRun;
+    }
+
+    public Long getRunId() {
+        return runId;
+    }
+
+    public void setRunId(Long runId) {
+        this.runId = runId;
+    }
+
+    public boolean isRunOfOneOpen() {
+        return runOfOneOpen;
+    }
+
+    public void setRunOfOneOpen(boolean runOfOneOpen) {
+        this.runOfOneOpen = runOfOneOpen;
+    }
+
     public void setNonconforming(boolean nonconforming) {
         this.nonconforming = nonconforming;
     }
@@ -1205,6 +1288,30 @@ public class TestResultItem implements ResultItem, Serializable {
 
     public void setEqaPriority(String eqaPriority) {
         this.eqaPriority = eqaPriority;
+    }
+
+    public boolean getEqaPerAnalyst() {
+        return eqaPerAnalyst;
+    }
+
+    public void setEqaPerAnalyst(boolean eqaPerAnalyst) {
+        this.eqaPerAnalyst = eqaPerAnalyst;
+    }
+
+    public String getEqaSchemeId() {
+        return eqaSchemeId;
+    }
+
+    public void setEqaSchemeId(String eqaSchemeId) {
+        this.eqaSchemeId = eqaSchemeId;
+    }
+
+    public String getEqaAnalystId() {
+        return eqaAnalystId;
+    }
+
+    public void setEqaAnalystId(String eqaAnalystId) {
+        this.eqaAnalystId = eqaAnalystId;
     }
 
     public String getQualifiedDictionaryId() {
@@ -1243,8 +1350,9 @@ public class TestResultItem implements ResultItem, Serializable {
         return nextVisitDate;
     }
 
+    /** Stored as an ISO date (OGC-1669); shown in the site's date format. */
     public void setNextVisitDate(String nextVisitDate) {
-        this.nextVisitDate = nextVisitDate;
+        this.nextVisitDate = IsoDateNormalizer.toDisplayFormat(nextVisitDate);
     }
 
     public String getForceTechApproval() {
@@ -1279,12 +1387,12 @@ public class TestResultItem implements ResultItem, Serializable {
         this.normalRange = normalRange;
     }
 
-    public int getSignificantDigits() {
-        return significantDigits;
+    public int getReportingDecimalPlaces() {
+        return reportingDecimalPlaces;
     }
 
-    public void setSignificantDigits(int significantDigits) {
-        this.significantDigits = significantDigits;
+    public void setReportingDecimalPlaces(int reportingDecimalPlaces) {
+        this.reportingDecimalPlaces = reportingDecimalPlaces;
     }
 
     public String getExpandedUncertainty() {
@@ -1442,5 +1550,13 @@ public class TestResultItem implements ResultItem, Serializable {
 
     public void setAnalysisNotes(List<AnalysisNote> analysisNotes) {
         this.analysisNotes = analysisNotes;
+    }
+
+    public String getRangeNotAppliedReason() {
+        return rangeNotAppliedReason;
+    }
+
+    public void setRangeNotAppliedReason(String rangeNotAppliedReason) {
+        this.rangeNotAppliedReason = rangeNotAppliedReason;
     }
 }

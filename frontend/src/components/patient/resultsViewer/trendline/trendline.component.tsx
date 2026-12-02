@@ -12,6 +12,7 @@ import RangeSelector from "./range-selector.component";
 //import styles from './trendline.scss';
 import "./trendline.scss";
 
+import { normalizeScientificNotation } from "../../../resultPage/scientificNotation";
 enum ScaleTypes {
   TIME = "time",
   LINEAR = "linear",
@@ -30,7 +31,7 @@ const TrendLineBackground = ({ ...props }) => (
 );
 
 const TrendlineHeader = ({
-  patientUuid,
+  patientUuid: _patientUuid,
   title,
   context,
   referenceRange,
@@ -81,7 +82,7 @@ interface TrendlineProps {
 const Trendline: React.FC<TrendlineProps> = ({
   patientUuid,
   trendKey,
-  basePath,
+  basePath: _basePath,
   hideTrendlineHeader = false,
   showBackToTimelineButton = false,
   onBackToTimeline,
@@ -173,7 +174,7 @@ const Trendline: React.FC<TrendlineProps> = ({
 
     data.push({
       date: new Date(Date.parse(obs.obsDatetime)),
-      value: parseFloat(obs.value),
+      value: parseFloat(normalizeScientificNotation(obs.value)),
       group: chartTitle,
       ...range,
     });
@@ -183,7 +184,7 @@ const Trendline: React.FC<TrendlineProps> = ({
       date: formatDate(parseDate(obs.obsDatetime)),
       time: formatTime(parseDate(obs.obsDatetime)),
       value: {
-        value: parseFloat(obs.value),
+        value: parseFloat(normalizeScientificNotation(obs.value)),
         interpretation: obs.interpretation,
       },
     });

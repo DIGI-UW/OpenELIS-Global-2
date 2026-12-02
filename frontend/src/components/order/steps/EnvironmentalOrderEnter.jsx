@@ -1,86 +1,92 @@
-import React, { useContext, useState, useEffect, useRef } from "react";
+import React, { useContext, useState, useEffect, useCallback } from "react";
 import { useHistory, useLocation } from "react-router-dom";
 import { useIntl, FormattedMessage } from "react-intl";
 import {
   Grid,
   Column,
   Stack,
-  TextInput,
   Button,
   Tile,
   Accordion,
   AccordionItem,
-  Link,
 } from "@carbon/react";
 import { Printer, Warning } from "@carbon/icons-react";
 import OrderWorkflowLayout from "../OrderWorkflowLayout";
+import SaveFailureNotice, { saveFailureMessage } from "../SaveFailureNotice";
 import InlineNceForm from "../../nonconform/common/InlineNceForm";
 import { useOrderContext } from "../OrderContext";
+import { useNewOrderReset } from "../useNewOrderReset";
+import {
+  describeUnmetRequirements,
+  fieldOrderRequirements,
+} from "../saveRequirements";
+import SaveRequirementsNotice from "../SaveRequirementsNotice";
 import { NotificationContext } from "../../layout/Layout";
 import {
   AlertDialog,
   NotificationKinds,
 } from "../../common/CustomNotification";
-import { getFromOpenElisServer } from "../../utils/Utils";
+import LabNumberField from "./sections/LabNumberField";
+import OrderAttachmentsSection from "./sections/OrderAttachmentsSection";
 import VectorSection from "./sections/VectorSection";
 import CollectionConditionsSection from "./sections/CollectionConditionsSection";
 import ProgramSection from "./sections/ProgramSection";
 import RequesterSection from "./sections/RequesterSection";
 import SampleTestSection from "./sections/SampleTestSection";
-import ComplianceStandardsSection from "./sections/ComplianceStandardsSection";
+import MicroOrderPreview, {
+  MicroSampleCaseNote,
+  useMicroOrderPreview,
+} from "./sections/MicroOrderPreview";
+import ComplianceStandardsSection, {
+  selectedStandardIds,
+} from "./sections/ComplianceStandardsSection";
+import EnvironmentalOrderBranch, {
+  orderBranchOf,
+  REGULATION_DRIVEN,
+} from "./sections/EnvironmentalOrderBranch";
+import { currentLocalTime, todayLocalIso } from "../dateUtils";
 import "../order-workflow.scss";
+import { orderSavedMessage } from "../orderSavedMessage";
 
 const WORKFLOW_TYPE = "environmental";
+const WORKFLOW_PREFIX = "/order/environmental";
 
 const EnvironmentalOrderEnter = () => {
   const intl = useIntl();
   const history = useHistory();
   const location = useLocation();
-  const componentMounted = useRef(true);
   const {
     orderData,
     setOrderData,
+    seedOrderData,
     samples,
     setSamples,
     labNumber,
     saveOrder,
+    fieldErrors,
     markStepComplete,
     isReadOnly,
     isEditMode,
-    resetOrder,
   } = useOrderContext();
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
 
-  // Initialise empty — the sync effect below populates from context only after
-  // the mount reset guard has run, preventing stale cross-domain lab numbers
-  // from a prior workflow session from pre-filling this field.
-  const [localLabNumber, setLocalLabNumber] = useState("");
-  const [isGeneratingLabNo, setIsGeneratingLabNo] = useState(false);
-  const [printLabelsExpanded, setPrintLabelsExpanded] = useState(false);
-  const [errors, setErrors] = useState({});
-  const [showNceForm, setShowNceForm] = useState(false);
+  const isNewOrder = useNewOrderReset(WORKFLOW_PREFIX);
 
-  // Reset on mount for new orders. Only skip reset when an order is addressed
-  // in the URL (?order= or the dashboard's ?labNumber=) AND the URL path
-  // belongs to this workflow.
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const orderParam = params.get("order") || params.get("labNumber");
-    const pathMatchesWorkflow = location.pathname.startsWith(
-      "/order/environmental",
-    );
-    if (!isEditMode && !(orderParam && pathMatchesWorkflow)) {
-      resetOrder();
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Initialise empty — the sync effect below populates from context only after
+  // the mount reset has run, preventing stale cross-domain lab numbers from a
+  // prior workflow session from pre-filling this field.
+  const [localLabNumber, setLocalLabNumber] = useState("");
+  const [printLabelsExpanded, setPrintLabelsExpanded] = useState(false);
+  const [showNceForm, setShowNceForm] = useState(false);
+  const [planTestIds, setPlanTestIds] = useState(null);
 
   // Seed workflowType + clear patient status on mount.
   useEffect(() => {
     const current =
       orderData?.sampleOrderItems?.environmentalFields?.workflowType;
     if (current !== WORKFLOW_TYPE) {
-      setOrderData((prev) => ({
+      seedOrderData((prev) => ({
         ...prev,
         patientUpdateStatus: "NO_ACTION",
         patientProperties: {
@@ -101,9 +107,7 @@ const EnvironmentalOrderEnter = () => {
   // Sync local lab number when context changes.
   useEffect(() => {
     const contextLabNo = labNumber || orderData?.sampleOrderItems?.labNo;
-    const pathMatchesWorkflow = location.pathname.startsWith(
-      "/order/environmental",
-    );
+    const pathMatchesWorkflow = location.pathname.startsWith(WORKFLOW_PREFIX);
     if (!pathMatchesWorkflow) return;
     if (contextLabNo && contextLabNo !== localLabNumber) {
       setLocalLabNumber(contextLabNo);
@@ -113,70 +117,58 @@ const EnvironmentalOrderEnter = () => {
     }
   }, [labNumber, orderData?.sampleOrderItems?.labNo, location.pathname]);
 
-  useEffect(() => {
-    componentMounted.current = true;
-    return () => {
-      componentMounted.current = false;
-    };
-  }, []);
-
-  const handleGenerateLabNumber = () => {
-    setIsGeneratingLabNo(true);
-    getFromOpenElisServer(
-      "/rest/SampleEntryGenerateScanProvider",
-      (response) => {
-        if (componentMounted.current) {
-          setIsGeneratingLabNo(false);
-          if (response?.body) {
-            const newLabNo = response.body;
-            setLocalLabNumber(newLabNo);
-            setOrderData({
-              ...orderData,
-              sampleOrderItems: {
-                ...orderData.sampleOrderItems,
-                labNo: newLabNo,
-              },
-            });
-          }
-        }
-      },
-    );
-  };
-
-  const handleLabNumberChange = (e) => {
-    const newLabNo = e.target.value;
-    setLocalLabNumber(newLabNo);
-    setOrderData({
-      ...orderData,
-      sampleOrderItems: {
-        ...orderData.sampleOrderItems,
-        labNo: newLabNo,
-      },
-    });
-  };
+  const handleLabNumberChange = useCallback(
+    (newLabNo, { generated = false } = {}) => {
+      setLocalLabNumber(newLabNo);
+      (generated ? seedOrderData : setOrderData)((prev) => ({
+        ...prev,
+        sampleOrderItems: {
+          ...prev.sampleOrderItems,
+          labNo: newLabNo,
+        },
+      }));
+    },
+    [setOrderData, seedOrderData],
+  );
 
   const envFields = orderData?.sampleOrderItems?.environmentalFields || {};
+  const microPreview = useMicroOrderPreview({
+    samples,
+    savedOrder: isReadOnly || isEditMode,
+    domain: "ENVIRONMENTAL",
+    samplingSiteId: envFields.samplingSiteId,
+    samplingSiteName: envFields.samplingSiteName,
+  });
   const hasPatientOrSite = !!(
     envFields.samplingSiteId ||
     envFields.samplingSiteName ||
     envFields.vecCollectionSiteId ||
     envFields.vecCollectionSiteName
   );
-  const hasSampleTypes = samples.some((s) => s.sampleTypeId);
-  const allSamplesHaveTests = samples
-    .filter((s) => s.sampleTypeId)
-    .every((s) => (s.tests?.length || 0) + (s.panels?.length || 0) > 0);
-  const canSave =
-    localLabNumber && hasPatientOrSite && hasSampleTypes && allSamplesHaveTests;
+  const orderBranch = orderBranchOf(orderData);
+  const regulationDriven = orderBranch === REGULATION_DRIVEN;
+  const saveRequirements = [
+    ...fieldOrderRequirements({
+      labNumber: localLabNumber,
+      hasSite: hasPatientOrSite,
+      siteLabelId: "order.save.requirement.samplingSite",
+      sampleOrderItems: orderData?.sampleOrderItems,
+      samples,
+    }),
+    {
+      met: !regulationDriven || selectedStandardIds(orderData).length > 0,
+      labelId: "order.save.requirement.complianceStandard",
+    },
+  ];
+  const canSave = saveRequirements.every((requirement) => requirement.met);
   const canProceed = canSave;
 
   // Stamp collection date/time on samples that don't already have one.
-  // Environmental collects date per-sample in the manifest; fall back to now
-  // so the backend always receives a valid collection date.
-  const buildStampedSamples = () => {
-    const now = new Date();
-    const todayIso = now.toISOString().slice(0, 10);
-    const currentTime = now.toTimeString().slice(0, 5);
+  // Environmental collects date per-sample in the manifest; fall back to the
+  // lab's clock so the backend always receives a valid collection date.
+  const buildStampedSamples = async () => {
+    const todayIso = todayLocalIso();
+    const currentTime = currentLocalTime();
     const stamped = samples.map((s) =>
       s.sampleTypeId
         ? {
@@ -197,29 +189,28 @@ const EnvironmentalOrderEnter = () => {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({
-          id: "order.save.incomplete",
-          defaultMessage:
-            "Please add a sampling site, at least one sample type, and at least one test or panel per sample before saving.",
-        }),
+        message: describeUnmetRequirements(intl, saveRequirements),
       });
       setNotificationVisible(true);
       return;
     }
-    const stamped = buildStampedSamples();
+    const stamped = await buildStampedSamples();
     try {
       await saveOrder(false, false, stamped);
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "save.order.success.msg" }),
+        message: orderSavedMessage(
+          intl,
+          labNumber || orderData?.sampleOrderItems?.labNo,
+        ),
       });
       setNotificationVisible(true);
     } catch (error) {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "server.error.msg" }),
+        message: saveFailureMessage(intl, error),
       });
       setNotificationVisible(true);
     }
@@ -227,20 +218,22 @@ const EnvironmentalOrderEnter = () => {
 
   const handleSaveAndNext = async () => {
     if (!canSave) return;
-    const stamped = buildStampedSamples();
+    const stamped = await buildStampedSamples();
     try {
       await saveOrder(false, false, stamped);
       markStepComplete("enter");
+      const savedLabNumber =
+        labNumber || orderData?.sampleOrderItems?.labNo || "";
       history.push(
-        labNumber
-          ? `/order/environmental/label?order=${encodeURIComponent(labNumber)}`
+        savedLabNumber
+          ? `/order/environmental/label?order=${encodeURIComponent(savedLabNumber)}`
           : "/order/environmental/label",
       );
     } catch (error) {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "server.error.msg" }),
+        message: saveFailureMessage(intl, error),
       });
       setNotificationVisible(true);
     }
@@ -251,16 +244,12 @@ const EnvironmentalOrderEnter = () => {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({
-          id: "order.save.incomplete",
-          defaultMessage:
-            "Please add a sampling site, at least one sample type, and at least one test or panel per sample before saving.",
-        }),
+        message: describeUnmetRequirements(intl, saveRequirements),
       });
       setNotificationVisible(true);
       return;
     }
-    const stamped = buildStampedSamples();
+    const stamped = await buildStampedSamples();
     try {
       await saveOrder(true, false, stamped);
       addNotification({
@@ -276,7 +265,7 @@ const EnvironmentalOrderEnter = () => {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "server.error.msg" }),
+        message: saveFailureMessage(intl, error),
       });
       setNotificationVisible(true);
     }
@@ -286,6 +275,7 @@ const EnvironmentalOrderEnter = () => {
     <OrderWorkflowLayout
       title="order.step.enter"
       canProceed={canProceed}
+      canSave={canSave}
       onSave={handleSave}
       onSaveAndNext={handleSaveAndNext}
       extraButtons={
@@ -318,6 +308,7 @@ const EnvironmentalOrderEnter = () => {
       }
     >
       {notificationVisible && <AlertDialog />}
+      <SaveFailureNotice inlineFields={["sampleOrderItems.labNo"]} />
 
       <Stack gap={7}>
         {/* Lab Number */}
@@ -331,50 +322,14 @@ const EnvironmentalOrderEnter = () => {
 
           <Grid>
             <Column lg={12} md={6} sm={4}>
-              <div className="lab-number-field">
-                <TextInput
-                  id="labNumber"
-                  labelText={
-                    <span>
-                      <FormattedMessage
-                        id="order.labNumber"
-                        defaultMessage="Lab Number"
-                      />
-                      <span className="required-indicator"> *</span>
-                    </span>
-                  }
-                  value={localLabNumber}
-                  onChange={handleLabNumberChange}
-                  placeholder={intl.formatMessage({
-                    id: "order.labNumber.placeholder",
-                    defaultMessage: "Enter or generate lab number",
-                  })}
-                  disabled={isReadOnly && !isEditMode}
-                />
-                <Link
-                  className="generate-link"
-                  onClick={handleGenerateLabNumber}
-                  disabled={isGeneratingLabNo || (isReadOnly && !isEditMode)}
-                >
-                  {isGeneratingLabNo ? (
-                    <FormattedMessage
-                      id="generating"
-                      defaultMessage="Generating..."
-                    />
-                  ) : (
-                    <FormattedMessage
-                      id="order.labNumber.generate"
-                      defaultMessage="Generate"
-                    />
-                  )}
-                </Link>
-              </div>
-              <p className="helper-text">
-                <FormattedMessage
-                  id="order.labNumber.helper"
-                  defaultMessage="Auto-generated per existing lab number rules. Assigned here to enable tracking across all steps."
-                />
-              </p>
+              <LabNumberField
+                value={localLabNumber}
+                onLabNumberChange={handleLabNumberChange}
+                disabled={isReadOnly && !isEditMode}
+                autoGenerate={isNewOrder}
+                invalid={Boolean(fieldErrors?.["sampleOrderItems.labNo"])}
+                invalidText={fieldErrors?.["sampleOrderItems.labNo"]}
+              />
             </Column>
           </Grid>
 
@@ -438,6 +393,12 @@ const EnvironmentalOrderEnter = () => {
           </Accordion>
         </Tile>
 
+        <EnvironmentalOrderBranch
+          orderData={orderData}
+          setOrderData={setOrderData}
+          isReadOnly={isReadOnly && !isEditMode}
+        />
+
         {/* Sampling Site */}
         <VectorSection
           orderData={orderData}
@@ -458,6 +419,7 @@ const EnvironmentalOrderEnter = () => {
           orderData={orderData}
           setOrderData={setOrderData}
           isReadOnly={isReadOnly && !isEditMode}
+          domain="ENVIRONMENTAL"
         />
 
         {/* Requester / Ordering Provider */}
@@ -468,12 +430,17 @@ const EnvironmentalOrderEnter = () => {
           workflowType={WORKFLOW_TYPE}
         />
 
-        {/* Applicable Compliance Standards */}
-        <ComplianceStandardsSection
-          orderData={orderData}
-          setOrderData={setOrderData}
-          isReadOnly={isReadOnly && !isEditMode}
-        />
+        {/* Applicable Compliance Standards (regulation-driven orders) */}
+        {regulationDriven && (
+          <ComplianceStandardsSection
+            orderData={orderData}
+            setOrderData={setOrderData}
+            isReadOnly={isReadOnly && !isEditMode}
+            samples={samples}
+            setSamples={setSamples}
+            onPlanChange={setPlanTestIds}
+          />
+        )}
 
         {/* Sample & Test Selection */}
         <SampleTestSection
@@ -483,7 +450,13 @@ const EnvironmentalOrderEnter = () => {
           setOrderData={setOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
+          planTestIds={regulationDriven ? planTestIds : null}
+          regulationDriven={regulationDriven}
+          renderSampleNote={(index) => (
+            <MicroSampleCaseNote preview={microPreview} sampleIndex={index} />
+          )}
         />
+        <MicroOrderPreview preview={microPreview} />
 
         {showNceForm && labNumber && (
           <InlineNceForm
@@ -492,6 +465,13 @@ const EnvironmentalOrderEnter = () => {
             onSubmitSuccess={() => setShowNceForm(false)}
           />
         )}
+        {/* T: order attachments existed on the legacy screen with an
+            unchanged REST API; only the new lanes had no way in. */}
+        <OrderAttachmentsSection
+          labNumber={localLabNumber}
+          isReadOnly={isReadOnly && !isEditMode}
+        />
+        <SaveRequirementsNotice requirements={saveRequirements} />
       </Stack>
     </OrderWorkflowLayout>
   );

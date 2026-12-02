@@ -40,6 +40,7 @@ import {
 } from "../../common/CustomNotification";
 import LocationPickerInline from "../../storage/LocationPicker/LocationPickerInline";
 import OrderReferOutSection from "./referOut/OrderReferOutSection";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import {
   getDeepestLocationSelection,
   positionToCoordinate,
@@ -48,8 +49,8 @@ import {
 import {
   postToOpenElisServerJsonResponse,
   patchToOpenElisServerJsonResponse,
-  putToOpenElisServer,
 } from "../../utils/Utils";
+import { orderSavedMessage } from "../orderSavedMessage";
 
 /**
  * OrderLabel - Step 3: Label & Store
@@ -65,6 +66,7 @@ import {
 
 const OrderLabel = () => {
   const intl = useIntl();
+  const siteDate = useSiteDateFormat();
   const history = useHistory();
   const location = useLocation();
   const workflowPrefix = useWorkflowPrefix();
@@ -78,9 +80,10 @@ const OrderLabel = () => {
     orderId,
     storageSkipped,
     setStorageSkipped,
-    loadOrder,
     isLoading,
+    setIsSubmitting,
   } = useOrderContext();
+  const labelSaveInFlight = useRef(false);
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
 
@@ -88,39 +91,32 @@ const OrderLabel = () => {
   const labNumber =
     contextLabNumber || orderData?.sampleOrderItems?.labNo || null;
 
-  // Deep-link support: if the URL carries ?labNumber and no order is loaded,
-  // fetch it before falling back to the Step 1 redirect. Lets external links
-  // (dashboard widgets, tests) land directly on Step 3 without walking the
-  // wizard.
-  const urlLabNumber = new URLSearchParams(location.search).get("labNumber");
+  // Deep links and refreshes address the order with ?order= or ?labNumber=.
+  // OrderContext loads it once the site's date locale is known (OGC-1192), so
+  // this step waits for that load and returns to Enter Order only when the
+  // URL names no order or the load ended without one.
+  const urlParams = new URLSearchParams(location.search);
+  const urlLabNumber = urlParams.get("order") || urlParams.get("labNumber");
+  const urlLoadSeen = useRef(false);
 
   // Persist storageSkipped using the resolved labNumber (context labNumber may be
   // null on fresh creation flow before loadOrder has been called)
   const handleStorageSkippedChange = useCallback(
     (checked) => {
-      setStorageSkipped(checked);
-      if (labNumber) {
-        putToOpenElisServer(
-          `/rest/order/storage-skipped?labNumber=${encodeURIComponent(labNumber)}&storageSkipped=${checked}`,
-          null,
-          Function.prototype,
-        );
-      }
+      setStorageSkipped(checked, labNumber);
     },
     [labNumber, setStorageSkipped],
   );
 
-  // Redirect to enter step if no order is loaded
+  useEffect(() => {
+    if (isLoading) urlLoadSeen.current = true;
+  }, [isLoading]);
+
   useEffect(() => {
     if (orderId || labNumber || isLoading) return;
-    if (urlLabNumber) {
-      loadOrder(urlLabNumber).catch(() => {
-        history.replace(`${workflowPrefix}/enter`);
-      });
-      return;
-    }
+    if (urlLabNumber && !urlLoadSeen.current) return;
     history.replace(`${workflowPrefix}/enter`);
-  }, [orderId, labNumber, isLoading, urlLabNumber, loadOrder, history]);
+  }, [orderId, labNumber, isLoading, urlLabNumber, history]);
 
   // Label printing state - order label + one entry per sample
   const [labelQuantities, setLabelQuantities] = useState(() => {
@@ -131,6 +127,8 @@ const OrderLabel = () => {
     return initial;
   });
   const [printedLabels, setPrintedLabels] = useState(new Set());
+  // Set when a print popup was blocked, so the labels stay reachable by link.
+  const [blockedPrintUrl, setBlockedPrintUrl] = useState("");
 
   // For vector orders, the label table can grow into thousands of rows if a
   // pool has many organisms. Collapse the per-organism rows into one row per
@@ -219,11 +217,9 @@ const OrderLabel = () => {
   useEffect(() => {
     const initialStorage = {};
     const initialNotes = {};
-    let hasAnyStorage = false;
 
     samples.forEach((sample, index) => {
       if (sample.storageLocationId) {
-        hasAnyStorage = true;
         initialStorage[index] = {
           locationId: sample.storageLocationId,
           locationType: sample.storageLocationType || "device",
@@ -270,9 +266,12 @@ const OrderLabel = () => {
   ).length;
 
   // Build patient info for order label
-  const patientName = orderData?.patientProperties
-    ? `${orderData.patientProperties.lastName || ""}, ${orderData.patientProperties.firstName || ""}`.trim()
-    : "---";
+  const patientName = [
+    orderData?.patientProperties?.lastName,
+    orderData?.patientProperties?.firstName,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   // Build label rows - Order label + one row per printable sample.
   //
@@ -304,7 +303,12 @@ const OrderLabel = () => {
       id: "label.type.order",
       defaultMessage: "Order Label",
     }),
-    content: `${labNrPrefix}: ${labNumber || "---"} | ${patientPrefix}: ${patientName}`,
+    content: [
+      `${labNrPrefix}: ${labNumber || "---"}`,
+      patientName ? `${patientPrefix}: ${patientName}` : siteName,
+    ]
+      .filter(Boolean)
+      .join(" | "),
     barcode: labNumber || "---",
   };
 
@@ -320,7 +324,7 @@ const OrderLabel = () => {
       sample.sampleTypeName || sample.name || labelFallbackSampleName;
     const contentParts = [typeName];
     if (siteName) contentParts.push(siteName);
-    contentParts.push(sample.collectionDate || "---");
+    contentParts.push(siteDate.formatIsoDate(sample.collectionDate) || "---");
     return {
       id: `sample-${index}`,
       name: `${intl.formatMessage({
@@ -358,7 +362,9 @@ const OrderLabel = () => {
           : labNumber || "---";
     const poolContentParts = [pool.name];
     if (siteName) poolContentParts.push(siteName);
-    poolContentParts.push(first?.collectionDate || "---");
+    poolContentParts.push(
+      siteDate.formatIsoDate(first?.collectionDate) || "---",
+    );
     return {
       id: `pool-${pool.key}`,
       kind: "pool",
@@ -457,13 +463,26 @@ const OrderLabel = () => {
     setNotificationVisible(true);
   };
 
-  // Returns true on success; false (with an error toast) when the popup is
-  // blocked. Without the null-check, a blocked popup would still raise the
-  // green "sent to print" toast even though no PDF actually opened.
+  // Returns true on success; false when the popup never opened. Some blockers
+  // hand back a stub window rather than null, which the old null-only check
+  // read as success and reported labels as printed that never were.
   const openPrintWindow = (url) => {
-    const printWindow = window.open(url, "_blank");
-    if (!printWindow) {
-      console.warn("OrderLabel: window.open returned null for", url);
+    let printWindow;
+    try {
+      printWindow = window.open(url, "_blank");
+    } catch {
+      printWindow = null;
+    }
+    const blocked =
+      !printWindow ||
+      printWindow.closed ||
+      typeof printWindow.closed === "undefined";
+    if (blocked) {
+      console.warn("OrderLabel: print window was blocked for", url);
+      // Falling back to a link the user clicks themselves: a user-initiated
+      // navigation is not subject to the popup blocker, so a blocked user can
+      // still reach their labels instead of being told to change settings.
+      setBlockedPrintUrl(url);
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -476,6 +495,7 @@ const OrderLabel = () => {
       setNotificationVisible(true);
       return false;
     }
+    setBlockedPrintUrl("");
     return true;
   };
 
@@ -669,7 +689,22 @@ const OrderLabel = () => {
     }
   };
 
-  const handleSave = async () => {
+  /** One click, one save: a second click while the first runs does nothing. */
+  const guardLabelSave = (save) => async () => {
+    if (labelSaveInFlight.current) {
+      return;
+    }
+    labelSaveInFlight.current = true;
+    setIsSubmitting(true);
+    try {
+      await save();
+    } finally {
+      labelSaveInFlight.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSave = guardLabelSave(async () => {
     try {
       await savePendingStorageAssignments();
       await updateStorageNotes();
@@ -680,7 +715,10 @@ const OrderLabel = () => {
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "save.order.success.msg" }),
+        message: orderSavedMessage(
+          intl,
+          labNumber || orderData?.sampleOrderItems?.labNo,
+        ),
       });
       setNotificationVisible(true);
     } catch (error) {
@@ -692,9 +730,9 @@ const OrderLabel = () => {
       });
       setNotificationVisible(true);
     }
-  };
+  });
 
-  const handleSaveAndNext = async () => {
+  const handleSaveAndNext = guardLabelSave(async () => {
     try {
       await savePendingStorageAssignments();
       await updateStorageNotes();
@@ -717,7 +755,7 @@ const OrderLabel = () => {
       });
       setNotificationVisible(true);
     }
-  };
+  });
 
   // Check if all samples have storage assigned
   const allSamplesHaveStorage =
@@ -740,6 +778,33 @@ const OrderLabel = () => {
       onSaveAndNext={handleSaveAndNext}
     >
       {notificationVisible && <AlertDialog />}
+      {blockedPrintUrl && (
+        <div className="label-print-blocked">
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title={intl.formatMessage({
+              id: "label.print.error.popupBlocked",
+              defaultMessage:
+                "Popup blocked. Please allow popups for this site to print labels.",
+            })}
+          />
+          {/* Carbon notifications reject interactive children, so the link is
+              a sibling. A click the user makes themselves is not blocked. */}
+          <a
+            className="label-print-blocked-link"
+            href={blockedPrintUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <FormattedMessage
+              id="label.print.openDirectly"
+              defaultMessage="Open the labels in a new tab"
+            />
+          </a>
+        </div>
+      )}
 
       {/* Print Labels Section */}
       <Tile className="order-section print-labels-section">

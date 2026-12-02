@@ -30,6 +30,7 @@ import {
   AlertDialog,
   NotificationKinds,
 } from "../../common/CustomNotification";
+import { useHistory } from "react-router-dom";
 import { FormattedMessage, injectIntl, useIntl } from "react-intl";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
 import { Settings } from "@carbon/icons-react";
@@ -43,6 +44,13 @@ let breadcrumbs = [
   },
 ];
 
+const CHANNEL_LABEL_IDS = {
+  patientEmail: "testnotification.patient.email",
+  patientSMS: "testnotification.patient.sms",
+  providerEmail: "testnotification.provider.email",
+  providerSMS: "testnotification.provider.sms",
+};
+
 function TestNotificationConfigMenu() {
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
@@ -50,6 +58,7 @@ function TestNotificationConfigMenu() {
   const intl = useIntl();
 
   const componentMounted = useRef(false);
+  const history = useHistory();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [loading, setLoading] = useState(true);
@@ -157,9 +166,18 @@ function TestNotificationConfigMenu() {
   }, [testNamesList]);
 
   const handleEditButtonClick = (id) => {
-    window.location.assign(
-      `/MasterListsPage/testNotificationConfig?testId=${id}`,
-    );
+    history.push(`/MasterListsPage/testNotificationConfig?testId=${id}`);
+  };
+
+  /**
+   * Exit discards any unsaved checkbox toggles by rereading the menu, the
+   * same request the mount effect makes. The page never leaves this route,
+   * so there is nothing for history.push to do here.
+   */
+  const discardPendingChanges = () => {
+    setSaveButton(true);
+    setLoading(true);
+    getFromOpenElisServer(`/rest/TestNotificationConfigMenu`, handleMenuItems);
   };
 
   function testNotificationConfigMenuSavePostCall() {
@@ -257,7 +275,18 @@ function TestNotificationConfigMenu() {
         <TableCell key={cell.id}>
           <Checkbox
             id={`checkbox-${row.id}-${cell.info.header}`}
-            labelText=""
+            hideLabel
+            labelText={intl.formatMessage(
+              { id: "testnotification.checkbox.label" },
+              {
+                channel: intl.formatMessage({
+                  id: CHANNEL_LABEL_IDS[cell.info.header],
+                }),
+                test:
+                  row.cells.find((c) => c.info.header === "testName")?.value ||
+                  row.id,
+              },
+            )}
             checked={
               testNotificationConfigMenuDataPost?.menuList.find(
                 (item) => item.testId === row.id,
@@ -318,11 +347,7 @@ function TestNotificationConfigMenu() {
                   <FormattedMessage id="label.button.save" />
                 </Button>{" "}
                 <Button
-                  onClick={() =>
-                    window.location.assign(
-                      "/MasterListsPage/testNotificationConfigMenu",
-                    )
-                  }
+                  onClick={discardPendingChanges}
                   kind="tertiary"
                   type="button"
                 >
@@ -463,7 +488,7 @@ function TestNotificationConfigMenu() {
                         headers,
                         getHeaderProps,
                         getTableProps,
-                        getSelectionProps,
+                        getSelectionProps: _getSelectionProps,
                       }) => (
                         <TableContainer>
                           <Table {...getTableProps()}>
@@ -555,11 +580,7 @@ function TestNotificationConfigMenu() {
                 <FormattedMessage id="label.button.save" />
               </Button>{" "}
               <Button
-                onClick={() =>
-                  window.location.assign(
-                    "/MasterListsPage/testNotificationConfigMenu",
-                  )
-                }
+                onClick={discardPendingChanges}
                 kind="tertiary"
                 type="button"
               >

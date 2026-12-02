@@ -1,8 +1,9 @@
 import React, { useContext, useState, useEffect } from "react";
+import { useHistory } from "react-router-dom";
 import { AlertDialog } from "../../common/CustomNotification";
 import { NotificationContext } from "../../layout/Layout";
 import { Loading } from "@carbon/react";
-import { injectIntl, useIntl } from "react-intl";
+import { injectIntl } from "react-intl";
 import PatientStatusReport from "../common/PatientStatusReport";
 import StatisticsReport from "./StatisticsReport";
 import ReferredOut from "./ReferredOut";
@@ -82,8 +83,8 @@ export const RoutineReports = (props) => {
 
       {type === "indicator" && report === "indicatorCDILNSPHIV" && (
         <ReportByDate
-          report={"indicatorHaitiLNSPAllTests"}
-          id={"openreports.all.test.summary.title"}
+          report={"indicatorCDILNSPHIV"}
+          id={"openreports.hiv.aggregate"}
         />
       )}
 
@@ -93,23 +94,14 @@ export const RoutineReports = (props) => {
           id={"openreports.mgt.rejection"}
         />
       )}
-
-      {type === "patient" && report === "ExportWHONETReportByDate" && (
-        <ReportByDate
-          report={"ExportWHONETReportByDate"}
-          id={"header.label.study.ciexport"}
-        />
-      )}
-
-
     </>
   );
 };
 
 const RoutineIndex = () => {
-  const intl = useIntl();
-  const { setNotificationVisible, addNotification, notificationVisible } =
-    useContext(NotificationContext);
+  const history = useHistory();
+
+  const { notificationVisible } = useContext(NotificationContext);
 
   const [type, setType] = useState("");
   const [report, setReport] = useState("");
@@ -125,7 +117,7 @@ const RoutineIndex = () => {
     if (paramType && paramReport) {
       setIsLoading(false);
     } else {
-      window.location.href = "/RoutineReports";
+      history.replace("/RoutineReports");
     }
   }, []);
 

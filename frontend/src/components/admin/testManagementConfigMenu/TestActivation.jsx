@@ -1,18 +1,19 @@
-import React, { useContext, useState, useEffect, useRef } from "react";
+import React, { useContext, useState, useEffect } from "react";
 import {
   Heading,
   Button,
-  Loading,
   Grid,
   Column,
   Section,
   Checkbox,
   Modal,
 } from "@carbon/react";
+import { postToOpenElisServerJsonResponse } from "../../utils/Utils";
+import { requestFailed } from "../../utils/requestOutcome";
 import {
-  getFromOpenElisServer,
-  postToOpenElisServerJsonResponse,
-} from "../../utils/Utils";
+  useInvalidateServerData,
+  useServerData,
+} from "../../utils/useServerData";
 import { NotificationContext } from "../../layout/Layout";
 import {
   AlertDialog,
@@ -24,6 +25,141 @@ import {
   SortableTestList,
   SortableSampleTypeList,
 } from "./sortableListComponent/SortableList";
+import ServerDataState from "../../utils/ServerDataState";
+
+const TEST_ACTIVATION_ENDPOINT = "/rest/TestActivation";
+const NO_CHANGES = {
+  activateSample: [],
+  deactivateSample: [],
+  activateTest: [],
+  deactivateTest: [],
+};
+
+const hasPendingChanges = (changes) =>
+  Object.values(changes).some(
+    (change) => Array.isArray(change) && change.length > 0,
+  );
+
+const samplesOf = (data) => [
+  ...(data?.activeTestList || []),
+  ...(data?.inactiveTestList || []),
+];
+
+const activeTestKeys = (data) =>
+  new Set(
+    samplesOf(data).flatMap((sample) =>
+      (sample.activeTests || []).map(
+        (test) => `${sample.sampleType.id}:${test.id}`,
+      ),
+    ),
+  );
+
+// True when every test is on or off as stored, whatever the user toggled on the
+// way there.
+const sameActiveTests = (draft, stored) => {
+  const drafted = activeTestKeys(draft);
+  const kept = activeTestKeys(stored);
+  return (
+    drafted.size === kept.size && [...drafted].every((key) => kept.has(key))
+  );
+};
+
+// The tests on under a sample type in `from` and off under it in `to`. A test
+// listed under several sample types is one test, so one change under any of
+// them is a change of the test.
+const testsTurnedOff = (from, to) => {
+  const kept = activeTestKeys(to);
+  return new Set(
+    [...activeTestKeys(from)]
+      .filter((key) => !kept.has(key))
+      .map((key) => key.split(":")[1]),
+  );
+};
+
+const uniqueById = (items) =>
+  items.filter(
+    (item, index) =>
+      items.findIndex((other) => String(other.id) === String(item.id)) ===
+      index,
+  );
+
+// What the draft really changes. A test turned on and off again can leave an
+// entry in the change list, so only what differs from the stored state is
+// shown or sent, once.
+const effectiveChanges = (changes, draft, stored) => {
+  const turnedOn = testsTurnedOff(draft, stored);
+  const turnedOff = testsTurnedOff(stored, draft);
+  const activeTypes = new Set(
+    (stored?.activeTestList || []).map((sample) =>
+      String(sample.sampleType.id),
+    ),
+  );
+  const typesWithTests = new Set(
+    samplesOf(draft)
+      .filter((sample) => (sample.activeTests || []).length > 0)
+      .map((sample) => String(sample.sampleType.id)),
+  );
+  return {
+    activateSample: uniqueById(
+      changes.activateSample.filter(
+        (sample) =>
+          activeTypes.has(String(sample.id)) ||
+          typesWithTests.has(String(sample.id)),
+      ),
+    ),
+    deactivateSample: uniqueById(
+      changes.deactivateSample.filter(
+        (sample) =>
+          activeTypes.has(String(sample.id)) &&
+          !typesWithTests.has(String(sample.id)),
+      ),
+    ),
+    activateTest: uniqueById(
+      changes.activateTest.filter((test) => turnedOn.has(String(test.id))),
+    ),
+    deactivateTest: uniqueById(
+      changes.deactivateTest.filter((test) => turnedOff.has(String(test.id))),
+    ),
+  };
+};
+
+// The two orderings the screen starts from, read off what is stored. Shared
+// so first showing them and going back to them cannot drift apart.
+const sampleTypeSortings = (data) => {
+  let sortOrder = 0;
+
+  const activeList = data?.activeTestList || [];
+  const inactiveList = data?.inactiveTestList || [];
+
+  const activatedSamples = activeList.map((sample) => ({
+    id: Number(sample.sampleType.id),
+    value: sample.sampleType.value,
+    activated: false,
+    sortOrder: sortOrder++,
+  }));
+
+  const allSampleTypeMap = new Map();
+
+  [...activeList, ...inactiveList].forEach((sample) => {
+    const id = Number(sample.sampleType.id);
+    if (!allSampleTypeMap.has(id)) {
+      allSampleTypeMap.set(id, sample.sampleType);
+    }
+  });
+
+  sortOrder = 0;
+
+  const allSamples = Array.from(allSampleTypeMap.values()).map(
+    (sampleType) => ({
+      id: Number(sampleType.id),
+      value: sampleType.value,
+      activated: false,
+      sortOrder: sortOrder++,
+    }),
+  );
+
+  return { activatedSamples, allSamples };
+};
 
 let breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -44,11 +180,12 @@ function TestActivation() {
 
   const intl = useIntl();
 
-  const componentMounted = useRef(false);
-
-  const [isLoading, setIsLoading] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
-  const [testActivationData, setTestActivationData] = useState({});
+
+  const testActivationQuery = useServerData(TEST_ACTIVATION_ENDPOINT);
+  const { data: storedTestActivationData } = testActivationQuery;
+  const [testActivationData, setTestActivationData] = useState();
+  const invalidateServerData = useInvalidateServerData();
   const [changedTestActivationData, setChangedTestActivationData] = useState(
     {},
   );
@@ -64,20 +201,23 @@ function TestActivation() {
     sampleTypesWithIdValueActivatedSorting,
     setSampleTypesWithIdValueActivatedSorting,
   ] = useState([]);
-  const [jsonChangeList, setJsonChangeList] = useState({
-    activateSample: [],
-    deactivateSample: [],
-    activateTest: [],
-    deactivateTest: [],
-  });
+  const [jsonChangeList, setJsonChangeList] = useState(NO_CHANGES);
 
-  function handleTestActivationData(res) {
-    if (!res) {
-      setIsLoading(true);
-    } else {
-      setTestActivationData(res);
-      setChangedTestActivationData(res);
-    }
+  // Everything the user has changed but not saved. Reloading the document is
+  // what used to drop it, so the screen drops it itself now, reading the
+  // orderings back off what is stored rather than waiting for a refetch that
+  // returns the same thing and so changes nothing.
+  function discardPendingChanges() {
+    const { activatedSamples, allSamples } =
+      sampleTypeSortings(testActivationData);
+    setChangedTestActivationData(testActivationData);
+    setSampleTypesWithIdValueActivatedSorting(activatedSamples);
+    setSampleTypesWithIdValueSorting(allSamples);
+    setSampleTypeIdToListMapTests([]);
+    setTestArrangementArray([]);
+    setSampleTypeArrangementActivate(false);
+    setJsonChangeList(NO_CHANGES);
+    setIsConfirmModalOpen(false);
   }
 
   const handleActiveTestListCheckboxChangeActiveTests = (
@@ -96,10 +236,6 @@ function TestActivation() {
           if (sample.sampleType.id === sampleTypeId) {
             let activeTests = [...sample.activeTests];
             let inactiveTests = [...sample.inactiveTests];
-
-            const originalState = testActivationData.activeTestList.find(
-              (sample) => sample.sampleType.id === sampleTypeId,
-            );
 
             if (activeTests.some((t) => t.id === test.id)) {
               if (isChecked === true) {
@@ -312,10 +448,6 @@ function TestActivation() {
           const sample = changedTestActivationData?.activeTestList.find(
             (s) => String(s.sampleType.id) === String(sampleTypeId),
           );
-          console.log(sample?.inactiveTests?.length);
-          console.log(sample?.activeTests?.length);
-          console.log(sample?.inactiveTests?.length > 0);
-          console.log(sample?.activeTests?.length === 1);
           if (
             sample?.inactiveTests?.length > 0 &&
             sample?.activeTests?.length === 1
@@ -357,10 +489,6 @@ function TestActivation() {
         if (sample.sampleType.id === sampleTypeId) {
           let activeTests = [...sample.activeTests];
           let inactiveTests = [...sample.inactiveTests];
-
-          const originalState = testActivationData.inactiveTestList.find(
-            (sample) => sample.sampleType.id === sampleTypeId,
-          );
 
           if (
             activeTests.some((t) => t.id === test.id) ||
@@ -415,8 +543,6 @@ function TestActivation() {
           const sample = changedTestActivationData?.inactiveTestList.find(
             (s) => String(s.sampleType.id) === String(sampleTypeId),
           );
-          console.log(sample?.activeTests?.length > 0);
-          console.log(sample?.inactiveTests?.length === 1); // 0 or 1
           if (sample?.activeTests?.length > 0 && sample?.inactiveTests === 1) {
             if (!deactivateSample.some((item) => item.id === sampleTypeId)) {
               deactivateSample.push({ id: sampleTypeId });
@@ -478,10 +604,6 @@ function TestActivation() {
         if (sample.sampleType.id === sampleTypeId) {
           let activeTests = [...sample.activeTests];
           let inactiveTests = [...sample.inactiveTests];
-
-          const originalState = testActivationData.inactiveTestList.find(
-            (sample) => sample.sampleType.id === sampleTypeId,
-          );
 
           if (inactiveTests.some((t) => t.id === test.id)) {
             if (isChecked) {
@@ -549,8 +671,6 @@ function TestActivation() {
           const sample = changedTestActivationData?.inactiveTestList.find(
             (s) => String(s.sampleType.id) === String(sampleTypeId),
           );
-          console.log(sample?.activeTests?.length > 0);
-          console.log(sample?.inactiveTests?.length === 1); // 0 or 1
           if (
             sample?.activateTest?.length > 0 &&
             sample?.inactiveTest?.length === 1
@@ -601,15 +721,14 @@ function TestActivation() {
   };
 
   function testActivationPostCall() {
-    setIsLoading(true);
     postToOpenElisServerJsonResponse(
       `/rest/TestActivation`,
       JSON.stringify({
         jsonChangeList: JSON.stringify({
-          activateSample: JSON.stringify(jsonChangeList.activateSample),
-          deactivateSample: JSON.stringify(jsonChangeList.deactivateSample),
-          activateTest: JSON.stringify(jsonChangeList.activateTest),
-          deactivateTest: JSON.stringify(jsonChangeList.deactivateTest),
+          activateSample: JSON.stringify(pendingChanges.activateSample),
+          deactivateSample: JSON.stringify(pendingChanges.deactivateSample),
+          activateTest: JSON.stringify(pendingChanges.activateTest),
+          deactivateTest: JSON.stringify(pendingChanges.deactivateTest),
         }),
       }),
       (res) => testActivationPostCallback(res),
@@ -617,21 +736,19 @@ function TestActivation() {
   }
 
   function testActivationPostCallback(res) {
-    if (res) {
-      setIsLoading(false);
+    if (!requestFailed(res)) {
       addNotification({
         title: intl.formatMessage({
           id: "notification.title",
         }),
         message: intl.formatMessage({
-          id: "notification.user.post.save.success",
+          id: "save.success",
         }),
         kind: NotificationKinds.success,
       });
       setNotificationVisible(true);
-      setTimeout(() => {
-        window.location.reload();
-      }, 200);
+      discardPendingChanges();
+      invalidateServerData();
     } else {
       addNotification({
         kind: NotificationKinds.error,
@@ -639,65 +756,66 @@ function TestActivation() {
         message: intl.formatMessage({ id: "server.error.msg" }),
       });
       setNotificationVisible(true);
-      setTimeout(() => {
-        window.location.reload();
-      }, 200);
     }
   }
 
-  useEffect(() => {
-    componentMounted.current = true;
-    setIsLoading(true);
-    getFromOpenElisServer(`/rest/TestActivation`, (res) => {
-      handleTestActivationData(res);
-    });
-    return () => {
-      componentMounted.current = false;
-      setIsLoading(false);
-    };
-  }, []);
+  const activationDraftIsDirty = hasPendingChanges(jsonChangeList);
 
   useEffect(() => {
-    if (testActivationData) {
-      let sortOrder = 0;
-
-      const activeList = testActivationData.activeTestList || [];
-      const inactiveList = testActivationData.inactiveTestList || [];
-
-      const activatedSamples = activeList.map((sample) => ({
-        id: Number(sample.sampleType.id),
-        value: sample.sampleType.value,
-        activated: false,
-        sortOrder: sortOrder++,
-      }));
-
-      setSampleTypesWithIdValueActivatedSorting(activatedSamples);
-
-      const allSampleTypeMap = new Map();
-
-      [...activeList, ...inactiveList].forEach((sample) => {
-        const id = Number(sample.sampleType.id);
-        if (!allSampleTypeMap.has(id)) {
-          allSampleTypeMap.set(id, sample.sampleType);
-        }
-      });
-
-      sortOrder = 0;
-
-      const allSamples = Array.from(allSampleTypeMap.values()).map(
-        (sampleType) => ({
-          id: Number(sampleType.id),
-          value: sampleType.value,
-          activated: false,
-          sortOrder: sortOrder++,
-        }),
-      );
-
-      setSampleTypesWithIdValueSorting(allSamples);
+    if (
+      testActivationData &&
+      hasPendingChanges(jsonChangeList) &&
+      sameActiveTests(changedTestActivationData, testActivationData)
+    ) {
+      discardPendingChanges();
     }
-  }, [testActivationData]);
+  }, [changedTestActivationData, jsonChangeList, testActivationData]);
+
+  const pendingChanges = effectiveChanges(
+    jsonChangeList,
+    changedTestActivationData,
+    testActivationData,
+  );
+
+  const testsToActivate = new Set(
+    pendingChanges.activateTest.map((test) => String(test.id)),
+  );
+
+  const sampleTypesToActivate = (
+    sampleTypesWithIdValueActivatedSorting || []
+  ).filter(
+    (sampleType) =>
+      sampleType.activated === true &&
+      pendingChanges.activateSample.some(
+        (sample) => String(sample.id) === String(sampleType.id),
+      ) &&
+      !(testActivationData?.activeTestList || []).some(
+        (sample) => String(sample.sampleType.id) === String(sampleType.id),
+      ),
+  );
+
+  useEffect(() => {
+    if (!storedTestActivationData || activationDraftIsDirty) return;
+    // Keep both the visible draft and its comparison baseline stable while
+    // editing, even if another screen invalidates this cached read.
+    setTestActivationData(storedTestActivationData);
+    const { activatedSamples, allSamples } = sampleTypeSortings(
+      storedTestActivationData,
+    );
+    setChangedTestActivationData(storedTestActivationData);
+    setSampleTypesWithIdValueActivatedSorting(activatedSamples);
+    setSampleTypesWithIdValueSorting(allSamples);
+  }, [storedTestActivationData, activationDraftIsDirty]);
 
   const handleActiveSampleOnChangeSetJsonChangeList = (sampleTypeId) => {
+    const sampleType = sampleTypesWithIdValueSorting.find(
+      (item) => String(item.id) === String(sampleTypeId),
+    );
+
+    if (!sampleType) {
+      return;
+    }
+
     let updatedSamples = [];
 
     setSampleTypesWithIdValueSorting((prev) => {
@@ -706,15 +824,6 @@ function TestActivation() {
       );
       return updatedSamples;
     });
-
-    const sampleType = sampleTypesWithIdValueSorting.find(
-      (item) => String(item.id) === String(sampleTypeId),
-    );
-
-    if (!sampleType) {
-      window.location.reload();
-      return;
-    }
 
     const alreadyExists = sampleTypesWithIdValueActivatedSorting.some(
       (item) => String(item.id) === String(sampleTypeId),
@@ -735,7 +844,7 @@ function TestActivation() {
       setJsonChangeList((prevList) => ({
         ...prevList,
         activateSample: updatedSampleTypesList.map(
-          ({ value, ...rest }) => rest,
+          ({ value: _value, ...rest }) => rest,
         ),
       }));
     } else {
@@ -748,7 +857,9 @@ function TestActivation() {
 
       setJsonChangeList((prevList) => ({
         ...prevList,
-        activateSample: updatedSampleType.map(({ value, ...rest }) => rest),
+        activateSample: updatedSampleType.map(
+          ({ value: _value, ...rest }) => rest,
+        ),
       }));
     }
   };
@@ -961,13 +1072,8 @@ function TestActivation() {
     return sampleTypeValues;
   };
 
-  if (!isLoading) {
-    return (
-      <>
-        <Loading />
-      </>
-    );
-  }
+  if (!testActivationData)
+    return <ServerDataState query={testActivationQuery} />;
 
   return (
     <>
@@ -1022,7 +1128,7 @@ function TestActivation() {
                 <FormattedMessage id="label.button.submit" />
               </Button>{" "}
               <Button
-                onClick={() => window.location.reload()}
+                onClick={() => discardPendingChanges()}
                 kind="tertiary"
                 type="button"
               >
@@ -1037,8 +1143,8 @@ function TestActivation() {
           changedTestActivationData?.activeTestList?.length > 0 ? (
             <Grid fullWidth={true}>
               {changedTestActivationData?.activeTestList?.map((sample) => (
-                <>
-                  <Column lg={16} md={8} sm={4} key={sample.sampleType.id}>
+                <React.Fragment key={sample.sampleType.id}>
+                  <Column lg={16} md={8} sm={4}>
                     <Section>
                       <Section>
                         <Section>
@@ -1089,7 +1195,7 @@ function TestActivation() {
                       />
                     </Column>
                   ))}
-                </>
+                </React.Fragment>
               ))}
             </Grid>
           ) : (
@@ -1115,8 +1221,8 @@ function TestActivation() {
           changedTestActivationData?.inactiveTestList?.length > 0 ? (
             <Grid fullWidth={true}>
               {changedTestActivationData.inactiveTestList.map((sample) => (
-                <>
-                  <Column lg={16} md={8} sm={4} key={sample.sampleType.id}>
+                <React.Fragment key={sample.sampleType.id}>
+                  <Column lg={16} md={8} sm={4}>
                     <Section>
                       <Section>
                         <Section>
@@ -1167,7 +1273,7 @@ function TestActivation() {
                       />
                     </Column>
                   ))}
-                </>
+                </React.Fragment>
               ))}
             </Grid>
           ) : (
@@ -1193,7 +1299,7 @@ function TestActivation() {
                 <FormattedMessage id="label.button.submit" />
               </Button>{" "}
               <Button
-                onClick={() => window.location.reload()}
+                onClick={() => discardPendingChanges()}
                 kind="tertiary"
                 type="button"
               >
@@ -1207,7 +1313,7 @@ function TestActivation() {
       <Modal
         open={isConfirmModalOpen}
         size="md"
-        modalHeading={<FormattedMessage id="label.test.order.confirm" />}
+        modalHeading={<FormattedMessage id="label.test.activation.confirm" />}
         primaryButtonText={<FormattedMessage id="column.name.accept" />}
         secondaryButtonText={<FormattedMessage id="back.action.button" />}
         onRequestSubmit={() => {
@@ -1216,7 +1322,6 @@ function TestActivation() {
         }}
         onRequestClose={() => {
           setIsConfirmModalOpen(false);
-          window.location.reload();
         }}
         preventCloseOnClickOutside={true}
         shouldSubmitOnEnter={true}
@@ -1248,44 +1353,48 @@ function TestActivation() {
                 sampleTypeIdToListMapTests &&
                 sampleTypeIdToListMapTests?.length > 0 &&
                 Array.isArray(testArrangementArray) &&
-                testArrangementArray.map((testsArray, index) => (
-                  <SortableTestList
-                    key={index}
-                    sampleType={
-                      getSampleTypeValueWithId([
-                        sampleTypeIdToListMapTests[index],
-                      ])[0]?.value
-                    }
-                    tests={getTestIdsWithName(testsArray)}
-                    onSort={(updatedTests) => {
-                      setTestArrangementArray((prev) => {
-                        const newArrangement = [...prev];
-                        newArrangement[index] = updatedTests;
-                        return newArrangement;
-                      });
-                      setJsonChangeList((prev) => {
-                        const updatedActivateTest = prev.activateTest.map(
-                          (test) => {
-                            const matchIndex = updatedTests.findIndex(
-                              (t) => t.id === test.id,
-                            );
-                            if (matchIndex !== -1) {
-                              return {
-                                ...test,
-                                sortOrder: matchIndex,
-                              };
-                            }
-                            return test;
-                          },
-                        );
-                        return {
-                          ...prev,
-                          activateTest: updatedActivateTest,
-                        };
-                      });
-                    }}
-                  />
-                ))}
+                testArrangementArray.map((testsArray, index) =>
+                  !testsArray.some((t) =>
+                    testsToActivate.has(String(t.id)),
+                  ) ? null : (
+                    <SortableTestList
+                      key={index}
+                      sampleType={
+                        getSampleTypeValueWithId([
+                          sampleTypeIdToListMapTests[index],
+                        ])[0]?.value
+                      }
+                      tests={getTestIdsWithName(testsArray)}
+                      onSort={(updatedTests) => {
+                        setTestArrangementArray((prev) => {
+                          const newArrangement = [...prev];
+                          newArrangement[index] = updatedTests;
+                          return newArrangement;
+                        });
+                        setJsonChangeList((prev) => {
+                          const updatedActivateTest = prev.activateTest.map(
+                            (test) => {
+                              const matchIndex = updatedTests.findIndex(
+                                (t) => t.id === test.id,
+                              );
+                              if (matchIndex !== -1) {
+                                return {
+                                  ...test,
+                                  sortOrder: matchIndex,
+                                };
+                              }
+                              return test;
+                            },
+                          );
+                          return {
+                            ...prev,
+                            activateTest: updatedActivateTest,
+                          };
+                        });
+                      }}
+                    />
+                  ),
+                )}
             </div>
           </Column>
         </Grid>
@@ -1330,7 +1439,7 @@ function TestActivation() {
         </Grid>
         <br />
         <br />
-        {jsonChangeList?.activateTest && (
+        {pendingChanges.activateTest.length > 0 && (
           <>
             <Grid fullWidth={true}>
               <Column lg={16} md={8} sm={4}>
@@ -1353,23 +1462,27 @@ function TestActivation() {
                 testArrangementArray.length > 0 &&
                 testArrangementArray.map((testsArray, index) => {
                   const activatedTests = getTestIdsWithName(
-                    testsArray.filter((t) => t.activated === true),
+                    testsArray.filter(
+                      (t) =>
+                        t.activated === true &&
+                        testsToActivate.has(String(t.id)),
+                    ),
                   );
 
                   return activatedTests.map((test) => (
-                    <>
-                      <Column lg={4} md={4} sm={4} key={`${index}-${test.id}`}>
+                    <React.Fragment key={`${index}-${test.id}`}>
+                      <Column lg={4} md={4} sm={4}>
                         <span>{test.value}</span>
                       </Column>
                       <br />
-                    </>
+                    </React.Fragment>
                   ));
                 })}
             </Grid>
           </>
         )}
         <br />
-        {jsonChangeList?.activateSample && (
+        {sampleTypesToActivate.length > 0 && (
           <>
             <Grid fullWidth={true}>
               <Column lg={16} md={8} sm={4}>
@@ -1387,19 +1500,20 @@ function TestActivation() {
               </Column>
             </Grid>
             <br />
-            <Grid fullWidth={true}>
-              {sampleTypesWithIdValueActivatedSorting
-                ?.filter((sampleType) => sampleType.activated === true)
-                .map((sampleType) => (
-                  <Column lg={4} md={4} sm={4} key={sampleType.id}>
-                    <span>{sampleType.value}</span>
-                  </Column>
-                ))}
+            <Grid
+              fullWidth={true}
+              data-testid="test-activation-sample-types-to-activate"
+            >
+              {sampleTypesToActivate.map((sampleType) => (
+                <Column lg={4} md={4} sm={4} key={sampleType.id}>
+                  <span>{sampleType.value}</span>
+                </Column>
+              ))}
             </Grid>
           </>
         )}
         <br />
-        {jsonChangeList?.deactivateTest && (
+        {pendingChanges.deactivateTest.length > 0 && (
           <>
             <Grid fullWidth={true}>
               <Column lg={16} md={8} sm={4}>
@@ -1418,21 +1532,20 @@ function TestActivation() {
             </Grid>
             <br />
             <Grid fullWidth={true}>
-              {jsonChangeList?.deactivateTest?.length > 0 &&
-                jsonChangeList.deactivateTest.map((test) => {
-                  const testValue = getTestIdsWithName([test])[0]?.value;
+              {pendingChanges.deactivateTest.map((test) => {
+                const testValue = getTestIdsWithName([test])[0]?.value;
 
-                  return (
-                    <Column lg={4} md={4} sm={4} key={test.id}>
-                      <span>{testValue}</span>
-                    </Column>
-                  );
-                })}
+                return (
+                  <Column lg={4} md={4} sm={4} key={test.id}>
+                    <span>{testValue}</span>
+                  </Column>
+                );
+              })}
             </Grid>
           </>
         )}
         <br />
-        {jsonChangeList?.deactivateSample && (
+        {pendingChanges.deactivateSample.length > 0 && (
           <>
             <Grid fullWidth={true}>
               <Column lg={16} md={8} sm={4}>
@@ -1451,18 +1564,17 @@ function TestActivation() {
             </Grid>
             <br />
             <Grid fullWidth={true}>
-              {jsonChangeList?.deactivateSample?.length > 0 &&
-                jsonChangeList.deactivateSample.map((sampleType) => {
-                  const sampleTypeValue = getSampleTypeValueWithId([
-                    { id: sampleType.id },
-                  ])[0]?.value;
+              {pendingChanges.deactivateSample.map((sampleType) => {
+                const sampleTypeValue = getSampleTypeValueWithId([
+                  { id: sampleType.id },
+                ])[0]?.value;
 
-                  return (
-                    <Column lg={4} md={4} sm={4} key={sampleType.id}>
-                      <span>{sampleTypeValue}</span>
-                    </Column>
-                  );
-                })}
+                return (
+                  <Column lg={4} md={4} sm={4} key={sampleType.id}>
+                    <span>{sampleTypeValue}</span>
+                  </Column>
+                );
+              })}
             </Grid>
           </>
         )}

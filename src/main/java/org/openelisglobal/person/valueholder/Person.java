@@ -114,6 +114,14 @@ public class Person extends BaseObject<String> {
     @Column(name = "department")
     private String department;
 
+    /**
+     * The local abbreviation of a {@code providerTitle} dictionary entry, so a rank
+     * is one value everywhere rather than free text typed into a name. Only the
+     * provider surfaces set it today (OGC-1223).
+     */
+    @Column(name = "title_code", length = 20)
+    private String titleCode;
+
     // OGC-650 (LO-01-01): patient registration GPS coordinates. Toggle-gated by
     // the PATIENT_GPS_CAPTURE_ENABLED config property — only rendered when on.
     @Column(name = "gps_latitude")

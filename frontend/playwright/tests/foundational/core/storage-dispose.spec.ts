@@ -1,5 +1,7 @@
 import { test, expect } from "../../../helpers/test-base";
 import type { Page, Locator } from "@playwright/test";
+import { StorageManagement } from "../../../fixtures/storage-management";
+import { chooseCarbonOption } from "../../../helpers/carbon-select";
 import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 
 /**
@@ -19,7 +21,7 @@ import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 
 async function pickDisposableSample(
   page: Page,
-): Promise<{ row: Locator; sampleItemId: string }> {
+): Promise<{ row: Locator; sampleItemId: string; accession: string }> {
   // Auto-retrying wait: `toBeVisible` polls until rows hydrate.
   // `locator.count()` is a one-shot snapshot (non-retrying) and must
   // only run AFTER the DOM stabilizes — otherwise flakes on cold
@@ -37,7 +39,8 @@ async function pickDisposableSample(
     const rowText = (await row.textContent()) ?? "";
     if (!/Disposed/i.test(rowText)) {
       const sampleItemId = (await row.locator("td").first().innerText()).trim();
-      return { row, sampleItemId };
+      const accession = (await row.locator("td").nth(1).innerText()).trim();
+      return { row, sampleItemId, accession };
     }
   }
 
@@ -50,16 +53,22 @@ async function pickDisposableSample(
 
 test.describe("Storage Dispose", () => {
   test("dispose sample item from overflow menu", async ({ page }) => {
-    await test.step("load Sample Items listing", async () => {
+    const storage = new StorageManagement(page);
+
+    await test.step("load the Sample Items tab", async () => {
       await page.goto("/Storage/sample-items", {
         waitUntil: "domcontentloaded",
       });
-      await expect(
-        page.getByRole("heading", { name: "Sample Items", exact: true }),
-      ).toBeVisible();
+      // Sample Items is a tab of the Storage Management container now.
+      await storage.expectContainer();
+      await storage.expectTabSelected("Sample Items");
     });
 
-    const { row: sampleRow, sampleItemId } = await pickDisposableSample(page);
+    const {
+      row: sampleRow,
+      sampleItemId,
+      accession,
+    } = await pickDisposableSample(page);
 
     await test.step("open Dispose modal from row actions", async () => {
       await sampleRow
@@ -72,15 +81,14 @@ test.describe("Storage Dispose", () => {
     const dialog = page.locator('[data-testid="dispose-modal"]');
 
     await test.step("fill disposal reason and method", async () => {
-      const reasonScope = dialog.locator("#disposal-reason");
-      await reasonScope.locator("button.cds--list-box__field").click();
-      await reasonScope
-        .getByRole("option", { name: /testing complete/i })
-        .click();
-
-      const methodScope = dialog.locator("#disposal-method");
-      await methodScope.locator("button.cds--list-box__field").click();
-      await methodScope.getByRole("option", { name: /incineration/i }).click();
+      await chooseCarbonOption(
+        dialog.getByRole("combobox", { name: "Disposal Reason" }),
+        /testing complete/i,
+      );
+      await chooseCarbonOption(
+        dialog.getByRole("combobox", { name: "Disposal Method" }),
+        /incineration/i,
+      );
     });
 
     await test.step("acknowledge confirmation and submit", async () => {
@@ -96,6 +104,28 @@ test.describe("Storage Dispose", () => {
       });
       await expect(disposedRow).toBeVisible();
       await expect(disposedRow.getByText(/disposed/i)).toBeVisible();
+    });
+
+    await test.step("the order audit trail shows the disposal", async () => {
+      await page.goto("/qa/qms/audit-trail?type=order", {
+        waitUntil: "domcontentloaded",
+      });
+      await page.getByRole("textbox", { name: "Lab Number" }).fill(accession);
+      const report = page.waitForResponse((response) =>
+        response.url().includes("/rest/AuditTrailReport"),
+      );
+      await page.getByRole("button", { name: "View Report" }).click();
+      await report;
+      const disposalRow = page
+        .getByRole("table", { name: "Patient Results" })
+        .getByRole("row")
+        .filter({
+          has: page.getByRole("cell", { name: "Status", exact: true }),
+        })
+        .filter({
+          has: page.getByRole("cell", { name: "Disposed", exact: true }),
+        });
+      await expect(disposalRow.first()).toBeVisible();
     });
   });
 });
