@@ -1,5 +1,6 @@
 package org.openelisglobal.program.dao;
 
+import jakarta.persistence.LockModeType;
 import java.sql.Timestamp;
 import java.util.List;
 import org.hibernate.Session;
@@ -98,5 +99,10 @@ public class PathologySampleDAOImpl extends BaseDAOImpl<PathologySample, Integer
         query.setParameterList("statuses", statuses);
         CaseSearchTerms.bind(query, term);
         return query.list();
+    }
+
+    @Override
+    public void forceVersionIncrement(PathologySample pathologySample) {
+        entityManager.lock(pathologySample, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
     }
 }
