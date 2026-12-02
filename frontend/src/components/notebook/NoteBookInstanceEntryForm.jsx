@@ -1,3 +1,4 @@
+import NotebookAttachmentPreview from "./NotebookAttachmentPreview";
 import React, { useContext, useState, useEffect, useRef } from "react";
 import { useParams } from "react-router-dom";
 import PageBreadCrumb from "../common/PageBreadCrumb";
@@ -33,7 +34,7 @@ import {
   TableRow,
   Pagination,
 } from "@carbon/react";
-import { Launch, Checkmark } from "@carbon/react/icons";
+import { Checkmark } from "@carbon/react/icons";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import { NotificationContext } from "../layout/Layout";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
@@ -47,6 +48,7 @@ import {
   postToOpenElisServerFullResponse,
   postToOpenElisServer,
   toBase64,
+  labNumberForSearch,
 } from "../utils/Utils";
 import { Add } from "@carbon/icons-react";
 import AddSample from "../addOrder/AddSample";
@@ -69,6 +71,7 @@ import { isStorageAssignmentSuccess } from "../storage/LocationPicker/storageAss
 import GenericSampleOrder from "../genericSample/GenericSampleOrder";
 import GenericSampleOrderEdit from "../genericSample/GenericSampleOrderEdit";
 import GenericSampleOrderImport from "../genericSample/GenericSampleOrderImport";
+import { xmlAttribute } from "../utils/xmlAttribute";
 
 const NoteBookInstanceEntryForm = () => {
   const sampleTypeNames = useSampleTypeNames();
@@ -108,16 +111,16 @@ const NoteBookInstanceEntryForm = () => {
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const [statuses, setStatuses] = useState([]);
   const [types, setTypes] = useState([]);
-  const [technicianUsers, setTechnicianUsers] = useState([]);
+  const [, setTechnicianUsers] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmittingSample, setIsSubmittingSample] = useState(false);
   const [loading, setLoading] = useState(false);
   const [noteBookData, setNoteBookData] = useState(NoteBookInitialData);
-  const [noteBookForm, setNoteBookForm] = useState(NoteBookFormValues);
+  const [noteBookForm] = useState(NoteBookFormValues);
   const [sampleList, setSampleList] = useState([]);
   const [analyzerList, setAnalyzerList] = useState([]);
   const [uploadedFiles, setUploadedFiles] = useState([]);
-  const [addedSampleIds, setAddedSampleIds] = useState([]);
+  const [, setAddedSampleIds] = useState([]);
   const [accession, setAccesiion] = useState("");
   const [initialMount, setInitialMount] = useState(false);
   const [allTests, setAllTests] = useState([]);
@@ -125,7 +128,7 @@ const NoteBookInstanceEntryForm = () => {
   const [sampleTypes, setSampleTypes] = useState([]);
   const [samples, setSamples] = useState([sampleObject]);
   const [orderFormValues, setOrderFormValues] = useState(ModifyOrderFormValues);
-  const [errors, setErrors] = useState([]);
+  const [errors] = useState([]);
   const [selectedTab, setSelectedTab] = useState(TABS.CONTENT);
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState("");
@@ -196,10 +199,8 @@ const NoteBookInstanceEntryForm = () => {
         title: intl.formatMessage({ id: "notification.title" }),
         message: intl.formatMessage({ id: "save.success" }),
       });
-      // Reload data to get comments with proper id and author from backend
-      getFromOpenElisServer("/rest/notebook/view/" + body.id, loadInitialData);
-      // Reload audit trail after save
-      loadAuditTrail(body.id);
+      // The saved notebook, its comments and audit trail load on the new page.
+      window.location.href = "/NoteBookInstanceEditForm/" + body.id;
     } else {
       addNotification({
         kind: NotificationKinds.error,
@@ -207,7 +208,6 @@ const NoteBookInstanceEntryForm = () => {
         message: intl.formatMessage({ id: "error.save.msg" }),
       });
     }
-    window.location.href = "/NoteBookInstanceEditForm/" + body.id;
   };
 
   // Check if a sample is already added (by sampleItemId)
@@ -304,7 +304,7 @@ const NoteBookInstanceEntryForm = () => {
         sampleXmlString = '<?xml version="1.0" encoding="utf-8"?>';
         sampleXmlString += "<samples>";
         samples.map((sampleItem) => {
-          let tests = null;
+          let tests;
           if (sampleItem.tests.length > 0) {
             tests = Object.keys(sampleItem.tests)
               .map(function (i) {
@@ -317,7 +317,7 @@ const NoteBookInstanceEntryForm = () => {
             const storageLocationType = storageLocation?.type || "";
             const storagePositionCoordinate =
               storageLocation?.positionCoordinate || "";
-            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${sampleItem.sampleXML.collector}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds=''  storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${storagePositionCoordinate}' />`;
+            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${xmlAttribute(sampleItem.sampleXML.collector)}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds=''  storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${xmlAttribute(storagePositionCoordinate)}' />`;
           }
         });
         sampleXmlString += "</samples>";
@@ -357,7 +357,7 @@ const NoteBookInstanceEntryForm = () => {
   const closeTagModal = () => setShowTagModal(false);
 
   const handleTagChange = (e) => {
-    const { name, value } = e.target;
+    const { value } = e.target;
     setNewTag(value);
   };
 
@@ -751,7 +751,7 @@ const NoteBookInstanceEntryForm = () => {
     setResultsModalOpen(true);
 
     // Fetch results for this accession
-    const labNumber = accession.split("-")[0];
+    const labNumber = labNumberForSearch(accession);
     const searchEndPoint =
       "/rest/LogbookResults?" +
       "labNumber=" +
@@ -1438,7 +1438,7 @@ const NoteBookInstanceEntryForm = () => {
                       });
                       setNotificationVisible(true);
                     }}
-                    renderCustomContent={(formData, updateField) => (
+                    renderCustomContent={(_formData, _updateField) => (
                       <Grid fullWidth={true}>
                         <Column lg={16} md={8} sm={4}>
                           <div
@@ -2032,23 +2032,7 @@ const NoteBookInstanceEntryForm = () => {
                         <Column key={index} lg={8} md={8} sm={12}>
                           <Tile style={{ marginBottom: "1rem" }}>
                             <p>{file.fileName}</p>
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                var win = window.open();
-                                win.document.write(
-                                  '<iframe src="' +
-                                    "data:" +
-                                    file.fileType +
-                                    ";base64," +
-                                    file.fileData +
-                                    '" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>',
-                                );
-                              }}
-                            >
-                              <Launch />{" "}
-                              <FormattedMessage id="pathology.label.view" />
-                            </Button>
+                            <NotebookAttachmentPreview size="sm" file={file} />
                           </Tile>
                         </Column>
                       ))}
@@ -2092,23 +2076,7 @@ const NoteBookInstanceEntryForm = () => {
                       <Column key={index} lg={8} md={8} sm={12}>
                         <Tile style={{ marginBottom: "1rem" }}>
                           <p>{file.fileName}</p>
-                          <Button
-                            size="sm"
-                            onClick={() => {
-                              var win = window.open();
-                              win.document.write(
-                                '<iframe src="' +
-                                  "data:" +
-                                  file.fileType +
-                                  ";base64," +
-                                  file.fileData +
-                                  '" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>',
-                              );
-                            }}
-                          >
-                            <Launch />{" "}
-                            <FormattedMessage id="pathology.label.view" />
-                          </Button>
+                          <NotebookAttachmentPreview size="sm" file={file} />
                           <Button
                             kind="danger--tertiary"
                             size="sm"
@@ -2602,7 +2570,7 @@ const NoteBookInstanceEntryForm = () => {
         resultsModalData.testResult.length > 0 ? (
           <UnifiedResults
             key={resultsModalAccession}
-            accessionNumber={resultsModalAccession.split("-")[0]}
+            accessionNumber={labNumberForSearch(resultsModalAccession)}
             embedded
           />
         ) : (

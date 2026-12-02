@@ -7,10 +7,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.apache.commons.validator.GenericValidator;
 import org.hl7.fhir.instance.model.api.IBaseBundle;
@@ -45,14 +47,17 @@ import org.openelisglobal.dataexchange.fhir.service.TaskWorker.TaskResult;
 import org.openelisglobal.dataexchange.order.action.DBOrderExistanceChecker;
 import org.openelisglobal.dataexchange.order.action.IOrderPersister;
 import org.openelisglobal.organization.service.OrganizationService;
+import org.openelisglobal.organization.service.ThisLaboratoryService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.provider.service.ProviderService;
 import org.openelisglobal.provider.valueholder.Provider;
+import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.referral.valueholder.ReferralStatus;
 import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -74,8 +79,16 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
     private FhirTransformService fhirTransformService;
     @Autowired
     private OrganizationService organizationService;
+
+    @Autowired
+    private ThisLaboratoryService thisLaboratoryService;
     @Autowired
     private ProviderService providerService;
+    @Autowired
+    @Lazy
+    private FhirFacilityOrganizationService facilityOrganizationService;
+    @Autowired(required = false)
+    private QuestionnaireStorageService questionnaireStorageService;
 
     @Value("${org.openelisglobal.fhirstore.uri}")
     private String localFhirStorePath;
@@ -126,10 +139,6 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
     }
 
     private void beginTaskCheckIfAcceptedPath(String remoteStorePath) throws FhirLocalPersistingException {
-        if (fhirConfig.getRemoteStoreIdentifier().isEmpty()) {
-            return;
-        }
-
         Map<String, Resource> updateResources = new HashMap<>();
 
         IGenericClient sourceFhirClient = fhirUtil.getFhirClient(remoteStorePath);
@@ -241,9 +250,6 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
     }
 
     private void beginTaskImportResultsPath(String remoteStorePath) {
-        if (fhirConfig.getRemoteStoreIdentifier().isEmpty()) {
-            return;
-        }
         // OGC-803 reception model: the poll DETECTS returned results (remote Task
         // COMPLETED) and advances the local referral to COMPLETED so it surfaces in
         // "Returned — needs action". It no longer posts to the Analysis — that
@@ -281,9 +287,6 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
 
     private List<ReferralResultsImportObjects> fetchReturnedResultsFromStore(String remoteStorePath,
             UUID referralTaskUuid) {
-        if (fhirConfig.getRemoteStoreIdentifier().isEmpty()) {
-            return Collections.emptyList();
-        }
         IGenericClient sourceFhirClient = fhirUtil.getFhirClient(remoteStorePath);
         IQuery<Bundle> searchQuery = sourceFhirClient.search() //
                 .forResource(Task.class) //
@@ -397,8 +400,29 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
         }
     }
 
+    /**
+     * The Task owners this lab imports orders for: the configured
+     * {@code org.openelisglobal.remote.source.identifier} values and this lab's own
+     * facility Organization, so a referral addressed to this lab is picked up
+     * without extra configuration.
+     */
+    List<String> taskOwnersToImport() {
+        Set<String> owners = new LinkedHashSet<>(fhirConfig.getRemoteStoreIdentifier());
+        try {
+            String facilityUuid = facilityOrganizationService.getFacilityUuid();
+            if (!GenericValidator.isBlankOrNull(facilityUuid)) {
+                owners.add(ResourceType.Organization + "/" + facilityUuid);
+            }
+        } catch (RuntimeException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "taskOwnersToImport",
+                    "this facility's Organization id is not available: " + e.getMessage());
+        }
+        return new ArrayList<>(owners);
+    }
+
     private void beginTaskImportOrderPath(String remoteStorePath) {
-        if (fhirConfig.getRemoteStoreIdentifier().isEmpty()) {
+        List<String> owners = taskOwnersToImport();
+        if (owners.isEmpty()) {
             return;
         }
 
@@ -412,7 +436,7 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
                 // .include(Task.INCLUDE_PATIENT)//
                 // .include(Task.INCLUDE_BASED_ON)//
                 .where(Task.STATUS.exactly().code(TaskStatus.REQUESTED.toCode())) //
-                .where(Task.OWNER.hasAnyOfIds(fhirConfig.getRemoteStoreIdentifier()));
+                .where(Task.OWNER.hasAnyOfIds(owners));
         Bundle importBundle = searchQuery.execute();
         importBundles.add(importBundle);
         if (importBundle.hasEntry()) {
@@ -539,6 +563,7 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
                 organizationService.linkOrganizationAndType(newOrg, TableIdService.getInstance().REFERRING_ORG_TYPE_ID);
             }
         }
+        importReferringOrganization(sourceFhirClient, remoteTask, fhirOperations);
         if (remotePatientForTask == null) {
             remotePatientForTask = getForPatientFromServer(sourceFhirClient, remoteServiceRequests);
         }
@@ -591,11 +616,52 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
             objects.serviceRequests.add(localServiceRequest);
         }
 
+        // Patient
+        // Patient forPatient = getForPatientFromBundle(bundle, remoteTask);
+        // env/vector samples have no patient reference
+        if (remotePatientForTask != null) {
+            Optional<Patient> existingLocalPatient = getPatientWithSameServiceIdentifier(remotePatientForTask,
+                    remoteStorePath);
+            if (existingLocalPatient.isEmpty()) {
+                objects.patient = remotePatientForTask
+                        .addIdentifier(createIdentifierToRemoteResource(remotePatientForTask, remoteStorePath));
+                fhirOperations.updateResources.put(objects.patient.getIdElement().getIdPart(), objects.patient);
+            } else {
+                objects.patient = existingLocalPatient.get();
+            }
+            objects.task.setFor(fhirTransformService.createReferenceFor(objects.patient));
+            for (ServiceRequest serviceRequest : objects.serviceRequests) {
+                serviceRequest.setSubject(fhirTransformService.createReferenceFor(objects.patient));
+            }
+        } else {
+            // reject only when domain is explicitly clinical
+            String sampleDomain = getSampleDomainFromServiceRequests(remoteServiceRequests);
+            if ("H".equals(sampleDomain)) {
+                throw new FhirLocalPersistingException(
+                        "remote Task has no patient reference but sample domain is clinical (H)."
+                                + " Cannot import clinical referral without a patient.");
+            }
+            LogEvent.logInfo(this.getClass().getSimpleName(), "saveRemoteTaskAsLocalTask",
+                    "remote Task has no patient reference; sample domain is " + sampleDomain);
+            objects.patient = null;
+        }
+
         // QuestionnaireResponse
         objects.questionnaireResponses = new ArrayList<>();
         for (QuestionnaireResponse qResponse : remoteQResponses) {
             QuestionnaireResponse localQResponse = qResponse;
+            if (objects.patient != null) {
+                localQResponse.setSubject(fhirTransformService.createReferenceFor(objects.patient));
+            }
             fhirOperations.updateResources.put(localQResponse.getIdElement().getIdPart(), localQResponse);
+            if (questionnaireStorageService != null) {
+                try {
+                    questionnaireStorageService.storeQuestionnaireResponseLocally(localQResponse);
+                } catch (Exception e) {
+                    LogEvent.logWarn(getClass().getSimpleName(), "saveRemoteTaskAsLocalTask",
+                            "Could not store imported QuestionnaireResponse locally: " + e.getMessage());
+                }
+            }
             // questionnaireResponse only has one identifier so we can't add identifiers to
             // the
             // list like other objects
@@ -633,36 +699,6 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
                 localSpecimen = existingLocalSpecimen.get();
             }
             objects.specimens.add(localSpecimen);
-        }
-
-        // Patient
-        // Patient forPatient = getForPatientFromBundle(bundle, remoteTask);
-        // env/vector samples have no patient reference
-        if (remotePatientForTask != null) {
-            Optional<Patient> existingLocalPatient = getPatientWithSameServiceIdentifier(remotePatientForTask,
-                    remoteStorePath);
-            if (existingLocalPatient.isEmpty()) {
-                objects.patient = remotePatientForTask
-                        .addIdentifier(createIdentifierToRemoteResource(remotePatientForTask, remoteStorePath));
-                fhirOperations.updateResources.put(objects.patient.getIdElement().getIdPart(), objects.patient);
-            } else {
-                objects.patient = existingLocalPatient.get();
-            }
-            objects.task.setFor(fhirTransformService.createReferenceFor(objects.patient));
-            for (ServiceRequest serviceRequest : objects.serviceRequests) {
-                serviceRequest.setSubject(fhirTransformService.createReferenceFor(objects.patient));
-            }
-        } else {
-            // reject only when domain is explicitly clinical
-            String sampleDomain = getSampleDomainFromServiceRequests(remoteServiceRequests);
-            if ("H".equals(sampleDomain)) {
-                throw new FhirLocalPersistingException(
-                        "remote Task has no patient reference but sample domain is clinical (H)."
-                                + " Cannot import clinical referral without a patient.");
-            }
-            LogEvent.logInfo(this.getClass().getSimpleName(), "saveRemoteTaskAsLocalTask",
-                    "remote Task has no patient reference; sample domain is " + sampleDomain);
-            objects.patient = null;
         }
 
         // Task Practitioner
@@ -935,6 +971,87 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
                     "remoteTask doesn't reference a Location");
         }
         return taskLocation;
+    }
+
+    /**
+     * A referral Task names the referring laboratory in
+     * {@code restriction.recipient}. Keep a copy of that Organization in the local
+     * FHIR store and a referring organization with the same FHIR id, so the order
+     * shows who sent it and the results can be addressed back.
+     */
+    void importReferringOrganization(IGenericClient sourceFhirClient, Task remoteTask, FhirOperations fhirOperations) {
+        Reference recipient = remoteTask.getRestriction().getRecipientFirstRep();
+        if (recipient == null || GenericValidator.isBlankOrNull(recipient.getReference())
+                || !ResourceType.Organization.toString().equals(recipient.getReferenceElement().getResourceType())) {
+            return;
+        }
+        String fhirId = recipient.getReferenceElement().getIdPart();
+        org.hl7.fhir.r4.model.Organization remoteOrganization;
+        try {
+            remoteOrganization = sourceFhirClient.read().resource(org.hl7.fhir.r4.model.Organization.class)
+                    .withId(fhirId).execute();
+        } catch (RuntimeException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "importReferringOrganization",
+                    "could not read the referring Organization " + fhirId + ": " + e.getMessage());
+            return;
+        }
+        fhirOperations.updateResources.put(fhirId, remoteOrganization);
+        Organization known = organizationService.getOrganizationByFhirId(fhirId);
+        if (known != null) {
+            if (!thisLaboratoryService.isThisLaboratory(known)) {
+                ensureReferringClinicType(known);
+            }
+            return;
+        }
+        UUID uuid;
+        try {
+            uuid = UUID.fromString(fhirId);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        String name = remoteOrganization.hasName() ? remoteOrganization.getName() : fhirId;
+        Organization sameName = sameNamedOrganization(name);
+        if (sameName != null) {
+            sameName.setFhirUuid(uuid);
+            organizationService.update(sameName);
+            ensureReferringClinicType(sameName);
+            return;
+        }
+        Organization newOrg = new Organization();
+        newOrg.setOrganizationName(name);
+        newOrg.setFhirUuid(uuid);
+        newOrg.setIsActive(IActionConstants.YES);
+        newOrg.setMlsLabFlag(IActionConstants.NO);
+        newOrg.setMlsSentinelLabFlag(IActionConstants.NO);
+        organizationService.save(newOrg);
+        organizationService.linkOrganizationAndType(newOrg, TableIdService.getInstance().REFERRING_ORG_TYPE_ID);
+    }
+
+    /**
+     * The referring lab is offered as the order's site only when it is a referring
+     * clinic; a lab first recorded as a reference lab gets that type too.
+     */
+    private void ensureReferringClinicType(Organization organization) {
+        String referringType = TableIdService.getInstance().REFERRING_ORG_TYPE_ID;
+        if (!organizationService.getTypeIdsForOrganizationId(organization.getId()).contains(referringType)) {
+            organizationService.linkOrganizationAndType(organization, referringType);
+        }
+    }
+
+    /**
+     * An active organization already named like the referring lab, other than this
+     * lab's own facility: the record an administrator created for that lab before
+     * it sent its first referral.
+     */
+    private Organization sameNamedOrganization(String name) {
+        Organization probe = new Organization();
+        probe.setOrganizationName(name);
+        Organization found = organizationService.getOrganizationByName(probe, true);
+        if (found == null || !IActionConstants.YES.equals(found.getIsActive())
+                || thisLaboratoryService.isThisLaboratory(found)) {
+            return null;
+        }
+        return found;
     }
 
     private Practitioner getPractitionerFromServer(IGenericClient fhirClient, Task remoteTask) {

@@ -1,11 +1,5 @@
 import React from "react";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
@@ -70,6 +64,7 @@ vi.mock("../../esignature/ESignatureButton", () => ({
 vi.mock("../../common/PageBreadCrumb", () => ({ default: () => <div /> }));
 
 import UnifiedResults from "./UnifiedResults";
+import { chooseLabUnit } from "./chooseLabUnit.test-utils";
 
 const row = (analysisId: string, testName: string, resultValue = "") => ({
   id: "r-" + analysisId,
@@ -79,7 +74,7 @@ const row = (analysisId: string, testName: string, resultValue = "") => ({
   resultType: "N",
   resultValue,
   rawResultValue: resultValue,
-  significantDigits: 1,
+  reportingDecimalPlaces: 1,
   analysisStatusId: "4",
   analysisLastupdated: "1700000000000",
   normalRange: "",
@@ -130,9 +125,7 @@ describe("OGC-1266 — a rule firing on save keeps other rows' unsaved results",
         <UnifiedResults />
       </IntlProvider>,
     );
-    fireEvent.change(screen.getByLabelText(/Lab Unit/i), {
-      target: { value: "56" },
-    });
+    chooseLabUnit("Biochemistry");
     const fields = () =>
       Array.from(
         document.querySelectorAll('input[id^="unifiedResultValue-"]'),

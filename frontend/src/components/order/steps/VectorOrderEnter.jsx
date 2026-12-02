@@ -18,7 +18,7 @@ import { useOrderContext } from "../OrderContext";
 import { useNewOrderReset } from "../useNewOrderReset";
 import {
   describeUnmetRequirements,
-  hasRequesterOrRequestor,
+  fieldOrderRequirements,
 } from "../saveRequirements";
 import SaveRequirementsNotice from "../SaveRequirementsNotice";
 import { NotificationContext } from "../../layout/Layout";
@@ -65,7 +65,6 @@ const VectorOrderEnter = () => {
   // reset runs, preventing stale cross-domain lab numbers from bleeding in.
   const [localLabNumber, setLocalLabNumber] = useState("");
   const [printLabelsExpanded, setPrintLabelsExpanded] = useState(false);
-  const [errors, setErrors] = useState({});
   const [showNceForm, setShowNceForm] = useState(false);
 
   // Seed workflowType + clear patient status on mount.
@@ -123,22 +122,13 @@ const VectorOrderEnter = () => {
     envFields.vecCollectionSiteName ||
     envFields.vecOrganismGroupId
   );
-  const hasSampleTypes = samples.some((s) => s.sampleTypeId);
-  const saveRequirements = [
-    {
-      met: Boolean(localLabNumber),
-      labelId: "order.save.requirement.labNumber",
-    },
-    {
-      met: hasCollectionSite,
-      labelId: "order.save.requirement.collectionSite",
-    },
-    {
-      met: hasRequesterOrRequestor(orderData?.sampleOrderItems),
-      labelId: "order.save.requirement.requesterOrRequestor",
-    },
-    { met: hasSampleTypes, labelId: "order.save.requirement.sampleType" },
-  ];
+  const saveRequirements = fieldOrderRequirements({
+    labNumber: localLabNumber,
+    hasSite: hasCollectionSite,
+    siteLabelId: "order.save.requirement.collectionSite",
+    sampleOrderItems: orderData?.sampleOrderItems,
+    samples,
+  });
   const canSave = saveRequirements.every((requirement) => requirement.met);
   const canProceed = canSave;
 

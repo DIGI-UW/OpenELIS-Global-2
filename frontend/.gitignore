@@ -52,3 +52,6 @@ current_failures.txt
 # (fixtures mode in dev, live mode at release cut). The release manager
 # commits the live-mode output with `git add -f` as part of the release PR.
 /public/help-content/
+
+# Module Federation type-generation cache
+.mf/
