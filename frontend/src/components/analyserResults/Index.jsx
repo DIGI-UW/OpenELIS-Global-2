@@ -61,6 +61,7 @@ const Index = () => {
   const { notificationVisible } = useContext(NotificationContext);
   const [results, setResults] = useState({ resultList: [] });
   const [restoredEdits, setRestoredEdits] = useState({});
+  const [restoredInstrumentValues, setRestoredInstrumentValues] = useState({});
   // The analyzer's display name, resolved server-side from the id in the URL.
   const [analyzerName, setAnalyzerName] = useState("");
   const [queryValue, setQueryValue] = useState("");
@@ -180,6 +181,7 @@ const Index = () => {
       const editsToRestore =
         pendingEdits ?? (restoringDraft ? worklistDraft.edits : null);
       const applied = {};
+      const instrumentValues = {};
       const restoredList = editsToRestore
         ? data.resultList.map((row) => {
             if (
@@ -193,6 +195,9 @@ const Index = () => {
             const restored = { ...row };
             restorableResultFields.forEach((field) => {
               if (Object.prototype.hasOwnProperty.call(edits, field)) {
+                if (field === "result") {
+                  instrumentValues[String(row.id)] = row.result;
+                }
                 restored[field] = edits[field];
                 applied[String(row.id)] = {
                   ...applied[String(row.id)],
@@ -207,6 +212,7 @@ const Index = () => {
         ? moveTestActionsToHeads(restoredList, applied)
         : restoredList;
       setRestoredEdits(applied);
+      setRestoredInstrumentValues(instrumentValues);
       setResults({ ...data, resultList });
       if (restoringDraft && pendingEdits === undefined) {
         const remainingState = { ...location.state };
@@ -310,6 +316,7 @@ const Index = () => {
           analyzerId={queryValue}
           results={results}
           restoredEdits={restoredEdits}
+          restoredInstrumentValues={restoredInstrumentValues}
           refreshResults={refreshResults}
           serverPageSize={serverPageSize}
           loadPage={loadResultsPage}

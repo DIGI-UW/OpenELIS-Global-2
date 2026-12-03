@@ -24,7 +24,10 @@ vi.mock("../utils/Utils", async (importOriginal) => {
   };
 });
 
-import { getFromOpenElisServer } from "../utils/Utils";
+import {
+  getFromOpenElisServer,
+  postToOpenElisServerFullResponse,
+} from "../utils/Utils";
 
 const heldResult = {
   id: "1004",
@@ -53,6 +56,18 @@ const mappedResult = {
     { id: "1378", displayValue: "MTB DETECTED" },
     { id: "1379", displayValue: "NOT DETECTED" },
   ],
+  readOnly: false,
+  isControl: false,
+  sampleGroupingNumber: 1,
+};
+
+const numericResult = {
+  id: "1006",
+  analyzerId: "2001",
+  accessionNumber: "ACC654321",
+  testName: "Glucose",
+  result: "5.6",
+  testResultType: "N",
   readOnly: false,
   isControl: false,
   sampleGroupingNumber: 1,
@@ -170,5 +185,43 @@ describe("Analyzer worklist review choices across mapping visits", () => {
     });
     expect(recoveredAccept).not.toBeChecked();
     expect(acceptBox()).toBeChecked();
+  });
+
+  it("puts the instrument's value back on a retyped result after a mapping visit", async () => {
+    getFromOpenElisServer.mockImplementation((_url, callback) =>
+      callback({
+        type: "GeneXpert",
+        resultList: [
+          { ...heldResult },
+          { ...mappedResult },
+          { ...numericResult },
+        ],
+        paging: { currentPage: 1, totalPages: 1 },
+      }),
+    );
+    renderWorklist();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit the result for Glucose",
+      }),
+    );
+    fireEvent.change(screen.getByDisplayValue("5.6"), {
+      target: { value: "25" },
+    });
+
+    await visitMappingAndReturn();
+    expect(await screen.findByDisplayValue("25")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Put back the instrument's value" }),
+    );
+    fireEvent.click(document.getElementById("resultList1006.isAccepted"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const submitted = JSON.parse(
+      postToOpenElisServerFullResponse.mock.calls[0][1],
+    );
+    expect(submitted.resultList.find((row) => row.id === "1006").result).toBe(
+      "5.6",
+    );
   });
 });

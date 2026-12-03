@@ -63,6 +63,7 @@ const renderResults = (
   sampleGroup = [resultList[0]],
   extraProps = {},
   accessionFormat = "",
+  paging,
 ) => {
   const history = createMemoryHistory({
     initialEntries: ["/AnalyzerResults?id=2001"],
@@ -83,7 +84,10 @@ const renderResults = (
             }}
           >
             <AnalyserResults
-              results={{ resultList: resultList.map((row) => ({ ...row })) }}
+              results={{
+                resultList: resultList.map((row) => ({ ...row })),
+                paging,
+              }}
               analyzerId="2001"
               {...extraProps}
             />
@@ -310,6 +314,93 @@ describe("AnalyserResults", () => {
     expect(getFromServer.mock.calls[0][0]).toBe(
       "/rest/analyzer/deliveries/receipt-1/bundle",
     );
+  });
+
+  it("offers a held result only the decisions a save acts on", () => {
+    renderResults([
+      matched("3201", 1, { importIssueReason: "awaiting_specimen" }),
+      matched("3202", 2, { importIssueReason: "awaiting_placement" }),
+    ]);
+
+    showSample("1");
+    expect(decision("3201", "isAccepted")).toBeInTheDocument();
+    expect(decision("3201", "isRejected")).not.toBeInTheDocument();
+    expect(decision("3201", "isDeleted")).not.toBeInTheDocument();
+
+    showSample("2");
+    expect(decision("3202", "isAccepted")).toBeInTheDocument();
+    expect(decision("3202", "isRejected")).toBeInTheDocument();
+    expect(decision("3202", "isDeleted")).not.toBeInTheDocument();
+  });
+
+  it("leaves a result held for its specimen undecided when the sample is sent for retest", () => {
+    renderResults([
+      matched("3301", 1, { importIssueReason: "awaiting_specimen" }),
+      matched("3302", 1, { testName: "HIV VL" }),
+    ]);
+
+    decideSample("Retest all");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const submitted = JSON.parse(postResults.mock.calls[0][1]);
+    expect(submitted.resultList[0].isRejected).not.toBe(true);
+    expect(submitted.resultList[1].isRejected).toBe(true);
+  });
+
+  it("opens the bundle a held result arrived in when the sample's own is another", async () => {
+    getFromServer.mockImplementation((url, callback) =>
+      callback({ resourceType: "Bundle" }),
+    );
+    renderResults([
+      { ...mappedQualitativeResult, deliveryReceiptId: "receipt-1" },
+      { ...heldResult, deliveryReceiptId: "receipt-2" },
+    ]);
+
+    fireEvent.click(
+      within(screen.getByTestId("held-analyzer-result-1004")).getByRole(
+        "button",
+        { name: "View bundle" },
+      ),
+    );
+
+    expect(await screen.findByTestId("delivery-bundle")).toBeInTheDocument();
+    expect(getFromServer.mock.calls[0][0]).toBe(
+      "/rest/analyzer/deliveries/receipt-2/bundle",
+    );
+  });
+
+  it("opens a held result's bundle once, from the sample, when they arrived together", () => {
+    renderResults([
+      { ...mappedQualitativeResult, deliveryReceiptId: "receipt-1" },
+      { ...heldResult, deliveryReceiptId: "receipt-1" },
+    ]);
+
+    expect(screen.getAllByRole("button", { name: "View bundle" })).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the other pages reachable from a page that holds only controls", () => {
+    const loadPage = vi.fn();
+    renderResults(
+      [
+        {
+          ...mappedQualitativeResult,
+          id: "9001",
+          accessionNumber: "QC-1",
+          isControl: true,
+        },
+      ],
+      undefined,
+      { loadPage },
+      "",
+      { currentPage: 2, totalPages: 3 },
+    );
+
+    fireEvent.click(document.getElementById("loadnextresults"));
+    expect(loadPage).toHaveBeenCalledWith(3);
+    fireEvent.click(screen.getByRole("button", { name: "Previous Page" }));
+    expect(loadPage).toHaveBeenCalledWith(1);
   });
 
   it("keeps a held qualitative result visible and links it to the analyzer's own mapping", async () => {

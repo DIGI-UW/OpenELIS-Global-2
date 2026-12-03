@@ -106,6 +106,11 @@ const DECISION_FIELDS = {
   retest: "isRejected",
   ignore: "isDeleted",
 };
+const DECISION_LABELS = {
+  accept: "analyzer.results.decision.accept",
+  retest: "analyzer.results.decision.retest",
+  ignore: "analyzer.results.decision.ignore",
+};
 
 // HL7 and ASTM flag a result within its reference range as N; only another
 // flag needs the reviewer's eye.
@@ -143,6 +148,18 @@ export const buildHeldResultResolutionUrl = (row, analyzerId) => {
   }
   return `/analyzers/${encodeURIComponent(analyzerId)}/mapping?${query.toString()}`;
 };
+
+/**
+ * The decisions a save acts on for a row. A result held for its specimen is
+ * processed only once accepted, and one held for its placement once accepted
+ * or sent for retest; neither is ever deleted by a save.
+ */
+export const decisionsFor = (row) =>
+  row.importIssueReason === "awaiting_specimen"
+    ? ["accept"]
+    : row.importIssueReason === "awaiting_placement"
+      ? ["accept", "retest"]
+      : ["accept", "retest", "ignore"];
 
 /** The decision a row carries: accept, retest, ignore or none. */
 export const decisionOf = (row) =>
@@ -230,7 +247,9 @@ const AnalyserResults = (props) => {
   const [removalCandidate, setRemovalCandidate] = useState(null);
   const [editingIds, setEditingIds] = useState(() => new Set());
   // The instrument's value of each result the reviewer opened for editing.
-  const [instrumentValues, setInstrumentValues] = useState({});
+  const [instrumentValues, setInstrumentValues] = useState(() => ({
+    ...props.restoredInstrumentValues,
+  }));
   const [openDetailIds, setOpenDetailIds] = useState(() => new Set());
   const [selectedSampleKey, setSelectedSampleKey] = useState(null);
   // The sample whose "Accept all" waits for the reviewer to confirm it.
@@ -256,7 +275,8 @@ const AnalyserResults = (props) => {
       ]),
     );
   }, [props.results, props.restoredEdits]);
-  // A restored retyped value stays open for editing.
+  // A restored retyped value stays open for editing, beside the instrument's
+  // value it replaced, so reverting still puts that value back.
   const [restoredSeen, setRestoredSeen] = useState(props.restoredEdits);
   if (restoredSeen !== props.restoredEdits) {
     setRestoredSeen(props.restoredEdits);
@@ -267,6 +287,7 @@ const AnalyserResults = (props) => {
           .map(([id]) => String(id)),
       ),
     );
+    setInstrumentValues({ ...props.restoredInstrumentValues });
   }
 
   const rememberEdit = (rowId, field, value) => {
@@ -527,6 +548,7 @@ const AnalyserResults = (props) => {
     const rows = props.results.resultList || [];
     rows
       .filter((other) => decisionKey(other) === decisionKey(row))
+      .filter((other) => !decision || decisionsFor(other).includes(decision))
       .forEach((other) => {
         Object.entries(DECISION_FIELDS).forEach(([name, field]) => {
           const value = name === decision;
@@ -752,15 +774,26 @@ const AnalyserResults = (props) => {
   };
 
   /** What the reviewer can do about a held row: fix its reason, or remove it from review. */
-  const renderHeldAction = (row) => (
+  // A held result opens the bundle it arrived in, unless the sample's header
+  // already opens that same bundle.
+  const renderHeldAction = (row, headerReceiptId) => (
     <span className="analyzerResults__heldActions">
       {renderHeldFix(row)}
+      {row.deliveryReceiptId && row.deliveryReceiptId !== headerReceiptId && (
+        <Button
+          kind="ghost"
+          size="sm"
+          onClick={() => setBundleReceiptId(row.deliveryReceiptId)}
+        >
+          <FormattedMessage id="analyzer.placement.viewBundle" />
+        </Button>
+      )}
       {renderRemoveFromReview(row)}
     </span>
   );
 
   /** A held result on its own: beneath a test as one of its parts, or among the controls. */
-  const renderHeldResult = (row) => (
+  const renderHeldResult = (row, headerReceiptId) => (
     <div
       className="analyzerResults__heldInline"
       data-testid={`held-analyzer-result-${row.id}`}
@@ -791,7 +824,7 @@ const AnalyserResults = (props) => {
         )}
       </div>
       {renderHeldExplanation(row)}
-      {renderHeldAction(row)}
+      {renderHeldAction(row, headerReceiptId)}
     </div>
   );
 
@@ -845,7 +878,10 @@ const AnalyserResults = (props) => {
                   </span>
                   <span className="analyzerResults__heldStep">
                     {renderHeldExplanation(row)}
-                    {renderHeldAction(row)}
+                    {renderHeldAction(
+                      row,
+                      group.representative.deliveryReceiptId,
+                    )}
                   </span>
                 </li>
               ))}
@@ -1173,29 +1209,16 @@ const AnalyserResults = (props) => {
           valueSelected={decisionOf(row)}
           onChange={(decision) => setDecision(row.id, decision)}
         >
-          <RadioButton
-            id={"resultList" + row.id + ".isAccepted"}
-            value="accept"
-            labelText={intl.formatMessage({
-              id: "analyzer.results.decision.accept",
-            })}
-          />
-          <RadioButton
-            id={"resultList" + row.id + ".isRejected"}
-            value="retest"
-            labelText={intl.formatMessage({
-              id: "analyzer.results.decision.retest",
-            })}
-          />
-          {!awaitingReview && (
+          {decisionsFor(row).map((decision) => (
             <RadioButton
-              id={"resultList" + row.id + ".isDeleted"}
-              value="ignore"
+              key={decision}
+              id={"resultList" + row.id + "." + DECISION_FIELDS[decision]}
+              value={decision}
               labelText={intl.formatMessage({
-                id: "analyzer.results.decision.ignore",
+                id: DECISION_LABELS[decision],
               })}
             />
-          )}
+          ))}
         </RadioButtonGroup>
         {awaitingReview && renderRemoveFromReview(row)}
       </>
@@ -1249,7 +1272,9 @@ const AnalyserResults = (props) => {
             headId={row.id}
             parts={parts}
             sameAs={row}
-            renderHeld={renderHeldResult}
+            renderHeld={(part) =>
+              renderHeldResult(part, group.representative.deliveryReceiptId)
+            }
           />
         )}
         <TextArea
@@ -1486,24 +1511,26 @@ const AnalyserResults = (props) => {
           hideCloseButton
         />
       )}
-      {tableRows.length > 0 && (
+      {(tableRows.length > 0 || arrows.show) && (
         <div className="analyzerResults__summary">
-          <span data-testid="analyzer-results-summary">
-            <FormattedMessage
-              id="analyzer.results.summary.samples"
-              values={{ count: sampleGroups.length }}
-            />
-            {" · "}
-            <FormattedMessage
-              id="analyzer.results.summary.toDecide"
-              values={{ count: decisionRows.length }}
-            />
-            {" · "}
-            <FormattedMessage
-              id="analyzer.results.summary.held"
-              values={{ count: heldPatientResults.length }}
-            />
-          </span>
+          {tableRows.length > 0 && (
+            <span data-testid="analyzer-results-summary">
+              <FormattedMessage
+                id="analyzer.results.summary.samples"
+                values={{ count: sampleGroups.length }}
+              />
+              {" · "}
+              <FormattedMessage
+                id="analyzer.results.summary.toDecide"
+                values={{ count: decisionRows.length }}
+              />
+              {" · "}
+              <FormattedMessage
+                id="analyzer.results.summary.held"
+                values={{ count: heldPatientResults.length }}
+              />
+            </span>
+          )}
           {arrows.show && <ServerPageArrows {...arrows} />}
         </div>
       )}
@@ -1513,11 +1540,11 @@ const AnalyserResults = (props) => {
           {renderSampleDetail(activeGroup)}
         </div>
       )}
-      {tableRows.length > 0 && hasServerPages(props.results?.paging) && (
+      {hasServerPages(props.results?.paging) && (
         <Pagination
           {...serverPaginationProps({
             paging: props.results?.paging,
-            rowsOnPage: tableRows.length,
+            rowsOnPage: allResults.length,
             pageSize: props.serverPageSize,
             onPageRequest: (pageNumber) => props.loadPage?.(pageNumber),
             intl,
