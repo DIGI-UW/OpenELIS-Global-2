@@ -1,0 +1,186 @@
+package org.openelisglobal.microbiology.service;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.configuration.service.AbstractCatalogCsvHandler;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
+import org.openelisglobal.configuration.service.CsvRow;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
+import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
+import org.openelisglobal.microbiology.dao.MicroBreakpointStandardDAO;
+import org.openelisglobal.microbiology.dao.MicroWhonetBreakpointDAO;
+import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
+import org.openelisglobal.microbiology.valueholder.MicroAstMethod;
+import org.openelisglobal.microbiology.valueholder.MicroBreakpointStandard;
+import org.springframework.stereotype.Component;
+
+/** Never rewrites a held range, so a lab's own range for a key stands. */
+@Component
+public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHandler {
+    private final MicroQcRangeService qcRanges;
+    private final MicroBreakpointStandardDAO standards;
+    private final MicroAntibioticDAO antibiotics;
+    private final MicroWhonetBreakpointDAO whonetBreakpoints;
+
+    public MicroWhonetQcRangeConfigurationHandler(MicroQcRangeService qcRanges, MicroBreakpointStandardDAO standards,
+            MicroAntibioticDAO antibiotics, MicroWhonetBreakpointDAO whonetBreakpoints) {
+        this.qcRanges = qcRanges;
+        this.standards = standards;
+        this.antibiotics = antibiotics;
+        this.whonetBreakpoints = whonetBreakpoints;
+    }
+
+    @Override
+    public String getDomainName() {
+        return "microbiology-whonet-qc-ranges";
+    }
+
+    @Override
+    public String getFileExtension() {
+        return "txt";
+    }
+
+    @Override
+    protected boolean tabSeparated() {
+        return true;
+    }
+
+    @Override
+    public int getLoadOrder() {
+        return 308;
+    }
+
+    // Ships with the reference package, so Import Catalog doesn't offer it.
+    @Override
+    public boolean supportsDryRun() {
+        return false;
+    }
+
+    @Override
+    protected String[] requiredColumns() {
+        return new String[] { "GUIDELINE", "YEAR", "STRAIN", "WHONET_ABX_CODE", "ABX_TEST", "METHOD" };
+    }
+
+    private record Range(String strain, String antibioticId, MicroAstMethod method, String diskContent,
+            List<MicroBreakpointStandard> editions, BigDecimal low, BigDecimal high) {
+    }
+
+    @Override
+    protected void load(List<CsvRow> rows, RowTransactionRunner transaction, CsvLoadSummary summary, String fileName) {
+        Set<String> unknownAntibiotics = new TreeSet<>();
+        Set<String> unplaced = new TreeSet<>();
+        var outcomes = transaction.run(() -> loadRows(rows, unknownAntibiotics, unplaced));
+        if (!unknownAntibiotics.isEmpty()) {
+            LogEvent.logWarn(getClass().getSimpleName(), "load",
+                    fileName + ": QC ranges left out, no such antibiotic: " + unknownAntibiotics);
+        }
+        if (!unplaced.isEmpty()) {
+            LogEvent.logWarn(getClass().getSimpleName(), "load",
+                    fileName + ": QC ranges left out, no single disk content, range or medium for: " + unplaced);
+        }
+        for (int i = 0; i < rows.size(); i++) {
+            summary.record(outcomes.get(i), getClass().getSimpleName(), rows.get(i).lineNumber());
+        }
+    }
+
+    private List<LoadedRow<String>> loadRows(List<CsvRow> rows, Set<String> unknownAntibiotics, Set<String> unplaced) {
+        Map<String, Set<String>> potencies = new HashMap<>();
+        for (Object[] potency : whonetBreakpoints.humanDiskPotencies()) {
+            potencies.computeIfAbsent(potency[0] + "\t" + potency[1] + "\t" + potency[2], key -> new HashSet<>())
+                    .add((String) potency[3]);
+        }
+        Map<String, List<MicroBreakpointStandard>> editionsByYear = new HashMap<>();
+        Map<String, Optional<MicroAntibiotic>> byCode = new HashMap<>();
+        List<Range> ranges = new ArrayList<>();
+        List<String> reasons = new ArrayList<>();
+        Map<String, Set<String>> boundsByKey = new HashMap<>();
+        for (CsvRow row : rows) {
+            String guideline = row.get("GUIDELINE");
+            String year = row.get("YEAR");
+            String test = row.get("ABX_TEST");
+            String label = row.get("STRAIN") + " " + test + " " + guideline + " " + year;
+            List<MicroBreakpointStandard> editions = editionsByYear.computeIfAbsent(guideline + " " + year,
+                    key -> standards.findWhonetEditions(guideline, year));
+            Optional<MicroAntibiotic> antibiotic = byCode.computeIfAbsent(row.get("WHONET_ABX_CODE"),
+                    antibiotics::findByWhonetCodeIgnoreCase);
+            MicroAstMethod method = switch (row.get("METHOD").toUpperCase(Locale.ROOT)) {
+            case "MIC" -> MicroAstMethod.MIC;
+            case "DISK" -> MicroAstMethod.ZONE;
+            default -> null;
+            };
+            Set<String> potency = potencies.getOrDefault(guideline + "\t" + year + "\t" + test, Set.of());
+            BigDecimal low = number(row.get("MINIMUM"));
+            BigDecimal high = number(row.get("MAXIMUM"));
+            String reason = null;
+            if (editions.isEmpty()) {
+                reason = "No breakpoint edition for " + guideline + " " + year;
+            } else if (antibiotic.isEmpty()) {
+                unknownAntibiotics.add(row.get("WHONET_ABX_CODE"));
+                reason = "No antibiotic " + row.get("WHONET_ABX_CODE");
+            } else if (method == null || method == MicroAstMethod.ZONE && potency.size() != 1 || low == null
+                    || high == null || low.compareTo(high) > 0) {
+                unplaced.add(label);
+                reason = "Cannot place " + label;
+            }
+            reasons.add(reason);
+            if (reason != null) {
+                ranges.add(null);
+                continue;
+            }
+            String diskContent = method == MicroAstMethod.ZONE ? potency.iterator().next().replace("µg", " mcg") : null;
+            Range range = new Range(row.get("STRAIN").trim(), antibiotic.get().getId(), method, diskContent, editions,
+                    low, high);
+            ranges.add(range);
+            boundsByKey.computeIfAbsent(key(range, guideline, year), key -> new HashSet<>()).add(low + "-" + high);
+        }
+        List<LoadedRow<String>> outcomes = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            Range range = ranges.get(i);
+            if (range == null) {
+                outcomes.add(LoadedRow.unchanged(reasons.get(i)));
+                continue;
+            }
+            CsvRow row = rows.get(i);
+            if (boundsByKey.get(key(range, row.get("GUIDELINE"), row.get("YEAR"))).size() > 1) {
+                String label = row.get("STRAIN") + " " + row.get("ABX_TEST") + " " + row.get("GUIDELINE") + " "
+                        + row.get("YEAR");
+                unplaced.add(label);
+                outcomes.add(LoadedRow.unchanged("Cannot place " + label));
+                continue;
+            }
+            boolean created = false;
+            for (MicroBreakpointStandard edition : range.editions()) {
+                if (qcRanges.find(range.strain(), range.antibioticId(), range.method(), range.diskContent(),
+                        edition.getId()).isEmpty()) {
+                    created |= qcRanges.upsert(range.strain(), range.antibioticId(), range.method(),
+                            range.diskContent(), edition.getId(), range.low(), range.high());
+                }
+            }
+            outcomes.add(created ? LoadedRow.created(range.strain()) : LoadedRow.unchanged("QC range already held"));
+        }
+        return outcomes;
+    }
+
+    private static String key(Range range, String guideline, String year) {
+        return String.join("\t", guideline, year, range.strain().toLowerCase(Locale.ROOT), range.antibioticId(),
+                range.method().name(), String.valueOf(range.diskContent()));
+    }
+
+    private static BigDecimal number(String value) {
+        try {
+            return value == null || value.isBlank() ? null : new BigDecimal(value.trim());
+        } catch (NumberFormatException notANumber) {
+            return null;
+        }
+    }
+}
