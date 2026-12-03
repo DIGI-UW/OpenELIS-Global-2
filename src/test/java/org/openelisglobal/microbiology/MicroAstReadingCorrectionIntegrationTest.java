@@ -226,6 +226,20 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
     }
 
     @Test
+    public void aReadingVoidedByANewerMarkCannotBeOverriddenOrReverted() {
+        var run = start();
+        var voided = ast.recordReading(run.getId(), drug, new BigDecimal("64"), actor);
+        ast.overrideReading(voided.getId(), MicroAstInterpretation.SUSCEPTIBLE, "Expert review", actor);
+        mark(ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor), "Wrong agent row");
+        em.flush();
+        em.clear();
+        assertEquals("AST_READING_ENTERED_IN_ERROR", conflict(() -> ast.overrideReading(voided.getId(),
+                MicroAstInterpretation.RESISTANT, "Override a voided reading", actor)));
+        assertEquals("AST_READING_ENTERED_IN_ERROR",
+                conflict(() -> ast.revertOverride(voided.getId(), "Revert a voided reading", actor)));
+    }
+
+    @Test
     public void markingAReplacedReadingLeavesTheCurrentOne() {
         var run = start();
         var replaced = ast.recordReading(run.getId(), drug, new BigDecimal("64"), actor);
