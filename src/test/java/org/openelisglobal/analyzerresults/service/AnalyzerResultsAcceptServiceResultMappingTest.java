@@ -121,6 +121,56 @@ public class AnalyzerResultsAcceptServiceResultMappingTest {
         assertNull(service.getTestResultForResult(item));
     }
 
+    @Test
+    public void textIsNeverStoredOnAnOptionThatTakesANumber() {
+        when(testResultService.getActiveTestResultsByTest("395"))
+                .thenReturn(List.of(option("638", "1378", null), valueOption("640", "N")));
+
+        assertNull(service.getTestResultForResult(value("395", "A", "INDETERMINATE")));
+    }
+
+    @Test
+    public void aNumberIsNeverStoredOnAnOptionThatTakesText() {
+        when(testResultService.getActiveTestResultsByTest("395")).thenReturn(List.of(valueOption("641", "R")));
+
+        assertNull(service.getTestResultForResult(value("395", "N", "12.5")));
+    }
+
+    @Test
+    public void aValueTakesTheOptionOfItsOwnKindWhateverOrderTheOptionsAreIn() {
+        when(testResultService.getActiveTestResultsByTest("395"))
+                .thenReturn(List.of(valueOption("641", "A"), valueOption("640", "N")));
+
+        assertEquals("640", service.getTestResultForResult(value("395", "N", "<40")).getId());
+
+        when(testResultService.getActiveTestResultsByTest("396"))
+                .thenReturn(List.of(valueOption("650", "N"), valueOption("651", "R")));
+
+        assertEquals("651", service.getTestResultForResult(value("396", "A", "INDETERMINATE")).getId());
+    }
+
+    @Test
+    public void aRowWithNoStatedTypeIsANumber() {
+        when(testResultService.getActiveTestResultsByTest("395"))
+                .thenReturn(List.of(valueOption("641", "A"), valueOption("640", "N")));
+
+        assertEquals("640", service.getTestResultForResult(value("395", null, "42")).getId());
+    }
+
+    private static AnalyzerResultItem value(String testId, String stagedType, String result) {
+        AnalyzerResultItem item = new AnalyzerResultItem();
+        item.setTestId(testId);
+        item.setTestResultType(stagedType);
+        item.setResult(result);
+        return item;
+    }
+
+    private static TestResult valueOption(String id, String type) {
+        TestResult option = option(id, "", null);
+        option.setTestResultType(type);
+        return option;
+    }
+
     private static TestResult option(String id, String value, String componentId) {
         TestResult option = new TestResult();
         option.setId(id);

@@ -66,7 +66,9 @@ specification is not a claim that the new boundary has shipped.
    mapping names for the value sent. A value with no answer mapped is held as
    an unknown value until the lab maps it or marks it Do not receive. OpenELIS
    never picks an answer for it and never reads the value's text as one, even
-   when the text equals an answer's name.
+   when the text equals an answer's name. A number is stored only where its
+   place takes a number, and text only where it takes text; a value its place
+   cannot store is held.
 5. **Placement is never silent and never blocked.** A result is pre-ticked only
    when its tube ID or accession resolves to one current analysis with no
    inference and the instrument's patient matches. Everything else is a visible

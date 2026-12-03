@@ -385,10 +385,11 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
     }
 
     /**
-     * Removes each accepted result whose value is none of the answers its test
-     * takes. The staged row stays in review, held as an unknown result value, so
-     * the value is mapped to an answer on the analyzer's mapping instead of an
-     * answer being chosen for it.
+     * Removes each accepted result that none of its test's options can store: text
+     * that is none of its answers, or a number or text where the test takes the
+     * other. The staged row stays in review, held as an unknown result value, so
+     * the value is mapped on the analyzer's mapping instead of an option being
+     * chosen for it.
      */
     private void holdValuesThatFitNoOption(List<AnalyzerResultItem> actionableResults, String sysUserId) {
         List<AnalyzerResultItem> held = actionableResults.stream()
@@ -402,7 +403,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             stagedRow.setSysUserId(sysUserId);
             analyzerResultsService.update(stagedRow);
             LogEvent.logWarn(this.getClass().getSimpleName(), "holdValuesThatFitNoOption", "holding analyzer result "
-                    + item.getId() + " for test " + item.getTestId() + ": its value is none of the test's answers");
+                    + item.getId() + " for test " + item.getTestId() + ": its value fits none of the test's options");
         }
     }
 
@@ -1312,13 +1313,17 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
 
     /**
      * The option a result is stored on. A result staged as an answer takes the
-     * answer whose id it carries; any other result takes an option that holds a
-     * value. Null when its test has no such option. A value is never read as an
-     * answer, by its text or by its digits; the analyzer's mapping names the
-     * answer.
+     * answer whose id it carries. Any other result takes an option of its own kind:
+     * text one that takes text, a number one that takes a number. A staged row is a
+     * number unless its type says text. Null when its test has no such option. A
+     * value is never read as an answer, by its text or by its digits; the
+     * analyzer's mapping names the answer.
      */
     TestResult getTestResultForResult(AnalyzerResultItem resultItem) {
-        List<TestResult> all = testResultService.getActiveTestResultsByTest(resultItem.getTestId());
+        return optionFor(resultItem, testResultService.getActiveTestResultsByTest(resultItem.getTestId()));
+    }
+
+    private TestResult optionFor(AnalyzerResultItem resultItem, List<TestResult> all) {
         if (all == null || all.isEmpty()) {
             return null;
         }
@@ -1330,7 +1335,10 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             return candidates.get(0);
         }
         if (!ResultType.isDictionaryVariant(resultItem.getTestResultType())) {
-            return candidates.stream().filter(candidate -> !isAnswer(candidate)).findFirst().orElse(null);
+            boolean text = ResultType.isTextOnlyVariant(resultItem.getTestResultType());
+            return candidates.stream().filter(
+                    candidate -> !isAnswer(candidate) && text != ResultType.isNumeric(candidate.getTestResultType()))
+                    .findFirst().orElse(null);
         }
         String answer = resultItem.getResult() == null ? "" : resultItem.getResult().trim();
         // Another component of the test can offer the same answer, so the answer is
@@ -1346,7 +1354,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
     /** Whether the test has options and the result's value fits none of them. */
     private boolean fitsNoOption(AnalyzerResultItem item) {
         List<TestResult> options = testResultService.getActiveTestResultsByTest(item.getTestId());
-        return options != null && !options.isEmpty() && getTestResultForResult(item) == null;
+        return options != null && !options.isEmpty() && optionFor(item, options) == null;
     }
 
     /**
