@@ -166,4 +166,29 @@ public class MicroWhonetQcRangeLoadIntegrationTest extends BaseWebContextSensiti
                 .find("ATCC25922", antibiotic("AMK"), MicroAstMethod.ZONE, "30 mcg", edition("CLSI", "2026-2026.4"))
                 .isPresent());
     }
+
+    private String agentEdition(String authority) {
+        return edition(authority, "2026-2026.5");
+    }
+
+    private void loadAgents() throws Exception {
+        load(antibioticTable, "testdata/microbiology/whonet-qc-agent-antibiotics.txt", "Antibiotics.txt");
+        load(breakpointTable, "testdata/microbiology/whonet-qc-agent-breakpoints.txt",
+                "pkg--amr-reference-clsi--2026.5--Breakpoints.txt");
+        load(qcTable, "testdata/microbiology/whonet-qc-agent-ranges.txt",
+                "pkg--amr-reference-clsi--2026.5--QC_Ranges.txt");
+    }
+
+    @Test
+    public void aRowWhoseTestBelongsToAnotherHeldAntibioticIsLeftOut() throws Exception {
+        loadAgents();
+
+        assertFalse("AMP_ED2 coded AMC",
+                qcRanges.find("atcc13124", antibiotic("AMC"), MicroAstMethod.ZONE, "2 mcg", agentEdition("EUCAST"))
+                        .isPresent());
+        assertTrue("CZT_ND30 coded CTZ",
+                rangeTable.getAll().stream().noneMatch(range -> range.getAntibioticId().equals(antibiotic("CTZ"))));
+        assertRange("0.06", "0.25", qcRanges
+                .find("atcc25922", antibiotic("ZID"), MicroAstMethod.MIC, null, agentEdition("CLSI")).orElseThrow());
+    }
 }

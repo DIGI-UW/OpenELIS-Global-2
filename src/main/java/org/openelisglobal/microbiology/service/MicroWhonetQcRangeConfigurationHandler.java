@@ -79,10 +79,15 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
     protected void load(List<CsvRow> rows, RowTransactionRunner transaction, CsvLoadSummary summary, String fileName) {
         Set<String> unknownAntibiotics = new TreeSet<>();
         List<String> unplaced = new ArrayList<>();
-        var outcomes = transaction.run(() -> loadRows(rows, unknownAntibiotics, unplaced));
+        Set<String> otherAntibiotic = new TreeSet<>();
+        var outcomes = transaction.run(() -> loadRows(rows, unknownAntibiotics, unplaced, otherAntibiotic));
         if (!unknownAntibiotics.isEmpty()) {
             LogEvent.logWarn(getClass().getSimpleName(), "load",
                     fileName + ": QC ranges left out, no such antibiotic: " + unknownAntibiotics);
+        }
+        if (!otherAntibiotic.isEmpty()) {
+            LogEvent.logWarn(getClass().getSimpleName(), "load",
+                    fileName + ": QC ranges left out, the test belongs to another antibiotic: " + otherAntibiotic);
         }
         if (!unplaced.isEmpty()) {
             LogEvent.logWarn(getClass().getSimpleName(), "load",
@@ -95,7 +100,8 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
         }
     }
 
-    private List<LoadedRow<String>> loadRows(List<CsvRow> rows, Set<String> unknownAntibiotics, List<String> unplaced) {
+    private List<LoadedRow<String>> loadRows(List<CsvRow> rows, Set<String> unknownAntibiotics, List<String> unplaced,
+            Set<String> otherAntibiotic) {
         Map<String, Set<String>> potencies = new HashMap<>();
         for (Object[] potency : whonetBreakpoints.humanDiskPotencies()) {
             potencies.computeIfAbsent(potency[0] + "\t" + potency[1] + "\t" + potency[2], key -> new HashSet<>())
@@ -113,8 +119,10 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             String label = row.get("STRAIN") + " " + test + " " + guideline + " " + year;
             List<MicroBreakpointStandard> editions = editionsByYear.computeIfAbsent(guideline + " " + year,
                     key -> standards.findWhonetEditions(guideline, year));
-            Optional<MicroAntibiotic> antibiotic = byCode.computeIfAbsent(row.get("WHONET_ABX_CODE"),
+            String code = row.get("WHONET_ABX_CODE");
+            Optional<MicroAntibiotic> antibiotic = byCode.computeIfAbsent(code,
                     antibiotics::findByWhonetCodeIgnoreCase);
+            String testAntibiotic = test.split("_", 2)[0];
             MicroAstMethod method = switch (row.get("METHOD").toUpperCase(Locale.ROOT)) {
             case "MIC" -> MicroAstMethod.MIC;
             case "DISK" -> MicroAstMethod.ZONE;
@@ -127,8 +135,12 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             if (editions.isEmpty()) {
                 reason = "No breakpoint edition for " + guideline + " " + year;
             } else if (antibiotic.isEmpty()) {
-                unknownAntibiotics.add(row.get("WHONET_ABX_CODE"));
-                reason = "No antibiotic " + row.get("WHONET_ABX_CODE");
+                unknownAntibiotics.add(code);
+                reason = "No antibiotic " + code;
+            } else if (!testAntibiotic.equalsIgnoreCase(code)
+                    && byCode.computeIfAbsent(testAntibiotic, antibiotics::findByWhonetCodeIgnoreCase).isPresent()) {
+                otherAntibiotic.add(code + " on " + test);
+                reason = test + " tests " + testAntibiotic + ", not " + code;
             } else if (method == null || method == MicroAstMethod.ZONE && potency.size() != 1 || low == null
                     || high == null || low.compareTo(high) > 0) {
                 unplaced.add(test);
