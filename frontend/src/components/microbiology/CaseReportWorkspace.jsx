@@ -1,4 +1,4 @@
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import React, { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
@@ -23,6 +23,7 @@ import CaseReleaseActions from "./CaseReleaseActions";
 export function MicrobiologyReportBlock({ report }) {
   const intl = useIntl(),
     t = (key) => intl.formatMessage({ id: `microbiology.m6.${key}` });
+  const labTimestamp = useLabTimestamp();
   const notesFor = (type, id) =>
     (report.notes || [])
       .filter(
@@ -33,7 +34,7 @@ export function MicrobiologyReportBlock({ report }) {
         <p key={index}>
           {note.fromRule
             ? `${note.text} · ${t("fromRule")}`
-            : `${note.text} · ${note.author} · ${labTimestamp(intl, note.at)}`}
+            : `${note.text} · ${note.author} · ${labTimestamp(note.at)}`}
         </p>
       ));
   const testRows = (tests) =>
@@ -155,7 +156,7 @@ export function MicrobiologyReportBlock({ report }) {
             .filter((note) => !note.targetType)
             .map((note, index) => (
               <p key={index}>
-                {note.text} · {note.author} · {labTimestamp(intl, note.at)}
+                {note.text} · {note.author} · {labTimestamp(note.at)}
               </p>
             ))}
         </section>
@@ -166,6 +167,7 @@ export function MicrobiologyReportBlock({ report }) {
 export default function CaseReportWorkspace({ detail, service, onChanged }) {
   const intl = useIntl(),
     t = (key) => intl.formatMessage({ id: `microbiology.m6.${key}` });
+  const labTimestamp = useLabTimestamp();
   const [state, setState] = useState(null),
     [versionId, setVersionId] = useState(""),
     [error, setError] = useState(""),
@@ -267,7 +269,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
               <SelectItem
                 key={v.id}
                 value={v.id}
-                text={`${intl.formatNumber(v.number)} · ${t(`release.${v.type}`)} · ${labTimestamp(intl, v.at)}`}
+                text={`${intl.formatNumber(v.number)} · ${t(`release.${v.type}`)} · ${labTimestamp(v.at)}`}
               />
             ))}
           </Select>
