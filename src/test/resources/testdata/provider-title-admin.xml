@@ -7,13 +7,11 @@
         description="Test Category 2" local_abbrev="TEST2"
         name="TEST_CATEGORY_TWO" lastupdated="2023-01-01 12:30:00.000" />
 
-    <dictionary id="1" is_active="Y"
-        dict_entry="Doctor" local_Abbrev="Dr"
-        dictionary_category_id="1" sort_order="1"
+    <dictionary id="1" is_active="Y" dict_entry="Doctor"
+        local_Abbrev="Dr" dictionary_category_id="1" sort_order="1"
         lastUpdated="2023-11-01 12:00:00" />
     <!-- Not a provider title: the title endpoints must not touch it. -->
-    <dictionary id="2" is_active="Y"
-        dict_entry="Positive" local_Abbrev="POS"
-        dictionary_category_id="2" sort_order="1"
+    <dictionary id="2" is_active="Y" dict_entry="Positive"
+        local_Abbrev="POS" dictionary_category_id="2" sort_order="1"
         lastUpdated="2023-11-01 12:00:00" />
 </dataset>
