@@ -25,7 +25,9 @@ import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.N
 import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.openelisglobal.notification.valueholder.PatientResultsViewNotificationPayload;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
+import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
+import org.openelisglobal.provider.valueholder.Provider;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -157,15 +159,15 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     private void createAndSendNotificationToPerson(NotificationNature nature, NotificationMethod methodType,
             NotificationPersonType personType, NotificationConfigOption option, String resultForDisplay,
             ClientResultsViewBean resultsViewInfo) {
-        Person testPerson = sampleHumanService
-                .getPatientForSample(resultsViewInfo.getResult().getAnalysis().getSampleItem().getSample()).getPerson();
+        Sample sample = resultsViewInfo.getResult().getAnalysis().getSampleItem().getSample();
+        Patient patient = sampleHumanService.getPatientForSample(sample);
+        Person testPerson = patient == null ? null : patient.getPerson();
         Person receiverPerson = null;
         if (NotificationPersonType.PATIENT.equals(personType)) {
             receiverPerson = testPerson;
         } else if (NotificationPersonType.PROVIDER.equals(personType)) {
-            receiverPerson = sampleHumanService
-                    .getProviderForSample(resultsViewInfo.getResult().getAnalysis().getSampleItem().getSample())
-                    .getPerson();
+            Provider provider = sampleHumanService.getProviderForSample(sample);
+            receiverPerson = provider == null ? null : provider.getPerson();
         }
         if (NotificationMethod.EMAIL.equals(methodType) && canSendEmail(receiverPerson)) {
             createAndSendResultsNotificationEmail(testPerson, receiverPerson, option, resultForDisplay,
@@ -229,7 +231,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     private void queue(NotificationChannel channel, Person receiver, String email, String phone,
             NotificationPayload payload, ClientResultsViewBean resultsViewInfo) {
         Sample sample = resultsViewInfo.getResult().getAnalysis().getSampleItem().getSample();
-        Person patient = sampleHumanService.getPatientForSample(sample).getPerson();
+        Patient samplePatient = sampleHumanService.getPatientForSample(sample);
+        Person patient = samplePatient == null ? null : samplePatient.getPerson();
         boolean toPatient = receiver != null && patient != null && receiver.getId() != null
                 && receiver.getId().equals(patient.getId());
         String displayName = receiver == null ? (email == null ? phone : email)
