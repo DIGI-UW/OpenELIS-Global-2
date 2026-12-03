@@ -736,7 +736,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         requireAttemptReason(reason);
         MicroAstReading reading = readingDAO.get(readingId)
                 .orElseThrow(() -> new IllegalArgumentException("AST reading not found"));
-        requireLiveReading(reading);
+        requireNotMarked(reading);
         if (!"MANUAL_ENTRY".equals(reading.getSource())) {
             throw new MicroAstConflictException("AST_READING_FROM_ANALYZER");
         }
@@ -768,8 +768,14 @@ public class MicroAstServiceImpl implements MicroAstService {
         return updated;
     }
 
-    private static void requireLiveReading(MicroAstReading reading) {
+    private static void requireNotMarked(MicroAstReading reading) {
         if (reading.getEnteredInErrorAt() != null) {
+            throw new MicroAstConflictException("AST_READING_ENTERED_IN_ERROR");
+        }
+    }
+
+    private void requireLiveReading(MicroAstReading reading) {
+        if (readingDAO.getByRunId(reading.getAstRunId()).stream().noneMatch(r -> r.getId().equals(reading.getId()))) {
             throw new MicroAstConflictException("AST_READING_ENTERED_IN_ERROR");
         }
     }
