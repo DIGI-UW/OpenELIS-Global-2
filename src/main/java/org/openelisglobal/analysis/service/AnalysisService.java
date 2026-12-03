@@ -20,6 +20,13 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 public interface AnalysisService extends BaseObjectService<Analysis, String> {
     void getData(Analysis analysis);
 
+    /**
+     * A copy of the analysis as stored, to pass to {@code updateAgainst} after
+     * changing the loaded analysis in place. Take it before the first change: in
+     * the same session the audit's own re-read returns the changed instance.
+     */
+    Analysis getStoredCopy(String analysisId);
+
     Analysis getAnalysisById(String analysisId);
 
     List<Analysis> getAnalysisByTestDescriptionAndCompletedDateRange(List<String> descriptions, Date sqlDayOne,
@@ -229,6 +236,15 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
     boolean hasBeenCorrectedSinceLastPatientReport(Analysis analysis);
 
     boolean patientReportHasBeenDone(Analysis analysis);
+
+    /**
+     * A patient report has shown this analysis's released result, so a change to
+     * the value is a correction: the analysis was released before the last patient
+     * report of its sample, or a correction since a report is already recorded. A
+     * report printed while the result awaited release masked it, so changing that
+     * result is not a correction.
+     */
+    boolean releasedResultHasBeenReported(Analysis analysis);
 
     String getNotesAsString(Analysis analysis, boolean prefixType, boolean prefixTimestamp, String noteSeparator,
             boolean excludeExternPrefix);

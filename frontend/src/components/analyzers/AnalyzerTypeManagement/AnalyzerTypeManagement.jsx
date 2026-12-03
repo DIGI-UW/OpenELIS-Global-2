@@ -325,6 +325,8 @@ const AnalyzerTypeManagement = () => {
           },
           {
             mapped: summary.mapped,
+            // A deliberate exclusion is a decision, so it counts as decided.
+            decided: summary.mapped + summary.excluded,
             total: summary.total,
             excluded: summary.excluded,
           },
@@ -508,6 +510,34 @@ const AnalyzerTypeManagement = () => {
             />
           )}
 
+          {catalog?.bridgeConfigured === false && (
+            <InlineNotification
+              kind="info"
+              lowContrast
+              hideCloseButton
+              data-testid="analyzer-types-bridge-not-configured"
+              title={intl.formatMessage({
+                id: "analyzer.bridgePairing.error.notConfigured",
+              })}
+            />
+          )}
+
+          {catalog?.bridgeConfigured !== false &&
+            catalog?.bridgePaired === false && (
+              <InlineNotification
+                kind="warning"
+                lowContrast
+                hideCloseButton
+                data-testid="analyzer-types-bridge-not-paired"
+                title={intl.formatMessage({
+                  id: "analyzer.bridgePairing.unpaired.title",
+                })}
+                subtitle={intl.formatMessage({
+                  id: "analyzerType.bridgeNotPaired.subtitle",
+                })}
+              />
+            )}
+
           {catalog?.issues?.length > 0 && (
             <div className="analyzer-type-page__catalog-issues">
               <InlineNotification
@@ -568,12 +598,27 @@ const AnalyzerTypeManagement = () => {
                         {carbonRows.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
-                              <p className="analyzer-type-page__empty">
-                                <strong>
-                                  <FormattedMessage id="analyzerType.empty.title" />
-                                </strong>{" "}
-                                <FormattedMessage id="analyzerType.empty.subtitle" />
-                              </p>
+                              {(catalog?.types || []).length === 0 ? (
+                                <p className="analyzer-type-page__empty">
+                                  <strong>
+                                    <FormattedMessage id="analyzerType.none.title" />
+                                  </strong>
+                                  {catalog?.bridgeConfigured !== false &&
+                                    catalog?.bridgePaired !== false && (
+                                      <>
+                                        {" "}
+                                        <FormattedMessage id="analyzerType.none.subtitle" />
+                                      </>
+                                    )}
+                                </p>
+                              ) : (
+                                <p className="analyzer-type-page__empty">
+                                  <strong>
+                                    <FormattedMessage id="analyzerType.empty.title" />
+                                  </strong>{" "}
+                                  <FormattedMessage id="analyzerType.empty.subtitle" />
+                                </p>
+                              )}
                             </TableCell>
                           </TableRow>
                         ) : (

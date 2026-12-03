@@ -282,10 +282,6 @@
   grid-template-columns: minmax(8rem, 12rem) minmax(12rem, 1fr) auto;
 }
 
-.analyzer-type-mapping__value--translation {
-  padding-left: spacing.$spacing-05;
-}
-
 .analyzer-type-mapping__value-source {
   display: flex;
   flex-direction: column;

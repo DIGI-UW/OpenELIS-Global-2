@@ -2,6 +2,17 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
+import { ConfigurationContext } from "../../layout/Layout";
+import { getFromOpenElisServer } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
+
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import ReagentLotPicker, {
@@ -125,6 +136,57 @@ describe("ReagentLotPicker", () => {
     });
   });
 
+  it("has a message for every role, QC status and blocking reason", () => {
+    const onError = vi.fn();
+    const lot = requirements[0].lots[0];
+    const reasons = [
+      "INVENTORY_LOT_EXPIRED",
+      "INVENTORY_LOT_CONSUMED",
+      "INVENTORY_LOT_DISPOSED",
+      "INVENTORY_LOT_QUARANTINED",
+      "INVENTORY_LOT_STATUS_UNKNOWN",
+      "INVENTORY_LOT_QC_FAILED",
+      "INVENTORY_LOT_QC_NOT_PASSED",
+      "INVENTORY_LOT_INSUFFICIENT_QUANTITY",
+    ];
+    const qcStatuses = ["PENDING", "PASSED", "FAILED", "QUARANTINED"];
+    // react-intl reports a fallback message only when the locale is not the default, as for an en-US browser
+    render(
+      <IntlProvider
+        locale="en-US"
+        defaultLocale="en"
+        messages={messages}
+        timeZone="UTC"
+        onError={onError}
+      >
+        <ReagentLotPicker
+          id="culture-lots"
+          selectedLots={{}}
+          onChange={vi.fn()}
+          requirements={["PRIMARY", "SECONDARY"].map((usageType) => ({
+            ...requirements[0],
+            linkId: usageType,
+            usageType,
+            lots: [
+              ...reasons.map((unavailableReason) => ({
+                ...lot,
+                id: unavailableReason,
+                unavailableReason,
+              })),
+              ...qcStatuses.map((qcStatus) => ({
+                ...lot,
+                id: qcStatus,
+                qcStatus,
+              })),
+            ],
+          }))}
+        />
+      </IntlProvider>,
+    );
+
+    expect(onError.mock.calls.map(([error]) => error.message)).toEqual([]);
+  });
+
   it("does not invent a mandatory policy when no links are configured", () => {
     renderPicker({ requirements: [] });
 
@@ -173,4 +235,41 @@ describe("ReagentLotPicker", () => {
       ),
     ).toBe("Blood agar lot MEDIA-FEFO expired; pick another lot.");
   });
+
+  it("prints lot expiry in the site's date format", async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Pacific/Kiritimati" }),
+    );
+    await loadLabClock();
+    try {
+      render(
+        <ConfigurationContext.Provider
+          value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <ReagentLotPicker
+              id="culture-lots"
+              requirements={requirements}
+              selectedLots={{}}
+              onChange={vi.fn()}
+            />
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      expect(screen.getAllByText(/expires 01\/07\/2026$/)).not.toHaveLength(0);
+    } finally {
+      resetLabClock();
+    }
+  });
+});
+it("says the expiry is not available when the stored date does not parse", () => {
+  renderPicker({
+    requirements: [
+      {
+        ...requirements[0],
+        lots: [{ ...requirements[0].lots[0], effectiveExpirationDate: "x" }],
+      },
+    ],
+  });
+  expect(screen.getAllByText(/expires Not available/)).not.toHaveLength(0);
 });

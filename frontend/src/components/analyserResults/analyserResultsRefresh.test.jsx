@@ -5,7 +5,7 @@
  */
 import React from "react";
 import { vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -45,6 +45,7 @@ const row = (id) => ({
 /** What the server would answer the worklist's read right now. */
 let worklist;
 let hrefWrittenTo;
+const addNotification = vi.fn();
 
 const renderScreen = () =>
   render(
@@ -56,7 +57,7 @@ const renderScreen = () =>
           value={{
             notificationVisible: false,
             setNotificationVisible: vi.fn(),
-            addNotification: vi.fn(),
+            addNotification,
           }}
         >
           <IntlProvider locale="en" messages={messages}>
@@ -66,6 +67,28 @@ const renderScreen = () =>
       </ConfigurationContext.Provider>
     </MemoryRouter>,
   );
+
+/** Brings a sample into view from the rail. */
+const showSample = (key) =>
+  fireEvent.click(screen.getByTestId(`sample-tab-${key}`));
+
+/** Opens the row's details, where its note is. */
+const openDetails = (id) =>
+  fireEvent.click(
+    within(screen.getByTestId(`result-row-${id}`)).getByRole("button", {
+      name: "Details",
+    }),
+  );
+
+/** Clears every decision on the sample in view, from the menu in its header. */
+const clearDecisions = () => {
+  fireEvent.click(
+    within(screen.getByTestId("sample-detail")).getByRole("button", {
+      name: "More decisions for this sample",
+    }),
+  );
+  fireEvent.click(screen.getByText("Clear decisions"));
+};
 
 describe("Analyzer results worklist", () => {
   beforeEach(() => {
@@ -90,6 +113,7 @@ describe("Analyzer results worklist", () => {
       if (url.startsWith("/rest/AnalyzerResults")) callback(worklist);
     });
     postToOpenElisServerFullResponse.mockReset();
+    addNotification.mockReset();
   });
 
   it("reads the worklist named in the address bar when the page opens", async () => {
@@ -202,4 +226,203 @@ describe("Analyzer results worklist", () => {
       expect(screen.queryByRole("button", { name: "next" })).toBeNull();
     },
   );
+
+  /**
+   * OGC-1662 — the reread after a save carries the server's defaults: no
+   * notes, and matched groupings accepted again. The next save sent those
+   * while the screen still showed the reviewer's notes and a cleared decision.
+   */
+  it("sends what the screen shows on the save after a reread", async () => {
+    const box = (id) => document.getElementById(`resultList${id}.isAccepted`);
+    const note = (id) => document.getElementById(`resultList${id}.note`);
+    worklist = {
+      resultList: [
+        row(2),
+        { ...row(8), isAccepted: true },
+        { ...row(14), isAccepted: true },
+      ],
+      type: "Demo Analyzer",
+    };
+    renderScreen();
+    await screen.findByRole("heading", { name: /ACC2/ });
+
+    openDetails(2);
+    fireEvent.change(note(2), {
+      target: { value: "Instrument keyed another patient ID" },
+    });
+    showSample(14);
+    clearDecisions();
+    openDetails(14);
+    fireEvent.change(note(14), { target: { value: "Hold for the ward" } });
+    worklist = {
+      resultList: [row(2), { ...row(14), isAccepted: true }],
+      type: "Demo Analyzer",
+    };
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({ status: 200 }),
+    );
+    fireEvent.click(screen.getByTestId("Save-btn"));
+    await waitFor(() => expect(screen.queryByText(/ACC8/)).toBeNull());
+
+    showSample(14);
+    expect(box(14)).not.toBeChecked();
+    expect(note(14)).toHaveValue("Hold for the ward");
+    showSample(2);
+    expect(note(2)).toHaveValue("Instrument keyed another patient ID");
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "success" }),
+    );
+
+    fireEvent.click(box(2));
+    fireEvent.click(screen.getByTestId("Save-btn"));
+
+    await waitFor(() =>
+      expect(postToOpenElisServerFullResponse).toHaveBeenCalledTimes(2),
+    );
+    const sent = JSON.parse(postToOpenElisServerFullResponse.mock.calls[1][1]);
+    const sentRow = (id) => sent.resultList.find((r) => r.id === String(id));
+    expect(sentRow(2)).toMatchObject({
+      isAccepted: true,
+      note: "Instrument keyed another patient ID",
+    });
+    expect(sentRow(14)).toMatchObject({
+      isAccepted: false,
+      note: "Hold for the ward",
+    });
+  });
+
+  it("keeps a test left out on every one of its rows after a reread", async () => {
+    const part = {
+      ...row(15),
+      sampleGroupingNumber: 14,
+      testId: "14",
+      accessionNumber: "ACC14",
+      componentId: "301",
+      testName: "Log viral load",
+    };
+    worklist = {
+      resultList: [
+        { ...row(8), isAccepted: true },
+        { ...row(14), isAccepted: true },
+        { ...part, isAccepted: true },
+      ],
+      type: "Demo Analyzer",
+    };
+    renderScreen();
+    await screen.findByRole("heading", { name: /ACC8/ });
+    showSample(14);
+    clearDecisions();
+    worklist = {
+      resultList: [
+        { ...row(14), isAccepted: true },
+        { ...part, isAccepted: true },
+      ],
+      type: "Demo Analyzer",
+    };
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({ status: 200 }),
+    );
+    fireEvent.click(screen.getByTestId("Save-btn"));
+    await waitFor(() => expect(screen.queryByText(/ACC8/)).toBeNull());
+
+    fireEvent.click(screen.getByTestId("Save-btn"));
+
+    await waitFor(() =>
+      expect(postToOpenElisServerFullResponse).toHaveBeenCalledTimes(2),
+    );
+    const sent = JSON.parse(postToOpenElisServerFullResponse.mock.calls[1][1]);
+    expect(sent.resultList.map((r) => [r.id, Boolean(r.isAccepted)])).toEqual([
+      ["14", false],
+      ["15", false],
+    ]);
+  });
+
+  it("shows a reread row as the server sent it when the reviewer had not touched it", async () => {
+    worklist = {
+      resultList: [row(5), { ...row(8), isAccepted: true }],
+      type: "Demo Analyzer",
+    };
+    renderScreen();
+    await screen.findByText(/ACC8/);
+    expect(document.getElementById("resultList5.isAccepted")).not.toBeChecked();
+    worklist = {
+      resultList: [{ ...row(5), isAccepted: true }],
+      type: "Demo Analyzer",
+    };
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({ status: 200 }),
+    );
+
+    fireEvent.click(screen.getByTestId("Save-btn"));
+    await waitFor(() => expect(screen.queryByText(/ACC8/)).toBeNull());
+
+    expect(document.getElementById("resultList5.isAccepted")).toBeChecked();
+  });
+
+  // The box showed the old value while the typed keys went into the save:
+  // "7" typed into 1009.64 stored 17009.64.
+  it("shows the value typed in the result box and saves that value", async () => {
+    worklist = {
+      resultList: [{ ...row(3), isAccepted: true }],
+      type: "Demo Analyzer",
+    };
+    renderScreen();
+    await screen.findByRole("heading", { name: /ACC3/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit the result for Test 3" }),
+    );
+    const box = document.getElementById("resultList3.result");
+
+    fireEvent.change(box, { target: { value: "157" } });
+
+    expect(box).toHaveValue("157");
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({ status: 200 }),
+    );
+    fireEvent.click(screen.getByTestId("Save-btn"));
+    await waitFor(() =>
+      expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
+    );
+    const sent = JSON.parse(postToOpenElisServerFullResponse.mock.calls[0][1]);
+    expect(sent.resultList.find((r) => r.id === "3").result).toBe("157");
+  });
+
+  it("names the selected results a save left in review instead of reporting success", async () => {
+    worklist = { resultList: [row(2)], type: "Demo Analyzer" };
+    renderScreen();
+    await screen.findByRole("heading", { name: /ACC2/ });
+    fireEvent.click(document.getElementById("resultList2.isAccepted"));
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({
+        status: 200,
+        json: async () => ({
+          leftInReview: [
+            {
+              id: "2",
+              accessionNumber: "ACC2",
+              testName: "Test 2",
+              reason: "awaiting_placement",
+            },
+          ],
+        }),
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("Save-btn"));
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "warning",
+          timeout: 0,
+          message: expect.stringMatching(
+            /ACC2 Test 2: choose its analysis or order, or explain the patient mismatch in the note/,
+          ),
+        }),
+      ),
+    );
+    expect(addNotification).not.toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "success" }),
+    );
+  });
 });

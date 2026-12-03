@@ -11,9 +11,13 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
+import org.openelisglobal.testalertrule.service.TestAlertRuleService;
+import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.openelisglobal.vector.deconvolution.dto.DeconvolutionDTOs.DeconvolutionInitiateRequest;
 import org.openelisglobal.vector.deconvolution.dto.DeconvolutionDTOs.DeconvolutionResult;
 import org.openelisglobal.vector.service.VectorPoolService;
@@ -46,6 +50,12 @@ public class VectorDeconvolutionServiceImplTest extends BaseWebContextSensitiveT
     @Autowired
     private AnalysisService analysisService;
 
+    @Autowired
+    private ResultService resultService;
+
+    @Autowired
+    private TestAlertRuleService alertRuleService;
+
     @Before
     public void loadFixture() throws Exception {
         executeDataSetWithStateManagement("testdata/vector-decon-initiate.xml");
@@ -74,6 +84,13 @@ public class VectorDeconvolutionServiceImplTest extends BaseWebContextSensitiveT
 
         Assert.assertNotNull(result);
         Assert.assertEquals("two sub-pools should be created", 2, result.getChildPoolIds().size());
+        Assert.assertEquals("each sub-pool's label is returned for the success message", 2,
+                result.getChildPoolExternalIds().size());
+        for (int i = 0; i < 2; i++) {
+            VectorPool sub = vectorPoolService.get(result.getChildPoolIds().get(i).intValue());
+            Assert.assertEquals(sub.getExternalId(), result.getChildPoolExternalIds().get(i));
+            Assert.assertNotNull(sub.getExternalId());
+        }
         for (Long subPoolId : result.getChildPoolIds()) {
             VectorPool sub = vectorPoolService.get(subPoolId.intValue());
             Assert.assertNotNull("sub-pool row must exist for id " + subPoolId, sub);
@@ -128,6 +145,39 @@ public class VectorDeconvolutionServiceImplTest extends BaseWebContextSensitiveT
             Assert.assertEquals("redistributed member should belong to intake + one sub-pool", Integer.valueOf(2),
                     membershipCount);
         }
+    }
+
+    @Test
+    public void initiate_shouldRecordASubPoolNotesOverrideInEachMembersAuditTrail() {
+        jdbcTemplate.update("DELETE FROM clinlims.history WHERE reference_table ="
+                + " (SELECT id FROM clinlims.reference_tables WHERE upper(name) = 'SAMPLE_ITEM')"
+                + " AND reference_id IN (SELECT id FROM clinlims.sample_item WHERE samp_id = 700)");
+        DeconvolutionInitiateRequest request = new DeconvolutionInitiateRequest();
+        request.setVectorPoolId(INTAKE_POOL_ID_LONG);
+        request.setPoolCount(2);
+        request.setOrganismsPerPool(3);
+        request.setSubPoolNotes(java.util.Map.of(1, "Kept on ice"));
+
+        DeconvolutionResult result = deconvolutionService.initiate(request, SYS_USER_ID);
+
+        List<Long> members = result.getChildSampleItemIds();
+        for (Long overridden : members.subList(0, 3)) {
+            Assert.assertTrue("member " + overridden + " records its notes change",
+                    sampleItemUpdateHistory(overridden).contains("<collectionNotes>"));
+            Assert.assertEquals("Kept on ice", sampleItemService.get(String.valueOf(overridden)).getCollectionNotes());
+        }
+        for (Long untouched : members.subList(3, 6)) {
+            Assert.assertEquals("member " + untouched + " without an override writes no history row", "",
+                    sampleItemUpdateHistory(untouched));
+        }
+    }
+
+    private String sampleItemUpdateHistory(Long sampleItemId) {
+        return String.join("\n", jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h JOIN clinlims.reference_tables r"
+                        + " ON r.id = h.reference_table WHERE upper(r.name) = 'SAMPLE_ITEM' AND h.reference_id = ?"
+                        + " AND h.activity = 'U'",
+                String.class, sampleItemId));
     }
 
     @Test
@@ -288,5 +338,38 @@ public class VectorDeconvolutionServiceImplTest extends BaseWebContextSensitiveT
             originalIds.add(Long.valueOf(si.getId()));
         }
         Assert.assertEquals("redistributed set equals original member set", originalIds, redistributed);
+    }
+
+    @Test
+    public void confirmResultForAllMembers_queuesTheAlertMessageForEachFinalizedMemberResult() {
+        String ruleName = "VectorConfirmIT Rule";
+        Result poolResult = new Result();
+        poolResult.setAnalysis(analysisService.get(String.valueOf(POOL_ANALYSIS_ID)));
+        poolResult.setValue("Positive");
+        poolResult.setResultType("A");
+        poolResult.setSysUserId(SYS_USER_ID);
+        resultService.insert(poolResult);
+        TestAlertRule rule = new TestAlertRule();
+        rule.setTestId("700");
+        rule.setName(ruleName);
+        rule.setTriggerType("ALL");
+        rule.setEnabled(true);
+        rule.setNotifyEmail(true);
+        rule.setNotifyCustomEmail("officer@example.org");
+        rule.setSysUserId(SYS_USER_ID);
+        alertRuleService.insert(rule);
+        try {
+            deconvolutionService.confirmResultForAllMembers(INTAKE_POOL_ID_LONG, SYS_USER_ID);
+
+            Integer queued = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM clinlims.notification_log WHERE product = 'ALERT' AND rule_name = ?",
+                    Integer.class, ruleName);
+            Assert.assertEquals(Integer.valueOf(6), queued);
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel WHERE notification_log_id IN"
+                    + " (SELECT id FROM clinlims.notification_log WHERE rule_name = ?)", ruleName);
+            jdbcTemplate.update("DELETE FROM clinlims.notification_log WHERE rule_name = ?", ruleName);
+            jdbcTemplate.update("DELETE FROM clinlims.test_alert_rule WHERE name = ?", ruleName);
+        }
     }
 }

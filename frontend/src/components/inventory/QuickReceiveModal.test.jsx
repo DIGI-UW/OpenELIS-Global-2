@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -171,6 +171,14 @@ describe("QuickReceiveModal", () => {
       renderModal();
 
       scan(`  ${TRACKED.upc} `);
+
+      expect(screen.getByLabelText(/lot number/i)).toBeInTheDocument();
+    });
+
+    it("matches a barcode that differs from the stored one only by leading zeros", () => {
+      renderModal();
+
+      scan("8901234567890");
 
       expect(screen.getByLabelText(/lot number/i)).toBeInTheDocument();
     });

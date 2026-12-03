@@ -18,9 +18,16 @@ import {
   Link as CarbonLink,
   Loading,
   Modal,
+  Pagination,
   Search,
   Switch,
   Tag,
+  Table,
+  TableHead,
+  TableRow,
+  TableHeader,
+  TableBody,
+  TableCell,
 } from "@carbon/react";
 import {
   ArrowLeft,
@@ -60,12 +67,100 @@ import { includesComboBoxText } from "../comboBoxSearch";
 import { analyzerErrorText } from "../analyzerErrors";
 import "./AnalyzerTypeMappingEditor.scss";
 
+const ReceivedValuesTable = ({ values, label }) => {
+  const intl = useIntl();
+  const [page, setPage] = useState(1);
+  const currentPage = Math.min(
+    page,
+    Math.max(1, Math.ceil(values.length / 10)),
+  );
+  return (
+    <section>
+      <h3>
+        <FormattedMessage id="analyzerType.mappingEditor.received.heading" />
+      </h3>
+      <Table
+        size="sm"
+        aria-label={intl.formatMessage(
+          { id: "analyzerType.mappingEditor.received.label" },
+          { code: label },
+        )}
+      >
+        <TableHead>
+          <TableRow>
+            {["raw", "kind", "value", "unit"].map((field) => (
+              <TableHeader key={field}>
+                <FormattedMessage
+                  id={`analyzerType.mappingEditor.received.${field}`}
+                />
+              </TableHeader>
+            ))}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {values
+            .slice((currentPage - 1) * 10, currentPage * 10)
+            .map((value, index) => (
+              <TableRow key={index}>
+                <TableCell>
+                  <code>{value.rawValue}</code>
+                </TableCell>
+                <TableCell>
+                  <FormattedMessage
+                    id={`analyzerType.mappingEditor.received.kind.${value.kind}`}
+                  />
+                </TableCell>
+                <TableCell>
+                  <code>{value.value}</code>
+                </TableCell>
+                <TableCell>{value.unit}</TableCell>
+              </TableRow>
+            ))}
+        </TableBody>
+      </Table>
+      <Pagination
+        page={currentPage}
+        pageSize={10}
+        pageSizes={[10]}
+        totalItems={values.length}
+        onChange={({ page }) => setPage(page)}
+        itemRangeText={(min, max, total) =>
+          intl.formatMessage(
+            { id: "pagination.item-range" },
+            { min, max, total },
+          )
+        }
+        itemText={(min, max) =>
+          intl.formatMessage({ id: "pagination.item" }, { min, max })
+        }
+        pageRangeText={(_page, total) =>
+          intl.formatMessage({ id: "pagination.page-range" }, { total })
+        }
+        pageText={(page) =>
+          intl.formatMessage({ id: "pagination.page" }, { page })
+        }
+        pageSelectLabelText={() =>
+          intl.formatMessage({ id: "pagination.page-number" })
+        }
+        backwardText={intl.formatMessage({ id: "pagination.previous" })}
+        forwardText={intl.formatMessage({ id: "pagination.next" })}
+        itemsPerPageText={intl.formatMessage({ id: "pagination.itemsPerPage" })}
+      />
+    </section>
+  );
+};
+
+const LOINC_SYSTEM = "http://loinc.org";
+
 const hasApiError = (response) =>
   !response || Boolean(response.error) || Number(response.status || 0) >= 400;
 
 const cloneTests = (tests = []) =>
   tests.map((test) => ({
     ...test,
+    requiresCallComponent: Boolean(
+      test.callComponentCode || test.callComponentId,
+    ),
     aliases: [...(test.aliases || [])],
     results: (test.results || []).map((result) => ({ ...result })),
   }));
@@ -86,7 +181,12 @@ const takesComponent = (test) =>
   Boolean(test.subIdentity || test.componentCode);
 
 const takesCallComponent = (test) =>
-  !test.subIdentity && Boolean(test.callComponentCode || test.callComponentId);
+  !test.subIdentity &&
+  Boolean(
+    test.requiresCallComponent ||
+    test.callComponentCode ||
+    test.callComponentId,
+  );
 
 const answerComponentId = (test) =>
   test.subIdentity ? test.componentId : test.callComponentId;
@@ -104,7 +204,7 @@ const missingTarget = (test) =>
   test.mappingState === "BOUND" &&
   (test.subIdentity
     ? !test.componentId
-    : Boolean(test.callComponentCode) && !test.callComponentId);
+    : takesCallComponent(test) && !test.callComponentId);
 
 const unresolvedResults = (results) =>
   results.map((result) => ({
@@ -118,7 +218,7 @@ const testItemText = (test) => {
   if (!test) {
     return "";
   }
-  const identity = [test.code, ...(test.loincCodes || [])]
+  const identity = [test.code, ...(test.codings || []).map((c) => c.code)]
     .filter(Boolean)
     .join(" · ");
   return identity ? `${test.name} · ${identity}` : test.name;
@@ -840,8 +940,6 @@ const AnalyzerTypeMappingEditor = ({
       analyzerId,
       {
         baseMappingFingerprint: mapping.mappingFingerprint,
-        recognitionFingerprint:
-          mapping.controlRecognition.recognitionFingerprint,
         confirmedRows,
         excludedRows,
       },
@@ -1218,6 +1316,11 @@ const AnalyzerTypeMappingEditor = ({
               ),
         )
       : undefined;
+    const targetComponent = components.find((component) =>
+      answerComponent ? component.id === answerComponent : component.primary,
+    );
+    const numericAnswerTarget =
+      !missingTarget(test) && targetComponent?.resultType === "N";
     if (test.mappingState !== "BOUND") {
       return (
         <p className="analyzer-type-mapping__values-hint">
@@ -1226,6 +1329,37 @@ const AnalyzerTypeMappingEditor = ({
             values={{ count: test.results.length }}
           />
         </p>
+      );
+    }
+    if (numericAnswerTarget) {
+      return (
+        <div className="analyzer-type-mapping__catalog-action">
+          <InlineNotification
+            kind="warning"
+            lowContrast
+            hideCloseButton
+            title={intl.formatMessage({
+              id: "analyzerType.mappingEditor.received.numericMismatch",
+            })}
+            subtitle={intl.formatMessage({
+              id: "analyzerType.mappingEditor.received.numericCorrection",
+            })}
+          />
+          <CarbonLink
+            as={Link}
+            to={`/analyzers/types?q=${encodeURIComponent(mapping?.displayName || "")}`}
+          >
+            <FormattedMessage id="analyzerType.mappingEditor.received.reviewType" />
+          </CarbonLink>
+          {!readOnly && (
+            <CarbonLink
+              as={Link}
+              to={`/analyzers?setup=connect&analyzerId=${encodeURIComponent(analyzerId)}&profile=${encodeURIComponent(mapping.profileId)}&revision=${mapping.profileRevision}`}
+            >
+              <FormattedMessage id="analyzerType.mappingEditor.received.reviewConnection" />
+            </CarbonLink>
+          )}
+        </div>
       );
     }
     const mappedValues = test.results.filter(
@@ -1262,7 +1396,8 @@ const AnalyzerTypeMappingEditor = ({
         </div>
         {shown && (
           <div id={valuesId} className="analyzer-type-mapping__values-list">
-            {resultOptions === undefined ? (
+            {resultOptions === undefined ||
+            componentsByTest[test.testId] === undefined ? (
               <Loading
                 small
                 withOverlay={false}
@@ -1327,11 +1462,7 @@ const AnalyzerTypeMappingEditor = ({
     };
     return (
       <li
-        className={
-          result.translationOf
-            ? "analyzer-type-mapping__value analyzer-type-mapping__value--translation"
-            : "analyzer-type-mapping__value"
-        }
+        className="analyzer-type-mapping__value"
         key={`${key}:${result.rawValue}`}
         ref={
           test.rawCode === focusTest && result.rawValue === focusValue
@@ -1341,14 +1472,6 @@ const AnalyzerTypeMappingEditor = ({
       >
         <div className="analyzer-type-mapping__value-source">
           <code>{result.rawValue}</code>
-          {result.translationOf && (
-            <span>
-              <FormattedMessage
-                id="analyzerType.mappingEditor.translationOf"
-                values={{ value: result.translationOf }}
-              />
-            </span>
-          )}
           {result.mappingState === "UNRESOLVED" && result.unresolvedReason && (
             <span>
               <FormattedMessage
@@ -1423,8 +1546,9 @@ const AnalyzerTypeMappingEditor = ({
     const state = needsMapping(test) ? "UNRESOLVED" : test.mappingState;
     const identity = [
       test.loinc && `LOINC ${test.loinc}`,
-      test.normalizedCoding &&
-        (test.normalizedCoding.display || test.normalizedCoding.code),
+      ...(test.codings || [])
+        .filter((coding) => coding.system !== LOINC_SYSTEM)
+        .map((coding) => `${coding.system} ${coding.display || coding.code}`),
       ...(test.aliases || []).map((alias) =>
         intl.formatMessage(
           { id: "analyzerType.mappingEditor.alias" },
@@ -1478,12 +1602,17 @@ const AnalyzerTypeMappingEditor = ({
               itemToString={testItemText}
               shouldFilterItem={includesComboBoxText}
               // An excluded row keeps showing its prior choice: clearing a
-              // controlled ComboBox fires onChange(null).
+              // controlled ComboBox fires onChange(null), which must not undo
+              // the saved decision.
               selectedItem={
                 test.mappingState === "UNRESOLVED" ? null : selectedTest
               }
               disabled={test.mappingState === "EXCLUDED"}
-              onChange={({ selectedItem }) => selectTest(key, selectedItem)}
+              onChange={({ selectedItem }) => {
+                if (test.mappingState !== "EXCLUDED") {
+                  selectTest(key, selectedItem);
+                }
+              }}
             />
           )}
           {test.mappingState === "UNRESOLVED" && test.unresolvedReason && (
@@ -1598,6 +1727,11 @@ const AnalyzerTypeMappingEditor = ({
             </Tag>
           )}
         </div>
+        {(test.receivedValues || []).length > 0 && (
+          <div className="analyzer-type-mapping__row-values">
+            <ReceivedValuesTable values={test.receivedValues} label={label} />
+          </div>
+        )}
         {test.results.length > 0 && test.mappingState !== "EXCLUDED" && (
           <div className="analyzer-type-mapping__row-values">
             {renderValues(test, key)}
@@ -1882,58 +2016,62 @@ const AnalyzerTypeMappingEditor = ({
         </section>
       )}
 
-      <section
-        className="analyzer-type-mapping__recognition"
-        aria-labelledby="analyzer-type-recognition"
-      >
-        <h2
-          id="analyzer-type-recognition"
-          className="analyzer-type-mapping__section-title"
+      {mapping.controlRecognition && (
+        <section
+          className="analyzer-type-mapping__recognition"
+          aria-labelledby="analyzer-type-recognition"
         >
-          <FormattedMessage id="analyzerType.mappingEditor.recognition.heading" />
-        </h2>
-        <p className="analyzer-type-mapping__recognition-mode">
-          <strong>
-            {formatRecognitionMode(
-              intl,
-              mapping.controlRecognition.mode,
-              mapping.controlRecognition.conditions,
-            )}
-          </strong>
-          {mapping.controlRecognition.mode === "NONE" ? (
-            <span>
-              {intl.formatMessage({
-                id: "analyzerType.mappingEditor.recognition.none",
-              })}
-            </span>
-          ) : (
-            mapping.controlRecognition.conditions.length === 0 && (
+          <h2
+            id="analyzer-type-recognition"
+            className="analyzer-type-mapping__section-title"
+          >
+            <FormattedMessage id="analyzerType.mappingEditor.recognition.heading" />
+          </h2>
+          <p className="analyzer-type-mapping__recognition-mode">
+            <strong>
+              {formatRecognitionMode(
+                intl,
+                mapping.controlRecognition.mode,
+                mapping.controlRecognition.conditions,
+              )}
+            </strong>
+            {mapping.controlRecognition.mode === "NONE" ? (
               <span>
                 {intl.formatMessage({
-                  id: "analyzerType.recognition.mode.unconfigured",
+                  id: "analyzerType.mappingEditor.recognition.none",
                 })}
               </span>
-            )
-          )}
-        </p>
-        {mapping.controlRecognition.mode !== "NONE" &&
-          mapping.controlRecognition.conditions.length > 0 && (
-            <ul>
-              {mapping.controlRecognition.conditions.map((condition) => (
-                <li key={condition.key}>
-                  <strong>{formatRecognitionCondition(intl, condition)}</strong>
-                  {(condition.controlLevel || condition.controlType) && (
-                    <span>
-                      {[condition.controlLevel, condition.controlType]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-      </section>
+            ) : (
+              mapping.controlRecognition.conditions.length === 0 && (
+                <span>
+                  {intl.formatMessage({
+                    id: "analyzerType.recognition.mode.unconfigured",
+                  })}
+                </span>
+              )
+            )}
+          </p>
+          {mapping.controlRecognition.mode !== "NONE" &&
+            mapping.controlRecognition.conditions.length > 0 && (
+              <ul>
+                {mapping.controlRecognition.conditions.map((condition) => (
+                  <li key={condition.key}>
+                    <strong>
+                      {formatRecognitionCondition(intl, condition)}
+                    </strong>
+                    {(condition.controlLevel || condition.controlType) && (
+                      <span>
+                        {[condition.controlLevel, condition.controlType]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+      )}
 
       {!readOnly && (
         <div

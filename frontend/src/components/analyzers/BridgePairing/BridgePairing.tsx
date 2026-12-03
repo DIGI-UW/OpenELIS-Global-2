@@ -118,8 +118,23 @@ const BridgePairing = () => {
     return () => controller.abort();
   }, []);
 
-  if (!status || !status.bridgeUrl) {
+  if (!status) {
     return null;
+  }
+
+  if (!status.bridgeUrl) {
+    return (
+      <div className="bridge-pairing" data-testid="bridge-pairing">
+        <Callout
+          kind="warning"
+          lowContrast
+          data-testid="bridge-pairing-not-configured"
+          title={intl.formatMessage({
+            id: "analyzer.bridgePairing.error.notConfigured",
+          })}
+        />
+      </div>
+    );
   }
 
   const submit = (event?: React.FormEvent) => {
@@ -151,6 +166,63 @@ const BridgePairing = () => {
     if (errorKey && CODE_ERRORS.has(errorKey)) setErrorKey(null);
   };
 
+  const stalePin =
+    status.paired &&
+    (status.pinCheck === "OTHER_CERTIFICATE" ||
+      status.pinCheck === "BRIDGE_UNPAIRED");
+
+  if (status.paired && status.pinCheck === "UNREACHABLE") {
+    return (
+      <div className="bridge-pairing" data-testid="bridge-pairing">
+        <Callout
+          kind="error"
+          lowContrast
+          data-testid="bridge-pairing-unreachable"
+          title={intl.formatMessage({
+            id: "analyzer.bridgePairing.error.unreachable",
+          })}
+          subtitle={status.bridgeUrl}
+        />
+      </div>
+    );
+  }
+
+  if (stalePin) {
+    const key =
+      status.pinCheck === "OTHER_CERTIFICATE"
+        ? "analyzer.bridgePairing.stale.otherCertificate"
+        : "analyzer.bridgePairing.stale.bridgeUnpaired";
+    return (
+      <div className="bridge-pairing" data-testid="bridge-pairing">
+        <Callout
+          kind="warning"
+          lowContrast
+          data-testid="bridge-pairing-stale"
+          title={intl.formatMessage({ id: `${key}.title` })}
+          subtitle={`${intl.formatMessage(
+            { id: `${key}.subtitle` },
+            {
+              url: status.bridgeUrl,
+              fingerprint: (status.bridgeCertificateSha256 || "").slice(0, 16),
+            },
+          )} ${intl.formatMessage({
+            id: status.pairsAutomatically
+              ? "analyzer.bridgePairing.automatic"
+              : "analyzer.bridgePairing.unpaired.subtitle",
+          })}`}
+        />
+        <PairingForm
+          code={code}
+          errorKey={errorKey}
+          submitting={submitting}
+          onCode={onCode}
+          onSubmit={submit}
+          withSubmit
+        />
+      </div>
+    );
+  }
+
   if (!status.paired) {
     return (
       <div className="bridge-pairing" data-testid="bridge-pairing">
@@ -162,9 +234,12 @@ const BridgePairing = () => {
             id: "analyzer.bridgePairing.unpaired.title",
           })}
           subtitle={intl.formatMessage({
-            id: status.pairsAutomatically
-              ? "analyzer.bridgePairing.automatic"
-              : "analyzer.bridgePairing.unpaired.subtitle",
+            id:
+              status.clientKeyReadable === false
+                ? "analyzer.bridgePairing.keyUnreadable.subtitle"
+                : status.pairsAutomatically
+                  ? "analyzer.bridgePairing.automatic"
+                  : "analyzer.bridgePairing.unpaired.subtitle",
           })}
         />
         <PairingForm

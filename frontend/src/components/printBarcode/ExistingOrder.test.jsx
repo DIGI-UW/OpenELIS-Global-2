@@ -10,7 +10,7 @@ vi.mock("../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
 }));
 
-vi.mock("../layout/Layout", async () => {
+vi.mock("../layout/contexts", async () => {
   const { createContext } = await import("react");
   return {
     NotificationContext: createContext({
@@ -23,7 +23,7 @@ vi.mock("../layout/Layout", async () => {
 });
 
 import { getFromOpenElisServer } from "../utils/Utils";
-import { ConfigurationContext } from "../layout/Layout";
+import { ConfigurationContext } from "../layout/contexts";
 import ExistingOrder from "./ExistingOrder";
 
 const LAB = "DEV01260000000000050";
@@ -118,7 +118,7 @@ const renderPage = () =>
   );
 
 const search = async () => {
-  fireEvent.change(screen.getByRole("textbox", { name: /Accession/i }), {
+  fireEvent.change(screen.getByRole("textbox", { name: /Lab Number/i }), {
     target: { value: LAB },
   });
   fireEvent.click(
@@ -145,7 +145,7 @@ describe("ExistingOrder labels (OGC-1169)", () => {
     expect(within(order).getByText("Order label")).toBeInTheDocument();
     expect(within(order).getByText(LAB)).toBeInTheDocument();
     const specimen = screen.getByTestId("label-row-specimen-10109");
-    expect(within(specimen).getByText("Specimen label")).toBeInTheDocument();
+    expect(within(specimen).getByText("Sample label")).toBeInTheDocument();
     expect(within(specimen).getByText("Serum")).toBeInTheDocument();
     expect(screen.queryByText(/^order$/)).toBeNull();
     expect(screen.queryByText("specimen-1")).toBeNull();
@@ -158,7 +158,7 @@ describe("ExistingOrder labels (OGC-1169)", () => {
     expect(specimenQty).toHaveAttribute("max", "3");
     expect(screen.getAllByRole("button", { name: /^Print/ })).toHaveLength(3);
     expect(
-      screen.getByText("Prints 2 order labels and 1 label per specimen."),
+      screen.getByText("Prints 2 order labels and 1 label per sample."),
     ).toBeInTheDocument();
   });
 

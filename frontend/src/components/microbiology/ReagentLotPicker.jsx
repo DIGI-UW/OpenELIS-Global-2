@@ -9,7 +9,7 @@ import {
   Tag,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
-import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
+import { useLabDate } from "./MicrobiologyTime";
 
 export const getReagentSelectionKey = (requirement) =>
   `${requirement.analysisId}:${requirement.linkId}`;
@@ -66,6 +66,7 @@ const ReagentLotPicker = ({
   disabled = false,
 }) => {
   const intl = useIntl();
+  const labDate = useLabDate();
   const [scanValue, setScanValue] = useState("");
   const [scanFeedback, setScanFeedback] = useState(null);
 
@@ -78,10 +79,7 @@ const ReagentLotPicker = ({
   }
 
   const unavailableReasonLabel = (reason) =>
-    intl.formatMessage({
-      id: `microbiology.reagentLots.reason.${reason}`,
-      defaultMessage: formatMicrobiologyEnum(reason, intl),
-    });
+    intl.formatMessage({ id: `microbiology.reagentLots.reason.${reason}` });
 
   const scanLot = () => {
     const normalized = scanValue.trim().toLowerCase();
@@ -213,10 +211,6 @@ const ReagentLotPicker = ({
                 <Tag type="cool-gray">
                   {intl.formatMessage({
                     id: `microbiology.reagentLots.role.${requirement.usageType}`,
-                    defaultMessage: formatMicrobiologyEnum(
-                      requirement.usageType,
-                      intl,
-                    ),
                   })}
                 </Tag>
               ) : null}
@@ -248,9 +242,7 @@ const ReagentLotPicker = ({
             >
               {(requirement.lots || []).map((lot) => {
                 const expiration = lot.effectiveExpirationDate
-                  ? intl.formatDate(lot.effectiveExpirationDate, {
-                      dateStyle: "medium",
-                    })
+                  ? labDate(lot.effectiveExpirationDate)
                   : intl.formatMessage({
                       id: "microbiology.reagentLots.noExpiry",
                     });
@@ -280,10 +272,6 @@ const ReagentLotPicker = ({
                       <Tag type={lot.qcStatus === "PASSED" ? "green" : "gray"}>
                         {intl.formatMessage({
                           id: `microbiology.reagentLots.qc.${lot.qcStatus}`,
-                          defaultMessage: `QC ${formatMicrobiologyEnum(
-                            lot.qcStatus,
-                            intl,
-                          ).toLowerCase()}`,
                         })}
                       </Tag>
                       {lot.fefoRecommended ? (

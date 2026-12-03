@@ -19,6 +19,7 @@ import {
   Tag,
   InlineNotification,
 } from "@carbon/react";
+import CultureMediaDefaultsModal from "./CultureMediaDefaultsModal";
 import { Add, TrashCan } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -56,6 +57,7 @@ const ReagentsSection = ({ testId }) => {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [cultureTarget, setCultureTarget] = useState(null);
   const [reagents, setReagents] = useState([]);
   const [edits, setEdits] = useState({});
   const [linkModalOpen, setLinkModalOpen] = useState(false);
@@ -154,10 +156,11 @@ const ReagentsSection = ({ testId }) => {
   };
 
   // PUT one row (usage type / quantity / unit). Driven by Save, never by leaving a
-  // field. On failure the edited values stay on screen for a retry.
-  const saveRow = (id, overrides = {}, onDone) => {
+  // field. On failure the edited values stay on screen, and Save sends them again.
+  const saveRow = (id, overrides, onDone) => {
     const link = byId[id];
     if (!link) {
+      onDone(false);
       return;
     }
     const current = { ...edits[id], ...overrides };
@@ -167,6 +170,7 @@ const ReagentsSection = ({ testId }) => {
         (link.quantityPerTest != null ? String(link.quantityPerTest) : "") &&
       (current.quantityUnit || "") === (link.quantityUnit || "");
     if (unchanged) {
+      onDone(true);
       return;
     }
     const payload = {
@@ -181,33 +185,13 @@ const ReagentsSection = ({ testId }) => {
       `/rest/test-catalog/${testId}/reagents/${link.reagentId}`,
       JSON.stringify(payload),
       (status) => {
-        if (status >= 200 && status < 300) {
+        const ok = status >= 200 && status < 300;
+        if (ok) {
           setReagents((prev) =>
             prev.map((r) => (r.id === id ? { ...r, ...payload } : r)),
           );
-          if (onDone) {
-            onDone(true);
-            return;
-          }
-          setNotification({
-            kind: "success",
-            text: intl.formatMessage({
-              id: "label.testCatalog.reagents.updated",
-            }),
-          });
-        } else {
-          if (onDone) {
-            onDone(false);
-            return;
-          }
-          setNotification({
-            kind: "error",
-            text: intl.formatMessage({
-              id: "label.testCatalog.reagents.saveError",
-            }),
-            retryId: id,
-          });
         }
+        onDone(ok);
       },
     );
   };
@@ -358,25 +342,22 @@ const ReagentsSection = ({ testId }) => {
 
   return (
     <Stack gap={6} data-testid="reagents-section">
+      {cultureTarget && (
+        <CultureMediaDefaultsModal
+          testId={testId}
+          link={cultureTarget}
+          onClose={() => setCultureTarget(null)}
+          onSaved={() => {
+            setCultureTarget(null);
+            load();
+          }}
+        />
+      )}
       {notification && (
         <InlineNotification
           kind={notification.kind}
           lowContrast
           title={notification.text}
-          actionButtonLabel={
-            notification.retryId
-              ? intl.formatMessage({ id: "label.testCatalog.reagents.retry" })
-              : undefined
-          }
-          onActionButtonClick={
-            notification.retryId
-              ? () => {
-                  const id = notification.retryId;
-                  setNotification(null);
-                  saveRow(id);
-                }
-              : undefined
-          }
           onCloseButtonClick={() => setNotification(null)}
         />
       )}
@@ -484,16 +465,23 @@ const ReagentsSection = ({ testId }) => {
                               invalidText={intl.formatMessage({
                                 id: "label.testCatalog.reagents.unitTooLong",
                               })}
-                              onChange={({ selectedItem }) =>
-                                setEdit(
-                                  link.id,
-                                  "quantityUnit",
-                                  selectedItem || "",
-                                )
-                              }
-                              onInputChange={(text) =>
-                                setEdit(link.id, "quantityUnit", text || "")
-                              }
+                              onChange={({ selectedItem }) => {
+                                if (
+                                  (selectedItem || "") !==
+                                  (e.quantityUnit || "")
+                                ) {
+                                  setEdit(
+                                    link.id,
+                                    "quantityUnit",
+                                    selectedItem || "",
+                                  );
+                                }
+                              }}
+                              onInputChange={(text) => {
+                                if ((text || "") !== (e.quantityUnit || "")) {
+                                  setEdit(link.id, "quantityUnit", text || "");
+                                }
+                              }}
                             />
                           </div>
                         </TableCell>
@@ -503,6 +491,17 @@ const ReagentsSection = ({ testId }) => {
                           </Tag>
                         </TableCell>
                         <TableCell>
+                          {link.microbiologyMedium && (
+                            <Button
+                              kind="ghost"
+                              size="sm"
+                              onClick={() => setCultureTarget(link)}
+                            >
+                              {intl.formatMessage({
+                                id: "microbiology.culture.mediaDefaults",
+                              })}
+                            </Button>
+                          )}
                           <Button
                             kind="ghost"
                             size="sm"

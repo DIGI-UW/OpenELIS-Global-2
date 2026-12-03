@@ -22,6 +22,7 @@ import {
 
 import {
   createAnalyzer,
+  activateAnalyzer,
   getAnalyzer,
   getAnalyzerLabUnits,
   applyAnalyzerMapping,
@@ -33,13 +34,11 @@ import { includesComboBoxText } from "../comboBoxSearch";
 import AnalyzerPageHeader from "../AnalyzerPageHeader";
 import AnalyzerTypeMappingEditor from "../AnalyzerTypeMapping/AnalyzerTypeMappingEditor";
 import AnalyzerAssaysSetup from "./AnalyzerAssaysSetup";
-import AnalyzerConnectionSetup, {
-  needsMappingVerification,
-} from "./AnalyzerConnectionSetup";
+import AnalyzerConnectionSetup from "./AnalyzerConnectionSetup";
 
 import "./AnalyzerSetup.scss";
 
-const SETUP_STEPS = ["instrument", "assays", "verify", "connect"];
+const SETUP_STEPS = ["instrument", "connect", "assays", "verify"];
 
 /**
  * The analyzer setup as its own page: the four steps as a progress indicator
@@ -77,7 +76,6 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
   const [saveError, setSaveError] = useState(false);
   const [bindingSelectionError, setBindingSelectionError] = useState(false);
   const [selectingBinding, setSelectingBinding] = useState(false);
-  const [connectReadiness, setConnectReadiness] = useState(null);
 
   const analyzerId = new URLSearchParams(location.search).get("analyzerId");
 
@@ -299,11 +297,11 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
         search: instrumentParams.toString(),
       });
 
-      const assaysParams = new URLSearchParams(instrumentParams);
-      assaysParams.set("setup", "assays");
+      const connectParams = new URLSearchParams(instrumentParams);
+      connectParams.set("setup", "connect");
       history.push({
         pathname: location.pathname,
-        search: assaysParams.toString(),
+        search: connectParams.toString(),
       });
     };
 
@@ -332,7 +330,7 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     returnTo,
   )}`;
 
-  const continueToConnect = () => {
+  const finishSetup = () => {
     if (!verification.complete || selectingBinding) {
       return;
     }
@@ -356,11 +354,25 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
           return;
         }
         setCandidate(response);
-        const params = new URLSearchParams(location.search);
-        params.set("setup", "connect");
-        history.push({
-          pathname: location.pathname,
-          search: params.toString(),
+        if (
+          response.status === "ACTIVE" &&
+          response.connection?.actualRuntimeState === "ACTIVE"
+        ) {
+          onClose?.({ kind: "updated", name: response.name });
+          return;
+        }
+        setSelectingBinding(true);
+        activateAnalyzer(candidate.id, (result) => {
+          setSelectingBinding(false);
+          if (
+            result?.activated &&
+            result.status === "ACTIVE" &&
+            String(result.analyzerId) === String(candidate.id)
+          ) {
+            onClose?.({ kind: "activated", name: response.name });
+          } else {
+            setBindingSelectionError(result || true);
+          }
         });
       },
     );
@@ -400,13 +412,6 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
   const stepSecondary = (step, state) => {
     if (step === "instrument" && state === "complete" && candidate?.name) {
       return candidate.name;
-    }
-    if (step === "verify" && state === "complete") {
-      return intl.formatMessage({
-        id: needsMappingVerification(connectReadiness)
-          ? "analyzer.setup.verify.summary.stale"
-          : "analyzer.setup.verify.summary",
-      });
     }
     return undefined;
   };
@@ -610,7 +615,7 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                   {intl.formatMessage({
                     id: submitting
                       ? "analyzer.setup.instrument.saving"
-                      : "analyzer.setup.instrument.continue",
+                      : "analyzer.setup.instrument.continueToConnect",
                   })}
                 </Button>
               </div>
@@ -659,12 +664,12 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                     nextAction={{
                       label: intl.formatMessage({
                         id: selectingBinding
-                          ? "analyzer.setup.verify.selecting"
-                          : "analyzer.setup.verify.continue",
+                          ? "analyzer.setup.verify.finishingActivation"
+                          : "analyzer.setup.verify.finishAndActivate",
                       }),
                       icon: ArrowRight,
                       disabled: !verification.complete || selectingBinding,
-                      onClick: continueToConnect,
+                      onClick: finishSetup,
                     }}
                   />
                   {bindingSelectionError && (
@@ -698,13 +703,21 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
           {currentStep === "connect" &&
             (candidate ? (
               <AnalyzerConnectionSetup
+                protocol={selectedType?.protocol}
                 key={`${candidate.id}:${candidate.profileId}:${candidate.profileRevision}`}
                 candidate={candidate}
                 onCandidateChange={setCandidate}
                 onClose={onClose}
                 onVerifyMappings={() => editStep("verify")}
                 onProfileReset={reloadAfterReset}
-                onReadinessChange={setConnectReadiness}
+                onContinue={
+                  candidate.status === "ACTIVE"
+                    ? undefined
+                    : (saved) => {
+                        setCandidate(saved);
+                        editStep("assays");
+                      }
+                }
               />
             ) : (
               <Loading

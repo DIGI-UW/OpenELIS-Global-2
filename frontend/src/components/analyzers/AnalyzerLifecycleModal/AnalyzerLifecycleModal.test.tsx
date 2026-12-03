@@ -5,17 +5,28 @@ import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
-import { deactivateAnalyzer } from "../../../services/analyzerService";
-import AnalyzerLifecycleModal from "./AnalyzerLifecycleModal";
+import {
+  activateAnalyzer,
+  changeAnalyzerUse,
+  deactivateAnalyzer,
+  reactivateAnalyzer,
+} from "../../../services/analyzerService";
+import AnalyzerLifecycleModal, {
+  type AnalyzerLifecycleAction,
+} from "./AnalyzerLifecycleModal";
 
 vi.mock("../../../services/analyzerService", () => ({
+  activateAnalyzer: vi.fn(),
+  changeAnalyzerUse: vi.fn(),
   deactivateAnalyzer: vi.fn(),
+  reactivateAnalyzer: vi.fn(),
 }));
 
-const renderModal = () =>
+const renderModal = (action: AnalyzerLifecycleAction) =>
   render(
     <IntlProvider locale="en" messages={messages}>
       <AnalyzerLifecycleModal
+        action={action}
         analyzer={{ id: "501", name: "GeneXpert - Main Lab" }}
         open
         onClose={vi.fn()}
@@ -36,7 +47,7 @@ describe("AnalyzerLifecycleModal", () => {
         failure: "analyzer.bridge.connection.unreachable",
       }),
     );
-    renderModal();
+    renderModal("deactivate");
 
     await userEvent.click(
       screen.getByRole("button", { name: /Deactivate analyzer$/ }),
@@ -56,7 +67,7 @@ describe("AnalyzerLifecycleModal", () => {
         failure: "Bridge connection does not belong to this analyzer",
       }),
     );
-    renderModal();
+    renderModal("deactivate");
 
     await userEvent.click(
       screen.getByRole("button", { name: /Deactivate analyzer$/ }),
@@ -68,5 +79,69 @@ describe("AnalyzerLifecycleModal", () => {
     expect(
       screen.queryByText("Bridge connection does not belong to this analyzer"),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows its own message when reactivation fails without blockers", async () => {
+    vi.mocked(reactivateAnalyzer).mockImplementation((_id, callback) =>
+      callback({
+        error: "Analyzer not found: 501",
+      } as never),
+    );
+    renderModal("reactivate");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reactivate analyzer" }),
+    );
+
+    expect(
+      await screen.findByText(messages["analyzer.lifecycle.reactivate.error"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Analyzer not found: 501"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("activates through the activation endpoint and shows its own message when that fails", async () => {
+    vi.mocked(activateAnalyzer).mockImplementation((_id, callback) =>
+      callback({ error: "Analyzer not found: 501" } as never),
+    );
+    renderModal("activate");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Activate analyzer" }),
+    );
+
+    expect(activateAnalyzer).toHaveBeenCalledWith("501", expect.any(Function));
+    expect(reactivateAnalyzer).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(messages["analyzer.lifecycle.activate.error"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Analyzer not found: 501"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says to retire an analyzer whose delete is refused because it was used", async () => {
+    vi.mocked(changeAnalyzerUse).mockImplementation((_id, _action, callback) =>
+      callback({
+        changed: false,
+        statusCode: 400,
+        messageKey: "analyzer.lifecycle.error.inUse",
+      }),
+    );
+    renderModal("delete");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Delete analyzer$/ }),
+    );
+
+    expect(changeAnalyzerUse).toHaveBeenCalledWith(
+      "501",
+      "delete",
+      expect.any(Function),
+    );
+    expect(
+      await screen.findByText(messages["analyzer.lifecycle.error.inUse"]),
+    ).toBeInTheDocument();
   });
 });

@@ -154,6 +154,14 @@
   max-width: 40rem;
 }
 
+.analyzer-setup__connect-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: spacing.$spacing-02;
+  margin-top: spacing.$spacing-02;
+}
+
 .analyzer-setup__connect-fields {
   display: grid;
   gap: spacing.$spacing-05;

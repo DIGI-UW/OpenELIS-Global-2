@@ -27,6 +27,7 @@ import { useHistory } from "react-router-dom";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
 import { formatDateOnly } from "../../utils/Utils";
 import { createCycle, createPanel, fetchTests } from "../eqaApi";
+import { SchemeTestsNotice } from "../eqaCommon";
 import { requestFailed } from "../../utils/requestOutcome";
 import {
   downloadLabelSheet,
@@ -43,6 +44,7 @@ import {
   modeBlockers,
   prepBlockers,
 } from "./blindingRules";
+import SearchableSelect from "../../common/SearchableSelect";
 
 const breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -82,6 +84,7 @@ const BlindingWizard = () => {
 
   const [schemes, setSchemes] = useState([]);
   const [tests, setTests] = useState([]);
+  const [testsStatus, setTestsStatus] = useState("loading");
   const [roster, setRoster] = useState([]);
   const [labUsers, setLabUsers] = useState([]);
 
@@ -116,6 +119,7 @@ const BlindingWizard = () => {
   useEffect(() => {
     setRoster([]);
     setTests([]);
+    setTestsStatus("loading");
     if (!cycle.schemeId) {
       return;
     }
@@ -125,6 +129,11 @@ const BlindingWizard = () => {
       if (!current) {
         return;
       }
+      if (schemeTests === null) {
+        setTestsStatus("failed");
+        return;
+      }
+      setTestsStatus("ready");
       const offered = new Set(schemeTests.map((test) => String(test.id)));
       setTests(schemeTests);
       setSamples((rows) =>
@@ -273,7 +282,7 @@ const BlindingWizard = () => {
     const test = tests.find(
       (candidate) => String(candidate.id) === String(testId),
     );
-    return test ? test.name || test.value : testId;
+    return test ? test.name : testId;
   };
 
   const analystName = (systemUserId) => {
@@ -399,21 +408,18 @@ const BlindingWizard = () => {
 
         {step === 0 && (
           <Column lg={16} md={8} sm={4}>
-            <Select
+            <SearchableSelect
               id="inhouse-scheme"
               labelText={intl.formatMessage({ id: "eqa.inhouse.scheme" })}
+              options={schemes.map((scheme) => ({
+                id: String(scheme.id),
+                value: scheme.name,
+              }))}
               value={cycle.schemeId}
-              onChange={(e) => setCycle({ ...cycle, schemeId: e.target.value })}
-            >
-              <SelectItem value="" text="" />
-              {schemes.map((scheme) => (
-                <SelectItem
-                  key={scheme.id}
-                  value={scheme.id}
-                  text={scheme.name}
-                />
-              ))}
-            </Select>
+              onChange={(schemeId) =>
+                setCycle((current) => ({ ...current, schemeId }))
+              }
+            />
             <TextInput
               id="inhouse-cycle-name"
               labelText={intl.formatMessage({ id: "eqa.inhouse.cycleName" })}
@@ -455,17 +461,7 @@ const BlindingWizard = () => {
                 { count: samples.length },
               )}
             </p>
-            {tests.length === 0 && (
-              <InlineNotification
-                kind="warning"
-                lowContrast
-                hideCloseButton
-                title={intl.formatMessage({
-                  id: "eqa.wizard.noSchemeTests",
-                  defaultMessage: "This scheme has no tests a panel can use.",
-                })}
-              />
-            )}
+            <SchemeTestsNotice status={testsStatus} count={tests.length} />
             <Table size="sm">
               <TableHead>
                 <TableRow>
@@ -508,7 +504,7 @@ const BlindingWizard = () => {
                           <SelectItem
                             key={test.id}
                             value={test.id}
-                            text={test.name || test.value}
+                            text={test.name}
                           />
                         ))}
                       </Select>

@@ -1,11 +1,15 @@
 import React from "react";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter, Route } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  loadMessagesForLocale,
+  resolveMessagesForLocale,
+} from "../../../../languages";
 import messages from "../../../../languages/en.json";
 import {
   getFromOpenElisServer,
@@ -75,14 +79,22 @@ const user = (loginName, selectedTestSectionLabUnits = {}) => ({
 
 const rowSelect = (key) => document.getElementById(`select-${key}`);
 
+const REGIONAL_ENGLISH = ["en", "en-US", "en-GB", "en-PG", "en-LK"];
+
 describe("UserAddModify", () => {
+  // Each regional bundle is a separate chunk the app downloads on demand.
+  beforeAll(() => Promise.all(REGIONAL_ENGLISH.map(loadMessagesForLocale)));
+
   let assign;
   let addNotification;
 
-  const renderAt = (path, client = createQueryClient()) =>
+  const renderAt = (path, client = createQueryClient(), locale = "en") =>
     render(
       <MemoryRouter initialEntries={[path]}>
-        <IntlProvider locale="en" messages={messages}>
+        <IntlProvider
+          locale={locale}
+          messages={resolveMessagesForLocale(locale).messages}
+        >
           <QueryClientProvider client={client}>
             <ConfigurationContext.Provider
               value={{
@@ -139,6 +151,32 @@ describe("UserAddModify", () => {
       value: { ...window.location, reload: vi.fn(), assign },
     });
   });
+
+  it.each(REGIONAL_ENGLISH)(
+    "explains unfiltered CSV access in %s without stale administrator-only guidance",
+    async (locale) => {
+      renderAt("/MasterListsPage/userEdit", createQueryClient(), locale);
+      // Expected text comes from the locale's own bundle so Transifex wording
+      // changes don't break the test; what matters is that the current key is
+      // rendered rather than a stale one. The instructions are sibling text
+      // nodes separated by <br>s, so match on content rather than an element.
+      const expected =
+        resolveMessagesForLocale(locale).messages[
+          "systemuserrole.instruction.labUnitRoles"
+        ];
+      expect(expected).toBeTruthy();
+      await waitFor(() =>
+        expect(document.body).toHaveTextContent(expected, {
+          normalizeWhitespace: true,
+        }),
+      );
+      expect(
+        screen.queryByText(
+          /CSV export only Availbale for Global Administrators/,
+        ),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("goes back to the user list without leaving the app", async () => {
     renderAt("/MasterListsPage/userManagement/5");
@@ -258,6 +296,90 @@ describe("UserAddModify", () => {
       expect(document.querySelector(".cds--modal.is-visible")).toBeNull();
       expect(rowSelect(HEMATOLOGY)).toBeNull();
     });
+
+    describe("All Permissions", () => {
+      // The lab unit offers a role outside the four ids the checkbox used to
+      // hardcode, and is not offered two of them.
+      const DATA_MANAGER = "12";
+      const offered = [
+        { elementID: "4", roleId: RECEPTION, roleName: "Reception" },
+        { elementID: "7", roleId: VALIDATION, roleName: "Validation" },
+        { elementID: "12", roleId: DATA_MANAGER, roleName: "Data Manager" },
+      ];
+      const allPermissions = () =>
+        document.getElementById(`all-permissions-${HEMATOLOGY}`);
+      const roleBox = (elementID) =>
+        document.getElementById(`${elementID}-${HEMATOLOGY}`);
+      const offeredBoxes = () => offered.map((role) => roleBox(role.elementID));
+
+      const renderOffering = async (grants, labUnitRoles = offered) => {
+        getFromOpenElisServer.mockImplementation((url, callback) => {
+          if (url.startsWith("/rest/UnifiedSystemUser"))
+            return callback({ ...user("qa_heme", grants), labUnitRoles });
+          if (url.startsWith("/rest/users")) return callback([]);
+          return callback(undefined);
+        });
+        renderAt("/MasterListsPage/userEdit?ID=5-5&startingRecNo=1");
+        await waitFor(() => expect(allPermissions()).not.toBeNull());
+      };
+
+      it("selects every role the lab unit offers", async () => {
+        await renderOffering({ [HEMATOLOGY]: [] });
+
+        await userEvent.click(allPermissions());
+
+        offeredBoxes().forEach((box) => expect(box).toBeChecked());
+        expect(allPermissions()).toBeChecked();
+      });
+
+      it("keeps the roles already selected while adding the missing ones", async () => {
+        await renderOffering({ [HEMATOLOGY]: [DATA_MANAGER] });
+
+        await userEvent.click(allPermissions());
+
+        offeredBoxes().forEach((box) => expect(box).toBeChecked());
+      });
+
+      it("stays unticked while any offered role is unselected", async () => {
+        await renderOffering({ [HEMATOLOGY]: ["4", "5", "7", "10"] });
+
+        expect(roleBox("4")).toBeChecked();
+        expect(roleBox("12")).not.toBeChecked();
+        expect(allPermissions()).not.toBeChecked();
+      });
+
+      it("clears every offered role when it is unticked", async () => {
+        await renderOffering({
+          [HEMATOLOGY]: offered.map((role) => role.roleId),
+        });
+        await waitFor(() => expect(allPermissions()).toBeChecked());
+
+        await userEvent.click(allPermissions());
+
+        offeredBoxes().forEach((box) => expect(box).not.toBeChecked());
+        expect(allPermissions()).not.toBeChecked();
+      });
+
+      it("stays unticked when the lab unit offers no roles", async () => {
+        await renderOffering({ [HEMATOLOGY]: [] }, []);
+
+        expect(allPermissions()).not.toBeChecked();
+      });
+    });
+  });
+
+  it("says the user could not be found instead of showing an empty form", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/UnifiedSystemUser")) return callback(undefined);
+      if (url.startsWith("/rest/users")) return callback([]);
+      return callback(undefined);
+    });
+    renderAt("/MasterListsPage/userEdit?ID=999-888&startingRecNo=1");
+
+    expect(
+      await screen.findByTestId("user-not-found", {}, { timeout: 10000 }),
+    ).toHaveTextContent("This user could not be found.");
+    expect(document.getElementById("login-name")).toBeNull();
   });
 
   describe("login name", () => {
@@ -289,6 +411,24 @@ describe("UserAddModify", () => {
       expect(
         screen.getByText(messages["notification.invalid.loginName"]),
       ).toBeVisible();
+    });
+  });
+
+  describe("password", () => {
+    it("marks a password the server would refuse as invalid (OGC-1545 walk)", async () => {
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] });
+      await waitFor(() =>
+        expect(document.getElementById("login-password")).not.toBeNull(),
+      );
+      const password = document.getElementById("login-password");
+
+      await userEvent.clear(password);
+      await userEvent.type(password, "abc-def*1");
+      expect(password).toHaveAttribute("data-invalid", "true");
+
+      await userEvent.clear(password);
+      await userEvent.type(password, "abc_def*1");
+      expect(password).not.toHaveAttribute("data-invalid");
     });
   });
 
@@ -329,6 +469,73 @@ describe("UserAddModify", () => {
 
       expect(notification.kind).toBe("error");
       expect(notification.message).toBe(messages["server.error.msg"]);
+    });
+
+    it("names why the server refused the save (OGC-1545)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({
+          forward: "unifiedSystemUserDefinition",
+          errorKey: "errors.loginName.duplicated",
+          error:
+            "Login name, qa_heme, is already in use.  Please select another.",
+          statusCode: 400,
+        }),
+      );
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] });
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+
+      const notification = await save();
+
+      expect(notification.kind).toBe("error");
+      expect(notification.message).toBe(
+        "Login name, qa_heme, is already in use.  Please select another.",
+      );
+    });
+
+    it("shows the server's charset refusal under Login Name until the login changes (OGC-1593)", async () => {
+      const refusal = "Login name may only contain these characters: a-z ._@-";
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({
+          forward: "unifiedSystemUserDefinition",
+          errorKey: "errors.loginName.charset",
+          error: refusal,
+          statusCode: 400,
+        }),
+      );
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] });
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+
+      const notification = await save();
+
+      expect(notification.message).toBe(refusal);
+      const login = document.getElementById("login-name");
+      expect(login).toHaveAttribute("data-invalid", "true");
+      expect(screen.getByText(refusal)).toBeInTheDocument();
+
+      await userEvent.type(login, "x");
+      expect(screen.queryByText(refusal)).not.toBeInTheDocument();
+    });
+
+    it("sends one save for a double click while the first is in flight (OGC-1545 review)", async () => {
+      let answer;
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) => {
+        answer = cb;
+      });
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] });
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+
+      const saveButton = screen.getByRole("button", { name: "Save" });
+      fireEvent.click(saveButton);
+      fireEvent.click(saveButton);
+
+      expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(1);
+      act(() => answer({ forward: "redirect:/UnifiedSystemUser" }));
     });
 
     it("does not report success when the server refuses the save", async () => {

@@ -21,6 +21,23 @@ export async function showSample(page: Page, accession: string) {
   return detail;
 }
 
+/** Opens a result row's details, where its note is. */
+export async function openDetails(page: Page, rowId: string) {
+  await page
+    .getByTestId(`result-row-${rowId}`)
+    .getByRole("button", { name: "Details" })
+    .click();
+}
+
+/** Clears every decision on the sample in view, from the menu in its header. */
+export async function clearDecisions(page: Page) {
+  await page
+    .getByTestId("sample-detail")
+    .getByRole("button", { name: "More decisions for this sample" })
+    .click();
+  await page.getByRole("menuitem", { name: "Clear decisions" }).click();
+}
+
 /**
  * What the lab sees saved for one component of an ordered test, or for the
  * test itself when no component is named, read as the Results screen does.
@@ -118,11 +135,7 @@ export async function acceptAll(
     for (const row of rows) await expect(box(row)).toBeAttached();
     for (const row of rows) {
       if (note) {
-        // The note sits in the row's details.
-        await page
-          .getByTestId(`result-row-${row.id}`)
-          .getByRole("button", { name: "Details" })
-          .click();
+        await openDetails(page, row.id);
         await page.locator(`[id="resultList${row.id}.note"]`).fill(note);
       }
       if (!(await box(row).isChecked())) {

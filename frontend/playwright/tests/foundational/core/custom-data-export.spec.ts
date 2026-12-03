@@ -479,7 +479,7 @@ test("switching to a report without optional filters cannot retain a hidden test
   await page
     .getByRole("button", { name: "Next: Set Filters", exact: true })
     .click();
-  for (const name of [/^Lab sections/, /^Tests/, /^Result statuses/])
+  for (const name of [/^Lab units/, /^Tests/, /^Result statuses/])
     await expect(page.getByRole("combobox", { name })).toHaveCount(0);
   await expect(
     page.getByText(
@@ -1416,7 +1416,7 @@ test("menu administration saves database icons and identifies instance-controlle
   });
   await expect(
     form.getByText(
-      "Update menu visibility, section headings and icons. Settings managed by this instance are read-only here.",
+      "Update menu visibility, section headings and icons. A change made here stays when the menu configuration file is applied again at the next start.",
     ),
   ).toBeVisible();
   await form
@@ -1480,13 +1480,14 @@ test("menu administration saves database icons and identifies instance-controlle
     .getByTestId("menu-settings-menu_reports")
     .getByRole("button", { name: "Reports", exact: true })
     .click();
+  // The instance file seeded this menu's icon; it can still be edited here.
   const managed = page.getByTestId("menu-fields-menu_reports");
-  await expect(
-    managed.getByRole("combobox", { name: "Icon", exact: true }),
-  ).toBeDisabled();
-  await expect(
-    managed.getByText("Managed by instance configuration"),
-  ).toHaveCount(2);
+  const seededIcon = managed.getByRole("combobox", {
+    name: "Icon",
+    exact: true,
+  });
+  await expect(seededIcon).toBeEnabled();
+  await expect(seededIcon).toHaveValue("reports");
 });
 
 for (const viewport of [
@@ -1575,7 +1576,7 @@ for (const viewport of [
     expect(returned.map((row) => row.slice(4))).toEqual([
       [
         "Synthetic Reference Lab",
-        "Viral Load",
+        "Viral Load(Whole Blood)",
         "2026-05-07",
         "450",
         "2026-05-08",
@@ -1583,7 +1584,7 @@ for (const viewport of [
       ],
       [
         "Synthetic Reference Lab",
-        "Viral Load",
+        "Viral Load(Whole Blood)",
         "2026-05-07",
         "450",
         "2026-05-09",
@@ -1595,7 +1596,7 @@ for (const viewport of [
       "",
       "",
       "Synthetic Reference Lab",
-      "Viral Load",
+      "Viral Load(Whole Blood)",
       "2026-05-07",
       "",
       "",
@@ -1685,7 +1686,7 @@ test("Non-Conformance preserves event dates, recorded fallbacks and independent 
   const available = page.getByRole("region", { name: "Available fields" });
   await expect(
     available.getByRole("button", {
-      name: "Non-Conformance / Rejections",
+      name: "Nonconformity / Rejections",
       exact: true,
     }),
   ).toHaveAttribute("aria-expanded", "false");

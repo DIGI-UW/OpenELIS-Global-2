@@ -26,9 +26,15 @@ const tubeName = (intl, placement, tubeId) => {
 };
 
 /** The placement state as a tag, on its own. */
-export const PlacementStateTag = ({ placement }) => (
+export const PlacementStateTag = ({ placement, awaitingSpecimen = false }) => (
   <Tag type={TAG_TYPE[placement.state] || "gray"} size="sm">
-    <FormattedMessage id={`analyzer.placement.state.${placement.state}`} />
+    <FormattedMessage
+      id={
+        awaitingSpecimen
+          ? "analyzer.placement.state.AWAITING_SPECIMEN"
+          : `analyzer.placement.state.${placement.state}`
+      }
+    />
   </Tag>
 );
 
@@ -108,15 +114,22 @@ const PlacementNotice = ({
     : "";
   const candidates = placement.analyses || [];
   const ambiguous = placement.state === "MULTI_TUBE";
-  const reasonId =
-    ambiguous && candidates.length === 0
+  const needsSpecimen = row.importIssueReason === "awaiting_specimen";
+  const reasonId = needsSpecimen
+    ? placement.state === "NEW_SAMPLE"
+      ? "analyzer.placement.reason.NEW_SAMPLE_AWAITING_SPECIMEN"
+      : "analyzer.placement.reason.AWAITING_SPECIMEN"
+    : ambiguous && candidates.length === 0
       ? "analyzer.placement.reason.MULTI_TUBE_NO_ANALYSIS"
       : `analyzer.placement.reason.${placement.state}`;
   return (
     <div className="placementNotice" data-testid={`placement-${row.id}`}>
       {showState && (
         <div className="placementNotice__state">
-          <PlacementStateTag placement={placement} />
+          <PlacementStateTag
+            placement={placement}
+            awaitingSpecimen={needsSpecimen}
+          />
           <span>
             <FormattedMessage
               id={reasonId}

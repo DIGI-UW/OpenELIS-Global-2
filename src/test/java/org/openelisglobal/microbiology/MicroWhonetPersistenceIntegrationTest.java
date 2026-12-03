@@ -16,6 +16,8 @@ import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.eqa.service.SampleEQAService;
+import org.openelisglobal.eqa.valueholder.SampleEQA;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetExportRunDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
@@ -66,6 +68,9 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
     private MicroWhonetDatasetService datasetService;
 
     @Autowired
+    private SampleEQAService sampleEQAService;
+
+    @Autowired
     private MicroCaseDAO caseDAO;
 
     @Autowired
@@ -80,70 +85,32 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
     @PersistenceContext
     private EntityManager entityManager;
 
+    private String scenarioActor;
+
     @Before
     @Override
     public void setUp() throws Exception {
         super.setUp();
+        scenarioActor = fixtures.createScenarioActor();
         fixtures.ensureRequiredWorkflowStatuses();
+        fixtures.ensureCultureAtmosphere();
     }
 
     @Test
     public void serviceCreatedFinalCaseIsSelectedAndExportAuditRoundTrips() throws Exception {
-        String performedBy = fixtures.defaultUserId();
-        MicrobiologyUatScenarioRequestForm request = new MicrobiologyUatScenarioRequestForm();
-        request.scenario = "M4";
-        request.scenarioKey = "integration-m4-" + UUID.randomUUID();
-        MicrobiologyUatScenarioForm scenario = uatScenarioService.provision(request, performedBy);
-
+        String performedBy = scenarioActor;
         Timestamp collectionDate = Timestamp.valueOf("2026-07-12 09:00:00");
-        SampleItem sampleItem = sampleItemService.get(scenario.sampleItemId);
-        sampleItem.setCollectionDate(collectionDate);
-        sampleItem.setSysUserId(performedBy);
-        sampleItemService.update(sampleItem);
-
-        TypeOfSample sampleType = typeOfSampleService.get(scenario.sampleTypeId);
-        sampleType.setWhonetCode("BLD");
-        sampleType.setSysUserId(performedBy);
-        typeOfSampleService.update(sampleType);
-
-        MicroIsolate isolate = isolateService.createIsolate(scenario.caseId, "WHONET-INTEGRATION", "Gram negative rods",
-                "Lactose fermenting colonies", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, performedBy);
-        isolateService.updateIdentification(isolate.getId(), scenario.organismId, "Reference organism (integration)",
-                MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
-                "MALDI_TOF", new BigDecimal("99.5"), performedBy);
-        MicroAstRun run = astService.startRun(isolate.getId(), scenario.astPanelId, scenario.activeBreakpointStandardId,
-                performedBy);
-        astService.getPanelAntibiotics(scenario.astPanelId).forEach(ordered -> astService.recordReading(run.getId(),
-                ordered.getAntibioticId(), MicroAstMethod.MIC, new BigDecimal("4"), performedBy));
-        astService.reviewRun(run.getId(), performedBy);
-        MicroCase released = reportReleaseService.releaseFinal(scenario.caseId, performedBy);
-
-        // V1 retirement left the workflow_type column readable only for this
-        // export selection, with no application writer left: stamp the stored
-        // V1 value directly to stand in for a legacy bacteriology row.
-        entityManager.createQuery("update MicroCase c set c.workflowType = 'BACTERIOLOGY' where c.id = :id")
-                .setParameter("id", released.getId()).executeUpdate();
-        entityManager.flush();
-        entityManager.refresh(released);
+        MicrobiologyUatScenarioForm scenario = releasedCase(collectionDate);
+        MicroCase released = caseDAO.get(scenario.caseId).orElseThrow();
 
         assertTrue(released.getClosedAt().after(new Timestamp(collectionDate.getTime() + 1_000)));
-        assertEquals(List.of(released), caseDAO.getFinalizedBacteriologyByCollectionDateRange(collectionDate,
+        assertEquals(List.of(released), caseDAO.getFinalizedByCollectionDateRange(collectionDate,
                 new Timestamp(collectionDate.getTime() + 1_000)));
-        assertFalse(caseDAO.getFinalizedBacteriologyByCollectionDateRange(
-                new Timestamp(collectionDate.getTime() - 1_000), collectionDate).contains(released));
+        assertFalse(caseDAO
+                .getFinalizedByCollectionDateRange(new Timestamp(collectionDate.getTime() - 1_000), collectionDate)
+                .contains(released));
 
-        LocalDate exportDate = collectionDate.toLocalDateTime().toLocalDate();
-        MicroWhonetExportQueryForm exportQuery = new MicroWhonetExportQueryForm();
-        exportQuery.from = exportDate.toString();
-        exportQuery.to = exportDate.toString();
-        exportQuery.specimen = List.of(scenario.sampleTypeId);
-        exportQuery.organism = List.of(scenario.organismId);
-        exportQuery.significance = List.of(MicroIsolateSignificance.CLINICALLY_SIGNIFICANT.name());
-        exportQuery.includeUnspecified = true;
-        exportQuery.dedup = "FIRST_ISOLATE_7_DAY";
-        exportQuery.page = 1;
-        exportQuery.pageSize = 20;
-
+        MicroWhonetExportQueryForm exportQuery = exportQuery(scenario, collectionDate);
         WHONetReportServiceImpl reportService = new WHONetReportServiceImpl(datasetService, exportRunDAO);
         MicroWhonetPreviewForm preview = reportService.previewMicrobiologyExport(exportQuery);
         assertTrue(preview.rows.stream().anyMatch(row -> scenario.accessionNumber.equals(row.accessionNumber)));
@@ -169,8 +136,79 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
     }
 
     @Test
+    public void anEqaPanelCaseIsLeftOutOfTheWhonetPreview() {
+        Timestamp collectionDate = Timestamp.valueOf("2026-07-13 09:00:00");
+        MicrobiologyUatScenarioForm scenario = releasedCase(collectionDate);
+        MicroWhonetExportQueryForm exportQuery = exportQuery(scenario, collectionDate);
+        WHONetReportServiceImpl reportService = new WHONetReportServiceImpl(datasetService, exportRunDAO);
+        assertTrue(reportService.previewMicrobiologyExport(exportQuery).rows.stream()
+                .anyMatch(row -> scenario.accessionNumber.equals(row.accessionNumber)));
+
+        SampleEQA eqa = new SampleEQA();
+        eqa.setSampleId(Long.valueOf(caseDAO.get(scenario.caseId).orElseThrow().getSampleId()));
+        eqa.setIsEqaSample(true);
+        eqa.setSysUserId(scenarioActor);
+        sampleEQAService.insert(eqa);
+
+        MicroWhonetPreviewForm preview = reportService.previewMicrobiologyExport(exportQuery);
+        assertTrue(preview.rows.stream().noneMatch(row -> scenario.accessionNumber.equals(row.accessionNumber)));
+        assertEquals(0, preview.totalCases);
+    }
+
+    private MicrobiologyUatScenarioForm releasedCase(Timestamp collectionDate) {
+        String performedBy = scenarioActor;
+        MicrobiologyUatScenarioRequestForm request = new MicrobiologyUatScenarioRequestForm();
+        request.scenario = "M4";
+        request.scenarioKey = "integration-m4-" + UUID.randomUUID();
+        MicrobiologyUatScenarioForm scenario = uatScenarioService.provision(request, performedBy);
+
+        SampleItem sampleItem = sampleItemService.get(scenario.sampleItemId);
+        sampleItem.setCollectionDate(collectionDate);
+        sampleItem.setSysUserId(performedBy);
+        sampleItemService.update(sampleItem);
+
+        TypeOfSample sampleType = typeOfSampleService.get(scenario.sampleTypeId);
+        sampleType.setWhonetCode("BLD");
+        sampleType.setSysUserId(performedBy);
+        typeOfSampleService.update(sampleType);
+
+        MicroIsolate isolate = isolateService.createIsolate(scenario.caseId, "WHONET-INTEGRATION", "Gram negative rods",
+                "Lactose fermenting colonies", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, performedBy);
+        isolateService.updateIdentification(isolate.getId(), scenario.organismId, "Reference organism (integration)",
+                MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                "MALDI_TOF", new BigDecimal("99.5"), performedBy);
+        fixtures.prepareAstCase(caseDAO.get(scenario.caseId).orElseThrow(), performedBy);
+        MicroAstRun run = astService.startRun(isolate.getId(), scenario.astPanelId, scenario.activeBreakpointStandardId,
+                performedBy);
+        astService.getPanelAntibiotics(scenario.astPanelId).forEach(ordered -> astService.recordReading(run.getId(),
+                ordered.getAntibioticId(), MicroAstMethod.MIC, new BigDecimal("4"), performedBy));
+        astService.reviewRun(run.getId(), performedBy);
+        fixtures.prepareFinalCase(caseDAO.get(scenario.caseId).orElseThrow(), performedBy);
+        reportReleaseService.releaseFinal(scenario.caseId, performedBy);
+
+        entityManager.flush();
+        entityManager.clear();
+        return scenario;
+    }
+
+    private MicroWhonetExportQueryForm exportQuery(MicrobiologyUatScenarioForm scenario, Timestamp collectionDate) {
+        LocalDate exportDate = collectionDate.toLocalDateTime().toLocalDate();
+        MicroWhonetExportQueryForm exportQuery = new MicroWhonetExportQueryForm();
+        exportQuery.from = exportDate.toString();
+        exportQuery.to = exportDate.toString();
+        exportQuery.specimen = List.of(scenario.sampleTypeId);
+        exportQuery.organism = List.of(scenario.organismId);
+        exportQuery.significance = List.of(MicroIsolateSignificance.CLINICALLY_SIGNIFICANT.name());
+        exportQuery.includeUnspecified = true;
+        exportQuery.dedup = "FIRST_ISOLATE_7_DAY";
+        exportQuery.page = 1;
+        exportQuery.pageSize = 20;
+        return exportQuery;
+    }
+
+    @Test
     public void independentWhonetScenariosCreateDistinctSchemaValidSampleTypes() {
-        String performedBy = fixtures.defaultUserId();
+        String performedBy = scenarioActor;
         MicrobiologyUatScenarioRequestForm request = new MicrobiologyUatScenarioRequestForm();
         request.scenario = "M4";
         request.scenarioKey = "integration-m4-first-" + UUID.randomUUID();
