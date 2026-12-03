@@ -8,6 +8,7 @@ import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.microbiology.service.MicroReferenceConflictException;
 import org.openelisglobal.microbiology.service.MicroReleaseBlockedException;
 import org.openelisglobal.microbiology.service.MicroWhonetExportBlockedException;
+import org.openelisglobal.sampleacceptance.service.SampleAcceptanceBlockedException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -24,6 +25,13 @@ public class MicrobiologyRestExceptionHandler {
             org.springframework.security.access.AccessDeniedException exception) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(Map.of("status", 403, "error", "MICROBIOLOGY_ACCESS_DENIED"));
+    }
+
+    @ExceptionHandler(SampleAcceptanceBlockedException.class)
+    public ResponseEntity<Map<String, Object>> handleSpecimenRejectionBlocked(
+            SampleAcceptanceBlockedException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
+                "SPECIMEN_REJECTION_BLOCKED", "message", exception.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
