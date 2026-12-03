@@ -112,7 +112,7 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
     @Test
     public void aReadingEnteredInErrorReachesNoLiveReaderButKeepsItsPlaceInTheSequence() {
         var run = start();
-        var correct = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
+        var replaced = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
         var mistyped = readings.get(ast.recordReading(run.getId(), drug, new BigDecimal("44"), actor).getId())
                 .orElseThrow();
         mistyped.setEnteredInErrorAt(new Timestamp(System.currentTimeMillis()));
@@ -122,10 +122,10 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         em.flush();
         em.clear();
 
-        assertEquals(List.of(correct.getId()), ids(ast.getReadingsForRun(run.getId())));
-        assertEquals(List.of(correct.getId()), ids(ast.latestReadings(run.getId())));
-        assertEquals(List.of(correct.getId()), ids(choices.latest(run.getId())));
-        assertEquals(List.of(correct.getId(), mistyped.getId()), ids(readings.getAllByRunId(run.getId())));
+        assertEquals(List.of(), ids(ast.getReadingsForRun(run.getId())));
+        assertEquals(List.of(), ids(ast.latestReadings(run.getId())));
+        assertEquals(List.of(), ids(choices.latest(run.getId())));
+        assertEquals(List.of(replaced.getId(), mistyped.getId()), ids(readings.getAllByRunId(run.getId())));
 
         var next = ast.recordReading(run.getId(), drug, new BigDecimal("8"), actor);
         assertTrue(next.getEntrySequence() > mistyped.getEntrySequence());
@@ -207,6 +207,62 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
                 + " marked as entered in error: Typed 44 instead of 4", activity.getNote());
         var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(activity.getStructuredData());
         assertEquals(second.getId(), data.get("isolateId").asText());
+    }
+
+    @Test
+    public void markingTheCurrentReadingNeverBringsTheReplacedOneBack() {
+        var run = start();
+        ast.recordReading(run.getId(), drug, new BigDecimal("64"), actor);
+        var current = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
+
+        mark(current, "Wrong agent row");
+        em.flush();
+        em.clear();
+        assertEquals(List.of(), ids(ast.latestReadings(run.getId())));
+        assertEquals(List.of(), ids(choices.latest(run.getId())));
+        assertTrue(whonetReadiness.getReadiness(microCase.getId()).blockers.contains("AST_RESULT_REQUIRED"));
+        assertEquals("AST_ORDERED_RESULTS_INCOMPLETE", conflict(() -> ast.reviewRun(run.getId(), actor)));
+        assertEquals(List.of(), ids(choices.getSelectedReadings(isolate)));
+    }
+
+    @Test
+    public void markingAReplacedReadingLeavesTheCurrentOne() {
+        var run = start();
+        var replaced = ast.recordReading(run.getId(), drug, new BigDecimal("64"), actor);
+        var current = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
+        mark(replaced, "Typed 64 instead of 4");
+        em.flush();
+        em.clear();
+        assertNotNull(readings.get(replaced.getId()).orElseThrow().getEnteredInErrorAt());
+        assertEquals(List.of(current.getId()), ids(ast.latestReadings(run.getId())));
+    }
+
+    @Test
+    public void aValueTypedAfterMarkingBecomesCurrentAndTheReplacedOneStaysOut() {
+        var run = start();
+        var replaced = ast.recordReading(run.getId(), drug, new BigDecimal("64"), actor);
+        mark(ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor), "Wrong agent row");
+        var retyped = ast.recordReading(run.getId(), drug, new BigDecimal("8"), actor);
+        em.flush();
+        em.clear();
+        assertEquals(List.of(retyped.getId()), ids(ast.latestReadings(run.getId())));
+        assertFalse(ids(ast.getReadingsForRun(run.getId())).contains(replaced.getId()));
+        ast.reviewRun(run.getId(), actor);
+        em.flush();
+        em.clear();
+        assertEquals(List.of(retyped.getId()), ids(choices.getSelectedReadings(isolate)));
+    }
+
+    @Test
+    public void markingAMiddleReadingLeavesTheNewerOneCurrent() {
+        var run = start();
+        ast.recordReading(run.getId(), drug, new BigDecimal("64"), actor);
+        var middle = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
+        var newest = ast.recordReading(run.getId(), drug, new BigDecimal("2"), actor);
+        mark(middle, "Typed 4 instead of 2");
+        em.flush();
+        em.clear();
+        assertEquals(List.of(newest.getId()), ids(ast.latestReadings(run.getId())));
     }
 
     @Test
