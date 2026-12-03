@@ -52,5 +52,5 @@ public class MicroAstRunForm {
     public boolean intrinsicContradiction;
     public List<MicroAstRunAntibioticForm> orderedAntibiotics = new ArrayList<>();
     public List<MicroAstReadingForm> readings = new ArrayList<>();
-    public List<MicroAstReadingForm> enteredInError = new ArrayList<>();
+    public List<MicroAstReadingForm> history = new ArrayList<>();
 }

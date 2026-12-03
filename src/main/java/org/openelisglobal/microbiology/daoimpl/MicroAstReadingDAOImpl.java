@@ -17,11 +17,16 @@ public class MicroAstReadingDAOImpl extends BaseDAOImpl<MicroAstReading, String>
         super(MicroAstReading.class);
     }
 
+    // A reading entered in error voids itself and every older reading of its drug.
+    private static final String NOT_VOIDED = "not exists (from MicroAstReading v where v.astRunId = r.astRunId"
+            + " and v.antibioticId = r.antibioticId and v.entrySequence >= r.entrySequence"
+            + " and v.enteredInErrorAt is not null)";
+
     @Override
     @Transactional(readOnly = true)
     public List<MicroAstReading> getByRunId(String runId) {
         Query<MicroAstReading> query = entityManager.unwrap(Session.class)
-                .createQuery("from MicroAstReading r where r.astRunId = :runId and r.enteredInErrorAt is null"
+                .createQuery("from MicroAstReading r where r.astRunId = :runId and " + NOT_VOIDED
                         + " order by r.entrySequence, r.createdAt, r.id", MicroAstReading.class);
         query.setParameter("runId", runId);
         return query.list();
@@ -32,13 +37,12 @@ public class MicroAstReadingDAOImpl extends BaseDAOImpl<MicroAstReading, String>
     public List<MicroAstReading> getSelectedByRunIds(List<String> runIds) {
         if (runIds == null || runIds.isEmpty())
             return List.of();
-        return entityManager
-                .createQuery("select r from MicroAstReading r, MicroAstReportChoice c, MicroAstRun a, MicroIsolate i "
+        return entityManager.createQuery(
+                "select r from MicroAstReading r, MicroAstReportChoice c, MicroAstRun a, MicroIsolate i "
                         + "where c.readingId=r.id and c.antibioticId=r.antibioticId and c.isolateId=a.isolateId "
                         + "and a.id=r.astRunId and i.id=a.isolateId and i.cancelledAt is null and a.status='REVIEWED' "
-                        + "and r.enteredInErrorAt is null "
-                        + "and r.astRunId in (:runIds) order by r.astRunId,r.entrySequence", MicroAstReading.class)
-                .setParameter("runIds", runIds).getResultList();
+                        + "and " + NOT_VOIDED + " and r.astRunId in (:runIds) order by r.astRunId,r.entrySequence",
+                MicroAstReading.class).setParameter("runIds", runIds).getResultList();
     }
 
     @Override

@@ -702,36 +702,9 @@ export default function CaseAstWorkspace({
                           )}
                         </p>
                         {run.attemptReason && <p>{run.attemptReason}</p>}
-                        {run.readings.map((reading) => (
-                          <div key={reading.id}>
-                            <p>
-                              {
-                                run.orderedAntibiotics.find(
-                                  (a) =>
-                                    a.antibioticId === reading.antibioticId,
-                                )?.antibioticName
-                              }
-                              : {reading.rawText ?? reading.rawValue}{" "}
-                              {reading.units} ·{" "}
-                              {t(`interpretation.${reading.interpretation}`)} ·{" "}
-                              {labTimestamp(reading.createdAt)}
-                            </p>
-                            {reading.overrideHistory.map((event) => (
-                              <p key={event.id}>
-                                {event.performedByDisplay} ·{" "}
-                                {t(
-                                  `interpretation.${event.fromInterpretation}`,
-                                )}{" "}
-                                →{" "}
-                                {t(`interpretation.${event.toInterpretation}`)}:{" "}
-                                {event.reason}
-                              </p>
-                            ))}
-                          </div>
-                        ))}
-                        {(run.enteredInError || []).map((reading) => (
-                          <p key={reading.id}>
-                            <s>
+                        {(run.history || []).map((reading) => {
+                          const value = (
+                            <>
                               {
                                 run.orderedAntibiotics.find(
                                   (a) =>
@@ -740,13 +713,52 @@ export default function CaseAstWorkspace({
                               }
                               : {reading.rawText ?? reading.rawValue}{" "}
                               {reading.units}
-                            </s>{" "}
-                            · {t("enteredInError")}:{" "}
-                            {reading.enteredInErrorReason} ·{" "}
-                            {reading.enteredInErrorByDisplay} ·{" "}
-                            {labTimestamp(reading.enteredInErrorAt)}
-                          </p>
-                        ))}
+                            </>
+                          );
+                          return reading.enteredInErrorAt ? (
+                            <p key={reading.id}>
+                              <s>{value}</s> · {t("enteredInError")}:{" "}
+                              {reading.enteredInErrorReason} ·{" "}
+                              {reading.enteredInErrorByDisplay} ·{" "}
+                              {labTimestamp(reading.enteredInErrorAt)}
+                            </p>
+                          ) : (
+                            <div key={reading.id}>
+                              <p>
+                                {value} ·{" "}
+                                {t(`interpretation.${reading.interpretation}`)}{" "}
+                                · {labTimestamp(reading.createdAt)}
+                              </p>
+                              {reading.overrideHistory.map((event) => (
+                                <p key={event.id}>
+                                  {event.performedByDisplay} ·{" "}
+                                  {t(
+                                    `interpretation.${event.fromInterpretation}`,
+                                  )}{" "}
+                                  →{" "}
+                                  {t(
+                                    `interpretation.${event.toInterpretation}`,
+                                  )}
+                                  : {event.reason}
+                                </p>
+                              ))}
+                              {canEnter &&
+                                reading.source === "MANUAL_ENTRY" &&
+                                ![
+                                  "REVIEWED",
+                                  "INVALIDATED",
+                                  "CANCELLED",
+                                  "RERUN_REQUIRED",
+                                ].includes(run.status) &&
+                                button(
+                                  "entered-in-error",
+                                  isolate,
+                                  run,
+                                  reading,
+                                )}
+                            </div>
+                          );
+                        })}
                       </AccordionItem>
                     </Accordion>
                   </Stack>

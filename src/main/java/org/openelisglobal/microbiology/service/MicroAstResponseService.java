@@ -56,15 +56,15 @@ public class MicroAstResponseService {
         }
         Map<String, String> userDisplayById = new java.util.HashMap<>();
         for (MicroAstReading reading : astService.getReadingHistoryForRun(run.getId())) {
-            if (reading.getEnteredInErrorAt() == null)
-                continue;
             MicroAstReadingForm entry = toReadingForm(reading, overrideHistory);
-            entry.enteredInErrorAt = reading.getEnteredInErrorAt();
-            entry.enteredInErrorBy = reading.getEnteredInErrorBy();
-            entry.enteredInErrorByDisplay = MicrobiologyUserDisplayResolver.resolve(systemUserService,
-                    reading.getEnteredInErrorBy(), userDisplayById);
-            entry.enteredInErrorReason = reading.getEnteredInErrorReason();
-            form.enteredInError.add(entry);
+            if (reading.getEnteredInErrorAt() != null) {
+                entry.enteredInErrorAt = reading.getEnteredInErrorAt();
+                entry.enteredInErrorBy = reading.getEnteredInErrorBy();
+                entry.enteredInErrorByDisplay = MicrobiologyUserDisplayResolver.resolve(systemUserService,
+                        reading.getEnteredInErrorBy(), userDisplayById);
+                entry.enteredInErrorReason = reading.getEnteredInErrorReason();
+            }
+            form.history.add(entry);
         }
         return form;
     }

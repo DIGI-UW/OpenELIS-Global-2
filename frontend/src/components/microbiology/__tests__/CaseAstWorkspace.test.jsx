@@ -1275,7 +1275,7 @@ it("marks a manual reading entered in error with a required reason", async () =>
 
 it("keeps a reading entered in error in the run history, struck through with its reason", async () => {
   const data = workspace("IN_PROGRESS");
-  data.isolates[0].runs[0].enteredInError = [
+  data.isolates[0].runs[0].history = [
     {
       ...reading("r-x", "a", 44),
       enteredInErrorReason: "Typed 44 instead of 4",
@@ -1289,4 +1289,35 @@ it("keeps a reading entered in error in the run history, struck through with its
   expect(entry).toHaveTextContent("Lab Tech");
   expect(entry).toHaveTextContent(/2026 \d\d:\d\d/);
   expect(entry.querySelector("s")).toHaveTextContent("Ampicillin: 44 ug/mL");
+});
+
+it("offers to mark a replaced manual reading entered in error from the run history", async () => {
+  const data = workspace("IN_PROGRESS");
+  const replaced = { ...reading("r-old", "a", 64), source: "MANUAL_ENTRY" };
+  const current = { ...reading("r-new", "a", 4), source: "MANUAL_ENTRY" };
+  data.isolates[0].runs[0].readings = [replaced, current];
+  data.isolates[0].runs[0].history = [replaced, current];
+  const service = show(data);
+  fireEvent.click(await screen.findByText(t("history")));
+  const row = screen.getByText(/Ampicillin: 64 ug\/mL/).parentElement;
+  fireEvent.click(
+    within(row).getByRole("button", { name: t("action.entered-in-error") }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(within(modal).getByLabelText(/^Reason/), {
+    target: { value: "Typed 64 instead of 4" },
+  });
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  );
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "entered-in-error",
+        readingId: "r-old",
+      }),
+      false,
+    ),
+  );
 });
