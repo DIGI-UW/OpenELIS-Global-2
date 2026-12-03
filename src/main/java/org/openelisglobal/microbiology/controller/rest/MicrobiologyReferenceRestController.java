@@ -14,7 +14,6 @@ import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointStandard;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroPatientOrigin;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,13 +30,13 @@ public class MicrobiologyReferenceRestController extends BaseRestController {
 
     private final MicrobiologyReferenceService referenceService;
     private final MicroBreakpointService breakpointService;
-    @Autowired
-    private MicroQcRangeService qcRanges;
+    private final MicroQcRangeService qcRanges;
 
     public MicrobiologyReferenceRestController(MicrobiologyReferenceService referenceService,
-            MicroBreakpointService breakpointService) {
+            MicroBreakpointService breakpointService, MicroQcRangeService qcRanges) {
         this.referenceService = referenceService;
         this.breakpointService = breakpointService;
+        this.qcRanges = qcRanges;
     }
 
     @GetMapping("/ast-panels")

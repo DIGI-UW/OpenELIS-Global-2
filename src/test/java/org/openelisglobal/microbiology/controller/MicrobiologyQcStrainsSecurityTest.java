@@ -70,8 +70,8 @@ public class MicrobiologyQcStrainsSecurityTest extends SecuritySliceMockMvcTest 
         }
 
         @Bean
-        MicrobiologyReferenceRestController microbiologyReferenceRestController() {
-            return new MicrobiologyReferenceRestController(null, null);
+        MicrobiologyReferenceRestController microbiologyReferenceRestController(MicroQcRangeService qcRanges) {
+            return new MicrobiologyReferenceRestController(null, null, qcRanges);
         }
     }
 }
