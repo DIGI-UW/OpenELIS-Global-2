@@ -20,7 +20,8 @@ public class MicroQcRangeService {
 
     public Optional<MicroQcRange> find(String qcStrain, String antibioticId, MicroAstMethod method, String diskContent,
             String standardId) {
-        return ranges.find(trimToNull(qcStrain), antibioticId, method.name(), trimToNull(diskContent), standardId);
+        return ranges.find(trimToNull(qcStrain), antibioticId, method.name(),
+                method == MicroAstMethod.MIC ? null : trimToNull(diskContent), standardId);
     }
 
     public List<String> strains(MicroAstMethod method, String standardId) {
