@@ -33,8 +33,9 @@ public final class MicroPatientReportRows {
         for (var isolate : report.isolates) {
             text(rows, isolate.label() + ": " + isolate.organism());
             notes(rows, report.notes, "AST", isolate.id());
-            rows.add(new MicroPatientReportRow(null, null, message("agent"), message("raw"), message("interpretation"),
-                    message("breakpoint"), true));
+            if (!isolate.susceptibilities().isEmpty())
+                rows.add(new MicroPatientReportRow(null, null, message("agent"), message("raw"),
+                        message("interpretation"), message("breakpoint"), true));
             for (var row : isolate.susceptibilities()) {
                 String indication = row.clinicalContext() == null ? ""
                         : message("clinicalContext." + row.clinicalContext());

@@ -538,6 +538,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         int at = rows.stream().map(r -> r.getText()).toList().indexOf(statement);
         var headings = rows.subList(0, at).stream().filter(r -> r.getHeading() != null).toList();
         assertEquals(3, headings.size());
+        assertEquals(0, rows.stream().filter(r -> r.isGrid()).count());
 
         amendments.openAmendment(c.getId(), "Results returned by the reference laboratory", validator);
         var run = start(isolate);
@@ -548,10 +549,25 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.clear();
         var amended = reports.preview(c.getId());
         assertEquals(2, amended.isolates.get(0).susceptibilities().size());
+        assertEquals(3, MicroPatientReportRows.of(amended).stream().filter(r -> r.isGrid()).count());
         assertTrue(amended.notes.stream().noneMatch(n -> "AST".equals(n.targetType())));
         var issued = versions.getVersions(c.getId());
         assertTrue(issued.get(0).getContent().contains(statement));
         assertFalse(issued.get(1).getContent().contains(statement));
+    }
+
+    @Test
+    public void anAmendmentWithStillNoSusceptibilityPrintsTheStatementWithoutATable() {
+        significantReadiness(isolate);
+        releases.releaseFinal(c.getId(), validator, List.of(), reason(isolate, "NOT_REQUESTED", null, null));
+        amendments.openAmendment(c.getId(), "Corrected the specimen source", validator);
+        releases.releaseAmended(c.getId(), validator);
+        em.flush();
+        em.clear();
+        var rows = MicroPatientReportRows.of(reports.preview(c.getId()));
+        assertTrue(rows.stream().anyMatch(
+                r -> "Susceptibility testing not performed in this laboratory: not requested.".equals(r.getText())));
+        assertEquals(0, rows.stream().filter(r -> r.isGrid()).count());
     }
 
     @Test
