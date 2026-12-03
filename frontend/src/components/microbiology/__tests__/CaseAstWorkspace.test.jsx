@@ -1287,5 +1287,6 @@ it("keeps a reading entered in error in the run history, struck through with its
   fireEvent.click(await screen.findByText(t("history")));
   const entry = await screen.findByText(/Typed 44 instead of 4/);
   expect(entry).toHaveTextContent("Lab Tech");
+  expect(entry).toHaveTextContent(/2026 \d\d:\d\d/);
   expect(entry.querySelector("s")).toHaveTextContent("Ampicillin: 44 ug/mL");
 });
