@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.util.IdValuePair;
@@ -17,6 +18,8 @@ import org.openelisglobal.microbiology.form.MicroOrderPreviewRequestForm;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.systemuser.service.UserService;
+import org.openelisglobal.test.service.EffectiveTestStatusService;
+import org.openelisglobal.test.service.TestNotOrderableException;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleCondition;
@@ -43,13 +46,15 @@ public class MicroOrderPreviewServiceImpl implements MicroOrderPreviewService {
     private final DictionaryService dictionaryService;
     private final TestResultComponentService componentService;
     private final MicroOrderSiteService sites;
+    private final EffectiveTestStatusService effectiveTestStatus;
 
     public MicroOrderPreviewServiceImpl(MicroOrderRoutingService routingService, TestService testService,
             TypeOfSampleService sampleTypeService, UserService userService, RoleService roleService,
             TestReflexService reflexService, RuleResultScope ruleScope, DictionaryService dictionaryService,
             TestResultComponentService componentService, MicroCultureSetWarningService setWarningService,
             org.openelisglobal.dictionary.service.SampleContainerClassificationService containers,
-            MicroOrderSiteService sites) {
+            MicroOrderSiteService sites, EffectiveTestStatusService effectiveTestStatus) {
+        this.effectiveTestStatus = effectiveTestStatus;
         this.setWarningService = setWarningService;
         this.containers = containers;
         this.sites = sites;
@@ -118,9 +123,12 @@ public class MicroOrderPreviewServiceImpl implements MicroOrderPreviewService {
                 if (testId == null || testId.isBlank()) {
                     throw new IllegalArgumentException("Each test requires a catalog ID");
                 }
-                Test test = catalog.computeIfAbsent(testId, testService::get);
+                Test test = catalog.computeIfAbsent(testId, this::catalogTest);
                 if (test == null) {
                     throw new IllegalArgumentException("Unknown preview test");
+                }
+                if (!effectiveTestStatus.isEffectivelyActive(test)) {
+                    throw new TestNotOrderableException(effectiveTestStatus.notOrderableReason(test));
                 }
                 if (test.getTestSection() == null || !permitted.contains(test.getTestSection().getId())) {
                     throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -245,4 +253,12 @@ public class MicroOrderPreviewServiceImpl implements MicroOrderPreviewService {
         return value != null && !value.isBlank();
     }
 
+    /** The catalog test, or null for an id the catalog does not hold. */
+    private Test catalogTest(String testId) {
+        try {
+            return testService.get(testId);
+        } catch (ObjectNotFoundException e) {
+            return null;
+        }
+    }
 }
