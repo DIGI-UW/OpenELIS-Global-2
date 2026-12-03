@@ -136,16 +136,19 @@ export const serializeConnectionValues = (
   return serialized;
 };
 
+const REQUIRED = "analyzer.connection.validation.required";
+
 const fieldError = (intl, field, value, submitAttempted, changedSecrets) => {
   if (submitAttempted && isMissing(field, value, changedSecrets)) {
-    return intl.formatMessage({
-      id: "analyzer.connection.validation.required",
-    });
+    return intl.formatMessage({ id: REQUIRED });
   }
-  const errorKey = field.validationErrors?.[0];
-  return errorKey
-    ? translated(intl, errorKey, "analyzer.connection.validation.invalid")
-    : null;
+  // The Bridge judged the saved value. Whether the field is filled in is
+  // judged above from what is typed now, and an edited value has no verdict yet.
+  const errorKey = field.validationErrors?.find((key) => key !== REQUIRED);
+  if (!errorKey || !isEqual(value, initialValue(field))) {
+    return null;
+  }
+  return translated(intl, errorKey, "analyzer.connection.validation.invalid");
 };
 
 const AnalyzerConnectionFields = ({
