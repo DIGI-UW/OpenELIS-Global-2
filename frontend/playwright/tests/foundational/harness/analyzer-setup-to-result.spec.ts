@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
 import { expect, test } from "../../../helpers/test-base";
 import {
   worklistFor,
@@ -20,6 +19,7 @@ import {
   activateShippedGeneXpert,
 } from "../../../helpers/analyzer-setup-flow";
 import { FLUOROCYCLER, QUANTSTUDIO } from "../../../helpers/shipped-profiles";
+import { BC5380_CBC as REPORTED, orderCbc } from "../../../helpers/bc5380-cbc";
 import { csrfToken, withAuthedPage } from "../../../helpers/api-session";
 import { API } from "../../../helpers/analyzer-profile-api";
 import {
@@ -688,26 +688,6 @@ test.describe("A QuantStudio from setup to a clinical result", () => {
   );
 });
 
-/** The parameters Mindray's C.3.3 message reports a value for, with that value and whether it is in range. */
-const REPORTED: Array<{ test: string; value: string; normal: boolean }> = [
-  { test: "White Blood Cells", value: "9.81", normal: true },
-  { test: "Red Blood Cells", value: "4.53", normal: true },
-  { test: "Hemoglobin", value: "65", normal: false },
-  { test: "Mean Corpuscular Volume", value: "89.5", normal: true },
-  { test: "Mean Corpuscular Hemoglobin", value: "14.4", normal: false },
-  {
-    test: "Mean Corpuscular Hemoglobin Concentration",
-    value: "160",
-    normal: false,
-  },
-  { test: "RDW-CV", value: "0.133", normal: true },
-  { test: "RDW-SD", value: "50.9", normal: true },
-  { test: "Hematocrit", value: "0.405", normal: true },
-  { test: "Platelets", value: "212", normal: true },
-  { test: "Mean Platelet Volume", value: "6.6", normal: false },
-  { test: "Platelet Distribution Width", value: "15.4", normal: true },
-  { test: "Plateletcrit", value: "1.40", normal: true },
-];
 /** The manual differential of the message's microscope exam, which this lab does not take from the analyzer. */
 const MICROSCOPE_EXAM = [
   "747-6",
@@ -730,18 +710,6 @@ const MICROSCOPE_EXAM = [
   "11000",
   "11001",
 ];
-
-const orderCbc = async (page: Page) => {
-  const testIds = new Map<string, string>();
-  for (const { test } of REPORTED) {
-    testIds.set(test, await activeTestId(page, test, "Whole Blood"));
-  }
-  const order = await createClinicalOrder(page, {
-    testIds: [...testIds.values()],
-    specimenName: "Whole Blood",
-  });
-  return { order, testIds };
-};
 
 test.describe("A Mindray BC-5380 reports a microscope exam the lab does not do", () => {
   const run = randomUUID().slice(0, 8);
