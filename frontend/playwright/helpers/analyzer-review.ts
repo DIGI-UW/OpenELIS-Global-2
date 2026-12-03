@@ -21,12 +21,15 @@ export async function showSample(page: Page, accession: string) {
   return detail;
 }
 
-/** Opens a result row's details, where its note is. */
+/** Opens a result row's details, where its note is; a row already open stays open. */
 export async function openDetails(page: Page, rowId: string) {
-  await page
+  const toggle = page
     .getByTestId(`result-row-${rowId}`)
-    .getByRole("button", { name: "Details" })
-    .click();
+    .getByRole("button", { name: "Details" });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+    await toggle.click();
+  }
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
 
 /** Clears every decision on the sample in view, from the menu in its header. */
