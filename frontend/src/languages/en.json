@@ -13532,10 +13532,9 @@
   "microbiology.m6.clinicalContext": "Clinical indication",
   "microbiology.m6.clinicalContext.choiceHelp": "Choose from the clinical request. The specimen alone does not establish the indication. \"Not stated\" uses only breakpoints that apply to every indication. This choice is retained with this run.",
   "microbiology.m6.clinicalContext.notStated": "Not stated",
-  "microbiology.m6.clinicalContext.neither": "Neither (other than meningitis or endocarditis)",
   "microbiology.m6.clinicalContext.MENINGITIS": "Meningitis",
   "microbiology.m6.clinicalContext.ENDOCARDITIS": "Endocarditis",
-  "microbiology.m6.clinicalContext.NON_MENINGITIS": "Neither meningitis nor endocarditis",
+  "microbiology.m6.clinicalContext.NON_MENINGITIS": "General breakpoints",
   "microbiology.m6.error.AST_PANEL_ALREADY_ASSIGNED": "This isolate already has another version of this AST panel assigned. Reload the case and start the run from the assigned panel.",
   "microbiology.m6.error.AST_CLINICAL_CONTEXT_UNSUPPORTED": "This clinical indication is not supported for automatic interpretation.",
   "microbiology.m6.ast": "AST / DST",
@@ -14312,5 +14311,6 @@
   "microbiology.m6.error.AST_RUN_NOT_EDITABLE": "This run is cancelled, invalidated, or needs repeating, so it can no longer be changed. Reload the case to see its current state.",
   "microbiology.m6.error.AST_PANEL_ADJUSTMENT_REASON_REQUIRED": "Give a reason for using a panel other than the organism's default panel.",
   "microbiology.m6.error.AST_PANEL_ALREADY_ACTIVE": "This isolate already has a run on this panel. Repeat or cancel that run instead of starting another.",
-  "microbiology.isolateWorkspace.REIDENTIFICATION_REASON_REQUIRED": "Give a reason for this identification. Re-identifying an isolate, or identifying one during an amendment, needs a reason."
+  "microbiology.isolateWorkspace.REIDENTIFICATION_REASON_REQUIRED": "Give a reason for this identification. Re-identifying an isolate, or identifying one during an amendment, needs a reason.",
+  "microbiology.m6.manualInterpretation": "Interpreted by the laboratory"
 }
