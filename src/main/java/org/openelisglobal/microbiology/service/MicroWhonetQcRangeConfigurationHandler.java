@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.configuration.service.AbstractCatalogCsvHandler;
 import org.openelisglobal.configuration.service.CsvLoadSummary;
@@ -27,6 +29,9 @@ import org.springframework.stereotype.Component;
 /** Never rewrites a held range, so a lab's own range for a key stands. */
 @Component
 public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHandler {
+    private static final Pattern TEST_STRENGTH = Pattern.compile("_[A-Z]D(\\d+)$");
+    private static final Pattern LEADING_NUMBER = Pattern.compile("^\\d+(\\.\\d+)?");
+
     private final MicroQcRangeService qcRanges;
     private final MicroBreakpointStandardDAO standards;
     private final MicroAntibioticDAO antibiotics;
@@ -128,7 +133,7 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             case "DISK" -> MicroAstMethod.ZONE;
             default -> null;
             };
-            Set<String> potency = potencies.getOrDefault(guideline + "\t" + year + "\t" + test, Set.of());
+            String potency = strength(test, potencies.getOrDefault(guideline + "\t" + year + "\t" + test, Set.of()));
             BigDecimal low = number(row.get("MINIMUM"));
             BigDecimal high = number(row.get("MAXIMUM"));
             String reason = null;
@@ -141,8 +146,8 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
                     && byCode.computeIfAbsent(testAntibiotic, antibiotics::findByWhonetCodeIgnoreCase).isPresent()) {
                 otherAntibiotic.add(code + " on " + test);
                 reason = test + " tests " + testAntibiotic + ", not " + code;
-            } else if (method == null || method == MicroAstMethod.ZONE && potency.size() != 1 || low == null
-                    || high == null || low.compareTo(high) > 0) {
+            } else if (method == null || method == MicroAstMethod.ZONE && potency == null || low == null || high == null
+                    || low.compareTo(high) > 0) {
                 unplaced.add(test);
                 reason = "Cannot place " + label;
             }
@@ -152,7 +157,7 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
                 continue;
             }
             String diskContent = method == MicroAstMethod.ZONE
-                    ? MicroWhonetBreakpointEditionService.diskContent(potency.iterator().next())
+                    ? MicroWhonetBreakpointEditionService.diskContent(potency)
                     : null;
             Range range = new Range(row.get("STRAIN").trim(), antibiotic.get().getId(), method, diskContent, editions,
                     low, high);
@@ -185,6 +190,21 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             outcomes.add(created ? LoadedRow.created(range.strain()) : LoadedRow.unchanged("QC range already held"));
         }
         return outcomes;
+    }
+
+    private static String strength(String test, Set<String> potencies) {
+        if (potencies.size() <= 1) {
+            return potencies.stream().findFirst().orElse(null);
+        }
+        Matcher named = TEST_STRENGTH.matcher(test);
+        if (!named.find()) {
+            return null;
+        }
+        List<String> matching = potencies.stream().filter(potency -> {
+            Matcher leading = LEADING_NUMBER.matcher(potency);
+            return leading.find() && leading.group().equals(named.group(1));
+        }).toList();
+        return matching.size() == 1 ? matching.get(0) : null;
     }
 
     private static String key(Range range, String guideline, String year) {

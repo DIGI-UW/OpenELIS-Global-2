@@ -191,4 +191,15 @@ public class MicroWhonetQcRangeLoadIntegrationTest extends BaseWebContextSensiti
         assertRange("0.06", "0.25", qcRanges
                 .find("atcc25922", antibiotic("ZID"), MicroAstMethod.MIC, null, agentEdition("CLSI")).orElseThrow());
     }
+
+    @Test
+    public void aTestWithTwoStrengthsTakesTheOneItsNumberNames() throws Exception {
+        loadAgents();
+
+        assertRange("28", "34",
+                qcRanges.find("atcc13124", antibiotic("AMC"), MicroAstMethod.ZONE, "2/1 mcg", agentEdition("EUCAST"))
+                        .orElseThrow());
+        assertTrue("CZA_ND30 is written 30 and 30/20",
+                rangeTable.getAll().stream().noneMatch(range -> range.getAntibioticId().equals(antibiotic("CZA"))));
+    }
 }
