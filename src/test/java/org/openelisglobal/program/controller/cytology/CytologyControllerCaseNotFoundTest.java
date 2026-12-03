@@ -7,10 +7,10 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import ca.uhn.fhir.context.FhirContext;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
-import java.util.List;
 import java.util.Map;
 import org.hl7.fhir.r4.model.Questionnaire;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
@@ -21,16 +21,18 @@ import org.junit.function.ThrowingRunnable;
 import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.config.ControllerSetup;
+import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.fhir.springserialization.QuestionnaireResponseSerializer;
 import org.openelisglobal.fhir.springserialization.QuestionnaireSerializer;
 import org.openelisglobal.program.service.ProgramSampleLabUnitScope;
 import org.openelisglobal.sample.service.SampleLabUnitScopeService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -43,7 +45,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
 /**
  * The cytology case view's read and save for a case id nothing carries, for a
@@ -68,23 +70,42 @@ public class CytologyControllerCaseNotFoundTest extends BaseWebContextSensitiveT
 
     private AnnotationConfigWebApplicationContext securityContext;
 
+    /**
+     * The test context's FhirUtil is a mock with no parser, so the application's
+     * Questionnaire serializer is given the JSON parser production's FhirUtil
+     * returns.
+     */
+    @Autowired
+    private FhirUtil fhirUtil;
+
     @Configuration
     @EnableWebMvc
     @EnableWebSecurity
-    static class TestConfig implements WebMvcConfigurer {
+    static class TestConfig {
 
         /**
          * The application writes a program's FHIR Questionnaire with its own
-         * serializers (AppConfig), which this context leaves out. Without them, a case
-         * whose program carries a questionnaire is a server error here only.
+         * serializers (AppConfig), which neither this context nor AppTestConfig
+         * registers, so a case whose program carries a questionnaire would be a server
+         * error here only. The converter goes first once every WebMvcConfigurer has
+         * run, because AppTestConfig's, which this context also applies, puts its own
+         * JSON converter first.
          */
-        @Override
-        public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
-            SimpleModule fhir = new SimpleModule();
-            fhir.addSerializer(Questionnaire.class, new QuestionnaireSerializer());
-            fhir.addSerializer(QuestionnaireResponse.class, new QuestionnaireResponseSerializer());
-            converters.add(0, new MappingJackson2HttpMessageConverter(
-                    Jackson2ObjectMapperBuilder.json().modulesToInstall(fhir).build()));
+        @Bean
+        static BeanPostProcessor questionnaireWriter() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessBeforeInitialization(Object bean, String beanName) {
+                    if (bean instanceof RequestMappingHandlerAdapter adapter) {
+                        SimpleModule fhir = new SimpleModule();
+                        fhir.addSerializer(Questionnaire.class, new QuestionnaireSerializer());
+                        fhir.addSerializer(QuestionnaireResponse.class, new QuestionnaireResponseSerializer());
+                        adapter.getMessageConverters().add(0, new MappingJackson2HttpMessageConverter(
+                                Jackson2ObjectMapperBuilder.json().modulesToInstall(fhir).build()));
+                    }
+                    return bean;
+                }
+            };
         }
 
         /**
@@ -116,6 +137,7 @@ public class CytologyControllerCaseNotFoundTest extends BaseWebContextSensitiveT
 
     @Before
     public void loadCaseAndSecurity() throws Exception {
+        Mockito.when(fhirUtil.getFhirParser()).thenReturn(FhirContext.forR4Cached().newJsonParser());
         executeDataSetWithStateManagement("testdata/cytology-display-service.xml");
         // The fixture replaces system_user with its own users, so authenticate as one
         // of them.
