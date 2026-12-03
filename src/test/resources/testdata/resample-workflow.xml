@@ -72,6 +72,9 @@
     <status_of_sample id="3" name="SampleEntered" code="3"
         status_type="SAMPLE" description="Order entered, awaiting collection"
         is_active="Y" lastupdated="2023-11-01 12:00:00" />
+    <status_of_sample id="7" name="Finalized" code="7"
+        status_type="ANALYSIS" description="Released analysis" is_active="Y"
+        lastupdated="2024-02-12 10:00:00" />
     <status_of_sample id="4" name="Not Tested" code="4"
         status_type="ANALYSIS" description="Analysis not started"
         is_active="Y" lastupdated="2023-11-01 12:00:00" />
