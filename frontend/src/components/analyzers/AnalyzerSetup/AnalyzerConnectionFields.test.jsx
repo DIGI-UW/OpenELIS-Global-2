@@ -45,7 +45,7 @@ const field = {
   choices,
 };
 
-function SetupFields({ fields, onSave, suggestions }) {
+function SetupFields({ fields, onSave, suggestions, submitAttempted = false }) {
   const [values, setValues] = useState(() =>
     initializeConnectionValues(fields),
   );
@@ -55,7 +55,7 @@ function SetupFields({ fields, onSave, suggestions }) {
         fields={fields}
         values={values}
         changedSecrets={new Set()}
-        submitAttempted={false}
+        submitAttempted={submitAttempted}
         suggestions={suggestions}
         onChange={(changedField, value) =>
           setValues((previous) => ({ ...previous, [changedField.key]: value }))
@@ -74,6 +74,74 @@ const renderFields = (fields, onSave = vi.fn(), suggestions) =>
       <SetupFields fields={fields} onSave={onSave} suggestions={suggestions} />
     </IntlProvider>,
   );
+
+describe("what the Bridge says about the saved value of a field", () => {
+  // The Bridge reports a required field as missing whenever the saved
+  // connection has no value for it, which is every field of a new draft.
+  const directory = {
+    key: "directory",
+    labelKey: "analyzer.connection.field.directory",
+    inputKind: "TEXT",
+    required: true,
+    validationErrors: ["analyzer.connection.validation.required"],
+  };
+  const renderDraft = (fields, submitAttempted = false) =>
+    render(
+      <IntlProvider locale="en" messages={{ ...messages, ...labels }}>
+        <SetupFields
+          fields={fields}
+          onSave={vi.fn()}
+          submitAttempted={submitAttempted}
+        />
+      </IntlProvider>,
+    );
+  const directoryInput = () =>
+    screen.getByRole("textbox", { name: "Directory" });
+
+  it("leaves an empty required field unmarked until the user tries to continue", () => {
+    renderDraft([directory]);
+
+    expect(directoryInput()).toBeValid();
+    expect(
+      screen.queryByText("This field is required."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("marks an empty required field once the user tries to continue", () => {
+    renderDraft([directory], true);
+
+    expect(directoryInput()).toBeInvalid();
+    expect(screen.getByText("This field is required.")).toBeVisible();
+  });
+
+  it("stops calling a field required once it holds a value", async () => {
+    renderDraft([directory], true);
+
+    await userEvent.type(directoryInput(), "/data/analyzer-imports/qs5");
+
+    expect(directoryInput()).toBeValid();
+    expect(
+      screen.queryByText("This field is required."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a verdict on the saved value only while the field still holds it", async () => {
+    renderDraft([
+      {
+        ...directory,
+        currentValue: "imports/qs5",
+        validationErrors: ["analyzer.connection.validation.invalid"],
+      },
+    ]);
+    expect(directoryInput()).toBeInvalid();
+    expect(screen.getByText("Check this value.")).toBeVisible();
+
+    await userEvent.type(directoryInput(), "-incoming");
+
+    expect(directoryInput()).toBeValid();
+    expect(screen.queryByText("Check this value.")).not.toBeInTheDocument();
+  });
+});
 
 describe("sender fields received from instruments", () => {
   it("fills the sender ID from a sender field the Bridge received", async () => {
