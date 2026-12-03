@@ -759,9 +759,9 @@ public class MicroAstServiceImpl implements MicroAstService {
         try {
             recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_ENTERED_IN_ERROR, performedBy,
                     MessageUtil.getMessage("microbiology.ast.enteredInError.note",
-                            new Object[] { agent, value, reason.trim() }),
-                    JSON.writeValueAsString(Map.of("astRunId", run.getId(), "readingId", readingId, "antibioticId",
-                            reading.getAntibioticId())));
+                            new Object[] { isolate.getIsolateLabel(), agent, value, reason.trim() }),
+                    JSON.writeValueAsString(Map.of("isolateId", isolate.getId(), "astRunId", run.getId(), "readingId",
+                            readingId, "antibioticId", reading.getAntibioticId())));
         } catch (JsonProcessingException error) {
             throw new IllegalStateException(error);
         }

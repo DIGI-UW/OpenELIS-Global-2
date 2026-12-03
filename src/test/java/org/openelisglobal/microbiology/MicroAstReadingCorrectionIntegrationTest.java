@@ -136,8 +136,12 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
     }
 
     private void mark(MicroAstReading reading, String reason) {
+        mark(isolate, reading, reason);
+    }
+
+    private void mark(String isolateId, MicroAstReading reading, String reason) {
         var action = new MicroAstWorkspaceForm.Action();
-        action.isolateId = isolate;
+        action.isolateId = isolateId;
         action.runId = reading.getAstRunId();
         action.readingId = reading.getId();
         action.action = "entered-in-error";
@@ -164,7 +168,7 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
 
         var activity = activities.getByCaseId(microCase.getId()).stream()
                 .filter(a -> "AST_READING_ENTERED_IN_ERROR".equals(a.getActivityType())).findFirst().orElseThrow();
-        assertEquals(reference.antibiotic().getDisplayName() + " 44 " + stored.getUnits()
+        assertEquals("Isolate ISO-1, " + reference.antibiotic().getDisplayName() + " 44 " + stored.getUnits()
                 + " marked as entered in error: Typed 44 instead of 4", activity.getNote());
         var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(activity.getStructuredData());
         assertEquals(mistyped.getId(), data.get("readingId").asText());
@@ -176,6 +180,33 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         em.flush();
         em.clear();
         assertEquals(List.of(corrected.getId()), ids(choices.getSelectedReadings(isolate)));
+    }
+
+    @Test
+    public void theCorrectionNoteNamesTheIsolateWhenTwoIsolatesTestTheSameAgent() throws Exception {
+        var second = new MicroIsolate();
+        second.setCaseId(microCase.getId());
+        second.setIsolateLabel("ISO-2");
+        second.setCreatedBy(actor);
+        second.setOrganismId(reference.organism().getId());
+        second.setIdentificationStatus("CONFIRMED");
+        isolates.insert(second);
+        assignments.assignDefault(second, actor);
+        em.flush();
+        var firstRun = start();
+        ast.recordReading(firstRun.getId(), drug, new BigDecimal("4"), actor);
+        var secondRun = ast.startRun(second.getId(), null, reference.standard().getId(), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), actor);
+        var mistyped = ast.recordReading(secondRun.getId(), drug, new BigDecimal("44"), actor);
+
+        mark(second.getId(), mistyped, "Typed 44 instead of 4");
+
+        var activity = activities.getByCaseId(microCase.getId()).stream()
+                .filter(a -> "AST_READING_ENTERED_IN_ERROR".equals(a.getActivityType())).findFirst().orElseThrow();
+        assertEquals("Isolate ISO-2, " + reference.antibiotic().getDisplayName() + " 44 " + mistyped.getUnits()
+                + " marked as entered in error: Typed 44 instead of 4", activity.getNote());
+        var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(activity.getStructuredData());
+        assertEquals(second.getId(), data.get("isolateId").asText());
     }
 
     @Test
@@ -196,9 +227,9 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         unitless.setUnits(null);
         readings.update(unitless);
         mark(reading, "Typed 44 instead of 4");
-        assertTrue(activities.getByCaseId(microCase.getId()).stream().anyMatch(
-                a -> (reference.antibiotic().getDisplayName() + " 44 marked as entered in error: Typed 44 instead of 4")
-                        .equals(a.getNote())));
+        assertTrue(activities.getByCaseId(microCase.getId()).stream()
+                .anyMatch(a -> ("Isolate ISO-1, " + reference.antibiotic().getDisplayName()
+                        + " 44 marked as entered in error: Typed 44 instead of 4").equals(a.getNote())));
         assertEquals("AST_READING_ENTERED_IN_ERROR", conflict(() -> mark(reading, "Again")));
         assertEquals("AST_READING_ENTERED_IN_ERROR", conflict(() -> ast.overrideReading(reading.getId(),
                 MicroAstInterpretation.RESISTANT, "Override a void reading", actor)));
