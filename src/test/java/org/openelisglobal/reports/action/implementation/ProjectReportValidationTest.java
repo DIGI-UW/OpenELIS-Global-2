@@ -26,11 +26,13 @@ import org.springframework.test.util.ReflectionTestUtils;
 public class ProjectReportValidationTest {
 
     private AutowireCapableBeanFactory previousFactory;
+    private Object previousMessageUtilInstance;
     private ProjectService projectService;
 
     @Before
     public void setUp() {
         previousFactory = (AutowireCapableBeanFactory) ReflectionTestUtils.getField(SpringContext.class, "factory");
+        previousMessageUtilInstance = ReflectionTestUtils.getField(MessageUtil.class, "instance");
 
         AutowireCapableBeanFactory factory = mock(AutowireCapableBeanFactory.class);
         projectService = mock(ProjectService.class);
@@ -47,6 +49,7 @@ public class ProjectReportValidationTest {
     @After
     public void tearDown() {
         ReflectionTestUtils.setField(SpringContext.class, "factory", previousFactory);
+        ReflectionTestUtils.setField(MessageUtil.class, "instance", previousMessageUtilInstance);
     }
 
     @Test
