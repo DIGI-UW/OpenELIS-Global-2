@@ -105,9 +105,7 @@ it("shows the indication a drug was read for, and nothing when none was stated",
   ).getAllByRole("row");
   expect(rows[1]).toHaveTextContent("CLSI 2026Meningitis");
   expect(rows[2]).toHaveTextContent("CLSI 2026Endocarditis");
-  expect(rows[3]).toHaveTextContent(
-    "CLSI 2026Neither meningitis nor endocarditis",
-  );
+  expect(rows[3]).toHaveTextContent("CLSI 2026General breakpoints");
   expect(rows[4]).toHaveTextContent(/CLSI 2026$/);
 });
 it("allows partial release by a results technician without final-release rights", async () => {
