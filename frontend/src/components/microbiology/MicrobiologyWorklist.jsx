@@ -1,4 +1,4 @@
-import { labTimeZone } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import { searchCases } from "./CaseWorkspaceService";
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import {
@@ -233,6 +233,7 @@ const DUE_ACTION_DETAIL_IDS = {
 
 const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const history = useHistory();
   const location = useLocation();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
@@ -585,13 +586,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
               astStatus: formatMicrobiologyEnum(row.astStatus, intl),
               flags: row.analyzerExpertFlags || "",
               started: row.astStartedAt
-                ? intl.formatDate(row.astStartedAt, {
-                    month: "short",
-                    day: "2-digit",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: labTimeZone(),
-                  })
+                ? labTimestamp(row.astStartedAt)
                 : intl.formatMessage({
                     id: "microbiology.worklist.notStarted",
                   }),
@@ -622,7 +617,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
               action: row.caseId,
             },
       ),
-    [intl, isAstGrain, worklist.rows],
+    [intl, isAstGrain, labTimestamp, worklist.rows],
   );
   const cultureSummaryTiles = [
     {
@@ -1475,15 +1470,8 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                                             <span>{cell.value}</span>
                                             {row.lastActivityAt && (
                                               <span>
-                                                {intl.formatDate(
+                                                {labTimestamp(
                                                   row.lastActivityAt,
-                                                  {
-                                                    month: "short",
-                                                    day: "2-digit",
-                                                    hour: "2-digit",
-                                                    minute: "2-digit",
-                                                    timeZone: labTimeZone(),
-                                                  },
                                                 )}
                                               </span>
                                             )}
@@ -1720,15 +1708,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                         </div>
                         <div className="microbiology-worklist__activity-meta">
                           <span>{activity.performedByDisplay}</span>
-                          <span>
-                            {intl.formatDate(activity.occurredAt, {
-                              month: "short",
-                              day: "2-digit",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              timeZone: labTimeZone(),
-                            })}
-                          </span>
+                          <span>{labTimestamp(activity.occurredAt)}</span>
                         </div>
                       </li>
                     ))}

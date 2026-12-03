@@ -408,6 +408,8 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         if (cases.isEmpty()) {
             return new Population(List.of(), Map.of(), List.of(), Map.of(), Map.of());
         }
+        Set<String> eqa = Set.copyOf(surveillance.eqaCaseIds(cases.stream().map(MicroCase::getId).toList()));
+        cases = cases.stream().filter(c -> !eqa.contains(c.getId())).toList();
         var metadata = surveillance.contexts(cases.stream().map(MicroCase::getId).toList()).stream()
                 .collect(Collectors.toMap(v -> (String) v[0], Function.identity()));
         Set<String> tracks = java.util.Arrays.stream(reportingTracks.split(",")).map(String::trim)
