@@ -90,7 +90,9 @@ test(
       await sources
         .getByRole("button", { name: "Check for received senders" })
         .click();
-      await expect(sources.getByText(sender, { exact: false })).toBeVisible();
+      await expect(sources.getByText(sender, { exact: false })).toBeVisible({
+        timeout: 2000,
+      });
     }).toPass({ timeout: 20000 });
     const receivedSource = sources
       .locator('[data-testid^="analyzer-received-source-"]')
