@@ -12,7 +12,7 @@ import {
   send,
   type Draft,
 } from "../../../helpers/analyzer-profile-api";
-import { acceptAll } from "../../../helpers/analyzer-review";
+import { acceptAll, showSample } from "../../../helpers/analyzer-review";
 
 for (const policy of [
   { places: null, originalDisplay: "1.176", correctedDisplay: "1.18" },
