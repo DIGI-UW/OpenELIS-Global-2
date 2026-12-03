@@ -152,8 +152,9 @@ public class ReadingIngestionServiceImpl implements ReadingIngestionService {
             return;
         }
 
-        // Check WARNING_MAX (warning high)
-        if (profile.getWarningMax() != null && temperature.compareTo(profile.getWarningMax()) > 0) {
+        // Check WARNING_MAX (warning high) - inclusive to match
+        // ThresholdEvaluationServiceImpl
+        if (profile.getWarningMax() != null && temperature.compareTo(profile.getWarningMax()) >= 0) {
             publishThresholdViolatedEvent(freezer.getId(), temperature, profile.getWarningMax(), "WARNING_HIGH",
                     readingId);
             return;
@@ -166,8 +167,9 @@ public class ReadingIngestionServiceImpl implements ReadingIngestionService {
             return;
         }
 
-        // Check WARNING_MIN (warning low)
-        if (profile.getWarningMin() != null && temperature.compareTo(profile.getWarningMin()) < 0) {
+        // Check WARNING_MIN (warning low) - inclusive to match
+        // ThresholdEvaluationServiceImpl
+        if (profile.getWarningMin() != null && temperature.compareTo(profile.getWarningMin()) <= 0) {
             publishThresholdViolatedEvent(freezer.getId(), temperature, profile.getWarningMin(), "WARNING_LOW",
                     readingId);
         }
