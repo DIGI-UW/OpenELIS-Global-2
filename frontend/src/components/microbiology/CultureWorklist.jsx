@@ -1,4 +1,4 @@
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import React, { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
@@ -35,6 +35,7 @@ export default function CultureWorklist({ service }) {
     history = useHistory(),
     location = useLocation(),
     t = (id) => intl.formatMessage({ id });
+  const labTimestamp = useLabTimestamp();
   const [data, setData] = useState(null),
     [error, setError] = useState(false),
     [loading, setLoading] = useState(true),
@@ -419,7 +420,7 @@ export default function CultureWorklist({ service }) {
                           ))}
                         </TableCell>
                         <TableCell>
-                          {item.dueAt ? labTimestamp(intl, item.dueAt) : ""}
+                          {item.dueAt ? labTimestamp(item.dueAt) : ""}
                         </TableCell>
                       </TableRow>
                     );
