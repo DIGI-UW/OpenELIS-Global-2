@@ -54,6 +54,10 @@ const reasons = [
   "qc-override",
   "resolve",
 ];
+const runEditable = (run) =>
+  !["REVIEWED", "INVALIDATED", "CANCELLED", "RERUN_REQUIRED"].includes(
+    run.status,
+  );
 const techniques = [
   "BROTH_MICRODILUTION",
   "DISK_DIFFUSION",
@@ -493,12 +497,7 @@ export default function CaseAstWorkspace({
                               !isolate.choices.some(
                                 (c) => c.antibioticId === agent.antibioticId,
                               );
-                            const editable = ![
-                              "REVIEWED",
-                              "INVALIDATED",
-                              "CANCELLED",
-                              "RERUN_REQUIRED",
-                            ].includes(run.status);
+                            const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
                                 <TableCell>
@@ -744,12 +743,7 @@ export default function CaseAstWorkspace({
                               ))}
                               {canEnter &&
                                 reading.source === "MANUAL_ENTRY" &&
-                                ![
-                                  "REVIEWED",
-                                  "INVALIDATED",
-                                  "CANCELLED",
-                                  "RERUN_REQUIRED",
-                                ].includes(run.status) &&
+                                runEditable(run) &&
                                 button(
                                   "entered-in-error",
                                   isolate,
