@@ -9,7 +9,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import java.util.List;
 import java.util.Map;
+import org.hl7.fhir.r4.model.Questionnaire;
+import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -17,6 +21,8 @@ import org.junit.function.ThrowingRunnable;
 import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.config.ControllerSetup;
+import org.openelisglobal.fhir.springserialization.QuestionnaireResponseSerializer;
+import org.openelisglobal.fhir.springserialization.QuestionnaireSerializer;
 import org.openelisglobal.program.service.ProgramSampleLabUnitScope;
 import org.openelisglobal.sample.service.SampleLabUnitScopeService;
 import org.springframework.context.ApplicationContext;
@@ -24,6 +30,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -34,6 +43,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
  * The cytology case view's read and save for a case id nothing carries, for a
@@ -61,7 +71,21 @@ public class CytologyControllerCaseNotFoundTest extends BaseWebContextSensitiveT
     @Configuration
     @EnableWebMvc
     @EnableWebSecurity
-    static class TestConfig {
+    static class TestConfig implements WebMvcConfigurer {
+
+        /**
+         * The application writes a program's FHIR Questionnaire with its own
+         * serializers (AppConfig), which this context leaves out. Without them, a case
+         * whose program carries a questionnaire is a server error here only.
+         */
+        @Override
+        public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
+            SimpleModule fhir = new SimpleModule();
+            fhir.addSerializer(Questionnaire.class, new QuestionnaireSerializer());
+            fhir.addSerializer(QuestionnaireResponse.class, new QuestionnaireResponseSerializer());
+            converters.add(0, new MappingJackson2HttpMessageConverter(
+                    Jackson2ObjectMapperBuilder.json().modulesToInstall(fhir).build()));
+        }
 
         /**
          * AppTestConfig does not component-scan org.openelisglobal.program.controller,
