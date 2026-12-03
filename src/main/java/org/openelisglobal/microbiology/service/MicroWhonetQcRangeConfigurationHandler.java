@@ -78,7 +78,7 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
     @Override
     protected void load(List<CsvRow> rows, RowTransactionRunner transaction, CsvLoadSummary summary, String fileName) {
         Set<String> unknownAntibiotics = new TreeSet<>();
-        Set<String> unplaced = new TreeSet<>();
+        List<String> unplaced = new ArrayList<>();
         var outcomes = transaction.run(() -> loadRows(rows, unknownAntibiotics, unplaced));
         if (!unknownAntibiotics.isEmpty()) {
             LogEvent.logWarn(getClass().getSimpleName(), "load",
@@ -86,14 +86,16 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
         }
         if (!unplaced.isEmpty()) {
             LogEvent.logWarn(getClass().getSimpleName(), "load",
-                    fileName + ": QC ranges left out, no single disk content, range or medium for: " + unplaced);
+                    fileName + ": " + unplaced.size()
+                            + " QC ranges left out, no single disk content, range or medium, for tests "
+                            + new TreeSet<>(unplaced));
         }
         for (int i = 0; i < rows.size(); i++) {
             summary.record(outcomes.get(i), getClass().getSimpleName(), rows.get(i).lineNumber());
         }
     }
 
-    private List<LoadedRow<String>> loadRows(List<CsvRow> rows, Set<String> unknownAntibiotics, Set<String> unplaced) {
+    private List<LoadedRow<String>> loadRows(List<CsvRow> rows, Set<String> unknownAntibiotics, List<String> unplaced) {
         Map<String, Set<String>> potencies = new HashMap<>();
         for (Object[] potency : whonetBreakpoints.humanDiskPotencies()) {
             potencies.computeIfAbsent(potency[0] + "\t" + potency[1] + "\t" + potency[2], key -> new HashSet<>())
@@ -129,7 +131,7 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
                 reason = "No antibiotic " + row.get("WHONET_ABX_CODE");
             } else if (method == null || method == MicroAstMethod.ZONE && potency.size() != 1 || low == null
                     || high == null || low.compareTo(high) > 0) {
-                unplaced.add(label);
+                unplaced.add(test);
                 reason = "Cannot place " + label;
             }
             reasons.add(reason);
@@ -137,7 +139,9 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
                 ranges.add(null);
                 continue;
             }
-            String diskContent = method == MicroAstMethod.ZONE ? potency.iterator().next().replace("µg", " mcg") : null;
+            String diskContent = method == MicroAstMethod.ZONE
+                    ? MicroWhonetBreakpointEditionService.diskContent(potency.iterator().next())
+                    : null;
             Range range = new Range(row.get("STRAIN").trim(), antibiotic.get().getId(), method, diskContent, editions,
                     low, high);
             ranges.add(range);
@@ -154,7 +158,7 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             if (boundsByKey.get(key(range, row.get("GUIDELINE"), row.get("YEAR"))).size() > 1) {
                 String label = row.get("STRAIN") + " " + row.get("ABX_TEST") + " " + row.get("GUIDELINE") + " "
                         + row.get("YEAR");
-                unplaced.add(label);
+                unplaced.add(row.get("ABX_TEST"));
                 outcomes.add(LoadedRow.unchanged("Cannot place " + label));
                 continue;
             }

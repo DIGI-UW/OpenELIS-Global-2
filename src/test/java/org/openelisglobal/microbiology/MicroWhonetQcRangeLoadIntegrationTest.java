@@ -15,6 +15,7 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
 import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
+import org.openelisglobal.microbiology.dao.MicroBreakpointRuleDAO;
 import org.openelisglobal.microbiology.dao.MicroBreakpointStandardDAO;
 import org.openelisglobal.microbiology.dao.MicroQcRangeDAO;
 import org.openelisglobal.microbiology.service.MicroQcRangeConfigurationHandler;
@@ -24,6 +25,7 @@ import org.openelisglobal.microbiology.service.MicroWhonetBreakpointConfiguratio
 import org.openelisglobal.microbiology.service.MicroWhonetOrganismConfigurationHandler;
 import org.openelisglobal.microbiology.service.MicroWhonetQcRangeConfigurationHandler;
 import org.openelisglobal.microbiology.valueholder.MicroAstMethod;
+import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 import org.openelisglobal.microbiology.valueholder.MicroQcRange;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -49,6 +51,8 @@ public class MicroWhonetQcRangeLoadIntegrationTest extends BaseWebContextSensiti
     private MicroAntibioticDAO antibiotics;
     @Autowired
     private MicroBreakpointStandardDAO standards;
+    @Autowired
+    private MicroBreakpointRuleDAO rules;
 
     @Before
     public void whonetEditions() throws Exception {
@@ -104,7 +108,10 @@ public class MicroWhonetQcRangeLoadIntegrationTest extends BaseWebContextSensiti
     public void eachRowForALoadedEditionBecomesARangeOfThatEdition() throws Exception {
         loadQc(fileText());
 
-        assertRange("19", "26", range("CLSI", "AMK", MicroAstMethod.ZONE, "30 mcg"));
+        String amikacinDisk = rules.getByStandardId(edition("CLSI", "2026-2026.4")).stream()
+                .filter(rule -> antibiotic("AMK").equals(rule.getAntibioticId()) && "ZONE".equals(rule.getMethod()))
+                .map(MicroBreakpointRule::getDiskContent).findFirst().orElseThrow();
+        assertRange("19", "26", range("CLSI", "AMK", MicroAstMethod.ZONE, amikacinDisk));
         assertRange("2", "8", range("CLSI", "AMC", MicroAstMethod.MIC, null));
         assertRange("0.5", "4", range("EUCAST", "AMK", MicroAstMethod.MIC, null));
         assertEquals(3, rangeTable.getAll().size());
