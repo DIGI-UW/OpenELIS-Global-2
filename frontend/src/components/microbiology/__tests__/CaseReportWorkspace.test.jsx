@@ -308,3 +308,30 @@ it("offers no partial release before any result is validated", async () => {
     await screen.findByRole("button", { name: t("partialRelease") }),
   ).toBeDisabled();
 });
+it("marks a manual interpretation, leaves out its breakpoint standard and adds the footnote", async () => {
+  const data = report();
+  const [ampicillin] = data.isolates[0].susceptibilities;
+  data.isolates[0].susceptibilities = [
+    {
+      ...ampicillin,
+      manualInterpretation: true,
+      clinicalContext: "MENINGITIS",
+    },
+    { ...ampicillin, antibioticId: "b" },
+  ];
+  show(undefined, undefined, data);
+  const rows = within(
+    await screen.findByRole("table", { name: "ISO-1: E. coli" }),
+  ).getAllByRole("row");
+  expect(rows[1]).toHaveTextContent("Susceptible †");
+  expect(rows[1]).not.toHaveTextContent("CLSI 2026");
+  expect(rows[1]).toHaveTextContent("Meningitis");
+  expect(rows[2]).toHaveTextContent("CLSI 2026");
+  expect(rows[2]).not.toHaveTextContent("†");
+  expect(screen.getByText("† Interpreted by the laboratory")).toBeVisible();
+});
+it("adds no footnote when no interpretation was set by hand", async () => {
+  show();
+  await screen.findByRole("table", { name: "ISO-1: E. coli" });
+  expect(screen.queryByText(/Interpreted by the laboratory/)).toBeNull();
+});
