@@ -312,10 +312,10 @@ public final class FhirProviderUtils {
     }
 
     /**
-     * Maps a data error (see {@link #isDataError(Throwable)}) to a 422 whose
-     * diagnostics name the rejected field or constraint instead of a bare 500.
+     * Extracts a concise diagnostic message from a validation, Hibernate, or JDBC
+     * data-error cause chain.
      */
-    public static UnprocessableEntityException unprocessableData(String resourceType, Throwable e) {
+    public static String describeDataError(Throwable e) {
         Throwable current = e;
         String reason = null;
         while (current != null) {
@@ -338,7 +338,15 @@ public final class FhirProviderUtils {
         if (reason == null || reason.isBlank()) {
             reason = e.getClass().getSimpleName();
         }
-        return new UnprocessableEntityException(resourceType + " could not be stored: " + reason.trim());
+        return reason.trim();
+    }
+
+    /**
+     * Maps a data error (see {@link #isDataError(Throwable)}) to a 422 whose
+     * diagnostics name the rejected field or constraint instead of a bare 500.
+     */
+    public static UnprocessableEntityException unprocessableData(String resourceType, Throwable e) {
+        return new UnprocessableEntityException(resourceType + " could not be stored: " + describeDataError(e));
     }
 
     /**
