@@ -29,19 +29,29 @@ public final class MicroPatientReportRows {
         heading(rows, "ast");
         if (!"NOT_APPLICABLE".equals(report.classification))
             text(rows, message("classification." + report.classification));
+        boolean manual = false;
         for (var isolate : report.isolates) {
             text(rows, isolate.label() + ": " + isolate.organism());
             rows.add(new MicroPatientReportRow(null, null, message("agent"), message("raw"), message("interpretation"),
                     message("breakpoint"), true));
             for (var row : isolate.susceptibilities()) {
                 String indication = row.clinicalContext() == null ? ""
-                        : " - " + message("clinicalContext." + row.clinicalContext());
+                        : message("clinicalContext." + row.clinicalContext());
+                String interpretation = message("interpretation." + row.interpretation());
+                String standard = row.standard() + " " + row.version()
+                        + (indication.isEmpty() ? "" : " - " + indication);
+                if (row.manualInterpretation()) {
+                    manual = true;
+                    interpretation += " †";
+                    standard = indication;
+                }
                 rows.add(new MicroPatientReportRow(null, null, row.agent(), safe(row.raw()) + " " + safe(row.units()),
-                        message("interpretation." + row.interpretation()),
-                        row.standard() + " " + row.version() + indication, true));
+                        interpretation, standard, true));
                 notes(rows, report.notes, "DRUG", row.readingId());
             }
         }
+        if (manual)
+            text(rows, "† " + message("manualInterpretation"));
         heading(rows, "additional");
         tests(rows, report.additional, report.notes);
         notes(rows, report.notes, null, null);

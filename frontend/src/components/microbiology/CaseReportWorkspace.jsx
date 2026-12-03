@@ -121,9 +121,11 @@ export function MicrobiologyReportBlock({ report }) {
                       </TableCell>
                       <TableCell>
                         {t(`interpretation.${row.interpretation}`)}
+                        {row.manualInterpretation && " †"}
                       </TableCell>
                       <TableCell>
-                        {row.standard} {row.version}
+                        {!row.manualInterpretation &&
+                          `${row.standard} ${row.version}`}
                         {row.clinicalContext && (
                           <p>{t(`clinicalContext.${row.clinicalContext}`)}</p>
                         )}
@@ -135,6 +137,9 @@ export function MicrobiologyReportBlock({ report }) {
             </TableContainer>
           </React.Fragment>
         ))}
+        {report.isolates.some((isolate) =>
+          isolate.susceptibilities.some((row) => row.manualInterpretation),
+        ) && <p>† {t("manualInterpretation")}</p>}
       </section>
       <section>
         <h4>{t("additional")}</h4>
