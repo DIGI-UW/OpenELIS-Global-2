@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../../../helpers/test-base";
 import { AnalyzerListPage } from "../../../fixtures/analyzer-list";
 import { AnalyzerSetupPage } from "../../../fixtures/analyzer-setup";
@@ -30,58 +30,81 @@ import {
   type ShippedProfile,
 } from "../../../helpers/shipped-profiles";
 
-type Story = { page: Page; demo: DemoPresentation; testInfo: TestInfo };
+type Story = { page: Page; demo: DemoPresentation };
 
-/** A still of one screen for the recording's write-up, without the narration or the page header over it. */
-async function still({ demo, testInfo }: Story, name: string, of: Locator) {
-  if (!demo.isVideo) return;
-  await testInfo.attach(name, {
-    body: await of.screenshot({
-      animations: "disabled",
-      style:
-        "#e2e-caption, #e2e-scene-label, .cds--header { visibility: hidden; }",
-    }),
-    contentType: "image/png",
-  });
+/** Use a control with the pointer on it first, so a viewer sees where the click lands. */
+async function click({ demo }: Story, control: Locator) {
+  await demo.point(control);
+  await control.click();
+}
+
+/** Type into a field as a person does; a recording shows each character. */
+async function type({ demo }: Story, field: Locator, text: string) {
+  await demo.point(field);
+  await field.click();
+  await field.press("ControlOrMeta+A");
+  await field.pressSequentially(text, { delay: demo.isVideo ? 60 : 0 });
 }
 
 /**
  * Add an analyzer on a shipped type through the four setup steps, narrating
- * each: Analyzer, Connect, Assays, Verify. `connect` fills the Connect step.
+ * each: Analyzer, Connect, Assays, Verify. `connect` is what the Connect step
+ * asks of this kind of analyzer.
  */
 async function setUp(
   story: Story,
   profile: ShippedProfile,
   name: string,
-  connect: { say: string; fill: (setup: AnalyzerSetupPage) => Promise<void> },
+  connect: {
+    say: string;
+    field: (setup: AnalyzerSetupPage) => Locator;
+    value: string;
+  },
 ): Promise<Analyzer> {
   const { page, demo } = story;
   const list = new AnalyzerListPage(page);
   const setup = new AnalyzerSetupPage(page);
+  const button = (label: string) => page.getByRole("button", { name: label });
   await list.goto();
+  await list.expectLoaded();
+  await expect(
+    list.table.getByText(/Checking connection|Loading analyzer type/),
+  ).toHaveCount(0);
   await demo.caption("Analyzers List: Add Analyzer opens setup.");
-  await list.clickAdd();
+  await click(story, list.addButton);
   await setup.expectOpen();
 
   await demo.caption(
     "Analyzer: choose the analyzer type for this model, name the analyzer and give it a lab unit.",
   );
-  await setup.selectProfile(profile.displayName, profile);
-  await setup.fillName(name);
-  await setup.selectLabUnit(profile.labUnit);
-  await still(story, "1-instrument", setup.surface);
+  await type(story, setup.typePicker, profile.displayName);
+  await click(story, setup.profileOption(profile.displayName, profile));
+  await expect(setup.nameInput).toBeEditable();
+  await type(story, setup.nameInput, name);
+  await type(story, setup.labUnitPicker, profile.labUnit);
+  const labUnit = setup.labUnitOption(profile.labUnit);
+  await click(story, labUnit);
+  // The list of lab units stays open until a click away from it.
+  await setup.surface
+    .getByRole("heading", { level: 2, name: "Set up a new analyzer" })
+    .click();
+  await expect(labUnit).not.toBeVisible();
+  await demo.pause(1500);
+  await demo.point(button("Continue to Connect"));
   await setup.continueToConnect();
 
+  await demo.point(setup.currentStep);
   await demo.caption(connect.say);
-  await connect.fill(setup);
-  await still(story, "2-connect", setup.surface);
+  await type(story, connect.field(setup), connect.value);
+  await demo.pause(1500);
+  await demo.point(button("Continue to Assays"));
   await setup.continueToAssays();
 
+  await demo.point(setup.currentStep);
   await demo.caption(
     "Assays: the assays this instrument runs are on. Turn off any this lab does not use.",
   );
-  await still(story, "3-assays", setup.surface);
-  await page.getByRole("button", { name: "Continue to Verify" }).click();
+  await click(story, button("Continue to Verify"));
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("setup") === "verify",
   );
@@ -91,6 +114,7 @@ async function setUp(
       `${API}/analyzer-types/${profile.profileId}/mapping?revision=${profile.revision}`,
     )
   ).json()) as { confirmation: { state: string } };
+  await demo.point(setup.currentStep);
   const verify =
     "Verify: every code the instrument sends is matched to a test in this lab's catalog.";
   if (mapping.confirmation.state === "CURRENT") {
@@ -102,20 +126,20 @@ async function setUp(
       exact: true,
     });
     await expect(confirm).toBeEnabled();
-    await confirm.click();
+    await click(story, confirm);
     await expect(page.getByText("Mappings confirmed")).toBeVisible();
+    await demo.pause(1500);
   }
-  const finish = page.getByRole("button", { name: "Finish and activate" });
+  const finish = button("Finish and activate");
   await expect(finish).toBeEnabled();
-  await still(story, "4-verify", setup.surface);
 
   await demo.caption("Finish and activate: the analyzer now receives results.");
-  await finish.click();
+  await click(story, finish);
   const analyzer = await analyzerByName(page, name, profile.profileId);
   const row = page.getByTestId(`analyzer-row-${analyzer.id}`);
   await expect(row).toContainText("Active");
+  await demo.point(row);
   await demo.highlight(row);
-  await still(story, "5-active", row);
   return analyzer;
 }
 
@@ -123,14 +147,44 @@ async function setUp(
 const waiting = async (page: Page, analyzer: Analyzer, accession: string) =>
   (await worklistFor<WorklistRow>(page, analyzer.id, accession)).length;
 
+/**
+ * From the Analyzers List, open the analyzer's results, where what it sent
+ * waits already marked for acceptance, and save them as the reviewer does.
+ */
+async function reviewAndSave(
+  story: Story,
+  analyzer: Analyzer,
+  accessions: string[],
+  say: string,
+) {
+  const { page, demo } = story;
+  await demo.caption("Its row's menu opens the results the analyzer has sent.");
+  await click(
+    story,
+    page.getByTestId(`analyzer-actions-${analyzer.id}`).getByRole("button"),
+  );
+  await click(
+    story,
+    page.getByTestId(`analyzer-action-view-results-${analyzer.id}`),
+  );
+  const accept = page.locator('label[for$=".isAccepted"]').first();
+  await expect(accept).toBeVisible();
+  await demo.caption(say);
+  await demo.point(accept);
+  await demo.point(page.getByRole("button", { name: "Save", exact: true }));
+  await acceptAll(page, analyzer, accessions, { onScreen: true });
+  await demo.caption("Saved: the results leave this screen for their orders.");
+}
+
 /** The order's Results screen, with the row the analyzer's result landed on. */
 async function showOnOrder(
-  story: Story,
+  { page, demo }: Story,
   accession: string,
   analyzer: Analyzer,
   expected: string[],
+  say: string,
 ) {
-  const { page, demo } = story;
+  await demo.caption(null);
   await page.goto(`/Results?accessionNumber=${encodeURIComponent(accession)}`, {
     waitUntil: "domcontentloaded",
   });
@@ -141,8 +195,9 @@ async function showOnOrder(
   for (const text of [...expected, analyzer.name]) {
     await expect(row).toContainText(text);
   }
-  await demo.highlight(row);
-  await still(story, "7-on-the-order", row);
+  await demo.caption(say);
+  await demo.point(row);
+  await demo.highlight(row, 3500);
 }
 
 test.describe("An analyzer from Add Analyzer to its first accepted result", () => {
@@ -152,11 +207,7 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
     "a GeneXpert is set up over ASTM and its first viral load is accepted onto the order",
     { tag: ["@evidence", "@astm", "@setup"] },
     async ({ page }, testInfo) => {
-      const story = {
-        page,
-        testInfo,
-        demo: createDemoPresentation(page, testInfo),
-      };
+      const story = { page, demo: createDemoPresentation(page, testInfo) };
       const { demo } = story;
       const run = randomUUID().slice(0, 8);
       const sender = `GX-LAB-${run}`;
@@ -166,7 +217,8 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
       );
       const analyzer = await setUp(story, GENEXPERT, `GeneXpert ${run}`, {
         say: "Connect: enter the system name this instrument sends in its ASTM messages.",
-        fill: (setup) => setup.fillSenderId(sender),
+        field: (setup) => setup.senderIdInput,
+        value: sender,
       });
 
       await demo.caption(
@@ -188,19 +240,23 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
         .poll(() => waiting(page, analyzer, order.accession))
         .toBeGreaterThan(0);
 
-      await demo.caption(
-        "The result waits on the analyzer's review screen. The reviewer accepts it and saves.",
+      await reviewAndSave(
+        story,
+        analyzer,
+        [order.accession],
+        "The result waits here, matched to its order. The reviewer checks it and saves.",
       );
-      await acceptAll(page, analyzer, [order.accession], { demo });
       await expect
         .poll(() => savedValue(page, order, testId, "HIV-1 viral load"))
         .toBe("1010");
 
-      await demo.caption("The order's Results screen now holds the value.");
-      await showOnOrder(story, order.accession, analyzer, [
-        "HIV-1 Viral Load",
-        "1010",
-      ]);
+      await showOnOrder(
+        story,
+        order.accession,
+        analyzer,
+        ["HIV-1 Viral Load", "1010"],
+        "The order's Results screen now holds the value.",
+      );
       await demo.verified(
         `HIV-1 viral load 1010 is on ${order.accession}`,
         "Set up, connected, mapped, received and accepted.",
@@ -212,11 +268,7 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
     "a Mindray BC-5380 is set up over HL7 and its first CBC is accepted onto the order",
     { tag: ["@evidence", "@hl7", "@setup"] },
     async ({ page }, testInfo) => {
-      const story = {
-        page,
-        testInfo,
-        demo: createDemoPresentation(page, testInfo),
-      };
+      const story = { page, demo: createDemoPresentation(page, testInfo) };
       const { demo } = story;
       const run = randomUUID().slice(0, 8);
       const sender = `BC-LAB-${run}`;
@@ -226,7 +278,8 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
       );
       const analyzer = await setUp(story, BC5380, `BC-5380 ${run}`, {
         say: "Connect: enter the system name this instrument sends in its HL7 messages.",
-        fill: (setup) => setup.fillSenderId(sender),
+        field: (setup) => setup.senderIdInput,
+        value: sender,
       });
 
       await demo.caption(
@@ -244,10 +297,12 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
         .poll(() => waiting(page, analyzer, order.accession))
         .toBe(BC5380_CBC.length);
 
-      await demo.caption(
-        "Every parameter of the count waits on the review screen. The reviewer accepts them and saves.",
+      await reviewAndSave(
+        story,
+        analyzer,
+        [order.accession],
+        "Every parameter of the count waits here, matched to its order. The reviewer checks them and saves.",
       );
-      await acceptAll(page, analyzer, [order.accession], { demo });
       for (const { test: parameter, value } of BC5380_CBC) {
         await expect
           .poll(() => savedValue(page, order, testIds.get(parameter)!), {
@@ -256,11 +311,13 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
           .toBe(value);
       }
 
-      await demo.caption("The order's Results screen now holds the count.");
-      await showOnOrder(story, order.accession, analyzer, [
-        "White Blood Cells",
-        "9.81",
-      ]);
+      await showOnOrder(
+        story,
+        order.accession,
+        analyzer,
+        ["White Blood Cells", "9.81"],
+        "The order's Results screen now holds the count.",
+      );
       await demo.verified(
         `The CBC is on ${order.accession}`,
         `${BC5380_CBC.length} parameters set up, received over HL7 and accepted.`,
@@ -272,11 +329,7 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
     "a QuantStudio is set up on a watched folder and its first plate is accepted onto the orders",
     { tag: ["@evidence", "@file", "@setup"] },
     async ({ page }, testInfo) => {
-      const story = {
-        page,
-        testInfo,
-        demo: createDemoPresentation(page, testInfo),
-      };
+      const story = { page, demo: createDemoPresentation(page, testInfo) };
       const { demo } = story;
       const run = randomUUID().slice(0, 8);
       const directory = `/data/analyzer-imports/quantstudio/incoming/${run}`;
@@ -286,7 +339,8 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
       );
       const analyzer = await setUp(story, QUANTSTUDIO, `QuantStudio ${run}`, {
         say: "Connect: enter the folder this instrument exports its results workbook to. The Bridge watches it.",
-        fill: (setup) => setup.fillImportDirectory(directory),
+        field: (setup) => setup.importDirectoryInput,
+        value: directory,
       });
 
       await demo.caption(
@@ -316,10 +370,12 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
           .toBeGreaterThan(0);
       }
 
-      await demo.caption(
-        "Each well's result waits on the review screen. The reviewer accepts them and saves.",
+      await reviewAndSave(
+        story,
+        analyzer,
+        accessions,
+        "Each well's result waits here, matched to its order. The reviewer checks them and saves.",
       );
-      await acceptAll(page, analyzer, accessions, { demo });
       // A viral load is saved in whole copies.
       const copies = (accession: string) =>
         Math.round(
@@ -333,11 +389,13 @@ test.describe("An analyzer from Add Analyzer to its first accepted result", () =
           .toBe(copies(order.accession));
       }
 
-      await demo.caption("Each order's Results screen now holds its value.");
-      await showOnOrder(story, accessions[0], analyzer, [
-        "HIV-1 Viral Load",
-        String(copies(accessions[0])),
-      ]);
+      await showOnOrder(
+        story,
+        accessions[0],
+        analyzer,
+        ["HIV-1 Viral Load", String(copies(accessions[0]))],
+        "Each order's Results screen now holds its value.",
+      );
       await demo.verified(
         "All five viral loads from the plate are on their orders",
         "Set up on a watched folder, read from the workbook and accepted.",
