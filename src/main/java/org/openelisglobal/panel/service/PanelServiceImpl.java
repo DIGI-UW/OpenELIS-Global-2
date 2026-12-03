@@ -104,8 +104,9 @@ public class PanelServiceImpl extends AuditableBaseObjectServiceImpl<Panel, Stri
         if (getBaseObjectDAO().duplicatePanelExists(panel)) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + panel.getPanelName());
         }
+        String id = super.insert(panel);
         baseObjectDAO.clearIDMaps();
-        return super.insert(panel);
+        return id;
     }
 
     @Override
@@ -113,8 +114,9 @@ public class PanelServiceImpl extends AuditableBaseObjectServiceImpl<Panel, Stri
         if (getBaseObjectDAO().duplicatePanelExists(panel)) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + panel.getPanelName());
         }
+        Panel saved = super.save(panel);
         baseObjectDAO.clearIDMaps();
-        return super.save(panel);
+        return saved;
     }
 
     @Override
@@ -122,8 +124,9 @@ public class PanelServiceImpl extends AuditableBaseObjectServiceImpl<Panel, Stri
         if (getBaseObjectDAO().duplicatePanelExists(panel)) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + panel.getPanelName());
         }
+        Panel updated = super.update(panel);
         baseObjectDAO.clearIDMaps();
-        return super.update(panel);
+        return updated;
     }
 
     @Override
