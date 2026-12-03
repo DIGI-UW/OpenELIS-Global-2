@@ -23,6 +23,10 @@ public class MicroQcRangeService {
         return ranges.find(trimToNull(qcStrain), antibioticId, method.name(), trimToNull(diskContent), standardId);
     }
 
+    public List<String> strains() {
+        return ranges.getAllStrains();
+    }
+
     public List<String> strains(MicroAstMethod method, String standardId) {
         return ranges.getStrains(method.name(), standardId);
     }

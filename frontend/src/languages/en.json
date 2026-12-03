@@ -9182,6 +9182,7 @@
   "qc.controlLot.field.lotNumberPlaceholder": "Enter lot number",
   "qc.controlLot.field.material": "Control Material",
   "qc.controlLot.field.materialPlaceholder": "Enter material name",
+  "qc.controlLot.field.materialQcStrainHelper": "Pick a QC strain so AST runs offer this lot, or type another material.",
   "qc.controlLot.field.manufacturer": "Manufacturer",
   "qc.controlLot.field.level": "Control Level",
   "qc.controlLot.field.selectLevel": "Select level",
