@@ -1,0 +1,30 @@
+// Dev container for OpenELIS Global 2 source development (GitHub Codespaces).
+//
+// Installs what scripts/dev-stack needs on the host (see docs/dev_setup.md):
+// Docker (daemon inside the container), Java 21, Maven, Node, mkcert, envsubst.
+// It does not start the stack. Run `scripts/dev-stack up` yourself; the first
+// run pulls images and builds the WAR, so allow several minutes.
+//
+// The full stack needs more than a 2-core / 8 GB machine, so hostRequirements
+// makes Codespaces offer only 4 cores / 16 GB or larger.
+{
+  "name": "OpenELIS Global 2",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "16gb"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {},
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "21",
+      "jdkDistro": "tem",
+      "installMaven": true
+    },
+    "ghcr.io/devcontainers/features/node:2": {
+      "version": "22"
+    }
+  },
+  "onCreateCommand": "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mkcert gettext-base python3",
+  "postCreateCommand": "bash scripts/setup-workspace.sh"
+}
