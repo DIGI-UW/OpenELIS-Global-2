@@ -1,5 +1,5 @@
 import React from "react";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
@@ -62,7 +62,22 @@ const renderAt = (search: string, props: Record<string, unknown> = {}) => {
   );
 };
 
-describe("SearchPatientForm links from the page URL", () => {
+const answer = (url: string, response: unknown) => {
+  const calls = requests(url);
+  expect(calls).toHaveLength(1);
+  act(() => calls[0][1](response));
+};
+
+const twoPatients = () => ({
+  patientSearchResults: ["A", "B"].map((patientID) => ({
+    patientID,
+    firstName: patientID,
+    dataSourceName: "OpenElis",
+  })),
+  paging: { currentPage: "1", totalPages: "1" },
+});
+
+describe("SearchPatientForm patient selection", () => {
   beforeEach(() => {
     cleanup();
     utilsMock.getFromOpenElisServer.mockReset();
@@ -89,5 +104,56 @@ describe("SearchPatientForm links from the page URL", () => {
     renderAt("?patientId=35", { followUrlLabNumber: false });
 
     expect(requests("/rest/patient-details?patientID=35")).toHaveLength(1);
+  });
+
+  it("hands off only B when A's photo arrives after B's", async () => {
+    const getSelectedPatient = vi.fn();
+    renderAt("", { getSelectedPatient });
+    await act(async () => {
+      fireEvent.click(document.getElementById("local_search")!);
+    });
+    answer("/rest/patient-search-results", twoPatients());
+
+    fireEvent.click(document.getElementById("A")!);
+    answer("/rest/patient-details?patientID=A", { patientPK: "A" });
+    fireEvent.click(document.getElementById("B")!);
+    answer("/rest/patient-details?patientID=B", { patientPK: "B" });
+    answer("/rest/patient-photos/B/false", { data: "photo B" });
+    answer("/rest/patient-photos/A/false", { data: "photo A" });
+
+    expect(getSelectedPatient.mock.calls).toEqual([
+      [{ patientPK: "B", photo: "photo B" }],
+    ]);
+  });
+
+  it("ignores late details from a lab-number match after a radio selection", () => {
+    const getSelectedPatient = vi.fn();
+    renderAt("?labNumber=123", { getSelectedPatient });
+    answer("/rest/patient-search-results", twoPatients());
+    fireEvent.click(document.getElementById("B")!);
+    answer("/rest/patient-details?patientID=B", { patientPK: "B" });
+    answer("/rest/patient-photos/B/false", undefined);
+    answer("/rest/patient-details?patientID=A", { patientPK: "A" });
+
+    expect(requests("/rest/patient-photos/A/false")).toHaveLength(0);
+    expect(getSelectedPatient.mock.calls).toEqual([
+      [{ patientPK: "B", photo: "" }],
+    ]);
+  });
+
+  it("ignores a patient-id link's photo after unmount", () => {
+    const getSelectedPatient = vi.fn();
+    const { unmount } = renderAt("?patientId=A", { getSelectedPatient });
+    answer("/rest/patient-details?patientID=A", { patientPK: "A" });
+    unmount();
+    answer("/rest/patient-photos/A/false", { data: "photo A" });
+    expect(getSelectedPatient).not.toHaveBeenCalled();
+  });
+
+  it("ignores a lab-number search that returns after unmount", () => {
+    const { unmount } = renderAt("?labNumber=123");
+    unmount();
+    answer("/rest/patient-search-results", twoPatients());
+    expect(requests("/rest/patient-details")).toHaveLength(0);
   });
 });
