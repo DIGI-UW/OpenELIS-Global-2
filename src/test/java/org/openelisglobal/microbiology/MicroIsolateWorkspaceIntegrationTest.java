@@ -902,6 +902,67 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(Set.of(panel), openPanels(id));
     }
 
+    private String defaultPanel(String organismId) {
+        em.flush();
+        em.clear();
+        return organisms.get(organismId).orElseThrow().getDefaultAstPanelId();
+    }
+
+    @Test
+    public void aSwitchedOffPanelIsNoOrganismsDefaultAndNoLongerTheOrderedPanel() {
+        var ref = fixtures.createReferenceData(method);
+        String claimedOrganism = fixtures
+                .createOrganism("Switched off claim " + UUID.randomUUID(), "Enterobacterales", null).getId();
+        String claiming = republish(ref.panel().getId(),
+                form -> form.defaultFor = List.of(organisms.get(claimedOrganism).orElseThrow().getDisplayName()));
+        assertEquals(claiming, defaultPanel(ref.organism().getId()));
+        assertEquals(claiming, defaultPanel(claimedOrganism));
+        String id = identified(ref.organism().getId());
+
+        String switchedOff = republish(claiming, form -> form.active = false);
+
+        assertEquals(List.of(), organisms.getByDefaultAstPanelId(switchedOff));
+        assertNull(defaultPanel(ref.organism().getId()));
+        assertNull(defaultPanel(claimedOrganism));
+        var setup = ast.getSetup(id);
+        assertNull(setup.orderedPanelId);
+        assertEquals("UNASSIGNED", setup.panelProvenance);
+    }
+
+    @Test
+    public void aSwitchedOffPanelHandsItsOrganismToThePanelThatStillClaimsIt() {
+        var ref = fixtures.createReferenceData(method);
+        String genus = "Switchoff" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String organism = fixtures.createOrganism(genus + " coli", "Enterobacterales", null).getId();
+        var byGenus = referenceAdmin.getAstPanel(ref.panel().getId());
+        byGenus.id = null;
+        byGenus.name = "Genus panel " + genus;
+        byGenus.defaultFor = List.of(genus);
+        String genusPanel = referenceAdmin.createPanel(byGenus, writer).id;
+        String bySpecies = republish(ref.panel().getId(), form -> form.defaultFor = List.of(genus + " coli"));
+        String id = identified(organism);
+        assertEquals(Set.of(bySpecies), openPanels(id));
+
+        republish(bySpecies, form -> form.active = false);
+
+        assertEquals(genusPanel, defaultPanel(organism));
+        assertEquals(Set.of(genusPanel), openPanels(id));
+    }
+
+    @Test
+    public void switchingAPanelBackOnGivesBackTheDefaultItStillClaims() {
+        var ref = fixtures.createReferenceData(method);
+        String organism = fixtures.createOrganism("Switched back claim " + UUID.randomUUID(), "Enterobacterales", null)
+                .getId();
+        String claiming = republish(ref.panel().getId(),
+                form -> form.defaultFor = List.of(organisms.get(organism).orElseThrow().getDisplayName()));
+        String switchedOff = republish(claiming, form -> form.active = false);
+
+        String switchedOn = republish(switchedOff, form -> form.active = true);
+
+        assertEquals(switchedOn, defaultPanel(organism));
+    }
+
     @Test
     public void routingMultipleAnalysesAndRetriesReceivesExactlyOneIsolate() {
         source = sampleItems.get(source.getId());
