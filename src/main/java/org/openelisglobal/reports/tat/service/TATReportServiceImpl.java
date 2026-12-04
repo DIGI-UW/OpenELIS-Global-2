@@ -28,6 +28,7 @@ import org.openelisglobal.reports.tat.bean.TATSummaryResponse.HistogramBin;
 import org.openelisglobal.reports.tat.bean.TATTrendResponse;
 import org.openelisglobal.reports.tat.bean.TATTrendResponse.TrendDataPoint;
 import org.openelisglobal.reports.tat.bean.TATTrendResponse.TrendSeries;
+import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -171,6 +172,8 @@ public class TATReportServiceImpl implements TATReportService {
             TATCalculationMode mode, String labUnitIds, String testIds, String panelIds, String priority,
             String sampleTypeId, String orderingSiteId, boolean includeCancelled) {
 
+        OrderPriority priorityFilter = TATReportService.parsePriority(priority);
+
         StringBuilder hql = new StringBuilder();
         hql.append("SELECT a, s, si, COALESCE((SELECT min(site.organizationName)" + REFERRING_SITE + "),");
         hql.append(" (SELECT min(o.organizationName) FROM SampleOrganization ordering");
@@ -185,7 +188,7 @@ public class TATReportServiceImpl implements TATReportService {
             hql.append("AND (si.rejected IS NULL OR si.rejected = false) ");
         }
 
-        if (priority != null && !priority.isEmpty()) {
+        if (priorityFilter != null) {
             hql.append("AND s.priority = :priority ");
         }
         if (labUnitIds != null && !labUnitIds.isEmpty()) {
@@ -211,8 +214,8 @@ public class TATReportServiceImpl implements TATReportService {
         query.setParameter("fromDate", QiReportSupport.startOf(fromDate));
         query.setParameter("toDate", QiReportSupport.endOf(toDate));
 
-        if (priority != null && !priority.isEmpty()) {
-            query.setParameter("priority", priority);
+        if (priorityFilter != null) {
+            query.setParameter("priority", priorityFilter);
         }
         if (labUnitIds != null && !labUnitIds.isEmpty()) {
             query.setParameterList("labUnitIds", parseIds(labUnitIds));
