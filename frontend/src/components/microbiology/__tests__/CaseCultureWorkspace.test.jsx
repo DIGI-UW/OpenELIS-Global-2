@@ -272,6 +272,48 @@ it("expands a culture-reading phrase into the reading note and saves it", async 
     ),
   );
 });
+it("an extension with reason Other needs a note before it saves", async () => {
+  const service = api();
+  service.getCultureOptions.mockResolvedValue({
+    ...options,
+    extensionReasons: [
+      ...options.extensionReasons,
+      { id: "other", value: "Other" },
+    ],
+    extendReasonOtherId: "other",
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Extend incubation" }),
+  );
+  change("Extend by", "12");
+  change("Extension unit", "HOURS");
+  change("Extension reason", "other");
+  const save = screen.getByRole("button", { name: "Save", exact: true });
+  expect(save).toBeDisabled();
+  expect(screen.getByLabelText(/^Note/)).toHaveAttribute("aria-required");
+  change(/^Note/, "Slow grower");
+  expect(save).toBeEnabled();
+  change("Extension reason", "await");
+  change(/^Note/, "");
+  expect(save).toBeEnabled();
+  expect(screen.getByLabelText(/^Note/)).not.toHaveAttribute("aria-required");
+});
+it("shows a refused Other extension's missing note readably", async () => {
+  const service = api();
+  service.cultureAction.mockRejectedValue({
+    response: { message: "MICROBIOLOGY_CULTURE_NOTE_REQUIRED" },
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Extend incubation" }),
+  );
+  change("Extend by", "12");
+  change("Extension unit", "HOURS");
+  change("Extension reason", "await");
+  fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await screen.findByText("Enter a note when the reason is Other.");
+});
 it("a failed reading save retains its input and shows validation feedback", async () => {
   const service = api();
   service.cultureAction.mockRejectedValue({
