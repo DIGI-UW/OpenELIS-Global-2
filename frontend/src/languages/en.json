@@ -1861,6 +1861,8 @@
   "label.validation.review.error.resultRequired": "Enter a result value before saving.",
   "label.validation.review.error.invalidResult": "The result is incomplete; check the qualified value.",
   "label.validation.review.error.generic": "The action could not be completed.",
+  "label.validation.review.error.FINAL_CASE_LOCKED": "This test belongs to a microbiology case whose final report has been released. Amend the case to change it.",
+  "label.validation.review.error.TERMINAL_CASE_LOCKED": "This test belongs to a microbiology case that was cancelled or rejected, so it cannot be changed.",
   "label.validation.review.success.released": "Result validated and released.",
   "label.validation.review.success.levelSigned": "Review level signed. The result waits for its next level.",
   "label.validation.review.action.signLevel": "Sign level {level} of {levels}",
