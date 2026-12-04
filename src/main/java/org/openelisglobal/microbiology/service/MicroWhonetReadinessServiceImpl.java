@@ -2,6 +2,7 @@ package org.openelisglobal.microbiology.service;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroAstReadingDAO;
 import org.openelisglobal.microbiology.dao.MicroAstRunDAO;
@@ -75,6 +76,9 @@ public class MicroWhonetReadinessServiceImpl implements MicroWhonetReadinessServ
     private boolean hasWhonetReadyAstReading(MicroWhonetReadinessForm readiness, String isolateId) {
         boolean hasAstReading = false;
         for (MicroAstRun run : astRunDAO.getByIsolateId(isolateId)) {
+            if (run.getStatus() != null
+                    && Set.of("CANCELLED", "INVALIDATED", "RERUN_REQUIRED").contains(run.getStatus()))
+                continue;
             for (MicroAstReading reading : astReadingDAO.getByRunId(run.getId())) {
                 if (reading.getAntibioticId() != null && !reading.getAntibioticId().trim().isEmpty()) {
                     hasAstReading = true;

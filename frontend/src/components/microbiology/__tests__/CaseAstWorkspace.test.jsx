@@ -1072,12 +1072,11 @@ it("explains a resolution the server rejects as invalid", async () => {
   expect(await within(modal).findByText(message)).toBeInTheDocument();
 });
 
-it("does not offer cancel once a run has readings", async () => {
+it("offers to discard an attempt in progress that already has readings", async () => {
   show(workspace("IN_PROGRESS"));
-  expect(await screen.findByText("Ampicillin")).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: t("action.cancel") }),
-  ).not.toBeInTheDocument();
+    await screen.findByRole("button", { name: t("action.cancel") }),
+  ).toBeInTheDocument();
 });
 const ticks = () => {
   const data = workspace("IN_PROGRESS");
@@ -1237,4 +1236,88 @@ it("words an expert rule override from the rule, not from the stored audit reaso
   expect(
     screen.queryByText("Expert rule: Klebsiella, Ampicillin always R"),
   ).not.toBeInTheDocument();
+});
+
+it("marks a manual reading entered in error with a required reason", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].runs[0].readings = [
+    { ...reading("r-a", "a", 44), source: "MANUAL_ENTRY" },
+    { ...reading("r-b", "b", 2), source: "ANALYZER_AUTO" },
+  ];
+  const service = show(data);
+  const actions = await screen.findAllByRole("button", {
+    name: t("action.entered-in-error"),
+  });
+  expect(actions).toHaveLength(1);
+  fireEvent.click(actions[0]);
+  const modal = screen.getByRole("dialog");
+  const reason = within(modal).getByLabelText(/^Reason/);
+  expect(reason).toHaveAttribute("aria-required", "true");
+  const save = within(modal).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  expect(save).toBeDisabled();
+  fireEvent.change(reason, { target: { value: "Typed 44 instead of 4" } });
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "entered-in-error",
+        readingId: "r-a",
+        reason: "Typed 44 instead of 4",
+      }),
+      false,
+    ),
+  );
+});
+
+it("keeps a reading entered in error in the run history, struck through with its reason", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].runs[0].history = [
+    {
+      ...reading("r-x", "a", 44),
+      enteredInErrorReason: "Typed 44 instead of 4",
+      enteredInErrorByDisplay: "Lab Tech",
+      enteredInErrorAt: "2026-10-01T11:00:00Z",
+    },
+  ];
+  show(data);
+  fireEvent.click(await screen.findByText(t("history")));
+  const entry = await screen.findByText(/Typed 44 instead of 4/);
+  expect(entry).toHaveTextContent("Lab Tech");
+  expect(entry).toHaveTextContent(/2026 \d\d:\d\d/);
+  expect(entry.querySelector("s")).toHaveTextContent("Ampicillin: 44 ug/mL");
+});
+
+it("offers to mark a replaced manual reading entered in error from the run history", async () => {
+  const data = workspace("IN_PROGRESS");
+  const replaced = { ...reading("r-old", "a", 64), source: "MANUAL_ENTRY" };
+  const current = { ...reading("r-new", "a", 4), source: "MANUAL_ENTRY" };
+  data.isolates[0].runs[0].readings = [replaced, current];
+  data.isolates[0].runs[0].history = [replaced, current];
+  const service = show(data);
+  fireEvent.click(await screen.findByText(t("history")));
+  const row = screen.getByText(/Ampicillin: 64 ug\/mL/).parentElement;
+  fireEvent.click(
+    within(row).getByRole("button", { name: t("action.entered-in-error") }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(within(modal).getByLabelText(/^Reason/), {
+    target: { value: "Typed 64 instead of 4" },
+  });
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  );
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "entered-in-error",
+        readingId: "r-old",
+      }),
+      false,
+    ),
+  );
 });
