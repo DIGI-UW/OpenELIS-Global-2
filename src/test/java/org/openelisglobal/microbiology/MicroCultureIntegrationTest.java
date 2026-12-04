@@ -231,7 +231,10 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     private void pendingCulture(SampleItem source) {
-        var test = fixtures.createCatalogTest();
+        pendingCulture(source, fixtures.createCatalogTest());
+    }
+
+    private void pendingCulture(SampleItem source, org.openelisglobal.test.valueholder.Test test) {
         var analysis = fixtures.createAnalysis(source, test);
         var link = new MicroCaseAnalysis();
         link.setCaseId(microCase.getId());
@@ -385,6 +388,78 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
             assertEquals(row.id, benchSearch
                     .benchPage(query, Set.of(microCase.getLabUnitId()), List.of(), List.of(), now).get(0)[1]);
         }
+    }
+
+    @Test
+    public void benchLeavesOutFinalReleasedCasesButKeepsAnOpenAmendment() {
+        var query = new MicroBenchQueryForm();
+        var units = Set.of(microCase.getLabUnitId());
+        var now = new Timestamp(System.currentTimeMillis());
+        assertEquals(1, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+        microCase.setFinalReleaseState("FINAL_RELEASED");
+        cases.update(microCase);
+        em.flush();
+        assertEquals(0, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+        assertEquals(List.of(), benchSearch.benchPage(query, units, List.of(), List.of(), now));
+        microCase.setFinalReleaseState("AMENDMENT_IN_PROGRESS");
+        cases.update(microCase);
+        em.flush();
+        assertEquals(1, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+        assertEquals(microCase.getId(), benchSearch.benchPage(query, units, List.of(), List.of(), now).get(0)[0]);
+    }
+
+    @Test
+    public void benchSheetLeavesOutAFinalReleasedCase() {
+        var row = create();
+        var otherSpecimen = fixtures.createSampleWithSampleItem("M4");
+        var released = new MicroCase();
+        released.setSampleId(otherSpecimen.getSample().getId());
+        released.setSampleItemId(otherSpecimen.getId());
+        released.setSampleTypeId(microCase.getSampleTypeId());
+        released.setLabUnitId(microCase.getLabUnitId());
+        released.setCreatedBy(actor);
+        released.setFinalReleaseState("FINAL_RELEASED");
+        cases.insert(released);
+        em.flush();
+        var sheet = benchWorkspace.selectedCases(microCase.getLabUnitId(), List.of(microCase.getId(), released.getId()),
+                actor);
+        assertEquals(List.of(microCase.getId() + ":" + row.id), sheet.stream().map(r -> r.id).toList());
+    }
+
+    @Test
+    public void benchListsACultureTestOnceWhenItIsOrderedTwice() {
+        var test = fixtures.createCatalogTest();
+        pendingCulture(specimen, test);
+        pendingCulture(specimen, test);
+        var query = new MicroBenchQueryForm();
+        query.cultureFilter = "AWAITING_INOCULATION";
+        query.labUnitIds = List.of(microCase.getLabUnitId());
+        var rows = benchWorkspace.search(query, actor).rows;
+        assertEquals(1, rows.size());
+        assertEquals(List.of(test.getId()), rows.get(0).cultureTests.stream().map(t -> t.getId()).toList());
+    }
+
+    @Test
+    public void benchOffersOnlyActiveUnitsThatOpenCases() {
+        var inactive = fixtures.createLabUnit();
+        for (var unit : List.of(units.get(microCase.getLabUnitId()), inactive)) {
+            var opener = em.find(org.openelisglobal.test.valueholder.Test.class, fixtures.createCatalogTest().getId());
+            opener.setTestSection(unit);
+            opener.setOpensMicrobiologyCase(true);
+        }
+        inactive.setIsActive("N");
+        em.merge(inactive);
+        var assignment = em.find(org.openelisglobal.userrole.valueholder.UserLabUnitRoles.class,
+                Integer.valueOf(actor));
+        var grant = new org.openelisglobal.userrole.valueholder.LabUnitRoleMap();
+        grant.setLabUnit(inactive.getId());
+        grant.setRoles(Set.of(roles.getRoleByName(Constants.ROLE_RESULTS).getId()));
+        var grants = new HashSet<>(assignment.getLabUnitRoleMap());
+        grants.add(grant);
+        assignment.setLabUnitRoleMap(grants);
+        em.flush();
+        var labUnits = benchWorkspace.search(new MicroBenchQueryForm(), actor).labUnits;
+        assertEquals(List.of(microCase.getLabUnitId()), labUnits.stream().map(u -> u.getId()).toList());
     }
 
     private List<MicroCultureForm> reload() {
