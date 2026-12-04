@@ -39,7 +39,6 @@ import org.openelisglobal.microbiology.form.MicroReferenceOptionForm;
 import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanelAntibiotic;
-import org.openelisglobal.microbiology.valueholder.MicroAstPanelAssignment;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroPatientOrigin;
@@ -66,13 +65,16 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     private final MicroWhonetOrganismDAO whonetOrganismDAO;
     private final MethodService methodService;
     private final TypeOfSampleService typeOfSampleService;
+    private final MicroAstPanelAssignmentService panelAssignments;
 
     public MicrobiologyReferenceAdminServiceImpl(MicroOrganismDAO organismDAO, MicroAntibioticDAO antibioticDAO,
             MicroAstPanelDAO panelDAO, MicroAstPanelAntibioticDAO panelAntibioticDAO,
             MicroPatientOriginDAO patientOriginDAO, MethodService methodService,
             TypeOfSampleService typeOfSampleService, MicroAstPanelAssignmentDAO assignmentDAO,
-            MicroBreakpointRuleDAO breakpointRuleDAO, MicroWhonetOrganismDAO whonetOrganismDAO) {
+            MicroBreakpointRuleDAO breakpointRuleDAO, MicroWhonetOrganismDAO whonetOrganismDAO,
+            MicroAstPanelAssignmentService panelAssignments) {
         this.organismDAO = organismDAO;
+        this.panelAssignments = panelAssignments;
         this.whonetOrganismDAO = whonetOrganismDAO;
         this.antibioticDAO = antibioticDAO;
         this.panelDAO = panelDAO;
@@ -287,14 +289,11 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
             organism.setLastUpdatedBy(actorId);
             organismDAO.update(organism);
         }
-        for (MicroAstPanelAssignment assignment : assignmentDAO.getOpenByPanelId(current.getId())) {
-            assignment.setPanelId(published.getId());
-            assignmentDAO.update(assignment);
-        }
         if (defaultsChanged) {
             releaseClaims(claimedBefore, assignPanelDefaults(Map.of(), Set.of(published.getId()), actorId, true),
                     actorId);
         }
+        panelAssignments.followRepublish(assignmentDAO.getOpenByPanelId(current.getId()), published, actorId);
         return toPanelForm(published);
     }
 

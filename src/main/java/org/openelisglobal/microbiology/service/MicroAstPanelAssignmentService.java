@@ -53,17 +53,38 @@ public class MicroAstPanelAssignmentService {
         var defaultPanelId = organism == null ? null : defaultPanelId(organism);
         var defaultPanel = defaultPanelId == null ? null : panels.get(defaultPanelId).orElse(null);
         for (var assignment : getAssignments(isolate.getId())) {
-            var panel = panels.get(assignment.getPanelId()).orElse(null);
-            boolean keep = organism != null && panel != null
-                    && ("ORGANISM_DEFAULT".equals(assignment.getProvenance())
-                            ? defaultPanel != null && defaultPanel.getLogicalKey().equals(panel.getLogicalKey())
-                            : fits(organism, panel));
-            if (!keep) {
+            if (!keeps(assignment, organism, defaultPanel, panels.get(assignment.getPanelId()).orElse(null))) {
                 assignment.setRetiredAt(MicroCaseServiceImpl.now());
                 assignments.update(assignment);
             }
         }
         assignDefault(isolate, actor);
+    }
+
+    @Transactional
+    public void followRepublish(List<MicroAstPanelAssignment> unstarted, MicroAstPanel published, String actor) {
+        for (var assignment : unstarted) {
+            var isolate = isolates.get(assignment.getIsolateId()).orElseThrow();
+            var organism = isolate.getOrganismId() == null ? null : organisms.get(isolate.getOrganismId()).orElse(null);
+            var defaultPanelId = organism == null ? null : defaultPanelId(organism);
+            var defaultPanel = defaultPanelId == null ? null : panels.get(defaultPanelId).orElse(null);
+            if ("Y".equals(published.getIsActive()) && keeps(assignment, organism, defaultPanel, published)) {
+                assignment.setPanelId(published.getId());
+            } else {
+                assignment.setRetiredAt(MicroCaseServiceImpl.now());
+            }
+            assignments.update(assignment);
+            if (assignment.getRetiredAt() != null)
+                assignDefault(isolate, actor);
+        }
+    }
+
+    private static boolean keeps(MicroAstPanelAssignment assignment, MicroOrganism organism, MicroAstPanel defaultPanel,
+            MicroAstPanel panel) {
+        return organism != null && panel != null
+                && ("ORGANISM_DEFAULT".equals(assignment.getProvenance())
+                        ? defaultPanel != null && defaultPanel.getLogicalKey().equals(panel.getLogicalKey())
+                        : fits(organism, panel));
     }
 
     @Transactional
