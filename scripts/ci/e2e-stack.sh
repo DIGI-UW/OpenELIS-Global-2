@@ -17,6 +17,10 @@ start_e2e_stack() {
   printf '%s\n' "$E2E_STACK_PROJECT" > "$OE_CI_ARTIFACT_DIR/core-compose-project.txt"
   trap cleanup_e2e_stack EXIT
   [[ -f .env ]] || cp .env.example .env
+  if [[ -n "${OE_CI_DOCKER_RUN:-}" ]]; then
+    "${COMPOSE[@]}" config --format json |
+      python3 "$REPO_ROOT/scripts/ci/owned_docker.py" compose "$E2E_STACK_PROJECT"
+  fi
   "${COMPOSE[@]}" down -v --remove-orphans
   if [[ ! -f "$OE_CI_ARTIFACT_DIR/core-images-built" ]]; then
     "${COMPOSE[@]}" build
