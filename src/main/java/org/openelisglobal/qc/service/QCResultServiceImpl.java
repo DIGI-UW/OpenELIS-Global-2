@@ -17,6 +17,7 @@ import org.openelisglobal.qc.event.QCResultCreatedEvent;
 import org.openelisglobal.qc.form.BenchQCCaptureForm;
 import org.openelisglobal.qc.service.calculator.StatisticsCalculator;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.QCSource;
@@ -111,7 +112,7 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
 
         // Retrieve control lot (compile data within transaction per Constitution IV.4)
         QCControlLot controlLot = requireUsableLot(controlLotId);
-        boolean isEstablishment = "ESTABLISHMENT".equals(controlLot.getStatus());
+        boolean isEstablishment = controlLot.getStatus() == QCControlLotStatus.ESTABLISHMENT;
 
         // Retrieve latest statistics for z-score calculation
         QCStatistics statistics = statisticsDAO.findLatestByControlLot(controlLotId);
@@ -324,8 +325,8 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
     private QCControlLot requireUsableLot(String controlLotId) {
         QCControlLot controlLot = controlLotDAO.get(controlLotId)
                 .orElseThrow(() -> new IllegalArgumentException("Control lot not found: " + controlLotId));
-        String status = controlLot.getStatus();
-        if (!"ACTIVE".equals(status) && !"ESTABLISHMENT".equals(status)) {
+        QCControlLotStatus status = controlLot.getStatus();
+        if (status != QCControlLotStatus.ACTIVE && status != QCControlLotStatus.ESTABLISHMENT) {
             throw new IllegalArgumentException(
                     "Control lot is not usable: " + controlLotId + " (status: " + status + ")");
         }
@@ -339,7 +340,7 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
      * and a qualitative run has no number to evaluate.
      */
     private void publishForRuleEvaluation(QCControlLot controlLot, QCResult result) {
-        if (controlLot != null && "ACTIVE".equals(controlLot.getStatus()) && result.getZScore() != null) {
+        if (controlLot != null && controlLot.getStatus() == QCControlLotStatus.ACTIVE && result.getZScore() != null) {
             eventPublisher.publishEvent(new QCResultCreatedEvent(this, result));
         }
     }
@@ -403,7 +404,7 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
         statisticsDAO.insert(computed);
 
         // Transition lot to ACTIVE
-        controlLot.setStatus("ACTIVE");
+        controlLot.setStatus(QCControlLotStatus.ACTIVE);
         controlLot.setSysUserId(String.valueOf(sysUserId));
         controlLotDAO.update(controlLot);
 

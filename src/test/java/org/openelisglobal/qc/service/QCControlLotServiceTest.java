@@ -19,6 +19,7 @@ import org.openelisglobal.qc.builder.QCControlLotBuilder;
 import org.openelisglobal.qc.dao.QCControlLotDAO;
 import org.openelisglobal.qc.dao.QCStatisticsDAO;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.openelisglobal.qc.valueholder.WestgardRuleConfig;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -96,7 +97,8 @@ public class QCControlLotServiceTest {
 
         // Assert
         assertNotNull("Created lot should not be null", result);
-        assertEquals("Status should be ACTIVE for manufacturer fixed values", "ACTIVE", result.getStatus());
+        assertEquals("Status should be ACTIVE for manufacturer fixed values", QCControlLotStatus.ACTIVE,
+                result.getStatus());
         assertNotNull("Manufacturer mean should be set", result.getManufacturerMean());
         assertNotNull("Manufacturer std dev should be set", result.getManufacturerStdDev());
         verify(controlLotDAO, times(1)).insert(any(QCControlLot.class));
@@ -122,7 +124,8 @@ public class QCControlLotServiceTest {
 
         // Assert
         assertNotNull("Created lot should not be null", result);
-        assertEquals("Status should be ESTABLISHMENT for initial runs", "ESTABLISHMENT", result.getStatus());
+        assertEquals("Status should be ESTABLISHMENT for initial runs", QCControlLotStatus.ESTABLISHMENT,
+                result.getStatus());
         assertEquals("Initial runs count should be 20", Integer.valueOf(20), result.getInitialRunsCount());
         verify(controlLotDAO, times(1)).insert(any(QCControlLot.class));
         verify(controlLotDAO, times(1)).get("test-lot-2");
@@ -146,7 +149,8 @@ public class QCControlLotServiceTest {
 
         // Assert
         assertNotNull("Created lot should not be null", result);
-        assertEquals("Status should be ESTABLISHMENT for rolling window", "ESTABLISHMENT", result.getStatus());
+        assertEquals("Status should be ESTABLISHMENT for rolling window", QCControlLotStatus.ESTABLISHMENT,
+                result.getStatus());
         verify(controlLotDAO, times(1)).insert(any(QCControlLot.class));
         verify(controlLotDAO, times(1)).get("test-lot-3");
         // Verify rule config seeding was attempted for this lot's test+instrument
@@ -165,7 +169,7 @@ public class QCControlLotServiceTest {
                 .withTestId("13").withControlLevel("NORMAL").withCalculationMethod("MANUFACTURER_FIXED")
                 .withManufacturerValues(100.0, 5.0).build();
         QCControlLot existing = QCControlLotBuilder.create().withId("existing-lot").withLotNumber("UAT-BENCH-13")
-                .withTestId("13").withControlLevel("NORMAL").withStatus("ACTIVE").build();
+                .withTestId("13").withControlLevel("NORMAL").withStatus(QCControlLotStatus.ACTIVE).build();
         when(controlLotDAO.getNonExpiredByLotTestAndLevel("UAT-BENCH-13", "13", "NORMAL"))
                 .thenReturn(Arrays.asList(existing));
 
@@ -189,7 +193,7 @@ public class QCControlLotServiceTest {
     public void testUpdateControlLot_OnlyMatchIsItself_ShouldNotThrow() {
         QCControlLot lot = QCControlLotBuilder.create().withId("self-lot").withLotNumber("UAT-BENCH-13")
                 .withTestId("13").withControlLevel("NORMAL").withCalculationMethod("MANUFACTURER_FIXED")
-                .withManufacturerValues(100.0, 5.0).withStatus("ESTABLISHMENT").build();
+                .withManufacturerValues(100.0, 5.0).withStatus(QCControlLotStatus.ESTABLISHMENT).build();
         when(controlLotDAO.getNonExpiredByLotTestAndLevel("UAT-BENCH-13", "13", "NORMAL"))
                 .thenReturn(Arrays.asList(lot));
         when(controlLotDAO.insert(any(QCControlLot.class))).thenReturn("self-lot");
@@ -212,9 +216,11 @@ public class QCControlLotServiceTest {
     @Test
     public void testUpdateControlLot_UpgradedDuplicateKeepsItsKey_ShouldNotThrow() {
         QCControlLot lot = QCControlLotBuilder.create().withId("lot-analyzer-a").withLotNumber("QC-LOT-777")
-                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus("ACTIVE").build();
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus(QCControlLotStatus.ACTIVE)
+                .build();
         QCControlLot twin = QCControlLotBuilder.create().withId("lot-analyzer-b").withLotNumber("QC-LOT-777")
-                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus("ACTIVE").build();
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus(QCControlLotStatus.ACTIVE)
+                .build();
         when(controlLotDAO.isStoredLiveUnderKey("lot-analyzer-a", "QC-LOT-777", "5", "NORMAL")).thenReturn(true);
         lenient().when(controlLotDAO.getNonExpiredByLotTestAndLevel("QC-LOT-777", "5", "NORMAL"))
                 .thenReturn(Arrays.asList(lot, twin));
@@ -231,9 +237,11 @@ public class QCControlLotServiceTest {
     @Test
     public void testUpdateControlLot_RetireUpgradedDuplicate_ShouldNotThrow() {
         QCControlLot lot = QCControlLotBuilder.create().withId("lot-analyzer-a").withLotNumber("QC-LOT-777")
-                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus("EXPIRED").build();
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus(QCControlLotStatus.EXPIRED)
+                .build();
         QCControlLot twin = QCControlLotBuilder.create().withId("lot-analyzer-b").withLotNumber("QC-LOT-777")
-                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus("ACTIVE").build();
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus(QCControlLotStatus.ACTIVE)
+                .build();
         lenient().when(controlLotDAO.getNonExpiredByLotTestAndLevel("QC-LOT-777", "5", "NORMAL"))
                 .thenReturn(Arrays.asList(twin));
 
@@ -247,9 +255,11 @@ public class QCControlLotServiceTest {
     @Test
     public void testUpdateControlLot_MovedOntoALiveKey_ShouldThrow() {
         QCControlLot lot = QCControlLotBuilder.create().withId("lot-analyzer-a").withLotNumber("QC-LOT-888")
-                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus("ACTIVE").build();
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("2").withStatus(QCControlLotStatus.ACTIVE)
+                .build();
         QCControlLot other = QCControlLotBuilder.create().withId("lot-other").withLotNumber("QC-LOT-888")
-                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus("ACTIVE").build();
+                .withTestId("5").withControlLevel("NORMAL").withInstrumentId("3").withStatus(QCControlLotStatus.ACTIVE)
+                .build();
         when(controlLotDAO.getNonExpiredByLotTestAndLevel("QC-LOT-888", "5", "NORMAL"))
                 .thenReturn(Arrays.asList(other));
         when(statisticsDAO.findLatestByControlLot("lot-analyzer-a"))
@@ -282,7 +292,7 @@ public class QCControlLotServiceTest {
 
         // Assert
         assertNotNull("Activated lot should not be null", result);
-        assertEquals("Status should be ACTIVE after activation", "ACTIVE", result.getStatus());
+        assertEquals("Status should be ACTIVE after activation", QCControlLotStatus.ACTIVE, result.getStatus());
         verify(controlLotDAO, times(1)).get("test-lot-1");
         verify(controlLotDAO, times(1)).update(any(QCControlLot.class));
     }
@@ -303,7 +313,7 @@ public class QCControlLotServiceTest {
 
         // Assert
         assertNotNull("Deactivated lot should not be null", result);
-        assertEquals("Status should be EXPIRED after deactivation", "EXPIRED", result.getStatus());
+        assertEquals("Status should be EXPIRED after deactivation", QCControlLotStatus.EXPIRED, result.getStatus());
         verify(controlLotDAO, times(1)).get("test-lot-1");
         verify(controlLotDAO, times(1)).update(any(QCControlLot.class));
     }
@@ -393,7 +403,7 @@ public class QCControlLotServiceTest {
 
         // Assert
         verify(controlLotDAO, times(1)).getActiveByTestAndInstrument("1", "1");
-        verify(controlLotDAO, times(1)).update(argThat(lot -> "EXPIRED".equals(lot.getStatus())));
+        verify(controlLotDAO, times(1)).update(argThat(lot -> QCControlLotStatus.EXPIRED.equals(lot.getStatus())));
     }
 
     // ===================== Rule config seeding tests =====================

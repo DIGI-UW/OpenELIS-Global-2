@@ -13,6 +13,7 @@ import org.openelisglobal.common.daoimpl.BaseDAOImpl;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.qc.dto.TestInstrumentPair;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,7 +39,7 @@ public class QCControlLotDAOImpl extends BaseDAOImpl<QCControlLot, String> imple
      */
     private static Predicate activeAndUnexpired(CriteriaBuilder cb, Root<QCControlLot> root) {
         Timestamp now = Timestamp.from(Instant.now());
-        return cb.and(cb.equal(root.get("status"), "ACTIVE"),
+        return cb.and(cb.equal(root.get("status"), QCControlLotStatus.ACTIVE),
                 cb.or(cb.isNull(root.get("expirationDate")), cb.greaterThanOrEqualTo(root.get("expirationDate"), now)));
     }
 
@@ -110,7 +111,7 @@ public class QCControlLotDAOImpl extends BaseDAOImpl<QCControlLot, String> imple
             Predicate levelMatch = cb.equal(cb.coalesce(root.get("controlLevel"), ""),
                     controlLevel == null ? "" : controlLevel);
             cq.where(cb.equal(root.get("lotNumber"), lotNumber), cb.equal(root.get("testId"), testId),
-                    cb.notEqual(root.get("status"), "EXPIRED"), levelMatch);
+                    cb.notEqual(root.get("status"), QCControlLotStatus.EXPIRED), levelMatch);
             return entityManager.createQuery(cq).getResultList();
         } catch (RuntimeException e) {
             throw new LIMSRuntimeException("Error retrieving duplicate control lots", e);
@@ -134,7 +135,7 @@ public class QCControlLotDAOImpl extends BaseDAOImpl<QCControlLot, String> imple
             Object[] stored = rows.get(0);
             String storedLevel = stored[2] == null ? "" : stored[2].toString();
             String level = controlLevel == null ? "" : controlLevel;
-            return !"EXPIRED".equals(stored[3]) && lotNumber.equals(stored[0])
+            return stored[3] != QCControlLotStatus.EXPIRED && lotNumber.equals(stored[0])
                     && testId.equals(String.valueOf(stored[1])) && level.equals(storedLevel);
         } catch (RuntimeException e) {
             throw new LIMSRuntimeException("Error reading stored control lot key", e);
