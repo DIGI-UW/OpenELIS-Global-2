@@ -847,8 +847,30 @@ public class RunQcServiceImpl implements RunQcService {
         if (parent == null) {
             return null;
         }
+        String component = parent.getTest() == null ? null : comparedComponentId(parent.getTest().getId());
         return resultService.getResultsByAnalysis(parent).stream()
-                .filter(result -> StringUtils.isNotBlank(result.getValue())).findFirst().orElse(null);
+                .filter(result -> StringUtils.isNotBlank(result.getValue()))
+                .filter(result -> component == null || isOfComponent(result, component)).findFirst().orElse(null);
+    }
+
+    /**
+     * The part of a multi-part test a duplicate repeats, the one whose LOQ applies:
+     * the primary, else the first; null for a test of one part.
+     */
+    private String comparedComponentId(String testId) {
+        List<org.openelisglobal.testresultcomponent.valueholder.TestResultComponent> components = testResultComponentService
+                .getActiveComponentsByTestId(testId);
+        if (components.size() < 2) {
+            return null;
+        }
+        return components.stream().filter(component -> component.getIsPrimary()).findFirst().orElse(components.get(0))
+                .getId();
+    }
+
+    /** A result whose answer row names no part (a legacy row) is the primary's. */
+    private static boolean isOfComponent(Result result, String componentId) {
+        String own = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
+        return own == null || own.equals(componentId);
     }
 
     private BigDecimal loqOf(String testId) {
