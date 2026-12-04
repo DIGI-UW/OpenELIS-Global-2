@@ -303,6 +303,10 @@
         <class>org.openelisglobal.batchworkplan.valueholder.BatchWorkplanItem</class>
         <class>org.openelisglobal.batchworkplan.valueholder.BatchWorkplanQcRelease</class>
 
+        <!-- Referral -->
+        <class>org.openelisglobal.referral.valueholder.ReferralType</class>
+        <class>org.openelisglobal.referral.valueholder.ReferralReason</class>
+
         <properties>
             <property name="hibernate.cfg_xml_file"
                 value="classpath:hibernate/hibernate.cfg.xml" />
