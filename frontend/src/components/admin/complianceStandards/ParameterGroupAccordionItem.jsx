@@ -271,7 +271,7 @@ function ParameterGroupAccordionItem({
               });
             }
           } else if (t.op === "delete") {
-            if (!resp || (typeof resp === "number" && resp >= 400)) {
+            if (!(typeof resp === "number" && resp >= 200 && resp < 300)) {
               errors[t.type] = intl.formatMessage({
                 id: "compliance.threshold.deleteError",
                 defaultMessage: "Could not remove this row.",
@@ -460,11 +460,11 @@ function ParameterGroupAccordionItem({
       if (expandedTestKey === (target.testId || target.parameterCode)) {
         setExpandedTestKey(null);
       }
-      // deleteFromOpenElisServer fires its callback regardless of HTTP
-      // status. Treat anything non-2xx as a failure so an audit-blocking
-      // BR-002 / BR-003 conflict (409) doesn't silently disappear.
+      // deleteFromOpenElisServer passes the numeric HTTP status code (0 on
+      // network failure); require every DELETE to return 2xx so an
+      // audit-blocking BR-002 / BR-003 conflict (409) or network error surfaces.
       const allOk = results.every(
-        (r) => !r || r === true || (r.status && r.status < 300),
+        (status) => typeof status === "number" && status >= 200 && status < 300,
       );
       if (allOk) {
         toast(

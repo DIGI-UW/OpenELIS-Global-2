@@ -593,13 +593,12 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
     if (!savedId) return;
     deleteFromOpenElisServer(
       `/rest/compliance/standards/${savedId}/parameter-groups/${g.id}`,
-      (resp) => {
-        // deleteFromOpenElisServer fires the callback regardless of HTTP
-        // status; treat anything non-2xx as a failure so the admin learns
-        // the row is still present.
-        const ok = !resp || resp === true || (resp.status && resp.status < 300);
+      (status) => {
+        // deleteFromOpenElisServer passes the numeric HTTP status code (0 on
+        // network failure); only 2xx confirms the group was removed.
+        const ok = typeof status === "number" && status >= 200 && status < 300;
         if (ok) {
-          setGroups(groups.filter((x) => x.id !== g.id));
+          setGroups((prev) => prev.filter((x) => x.id !== g.id));
           toast(
             NotificationKinds.success,
             "notification.title.success",
