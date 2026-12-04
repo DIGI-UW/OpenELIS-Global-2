@@ -4944,6 +4944,8 @@
   "notify.main.title": "Notify User",
   "notify.message": "Message",
   "notify.user.by": "User to be notified",
+  "notify.user.error.notSaved": "The notification was not saved. Try again.",
+  "notify.user.saved.notDelivered": "The notification was saved for the user, but it could not be delivered to their device",
   "notify.user.success.notification": "Notification sent successfully",
   "of": "of",
   "openreports.activity.title": "Activity Reports",
