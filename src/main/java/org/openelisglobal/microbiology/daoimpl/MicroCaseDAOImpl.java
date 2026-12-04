@@ -17,7 +17,7 @@ public class MicroCaseDAOImpl extends BaseDAOImpl<MicroCase, String> implements 
     static final String FINALIZED_BY_COLLECTION_DATE_HQL = "select c from MicroCase c"
             + " join SampleItem sampleItem on sampleItem.id = c.sampleItemId"
             + " where c.finalReleaseState = :finalReleaseState" + " and sampleItem.collectionDate >= :fromInclusive"
-            + " and sampleItem.collectionDate < :toExclusive order by sampleItem.collectionDate, c.id";
+            + " and sampleItem.collectionDate < :toExclusive order by sampleItem.collectionDate, c.createdAt";
 
     public MicroCaseDAOImpl() {
         super(MicroCase.class);
