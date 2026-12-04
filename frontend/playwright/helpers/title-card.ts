@@ -176,6 +176,117 @@ export async function showHighlight(
     .catch(() => undefined);
 }
 
+const pointing = new WeakSet<Page>();
+
+/** Draws a pointer that follows the mouse and rings on each press. */
+function drawPointer() {
+  const place = (x: number, y: number, glideMs: number) => {
+    const el = document.getElementById("e2e-pointer");
+    if (!el) return;
+    el.style.transition = `transform ${glideMs}ms ease-in-out`;
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    sessionStorage.setItem("e2e-pointer", `${x},${y}`);
+  };
+  const draw = () => {
+    if (document.getElementById("e2e-pointer")) return;
+    const el = document.createElement("div");
+    el.id = "e2e-pointer";
+    Object.assign(el.style, {
+      position: "fixed",
+      left: "0",
+      top: "0",
+      width: "0",
+      height: "0",
+      // Over the page, under a title card.
+      zIndex: "99990",
+      pointerEvents: "none",
+    });
+    el.innerHTML =
+      '<div style="position:absolute;left:-18px;top:-18px;width:36px;height:36px;' +
+      "box-sizing:border-box;border-radius:50%;background:rgba(241,194,27,0.35);" +
+      'border:2px solid #f1c21b"></div>' +
+      '<svg width="22" height="22" viewBox="0 0 22 22" style="position:absolute;left:0;top:0">' +
+      '<path d="M1 1v16l4.5-4 3 7 2.5-1-3-7h6z" fill="#161616" stroke="#fff" stroke-width="1.2"/></svg>';
+    document.body.appendChild(el);
+    // Where the pointer was before this page loaded, or the middle of the screen.
+    const [x, y] = (
+      sessionStorage.getItem("e2e-pointer") ??
+      `${window.innerWidth / 2},${window.innerHeight / 2}`
+    )
+      .split(",")
+      .map(Number);
+    place(x, y, 0);
+  };
+  (window as unknown as { e2ePointTo: typeof place }).e2ePointTo = place;
+  document.addEventListener(
+    "mousemove",
+    (event) => place(event.clientX, event.clientY, 150),
+    true,
+  );
+  document.addEventListener(
+    "mousedown",
+    () =>
+      document
+        .querySelector("#e2e-pointer div")
+        ?.animate(
+          [
+            { transform: "scale(1)" },
+            { transform: "scale(1.9)" },
+            { transform: "scale(1)" },
+          ],
+          450,
+        ),
+    true,
+  );
+  if (document.body) draw();
+  else document.addEventListener("DOMContentLoaded", draw);
+}
+
+/**
+ * Glides a pointer to the control about to be used, scrolling the control into
+ * view first, and rests on it. From the first call the pointer stays on screen,
+ * across page loads, following every later click.
+ * No-op when not recording video.
+ */
+export async function showPointer(locator: Locator, testInfo?: TestInfo) {
+  if (!testInfo || !isVideoProject(testInfo)) return;
+
+  const page = locator.page();
+  if (!pointing.has(page)) {
+    pointing.add(page);
+    await page.addInitScript(drawPointer);
+    await page.evaluate(drawPointer);
+  }
+  await locator.evaluate(async (el: HTMLElement) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    // Clear of the page header above and the caption below.
+    if (top >= 96 && bottom <= window.innerHeight - 150) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    let last = NaN;
+    for (let settled = 0; settled < 5; ) {
+      await new Promise(requestAnimationFrame);
+      const now = el.getBoundingClientRect().top;
+      settled = now === last ? settled + 1 : 0;
+      last = now;
+    }
+  });
+  const box = await locator.boundingBox();
+  if (!box) return;
+  const target = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.evaluate(
+    ({ x, y }) =>
+      (
+        window as unknown as {
+          e2ePointTo: (x: number, y: number, glideMs: number) => void;
+        }
+      ).e2ePointTo(x, y, 700),
+    target,
+  );
+  await videoPause(page, 750, testInfo);
+  await page.mouse.move(target.x, target.y);
+  await videoPause(page, 450, testInfo);
+}
+
 /**
  * Shows a step transition banner at the top of the screen.
  * No-op when not recording video.
