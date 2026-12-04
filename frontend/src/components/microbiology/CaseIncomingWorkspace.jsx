@@ -1,4 +1,4 @@
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import React, { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import {
@@ -28,6 +28,7 @@ import OfflineNotice, { useOnline } from "./OfflineNotice";
 
 export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (id) => intl.formatMessage({ id });
   const [rows, setRows] = useState([]),
     [error, setError] = useState(false),
@@ -197,7 +198,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
                 <TableCell>
                   {t(`microbiology.incoming.state.${row.state}`)}
                 </TableCell>
-                <TableCell>{labTimestamp(intl, row.receivedAt)}</TableCell>
+                <TableCell>{labTimestamp(row.receivedAt)}</TableCell>
                 <TableCell>
                   {row.rawResultValue ||
                     row.result?.components?.map((c) => c.value).join("; ")}
