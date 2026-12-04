@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.util.List;
@@ -35,6 +37,8 @@ import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
+import org.openelisglobal.sample.valueholder.OrderPriority;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,6 +68,9 @@ public class MicroAstIntegrationTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private MicroAntibioticDAO antibiotics;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private String sampleItemId;
     private String methodId;
@@ -196,6 +203,34 @@ public class MicroAstIntegrationTest extends BaseWebContextSensitiveTest {
         MicroWorklistPageForm secondPage = worklistService.getWorklistPage(query);
         assertEquals(1, secondPage.total);
         assertEquals(0, secondPage.rows.size());
+    }
+
+    @Test
+    public void theHighUrgencyFilterOfTheReviewedAstWorklistIncludesAStatOrdersCase() {
+        MicroCase microCase = caseService.createOrGetCase(sampleItemId, methodId, fixtures.defaultUserId());
+        microCase = fixtures.prepareAstCase(microCase, fixtures.defaultUserId());
+        MicroIsolate isolate = isolateService.createIsolate(microCase.getId(), "ISO-1", "Gram negative rods",
+                "Lactose fermenting colonies", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT,
+                fixtures.defaultUserId());
+        identify(isolate);
+        MicroAstRun run = astService.startRun(isolate.getId(), referenceData.panel().getId(),
+                referenceData.standard().getId(), fixtures.defaultUserId());
+        astService.recordReading(run.getId(), referenceData.antibiotic().getId(), MicroAstMethod.MIC,
+                new BigDecimal("4"), fixtures.defaultUserId());
+        astService.reviewRun(run.getId(), fixtures.defaultUserId());
+        entityManager.find(Sample.class, microCase.getSampleId()).setPriority(OrderPriority.STAT);
+        entityManager.flush();
+        entityManager.clear();
+        MicroWorklistQueryForm query = new MicroWorklistQueryForm();
+        query.grain = "ast";
+        query.status = "reviewed";
+        query.urgency = "HIGH";
+        query.q = run.getId();
+
+        MicroWorklistPageForm page = worklistService.getWorklistPage(query);
+
+        assertEquals(1, page.total);
+        assertEquals("STAT", page.rows.get(0).priority);
     }
 
     @Test
