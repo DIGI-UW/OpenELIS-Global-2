@@ -261,6 +261,32 @@ public class ComplianceStandardRestControllerIntegrationTest extends BaseWebCont
                 .andExpect(status().isNotFound());
     }
 
+    // Body validation is off for the edit (see ParameterGroupEditTest); the
+    // stored group is still checked.
+    @Test
+    public void testUpdateParameterGroup_withBlankName_shouldReturn400() throws Exception {
+        mockMvc.perform(put("/rest/compliance/standards/{id}/parameter-groups/{groupId}", "30001", "30001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"id\":\"30001\",\"name\":\" \",\"sortOrder\":1,\"isMandatory\":true}")
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void testUpdateParameterGroup_withHtmlName_shouldReturn400() throws Exception {
+        mockMvc.perform(put("/rest/compliance/standards/{id}/parameter-groups/{groupId}", "30001", "30001")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"id\":\"30001\",\"name\":\"<b>Group</b>\",\"sortOrder\":1,\"isMandatory\":true}")
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void testUpdateParameterGroup_withNonExistentGroup_shouldReturn404() throws Exception {
+        mockMvc.perform(put("/rest/compliance/standards/{id}/parameter-groups/{groupId}", "30001", "99995")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Group\",\"sortOrder\":1,\"isMandatory\":true}")
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
+    }
+
     @Test
     public void testPagination_withMaxIntegerValues_shouldHandleGracefully() throws Exception {
         MvcResult result = mockMvc

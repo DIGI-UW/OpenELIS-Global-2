@@ -4,9 +4,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.util.ControllerUtills;
@@ -43,6 +46,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/rest/compliance/standards")
 @PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'RECEPTION', 'RESULTS')")
 public class ComplianceStandardRestController extends BaseRestController {
+
+    private static final Validator VALIDATOR = Validation.byDefaultProvider().configure()
+            .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory().getValidator();
 
     @Autowired
     private ComplianceStandardService complianceStandardService;
@@ -282,8 +288,11 @@ public class ComplianceStandardRestController extends BaseRestController {
 
     @PutMapping("/{id}/parameter-groups/{groupId}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<ParameterGroup> updateParameterGroup(@PathVariable String id, @PathVariable String groupId,
-            @Valid @RequestBody ParameterGroup group, HttpServletRequest request) {
+    public ResponseEntity<ParameterGroupListItem> updateParameterGroup(@PathVariable String id,
+            @PathVariable String groupId, @RequestBody ParameterGroup group, HttpServletRequest request) {
+        // Not @Valid on the body: the edit form sends the group without its
+        // standard, which ParameterGroup requires, so binding validation refused
+        // every edit. The stored group, with the edited fields, is checked instead.
         try {
             ParameterGroup existing = parameterGroupService.get(groupId);
             if (existing == null) {
@@ -294,6 +303,9 @@ public class ComplianceStandardRestController extends BaseRestController {
             existing.setDescription(group.getDescription());
             existing.setSortOrder(group.getSortOrder());
             existing.setIsMandatory(group.getIsMandatory());
+            if (!VALIDATOR.validate(existing).isEmpty()) {
+                return ResponseEntity.badRequest().build();
+            }
 
             String sysUserId = ControllerUtills.getSysUserId(request);
             if (sysUserId != null && !sysUserId.trim().isEmpty()) {
@@ -301,7 +313,9 @@ public class ComplianceStandardRestController extends BaseRestController {
             }
 
             ParameterGroup updated = parameterGroupService.update(existing);
-            return ResponseEntity.ok(updated);
+            return ResponseEntity.ok(new ParameterGroupListItem(updated));
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
