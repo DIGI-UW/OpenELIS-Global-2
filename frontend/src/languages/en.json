@@ -4328,6 +4328,7 @@
   "login.complexity.new.message.1": "Must not be the same as the current password",
   "login.error.account.disable": "Your account has been disabled. Please contact system administrator.",
   "login.error.password.current.incorrect": "The current password you entered is incorrect. Please try again.",
+  "login.error.password.reuse": "New password must be different from the current password.",
   "login.error.password.expired": "Your password has expired. Please contact system administrator.",
   "login.error.update.message": "Update password failed. Please try again.",
   "login.login.current.password": "Current Password",
