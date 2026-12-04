@@ -126,7 +126,10 @@ const isOutsideAllowedRoots = (field, value) => {
     path === null ||
     !roots.some((root) => {
       const base = absolutePath(root);
-      return base !== null && (path === base || path.startsWith(`${base}/`));
+      return (
+        base !== null &&
+        (path === base || path.startsWith(base === "/" ? "/" : `${base}/`))
+      );
     })
   );
 };
@@ -191,7 +194,11 @@ const fieldError = (intl, field, value, submitAttempted, changedSecrets) => {
   // The Bridge judged the saved value. Whether the field is filled in is
   // judged above from what is typed now, and an edited value has no verdict yet.
   const errorKey = field.validationErrors?.find((key) => key !== REQUIRED);
-  if (!errorKey || !isEqual(value, initialValue(field))) {
+  const edited =
+    field.inputKind === "SECRET"
+      ? changedSecrets.has(field.key)
+      : !isEqual(value, initialValue(field));
+  if (!errorKey || edited) {
     return null;
   }
   return translated(intl, errorKey, "analyzer.connection.validation.invalid");

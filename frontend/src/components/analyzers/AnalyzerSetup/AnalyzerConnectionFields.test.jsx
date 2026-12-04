@@ -50,17 +50,23 @@ function SetupFields({ fields, onSave, suggestions, submitAttempted = false }) {
   const [values, setValues] = useState(() =>
     initializeConnectionValues(fields),
   );
+  const [changedSecrets, setChangedSecrets] = useState(() => new Set());
   return (
     <>
       <AnalyzerConnectionFields
         fields={fields}
         values={values}
-        changedSecrets={new Set()}
+        changedSecrets={changedSecrets}
         submitAttempted={submitAttempted}
         suggestions={suggestions}
-        onChange={(changedField, value) =>
-          setValues((previous) => ({ ...previous, [changedField.key]: value }))
-        }
+        onChange={(changedField, value) => {
+          setValues((previous) => ({ ...previous, [changedField.key]: value }));
+          if (changedField.inputKind === "SECRET") {
+            setChangedSecrets((previous) =>
+              new Set(previous).add(changedField.key),
+            );
+          }
+        }}
       />
       <button onClick={() => onSave(serializeConnectionValues(fields, values))}>
         Save settings
@@ -142,6 +148,27 @@ describe("what the Bridge says about the saved value of a field", () => {
     expect(directoryInput()).toBeValid();
     expect(screen.queryByText("Check this value.")).not.toBeInTheDocument();
   });
+
+  it("drops the verdict on a saved secret once it is edited, even back to empty", async () => {
+    renderDraft([
+      {
+        key: "apiToken",
+        labelKey: "analyzer.connection.field.apiToken",
+        inputKind: "SECRET",
+        required: false,
+        isSet: true,
+        maskedValue: "********",
+        validationErrors: ["analyzer.connection.validation.invalid"],
+      },
+    ]);
+    const token = screen.getByLabelText("API token");
+    expect(screen.getByText("Check this value.")).toBeVisible();
+
+    await userEvent.type(token, "x");
+    await userEvent.clear(token);
+
+    expect(screen.queryByText("Check this value.")).not.toBeInTheDocument();
+  });
 });
 
 describe("a directory the Bridge accepts only under its import folders", () => {
@@ -208,6 +235,17 @@ describe("a directory the Bridge accepts only under its import folders", () => {
     expect(outside("/data/analyzer-imports-old/qs5")).toBe(true);
     expect(outside("/data/analyzer-imports/../secrets")).toBe(true);
     expect(outside("data/analyzer-imports/qs5")).toBe(true);
+  });
+
+  it("accepts any absolute folder when the Bridge accepts the whole filesystem", () => {
+    const anywhere = { ...directory, allowedRoots: ["/"] };
+
+    expect(
+      invalidConnectionFields([anywhere], { directory: "/data/incoming" }),
+    ).toHaveLength(0);
+    expect(
+      invalidConnectionFields([anywhere], { directory: "data/incoming" }),
+    ).toHaveLength(1);
   });
 
   it("checks nothing when the Bridge names no folders", () => {
