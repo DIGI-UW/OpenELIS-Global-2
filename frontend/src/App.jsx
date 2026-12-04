@@ -113,9 +113,9 @@ import PatientManagement from "./components/patient/PatientManagement";
 import PatientHistory from "./components/patient/PatientHistory";
 import PatientMerge from "./components/patient/PatientMerge";
 import Aliquot from "./components/sample/Aliquot";
-import Workplan from "./components/workplan/Workplan";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
+import { LegacyWorkplanRedirect } from "./components/workplan/legacyWorkplanRedirects";
 import AddOrder from "./components/addOrder/Index";
 import FindOrder from "./components/modifyOrder/Index";
 import ModifyOrder from "./components/modifyOrder/ModifyOrder";
@@ -1651,28 +1651,29 @@ export default function App() {
                   component={() => <BatchWorkplanPrint />}
                   role={Roles.RESULTS}
                 />
+                {/* #3491: legacy workplan URLs redirect to the unified batch workplan */}
                 <SecureRoute
                   path="/WorkPlanByTestSection"
                   exact
-                  render={() => <Workplan type="unit" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByTest"
                   exact
-                  render={() => <Workplan type="test" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByPanel"
                   exact
-                  render={() => <Workplan type="panel" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByPriority"
                   exact
-                  render={() => <Workplan type="priority" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 {/* OGC-1020 (R1): the one results-entry page; the legacy

@@ -102,7 +102,8 @@ async function panelOf(page: Page, testId: string) {
   return memberships[0];
 }
 
-test.describe("Workplan by panel and by priority", () => {
+// Superseded by Batch Workplan at /Workplan (#3491); covered by component tests on Workplan.jsx.
+test.describe.skip("Workplan by panel and by priority (legacy UI)", () => {
   test("choosing a panel lists that panel's pending tests and offers printing", async ({
     page,
   }) => {
