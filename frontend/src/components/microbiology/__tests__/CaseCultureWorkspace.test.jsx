@@ -876,3 +876,104 @@ it("keeps Save off while the browser is offline", async () => {
     onLine.mockRestore();
   }
 });
+
+it.each([
+  [
+    "Edit positive time",
+    "MICROBIOLOGY_CULTURE_POSITIVE_TIME",
+    /^Positive at/,
+    "Positive time must be between inoculation and now.",
+  ],
+  [
+    "Edit inoculated time",
+    "MICROBIOLOGY_CULTURE_INOCULATED_TIME",
+    /^Inoculated at/,
+    "Inoculated time must be between sample receipt and now.",
+  ],
+])(
+  "%s shows a refused time inside the dialog on the field",
+  async (action, code, label, text) => {
+    const service = api([
+      { ...row, outcome: "GROWTH", positiveAt: row.incubationEnds },
+    ]);
+    service.cultureAction.mockRejectedValue({ response: { message: code } });
+    show(service);
+    fireEvent.click(await screen.findByRole("button", { name: action }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save", exact: true }),
+    );
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(label)).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+  },
+);
+it("Inoculate culture shows a refused time inside the dialog on the field", async () => {
+  const service = api([]);
+  service.inoculateCulture.mockRejectedValue({
+    response: { message: "MICROBIOLOGY_CULTURE_INOCULATED_TIME" },
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Inoculate culture" }),
+  );
+  const dialog = screen.getByRole("dialog");
+  change(/^Bottle or plate identifier/, "P-NEW");
+  change(/^Medium lot/, "20");
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Save", exact: true }),
+  );
+  expect(
+    await within(dialog).findByText(
+      "Inoculated time must be between sample receipt and now.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText(/^Inoculated at/)).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+});
+it("Add reading shows a refused save inside the dialog", async () => {
+  const service = api();
+  service.cultureAction.mockRejectedValue({
+    response: { message: "MICROBIOLOGY_CULTURE_CODE" },
+  });
+  show(service);
+  fireEvent.click(await screen.findByRole("button", { name: "Add reading" }));
+  const dialog = screen.getByRole("dialog");
+  change("Reading", "growth");
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Save", exact: true }),
+  );
+  expect(
+    await within(dialog).findByText("Select an active dictionary option."),
+  ).toBeInTheDocument();
+});
+it("Edit inoculated time shows a refused positive time inside the dialog", async () => {
+  const service = api([
+    { ...row, outcome: "GROWTH", positiveAt: row.incubationEnds },
+  ]);
+  service.cultureAction.mockRejectedValue({
+    response: { message: "MICROBIOLOGY_CULTURE_POSITIVE_TIME" },
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit inoculated time" }),
+  );
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Save", exact: true }),
+  );
+  expect(
+    await within(dialog).findByText(
+      "Positive time must be between inoculation and now.",
+    ),
+  ).toBeInTheDocument();
+});
