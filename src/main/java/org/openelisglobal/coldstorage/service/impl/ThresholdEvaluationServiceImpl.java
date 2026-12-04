@@ -103,22 +103,48 @@ public class ThresholdEvaluationServiceImpl implements ThresholdEvaluationServic
             return instantaneousStatus;
         }
 
-        // Walk backward accumulating a continuous same-or-worse-severity streak,
-        // stopping at the first non-breaching or transmission-failed reading.
+        // Walk backward accumulating continuous streaks, stopping at the first
+        // non-breaching or transmission-failed reading. Track both the uninterrupted
+        // CRITICAL streak and the combined WARNING/CRITICAL streak so a sustained
+        // WARNING that worsens to CRITICAL never downgrades back to NORMAL.
+        OffsetDateTime earliestContinuousCriticalTime = timestamp;
         OffsetDateTime earliestContinuousBreachTime = timestamp;
+        boolean stillCritical = instantaneousStatus == FreezerReading.Status.CRITICAL;
         for (int i = priorReadings.size() - 1; i >= 0; i--) {
             FreezerReading reading = priorReadings.get(i);
             if (Boolean.FALSE.equals(reading.getTransmissionOk())) {
                 break;
             }
             FreezerReading.Status pastStatus = classify(metric.readFrom(reading), profile, metric);
-            boolean breaching = instantaneousStatus == FreezerReading.Status.CRITICAL
-                    ? pastStatus == FreezerReading.Status.CRITICAL
-                    : (pastStatus == FreezerReading.Status.WARNING || pastStatus == FreezerReading.Status.CRITICAL);
-            if (!breaching) {
+            if (pastStatus != FreezerReading.Status.WARNING && pastStatus != FreezerReading.Status.CRITICAL) {
                 break;
             }
-            earliestContinuousBreachTime = reading.getRecordedAt();
+            if (reading.getRecordedAt() != null) {
+                earliestContinuousBreachTime = reading.getRecordedAt();
+            }
+            if (stillCritical) {
+                if (pastStatus == FreezerReading.Status.CRITICAL) {
+                    if (reading.getRecordedAt() != null) {
+                        earliestContinuousCriticalTime = reading.getRecordedAt();
+                    }
+                } else {
+                    stillCritical = false;
+                }
+            }
+        }
+
+        if (instantaneousStatus == FreezerReading.Status.CRITICAL) {
+            long criticalDurationMinutes = java.time.Duration.between(earliestContinuousCriticalTime, timestamp)
+                    .toMinutes();
+            if (criticalDurationMinutes >= minExcursionMinutes) {
+                return FreezerReading.Status.CRITICAL;
+            }
+            long breachDurationMinutes = java.time.Duration.between(earliestContinuousBreachTime, timestamp)
+                    .toMinutes();
+            if (breachDurationMinutes >= minExcursionMinutes) {
+                return FreezerReading.Status.WARNING;
+            }
+            return FreezerReading.Status.NORMAL;
         }
 
         long breachDurationMinutes = java.time.Duration.between(earliestContinuousBreachTime, timestamp).toMinutes();
