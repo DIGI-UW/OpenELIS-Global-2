@@ -46,6 +46,7 @@ import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceServiceImpl.F
 import org.openelisglobal.dataexchange.fhir.service.TaskWorker.TaskResult;
 import org.openelisglobal.dataexchange.order.action.DBOrderExistanceChecker;
 import org.openelisglobal.dataexchange.order.action.IOrderPersister;
+import org.openelisglobal.fhir.providers.FhirProviderUtils;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.service.ThisLaboratoryService;
 import org.openelisglobal.organization.valueholder.Organization;
@@ -420,7 +421,7 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
         return new ArrayList<>(owners);
     }
 
-    private void beginTaskImportOrderPath(String remoteStorePath) {
+    void beginTaskImportOrderPath(String remoteStorePath) {
         List<String> owners = taskOwnersToImport();
         if (owners.isEmpty()) {
             return;
@@ -472,6 +473,9 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
                         LogEvent.logError(e);
                         LogEvent.logError(this.getClass().getSimpleName(), "beginTaskImportOrderPath",
                                 "could not process Task with identifier : " + remoteTask.getId());
+                        if (FhirProviderUtils.isDataError(e)) {
+                            rejectRemoteTaskOnDataError(remoteTask, sourceFhirClient, e);
+                        }
                     } catch (Exception e) {
                         // General catch block for any other unexpected exceptions
                         LogEvent.logError(e);
@@ -483,8 +487,8 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
         }
     }
 
-    private void processTaskImportOrder(Task remoteTask, String remoteStorePath, IGenericClient sourceFhirClient,
-            Bundle bundle) throws FhirLocalPersistingException {
+    void processTaskImportOrder(Task remoteTask, String remoteStorePath, IGenericClient sourceFhirClient, Bundle bundle)
+            throws FhirLocalPersistingException {
         // TODO use fhirPersistenceService
         // should contain the Patient, the ServiceRequest, and the Task
         OriginalReferralObjects localObjects = saveRemoteTaskAsLocalTask(sourceFhirClient, remoteTask, bundle,
@@ -504,37 +508,79 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
 
         TaskResult taskResult = null;
         if (localObjects.task.getStatus() == null || localObjects.task.getStatus().equals(TaskStatus.REQUESTED)) {
-            Boolean taskOrderAcceptedFlag = false;
+            boolean taskOrderAcceptedFlag = false;
+            String rejectionReason = null;
             for (ServiceRequest serviceRequest : serviceRequestList) {
-
-                TaskWorker worker = new TaskWorker(remoteTask,
-                        fhirContext.newJsonParser().encodeResourceToString(remoteTask), serviceRequest, patient);
-
-                worker.setInterpreter(SpringContext.getBean(TaskInterpreter.class));
-                worker.setExistanceChecker(SpringContext.getBean(DBOrderExistanceChecker.class));
-                worker.setPersister(SpringContext.getBean(IOrderPersister.class));
-
-                taskResult = worker.handleOrderRequest();
-                if (taskResult == TaskResult.OK) {
-                    taskOrderAcceptedFlag = true; // at least one order was accepted per Piotr 5/14/2020
+                TaskWorker worker = createTaskWorker(remoteTask, serviceRequest, patient);
+                try {
+                    taskResult = worker.handleOrderRequest();
+                    if (taskResult == TaskResult.OK) {
+                        taskOrderAcceptedFlag = true; // at least one order was accepted per Piotr 5/14/2020
+                    }
+                } catch (RuntimeException e) {
+                    if (!FhirProviderUtils.isDataError(e)) {
+                        throw e;
+                    }
+                    LogEvent.logError(e);
+                    rejectionReason = "Order data validation failed: " + FhirProviderUtils.describeDataError(e);
+                    LogEvent.logError(this.getClass().getSimpleName(), "processTaskImportOrder",
+                            "rejecting Task " + remoteTask.getId() + ": " + rejectionReason);
+                    taskOrderAcceptedFlag = false;
+                    break;
                 }
             }
 
             TaskStatus taskStatus = taskOrderAcceptedFlag ? TaskStatus.ACCEPTED : TaskStatus.REJECTED;
-            localObjects.task.setStatus(taskStatus);
-            if (remoteStoreUpdateStatus.isPresent() && remoteStoreUpdateStatus.get()) {
-                LogEvent.logTrace(this.getClass().getSimpleName(), "beginTaskPath",
-                        "updating remote status to " + taskStatus);
-                remoteTask.setStatus(taskStatus);
-                sourceFhirClient.update().resource(remoteTask).execute();
-            }
-            IGenericClient localFhirClient = fhirUtil.getFhirClient(localFhirStorePath);
-            localFhirClient.update().resource(localObjects.task).execute();
+            updateImportedTaskStatus(localObjects.task, remoteTask, taskStatus,
+                    taskOrderAcceptedFlag ? null : rejectionReason, sourceFhirClient);
         }
     }
 
-    private OriginalReferralObjects saveRemoteTaskAsLocalTask(IGenericClient sourceFhirClient, Task remoteTask,
-            Bundle bundle, String remoteStorePath) throws FhirLocalPersistingException {
+    TaskWorker createTaskWorker(Task remoteTask, ServiceRequest serviceRequest, Patient patient) {
+        TaskWorker worker = new TaskWorker(remoteTask, fhirContext.newJsonParser().encodeResourceToString(remoteTask),
+                serviceRequest, patient);
+        worker.setInterpreter(SpringContext.getBean(TaskInterpreter.class));
+        worker.setExistanceChecker(SpringContext.getBean(DBOrderExistanceChecker.class));
+        worker.setPersister(SpringContext.getBean(IOrderPersister.class));
+        return worker;
+    }
+
+    private void applyStatusAndReason(Task task, TaskStatus status, String reason) {
+        task.setStatus(status);
+        if (reason != null && !reason.isBlank()) {
+            task.setStatusReason(new CodeableConcept().setText(reason));
+        }
+    }
+
+    private void updateImportedTaskStatus(Task localTask, Task remoteTask, TaskStatus taskStatus,
+            String rejectionReason, IGenericClient sourceFhirClient) {
+        applyStatusAndReason(localTask, taskStatus, rejectionReason);
+        if (remoteStoreUpdateStatus != null && remoteStoreUpdateStatus.isPresent() && remoteStoreUpdateStatus.get()) {
+            LogEvent.logTrace(this.getClass().getSimpleName(), "beginTaskPath",
+                    "updating remote status to " + taskStatus);
+            applyStatusAndReason(remoteTask, taskStatus, rejectionReason);
+            sourceFhirClient.update().resource(remoteTask).execute();
+        }
+        if (!GenericValidator.isBlankOrNull(localFhirStorePath)) {
+            IGenericClient localFhirClient = fhirUtil.getFhirClient(localFhirStorePath);
+            localFhirClient.update().resource(localTask).execute();
+        }
+    }
+
+    private void rejectRemoteTaskOnDataError(Task remoteTask, IGenericClient sourceFhirClient, Throwable e) {
+        String rejectionReason = "Order data validation failed: " + FhirProviderUtils.describeDataError(e);
+        if (remoteStoreUpdateStatus != null && remoteStoreUpdateStatus.isPresent() && remoteStoreUpdateStatus.get()) {
+            applyStatusAndReason(remoteTask, TaskStatus.REJECTED, rejectionReason);
+            try {
+                sourceFhirClient.update().resource(remoteTask).execute();
+            } catch (RuntimeException updateEx) {
+                LogEvent.logError(updateEx);
+            }
+        }
+    }
+
+    OriginalReferralObjects saveRemoteTaskAsLocalTask(IGenericClient sourceFhirClient, Task remoteTask, Bundle bundle,
+            String remoteStorePath) throws FhirLocalPersistingException {
         FhirOperations fhirOperations = new FhirOperations();
         OriginalReferralObjects objects = new OriginalReferralObjects();
 
