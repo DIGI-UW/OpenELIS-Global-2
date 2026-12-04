@@ -285,11 +285,11 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         panelDAO.insert(published);
         savePanelRows(published.getId(), request.antibiotics);
         for (MicroOrganism organism : organismDAO.getByDefaultAstPanelId(current.getId())) {
-            organism.setDefaultAstPanelId(published.getId());
+            organism.setDefaultAstPanelId("Y".equals(published.getIsActive()) ? published.getId() : null);
             organism.setLastUpdatedBy(actorId);
             organismDAO.update(organism);
         }
-        if (defaultsChanged) {
+        if (defaultsChanged || !Objects.equals(current.getIsActive(), published.getIsActive())) {
             releaseClaims(claimedBefore, assignPanelDefaults(Map.of(), Set.of(published.getId()), actorId, true),
                     actorId);
         }
