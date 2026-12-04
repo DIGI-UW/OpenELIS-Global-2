@@ -1,6 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -9,6 +10,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -47,8 +49,6 @@ import org.openelisglobal.qc.valueholder.QCControlLot;
 import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.QCSource;
-import org.openelisglobal.siteinformation.service.SiteInformationService;
-import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
@@ -58,11 +58,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class MicroAstQcService {
-    public static final String AST_QC_TEST_SETTING = "microbiologyAstQcTest";
-
     private final MicroAstRunDAO runs;
     private final MicroIsolateDAO isolates;
-    private final SiteInformationService siteInformation;
     private final QCControlLotService controlLots;
     private final MicroAstRunAntibioticDAO runAntibiotics;
     private final MicroAntibioticDAO antibiotics;
@@ -77,15 +74,13 @@ public class MicroAstQcService {
     private final MicroCaseDAO cases;
     private final MicrobiologyCaseAccessService access;
 
-    public MicroAstQcService(MicroAstRunDAO runs, MicroIsolateDAO isolates, SiteInformationService siteInformation,
-            QCControlLotService controlLots, MicroAstRunAntibioticDAO runAntibiotics, MicroAntibioticDAO antibiotics,
-            MicroQcRangeService qcRanges, QCResultService qcResults, MicroAstQcResultDAO astQcResults,
-            MicroAstQcLotDAO astQcLots, MicroInventoryUsageLinkDAO usageLinks, InventoryLotService inventoryLots,
-            QcHoldService qcHold, MicroCaseAuthorizationService authorization, MicroCaseDAO cases,
-            MicrobiologyCaseAccessService access) {
+    public MicroAstQcService(MicroAstRunDAO runs, MicroIsolateDAO isolates, QCControlLotService controlLots,
+            MicroAstRunAntibioticDAO runAntibiotics, MicroAntibioticDAO antibiotics, MicroQcRangeService qcRanges,
+            QCResultService qcResults, MicroAstQcResultDAO astQcResults, MicroAstQcLotDAO astQcLots,
+            MicroInventoryUsageLinkDAO usageLinks, InventoryLotService inventoryLots, QcHoldService qcHold,
+            MicroCaseAuthorizationService authorization, MicroCaseDAO cases, MicrobiologyCaseAccessService access) {
         this.runs = runs;
         this.isolates = isolates;
-        this.siteInformation = siteInformation;
         this.controlLots = controlLots;
         this.runAntibiotics = runAntibiotics;
         this.antibiotics = antibiotics;
@@ -111,22 +106,15 @@ public class MicroAstQcService {
             throw new IllegalArgumentException("AST control lot is required");
         }
 
-        Test qcTest = configuredQcTest();
-        if (qcTest == null) {
-            throw new MicroAstConflictException("AST_QC_TEST_NOT_CONFIGURED");
-        }
+        MicroAstMethod method = MicroAstTechnique.valueOf(run.getTechnique()).measurementType();
+        String standardId = run.getBreakpointStandardId();
+        QCControlLot controlLot = offeredControlLots(method, standardId).stream()
+                .filter(lot -> lot.getId().equals(request.controlLotId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "AST control lot is not an active bench lot of a QC strain for this run"));
+        Test qcTest = sectionedTest(controlLot.getTestId());
         String qcTestId = qcTest.getId();
         String testSectionId = qcTest.getTestSection().getId();
-
-        QCControlLot controlLot;
-        try {
-            controlLot = controlLots.get(request.controlLotId);
-        } catch (ObjectNotFoundException e) {
-            throw new IllegalArgumentException("AST control lot not found");
-        }
-        if (controlLot == null || !qcTestId.equals(controlLot.getTestId())) {
-            throw new IllegalArgumentException("AST control lot does not match the QC test");
-        }
         String strain = controlLot.getProductName();
 
         List<MicroAstRunAntibiotic> ordered = runAntibiotics.getByRunId(runId);
@@ -150,8 +138,6 @@ public class MicroAstQcService {
             throw new IllegalArgumentException("AST QC needs one value per antibiotic");
         }
 
-        MicroAstMethod method = MicroAstTechnique.valueOf(run.getTechnique()).measurementType();
-        String standardId = run.getBreakpointStandardId();
         List<PlannedRow> planned = new ArrayList<>();
         for (MicroAstRunAntibiotic runAntibiotic : ordered) {
             Optional<MicroQcRange> range = qcRanges.find(strain, runAntibiotic.getAntibioticId(), method,
@@ -241,8 +227,11 @@ public class MicroAstQcService {
         MicroAstRun run = requireRunInCase(caseId, runId);
         MicroCase microCase = cases.get(caseId).orElseThrow();
         MicroAstQcViewForm form = new MicroAstQcViewForm();
-        Test qcTest = configuredQcTest();
-        form.configured = qcTest != null;
+        MicroAstMethod method = MicroAstTechnique.valueOf(run.getTechnique()).measurementType();
+        String standardId = run.getBreakpointStandardId();
+        List<QCControlLot> offered = offeredControlLots(method, standardId);
+        form.configured = !offered.isEmpty();
+        form.qcStrains = qcRanges.strains(method, standardId);
         if (form.configured) {
             boolean mutable = true;
             try {
@@ -263,24 +252,20 @@ public class MicroAstQcService {
             form.antibiotics.add(antibiotic);
         }
 
-        MicroAstMethod method = MicroAstTechnique.valueOf(run.getTechnique()).measurementType();
-        String standardId = run.getBreakpointStandardId();
-        if (qcTest != null) {
-            for (QCControlLot controlLot : controlLots.getActiveBenchControlLots(qcTest.getId())) {
-                MicroAstQcViewForm.ControlLot lot = new MicroAstQcViewForm.ControlLot();
-                lot.id = controlLot.getId();
-                lot.label = controlLot.getProductName() + " \u00b7 " + controlLot.getLotNumber();
-                for (MicroAstRunAntibiotic runAntibiotic : ordered) {
-                    qcRanges.find(controlLot.getProductName(), runAntibiotic.getAntibioticId(), method,
-                            runAntibiotic.getDiskContent(), standardId).ifPresent(range -> {
-                                MicroAstQcViewForm.Range viewRange = new MicroAstQcViewForm.Range();
-                                viewRange.low = range.getLow();
-                                viewRange.high = range.getHigh();
-                                lot.ranges.put(runAntibiotic.getAntibioticId(), viewRange);
-                            });
-                }
-                form.controlLots.add(lot);
+        for (QCControlLot controlLot : offered) {
+            MicroAstQcViewForm.ControlLot lot = new MicroAstQcViewForm.ControlLot();
+            lot.id = controlLot.getId();
+            lot.label = controlLot.getProductName() + " \u00b7 " + controlLot.getLotNumber();
+            for (MicroAstRunAntibiotic runAntibiotic : ordered) {
+                qcRanges.find(controlLot.getProductName(), runAntibiotic.getAntibioticId(), method,
+                        runAntibiotic.getDiskContent(), standardId).ifPresent(range -> {
+                            MicroAstQcViewForm.Range viewRange = new MicroAstQcViewForm.Range();
+                            viewRange.low = range.getLow();
+                            viewRange.high = range.getHigh();
+                            lot.ranges.put(runAntibiotic.getAntibioticId(), viewRange);
+                        });
             }
+            form.controlLots.add(lot);
         }
 
         Set<Long> lotIds = new LinkedHashSet<>(usageLinks.getAstRunLotIds(runId));
@@ -354,21 +339,31 @@ public class MicroAstQcService {
         return lot;
     }
 
-    private Test configuredQcTest() {
-        SiteInformation setting = siteInformation.getSiteInformationByName(AST_QC_TEST_SETTING);
-        if (setting == null || setting.getValue() == null || setting.getValue().isBlank()) {
+    private List<QCControlLot> offeredControlLots(MicroAstMethod method, String standardId) {
+        Set<String> strains = new HashSet<>();
+        qcRanges.strains(method, standardId).forEach(strain -> strains.add(strain.trim().toLowerCase(Locale.ROOT)));
+        Timestamp now = new Timestamp(System.currentTimeMillis());
+        return controlLots.getAllControlLots().stream()
+                .filter(lot -> (lot.getInstrumentId() == null || lot.getInstrumentId().isBlank())
+                        && "ACTIVE".equals(lot.getStatus())
+                        && (lot.getExpirationDate() == null || !lot.getExpirationDate().before(now))
+                        && lot.getProductName() != null
+                        && strains.contains(lot.getProductName().trim().toLowerCase(Locale.ROOT))
+                        && sectionedTest(lot.getTestId()) != null)
+                .toList();
+    }
+
+    private Test sectionedTest(String testId) {
+        if (testId == null) {
             return null;
         }
-        Test qcTest;
+        Test test;
         try {
-            qcTest = SpringContext.getBean(TestService.class).get(setting.getValue().trim());
+            test = SpringContext.getBean(TestService.class).get(testId);
         } catch (ObjectNotFoundException e) {
             return null;
         }
-        if (qcTest == null || qcTest.getTestSection() == null) {
-            return null;
-        }
-        return qcTest;
+        return test == null || test.getTestSection() == null ? null : test;
     }
 
     public boolean blocksValidation(String runId) {
