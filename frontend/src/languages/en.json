@@ -547,6 +547,8 @@
   "admin.labelPresets.fields.add.button": "Add",
   "admin.labelPresets.fields.allAdded": "Every available field is on this label.",
   "admin.labelPresets.fields.fitHint": "The {count, plural, one {selected field} other {# selected fields}} may not fit a {height} mm label; about {rows, plural, one {# row fits} other {# rows fit}} above the barcode. You can still save.",
+  "admin.labelPresets.barcode.tooNarrow": "On a {width} mm label, a lab number like {labNumber} prints with Code 128 bars {bar} mm wide. A 203 dpi label printer needs bars of at least {minimumBar} mm, so the barcode may not scan. Use a label at least {minimumWidth} mm wide, or choose QR or DATAMATRIX. You can still save.",
+  "admin.labelPresets.barcode.containerTooNarrow": "Container labels carry a {length}-character code. On a {width} x {height} mm label it prints with Code 128 bars {bar} mm wide. A 203 dpi label printer needs bars of at least {minimumBar} mm, so container barcodes may not scan: choose QR or DATAMATRIX for container labels. You can still save.",
   "admin.labelPresets.fields.position": "Position {position}",
   "admin.labelPresets.fieldKey.LAB_NUMBER": "Lab Number",
   "admin.labelPresets.fieldKey.PATIENT_NAME": "Patient Name",
