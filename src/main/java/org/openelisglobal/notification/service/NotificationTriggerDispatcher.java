@@ -103,8 +103,12 @@ public class NotificationTriggerDispatcher {
     }
 
     private NotificationPayload renderPayload(NotificationPayloadTemplate template, NotificationContext context) {
-        String subject = template == null ? "" : substitute(template.getSubjectTemplate(), context.getVariables());
-        String message = template == null ? "" : substitute(template.getMessageTemplate(), context.getVariables());
+        if (template == null) {
+            return NotificationPayload.of("", "");
+        }
+        Map<String, String> safeVariables = withoutIdentifyingTokens(context.getVariables());
+        String subject = substitute(template.getSubjectTemplate(), safeVariables);
+        String message = substitute(template.getMessageTemplate(), safeVariables);
         return NotificationPayload.of(subject, message);
     }
 
