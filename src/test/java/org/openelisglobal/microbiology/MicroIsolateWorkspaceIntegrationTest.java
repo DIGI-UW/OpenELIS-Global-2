@@ -71,6 +71,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroAstPanelAssignmentService panelAssignments;
     @Autowired
+    private MicroAstPanelAssignmentDAO assignmentRows;
+    @Autowired
     private MicroAstReportChoiceService reportChoices;
     @Autowired
     private MicroOrganismDAO organisms;
@@ -799,6 +801,105 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
                     panelAssignments.getAssignments(id).stream().map(MicroAstPanelAssignment::getPanelId).toList());
             assertEquals(v2, ast.startRun(id, v2, ref.standard().getId(), writer).getPanelId());
         }
+    }
+
+    private String identified(String organismId) {
+        String id = pick();
+        workspace.act(c.getId(), id, "identify", identification(id, organismId), writer);
+        return id;
+    }
+
+    private String republish(String panelId, java.util.function.Consumer<MicroAstPanelAdminForm> change) {
+        var form = referenceAdmin.getAstPanel(panelId);
+        change.accept(form);
+        return referenceAdmin.publishPanelVersion(panelId, form, writer).id;
+    }
+
+    private Set<String> openPanels(String isolateId) {
+        em.flush();
+        em.clear();
+        return panelAssignments.getAssignments(isolateId).stream().map(MicroAstPanelAssignment::getPanelId)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Test
+    public void aRepublishThatTakesTheOrganismOutOfDefaultForRetiresItsUnstartedDefaultAssignment() {
+        var ref = fixtures.createReferenceData(method);
+        String claimed = republish(ref.panel().getId(),
+                form -> form.defaultFor = List.of(ref.organism().getDisplayName()));
+        String id = identified(ref.organism().getId());
+        assertEquals(Set.of(claimed), openPanels(id));
+
+        republish(claimed, form -> form.defaultFor = List.of());
+
+        assertEquals(Set.of(), openPanels(id));
+        var rows = assignmentRows.getByIsolateId(id);
+        assertEquals(1, rows.size());
+        assertNotNull(rows.getFirst().getRetiredAt());
+    }
+
+    @Test
+    public void aRepublishThatTakesTheOrganismOutOfDefaultForAssignsThePanelThatStillClaimsIt() {
+        var ref = fixtures.createReferenceData(method);
+        String genus = "Republish" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String organism = fixtures.createOrganism(genus + " coli", "Enterobacterales", null).getId();
+        var byGenus = referenceAdmin.getAstPanel(ref.panel().getId());
+        byGenus.id = null;
+        byGenus.name = "Genus panel " + genus;
+        byGenus.defaultFor = List.of(genus);
+        String genusPanel = referenceAdmin.createPanel(byGenus, writer).id;
+        String bySpecies = republish(ref.panel().getId(), form -> form.defaultFor = List.of(genus + " coli"));
+        String id = identified(organism);
+        assertEquals(Set.of(bySpecies), openPanels(id));
+
+        republish(bySpecies, form -> form.defaultFor = List.of());
+
+        assertEquals(Set.of(genusPanel), openPanels(id));
+    }
+
+    @Test
+    public void aSwitchedOffRepublishRetiresUnstartedDefaultAndHandPickedAssignments() {
+        var ref = fixtures.createReferenceData(method);
+        var other = fixtures.createReferenceData(method);
+        String panel = ref.panel().getId();
+        String defaulted = identified(ref.organism().getId());
+        String handPicked = identified(other.organism().getId());
+        panelAssignments.assign(handPicked, panel, writer);
+
+        republish(panel, form -> form.active = false);
+
+        assertEquals(Set.of(), openPanels(defaulted));
+        assertEquals(Set.of(other.panel().getId()), openPanels(handPicked));
+    }
+
+    @Test
+    public void anActiveRepublishMovesUnstartedDefaultAndHandPickedAssignmentsToTheNewVersion() {
+        var ref = fixtures.createReferenceData(method);
+        var other = fixtures.createReferenceData(method);
+        String panel = ref.panel().getId();
+        String defaulted = identified(ref.organism().getId());
+        String handPicked = identified(other.organism().getId());
+        panelAssignments.assign(handPicked, panel, writer);
+
+        String published = republish(panel, form -> {
+        });
+
+        assertEquals(Set.of(published), openPanels(defaulted));
+        assertEquals(Set.of(published, other.panel().getId()), openPanels(handPicked));
+    }
+
+    @Test
+    public void aSwitchedOffRepublishLeavesAnIsolateWithALiveRunOnItsVersion() {
+        var ref = fixtures.createReferenceData(method);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String panel = ref.panel().getId();
+        String id = identified(ref.organism().getId());
+        ast.startRun(id, panel, ref.standard().getId(), writer);
+
+        republish(panel, form -> form.active = false);
+
+        assertEquals(Set.of(panel), openPanels(id));
     }
 
     @Test
