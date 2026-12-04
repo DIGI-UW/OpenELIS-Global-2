@@ -33,11 +33,13 @@ public class NonConformingEventSearchProvider extends BaseQueryProvider {
         StringBuilder xml = new StringBuilder();
 
         Map<String, Object> searchParameters = new HashMap<>();
-        searchParameters.put("status", status);
+        if (status != null && !status.isBlank()) {
+            searchParameters.put("status", status);
+        }
         List<NcEvent> searchResults = new ArrayList<>();
-        if (!"".equalsIgnoreCase(labNumber)) {
+        if (labNumber != null && !labNumber.isBlank()) {
             searchParameters.put("labOrderNumber", labNumber);
-        } else if (!"".equalsIgnoreCase(nceNumber)) {
+        } else if (nceNumber != null && !nceNumber.isBlank()) {
             searchParameters.put("nceNumber", nceNumber);
         }
         searchResults = ncEventService.getAllMatching(searchParameters);
