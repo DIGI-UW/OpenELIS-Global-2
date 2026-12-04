@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import messages from "../../../languages/en.json";
 import AnalyzerConnectionFields, {
   initializeConnectionValues,
+  invalidConnectionFields,
   isConnectionFieldVisible,
   serializeConnectionValues,
 } from "./AnalyzerConnectionFields";
@@ -140,6 +141,81 @@ describe("what the Bridge says about the saved value of a field", () => {
 
     expect(directoryInput()).toBeValid();
     expect(screen.queryByText("Check this value.")).not.toBeInTheDocument();
+  });
+});
+
+describe("a directory the Bridge accepts only under its import folders", () => {
+  const directory = {
+    key: "directory",
+    labelKey: "analyzer.connection.field.directory",
+    inputKind: "FILE_PATH",
+    required: true,
+    allowedRoots: ["/data/analyzer-imports", "/data/analyzer-drops"],
+    validationErrors: [],
+  };
+  const renderDirectory = (submitAttempted = false) =>
+    render(
+      <IntlProvider locale="en" messages={{ ...messages, ...labels }}>
+        <SetupFields
+          fields={[directory]}
+          onSave={vi.fn()}
+          submitAttempted={submitAttempted}
+        />
+      </IntlProvider>,
+    );
+  const directoryInput = () =>
+    screen.getByRole("textbox", { name: "Directory" });
+  const outsideMessage =
+    "Use a folder inside /data/analyzer-imports or /data/analyzer-drops.";
+
+  it("names the folders the Bridge accepts under the field", () => {
+    renderDirectory();
+
+    expect(
+      screen.getByText(
+        "A folder inside /data/analyzer-imports or /data/analyzer-drops on the Analyzer Bridge host.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("says which folders to use when the path is outside them", async () => {
+    renderDirectory(true);
+
+    await userEvent.type(directoryInput(), "/tmp/quantstudio");
+
+    expect(directoryInput()).toBeInvalid();
+    expect(screen.getByText(outsideMessage)).toBeVisible();
+  });
+
+  it("accepts a folder inside one of them", async () => {
+    renderDirectory(true);
+
+    await userEvent.type(
+      directoryInput(),
+      "/data/analyzer-drops/quantstudio/incoming/",
+    );
+
+    expect(directoryInput()).toBeValid();
+    expect(screen.queryByText(outsideMessage)).not.toBeInTheDocument();
+  });
+
+  it("holds the step for a path outside them, including one that climbs out", () => {
+    const outside = (value) =>
+      invalidConnectionFields([directory], { directory: value }).length > 0;
+
+    expect(outside("/data/analyzer-imports/qs5")).toBe(false);
+    expect(outside("/data/analyzer-imports")).toBe(false);
+    expect(outside("/data/analyzer-imports-old/qs5")).toBe(true);
+    expect(outside("/data/analyzer-imports/../secrets")).toBe(true);
+    expect(outside("data/analyzer-imports/qs5")).toBe(true);
+  });
+
+  it("checks nothing when the Bridge names no folders", () => {
+    const anyFolder = { ...directory, allowedRoots: undefined };
+
+    expect(
+      invalidConnectionFields([anyFolder], { directory: "/tmp/qs5" }),
+    ).toHaveLength(0);
   });
 });
 
