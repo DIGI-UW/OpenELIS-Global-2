@@ -105,6 +105,7 @@ import org.openelisglobal.testreflex.action.util.TestReflexUtil;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
+import org.openelisglobal.testresult.valueholder.TestResultComparator;
 import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
@@ -1311,17 +1312,7 @@ public class ResultsLoadUtility {
                 && TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(testResults.get(0).getTestResultType())) {
             values = new ArrayList<>();
 
-            Collections.sort(testResults, new Comparator<TestResult>() {
-                @Override
-                public int compare(TestResult o1, TestResult o2) {
-                    if (GenericValidator.isBlankOrNull(o1.getSortOrder())
-                            || GenericValidator.isBlankOrNull(o2.getSortOrder())) {
-                        return 1;
-                    }
-
-                    return Integer.parseInt(o1.getSortOrder()) - Integer.parseInt(o2.getSortOrder());
-                }
-            });
+            Collections.sort(testResults, TestResultComparator.SORT_ORDER_COMPARATOR);
 
             String qualifiedDictionaryIds = "";
             for (TestResult testResult : testResults) {

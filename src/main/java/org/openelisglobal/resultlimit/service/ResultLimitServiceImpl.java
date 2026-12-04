@@ -674,23 +674,25 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
             ages.add(new IdValuePair(info.getValue(), localizedName));
         }
 
-        Collections.sort(ages, new Comparator<IdValuePair>() {
-            @Override
-            public int compare(IdValuePair o1, IdValuePair o2) {
-                if ("Infinity".equals(o1.getId())) {
-                    return 1;
-                }
-
-                if ("Infinity".equals(o2.getId())) {
-                    return -1;
-                }
-
-                return Integer.parseInt(o1.getId()) - Integer.parseInt(o2.getId());
-            }
-        });
+        Collections.sort(ages, AGE_RANGE_COMPARATOR);
 
         return ages;
     }
+
+    public static final Comparator<IdValuePair> AGE_RANGE_COMPARATOR = (o1, o2) -> {
+        boolean o1Inf = "Infinity".equals(o1.getId());
+        boolean o2Inf = "Infinity".equals(o2.getId());
+        if (o1Inf && o2Inf) {
+            return 0;
+        }
+        if (o1Inf) {
+            return 1;
+        }
+        if (o2Inf) {
+            return -1;
+        }
+        return Integer.compare(Integer.parseInt(o1.getId()), Integer.parseInt(o2.getId()));
+    };
 
     @Override
     @Transactional(readOnly = true)
