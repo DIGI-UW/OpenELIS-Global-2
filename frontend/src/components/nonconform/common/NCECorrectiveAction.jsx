@@ -228,12 +228,13 @@ export const NCECorrectiveAction = () => {
 
   const handleAddDiscussionDate = () => {
     if (tdiscussionDate) {
-      const combined = data.discussionDate
-        ? data.discussionDate + "," + tdiscussionDate
-        : tdiscussionDate;
+      // Build on the dates already added in this form, not the saved ones, so
+      // a second added date does not replace the first.
       setFormData((prev) => ({
         ...prev,
-        discussionDate: combined,
+        discussionDate: prev.discussionDate
+          ? prev.discussionDate + "," + tdiscussionDate
+          : tdiscussionDate,
       }));
       setTDiscussionDate(null);
     }
