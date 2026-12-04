@@ -1041,7 +1041,11 @@ function ImmunohistochemistryCaseView() {
       <Stack gap={4}>
         <Grid fullWidth={true} className="orderLegendBody">
           {notificationVisible === true ? <AlertDialog /> : ""}
-          {loading && <Loading description="Loading Dasboard..." />}
+          {loading && (
+            <Loading
+              description={intl.formatMessage({ id: "dashboard.loading" })}
+            />
+          )}
 
           <Column lg={16} md={8} sm={4}>
             <Button

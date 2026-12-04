@@ -347,7 +347,11 @@ function CytologyDashboard() {
   return (
     <>
       {notificationVisible === true ? <AlertDialog /> : ""}
-      {loading && <Loading description="Loading Dashboard..." />}
+      {loading && (
+        <Loading
+          description={intl.formatMessage({ id: "dashboard.loading" })}
+        />
+      )}
 
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
 
