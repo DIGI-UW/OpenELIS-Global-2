@@ -720,8 +720,10 @@ test.describe.serial("Pathology findings and conclusion", () => {
     ).toBeVisible({ timeout: UI_TIMEOUT });
     const rows = slidesReceivedTable(page).locator("tbody tr");
     await expect(rows).toHaveCount(2);
-    for (const designation of ["A1", "A2"]) {
-      const row = rows.filter({ hasText: designation });
+    for (const slide of ["A1.1", "A2.1"]) {
+      const row = rows.filter({
+        has: page.getByRole("cell", { name: slide, exact: true }),
+      });
       await expect(row).toHaveCount(1);
       await expect(row).toContainText(text("pathology.badge.verified"));
     }

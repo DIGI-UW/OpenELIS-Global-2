@@ -47,6 +47,17 @@ async function openUserPanel(page: import("@playwright/test").Page) {
   await expect(page.locator("#selector")).toBeVisible({ timeout: UI_TIMEOUT });
 }
 
+async function switchLanguage(
+  page: import("@playwright/test").Page,
+  code: string,
+) {
+  const backend = page.waitForResponse((response) =>
+    response.url().endsWith(`/Home?lang=${code}`),
+  );
+  await page.locator("#selector").selectOption(code);
+  await backend;
+}
+
 test.describe("Locale bundles load on demand", () => {
   test("the shell starts with English only and downloads no other locale", async ({
     page,
@@ -74,7 +85,7 @@ test.describe("Locale bundles load on demand", () => {
     await openUserPanel(page);
 
     try {
-      await page.locator("#selector").selectOption("fr");
+      await switchLanguage(page, "fr");
       await expect(page.getByText(FRENCH_LABEL, { exact: true })).toBeVisible({
         timeout: UI_TIMEOUT,
       });
@@ -83,12 +94,12 @@ test.describe("Locale bundles load on demand", () => {
         "fr",
       );
 
-      await page.locator("#selector").selectOption("en");
+      await switchLanguage(page, "en");
       await expect(page.getByText(ENGLISH_LABEL, { exact: true })).toBeVisible({
         timeout: UI_TIMEOUT,
       });
 
-      await page.locator("#selector").selectOption("fr");
+      await switchLanguage(page, "fr");
       await expect(page.getByText(FRENCH_LABEL, { exact: true })).toBeVisible({
         timeout: UI_TIMEOUT,
       });
@@ -96,7 +107,7 @@ test.describe("Locale bundles load on demand", () => {
         "fr",
       ]);
     } finally {
-      await page.locator("#selector").selectOption("en");
+      await switchLanguage(page, "en");
       await expect(page.getByText(ENGLISH_LABEL, { exact: true })).toBeVisible({
         timeout: UI_TIMEOUT,
       });
