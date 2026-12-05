@@ -147,4 +147,90 @@ describe("SecureRoute permission prop", () => {
       "Unsaved Lab Result 123",
     );
   });
+
+  test("does not unmount and remount route children across parent re-renders when using render prop", () => {
+    let mountCount = 0;
+    let unmountCount = 0;
+
+    const StatefulChild = () => {
+      const [value, setValue] = React.useState("");
+      React.useEffect(() => {
+        mountCount += 1;
+        return () => {
+          unmountCount += 1;
+        };
+      }, []);
+
+      return (
+        <input
+          aria-label="route-state-input"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      );
+    };
+
+    const ParentShell = () => {
+      const [tick, setTick] = React.useState(0);
+      return (
+        <>
+          <button
+            type="button"
+            data-testid="re-render-button"
+            onClick={() => setTick((t) => t + 1)}
+          >
+            {`re-render-${tick}`}
+          </button>
+          <SecureRoute
+            path="/guarded"
+            exact
+            role={Roles.GLOBAL_ADMIN}
+            render={() => <StatefulChild />}
+          />
+        </>
+      );
+    };
+
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <UserSessionDetailsContext.Provider
+          value={{
+            userSessionDetails: {
+              authenticated: true,
+              roles: [Roles.GLOBAL_ADMIN],
+              permissions: [],
+            },
+            errorLoadingSessionDetails: false,
+            isCheckingLogin: () => false,
+            logout: vi.fn(),
+          }}
+        >
+          <ConfigurationContext.Provider
+            value={{ configurationProperties: {} }}
+          >
+            <MemoryRouter initialEntries={["/guarded"]}>
+              <ParentShell />
+            </MemoryRouter>
+          </ConfigurationContext.Provider>
+        </UserSessionDetailsContext.Provider>
+      </IntlProvider>,
+    );
+
+    const input = screen.getByLabelText("route-state-input");
+    fireEvent.change(input, { target: { value: "Unsaved input" } });
+    expect(mountCount).toBe(1);
+    expect(unmountCount).toBe(0);
+
+    fireEvent.click(screen.getByTestId("re-render-button"));
+    fireEvent.click(screen.getByTestId("re-render-button"));
+
+    expect(screen.getByTestId("re-render-button")).toHaveTextContent(
+      "re-render-2",
+    );
+    expect(mountCount).toBe(1);
+    expect(unmountCount).toBe(0);
+    expect(screen.getByLabelText("route-state-input")).toHaveValue(
+      "Unsaved input",
+    );
+  });
 });
