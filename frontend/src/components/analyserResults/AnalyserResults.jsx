@@ -194,12 +194,20 @@ const patientCheck = (row) => {
 const patientMismatchOnRow = (row, group) =>
   !group.uniformPatient && row.placement?.patient?.status === "MISMATCH";
 
+/** Where a row's result goes, as one comparable value: its state and tube. */
+const placementStated = (row) =>
+  JSON.stringify([
+    row.placement?.state,
+    row.placement?.proposedSampleItemId ?? null,
+  ]);
+
 /**
  * The rows of a page, one group per sample in the order the page lists them.
  * Each group splits into the rows the reviewer decides here and the rows held
  * for a fix made elsewhere, names the row that speaks for the sample (the one
  * the reviewer can act on first), the placement state its reviewable rows
- * share, when they share one, and whether they agree on the patient check.
+ * share, when they share both the state and the tube it names, and whether
+ * they agree on the patient check.
  */
 export const groupBySample = (rows) => {
   const groups = new Map();
@@ -216,9 +224,10 @@ export const groupBySample = (rows) => {
     const representative = group.rows.reduce((best, row) =>
       reviewPriority(row) > reviewPriority(best) ? row : best,
     );
-    const states = new Set(reviewRows.map((row) => row.placement?.state));
     const uniformState =
-      reviewRows.length > 0 && states.size === 1 && !states.has(undefined)
+      reviewRows.length > 0 &&
+      reviewRows[0].placement?.state &&
+      new Set(reviewRows.map(placementStated)).size === 1
         ? reviewRows[0].placement.state
         : null;
     const uniformPatient = new Set(reviewRows.map(patientCheck)).size <= 1;

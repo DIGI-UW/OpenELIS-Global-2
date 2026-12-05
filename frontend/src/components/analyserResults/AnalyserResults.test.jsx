@@ -368,6 +368,42 @@ describe("AnalyserResults", () => {
     );
   });
 
+  it("names each result's own tube when a sample's results go to different tubes", () => {
+    const tubes = [
+      { sampleItemId: "10", externalId: "ACC-1-1" },
+      { sampleItemId: "11", externalId: "ACC-1-2" },
+    ];
+    const onFirstTube = matched("7201", 1, {
+      placement: { ...matched("7201", 1).placement, tubes },
+    });
+    const onSecondTube = matched("7202", 1, {
+      testId: "902",
+      testName: "Second test",
+      placement: {
+        ...matched("7202", 1).placement,
+        tubes,
+        analyses: [
+          { analysisId: "51", sampleItemId: "11", awaitingResult: true },
+        ],
+        proposedSampleItemId: "11",
+        proposedAnalysisId: "51",
+      },
+    });
+    renderResults([onFirstTube, onSecondTube]);
+
+    expect(
+      screen.queryByText("One analysis on ACC-1-1 is waiting for this result."),
+    ).toBeNull();
+    openDetails("7201");
+    openDetails("7202");
+    expect(screen.getByTestId("result-row-7201")).toHaveTextContent(
+      "One analysis on ACC-1-1 is waiting for this result.",
+    );
+    expect(screen.getByTestId("result-row-7202")).toHaveTextContent(
+      "One analysis on ACC-1-2 is waiting for this result.",
+    );
+  });
+
   it("posts the order on each of a sample's results, so accepting one alone still places it there", () => {
     renderResults([
       matched("6201", 1),
