@@ -161,6 +161,7 @@
         <class>org.openelisglobal.notification.valueholder.NotificationLogAttempt</class>
         <class>org.openelisglobal.delivery.valueholder.DeliveryChannel</class>
         <class>org.openelisglobal.notifications.entity.Notification</class>
+        <class>org.openelisglobal.notifications.entity.NotificationSubscriptions</class>
 
         <!-- Dictionary entities (required by NoteBook.type relationship) -->
         <class>org.openelisglobal.dictionary.valueholder.Dictionary</class>
