@@ -13,6 +13,7 @@ import {
   sendGeneXpertFixture,
   sendUnassignedGeneXpertFixture,
 } from "../../../helpers/analyzer-native-traffic";
+import { mappingRow } from "../../../helpers/analyzer-mapping-page";
 import { acceptAll, savedValue } from "../../../helpers/analyzer-review";
 import { GENEXPERT } from "../../../helpers/shipped-profiles";
 import { csrfToken } from "../../../helpers/api-session";
@@ -157,11 +158,7 @@ test(
       reception.getByRole("button", { name: "Stop setup reception" }),
     ).toBeVisible();
     await setup.continueToVerify();
-    const code = page
-      .getByRole("button")
-      .filter({ has: page.getByText("HIVVL", { exact: true }) });
-    if ((await code.getAttribute("aria-expanded")) === "false")
-      await code.click();
+    await mappingRow(page, "HIVVL");
     const received = page.getByRole("table").filter({ hasText: "1009.64" });
     await expect(received).toContainText("Number");
     await expect(received).toContainText("copies/mL");

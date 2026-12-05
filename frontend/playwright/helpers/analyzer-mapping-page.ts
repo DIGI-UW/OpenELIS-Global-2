@@ -29,15 +29,22 @@ export async function applyMappings(page: Page) {
   ).toBeVisible();
 }
 
+/**
+ * One analyzer code's row on the mapping page. The page opens on the codes
+ * that need mapping, so the row is looked for among all of them.
+ */
+export async function mappingRow(page: Page, code: string) {
+  await page.getByRole("tab", { name: /^All \(\d+\)$/ }).click();
+  const row = page
+    .getByTestId("analyzer-type-mapping-row")
+    .filter({ has: page.getByText(code, { exact: true }) });
+  await expect(row).toBeVisible();
+  return row;
+}
+
 /** Marks one analyzer code "Do not receive" on the mapping page. */
 export async function doNotReceive(page: Page, code: string) {
-  const row = page.getByRole("button").filter({
-    has: page.getByText(code, { exact: true }),
-  });
-  await expect(row).toBeVisible();
-  if ((await row.getAttribute("aria-expanded")) === "false") {
-    await row.click();
-  }
+  await mappingRow(page, code);
   await page.locator(`label[for="exclude-test-${code}"]`).click();
   await expect(page.locator(`#exclude-test-${code}`)).toBeChecked();
 }
