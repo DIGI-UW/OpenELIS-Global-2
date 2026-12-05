@@ -284,6 +284,90 @@ describe("AnalyserResults", () => {
     expect(submitted.resultList[0].redirectReason).toBe("Label misread");
   });
 
+  it("offers an empty order field for the next sample after one was placed on another order", () => {
+    renderResults([matched("6101", 1), matched("6102", 2)]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Place on another order" }),
+    );
+    fireEvent.change(screen.getByLabelText("Order (lab number)"), {
+      target: { value: "DEV01260000000000038" },
+    });
+    showSample("2");
+
+    expect(
+      screen.getByRole("button", { name: "Place on another order" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Order (lab number)")).toBeNull();
+
+    showSample("1");
+    expect(screen.getByLabelText("Order (lab number)")).toHaveValue(
+      "DEV01260000000000038",
+    );
+  });
+
+  it("opens the bundle a result arrived in when the sample's own is another", async () => {
+    getFromServer.mockImplementation((url, callback) =>
+      callback({ resourceType: "Bundle" }),
+    );
+    renderResults([
+      matched("5101", 1, { deliveryReceiptId: "receipt-1" }),
+      matched("5102", 1, {
+        testId: "902",
+        testName: "Second test",
+        deliveryReceiptId: "receipt-2",
+      }),
+    ]);
+
+    openDetails("5101");
+    expect(
+      within(screen.getByTestId("result-row-5101")).queryByRole("button", {
+        name: "View bundle",
+      }),
+    ).toBeNull();
+    openDetails("5102");
+    fireEvent.click(
+      within(screen.getByTestId("result-row-5102")).getByRole("button", {
+        name: "View bundle",
+      }),
+    );
+
+    expect(await screen.findByTestId("delivery-bundle")).toBeInTheDocument();
+    expect(getFromServer.mock.calls[0][0]).toBe(
+      "/rest/analyzer/deliveries/receipt-2/bundle",
+    );
+  });
+
+  it("names the result whose patient differs when a sample's results disagree on the patient", () => {
+    const agrees = matched("2201", 1, {
+      placement: {
+        ...matched("2201", 1).placement,
+        patient: { status: "MATCH", instrumentId: "PAT-1" },
+      },
+    });
+    const differs = matched("2202", 1, {
+      testId: "902",
+      testName: "Second test",
+      placement: {
+        ...matched("2202", 1).placement,
+        patient: { status: "MISMATCH", instrumentId: "PAT-9", orderName: "B" },
+      },
+    });
+    renderResults([agrees, differs]);
+
+    const row = screen.getByTestId("result-row-2202");
+    expect(within(row).getByText("Patient mismatch")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("result-row-2201")).queryByText(
+        "Patient mismatch",
+      ),
+    ).toBeNull();
+    openDetails("2202");
+    expect(row).toHaveTextContent(
+      "The analyzer reported patient PAT-9, but the order's patient is B.",
+    );
+  });
+
   it("shows the specimen ID the instrument sent when it differs from the accession", () => {
     renderResults([matched("4001", 1, { instrumentSpecimenId: "ACC-1-2" })]);
     expect(screen.getByTestId("InstrumentSpecimenId")).toHaveTextContent(

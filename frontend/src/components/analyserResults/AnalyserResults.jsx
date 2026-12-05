@@ -179,12 +179,27 @@ const partValue = (part) =>
   part.dictionaryResultList?.find((option) => option.id == part.result)
     ?.displayValue ?? part.result;
 
+/** What the patient check found for a row, as one comparable value. */
+const patientCheck = (row) => {
+  const patient = row.placement?.patient;
+  return JSON.stringify([
+    patient?.status,
+    patient?.instrumentId,
+    patient?.instrumentName,
+    patient?.orderName,
+  ]);
+};
+
+/** A mismatch the sample's header does not state, because its rows disagree. */
+const patientMismatchOnRow = (row, group) =>
+  !group.uniformPatient && row.placement?.patient?.status === "MISMATCH";
+
 /**
  * The rows of a page, one group per sample in the order the page lists them.
  * Each group splits into the rows the reviewer decides here and the rows held
  * for a fix made elsewhere, names the row that speaks for the sample (the one
- * the reviewer can act on first), and the placement state its reviewable rows
- * share, when they share one.
+ * the reviewer can act on first), the placement state its reviewable rows
+ * share, when they share one, and whether they agree on the patient check.
  */
 export const groupBySample = (rows) => {
   const groups = new Map();
@@ -206,7 +221,15 @@ export const groupBySample = (rows) => {
       reviewRows.length > 0 && states.size === 1 && !states.has(undefined)
         ? reviewRows[0].placement.state
         : null;
-    return { ...group, reviewRows, heldRows, representative, uniformState };
+    const uniformPatient = new Set(reviewRows.map(patientCheck)).size <= 1;
+    return {
+      ...group,
+      reviewRows,
+      heldRows,
+      representative,
+      uniformState,
+      uniformPatient,
+    };
   });
 };
 
@@ -774,20 +797,24 @@ const AnalyserResults = (props) => {
   };
 
   /** What the reviewer can do about a held row: fix its reason, or remove it from review. */
-  // A held result opens the bundle it arrived in, unless the sample's header
+  // A result opens the bundle it arrived in, unless the sample's header
   // already opens that same bundle.
+  const renderOwnBundle = (row, headerReceiptId) =>
+    row.deliveryReceiptId &&
+    row.deliveryReceiptId !== headerReceiptId && (
+      <Button
+        kind="ghost"
+        size="sm"
+        onClick={() => setBundleReceiptId(row.deliveryReceiptId)}
+      >
+        <FormattedMessage id="analyzer.placement.viewBundle" />
+      </Button>
+    );
+
   const renderHeldAction = (row, headerReceiptId) => (
     <span className="analyzerResults__heldActions">
       {renderHeldFix(row)}
-      {row.deliveryReceiptId && row.deliveryReceiptId !== headerReceiptId && (
-        <Button
-          kind="ghost"
-          size="sm"
-          onClick={() => setBundleReceiptId(row.deliveryReceiptId)}
-        >
-          <FormattedMessage id="analyzer.placement.viewBundle" />
-        </Button>
-      )}
+      {renderOwnBundle(row, headerReceiptId)}
       {renderRemoveFromReview(row)}
     </span>
   );
@@ -998,6 +1025,7 @@ const AnalyserResults = (props) => {
           <div className="analyzerResults__sampleActions">
             {row.placement && (
               <RedirectControl
+                key={row.id}
                 row={row}
                 onChange={(field, value, rowId) =>
                   handleFieldChange(rowId, field, value)
@@ -1090,6 +1118,7 @@ const AnalyserResults = (props) => {
           row={row}
           showChooser={false}
           showState={Boolean(group.uniformState)}
+          showPatient={group.uniformPatient}
           showBundle={false}
         />
         {awaitingSpecimen && (
@@ -1250,11 +1279,12 @@ const AnalyserResults = (props) => {
     const parts = partsByHeadId.get(row.id) || [];
     return (
       <div className="analyzerResults__details" id={`result-details-${row.id}`}>
-        {!group.uniformState && row.placement && (
+        {(!group.uniformState || !group.uniformPatient) && row.placement && (
           <PlacementNotice
             row={row}
             showChooser={false}
-            showPatient={false}
+            showState={!group.uniformState}
+            showPatient={!group.uniformPatient}
             showBundle={false}
           />
         )}
@@ -1266,6 +1296,7 @@ const AnalyserResults = (props) => {
             />
           </div>
           <InstrumentReported row={row} />
+          {renderOwnBundle(row, group.representative.deliveryReceiptId)}
         </div>
         {parts.length > 0 && (
           <ResultParts
@@ -1307,6 +1338,7 @@ const AnalyserResults = (props) => {
             {(row.rawTestCode && row.rawTestCode !== row.testName) ||
             row.importIssueReason ||
             (!group.uniformState && row.placement) ||
+            patientMismatchOnRow(row, group) ||
             edited ||
             row.note ? (
               <span className="analyzerResults__rowTags">
@@ -1327,6 +1359,11 @@ const AnalyserResults = (props) => {
                       row.importIssueReason === "awaiting_specimen"
                     }
                   />
+                )}
+                {patientMismatchOnRow(row, group) && (
+                  <Tag type="red" size="sm">
+                    <FormattedMessage id="analyzer.placement.patient.mismatch.tag" />
+                  </Tag>
                 )}
                 {edited && (
                   <Tag type="blue" size="sm">
