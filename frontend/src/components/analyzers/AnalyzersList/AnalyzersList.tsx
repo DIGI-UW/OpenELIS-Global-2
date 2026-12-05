@@ -57,12 +57,18 @@ import {
 } from "./useAnalyzerConnections";
 import "./AnalyzersList.css";
 
-interface AnalyzerStats {
-  total: number;
-  active: number;
-  setup: number;
-  needsAttention: number;
-}
+// The count chips: each is a view of the analyzers the filters load.
+const VIEWS = ["all", "active", "setup", "needsAttention"] as const;
+type AnalyzerView = (typeof VIEWS)[number];
+const VIEW_CHIPS: Record<AnalyzerView, { label: string; testId: string }> = {
+  all: { label: "analyzer.stat.total", testId: "stat-total" },
+  active: { label: "analyzer.stat.active", testId: "stat-active" },
+  setup: { label: "analyzer.stat.setup", testId: "stat-setup" },
+  needsAttention: {
+    label: "analyzer.stat.needsAttention",
+    testId: "stat-needs-attention",
+  },
+};
 
 interface AnalyzerTableRow {
   id: string;
@@ -167,20 +173,20 @@ const AnalyzersList = () => {
   const connectionNeedsAttention = (analyzer: Analyzer) =>
     expectsReception(analyzer) &&
     !["running", "checking"].includes(connectionState(analyzer));
-  const stats: AnalyzerStats = {
-    total: analyzers.length,
-    active: analyzers.filter(
-      (analyzer) =>
-        analyzer.status === "ACTIVE" && connectionState(analyzer) === "running",
-    ).length,
-    setup: analyzers.filter(
-      (analyzer) =>
-        analyzer.status === "SETUP" || analyzer.status === "VALIDATION",
-    ).length,
-    needsAttention: analyzers.filter(
-      (analyzer) =>
-        hasHeldResults(analyzer) || connectionNeedsAttention(analyzer),
-    ).length,
+  // A chip counts exactly the analyzers its view shows.
+  const inView = (analyzer: Analyzer, view: AnalyzerView) => {
+    if (view === "active") {
+      return (
+        analyzer.status === "ACTIVE" && connectionState(analyzer) === "running"
+      );
+    }
+    if (view === "setup") {
+      return analyzer.status === "SETUP" || analyzer.status === "VALIDATION";
+    }
+    if (view === "needsAttention") {
+      return hasHeldResults(analyzer) || connectionNeedsAttention(analyzer);
+    }
+    return true;
   };
   const heldAnalyzerCount = analyzers.filter(hasHeldResults).length;
   const queryParams = new URLSearchParams(location.search);
@@ -200,6 +206,17 @@ const AnalyzersList = () => {
   const listTestUnit = queryParams.get("testUnit") || "";
   const listAnalyzerType = queryParams.get("analyzerType") || "";
   const listIncludeRetired = queryParams.get("includeRetired") === "true";
+  const listView =
+    VIEWS.find((view) => view === queryParams.get("view")) || "all";
+  const selectView = (view: AnalyzerView) => {
+    const params = new URLSearchParams(location.search);
+    if (view === "all") {
+      params.delete("view");
+    } else {
+      params.set("view", view);
+    }
+    history.push({ pathname: location.pathname, search: params.toString() });
+  };
   const firstAttentionAnalyzer = analyzers.find(hasHeldResults);
   const [undeliveredCount, setUndeliveredCount] = useState(0);
 
@@ -479,44 +496,46 @@ const AnalyzersList = () => {
     },
   ];
 
-  const rows: AnalyzerTableRow[] = filteredAnalyzers.map((analyzer) => {
-    const connection = intl.formatMessage({
-      id: `analyzer.connection.live.${connectionState(analyzer)}`,
+  const rows: AnalyzerTableRow[] = filteredAnalyzers
+    .filter((analyzer) => inView(analyzer, listView))
+    .map((analyzer) => {
+      const connection = intl.formatMessage({
+        id: `analyzer.connection.live.${connectionState(analyzer)}`,
+      });
+
+      const unifiedStatus = analyzer.status || "SETUP";
+      const profileName =
+        analyzer.profileId && analyzer.profileRevision && profileNames
+          ? profileNames[
+              profileRevisionKey(analyzer.profileId, analyzer.profileRevision)
+            ]
+          : undefined;
+
+      return {
+        id: analyzer.id || "",
+        name: analyzer.name || "-",
+        connection: connection,
+        labUnits:
+          analyzer.testUnitIds && analyzer.testUnitIds.length > 0
+            ? analyzer.testUnitIds
+                .map((id) => labUnitNames[String(id)] || String(id))
+                .join(", ")
+            : "-",
+        type:
+          profileName ||
+          (analyzer.profileId
+            ? intl.formatMessage({
+                id:
+                  profileNames === null
+                    ? "analyzer.table.type.loading"
+                    : "analyzer.table.type.unavailable",
+              })
+            : analyzer.analyzerType || analyzer.type || "-"),
+        status: unifiedStatus,
+        actions: "",
+        _analyzer: analyzer, // Store full analyzer object for actions (prefixed with _ to avoid conflicts)
+      };
     });
-
-    const unifiedStatus = analyzer.status || "SETUP";
-    const profileName =
-      analyzer.profileId && analyzer.profileRevision && profileNames
-        ? profileNames[
-            profileRevisionKey(analyzer.profileId, analyzer.profileRevision)
-          ]
-        : undefined;
-
-    return {
-      id: analyzer.id || "",
-      name: analyzer.name || "-",
-      connection: connection,
-      labUnits:
-        analyzer.testUnitIds && analyzer.testUnitIds.length > 0
-          ? analyzer.testUnitIds
-              .map((id) => labUnitNames[String(id)] || String(id))
-              .join(", ")
-          : "-",
-      type:
-        profileName ||
-        (analyzer.profileId
-          ? intl.formatMessage({
-              id:
-                profileNames === null
-                  ? "analyzer.table.type.loading"
-                  : "analyzer.table.type.unavailable",
-            })
-          : analyzer.analyzerType || analyzer.type || "-"),
-      status: unifiedStatus,
-      actions: "",
-      _analyzer: analyzer, // Store full analyzer object for actions (prefixed with _ to avoid conflicts)
-    };
-  });
 
   if (visibleSetupStep) {
     return (
@@ -629,30 +648,20 @@ const AnalyzersList = () => {
       <AnalyzerCountChips
         testId="analyzers-list-stats"
         label={intl.formatMessage({ id: "analyzer.stat.label" })}
-        chips={[
-          { id: "total", value: stats.total, status: "" },
-          { id: "active", value: stats.active, status: "ACTIVE" },
-          { id: "setup", value: stats.setup, status: "SETUP" },
-        ]
-          .map(
-            (stat): AnalyzerCountChip => ({
-              id: stat.id,
-              value: stat.value,
-              label: intl.formatMessage({ id: `analyzer.stat.${stat.id}` }),
-              current: stat.status === (filters.status || ""),
-              testId: `stat-${stat.id}`,
-              onSelect: () => handleFilterChange("status", stat.status),
-            }),
-          )
-          .concat({
-            id: "needs-attention",
-            value: stats.needsAttention,
-            label: intl.formatMessage({ id: "analyzer.stat.needsAttention" }),
-            warning: stats.needsAttention > 0,
-            testId: "stat-needs-attention",
-            onSelect: () =>
-              firstAttentionAnalyzer && openResults(firstAttentionAnalyzer),
-          })}
+        chips={VIEWS.map((view): AnalyzerCountChip => {
+          const count = analyzers.filter((analyzer) =>
+            inView(analyzer, view),
+          ).length;
+          return {
+            id: view,
+            value: count,
+            label: intl.formatMessage({ id: VIEW_CHIPS[view].label }),
+            current: listView === view,
+            warning: view === "needsAttention" && count > 0,
+            testId: VIEW_CHIPS[view].testId,
+            onSelect: () => selectView(view),
+          };
+        })}
       />
 
       <div

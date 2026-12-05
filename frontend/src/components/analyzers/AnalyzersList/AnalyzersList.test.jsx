@@ -1105,6 +1105,66 @@ describe("AnalyzersList", () => {
     expect(window.location.pathname).toBe("/analyzers/1/results");
   });
 
+  test("a count chip shows the analyzers it counts and leaves the counts as they were", async () => {
+    window.history.replaceState({}, "", "/analyzers");
+    getAnalyzer.mockImplementation((id, callback) =>
+      callback(
+        id === "5"
+          ? { connected: false }
+          : createMockAnalyzer({
+              connection: {
+                readiness: { ready: true },
+                actualRuntimeState: "ACTIVE",
+              },
+            }),
+      ),
+    );
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      act(() => {
+        callback({
+          analyzers: [
+            createMockAnalyzer({ id: "1", status: "SETUP" }),
+            createMockAnalyzer({ id: "2", status: "VALIDATION" }),
+            createMockAnalyzer({ id: "3", status: "ACTIVE" }),
+            createMockAnalyzer({ id: "5", status: "ACTIVE" }),
+          ],
+        });
+      });
+    });
+    renderWithIntl(<AnalyzersList />);
+    const shown = () =>
+      ["1", "2", "3", "5"].filter((id) =>
+        screen.queryByTestId(`analyzer-row-${id}`),
+      );
+    const counts = () =>
+      ["total", "active", "setup", "needs-attention"].map(
+        (chip) =>
+          screen.getByTestId(`stat-${chip}`).querySelector(".stat-value")
+            .textContent,
+      );
+    await waitFor(() => expect(counts()).toEqual(["4", "1", "2", "1"]));
+    const loads = getAnalyzers.mock.calls.length;
+
+    await userEvent.click(screen.getByTestId("stat-setup"));
+    expect(shown()).toEqual(["1", "2"]);
+    expect(screen.getByTestId("stat-setup")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // An analyzer whose only problem is its connection is one click away.
+    await userEvent.click(screen.getByTestId("stat-needs-attention"));
+    expect(shown()).toEqual(["5"]);
+
+    await userEvent.click(screen.getByTestId("stat-active"));
+    expect(shown()).toEqual(["3"]);
+
+    await userEvent.click(screen.getByTestId("stat-total"));
+    expect(shown()).toEqual(["1", "2", "3", "5"]);
+    expect(counts()).toEqual(["4", "1", "2", "1"]);
+    expect(getAnalyzers.mock.calls.length).toBe(loads);
+  });
+
   test("surfaces results the Bridge could not deliver and opens them for review", async () => {
     getAnalyzers.mockImplementation((_filters, callback) => {
       act(() => callback({ analyzers: [createMockAnalyzer()] }));
