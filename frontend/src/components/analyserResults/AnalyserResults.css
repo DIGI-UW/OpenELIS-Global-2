@@ -481,6 +481,11 @@
   border-bottom: 0;
 }
 
+.analyzerResults__heldParts {
+  grid-column: 1 / -1;
+  padding-left: 1rem;
+}
+
 .analyzerResults__heldCode {
   font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }

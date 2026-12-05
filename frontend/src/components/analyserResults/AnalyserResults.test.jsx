@@ -368,6 +368,71 @@ describe("AnalyserResults", () => {
     );
   });
 
+  it("posts the order on each of a sample's results, so accepting one alone still places it there", () => {
+    renderResults([
+      matched("6201", 1),
+      matched("6202", 1, { testId: "902", testName: "Second test" }),
+    ]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Place on another order" }),
+    );
+    fireEvent.change(screen.getByLabelText("Order (lab number)"), {
+      target: { value: "DEV01260000000000038" },
+    });
+    fireEvent.change(screen.getByLabelText("Why this belongs to that order"), {
+      target: { value: "Label misread" },
+    });
+    fireEvent.click(document.getElementById("resultList6202.isAccepted"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const submitted = JSON.parse(postResults.mock.calls[0][1]);
+    const accepted = submitted.resultList.find((row) => row.id === "6202");
+    expect(accepted.redirectAccession).toBe("DEV01260000000000038");
+    expect(accepted.redirectReason).toBe("Label misread");
+  });
+
+  it("shows every warning raised about a sample, whichever result carried it", () => {
+    renderResults([
+      matched("4201", 1, { instrumentSampleFlags: "Anemia" }),
+      matched("4202", 1, {
+        testId: "902",
+        testName: "Second test",
+        instrumentSampleFlags: "Clot detected",
+      }),
+    ]);
+
+    expect(screen.getByTestId("InstrumentSampleFlags")).toHaveTextContent(
+      "Analyzer flags: Anemia; Clot detected",
+    );
+  });
+
+  it("shows a held test's components beneath it, each with its own way out", () => {
+    const failed = {
+      ...heldResult,
+      testId: "301",
+      importIssueReason: "run_failed",
+    };
+    renderResults([
+      { ...failed, id: "7101", rawResultValue: "ERROR" },
+      {
+        ...failed,
+        id: "7102",
+        componentId: "comp-1",
+        componentLabel: "Target A",
+        rawResultValue: "NO RESULT",
+      },
+    ]);
+
+    const part = within(
+      screen.getByTestId("held-analyzer-result-7101"),
+    ).getByTestId("held-analyzer-result-7102");
+    expect(part).toHaveTextContent("NO RESULT");
+    expect(
+      within(part).getByRole("button", { name: "Dismiss as failed run" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows the specimen ID the instrument sent when it differs from the accession", () => {
     renderResults([matched("4001", 1, { instrumentSpecimenId: "ACC-1-2" })]);
     expect(screen.getByTestId("InstrumentSpecimenId")).toHaveTextContent(

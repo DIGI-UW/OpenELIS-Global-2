@@ -910,6 +910,21 @@ const AnalyserResults = (props) => {
                       group.representative.deliveryReceiptId,
                     )}
                   </span>
+                  {(partsByHeadId.get(row.id) || []).length > 0 && (
+                    <div className="analyzerResults__heldParts">
+                      <ResultParts
+                        headId={row.id}
+                        parts={partsByHeadId.get(row.id)}
+                        sameAs={row}
+                        renderHeld={(part) =>
+                          renderHeldResult(
+                            part,
+                            group.representative.deliveryReceiptId,
+                          )
+                        }
+                      />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -1001,6 +1016,9 @@ const AnalyserResults = (props) => {
     const runDates = new Set(group.reviewRows.map((r) => r.completeDate));
     const runDate =
       runDates.size === 1 ? group.reviewRows[0].completeDate : null;
+    const sampleFlags = Array.from(
+      new Set(group.rows.map((sampleRow) => sampleRow.instrumentSampleFlags)),
+    ).filter(Boolean);
     return (
       <header className="analyzerResults__sampleHeader">
         <div className="analyzerResults__sampleTitle">
@@ -1027,8 +1045,10 @@ const AnalyserResults = (props) => {
               <RedirectControl
                 key={row.id}
                 row={row}
-                onChange={(field, value, rowId) =>
-                  handleFieldChange(rowId, field, value)
+                onChange={(field, value) =>
+                  group.rows.forEach((sampleRow) =>
+                    handleFieldChange(sampleRow.id, field, value),
+                  )
                 }
               />
             )}
@@ -1105,11 +1125,11 @@ const AnalyserResults = (props) => {
                 />
               </div>
             )}
-          {row.instrumentSampleFlags && (
+          {sampleFlags.length > 0 && (
             <div data-testid="InstrumentSampleFlags">
               <FormattedMessage
                 id="analyzer.results.sampleFlags"
-                values={{ flags: row.instrumentSampleFlags }}
+                values={{ flags: sampleFlags.join("; ") }}
               />
             </div>
           )}
