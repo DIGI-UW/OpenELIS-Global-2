@@ -183,8 +183,10 @@ test.describe.serial("OGC-1054 M3 guided analyzer setup", () => {
         await expect(
           page.getByRole("button", { name: "Edit Analyzer" }),
         ).toBeVisible();
-        const notConfirmed = page.getByText("Not confirmed", { exact: true });
-        const current = page.getByText("Current confirmation");
+        const notConfirmed = page.getByText("Not confirmed yet", {
+          exact: true,
+        });
+        const current = page.getByText(/^Confirmed by /);
         await expect(notConfirmed.or(current)).toBeVisible();
         if (await notConfirmed.isVisible()) {
           await demo.caption(
@@ -192,13 +194,12 @@ test.describe.serial("OGC-1054 M3 guided analyzer setup", () => {
           );
           await demo.highlight(notConfirmed);
           const confirm = page.getByRole("button", {
-            name: "Confirm mappings",
+            name: "Confirm mapping",
           });
           await expect(confirm).toBeEnabled();
           await confirm.click();
           await expect(page.getByText("Mappings confirmed")).toBeVisible();
         }
-        await expect(page.getByText("Current", { exact: true })).toBeVisible();
         await expect(current).toBeVisible();
         await expect(
           page.getByRole("button", { name: "Finish and activate" }),

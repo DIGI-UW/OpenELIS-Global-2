@@ -166,7 +166,7 @@ test.describe("Microbiology analyzer AST review", () => {
       row.getByRole("link", { name: "Open analyzer results" }),
     ).toHaveAttribute(
       "href",
-      `/AnalyzerResults?id=${seeded.analyzerInstrumentId}`,
+      `/analyzers/${seeded.analyzerInstrumentId}/results`,
     );
     await expect(
       row.getByRole("button", { name: /retry|reprocess/i }),

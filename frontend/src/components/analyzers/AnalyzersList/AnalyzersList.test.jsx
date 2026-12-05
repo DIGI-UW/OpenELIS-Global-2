@@ -1028,8 +1028,7 @@ describe("AnalyzersList", () => {
       await screen.findByRole("menuitem", { name: "View results" }),
     );
 
-    expect(window.location.pathname).toBe("/AnalyzerResults");
-    expect(new URLSearchParams(window.location.search).get("id")).toBe("42");
+    expect(window.location.pathname).toBe("/analyzers/42/results");
   });
 
   test("renders assigned lab-unit labels from the shared catalog", async () => {
@@ -1092,15 +1091,78 @@ describe("AnalyzersList", () => {
     );
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByTestId("held-results-tag-1")).toHaveTextContent(
-      "Needs attention",
+      "2 held results",
+    );
+    expect(screen.getByTestId("held-results-tag-1")).toHaveAttribute(
+      "href",
+      "/analyzers/1/results",
     );
 
     await userEvent.click(
       screen.getByRole("button", { name: "Review held results" }),
     );
 
-    expect(window.location.pathname).toBe("/AnalyzerResults");
-    expect(new URLSearchParams(window.location.search).get("id")).toBe("1");
+    expect(window.location.pathname).toBe("/analyzers/1/results");
+  });
+
+  test("a count chip shows the analyzers it counts and leaves the counts as they were", async () => {
+    window.history.replaceState({}, "", "/analyzers");
+    getAnalyzer.mockImplementation((id, callback) =>
+      callback(
+        id === "5"
+          ? { connected: false }
+          : createMockAnalyzer({
+              connection: {
+                readiness: { ready: true },
+                actualRuntimeState: "ACTIVE",
+              },
+            }),
+      ),
+    );
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      act(() => {
+        callback({
+          analyzers: [
+            createMockAnalyzer({ id: "1", status: "SETUP" }),
+            createMockAnalyzer({ id: "2", status: "VALIDATION" }),
+            createMockAnalyzer({ id: "3", status: "ACTIVE" }),
+            createMockAnalyzer({ id: "5", status: "ACTIVE" }),
+          ],
+        });
+      });
+    });
+    renderWithIntl(<AnalyzersList />);
+    const shown = () =>
+      ["1", "2", "3", "5"].filter((id) =>
+        screen.queryByTestId(`analyzer-row-${id}`),
+      );
+    const counts = () =>
+      ["total", "active", "setup", "needs-attention"].map(
+        (chip) =>
+          screen.getByTestId(`stat-${chip}`).querySelector(".stat-value")
+            .textContent,
+      );
+    await waitFor(() => expect(counts()).toEqual(["4", "1", "2", "1"]));
+    const loads = getAnalyzers.mock.calls.length;
+
+    await userEvent.click(screen.getByTestId("stat-setup"));
+    expect(shown()).toEqual(["1", "2"]);
+    expect(screen.getByTestId("stat-setup")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // An analyzer whose only problem is its connection is one click away.
+    await userEvent.click(screen.getByTestId("stat-needs-attention"));
+    expect(shown()).toEqual(["5"]);
+
+    await userEvent.click(screen.getByTestId("stat-active"));
+    expect(shown()).toEqual(["3"]);
+
+    await userEvent.click(screen.getByTestId("stat-total"));
+    expect(shown()).toEqual(["1", "2", "3", "5"]);
+    expect(counts()).toEqual(["4", "1", "2", "1"]);
+    expect(getAnalyzers.mock.calls.length).toBe(loads);
   });
 
   test("surfaces results the Bridge could not deliver and opens them for review", async () => {
@@ -1133,10 +1195,7 @@ describe("AnalyzersList", () => {
       screen.getByRole("button", { name: "Review undelivered results" }),
     );
 
-    expect(window.location.pathname).toBe("/AnalyzerResults");
-    expect(new URLSearchParams(window.location.search).get("view")).toBe(
-      "import-issues",
-    );
+    expect(window.location.pathname).toBe("/analyzers/import-issues");
   });
 
   test("shows no delivery banner when the Bridge holds nothing or cannot be reached", async () => {
@@ -1253,7 +1312,7 @@ describe("AnalyzersList", () => {
     );
   });
 
-  test("opens linkable Instrument setup inline while preserving the list", async () => {
+  test("opens linkable Instrument setup as its own page", async () => {
     window.history.replaceState(
       {},
       "",
@@ -1296,19 +1355,18 @@ describe("AnalyzersList", () => {
     expect(
       new URLSearchParams(window.location.search).get("revision"),
     ).toBeNull();
-    expect(screen.getByTestId("analyzers-list")).toBeVisible();
     expect(
       await screen.findByRole("region", { name: "Set up a new analyzer" }),
     ).toBeVisible();
     expect(
       screen.getByRole("heading", {
-        level: 2,
+        level: 1,
         name: "Set up a new analyzer",
       }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { level: 3, name: "Analyzer" }),
-    ).toBeVisible();
+    expect(screen.getByTestId("analyzer-setup-step-instrument")).toBeVisible();
+    // The list is not on the page beneath the setup.
+    expect(screen.queryByTestId("analyzers-table")).not.toBeInTheDocument();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Close analyzer setup" }),
@@ -1372,7 +1430,10 @@ describe("AnalyzersList", () => {
     expect(
       await screen.findByRole("textbox", { name: "Analyzer name" }),
     ).toHaveValue("GX bench 1");
-    await userEvent.click(screen.getByTestId("add-analyzer-button"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close analyzer setup" }),
+    );
+    await userEvent.click(await screen.findByTestId("add-analyzer-button"));
 
     expect(
       new URLSearchParams(window.location.search).get("analyzerId"),

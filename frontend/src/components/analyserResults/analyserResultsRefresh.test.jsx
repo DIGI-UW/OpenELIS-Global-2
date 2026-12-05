@@ -5,7 +5,7 @@
  */
 import React from "react";
 import { vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -68,6 +68,28 @@ const renderScreen = () =>
     </MemoryRouter>,
   );
 
+/** Brings a sample into view from the rail. */
+const showSample = (key) =>
+  fireEvent.click(screen.getByTestId(`sample-tab-${key}`));
+
+/** Opens the row's details, where its note is. */
+const openDetails = (id) =>
+  fireEvent.click(
+    within(screen.getByTestId(`result-row-${id}`)).getByRole("button", {
+      name: "Details",
+    }),
+  );
+
+/** Clears every decision on the sample in view, from the menu in its header. */
+const clearDecisions = () => {
+  fireEvent.click(
+    within(screen.getByTestId("sample-detail")).getByRole("button", {
+      name: "More decisions for this sample",
+    }),
+  );
+  fireEvent.click(screen.getByText("Clear decisions"));
+};
+
 describe("Analyzer results worklist", () => {
   beforeEach(() => {
     worklist = { resultList: [row(0)], type: "Demo Analyzer" };
@@ -97,12 +119,14 @@ describe("Analyzer results worklist", () => {
   it("reads the worklist named in the address bar when the page opens", async () => {
     renderScreen();
 
-    expect(await screen.findByText(/ACC0/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /ACC0/ }),
+    ).toBeInTheDocument();
   });
 
   it("serves the worklist the server holds after accepting, without a page load", async () => {
     renderScreen();
-    await screen.findByText(/ACC0/);
+    await screen.findByRole("heading", { name: /ACC0/ });
 
     // Only the server knows about ACC7, so seeing it proves a real reread.
     worklist = { resultList: [row(7)], type: "Demo Analyzer" };
@@ -111,8 +135,12 @@ describe("Analyzer results worklist", () => {
     );
     fireEvent.click(screen.getByTestId("Save-btn"));
 
-    expect(await screen.findByText(/ACC7/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText(/ACC0/)).toBeNull());
+    expect(
+      await screen.findByRole("heading", { name: /ACC7/ }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: /ACC0/ })).toBeNull(),
+    );
     expect(hrefWrittenTo).toBeNull();
   });
 
@@ -140,13 +168,15 @@ describe("Analyzer results worklist", () => {
         .map(([url]) => url)
         .filter((url) => url.includes("page="));
     renderScreen();
-    await screen.findByText(/ACC0/);
+    await screen.findByRole("heading", { name: /ACC0/ });
     expect(pageUrls()).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "Next Page" }));
 
-    expect(await screen.findByText(/ACC1/)).toBeInTheDocument();
-    expect(screen.queryByText(/ACC0/)).toBeNull();
+    expect(
+      await screen.findByRole("heading", { name: /ACC1/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /ACC0/ })).toBeNull();
     expect(pageUrls()).toEqual(["/rest/AnalyzerResults?id=22&page=2"]);
 
     postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
@@ -156,7 +186,9 @@ describe("Analyzer results worklist", () => {
 
     await waitFor(() => expect(pageUrls()).toHaveLength(2));
     expect(pageUrls()[1]).toBe("/rest/AnalyzerResults?id=22&page=2");
-    expect(await screen.findByText(/ACC1/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /ACC1/ }),
+    ).toBeInTheDocument();
     const posted = JSON.parse(
       postToOpenElisServerFullResponse.mock.calls[0][1],
     );
@@ -173,7 +205,7 @@ describe("Analyzer results worklist", () => {
         paging: { totalPages: 2, currentPage: 1, searchTermToPage: [] },
       };
       renderScreen();
-      await screen.findByText(/ACC0/);
+      await screen.findByRole("heading", { name: /ACC0/ });
       expect(screen.getByRole("button", { name: "next" })).toBeInTheDocument();
 
       worklist = {
@@ -187,7 +219,9 @@ describe("Analyzer results worklist", () => {
       fireEvent.click(screen.getByTestId("Save-btn"));
 
       await waitFor(() =>
-        expect(screen.queryByText(/ACC0/)).not.toBeInTheDocument(),
+        expect(
+          screen.queryByRole("heading", { name: /ACC0/ }),
+        ).not.toBeInTheDocument(),
       );
       expect(screen.queryByRole("button", { name: "next" })).toBeNull();
     },
@@ -195,8 +229,8 @@ describe("Analyzer results worklist", () => {
 
   /**
    * OGC-1662 — the reread after a save carries the server's defaults: no
-   * notes, and matched groupings ticked again. The next save sent those while
-   * the screen still showed the reviewer's notes and an unticked box.
+   * notes, and matched groupings accepted again. The next save sent those
+   * while the screen still showed the reviewer's notes and a cleared decision.
    */
   it("sends what the screen shows on the save after a reread", async () => {
     const box = (id) => document.getElementById(`resultList${id}.isAccepted`);
@@ -210,12 +244,15 @@ describe("Analyzer results worklist", () => {
       type: "Demo Analyzer",
     };
     renderScreen();
-    await screen.findByText(/ACC14/);
+    await screen.findByRole("heading", { name: /ACC2/ });
 
+    openDetails(2);
     fireEvent.change(note(2), {
       target: { value: "Instrument keyed another patient ID" },
     });
-    fireEvent.click(box(14));
+    showSample(14);
+    clearDecisions();
+    openDetails(14);
     fireEvent.change(note(14), { target: { value: "Hold for the ward" } });
     worklist = {
       resultList: [row(2), { ...row(14), isAccepted: true }],
@@ -227,9 +264,11 @@ describe("Analyzer results worklist", () => {
     fireEvent.click(screen.getByTestId("Save-btn"));
     await waitFor(() => expect(screen.queryByText(/ACC8/)).toBeNull());
 
-    expect(note(2)).toHaveValue("Instrument keyed another patient ID");
+    showSample(14);
     expect(box(14)).not.toBeChecked();
     expect(note(14)).toHaveValue("Hold for the ward");
+    showSample(2);
+    expect(note(2)).toHaveValue("Instrument keyed another patient ID");
     expect(addNotification).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "success" }),
     );
@@ -270,8 +309,9 @@ describe("Analyzer results worklist", () => {
       type: "Demo Analyzer",
     };
     renderScreen();
-    await screen.findByText(/ACC14/);
-    fireEvent.click(document.getElementById("resultList14.isAccepted"));
+    await screen.findByRole("heading", { name: /ACC8/ });
+    showSample(14);
+    clearDecisions();
     worklist = {
       resultList: [
         { ...row(14), isAccepted: true },
@@ -327,7 +367,10 @@ describe("Analyzer results worklist", () => {
       type: "Demo Analyzer",
     };
     renderScreen();
-    await screen.findByText(/ACC3/);
+    await screen.findByRole("heading", { name: /ACC3/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit the result for Test 3" }),
+    );
     const box = document.getElementById("resultList3.result");
 
     fireEvent.change(box, { target: { value: "157" } });
@@ -347,7 +390,7 @@ describe("Analyzer results worklist", () => {
   it("names the selected results a save left in review instead of reporting success", async () => {
     worklist = { resultList: [row(2)], type: "Demo Analyzer" };
     renderScreen();
-    await screen.findByText(/ACC2/);
+    await screen.findByRole("heading", { name: /ACC2/ });
     fireEvent.click(document.getElementById("resultList2.isAccepted"));
     postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
       callback({

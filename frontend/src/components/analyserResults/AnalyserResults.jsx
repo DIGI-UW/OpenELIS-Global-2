@@ -1,32 +1,48 @@
-import React, { useState, useContext, useEffect, useRef } from "react";
-import { Field, Formik } from "formik";
+import React, {
+  useContext,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import {
   Accordion,
   AccordionItem,
   Button,
-  Checkbox,
-  Column,
-  Form,
-  Grid,
   InlineNotification,
   Link as CarbonLink,
   Modal,
+  OverflowMenu,
+  OverflowMenuItem,
   Pagination,
+  RadioButton,
+  RadioButtonGroup,
   Select,
   SelectItem,
-  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   Tag,
   TextArea,
   TextInput,
 } from "@carbon/react";
-import { Copy } from "@carbon/icons-react";
-import DataTable from "react-data-table-component";
+import {
+  CheckmarkFilled,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Reset,
+  WarningAltFilled,
+} from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { Link as RouterLink, useHistory, useLocation } from "react-router-dom";
-import ValidationSearchFormValues from "../formModel/innitialValues/ValidationSearchFormValues";
 import { NotificationKinds } from "../common/CustomNotification";
 import { postToOpenElisServerFullResponse } from "../utils/Utils";
 import {
+  hasServerPages,
   serverPageArrowsProps,
   serverPaginationProps,
 } from "../utils/serverPaging";
@@ -34,19 +50,42 @@ import ServerPageArrows from "../common/ServerPageArrows";
 import { NotificationContext } from "../layout/Layout";
 import { ConfigurationContext } from "../layout/Layout";
 import { convertAlphaNumLabNumForDisplay } from "../utils/Utils";
-import { jpSet } from "../utils/JsonPath";
-import config from "../../config.json";
 import ResultAlertModal, {
   acknowledgementRefusal,
 } from "../resultPage/ResultAlertModal";
-import PlacementNotice from "./PlacementNotice";
+import PlacementNotice, {
+  AnalysisChooser,
+  PlacementStateTag,
+} from "./PlacementNotice";
 import InstrumentReported from "./InstrumentReported";
 import ResultParts, { decisionKey, groupTestParts } from "./ResultParts";
 import DeliveryBundleModal from "./DeliveryBundleModal";
 import RedirectControl from "./RedirectControl";
+import { analyzerResultsPath } from "./analyzerResultsRoutes.jsx";
+import "./AnalyserResults.css";
 
 // Held for a decision the reviewer can make on the page, not for a mapping fix.
 const REVIEWABLE_HOLDS = ["awaiting_specimen", "awaiting_placement"];
+
+// The reasons a result can be held for; any other reason shows its code.
+const HOLD_REASONS = [
+  "arrived_under_other_revision",
+  "assay_not_enabled",
+  "conflicting_answer_mapping",
+  "invalid_result_mapping",
+  "qc_lot_missing",
+  "qc_target_missing",
+  "qc_value_unsupported",
+  "reading_changed",
+  "result_mapping_not_ready",
+  "run_failed",
+  "run_qc_failed",
+  "run_qc_missing",
+  "test_mapping_not_ready",
+  "type_reading_changed",
+  "unknown_analyzer_result_value",
+  "unknown_analyzer_test",
+];
 
 // What a reviewer does next for a selected result the server kept in review.
 const LEFT_IN_REVIEW_GUIDANCE = {
@@ -62,16 +101,24 @@ const readJson = async (response) => {
   }
 };
 
-export const buildAnalyzerResultsRedirectUrl = (analyzerId) => {
-  if (!analyzerId) {
-    return "/AnalyzerResults";
-  }
-
-  return `/AnalyzerResults?id=${encodeURIComponent(analyzerId)}`;
+const DECISION_FIELDS = {
+  accept: "isAccepted",
+  retest: "isRejected",
+  ignore: "isDeleted",
 };
+const DECISION_LABELS = {
+  accept: "analyzer.results.decision.accept",
+  retest: "analyzer.results.decision.retest",
+  ignore: "analyzer.results.decision.ignore",
+};
+
+// HL7 and ASTM flag a result within its reference range as N; only another
+// flag needs the reviewer's eye.
+const NORMAL_FLAGS = ["N", ""];
 
 export const buildHeldResultResolutionUrl = (row, analyzerId) => {
   const mappingIssues = [
+    "assay_not_enabled",
     "unknown_analyzer_test",
     "test_mapping_not_ready",
     "unknown_analyzer_result_value",
@@ -93,7 +140,7 @@ export const buildHeldResultResolutionUrl = (row, analyzerId) => {
   }
 
   const query = new URLSearchParams({
-    returnTo: buildAnalyzerResultsRedirectUrl(analyzerId),
+    returnTo: analyzerResultsPath(analyzerId),
     focusTest: row.rawTestCode,
   });
   if (row.rawResultValue) {
@@ -101,6 +148,114 @@ export const buildHeldResultResolutionUrl = (row, analyzerId) => {
   }
   return `/analyzers/${encodeURIComponent(analyzerId)}/mapping?${query.toString()}`;
 };
+
+/**
+ * The decisions a save acts on for a row. A result held for its specimen is
+ * processed only once accepted, and one held for its placement once accepted
+ * or sent for retest; neither is ever deleted by a save.
+ */
+export const decisionsFor = (row) =>
+  row.importIssueReason === "awaiting_specimen"
+    ? ["accept"]
+    : row.importIssueReason === "awaiting_placement"
+      ? ["accept", "retest"]
+      : ["accept", "retest", "ignore"];
+
+/** The decision a row carries: accept, retest, ignore or none. */
+export const decisionOf = (row) =>
+  Object.keys(DECISION_FIELDS).find((decision) =>
+    Boolean(row[DECISION_FIELDS[decision]]),
+  ) || "";
+
+const reviewPriority = (row) =>
+  !row.importIssueReason
+    ? 2
+    : REVIEWABLE_HOLDS.includes(row.importIssueReason)
+      ? 1
+      : 0;
+
+/** A part's value as the lab reads it. */
+const partValue = (part) =>
+  part.dictionaryResultList?.find((option) => option.id == part.result)
+    ?.displayValue ?? part.result;
+
+/** What the patient check found for a row, as one comparable value. */
+const patientCheck = (row) => {
+  const patient = row.placement?.patient;
+  return JSON.stringify([
+    patient?.status,
+    patient?.instrumentId,
+    patient?.instrumentName,
+    patient?.orderName,
+  ]);
+};
+
+/** A mismatch the sample's header does not state, because its rows disagree. */
+const patientMismatchOnRow = (row, group) =>
+  !group.uniformPatient && row.placement?.patient?.status === "MISMATCH";
+
+/** Where a row's result goes, as one comparable value: its state and tube. */
+const placementStated = (row) =>
+  JSON.stringify([
+    row.placement?.state,
+    row.placement?.proposedSampleItemId ?? null,
+  ]);
+
+/**
+ * The rows of a page, one group per sample in the order the page lists them.
+ * Each group splits into the rows the reviewer decides here and the rows held
+ * for a fix made elsewhere, names the row that speaks for the sample (the one
+ * the reviewer can act on first), the placement state its reviewable rows
+ * share, when they share both the state and the tube it names, and whether
+ * they agree on the patient check.
+ */
+export const groupBySample = (rows) => {
+  const groups = new Map();
+  rows.forEach((row) => {
+    const key = String(row.sampleGroupingNumber ?? row.accessionNumber);
+    if (!groups.has(key)) {
+      groups.set(key, { key, rows: [] });
+    }
+    groups.get(key).rows.push(row);
+  });
+  return Array.from(groups.values()).map((group) => {
+    const reviewRows = group.rows.filter((row) => reviewPriority(row) > 0);
+    const heldRows = group.rows.filter((row) => reviewPriority(row) === 0);
+    const representative = group.rows.reduce((best, row) =>
+      reviewPriority(row) > reviewPriority(best) ? row : best,
+    );
+    const uniformState =
+      reviewRows.length > 0 &&
+      reviewRows[0].placement?.state &&
+      new Set(reviewRows.map(placementStated)).size === 1
+        ? reviewRows[0].placement.state
+        : null;
+    const uniformPatient = new Set(reviewRows.map(patientCheck)).size <= 1;
+    return {
+      ...group,
+      reviewRows,
+      heldRows,
+      representative,
+      uniformState,
+      uniformPatient,
+    };
+  });
+};
+
+// "Accept all" on a sample takes only one whose every result has exactly one
+// analysis waiting for it and a patient that matches the order or was not
+// reported; anything else is decided result by result, with its placement
+// in view.
+export const sampleIsMatched = (group) =>
+  group.reviewRows.length > 0 &&
+  group.reviewRows.every(
+    (result) =>
+      result.placement?.state === "RESOLVED" &&
+      ["NOT_REPORTED", "MATCH"].includes(
+        result.placement?.patient?.status ?? "NOT_REPORTED",
+      ),
+  );
+
 const AnalyserResults = (props) => {
   const componentMounted = useRef(false);
   const draftEdits = useRef({});
@@ -112,7 +267,6 @@ const AnalyserResults = (props) => {
   const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
   const { configurationProperties } = useContext(ConfigurationContext);
-  const formatLabNum = configurationProperties.AccessionFormat === "ALPHANUM";
 
   const intl = useIntl();
 
@@ -123,6 +277,18 @@ const AnalyserResults = (props) => {
   const [bundleReceiptId, setBundleReceiptId] = useState(null);
   const [dismissingRunIds, setDismissingRunIds] = useState([]);
   const [removalCandidate, setRemovalCandidate] = useState(null);
+  const [editingIds, setEditingIds] = useState(() => new Set());
+  // The instrument's value of each result the reviewer opened for editing.
+  const [instrumentValues, setInstrumentValues] = useState(() => ({
+    ...props.restoredInstrumentValues,
+  }));
+  const [openDetailIds, setOpenDetailIds] = useState(() => new Set());
+  const [selectedSampleKey, setSelectedSampleKey] = useState(null);
+  // The sample whose "Accept all" waits for the reviewer to confirm it.
+  const [confirmAcceptKey, setConfirmAcceptKey] = useState(null);
+  // The rows are the server's objects, edited in place so one save posts them
+  // all; an edit asks for a render so the controls show the row's new state.
+  const [, rowsEdited] = useReducer((n) => n + 1, 0);
 
   useEffect(() => {
     componentMounted.current = true;
@@ -141,6 +307,20 @@ const AnalyserResults = (props) => {
       ]),
     );
   }, [props.results, props.restoredEdits]);
+  // A restored retyped value stays open for editing, beside the instrument's
+  // value it replaced, so reverting still puts that value back.
+  const [restoredSeen, setRestoredSeen] = useState(props.restoredEdits);
+  if (restoredSeen !== props.restoredEdits) {
+    setRestoredSeen(props.restoredEdits);
+    setEditingIds(
+      new Set(
+        Object.entries(props.restoredEdits ?? {})
+          .filter(([, fields]) => "result" in fields)
+          .map(([id]) => String(id)),
+      ),
+    );
+    setInstrumentValues({ ...props.restoredInstrumentValues });
+  }
 
   const rememberEdit = (rowId, field, value) => {
     const id = String(rowId);
@@ -177,6 +357,8 @@ const AnalyserResults = (props) => {
     history.push(resolutionUrl, { worklistDraft });
   };
 
+  // A reread keeps the row ids, so the worklist is rebuilt from the reread
+  // rows instead of keeping what was typed into the rows before it.
   if (generation.current.results !== props.results) {
     generation.current = {
       results: props.results,
@@ -185,6 +367,8 @@ const AnalyserResults = (props) => {
   }
   const resultsGeneration = generation.current.count;
   const allResults = props.results?.resultList ?? [];
+  // Samples received during setup are evidence for the mapping, never results
+  // to review.
   const setupResults = allResults.filter(
     (row) => row.importIssueReason === "setup_capture",
   );
@@ -197,6 +381,26 @@ const AnalyserResults = (props) => {
   const { decisionHeadIds, partsByHeadId, partIds } =
     groupTestParts(patientResults);
   const tableRows = patientResults.filter((row) => !partIds.has(row.id));
+  const sampleGroups = groupBySample(tableRows);
+  const decisionRows = tableRows.filter(
+    (row) => reviewPriority(row) > 0 && decisionHeadIds.has(row.id),
+  );
+  const decidable = (group) =>
+    group.reviewRows.filter((row) => decisionHeadIds.has(row.id));
+  const decidedIn = (group) =>
+    decidable(group).filter((row) => decisionOf(row)).length;
+  // The sample in view: the one chosen, else the first with results to decide.
+  const activeGroup =
+    sampleGroups.find((group) => group.key === selectedSampleKey) ||
+    sampleGroups.find((group) => decidedIn(group) < decidable(group).length) ||
+    sampleGroups[0] ||
+    null;
+  // Once a sample is in view it stays there, deciding its last result included;
+  // only its disappearance from the page moves the view on.
+  const activeKey = activeGroup?.key ?? null;
+  if (activeKey !== null && activeKey !== selectedSampleKey) {
+    setSelectedSampleKey(activeKey);
+  }
   const arrows = serverPageArrowsProps({
     paging: props.results?.paging,
     onPageRequest: (pageNumber) => props.loadPage?.(pageNumber),
@@ -207,101 +411,17 @@ const AnalyserResults = (props) => {
   const needsPlacementDecision = heldPatientResults.some((result) =>
     REVIEWABLE_HOLDS.includes(result.importIssueReason),
   );
-  const actionablePatientResults = patientResults.filter(
-    (result) =>
-      !result.importIssueReason ||
-      REVIEWABLE_HOLDS.includes(result.importIssueReason),
-  );
-  // One tick saves a whole grouping, so "accept all" ticks only the groupings
-  // whose every result has exactly one analysis waiting for it and a patient
-  // that matches the order or was not reported.
-  const groupIsMatched = (grouping) =>
-    actionablePatientResults
-      .filter((result) => result.sampleGroupingNumber === grouping)
-      .every(
-        (result) =>
-          result.placement?.state === "RESOLVED" &&
-          ["NOT_REPORTED", "MATCH"].includes(
-            result.placement?.patient?.status ?? "NOT_REPORTED",
-          ),
-      );
   const qcResults = routineResults.filter((r) => r.isControl);
   const hasQcFailures = qcResults.some(
     (r) =>
       r.result && (/failed/i.test(r.result) || /\binvalid\b/i.test(r.result)),
   );
+  const formatLabNum = (accessionNumber) =>
+    configurationProperties?.AccessionFormat === "ALPHANUM"
+      ? convertAlphaNumLabNumForDisplay(accessionNumber)
+      : accessionNumber;
 
-  const columns = [
-    {
-      id: "sampleInfo",
-      name: intl.formatMessage({ id: "column.name.sampleInfo" }),
-      cell: (row, index, column, id) => {
-        return renderCell(row, index, column, id);
-      },
-      selector: (row) => row.accessionNumber,
-      sortable: true,
-      width: "16rem",
-    },
-    {
-      id: "testName",
-      name: intl.formatMessage({ id: "column.name.testName" }),
-      selector: (row) => row.testName,
-      cell: (row, index, column, id) => {
-        return renderCell(row, index, column, id);
-      },
-      sortable: true,
-      width: "15rem",
-    },
-    {
-      id: "result",
-      name: intl.formatMessage({ id: "column.name.result" }),
-      cell: (row, index, column, id) => {
-        return renderCell(row, index, column, id);
-      },
-      width: "15rem",
-    },
-    {
-      id: "completeDate",
-      name: intl.formatMessage({ id: "column.name.testDate" }),
-      selector: (row) => row.completeDate,
-      sortable: true,
-      width: "7rem",
-    },
-    {
-      id: "save",
-      name: intl.formatMessage({ id: "column.name.save" }),
-      cell: (row, index, column, id) => {
-        return renderCell(row, index, column, id);
-      },
-      width: "5rem",
-    },
-    {
-      id: "retest",
-      name: intl.formatMessage({ id: "column.name.retest" }),
-      cell: (row, index, column, id) => {
-        return renderCell(row, index, column, id);
-      },
-      width: "5rem",
-    },
-    {
-      id: "ignore",
-      name: intl.formatMessage({ id: "column.name.ignore" }),
-      cell: (row, index, column, id) => {
-        return renderCell(row, index, column, id);
-      },
-      width: needsPlacementDecision ? "14rem" : "5rem",
-    },
-    {
-      id: "notes",
-      name: intl.formatMessage({ id: "column.name.notes" }),
-      cell: (row, index, column, id) => {
-        return renderCell(row, index, column, id);
-      },
-      width: "15rem",
-    },
-  ];
-
-  const handleSave = (_values) => {
+  const handleSave = () => {
     if (isSubmitting) {
       return;
     }
@@ -315,10 +435,9 @@ const AnalyserResults = (props) => {
   const describeLeftInReview = (rows) => {
     const described = new Map();
     rows.forEach((row) => {
-      const labNumber = formatLabNum
-        ? convertAlphaNumLabNumForDisplay(row.accessionNumber)
-        : row.accessionNumber;
-      const name = [labNumber, row.testName].filter(Boolean).join(" ");
+      const name = [formatLabNum(row.accessionNumber), row.testName]
+        .filter(Boolean)
+        .join(" ");
       if (described.has(name)) return;
       const guidance = LEFT_IN_REVIEW_GUIDANCE[row.reason];
       described.set(
@@ -398,82 +517,84 @@ const AnalyserResults = (props) => {
     handleSave();
   };
 
-  const handleChange = (e, rowId) => {
-    const { name, value } = e.target;
-    let form = props.results;
-    jpSet(form, name, value);
-    const field = name.match(/\.(result|note)$/)?.[1];
-    if (field) rememberEdit(rowId, field, value);
-    const row = (form.resultList || []).find(
+  const findRow = (rowId) =>
+    (props.results?.resultList || []).find(
       (candidate) => String(candidate.id) === String(rowId),
     );
-    // A row without a note has no note property for the path above to set.
-    if (field === "note" && row) row.note = value;
-    if (field === "result" && row) {
+
+  const handleFieldChange = (rowId, field, value) => {
+    const row = findRow(rowId);
+    if (!row) return;
+    row[field] = value;
+    rememberEdit(rowId, field, value);
+    if (field === "result") {
       row.criticalAcknowledged = false;
       row.invalidResultConfirmed = false;
     }
+    rowsEdited();
   };
+
+  const startEditing = (row) => {
+    const id = String(row.id);
+    setInstrumentValues((values) =>
+      id in values ? values : { ...values, [id]: row.result },
+    );
+    setEditingIds((ids) => new Set([...ids, id]));
+  };
+
+  // Puts the instrument's value back and closes the field.
+  const revertEdit = (row) => {
+    const id = String(row.id);
+    if (id in instrumentValues) {
+      row.result = instrumentValues[id];
+      setInstrumentValues(({ [id]: _, ...rest }) => rest);
+    }
+    if (draftEdits.current[id]) {
+      delete draftEdits.current[id].result;
+    }
+    row.criticalAcknowledged = false;
+    row.invalidResultConfirmed = false;
+    setEditingIds((ids) => {
+      const next = new Set(ids);
+      next.delete(id);
+      return next;
+    });
+    rowsEdited();
+  };
+
+  const toggleDetails = (rowId) =>
+    setOpenDetailIds((ids) => {
+      const next = new Set(ids);
+      const id = String(rowId);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   // A test is decided on its head row; its parts and duplicates carry the same
-  // decision, so a tick they loaded with cannot outvote it on save.
-  const handleCheckBox = (e, rowId, fieldName) => {
+  // decision, so a tick they loaded with cannot outvote it on save. One
+  // decision replaces another: a result is accepted, retested or ignored.
+  const setDecision = (rowId, decision) => {
+    const row = findRow(rowId);
+    if (!row) return;
     const rows = props.results.resultList || [];
-    const row = rows.find((result) => String(result.id) === String(rowId));
-    if (row) {
-      rows
-        .filter((other) => decisionKey(other) === decisionKey(row))
-        .forEach((other) => {
-          other[fieldName] = e.target.checked;
-          rememberEdit(other.id, fieldName, e.target.checked);
+    rows
+      .filter((other) => decisionKey(other) === decisionKey(row))
+      .filter((other) => !decision || decisionsFor(other).includes(decision))
+      .forEach((other) => {
+        Object.entries(DECISION_FIELDS).forEach(([name, field]) => {
+          const value = name === decision;
+          if (Boolean(other[field]) !== value) {
+            other[field] = value;
+            rememberEdit(other.id, field, value);
+          }
         });
-    }
+      });
+    rowsEdited();
   };
 
-  // OGC-1145 FR-8 — set the choice directly on the row: the field is absent
-  // from the loaded JSON (nulls are stripped), and a jsonpath set cannot
-  // create a missing terminal property.
-  const handleSampleTypeChoice = (e, rowId) => {
-    const row = (props.results.resultList || []).find((r) => r.id === rowId);
-    if (row) {
-      row.typeOfSampleId = e.target.value;
-      rememberEdit(rowId, "typeOfSampleId", e.target.value);
-    }
-  };
-
-  const handleAnalysisChoice = (analysisId, rowId) => {
-    const row = (props.results.resultList || []).find(
-      (r) => String(r.id) === String(rowId),
-    );
-    if (row) {
-      row.chosenAnalysisId = analysisId;
-      rememberEdit(rowId, "chosenAnalysisId", analysisId);
-    }
-  };
-
-  const handleRedirect = (field, value, rowId) => {
-    const row = (props.results.resultList || []).find(
-      (r) => String(r.id) === String(rowId),
-    );
-    if (row) {
-      row[field] = value;
-      rememberEdit(rowId, field, value);
-    }
-  };
-
-  const handleAutomatedCheck = (checked, rowId, fieldName) => {
-    const row = (props.results.resultList || []).find(
-      (result) => String(result.id) === String(rowId),
-    );
-    if (row) {
-      row[fieldName] = checked;
-      rememberEdit(rowId, fieldName, checked);
-    }
-  };
-
-  const sampleGroupHasId = (id) => {
-    return props.sampleGroup.some((item) => item.id === id);
-  };
+  const decideSample = (group, decision) =>
+    decidable(group).forEach((row) => setDecision(row.id, decision));
 
   // A reviewer's decision on a held row: a failed run is recorded on the order's
   // waiting test, which stays open for the repeat; any held row can also be
@@ -532,263 +653,792 @@ const AnalyserResults = (props) => {
     );
   };
 
-  const renderHeldResult = (row) => {
-    const resolutionUrl = buildHeldResultResolutionUrl(row, props.analyzerId);
-    return (
-      <div data-testid={`held-analyzer-result-${row.id}`}>
-        <Tag type="warm-gray" size="sm">
+  /** Removing a held result from review asks first; it cannot be undone. */
+  const renderRemoveFromReview = (row) => (
+    <Button
+      kind="ghost"
+      size="sm"
+      disabled={dismissingRunIds.includes(row.id)}
+      onClick={(event) => {
+        removalLauncher.current = event.currentTarget;
+        setRemovalCandidate(row);
+      }}
+    >
+      <FormattedMessage id="analyzer.results.held.remove" />
+    </Button>
+  );
+
+  const heldReasonLabel = (reason) =>
+    HOLD_REASONS.includes(reason)
+      ? intl.formatMessage({ id: `analyzer.results.reason.${reason}` })
+      : intl.formatMessage({ id: "analyzer.results.reason.other" }, { reason });
+
+  /** What a held row says about itself beyond its reason. */
+  const renderHeldExplanation = (row) => (
+    <>
+      {row.instrumentNote && (
+        <div data-testid={`instrument-note-${row.id}`}>
+          <FormattedMessage
+            id="analyzer.results.held.instrumentNote"
+            values={{ note: row.instrumentNote }}
+          />
+        </div>
+      )}
+      {row.importIssueReason === "assay_not_enabled" && (
+        <div>
+          <FormattedMessage id="analyzer.results.held.assayNotEnabled" />
+        </div>
+      )}
+      {row.importIssueReason === "conflicting_answer_mapping" && (
+        <div>
+          <FormattedMessage id="analyzer.results.held.conflictingAnswerMapping" />
+        </div>
+      )}
+      {row.importIssueReason === "qc_lot_missing" && (
+        <div>
+          <FormattedMessage id="analyzer.results.held.qcLotMissing" />
+        </div>
+      )}
+      {(row.importIssueReason === "run_qc_failed" ||
+        row.importIssueReason === "run_qc_missing") && (
+        <div>
           <FormattedMessage
             id={
-              row.importIssueReason === "setup_capture"
-                ? "analyzer.setup.reception.sample"
-                : "analyzer.results.held.tag"
+              row.importIssueReason === "run_qc_missing"
+                ? "analyzer.results.held.qcMissing"
+                : "analyzer.results.held.qcFailed"
             }
           />
-        </Tag>
-        {row.importIssueReason === "setup_capture" && (
-          <p>
-            <FormattedMessage id="analyzer.setup.reception.sampleHelp" />
-          </p>
-        )}
-        <div>
-          <strong>{row.rawResultValue || row.result}</strong>
         </div>
+      )}
+      {row.importIssueReason === "qc_value_unsupported" && (
         <div>
-          <FormattedMessage
-            id="analyzer.results.held.code"
-            values={{ code: row.rawTestCode || row.testName }}
-          />
+          <FormattedMessage id="analyzer.results.held.qcValueUnsupported" />
         </div>
-        {resolutionUrl && (
+      )}
+      {row.importIssueReason === "qc_target_missing" && (
+        <div>
+          <FormattedMessage id="analyzer.results.held.qcTargetMissing" />
+        </div>
+      )}
+    </>
+  );
+
+  /** What fixes a held row's reason, if the reviewer can fix it. */
+  const renderHeldFix = (row) => {
+    const resolutionUrl = buildHeldResultResolutionUrl(row, props.analyzerId);
+    const mappingLink = resolutionUrl && (
+      <CarbonLink
+        as={RouterLink}
+        to={resolutionUrl}
+        onClick={(event) => openMappingWithDraft(event, resolutionUrl)}
+      >
+        <FormattedMessage id="analyzer.results.held.reviewMapping" />
+      </CarbonLink>
+    );
+    if (row.importIssueReason === "assay_not_enabled" && props.analyzerId) {
+      return (
+        <>
           <CarbonLink
             as={RouterLink}
-            to={resolutionUrl}
-            onClick={(event) => openMappingWithDraft(event, resolutionUrl)}
+            to={`/analyzers?setup=assays&analyzerId=${encodeURIComponent(props.analyzerId)}`}
           >
-            <FormattedMessage id="analyzer.results.held.reviewMapping" />
+            <FormattedMessage id="analyzer.results.held.enableAssay" />
           </CarbonLink>
-        )}
-        {row.instrumentNote && (
-          <div data-testid={`instrument-note-${row.id}`}>
-            <FormattedMessage
-              id="analyzer.results.held.instrumentNote"
-              values={{ note: row.instrumentNote }}
-            />
-          </div>
-        )}
+          {mappingLink}
+        </>
+      );
+    }
+    if (mappingLink) {
+      return mappingLink;
+    }
+    if (row.importIssueReason === "run_failed" && !row.isControl) {
+      return (
         <Button
-          kind="ghost"
+          kind="tertiary"
           size="sm"
           disabled={dismissingRunIds.includes(row.id)}
-          onClick={(event) => {
-            removalLauncher.current = event.currentTarget;
-            setRemovalCandidate(row);
-          }}
+          onClick={() => dismissFailedRun(row)}
         >
-          <FormattedMessage id="analyzer.results.held.remove" />
+          <FormattedMessage id="analyzer.results.failedRun.dismiss" />
         </Button>
-        {row.importIssueReason === "run_failed" && !row.isControl && (
-          <Button
-            kind="tertiary"
-            size="sm"
-            disabled={dismissingRunIds.includes(row.id)}
-            onClick={() => dismissFailedRun(row)}
-          >
-            <FormattedMessage id="analyzer.results.failedRun.dismiss" />
-          </Button>
-        )}
-        {row.importIssueReason === "assay_not_enabled" && (
-          <>
-            <div>
-              <FormattedMessage id="analyzer.results.held.assayNotEnabled" />
-            </div>
-            {props.analyzerId && (
-              <CarbonLink
-                as={RouterLink}
-                to={`/analyzers?setup=assays&analyzerId=${encodeURIComponent(props.analyzerId)}`}
-              >
-                <FormattedMessage id="analyzer.results.held.enableAssay" />
-              </CarbonLink>
-            )}
-          </>
-        )}
+      );
+    }
+    if (row.importIssueReason === "qc_lot_missing") {
+      return (
+        <>
+          <CarbonLink as={RouterLink} to="/qa/qc/control-lots">
+            <FormattedMessage id="analyzer.results.held.setQcLot" />
+          </CarbonLink>
+          {props.analyzerId && (
+            <CarbonLink
+              as={RouterLink}
+              to={`/analyzers/${encodeURIComponent(props.analyzerId)}/mapping`}
+            >
+              <FormattedMessage id="analyzer.results.held.retryQcMapping" />
+            </CarbonLink>
+          )}
+        </>
+      );
+    }
+    if (
+      (row.importIssueReason === "run_qc_failed" ||
+        row.importIssueReason === "run_qc_missing") &&
+      row.heldRunId
+    ) {
+      return (
+        <CarbonLink as={RouterLink} to={`/Results?run=${row.heldRunId}`}>
+          <FormattedMessage id="analyzer.results.held.openRun" />
+        </CarbonLink>
+      );
+    }
+    if (row.importIssueReason === "qc_target_missing" && row.testId) {
+      return (
+        <CarbonLink
+          as={RouterLink}
+          to={`/MasterListsPage/TestCatalogEditor/${encodeURIComponent(row.testId)}/qc-targets`}
+        >
+          <FormattedMessage id="analyzer.results.held.setQcTarget" />
+        </CarbonLink>
+      );
+    }
+    return null;
+  };
 
-        {row.importIssueReason === "conflicting_answer_mapping" && (
-          <div>
-            <FormattedMessage id="analyzer.results.held.conflictingAnswerMapping" />
+  /** What the reviewer can do about a held row: fix its reason, or remove it from review. */
+  // A result opens the bundle it arrived in, unless the sample's header
+  // already opens that same bundle.
+  const renderOwnBundle = (row, headerReceiptId) =>
+    row.deliveryReceiptId &&
+    row.deliveryReceiptId !== headerReceiptId && (
+      <Button
+        kind="ghost"
+        size="sm"
+        onClick={() => setBundleReceiptId(row.deliveryReceiptId)}
+      >
+        <FormattedMessage id="analyzer.placement.viewBundle" />
+      </Button>
+    );
+
+  const renderHeldAction = (row, headerReceiptId) => (
+    <span className="analyzerResults__heldActions">
+      {renderHeldFix(row)}
+      {renderOwnBundle(row, headerReceiptId)}
+      {renderRemoveFromReview(row)}
+    </span>
+  );
+
+  /** A held result on its own: beneath a test as one of its parts, or among the controls. */
+  const renderHeldResult = (row, headerReceiptId) => (
+    <div
+      className="analyzerResults__heldInline"
+      data-testid={`held-analyzer-result-${row.id}`}
+    >
+      <Tag type="warm-gray" size="sm">
+        <FormattedMessage
+          id={
+            row.importIssueReason === "setup_capture"
+              ? "analyzer.setup.reception.sample"
+              : "analyzer.results.held.tag"
+          }
+        />
+      </Tag>
+      <div>
+        <strong>{row.rawResultValue || row.result}</strong>
+      </div>
+      <div>
+        <FormattedMessage
+          id="analyzer.results.held.code"
+          values={{ code: row.rawTestCode || row.testName }}
+        />
+      </div>
+      <div>
+        {row.importIssueReason === "setup_capture" ? (
+          <FormattedMessage id="analyzer.setup.reception.sampleHelp" />
+        ) : (
+          heldReasonLabel(row.importIssueReason)
+        )}
+      </div>
+      {renderHeldExplanation(row)}
+      {renderHeldAction(row, headerReceiptId)}
+    </div>
+  );
+
+  /** The sample's held results, by reason, each code with its value and its one next step. */
+  const renderHeldBlock = (group) => {
+    const byReason = new Map();
+    group.heldRows.forEach((row) => {
+      const reason = row.importIssueReason;
+      byReason.set(reason, [...(byReason.get(reason) || []), row]);
+    });
+    return (
+      <section
+        className="analyzerResults__held"
+        data-testid={`sample-held-${group.key}`}
+        aria-label={intl.formatMessage(
+          { id: "analyzer.results.held.sectionTitle" },
+          { count: group.heldRows.length },
+        )}
+      >
+        <h4 className="analyzerResults__sectionTitle">
+          <FormattedMessage
+            id="analyzer.results.held.sectionTitle"
+            values={{ count: group.heldRows.length }}
+          />
+        </h4>
+        {Array.from(byReason.entries()).map(([reason, rows]) => (
+          <div className="analyzerResults__heldGroup" key={reason}>
+            <div className="analyzerResults__heldReason">
+              <Tag type="warm-gray" size="sm">
+                {heldReasonLabel(reason)}
+              </Tag>
+              <span className="analyzerResults__secondary">
+                <FormattedMessage
+                  id="analyzer.results.held.codes"
+                  values={{ count: rows.length }}
+                />
+              </span>
+            </div>
+            <ul className="analyzerResults__heldList">
+              {rows.map((row) => (
+                <li
+                  key={row.id}
+                  className="analyzerResults__heldItem"
+                  data-testid={`held-analyzer-result-${row.id}`}
+                >
+                  <span className="analyzerResults__heldCode">
+                    {row.rawTestCode || row.testName}
+                  </span>
+                  <span className="analyzerResults__heldValue">
+                    {row.rawResultValue || row.result}
+                  </span>
+                  <span className="analyzerResults__heldStep">
+                    {renderHeldExplanation(row)}
+                    {renderHeldAction(
+                      row,
+                      group.representative.deliveryReceiptId,
+                    )}
+                  </span>
+                  {(partsByHeadId.get(row.id) || []).length > 0 && (
+                    <div className="analyzerResults__heldParts">
+                      <ResultParts
+                        headId={row.id}
+                        parts={partsByHeadId.get(row.id)}
+                        sameAs={row}
+                        renderHeld={(part) =>
+                          renderHeldResult(
+                            part,
+                            group.representative.deliveryReceiptId,
+                          )
+                        }
+                      />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
-        )}
-        {row.importIssueReason === "qc_lot_missing" && (
-          <>
-            <div>
-              <FormattedMessage id="analyzer.results.held.qcLotMissing" />
-            </div>
-            <div>
-              <CarbonLink as={RouterLink} to="/qa/qc/control-lots">
-                <FormattedMessage id="analyzer.results.held.setQcLot" />
-              </CarbonLink>
-            </div>
-            {props.analyzerId && (
-              <CarbonLink
-                as={RouterLink}
-                to={`/analyzers/${encodeURIComponent(props.analyzerId)}/mapping`}
+        ))}
+      </section>
+    );
+  };
+
+  const copyLabNumber = async (accessionNumber) => {
+    if ("clipboard" in navigator) {
+      return await navigator.clipboard.writeText(accessionNumber);
+    }
+    return document.execCommand("copy", true, accessionNumber);
+  };
+
+  /** The list of samples on the page; the reviewer works through it one at a time. */
+  const renderSampleRail = () => (
+    <nav
+      className="analyzerResults__rail"
+      aria-label={intl.formatMessage({ id: "analyzer.results.samples" })}
+    >
+      <ul className="analyzerResults__railList">
+        {sampleGroups.map((group) => {
+          const total = decidable(group).length;
+          const done = decidedIn(group);
+          const current = group === activeGroup;
+          return (
+            <li key={group.key}>
+              <button
+                type="button"
+                className={`analyzerResults__railItem${current ? " analyzerResults__railItem--current" : ""}`}
+                aria-current={current ? "true" : undefined}
+                data-testid={`sample-tab-${group.key}`}
+                onClick={() => setSelectedSampleKey(group.key)}
               >
-                <FormattedMessage id="analyzer.results.held.retryQcMapping" />
-              </CarbonLink>
-            )}
-          </>
-        )}
-        {(row.importIssueReason === "run_qc_failed" ||
-          row.importIssueReason === "run_qc_missing") && (
-          <>
-            <div>
-              <FormattedMessage
-                id={
-                  row.importIssueReason === "run_qc_missing"
-                    ? "analyzer.results.held.qcMissing"
-                    : "analyzer.results.held.qcFailed"
+                <span className="analyzerResults__railLabNumber">
+                  {formatLabNum(group.representative.accessionNumber)}
+                </span>
+                <span className="analyzerResults__railMeta">
+                  {group.uniformState && (
+                    <PlacementStateTag
+                      placement={group.representative.placement}
+                      awaitingSpecimen={
+                        group.representative.importIssueReason ===
+                        "awaiting_specimen"
+                      }
+                    />
+                  )}
+                  {total > 0 && (
+                    <span
+                      className={
+                        done === total ? "analyzerResults__railDone" : ""
+                      }
+                    >
+                      {done === total && (
+                        <CheckmarkFilled size={16} aria-hidden="true" />
+                      )}
+                      <FormattedMessage
+                        id="analyzer.results.sample.decided"
+                        values={{ decided: done, total }}
+                      />
+                    </span>
+                  )}
+                  {group.heldRows.length > 0 && (
+                    <span>
+                      <FormattedMessage
+                        id="analyzer.results.sample.held"
+                        values={{ count: group.heldRows.length }}
+                      />
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+
+  /** The sample's header: identity, what the instrument said about it, where its results go, its actions. */
+  const renderSampleHeader = (group) => {
+    const row = group.representative;
+    const total = decidable(group).length;
+    const awaitingSpecimen = group.reviewRows.some(
+      (r) => r.sampleTypeOptions && r.sampleTypeOptions.length > 0,
+    );
+    const runDates = new Set(group.reviewRows.map((r) => r.completeDate));
+    const runDate =
+      runDates.size === 1 ? group.reviewRows[0].completeDate : null;
+    const sampleFlags = Array.from(
+      new Set(group.rows.map((sampleRow) => sampleRow.instrumentSampleFlags)),
+    ).filter(Boolean);
+    return (
+      <header className="analyzerResults__sampleHeader">
+        <div className="analyzerResults__sampleTitle">
+          <h3 className="analyzerResults__labNumber" data-testid="LabNo">
+            {formatLabNum(row.accessionNumber)}
+          </h3>
+          <Button
+            onClick={() => copyLabNumber(row.accessionNumber)}
+            kind="ghost"
+            size="sm"
+            iconDescription={intl.formatMessage({
+              id: "instructions.copy.labnum",
+            })}
+            hasIconOnly
+            renderIcon={Copy}
+          />
+          {row.nonconforming && (
+            <Tag type="red" size="sm" renderIcon={WarningAltFilled}>
+              <FormattedMessage id="analyzer.results.nonconforming" />
+            </Tag>
+          )}
+          <div className="analyzerResults__sampleActions">
+            {row.placement && (
+              <RedirectControl
+                key={row.id}
+                row={row}
+                onChange={(field, value) =>
+                  group.rows.forEach((sampleRow) =>
+                    handleFieldChange(sampleRow.id, field, value),
+                  )
                 }
               />
-            </div>
-            {row.heldRunId && (
-              <CarbonLink as={RouterLink} to={`/Results?run=${row.heldRunId}`}>
-                <FormattedMessage id="analyzer.results.held.openRun" />
-              </CarbonLink>
             )}
-          </>
-        )}
-        {row.importIssueReason === "qc_value_unsupported" && (
-          <div>
-            <FormattedMessage id="analyzer.results.held.qcValueUnsupported" />
-          </div>
-        )}
-        {row.importIssueReason === "qc_target_missing" && (
-          <>
-            <div>
-              <FormattedMessage id="analyzer.results.held.qcTargetMissing" />
-            </div>
-            {row.testId && (
-              <CarbonLink
-                as={RouterLink}
-                to={`/MasterListsPage/TestCatalogEditor/${encodeURIComponent(row.testId)}/qc-targets`}
+            {row.deliveryReceiptId && (
+              <Button
+                kind="ghost"
+                size="sm"
+                onClick={() => setBundleReceiptId(row.deliveryReceiptId)}
               >
-                <FormattedMessage id="analyzer.results.held.setQcTarget" />
-              </CarbonLink>
+                <FormattedMessage id="analyzer.placement.viewBundle" />
+              </Button>
             )}
-          </>
+            {total > 0 && (
+              <Button
+                kind="tertiary"
+                size="sm"
+                onClick={() =>
+                  sampleIsMatched(group)
+                    ? decideSample(group, "accept")
+                    : setConfirmAcceptKey(group.key)
+                }
+              >
+                <FormattedMessage id="analyzer.results.sample.acceptAll" />
+              </Button>
+            )}
+            {total > 0 && (
+              <OverflowMenu
+                size="sm"
+                flipped
+                aria-label={intl.formatMessage({
+                  id: "analyzer.results.sample.moreDecisions",
+                })}
+                iconDescription={intl.formatMessage({
+                  id: "analyzer.results.sample.moreDecisions",
+                })}
+              >
+                <OverflowMenuItem
+                  itemText={intl.formatMessage({
+                    id: "analyzer.results.sample.retestAll",
+                  })}
+                  onClick={() => decideSample(group, "retest")}
+                />
+                <OverflowMenuItem
+                  itemText={intl.formatMessage({
+                    id: "analyzer.results.sample.ignoreAll",
+                  })}
+                  onClick={() => decideSample(group, "ignore")}
+                />
+                <OverflowMenuItem
+                  itemText={intl.formatMessage({
+                    id: "analyzer.results.sample.clearAll",
+                  })}
+                  onClick={() => decideSample(group, "")}
+                />
+              </OverflowMenu>
+            )}
+          </div>
+        </div>
+        <dl className="analyzerResults__sampleFacts">
+          {runDate && (
+            <div>
+              <FormattedMessage
+                id="analyzer.results.runDate"
+                values={{ date: runDate }}
+              />
+            </div>
+          )}
+          {row.instrumentSpecimenId &&
+            row.instrumentSpecimenId !== row.accessionNumber && (
+              <div data-testid="InstrumentSpecimenId">
+                <FormattedMessage
+                  id="analyzer.placement.instrumentSpecimen"
+                  values={{ id: row.instrumentSpecimenId }}
+                />
+              </div>
+            )}
+          {sampleFlags.length > 0 && (
+            <div data-testid="InstrumentSampleFlags">
+              <FormattedMessage
+                id="analyzer.results.sampleFlags"
+                values={{ flags: sampleFlags.join("; ") }}
+              />
+            </div>
+          )}
+        </dl>
+        <PlacementNotice
+          row={row}
+          showChooser={false}
+          showState={Boolean(group.uniformState)}
+          showPatient={group.uniformPatient}
+          showBundle={false}
+        />
+        {awaitingSpecimen && (
+          <p className="analyzerResults__secondary">
+            <FormattedMessage id="analyzer.placement.chooseSpecimen.help" />
+          </p>
         )}
+      </header>
+    );
+  };
+
+  const renderValue = (row) => {
+    const unit = row.units ? (
+      <span className="analyzerResults__unit">{row.units}</span>
+    ) : null;
+    switch (row.testResultType) {
+      case "M":
+      case "C":
+      case "D":
+        return (
+          <span className="analyzerResults__value">
+            {
+              row.dictionaryResultList.find((result) => result.id == row.result)
+                ?.displayValue
+            }
+          </span>
+        );
+      default:
+        if (row.readOnly) {
+          return (
+            <span className="analyzerResults__value">
+              {row.result}
+              {unit}
+            </span>
+          );
+        }
+        if (editingIds.has(String(row.id))) {
+          return (
+            <span className="analyzerResults__valueEdit">
+              <TextInput
+                id={"resultList" + row.id + ".result"}
+                size="sm"
+                type="text"
+                value={row.result ?? ""}
+                labelText={intl.formatMessage({
+                  id: "analyzer.results.column.result",
+                })}
+                hideLabel
+                autoFocus
+                onChange={(e) =>
+                  handleFieldChange(row.id, "result", e.target.value)
+                }
+              />
+              {unit}
+              <Button
+                kind="ghost"
+                size="sm"
+                hasIconOnly
+                renderIcon={Reset}
+                iconDescription={intl.formatMessage({
+                  id: "analyzer.results.revert",
+                })}
+                onClick={() => revertEdit(row)}
+              />
+            </span>
+          );
+        }
+        return (
+          <button
+            type="button"
+            className="analyzerResults__value analyzerResults__value--editable"
+            aria-label={intl.formatMessage(
+              { id: "analyzer.results.edit" },
+              { test: row.testName },
+            )}
+            title={intl.formatMessage(
+              { id: "analyzer.results.edit" },
+              { test: row.testName },
+            )}
+            onClick={() => startEditing(row)}
+          >
+            {row.result}
+            {unit}
+          </button>
+        );
+    }
+  };
+
+  const renderFlag = (row) => {
+    const flag = (row.instrumentFlags || "").trim();
+    if (NORMAL_FLAGS.includes(flag)) {
+      return null;
+    }
+    return (
+      <Tag type="magenta" size="sm">
+        {flag}
+      </Tag>
+    );
+  };
+
+  const renderDecision = (row) => {
+    if (!decisionHeadIds.has(row.id)) {
+      return null;
+    }
+    // A row held for placement is saved by its review decision, which never
+    // deletes a held row, so it is removed the way other held rows are.
+    const awaitingReview = REVIEWABLE_HOLDS.includes(row.importIssueReason);
+    return (
+      <>
+        <RadioButtonGroup
+          name={"resultList" + row.id + ".decision"}
+          orientation="horizontal"
+          aria-label={intl.formatMessage(
+            { id: "analyzer.results.decision.legend" },
+            { test: row.testName },
+          )}
+          valueSelected={decisionOf(row)}
+          onChange={(decision) => setDecision(row.id, decision)}
+        >
+          {decisionsFor(row).map((decision) => (
+            <RadioButton
+              key={decision}
+              id={"resultList" + row.id + "." + DECISION_FIELDS[decision]}
+              value={decision}
+              labelText={intl.formatMessage({
+                id: DECISION_LABELS[decision],
+              })}
+            />
+          ))}
+        </RadioButtonGroup>
+        {awaitingReview && renderRemoveFromReview(row)}
+      </>
+    );
+  };
+
+  /** The test's components on one line, as the lab reads them. */
+  const renderPartsLine = (parts) => (
+    <span className="analyzerResults__partsLine">
+      {parts.map((part) => (
+        <span key={part.id} className="analyzerResults__part">
+          <span className="analyzerResults__partLabel">
+            {part.componentLabel || part.testName}
+          </span>{" "}
+          {part.importIssueReason &&
+          !REVIEWABLE_HOLDS.includes(part.importIssueReason) ? (
+            <Tag type="warm-gray" size="sm">
+              <FormattedMessage id="analyzer.results.held.tag" />
+            </Tag>
+          ) : (
+            <strong>{partValue(part)}</strong>
+          )}
+        </span>
+      ))}
+    </span>
+  );
+
+  const renderDetails = (row, group) => {
+    const parts = partsByHeadId.get(row.id) || [];
+    return (
+      <div className="analyzerResults__details" id={`result-details-${row.id}`}>
+        {(!group.uniformState || !group.uniformPatient) && row.placement && (
+          <PlacementNotice
+            row={row}
+            showChooser={false}
+            showState={!group.uniformState}
+            showPatient={!group.uniformPatient}
+            showBundle={false}
+          />
+        )}
+        <div className="analyzerResults__detailFacts">
+          <div className="analyzerResults__secondary">
+            <FormattedMessage
+              id="analyzer.results.runDate"
+              values={{ date: row.completeDate }}
+            />
+          </div>
+          <InstrumentReported row={row} />
+          {renderOwnBundle(row, group.representative.deliveryReceiptId)}
+        </div>
+        {parts.length > 0 && (
+          <ResultParts
+            headId={row.id}
+            parts={parts}
+            sameAs={row}
+            renderHeld={(part) =>
+              renderHeldResult(part, group.representative.deliveryReceiptId)
+            }
+          />
+        )}
+        <TextArea
+          id={"resultList" + row.id + ".note"}
+          className="analyzerResults__note"
+          labelText={intl.formatMessage({ id: "analyzer.results.note.label" })}
+          rows={2}
+          defaultValue={row.note || ""}
+          onChange={(e) => handleFieldChange(row.id, "note", e.target.value)}
+        />
       </div>
     );
   };
 
-  /**
-   * The inputs are uncontrolled: a reread keeps the row ids, so each cell is
-   * rebuilt from the reread row instead of keeping the last row's typing.
-   */
-  const renderCell = (row, index, column, id) => (
-    <React.Fragment key={resultsGeneration}>
-      {renderCellContent(row, index, column, id)}
-    </React.Fragment>
-  );
-
-  const renderCellContent = (row, index, column, _id) => {
-    const held = Boolean(row.importIssueReason);
-    const awaitingReview = REVIEWABLE_HOLDS.includes(row.importIssueReason);
-    switch (column.id) {
-      case "sampleInfo":
-        // The table's cells break words anywhere, so the lab number gets a row
-        // to itself: beside the redirect control it shrinks to one character a line.
-        return sampleGroupHasId(row.id) ? (
-          <Stack gap={3}>
-            <Stack orientation="horizontal" gap={2}>
-              <Button
-                onClick={async () => {
-                  if ("clipboard" in navigator) {
-                    return await navigator.clipboard.writeText(
-                      row.accessionNumber,
-                    );
-                  } else {
-                    return document.execCommand(
-                      "copy",
-                      true,
-                      row.accessionNumber,
-                    );
-                  }
-                }}
-                kind="ghost"
-                iconDescription={intl.formatMessage({
-                  id: "instructions.copy.labnum",
-                })}
-                hasIconOnly
-                renderIcon={Copy}
-              />
-              <div className="sampleInfo" data-testid="LabNo">
-                {formatLabNum
-                  ? convertAlphaNumLabNumForDisplay(row.accessionNumber)
-                  : row.accessionNumber}
-                {row.instrumentSpecimenId &&
-                  row.instrumentSpecimenId !== row.accessionNumber && (
-                    <div data-testid="InstrumentSpecimenId">
-                      <FormattedMessage
-                        id="analyzer.placement.instrumentSpecimen"
-                        values={{ id: row.instrumentSpecimenId }}
-                      />
-                    </div>
-                  )}
-              </div>
-              {row.nonconforming && (
-                <picture>
-                  <img
-                    src={config.serverBaseUrl + "/images/nonconforming.gif"}
-                    alt="nonconforming"
-                    width="20"
-                    height="15"
+  const renderResultRow = (row, group) => {
+    const parts = partsByHeadId.get(row.id) || [];
+    const open = openDetailIds.has(String(row.id));
+    const edited =
+      String(row.id) in instrumentValues &&
+      instrumentValues[String(row.id)] !== row.result;
+    return (
+      <li
+        key={row.id}
+        className="analyzerResults__row"
+        data-testid={`result-row-${row.id}`}
+      >
+        <div className="analyzerResults__rowMain">
+          <div className="analyzerResults__rowTest" data-testid="sampleInfo">
+            <span className="analyzerResults__testName">{row.testName}</span>
+            {(row.rawTestCode && row.rawTestCode !== row.testName) ||
+            row.importIssueReason ||
+            (!group.uniformState && row.placement) ||
+            patientMismatchOnRow(row, group) ||
+            edited ||
+            row.note ? (
+              <span className="analyzerResults__rowTags">
+                {row.rawTestCode && row.rawTestCode !== row.testName && (
+                  <span className="analyzerResults__secondary">
+                    {row.rawTestCode}
+                  </span>
+                )}
+                {row.importIssueReason && (
+                  <Tag type="warm-gray" size="sm">
+                    <FormattedMessage id="analyzer.results.held.tag" />
+                  </Tag>
+                )}
+                {!group.uniformState && row.placement && (
+                  <PlacementStateTag
+                    placement={row.placement}
+                    awaitingSpecimen={
+                      row.importIssueReason === "awaiting_specimen"
+                    }
                   />
-                </picture>
-              )}
-            </Stack>
-            {row.instrumentSampleFlags && (
-              <div data-testid="InstrumentSampleFlags">
-                <FormattedMessage
-                  id="analyzer.results.sampleFlags"
-                  values={{ flags: row.instrumentSampleFlags }}
-                />
-              </div>
+                )}
+                {patientMismatchOnRow(row, group) && (
+                  <Tag type="red" size="sm">
+                    <FormattedMessage id="analyzer.placement.patient.mismatch.tag" />
+                  </Tag>
+                )}
+                {edited && (
+                  <Tag type="blue" size="sm">
+                    <FormattedMessage id="analyzer.results.edited" />
+                  </Tag>
+                )}
+                {row.note && (
+                  <Tag type="outline" size="sm">
+                    <FormattedMessage id="analyzer.results.note.tag" />
+                  </Tag>
+                )}
+              </span>
+            ) : null}
+            {row.placement?.state === "MULTI_TUBE" && (
+              <AnalysisChooser
+                row={row}
+                onChooseAnalysis={(analysisId, rowId) =>
+                  handleFieldChange(rowId, "chosenAnalysisId", analysisId)
+                }
+              />
             )}
-            {row.placement && (
-              <RedirectControl row={row} onChange={handleRedirect} />
-            )}
-          </Stack>
-        ) : null;
-      case "testName":
-        return (
-          <div className="sampleInfo" data-testid="sampleInfo">
-            {row.testName}
-            <PlacementNotice
-              row={row}
-              onChooseAnalysis={handleAnalysisChoice}
-              onViewBundle={setBundleReceiptId}
-            />
             {/* OGC-1145 FR-8 — specimen-ambiguous row: the reviewer picks the
                 sample type; accepting without a choice keeps the row staged
                 (awaiting specimen) instead of guessing. */}
             {row.sampleTypeOptions && row.sampleTypeOptions.length > 0 && (
               <Select
                 id={"resultList" + row.id + ".typeOfSampleId"}
-                name={"resultList[?(@.id == " + row.id + ")].typeOfSampleId"}
+                size="sm"
                 labelText={intl.formatMessage({
                   id: "label.testCatalog.specimenType",
                 })}
                 aria-label={intl.formatMessage({
                   id: "label.testCatalog.specimenType",
                 })}
-                helperText={intl.formatMessage({
-                  id: "analyzer.placement.chooseSpecimen.help",
-                })}
+                hideLabel
                 defaultValue={row.typeOfSampleId || ""}
-                onChange={(e) => handleSampleTypeChoice(e, row.id)}
+                onChange={(e) =>
+                  handleFieldChange(row.id, "typeOfSampleId", e.target.value)
+                }
               >
-                <SelectItem value="" text="--" />
+                <SelectItem
+                  value=""
+                  text={intl.formatMessage({
+                    id: "label.testCatalog.specimenType",
+                  })}
+                />
                 {row.sampleTypeOptions.map((option) => (
                   <SelectItem
                     key={option.id}
@@ -799,184 +1449,103 @@ const AnalyserResults = (props) => {
               </Select>
             )}
           </div>
-        );
-
-      case "save":
-        if (held && !awaitingReview) {
-          return null;
-        }
-        return (
-          <>
-            <div>
-              {decisionHeadIds.has(row.id) && (
-                <Field name="isAccepted">
-                  {({ field: _field }) => (
-                    <Checkbox
-                      id={"resultList" + row.id + ".isAccepted"}
-                      name={"resultList[?(@.id == " + row.id + ")].isAccepted"}
-                      labelText=""
-                      value={true}
-                      defaultChecked={Boolean(row.isAccepted)}
-                      onChange={(e) => handleCheckBox(e, row.id, "isAccepted")}
-                    />
-                  )}
-                </Field>
-              )}
-            </div>
-          </>
-        );
-
-      case "retest":
-        if (held) {
-          return null;
-        }
-        return (
-          <>
-            {decisionHeadIds.has(row.id) && (
-              <Field name="isRejected">
-                {({ field: _field }) => (
-                  <Checkbox
-                    id={"resultList" + row.id + ".isRejected"}
-                    name={"resultList[?(@.id == " + row.id + ")].isRejected"}
-                    labelText=""
-                    value={true}
-                    defaultChecked={Boolean(row.isRejected)}
-                    onChange={(e) => handleCheckBox(e, row.id, "isRejected")}
-                  />
-                )}
-              </Field>
-            )}
-          </>
-        );
-
-      case "ignore":
-        // A row held for placement is saved by its review decision, which never
-        // deletes a held row, so it is removed the way other held rows are.
-        if (awaitingReview) {
-          return (
+          <div className="analyzerResults__rowValue">
+            {renderValue(row)}
+            {renderFlag(row)}
+          </div>
+          <div className="analyzerResults__rowDecision">
+            {renderDecision(row)}
+          </div>
+          <div className="analyzerResults__rowMore">
             <Button
               kind="ghost"
               size="sm"
-              disabled={dismissingRunIds.includes(row.id)}
-              onClick={(event) => {
-                removalLauncher.current = event.currentTarget;
-                setRemovalCandidate(row);
-              }}
-            >
-              <FormattedMessage id="analyzer.results.held.remove" />
-            </Button>
-          );
-        }
-        if (held) {
-          return null;
-        }
-        return (
-          <>
-            {decisionHeadIds.has(row.id) && (
-              <Field name="isDeleted">
-                {({ field: _field }) => (
-                  <Checkbox
-                    id={"resultList" + row.id + ".isDeleted"}
-                    name={"resultList[?(@.id == " + row.id + ")].isDeleted"}
-                    labelText=""
-                    value={true}
-                    defaultChecked={Boolean(row.isDeleted)}
-                    onChange={(e) => handleCheckBox(e, row.id, "isDeleted")}
-                  />
-                )}
-              </Field>
-            )}
-          </>
-        );
-
-      case "notes":
-        if (held && !awaitingReview) {
-          return null;
-        }
-        return (
-          <>
-            <div className="note">
-              <TextArea
-                id={"resultList" + row.id + ".note"}
-                name={"resultList[?(@.id == " + row.id + ")].note"}
-                disabled={false}
-                type="text"
-                labelText=""
-                rows={2}
-                defaultValue={row.note || ""}
-                onChange={(e) => handleChange(e, row.id)}
-              ></TextArea>
-            </div>
-          </>
-        );
-
-      case "result":
-        return (
-          <>
-            {renderResultValue(row, held && !awaitingReview)}
-            <InstrumentReported row={row} />
-            <ResultParts
-              headId={row.id}
-              parts={partsByHeadId.get(row.id) || []}
-              renderHeld={renderHeldResult}
+              hasIconOnly
+              renderIcon={open ? ChevronUp : ChevronDown}
+              iconDescription={intl.formatMessage({
+                id: "analyzer.results.details",
+              })}
+              aria-expanded={open}
+              aria-controls={`result-details-${row.id}`}
+              onClick={() => toggleDetails(row.id)}
             />
-          </>
-        );
-
-      default:
-    }
-    return row.result;
+          </div>
+        </div>
+        {parts.length > 0 && (
+          <div className="analyzerResults__rowParts">
+            {renderPartsLine(parts)}
+          </div>
+        )}
+        {open && renderDetails(row, group)}
+      </li>
+    );
   };
 
-  const renderResultValue = (row, heldForMapping) => {
-    if (heldForMapping) {
-      return renderHeldResult(row);
-    }
-    switch (row.testResultType) {
-      case "M":
-      case "C":
-      case "D":
-        return (
-          <>
-            {
-              row.dictionaryResultList.find((result) => result.id == row.result)
-                ?.displayValue
-            }
-          </>
-        );
-      default:
-        if (row.readOnly) {
-          return row.result;
-        } else {
-          return (
-            <>
-              <div className="result">
-                <TextInput
-                  id={"resultList" + row.id + ".result"}
-                  name={"resultList[?(@.id == " + row.id + ")].result"}
-                  disabled={false}
-                  type="text"
-                  defaultValue={row.result}
-                  labelText=""
-                  size="lg"
-                  onChange={(e) => handleChange(e, row.id)}
-                ></TextInput>
-              </div>
-            </>
-          );
-        }
-    }
-  };
+  const renderSampleDetail = (group) => (
+    <section
+      className="analyzerResults__sample"
+      data-testid="sample-detail"
+      aria-label={formatLabNum(group.representative.accessionNumber)}
+    >
+      {renderSampleHeader(group)}
+      {group.reviewRows.length > 0 && (
+        <div className="analyzerResults__results">
+          <div className="analyzerResults__rowHead" aria-hidden="true">
+            <span>
+              <FormattedMessage id="analyzer.results.column.test" />
+            </span>
+            <span>
+              <FormattedMessage id="analyzer.results.column.result" />
+            </span>
+            <span>
+              <FormattedMessage id="analyzer.results.column.decision" />
+            </span>
+            <span />
+          </div>
+          <ul
+            className="analyzerResults__rows"
+            aria-label={intl.formatMessage(
+              { id: "analyzer.results.sample.toDecide" },
+              { count: decidable(group).length },
+            )}
+          >
+            {group.reviewRows.map((row) => renderResultRow(row, group))}
+          </ul>
+        </div>
+      )}
+      {group.heldRows.length > 0 && renderHeldBlock(group)}
+    </section>
+  );
+
+  const qcHeaders = [
+    {
+      key: "accessionNumber",
+      header: intl.formatMessage({ id: "column.name.sampleInfo" }),
+    },
+    {
+      key: "testName",
+      header: intl.formatMessage({ id: "column.name.testName" }),
+    },
+    { key: "result", header: intl.formatMessage({ id: "column.name.result" }) },
+  ];
+
+  const decidedCount = decisionRows.filter((row) => decisionOf(row)).length;
+  const confirmGroup =
+    sampleGroups.find((group) => group.key === confirmAcceptKey) || null;
 
   return (
-    <>
+    <div className="analyzerResults">
       {allResults.length === 0 && (
         <div
-          className="orderLegendBody"
+          className="analyzerResults__empty"
           data-testid="analyzer-results-empty"
-          style={{ marginTop: "20px" }}
         >
-          <FormattedMessage id="validation.no.records.display" />
+          <h4>
+            <FormattedMessage id="analyzer.results.empty.title" />
+          </h4>
+          <p>
+            <FormattedMessage id="analyzer.results.empty.subtitle" />
+          </p>
         </div>
       )}
       {heldPatientResults.length > 0 && (
@@ -993,7 +1562,6 @@ const AnalyserResults = (props) => {
           })}
           lowContrast
           hideCloseButton
-          style={{ marginTop: "16px", marginBottom: "8px" }}
         />
       )}
       {hasQcFailures && (
@@ -1001,179 +1569,81 @@ const AnalyserResults = (props) => {
           kind="warning"
           title={intl.formatMessage({
             id: "analyzer.qc.batch.failure.title",
-            defaultMessage: "QC Controls Failed",
           })}
           subtitle={intl.formatMessage({
             id: "analyzer.qc.batch.failure.subtitle",
-            defaultMessage:
-              "QC controls in this batch have failures. Review QC results below before accepting patient results.",
           })}
           lowContrast
           hideCloseButton
-          style={{ marginTop: "16px", marginBottom: "8px" }}
         />
       )}
-      {qcResults.length > 0 && (
-        <Tag type={hasQcFailures ? "red" : "gray"} style={{ marginTop: "8px" }}>
-          {qcResults.length}{" "}
-          {intl.formatMessage({
-            id: "analyzer.qc.controls.hidden",
-            defaultMessage: "QC controls hidden from patient view",
-          })}
-        </Tag>
-      )}
-      {actionablePatientResults.length > 0 && (
-        <Grid
-          key={resultsGeneration}
-          style={{ marginTop: "20px" }}
-          className="gridBoundary"
-        >
-          <Column lg={7} md={8} sm={2}>
-            <picture>
-              <img
-                src={config.serverBaseUrl + "/images/nonconforming.gif"}
-                alt="nonconforming"
-                width="25" // Set your desired width
-                height="20" // Set your desired height
+      {(tableRows.length > 0 || arrows.show) && (
+        <div className="analyzerResults__summary">
+          {tableRows.length > 0 && (
+            <span data-testid="analyzer-results-summary">
+              <FormattedMessage
+                id="analyzer.results.summary.samples"
+                values={{ count: sampleGroups.length }}
               />
-            </picture>
-            <b>
-              {" "}
-              <FormattedMessage id="validation.label.nonconform" />
-            </b>
-          </Column>
-          <Column lg={3} md={2} sm={4}>
-            <Checkbox
-              id={"saveallresults"}
-              name={"autochecks"}
-              labelText={intl.formatMessage({ id: "validation.accept.all" })}
-              onChange={(e) => {
-                actionablePatientResults.forEach((result) => {
-                  const checkbox = document.getElementById(
-                    "resultList" + result.id + ".isAccepted",
-                  );
-                  if (!checkbox) return;
-                  if (
-                    e.target.checked &&
-                    !groupIsMatched(result.sampleGroupingNumber)
-                  ) {
-                    return;
-                  }
-                  checkbox.checked = e.target.checked;
-                  handleAutomatedCheck(
-                    e.target.checked,
-                    result.id,
-                    "isAccepted",
-                  );
-                });
-              }}
-            />
-          </Column>
-          <Column lg={3} md={2} sm={4}>
-            <Checkbox
-              id={"retestalltests"}
-              name={"autochecks"}
-              labelText={intl.formatMessage({ id: "validation.reject.all" })}
-              onChange={(e) => {
-                actionablePatientResults.forEach((result) => {
-                  const checkbox = document.getElementById(
-                    "resultList" + result.id + ".isRejected",
-                  );
-                  if (!checkbox) return;
-                  checkbox.checked = e.target.checked;
-                  handleAutomatedCheck(
-                    e.target.checked,
-                    result.id,
-                    "isRejected",
-                  );
-                });
-              }}
-            />
-          </Column>
-          <Column lg={3} md={2} sm={4}>
-            <Checkbox
-              id={"ignorealltests"}
-              name={"autochecks"}
-              labelText={intl.formatMessage({ id: "validation.ignore.all" })}
-              onChange={(e) => {
-                actionablePatientResults.forEach((result) => {
-                  const checkbox = document.getElementById(
-                    "resultList" + result.id + ".isDeleted",
-                  );
-                  if (!checkbox) return;
-                  checkbox.checked = e.target.checked;
-                  handleAutomatedCheck(
-                    e.target.checked,
-                    result.id,
-                    "isDeleted",
-                  );
-                });
-              }}
-            />
-          </Column>
-        </Grid>
+              {" · "}
+              <FormattedMessage
+                id="analyzer.results.summary.toDecide"
+                values={{ count: decisionRows.length }}
+              />
+              {" · "}
+              <FormattedMessage
+                id="analyzer.results.summary.held"
+                values={{ count: heldPatientResults.length }}
+              />
+            </span>
+          )}
+          {arrows.show && <ServerPageArrows {...arrows} />}
+        </div>
       )}
-      <Formik
-        initialValues={ValidationSearchFormValues}
-        //validationSchema={}
-        onSubmit
-        onChange
-      >
-        {({ values, errors: _errors, touched: _touched, handleChange }) => (
-          <Form onChange={handleChange}>
-            {arrows.show && <ServerPageArrows {...arrows} />}
-            {tableRows.length > 0 && (
-              <DataTable data={tableRows} columns={columns} isSortable />
-            )}
-            <Pagination
-              {...serverPaginationProps({
-                paging: props.results?.paging,
-                rowsOnPage: allResults.length,
-                pageSize: props.serverPageSize,
-                onPageRequest: (pageNumber) => props.loadPage?.(pageNumber),
-                intl,
-              })}
-            />
-
-            {actionablePatientResults.length > 0 && (
-              <Button
-                type="button"
-                onClick={() => handleSave(values)}
-                id="submit"
-                style={{ marginTop: "16px" }}
-                data-testid="Save-btn"
-                disabled={isSubmitting}
-              >
-                <FormattedMessage id="label.button.save" />
-              </Button>
-            )}
-            {isSubmitting && (
-              <span data-testid="analyzer-results-save-in-progress" />
-            )}
-          </Form>
-        )}
-      </Formik>
+      {activeGroup && (
+        <div className="analyzerResults__worklist" key={resultsGeneration}>
+          {renderSampleRail()}
+          {renderSampleDetail(activeGroup)}
+        </div>
+      )}
+      {hasServerPages(props.results?.paging) && (
+        <Pagination
+          {...serverPaginationProps({
+            paging: props.results?.paging,
+            rowsOnPage: allResults.length,
+            pageSize: props.serverPageSize,
+            onPageRequest: (pageNumber) => props.loadPage?.(pageNumber),
+            intl,
+          })}
+          pageSizeInputDisabled
+        />
+      )}
       {setupResults.length > 0 && (
         <section data-testid="analyzer-setup-evidence">
-          <Accordion>
+          <Accordion className="analyzerResults__qc">
             <AccordionItem
               title={intl.formatMessage(
                 { id: "analyzer.results.setupEvidence.title" },
                 { count: setupResults.length },
               )}
             >
-              <p>
-                {intl.formatMessage({
-                  id: "analyzer.results.setupEvidence.help",
-                })}
+              <p className="analyzerResults__secondary">
+                <FormattedMessage id="analyzer.results.setupEvidence.help" />
               </p>
-              <DataTable
-                data={setupResults}
-                columns={[
-                  {
-                    name: intl.formatMessage({ id: "column.name.sampleInfo" }),
-                    cell: (row) => (
-                      <div>
+              <Table size="md">
+                <TableHead>
+                  <TableRow>
+                    {qcHeaders.map((header) => (
+                      <TableHeader key={header.key}>
+                        {header.header}
+                      </TableHeader>
+                    ))}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {setupResults.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell>
                         {row.accessionNumber}
                         {row.instrumentSampleFlags && (
                           <div data-testid="InstrumentSampleFlags">
@@ -1183,68 +1653,74 @@ const AnalyserResults = (props) => {
                             />
                           </div>
                         )}
-                      </div>
-                    ),
-                  },
-                  {
-                    name: intl.formatMessage({ id: "column.name.testName" }),
-                    selector: (row) => row.rawTestCode || row.testName,
-                  },
-                  {
-                    name: intl.formatMessage({ id: "column.name.result" }),
-                    cell: (row) => (
-                      <div>
+                      </TableCell>
+                      <TableCell>{row.rawTestCode || row.testName}</TableCell>
+                      <TableCell>
                         {renderHeldResult(row)}
                         <InstrumentReported row={row} />
-                      </div>
-                    ),
-                  },
-                ]}
-              />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </AccordionItem>
           </Accordion>
         </section>
       )}
       {qcResults.length > 0 && (
-        <Accordion style={{ marginTop: "24px" }}>
+        <Accordion className="analyzerResults__qc">
           <AccordionItem
             title={intl.formatMessage(
-              {
-                id: "analyzer.qc.controls.section.title",
-                defaultMessage: "QC Controls ({count})",
-              },
+              { id: "analyzer.qc.controls.section.title" },
               { count: qcResults.length },
             )}
           >
-            <DataTable
-              data={qcResults}
-              columns={[
-                {
-                  id: "accessionNumber",
-                  name: intl.formatMessage({
-                    id: "column.name.sampleInfo",
-                  }),
-                  selector: (row) => row.accessionNumber,
-                  width: "12rem",
-                },
-                {
-                  id: "testName",
-                  name: intl.formatMessage({ id: "column.name.testName" }),
-                  selector: (row) => row.testName,
-                  width: "12rem",
-                },
-                {
-                  id: "result",
-                  name: intl.formatMessage({ id: "column.name.result" }),
-                  selector: (row) => row.result,
-                  cell: (row) =>
-                    row.importIssueReason ? renderHeldResult(row) : row.result,
-                  width: "20rem",
-                },
-              ]}
-            />
+            <Table size="md">
+              <TableHead>
+                <TableRow>
+                  {qcHeaders.map((header) => (
+                    <TableHeader key={header.key}>{header.header}</TableHeader>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {qcResults.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell>{row.accessionNumber}</TableCell>
+                    <TableCell>{row.testName}</TableCell>
+                    <TableCell>
+                      {row.importIssueReason
+                        ? renderHeldResult(row)
+                        : row.result}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </AccordionItem>
         </Accordion>
+      )}
+      {decisionRows.length > 0 && (
+        <div className="analyzerResults__footer">
+          <Button
+            type="button"
+            onClick={handleSave}
+            id="submit"
+            data-testid="Save-btn"
+            disabled={isSubmitting}
+          >
+            <FormattedMessage id="label.button.save" />
+          </Button>
+          <span className="analyzerResults__decided">
+            <FormattedMessage
+              id="analyzer.results.decided"
+              values={{ decided: decidedCount, total: decisionRows.length }}
+            />
+          </span>
+          {isSubmitting && (
+            <span data-testid="analyzer-results-save-in-progress" />
+          )}
+        </div>
       )}
       <Modal
         open={Boolean(removalCandidate)}
@@ -1276,11 +1752,7 @@ const AnalyserResults = (props) => {
                   removalCandidate.rawResultValue ||
                   removalCandidate.result ||
                   "—",
-                accession: formatLabNum
-                  ? convertAlphaNumLabNumForDisplay(
-                      removalCandidate.accessionNumber,
-                    )
-                  : removalCandidate.accessionNumber,
+                accession: formatLabNum(removalCandidate.accessionNumber),
               }}
             />
           </p>
@@ -1298,7 +1770,42 @@ const AnalyserResults = (props) => {
         receiptId={bundleReceiptId}
         onClose={() => setBundleReceiptId(null)}
       />
-    </>
+      {confirmGroup && (
+        <Modal
+          open
+          size="sm"
+          modalHeading={intl.formatMessage(
+            { id: "analyzer.results.sample.acceptAll.title" },
+            {
+              count: decidable(confirmGroup).length,
+              labNumber: formatLabNum(
+                confirmGroup.representative.accessionNumber,
+              ),
+            },
+          )}
+          primaryButtonText={intl.formatMessage({
+            id: "analyzer.results.sample.acceptAll",
+          })}
+          secondaryButtonText={intl.formatMessage({
+            id: "label.button.cancel",
+          })}
+          onRequestSubmit={() => {
+            decideSample(confirmGroup, "accept");
+            setConfirmAcceptKey(null);
+          }}
+          onRequestClose={() => setConfirmAcceptKey(null)}
+        >
+          <p className="analyzerResults__confirmBody">
+            <FormattedMessage id="analyzer.results.sample.acceptAll.body" />
+          </p>
+          <PlacementNotice
+            row={confirmGroup.representative}
+            showChooser={false}
+            showBundle={false}
+          />
+        </Modal>
+      )}
+    </div>
   );
 };
 
