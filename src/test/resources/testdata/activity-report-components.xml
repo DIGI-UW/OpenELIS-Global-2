@@ -1,0 +1,128 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<dataset>
+    <!-- OGC-1698: Dengue Duo has two dictionary components, NS1 Ag and IgM
+        IgG, saved with different values on one order; Malaria RDT is a single dictionary
+        result with a quantification. -->
+
+    <system_user id="1" login_name="testUser" last_name="Doe"
+        first_name="John" is_active="Y" is_employee="Y"
+        lastupdated="2026-11-23 12:00:00" />
+
+    <status_of_sample id="1" description="Sample Entered"
+        code="1" status_type="SAMPLE" name="Entered"
+        lastupdated="2026-11-23 12:00:00" />
+    <status_of_sample id="6" description="Finalized"
+        code="6" status_type="ANALYSIS" name="Finalized"
+        lastupdated="2026-11-23 12:00:00" />
+
+    <localization id="9801" description="Test Name" />
+    <localization_value id="9801" localization_id="9801"
+        locale="en" value="Dengue Duo" />
+    <localization id="9802" description="Test Name" />
+    <localization_value id="9802" localization_id="9802"
+        locale="en" value="Malaria RDT" />
+    <localization id="9803" description="Sample Type Name" />
+    <localization_value id="9803" localization_id="9803"
+        locale="en" value="Serum" />
+    <localization id="9804" description="Test Section Name" />
+    <localization_value id="9804" localization_id="9804"
+        locale="en" value="Serology" />
+    <supported_locale id="1" locale_code="en"
+        display_name="English" is_active="true" is_fallback="true"
+        sort_order="1" />
+
+    <type_of_sample id="9801" description="Serum" domain="H"
+        name_localization_id="9803" lastupdated="2026-11-23 12:00:00" />
+
+    <test_section id="9801" name="Serology"
+        description="Serology" is_external="N"
+        lastupdated="2026-11-23 12:00:00" sort_order="1"
+        name_localization_id="9804" display_key="serology" />
+
+    <test_formats id="1" lastupdated="2026-11-23 12:00:00" />
+
+    <test id="9801" description="Dengue Duo" is_active="Y"
+        is_reportable="Y" orderable="true" lastupdated="2026-11-23 12:00:00"
+        test_section_id="9801" test_format_id="1" sort_order="1"
+        name="Dengue Duo" guid="ogc1698-duo" name_localization_id="9801"
+        reporting_name_localization_id="9801" />
+    <test id="9802" description="Malaria RDT" is_active="Y"
+        is_reportable="Y" orderable="true" lastupdated="2026-11-23 12:00:00"
+        test_section_id="9801" test_format_id="1" sort_order="2"
+        name="Malaria RDT" guid="ogc1698-malaria" name_localization_id="9802"
+        reporting_name_localization_id="9802" />
+
+    <dictionary_category id="9800" description="Result"
+        local_Abbrev="RES" name="Result" lastUpdated="2026-11-23 12:00:00" />
+    <dictionary id="9811" is_active="Y" dict_entry="Positive"
+        local_Abbrev="POS" dictionary_category_id="9800" sort_order="1"
+        lastUpdated="2026-11-23 12:00:00" />
+    <dictionary id="9812" is_active="Y" dict_entry="Negative"
+        local_Abbrev="NEG" dictionary_category_id="9800" sort_order="2"
+        lastUpdated="2026-11-23 12:00:00" />
+
+    <test_result_component id="duo-ns1"
+        test_id="9801" last_updated="2026-11-23 12:00:00" code="NS1"
+        label="NS1 Ag" display_order="1" result_type="D" is_primary="true"
+        is_active="Y" lastupdated="2026-11-23 12:00:00" />
+    <test_result_component id="duo-igm"
+        test_id="9801" last_updated="2026-11-23 12:00:00" code="IGMIGG"
+        label="IgM IgG" display_order="2" result_type="D" is_primary="false"
+        is_active="Y" lastupdated="2026-11-23 12:00:00" />
+
+    <test_result id="9801" test_id="9801" result_group="1"
+        component_id="duo-ns1" tst_rslt_type="D" value="9811"
+        lastupdated="2026-11-23 12:00:00" sort_order="1"
+        is_quantifiable="false" is_active="true" is_normal="false" />
+    <test_result id="9802" test_id="9801" result_group="1"
+        component_id="duo-ns1" tst_rslt_type="D" value="9812"
+        lastupdated="2026-11-23 12:00:00" sort_order="2"
+        is_quantifiable="false" is_active="true" is_normal="true" />
+    <test_result id="9803" test_id="9801" result_group="1"
+        component_id="duo-igm" tst_rslt_type="D" value="9811"
+        lastupdated="2026-11-23 12:00:00" sort_order="3"
+        is_quantifiable="false" is_active="true" is_normal="false" />
+    <test_result id="9804" test_id="9801" result_group="1"
+        component_id="duo-igm" tst_rslt_type="D" value="9812"
+        lastupdated="2026-11-23 12:00:00" sort_order="4"
+        is_quantifiable="false" is_active="true" is_normal="true" />
+    <test_result id="9805" test_id="9802" result_group="1"
+        tst_rslt_type="D" value="9811" lastupdated="2026-11-23 12:00:00"
+        sort_order="1" is_quantifiable="true" is_active="true"
+        is_normal="false" />
+
+    <sample id="9801" accession_number="DEV0126000000009801"
+        status_id="1" received_date="2026-11-23 08:00:00.0"
+        entered_date="2026-11-23 08:00:00.0"
+        collection_date="2026-11-23 07:00:00.0"
+        lastupdated="2026-11-23 12:00:00" />
+
+    <sample_item id="9801" sort_order="1" status_id="1"
+        samp_id="9801" typeosamp_id="9801"
+        collection_date="2026-11-23 07:00:00"
+        lastupdated="2026-11-23 12:00:00" />
+
+    <analysis id="9801" sampitem_id="9801" test_id="9801"
+        test_sect_id="9801" revision="0" status_id="6"
+        started_date="2026-11-23 09:00:00" lastupdated="2026-11-23 12:00:00"
+        analysis_type="MANUAL" is_reportable="Y" />
+    <analysis id="9802" sampitem_id="9801" test_id="9802"
+        test_sect_id="9801" revision="0" status_id="6"
+        started_date="2026-11-23 09:00:00" lastupdated="2026-11-23 12:00:00"
+        analysis_type="MANUAL" is_reportable="Y" />
+
+    <!-- The IgM IgG result is saved first, so the order of an analysis's results
+        never decides which component a row shows. -->
+    <result id="9801" analysis_id="9801" test_result_id="9804"
+        result_type="D" value="9812" is_reportable="Y"
+        lastupdated="2026-11-23 10:00:00" />
+    <result id="9802" analysis_id="9801" test_result_id="9801"
+        result_type="D" value="9811" is_reportable="Y"
+        lastupdated="2026-11-23 10:05:00" />
+    <result id="9803" analysis_id="9802" test_result_id="9805"
+        result_type="D" value="9811" is_reportable="Y"
+        lastupdated="2026-11-23 10:10:00" />
+    <result id="9804" analysis_id="9802" test_result_id="9805"
+        result_type="A" value="++" parent_id="9803" is_reportable="Y"
+        lastupdated="2026-11-23 10:10:00" />
+</dataset>

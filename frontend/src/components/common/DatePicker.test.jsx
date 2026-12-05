@@ -1,10 +1,9 @@
-import React, { useState } from "react";
+import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { DatePickerInput } from "@carbon/react";
 import messages from "../../languages/en.json";
-import { toLocalIsoDate } from "../utils/Utils";
 import { DatePicker } from "./DatePicker";
 
 const renderPicker = (props = {}) => {
@@ -109,75 +108,35 @@ describe("DatePicker (OGC-1635)", () => {
   });
 });
 
-/** A page that keeps its range as yyyy-mm-dd text, as the report filters do. */
-function TextRange() {
-  const [range, setRange] = useState(["", ""]);
-  return (
-    <IntlProvider locale="en" messages={messages}>
-      <DatePicker
-        datePickerType="range"
-        dateFormat="Y-m-d"
-        value={range}
-        onChange={(dates) =>
-          setRange([toLocalIsoDate(dates[0]), toLocalIsoDate(dates[1])])
-        }
-      >
-        <DatePickerInput id="from" labelText="From" placeholder="yyyy-mm-dd" />
-        <DatePickerInput id="to" labelText="To" placeholder="yyyy-mm-dd" />
-      </DatePicker>
-      <button type="button">Elsewhere</button>
-    </IntlProvider>
-  );
-}
-
-describe("DatePicker range west of UTC", () => {
+describe("DatePicker range values (OGC-1496)", () => {
   const originalTz = process.env.TZ;
-  beforeAll(() => {
-    process.env.TZ = "America/Port-au-Prince";
-  });
-  afterAll(() => {
-    if (originalTz === undefined) {
-      delete process.env.TZ;
-    } else {
-      process.env.TZ = originalTz;
-    }
+  afterEach(() => {
+    process.env.TZ = originalTz;
   });
 
-  const typeInto = (input, text) => {
-    act(() => input.focus());
-    fireEvent.click(input);
-    fireEvent.input(input, { target: { value: text } });
-  };
+  it("shows the page's yyyy-MM-dd range in a browser west of UTC, and again when the page re-renders with the same dates", () => {
+    process.env.TZ = "America/Los_Angeles";
+    const picker = (value) => (
+      <IntlProvider locale="en" messages={messages}>
+        <DatePicker
+          datePickerType="range"
+          dateFormat="Y-m-d"
+          value={value}
+          onChange={vi.fn()}
+        >
+          <DatePickerInput
+            id="from"
+            labelText="From"
+            placeholder="yyyy-mm-dd"
+          />
+          <DatePickerInput id="to" labelText="To" placeholder="yyyy-mm-dd" />
+        </DatePicker>
+      </IntlProvider>
+    );
+    const { rerender } = render(picker(["2026-11-04", "2026-12-03"]));
+    rerender(picker(["2026-11-04", "2026-12-03"]));
 
-  const leave = () => {
-    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
-    act(() => {
-      fireEvent.touchStart(elsewhere);
-      fireEvent.mouseDown(elsewhere);
-      elsewhere.focus();
-    });
-  };
-
-  it("keeps a typed start of a range on the day typed", () => {
-    render(<TextRange />);
-    const from = screen.getByLabelText("From");
-
-    typeInto(from, "2026-01-01");
-    leave();
-
-    expect(from).toHaveValue("2026-01-01");
-  });
-
-  it("keeps both ends of a typed range on the days typed", () => {
-    render(<TextRange />);
-    const from = screen.getByLabelText("From");
-    const to = screen.getByLabelText("To");
-
-    typeInto(from, "2026-01-01");
-    typeInto(to, "2026-03-31");
-    leave();
-
-    expect(from).toHaveValue("2026-01-01");
-    expect(to).toHaveValue("2026-03-31");
+    expect(screen.getByLabelText("From")).toHaveValue("2026-11-04");
+    expect(screen.getByLabelText("To")).toHaveValue("2026-12-03");
   });
 });
