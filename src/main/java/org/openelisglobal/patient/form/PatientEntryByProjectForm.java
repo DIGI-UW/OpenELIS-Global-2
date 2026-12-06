@@ -193,7 +193,7 @@ public class PatientEntryByProjectForm extends BaseForm implements IAccessionerF
     }
 
     public void setSubjectNumber(String subjectNumber) {
-        this.subjectNumber = subjectNumber;
+        this.subjectNumber = trim(subjectNumber);
     }
 
     public String getSiteSubjectNumber() {
@@ -201,7 +201,7 @@ public class PatientEntryByProjectForm extends BaseForm implements IAccessionerF
     }
 
     public void setSiteSubjectNumber(String siteSubjectNumber) {
-        this.siteSubjectNumber = siteSubjectNumber;
+        this.siteSubjectNumber = trim(siteSubjectNumber);
     }
 
     public String getLabNo() {
@@ -233,7 +233,7 @@ public class PatientEntryByProjectForm extends BaseForm implements IAccessionerF
     }
 
     public void setFirstName(String firstName) {
-        this.firstName = firstName;
+        this.firstName = trim(firstName);
     }
 
     public String getLastName() {
@@ -241,7 +241,7 @@ public class PatientEntryByProjectForm extends BaseForm implements IAccessionerF
     }
 
     public void setLastName(String lastName) {
-        this.lastName = lastName;
+        this.lastName = trim(lastName);
     }
 
     public String getGender() {
@@ -306,5 +306,10 @@ public class PatientEntryByProjectForm extends BaseForm implements IAccessionerF
 
     public void setUpidCode(String upidCode) {
         this.upidCode = upidCode;
+    }
+
+    // Trims leading and trailing whitespace
+    private static String trim(String value) {
+        return value == null ? null : value.trim();
     }
 }
