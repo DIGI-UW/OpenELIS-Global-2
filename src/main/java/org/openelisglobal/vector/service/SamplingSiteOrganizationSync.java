@@ -20,7 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
  * endpoints (the old admin page, the order-entry site picker, the seed helpers)
  * keeps the organization it is linked to in step, creating it on the first
  * save, so the Locations menu reads the same code, name, status, contact, GPS,
- * description and location whichever side wrote them last.
+ * description and location whichever side wrote them last. The short name
+ * follows the code only while it is blank or still the code: a short name typed
+ * in the Locations menu is kept (OGC-1498).
  */
 @Component
 public class SamplingSiteOrganizationSync {
@@ -48,9 +50,12 @@ public class SamplingSiteOrganizationSync {
             organization.setFhirUuid(UUID.randomUUID());
             organization.setSource(GenericValidator.isBlankOrNull(site.getSource()) ? "LOCAL" : site.getSource());
         }
+        if (isNew || GenericValidator.isBlankOrNull(organization.getShortName())
+                || organization.getShortName().equals(trimTo(organization.getCode(), 15))) {
+            organization.setShortName(trimTo(site.getCode(), 15));
+        }
         organization.setOrganizationName(trimTo(site.getName(), 200));
         organization.setCode(trimTo(site.getCode(), 20));
-        organization.setShortName(trimTo(site.getCode(), 15));
         organization.setIsActive(Boolean.FALSE.equals(site.getActive()) ? "N" : "Y");
         organization.setContactName(trimTo(site.getContactName(), 100));
         organization.setPhone(trimTo(site.getContactPhone(), 20));
