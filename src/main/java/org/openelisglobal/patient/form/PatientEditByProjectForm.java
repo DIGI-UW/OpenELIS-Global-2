@@ -7,7 +7,7 @@ public class PatientEditByProjectForm extends PatientEntryByProjectForm {
     private PatientSearch patientSearch;
 
     // for display
-    private Boolean warning;
+    private Boolean warning = Boolean.FALSE;
 
     public PatientEditByProjectForm() {
         setFormName("PatientEditByProjectForm");
