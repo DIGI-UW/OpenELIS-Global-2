@@ -51,6 +51,7 @@ import PageBreadCrumb from "../../common/PageBreadCrumb";
 import StandardForm from "./StandardForm";
 import TestComplianceThresholds from "./TestComplianceThresholds";
 import { toDateString } from "./dateUtils";
+import "./complianceStandards.css";
 
 const STATUS_TAG = {
   ACTIVE: "green",
@@ -879,6 +880,7 @@ function ComplianceStandardsAdmin() {
                                 {isOpen && (
                                   <TableExpandedRow colSpan={11}>
                                     <div
+                                      className="compliance-standard-editor"
                                       style={{
                                         background: "#edf5ff",
                                         borderLeft: "3px solid #0f62fe",

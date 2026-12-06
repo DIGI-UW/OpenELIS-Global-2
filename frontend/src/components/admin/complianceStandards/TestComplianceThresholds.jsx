@@ -31,6 +31,7 @@ import { NotificationKinds } from "../../common/CustomNotification";
 import MultiLimitForm from "./MultiLimitForm";
 import SelectMapForm from "./SelectMapForm";
 import { toDateString } from "./dateUtils";
+import { thresholdRowError } from "./thresholdErrors";
 
 const TAG_BY_TYPE = {
   MAXIMUM: "red",
@@ -134,6 +135,7 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
   const [groupId, setGroupId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const savedTypes = useRef({ groupId: null, types: new Set() });
 
   const notifySuccess = (messageId, defaultMessage) => {
     addNotification({
@@ -189,7 +191,13 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
   const handleSaveNumeric = (limits) => {
     setLoading(true);
     setError(null);
-    const tasks = limits.map((lt) => {
+    if (savedTypes.current.groupId !== groupId) {
+      savedTypes.current = { groupId, types: new Set() };
+    }
+    const pending = limits.filter(
+      (lt) => !savedTypes.current.types.has(lt.type),
+    );
+    const tasks = pending.map((lt) => {
       const payload = buildThresholdPayload(groupId, test, lt);
       return new Promise((resolve) =>
         postToOpenElisServerJsonResponse(
@@ -203,9 +211,11 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
       setLoading(false);
       const errs = {};
       results.forEach(({ type, resp }) => {
-        if (!resp || resp.error || !resp.id) {
+        if (resp && !resp.error && resp.id) {
+          savedTypes.current.types.add(type);
+        } else {
           errs[type] =
-            (resp && (resp.error || resp.message)) ||
+            thresholdRowError(resp) ||
             intl.formatMessage({
               id: "compliance.threshold.saveError",
               defaultMessage: "Could not save this row.",
@@ -256,7 +266,7 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
           onSaved();
         } else {
           const msg =
-            (resp && (resp.error || resp.message)) ||
+            thresholdRowError(resp) ||
             intl.formatMessage({
               id: "compliance.threshold.saveError",
               defaultMessage: "Could not save this row.",

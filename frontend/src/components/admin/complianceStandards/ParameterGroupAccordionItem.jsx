@@ -33,6 +33,7 @@ import { NotificationKinds } from "../../common/CustomNotification";
 import MultiLimitForm, { LIMIT_TYPES } from "./MultiLimitForm";
 import SelectMapForm from "./SelectMapForm";
 import LinkTestForm from "./LinkTestForm";
+import { thresholdRowError } from "./thresholdErrors";
 
 const TAG_BY_TYPE = {
   MAXIMUM: "red",
@@ -132,8 +133,10 @@ function ParameterGroupAccordionItem({
     group.description || "",
   );
 
-  const reload = () => {
-    setLoading(true);
+  const reload = ({ quiet = false } = {}) => {
+    if (!quiet) {
+      setLoading(true);
+    }
     getFromOpenElisServer(
       `/rest/compliance/thresholds?groupId=${encodeURIComponent(group.id)}`,
       (data) => {
@@ -218,7 +221,22 @@ function ParameterGroupAccordionItem({
               putToOpenElisServerFullResponse(
                 `/rest/compliance/thresholds/${prior.id}`,
                 JSON.stringify(payload),
-                resolve,
+                (response) => {
+                  if (!response || response.ok) {
+                    resolve(response);
+                    return;
+                  }
+                  response
+                    .json()
+                    .then((body) =>
+                      resolve({
+                        ...body,
+                        ok: false,
+                        status: response.status,
+                      }),
+                    )
+                    .catch(() => resolve(response));
+                },
               ),
             ),
         });
@@ -257,7 +275,7 @@ function ParameterGroupAccordionItem({
           if (t.op === "post") {
             if (!resp || resp.error || !resp.id) {
               errors[t.type] =
-                (resp && (resp.error || resp.message)) ||
+                thresholdRowError(resp) ||
                 intl.formatMessage({
                   id: "compliance.threshold.saveError",
                   defaultMessage: "Could not save this row.",
@@ -265,10 +283,12 @@ function ParameterGroupAccordionItem({
             }
           } else if (t.op === "put") {
             if (!resp || (resp.ok === false && resp.status >= 400)) {
-              errors[t.type] = intl.formatMessage({
-                id: "compliance.threshold.saveError",
-                defaultMessage: "Could not save this row.",
-              });
+              errors[t.type] =
+                thresholdRowError(resp) ||
+                intl.formatMessage({
+                  id: "compliance.threshold.saveError",
+                  defaultMessage: "Could not save this row.",
+                });
             }
           } else if (t.op === "delete") {
             if (!resp || (typeof resp === "number" && resp >= 400)) {
@@ -297,7 +317,7 @@ function ParameterGroupAccordionItem({
             "Some thresholds could not be saved. Review the highlighted rows.",
           );
         }
-        reload();
+        reload({ quiet: true });
         return errors;
       },
     );
@@ -340,7 +360,7 @@ function ParameterGroupAccordionItem({
             "Could not save this row.",
           );
         }
-        reload();
+        reload({ quiet: true });
       },
     );
   };
@@ -390,7 +410,7 @@ function ParameterGroupAccordionItem({
             "Some thresholds could not be saved. Review the highlighted rows.",
           );
         }
-        reload();
+        reload({ quiet: true });
         return errors;
       },
     );
@@ -431,7 +451,7 @@ function ParameterGroupAccordionItem({
             "Could not save this row.",
           );
         }
-        reload();
+        reload({ quiet: true });
       },
     );
   };
