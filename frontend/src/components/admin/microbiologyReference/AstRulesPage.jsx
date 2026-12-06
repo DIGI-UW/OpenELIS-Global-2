@@ -76,7 +76,7 @@ const noteWhens = {
 const indications = {
   MENINGITIS: "MENINGITIS",
   ENDOCARDITIS: "ENDOCARDITIS",
-  NON_MENINGITIS: "neither",
+  NON_MENINGITIS: "NON_MENINGITIS",
 };
 
 const displayValue = (value) => {

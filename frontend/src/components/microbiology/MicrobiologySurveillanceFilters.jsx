@@ -49,7 +49,10 @@ const MicrobiologySurveillanceFilters = ({
 
   useEffect(() => setPeriod(inferredPeriod), [inferredPeriod]);
 
-  const significanceItems = (filterOptions.significance || []).map((item) => ({
+  const significanceItems = optionsWithSelections(
+    filterOptions.significance || [],
+    state.significance,
+  ).map((item) => ({
     ...item,
     label: intl.formatMessage({
       id: `microbiology.whonet.significance.${item.id}`,
@@ -171,33 +174,25 @@ const MicrobiologySurveillanceFilters = ({
           />
         );
       })}
-      {(() => {
-        const available = optionsWithSelections(
-          significanceItems,
-          state.significance,
-        );
-        return (
-          <MultiSelect
-            id={`${idPrefix}-significance`}
-            titleText={intl.formatMessage({
-              id: "microbiology.whonet.significance",
-            })}
-            label={intl.formatMessage({
-              id: "microbiology.whonet.filter.choose",
-            })}
-            items={available}
-            selectedItems={selectedOptions(available, state.significance)}
-            itemToString={(item) => item?.label || ""}
-            disabled={disabled}
-            selectionFeedback="top-after-reopen"
-            onChange={({ selectedItems: selection }) =>
-              onChange({
-                significance: selection.map((item) => item.id),
-              })
-            }
-          />
-        );
-      })()}
+      <MultiSelect
+        id={`${idPrefix}-significance`}
+        titleText={intl.formatMessage({
+          id: "microbiology.whonet.significance",
+        })}
+        label={intl.formatMessage({
+          id: "microbiology.whonet.filter.choose",
+        })}
+        items={significanceItems}
+        selectedItems={selectedOptions(significanceItems, state.significance)}
+        itemToString={(item) => item?.label || ""}
+        disabled={disabled}
+        selectionFeedback="top-after-reopen"
+        onChange={({ selectedItems: selection }) =>
+          onChange({
+            significance: selection.map((item) => item.id),
+          })
+        }
+      />
     </div>
   );
 };
