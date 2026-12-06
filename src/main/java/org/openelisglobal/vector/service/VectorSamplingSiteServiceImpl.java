@@ -1,6 +1,7 @@
 package org.openelisglobal.vector.service;
 
 import java.util.List;
+import java.util.Optional;
 import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.vector.dao.VectorSamplingSiteDAO;
@@ -28,6 +29,20 @@ public class VectorSamplingSiteServiceImpl extends AuditableBaseObjectServiceImp
     public Integer insert(VectorSamplingSite site) {
         organizationSync.syncFromSite(site, site.getSysUserId());
         return super.insert(site);
+    }
+
+    @Override
+    @Transactional
+    public VectorSamplingSite updateWithOrganization(VectorSamplingSite site) {
+        organizationSync.syncFromSite(site, site.getSysUserId());
+        return super.update(site);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<VectorSamplingSite> otherSiteHolding(Integer siteId, String code) {
+        VectorSamplingSite holder = getByCode(code);
+        return holder != null && !holder.getId().equals(siteId) ? Optional.of(holder) : Optional.empty();
     }
 
     @Override
