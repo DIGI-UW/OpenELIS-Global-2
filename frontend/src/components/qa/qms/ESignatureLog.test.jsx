@@ -6,6 +6,7 @@ import "@testing-library/jest-dom";
 import ESignatureLog from "./ESignatureLog";
 import { renderQa } from "../testUtils";
 import { getFromOpenElisServer } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
 
 vi.mock("../../utils/Utils", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -27,8 +28,9 @@ const ITEMS = [
     signerNamePrinted: "John Tech",
     signatureMeaning: "AUTHORED",
     signedAt: "2026-07-09T14:30:00",
-    recordType: "RESULT_BATCH",
+    recordType: "VALIDATION_BATCH",
     recordId: 7,
+    subject: "Validation batch: Glucose on DEV0126000000000101",
     rejectionReason: null,
   },
 ];
@@ -72,11 +74,13 @@ describe("ESignatureLog", () => {
 
     expect(screen.getByText("Jane Supervisor")).toBeInTheDocument();
     expect(screen.getByText("Rejected")).toBeInTheDocument();
-    expect(screen.getByText("QC_RESULT #42")).toBeInTheDocument();
+    expect(screen.getByText("QC result 42")).toBeInTheDocument();
     expect(screen.getByText("Control out of range")).toBeInTheDocument();
     expect(screen.getByText("John Tech")).toBeInTheDocument();
     expect(screen.getByText("Authored")).toBeInTheDocument();
-    expect(screen.getByText("RESULT_BATCH #7")).toBeInTheDocument();
+    expect(
+      screen.getByText("Validation batch: Glucose on DEV0126000000000101"),
+    ).toBeInTheDocument();
   });
 
   test("shows the QA empty state when no signatures match", () => {
@@ -252,5 +256,91 @@ describe("ESignatureLog", () => {
     fireEvent.click(screen.getByTestId("esig-log-apply-filters"));
 
     expect(lastLogUrl()).toContain("signerId=11");
+  });
+
+  test("shows signing times on the lab's clock and names its zone", async () => {
+    mockEndpoints({
+      items: [{ ...ITEMS[0], signedAt: "2026-07-10T09:00:00Z" }],
+    });
+    const answer = getFromOpenElisServer.getMockImplementation();
+    getFromOpenElisServer.mockImplementation((url, callback, signal) =>
+      url.startsWith("/rest/server-time")
+        ? callback({ timezone: "Pacific/Port_Moresby" })
+        : answer(url, callback, signal),
+    );
+    await loadLabClock();
+    try {
+      renderPage();
+
+      expect(
+        screen.getByText("Signed At (Pacific/Port_Moresby)"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("2026-07-10 19:00")).toBeInTheDocument();
+    } finally {
+      resetLabClock();
+    }
+  });
+
+  test("names a modified and a reviewed signature, and offers both in the action filter", async () => {
+    mockEndpoints({
+      items: [
+        {
+          ...ITEMS[1],
+          signatureId: 3,
+          signatureMeaning: "MODIFIED",
+          recordType: "RESULT",
+          subject: "Result: Glucose on DEV0126000000000101",
+        },
+        {
+          ...ITEMS[1],
+          signatureId: 4,
+          signatureMeaning: "REVIEWED",
+          subject: "Validation batch: 3 results on DEV0126000000000101",
+        },
+      ],
+    });
+    renderPage();
+
+    const rows = screen.getAllByRole("row");
+    expect(within(rows[1]).getByText("Modified")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Reviewed")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/qa\.qms\.esigLog\.meaning/),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      document.querySelector("#esig-log-meaning .cds--list-box__field"),
+    );
+    expect(
+      within(document.getElementById("esig-log-meaning"))
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([
+      "All",
+      "Authored",
+      "Modified",
+      "Reviewed",
+      "Validated & Released",
+      "Rejected",
+    ]);
+    fireEvent.click(screen.getByRole("option", { name: "Reviewed" }));
+    fireEvent.click(screen.getByTestId("esig-log-apply-filters"));
+    expect(lastLogUrl()).toContain("meaning=REVIEWED");
+  });
+
+  test("names each subject type in the filter", async () => {
+    mockEndpoints();
+    renderPage();
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: /Subject Type/ }),
+    );
+
+    expect(
+      screen.getByRole("option", { name: "Validation batch" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: "VALIDATION_BATCH" }),
+    ).not.toBeInTheDocument();
   });
 });
