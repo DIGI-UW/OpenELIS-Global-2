@@ -2,6 +2,7 @@ package org.openelisglobal.esig.service;
 
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Map;
 import org.openelisglobal.common.service.BaseObjectService;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
 import org.openelisglobal.esig.valueholder.EsigFirstUseCertification;
@@ -125,6 +126,15 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
     /** Count for the search with typed text. */
     long countSearchSignatures(Timestamp startDate, Timestamp endDate, Long signerId, SignatureMeaning meaning,
             String recordType, String text);
+
+    /**
+     * What each signature was given on, in words, by signature id (OGC-1496). A
+     * result, analysis or validation signature names the test and lab number of the
+     * analysis it records, or, for a validation whose sign-offs show it covered
+     * several results, their count and lab numbers. Other signatures name the kind
+     * of record and its id.
+     */
+    Map<Long, String> describeSubjects(List<ElectronicSignature> signatures);
 
     // ========================
     // First-Use Certification

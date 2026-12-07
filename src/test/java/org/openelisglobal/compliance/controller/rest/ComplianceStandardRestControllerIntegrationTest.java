@@ -287,6 +287,40 @@ public class ComplianceStandardRestControllerIntegrationTest extends BaseWebCont
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
     }
 
+    // The service's get throws for an unknown id, so each of these used to answer
+    // 500 instead of reaching its not-found branch.
+    @Test
+    public void testArchiveStandard_withNonExistentId_shouldReturn404() throws Exception {
+        mockMvc.perform(post("/rest/compliance/standards/{id}/archive", "99996").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void testCopyStandard_withNonExistentId_shouldReturn404() throws Exception {
+        mockMvc.perform(post("/rest/compliance/standards/{id}/copy", "99996").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void testGetLinkedTests_withNonExistentId_shouldReturn404() throws Exception {
+        mockMvc.perform(get("/rest/compliance/standards/{id}/linked-tests", "99996").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void testCreateParameterGroup_withNonExistentStandard_shouldReturn404() throws Exception {
+        mockMvc.perform(post("/rest/compliance/standards/{id}/parameter-groups", "99996")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Group\",\"sortOrder\":1,\"isMandatory\":false}")
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void testDeleteParameterGroup_withNonExistentGroup_shouldReturn404() throws Exception {
+        mockMvc.perform(delete("/rest/compliance/standards/{id}/parameter-groups/{groupId}", "30001", "99996")
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
+    }
+
     @Test
     public void testPagination_withMaxIntegerValues_shouldHandleGracefully() throws Exception {
         MvcResult result = mockMvc
