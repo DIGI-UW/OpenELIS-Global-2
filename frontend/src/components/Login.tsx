@@ -163,9 +163,15 @@ function Login(props: LoginProps) {
     }
   }, [shouldAutoRedirectToSaml]);
 
-  useEffect(() => {
-    firstInput?.current?.focus();
+  const showsFormLogin = configurationProperties?.useFormLogin == "true";
 
+  useEffect(() => {
+    if (showsFormLogin) {
+      firstInput?.current?.focus();
+    }
+  }, [showsFormLogin]);
+
+  useEffect(() => {
     // Poll every 10s, but skip polling while the user is actively typing.
     // Using a ref (not state) keeps a single stable interval alive across renders.
     const interval = setInterval(() => {
@@ -403,7 +409,7 @@ function Login(props: LoginProps) {
                               <FormattedMessage id="login.title" />
                             </Heading>
                           </FormLabel>
-                          {configurationProperties?.useFormLogin == "true" && (
+                          {showsFormLogin && (
                             <>
                               <TextInput
                                 id="loginName"
