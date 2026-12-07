@@ -54,6 +54,7 @@ export const REFERENCE_DEFINITIONS = {
         key: "susceptibilityProtocol",
         label: "microbiology.m6.protocol",
         type: "select",
+        required: true,
         defaultValue: "GENERAL",
         options: ["GENERAL", "TB", "NTM"].map((value) =>
           option(value, `microbiology.m6.protocol.${value}`),

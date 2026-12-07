@@ -1,5 +1,6 @@
 import CaseAttachmentNotes from "./CaseAttachmentNotes";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
+import useSiteDateFormat from "../common/useSiteDateFormat";
 import AmendmentHistoryPanel from "./AmendmentHistoryPanel";
 import CriticalCommunicationPanel from "./CriticalCommunicationPanel";
 import CaseNonconformancePanel from "./CaseNonconformancePanel";
@@ -342,6 +343,8 @@ export default function CaseTestingWorkspace({
     [],
   );
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
+  const { formatIsoDate } = useSiteDateFormat();
   const t = (id, values) => intl.formatMessage({ id }, values);
   const [tests, setTests] = useState([]);
   const [timeline, setTimeline] = useState([]);
@@ -644,11 +647,7 @@ export default function CaseTestingWorkspace({
                   <TableCell>
                     {test.performedByDisplay || t("not.available")}
                     {test.performedAt && (
-                      <p>
-                        {intl.formatDate(
-                          new Date(`${test.performedAt}T12:00:00`),
-                        )}
-                      </p>
+                      <p>{formatIsoDate(test.performedAt)}</p>
                     )}
                   </TableCell>
                   <TableCell>
@@ -1031,9 +1030,7 @@ export default function CaseTestingWorkspace({
                   )
                   .map((item) => (
                     <TableRow key={item.id}>
-                      <TableCell>
-                        {labTimestamp(intl, item.occurredAt)}
-                      </TableCell>
+                      <TableCell>{labTimestamp(item.occurredAt)}</TableCell>
                       <TableCell>{item.performedByDisplay}</TableCell>
                       <TableCell>
                         {t(
