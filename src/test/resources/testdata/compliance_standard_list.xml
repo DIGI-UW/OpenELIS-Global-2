@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dataset>
+
+    <!-- Five standards whose names, issuing bodies, regions, statuses, effective
+        dates and sample types differ, so each list filter and each sort column of
+        the Compliance Standards list picks out its own rows. -->
+
+    <compliance_standard id="40001"
+        fhir_uuid="7c1f6a2e-4001-4a6b-9a51-000000040001"
+        name="Drinking Water Standard" version="1"
+        issuing_body="Ministry of Health" regulation_number="MOH-DW-1"
+        country_region="Kenya" status="ACTIVE" effective_date="2024-01-01"
+        sys_user_id="1" last_updated="2024-01-01 10:00:00.000" />
+    <compliance_standard id="40002"
+        fhir_uuid="7c1f6a2e-4002-4a6b-9a51-000000040002"
+        name="Wastewater Effluent" version="2"
+        issuing_body="Environment Agency" regulation_number="EA-WW-7"
+        country_region="Uganda" status="DRAFT" effective_date="2023-06-01"
+        sys_user_id="1" last_updated="2024-01-01 10:00:00.000" />
+    <compliance_standard id="40003"
+        fhir_uuid="7c1f6a2e-4003-4a6b-9a51-000000040003" name="Bottled water"
+        version="3" issuing_body="Bureau of Standards"
+        regulation_number="BS 100%" country_region="Kenya" status="ARCHIVED"
+        effective_date="2022-01-01" sys_user_id="1"
+        last_updated="2024-01-01 10:00:00.000" />
+    <compliance_standard id="40004"
+        fhir_uuid="7c1f6a2e-4004-4a6b-9a51-000000040004"
+        name="Food Safety Code" version="1" issuing_body="Ministry of Health"
+        regulation_number="MOH-FS-2" country_region="Tanzania"
+        status="SUPERSEDED" effective_date="2021-03-15" sys_user_id="1"
+        last_updated="2024-01-01 10:00:00.000" />
+    <compliance_standard id="40005"
+        fhir_uuid="7c1f6a2e-4005-4a6b-9a51-000000040005" name="Air Quality"
+        version="1" issuing_body="Environment Agency"
+        regulation_number="EA-AQ-1" country_region="Uganda" status="ACTIVE"
+        effective_date="2025-02-01" sys_user_id="1"
+        last_updated="2024-01-01 10:00:00.000" />
+
+    <compliance_standard_sample_type
+        standard_id="40001" sample_type="Water" />
+    <compliance_standard_sample_type
+        standard_id="40002" sample_type="Wastewater" />
+    <compliance_standard_sample_type
+        standard_id="40003" sample_type="Water" />
+    <compliance_standard_sample_type
+        standard_id="40003" sample_type="Food" />
+    <compliance_standard_sample_type
+        standard_id="40004" sample_type="Food" />
+
+</dataset>
