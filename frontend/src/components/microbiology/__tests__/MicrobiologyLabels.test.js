@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createIntl, createIntlCache } from "react-intl";
-import { formatMicrobiologyEnum } from "../MicrobiologyLabels";
+import {
+  formatMicrobiologyActivityNote,
+  formatMicrobiologyEnum,
+} from "../MicrobiologyLabels";
 import messages from "../../../languages/en.json";
 
 const intl = createIntl({ locale: "en", messages }, createIntlCache());
@@ -18,5 +21,42 @@ describe("formatMicrobiologyEnum", () => {
     ]) {
       expect(formatMicrobiologyEnum(value, intl)).toMatch(/^Partial/);
     }
+  });
+});
+
+describe("formatMicrobiologyActivityNote", () => {
+  const french = createIntl(
+    {
+      locale: "fr",
+      messages: {
+        ...messages,
+        "microbiology.case.timeline.testOnSpecimen": "{test} sur {specimen}",
+      },
+    },
+    createIntlCache(),
+  );
+  it("formats a request note from its structured test and specimen", () => {
+    for (const activityType of ["REQUEST_OWNED", "REQUEST_FULFILLED"]) {
+      const activity = {
+        activityType,
+        note: "Urine culture on Urine",
+        structuredData: JSON.stringify({
+          requestId: "7",
+          testName: "Urine culture",
+          specimen: "Urine",
+        }),
+      };
+      expect(formatMicrobiologyActivityNote(activity, french)).toBe(
+        "Urine culture sur Urine",
+      );
+    }
+  });
+  it("keeps the stored note for a request recorded without names", () => {
+    const activity = {
+      activityType: "REQUEST_OWNED",
+      note: "41",
+      structuredData: JSON.stringify({ requestId: "41" }),
+    };
+    expect(formatMicrobiologyActivityNote(activity, french)).toBe("41");
   });
 });

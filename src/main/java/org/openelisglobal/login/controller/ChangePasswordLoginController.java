@@ -85,6 +85,8 @@ public class ChangePasswordLoginController extends BaseController {
             Optional<LoginUser> matchedLogin = loginService.getValidatedLogin(form.getLoginName(), form.getPassword());
             if (!matchedLogin.isPresent()) {
                 result.reject("login.error.password.current.incorrect");
+            } else if (form.getPassword().equals(form.getNewPassword())) {
+                result.reject("login.error.password.reuse");
             } else {
                 login = matchedLogin.get();
                 // update fields of login before validating again
