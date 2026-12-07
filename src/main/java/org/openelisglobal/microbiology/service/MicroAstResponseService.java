@@ -54,9 +54,15 @@ public class MicroAstResponseService {
         for (MicroAstReading reading : astService.getReadingsForRun(run.getId())) {
             form.readings.add(toReadingForm(reading, overrideHistory));
         }
+        Set<String> live = form.readings.stream().map(reading -> reading.id).collect(Collectors.toSet());
+        Set<String> current = astService.latestReadings(run.getId()).stream().map(MicroAstReading::getId)
+                .collect(Collectors.toSet());
         Map<String, String> userDisplayById = new java.util.HashMap<>();
         for (MicroAstReading reading : astService.getReadingHistoryForRun(run.getId())) {
             MicroAstReadingForm entry = toReadingForm(reading, overrideHistory);
+            entry.historyStatus = reading.getEnteredInErrorAt() != null ? "ENTERED_IN_ERROR"
+                    : current.contains(reading.getId()) ? "CURRENT"
+                            : live.contains(reading.getId()) ? "REPLACED" : "VOIDED";
             if (reading.getEnteredInErrorAt() != null) {
                 entry.enteredInErrorAt = reading.getEnteredInErrorAt();
                 entry.enteredInErrorBy = reading.getEnteredInErrorBy();

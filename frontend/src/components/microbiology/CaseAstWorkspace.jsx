@@ -714,6 +714,10 @@ export default function CaseAstWorkspace({
                               {reading.units}
                             </>
                           );
+                          const superseded = ["REPLACED", "VOIDED"].includes(
+                            reading.historyStatus,
+                          );
+                          const Interpretation = superseded ? "small" : "span";
                           return reading.enteredInErrorAt ? (
                             <p key={reading.id}>
                               <s>{value}</s> · {t("enteredInError")}:{" "}
@@ -724,8 +728,22 @@ export default function CaseAstWorkspace({
                           ) : (
                             <div key={reading.id}>
                               <p>
+                                {superseded && (
+                                  <>
+                                    <strong>
+                                      {t(
+                                        `historyStatus.${reading.historyStatus}`,
+                                      )}
+                                    </strong>{" "}
+                                    ·{" "}
+                                  </>
+                                )}
                                 {value} ·{" "}
-                                {t(`interpretation.${reading.interpretation}`)}{" "}
+                                <Interpretation>
+                                  {t(
+                                    `interpretation.${reading.interpretation}`,
+                                  )}
+                                </Interpretation>{" "}
                                 · {labTimestamp(reading.createdAt)}
                               </p>
                               {reading.overrideHistory.map((event) => (

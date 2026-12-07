@@ -13561,6 +13561,8 @@
   "microbiology.m6.manual": "Manual interpretation",
   "microbiology.m6.breakpoint": "Breakpoint standard",
   "microbiology.m6.history": "Reading and interpretation history",
+  "microbiology.m6.historyStatus.REPLACED": "Replaced",
+  "microbiology.m6.historyStatus.VOIDED": "Voided by a later correction",
   "microbiology.m6.resolution": "Supervisor resolution",
   "microbiology.m6.save": "Save",
   "microbiology.m6.cancel": "Cancel",

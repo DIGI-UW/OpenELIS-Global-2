@@ -32,5 +32,6 @@ public class MicroAstReadingForm {
     public String enteredInErrorBy;
     public String enteredInErrorByDisplay;
     public String enteredInErrorReason;
+    public String historyStatus;
     public List<MicroAstOverrideEventForm> overrideHistory = new ArrayList<>();
 }
