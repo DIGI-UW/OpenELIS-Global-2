@@ -488,6 +488,34 @@ public class AnalyzerResultsAcceptHoldIntegrationTest extends BaseWebContextSens
     }
 
     @org.junit.Test
+    public void acceptedTextIsHeldAndSavesNothingEvenWhenItNamesOneOfTheTestsAnswers() {
+        jdbc.update("INSERT INTO clinlims.dictionary (id, dict_entry, is_active, lastupdated) VALUES"
+                + " (97411, 'MTB DETECTED 1740', 'Y', NOW()), (97412, 'MTB NOT DETECTED 1740', 'Y', NOW())");
+        jdbc.update("INSERT INTO clinlims.test_result (id, test_id, tst_rslt_type, value, is_active, sort_order,"
+                + " lastupdated) VALUES (97341, ?, 'D', '97411', true, 1, NOW()),"
+                + " (97342, ?, 'D', '97412', true, 2, NOW())", MULTI_TYPE_TEST, MULTI_TYPE_TEST);
+        jdbc.update("UPDATE clinlims.analyzer_results SET result = 'MTB NOT DETECTED 1740', test_result_type = 'A'"
+                + " WHERE id = ?::numeric", stagedRowId);
+        AnalyzerResultItem item = acceptedItem();
+        item.setResult("MTB NOT DETECTED 1740");
+        item.setTypeOfSampleId(String.valueOf(TYPE_B));
+
+        acceptService.acceptAndPersist(List.of(item), "1");
+        entityManager.flush();
+
+        java.util.Map<String, Object> staged = jdbc.queryForMap(
+                "SELECT read_only, import_issue_reason FROM clinlims.analyzer_results WHERE id = ?::numeric",
+                stagedRowId);
+        assertEquals("the row is held for mapping", Boolean.TRUE, staged.get("read_only"));
+        assertEquals(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE, staged.get("import_issue_reason"));
+        assertEquals("no answer was stored in its place", Integer.valueOf(0), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.sample WHERE accession_number = ?", Integer.class, ACCESSION));
+        assertEquals("the reviewer is told why it stayed",
+                java.util.Map.of(stagedRowId, AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE),
+                acceptService.stillInReview(List.of(item)));
+    }
+
+    @org.junit.Test
     public void aRerunThatReplacesAResultTakesTheComponentsCurrentDigits() {
         aNumberOnAComponentIsSavedWithTheComponentsDigits();
         jdbc.update("UPDATE clinlims.test_result_component SET reporting_decimal_places = 3 WHERE id = 'c-log-1145'");
