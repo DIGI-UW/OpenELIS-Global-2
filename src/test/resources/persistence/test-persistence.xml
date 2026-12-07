@@ -16,6 +16,7 @@
         <class>org.openelisglobal.security.converter.EncryptionConverter</class>
 
         <!-- entities -->
+        <class>org.openelisglobal.common.valueholder.AccessionNumberInfo</class>
         <class>org.openelisglobal.menu.valueholder.Menu</class>
         <class>org.openelisglobal.localization.valueholder.Localization</class>
         <class>org.openelisglobal.localization.valueholder.LocalizationValue</class>
@@ -161,6 +162,7 @@
         <class>org.openelisglobal.notification.valueholder.NotificationLogAttempt</class>
         <class>org.openelisglobal.delivery.valueholder.DeliveryChannel</class>
         <class>org.openelisglobal.notifications.entity.Notification</class>
+        <class>org.openelisglobal.notifications.entity.NotificationSubscriptions</class>
 
         <!-- Dictionary entities (required by NoteBook.type relationship) -->
         <class>org.openelisglobal.dictionary.valueholder.Dictionary</class>
