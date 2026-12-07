@@ -7,6 +7,10 @@ import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import nl.martijndwars.webpush.PushService;
 import org.apache.http.HttpResponse;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
@@ -21,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +45,8 @@ public class NotificationRestController extends BaseRestController {
     @Autowired
     private ConfigurableEnvironment env;
 
+    long pushTimeoutSeconds = 10;
+
     @Autowired
     public NotificationRestController(NotificationDAO notificationDAO, SystemUserService systemUserService,
             NotificationSubscriptionDAO notificationSubscriptionDAO) {
@@ -49,6 +56,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @GetMapping("/notifications/all")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<Notification> getNotifications() {
         return notificationDAO.getNotifications();
     }
@@ -60,6 +68,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @PostMapping("/notification/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<?> saveNotification(@PathVariable String userId, @RequestBody Notification notification) {
         try {
             // Set user and created date
@@ -86,14 +95,13 @@ public class NotificationRestController extends BaseRestController {
 
         NotificationSubscriptions ns;
         try {
-            // Get notification subscription by userId
             ns = notificationSubscriptionDAO.getNotificationSubscriptionByUserId(Long.valueOf(userId));
             if (ns == null) {
-                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Subscription not found for userId: " + userId);
+                return ResponseEntity.ok().body("Notification saved; the user has no device subscribed to push");
             }
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Failed to retrieve notification subscription: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body("Notification saved; its push subscription could not be read: " + e.getMessage());
         }
 
         try {
@@ -118,17 +126,44 @@ public class NotificationRestController extends BaseRestController {
             nl.martijndwars.webpush.Notification webPushNotification = new nl.martijndwars.webpush.Notification(
                     ns.getPfEndpoint(), ns.getPfP256dh(), ns.getPfAuth(), payloadJson);
 
-            // Send push notification
-            HttpResponse response = pushService.send(webPushNotification);
-
-            return ResponseEntity.ok()
-                    .body("Push notification sent successfully. Response: " + response.getStatusLine());
+            return deliver(pushService.sendAsync(webPushNotification));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Failed to send push notification: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body("Notification saved; it could not be sent to the user's device: " + e.getMessage());
         }
     }
 
+    /**
+     * The push service's answer, waited for at most {@link #pushTimeoutSeconds}: a
+     * push service that accepts the connection and never answers would otherwise
+     * hold the request until the proxy gives up, and the sender would never learn
+     * the message did not reach the device. The notification is already saved.
+     */
+    ResponseEntity<String> deliver(Future<HttpResponse> sending) throws InterruptedException {
+        try {
+            HttpResponse response = sending.get(pushTimeoutSeconds, TimeUnit.SECONDS);
+            int status = response.getStatusLine().getStatusCode();
+            if (status >= 200 && status < 300) {
+                return ResponseEntity.ok().body("Push notification sent: " + response.getStatusLine());
+            }
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body("Notification saved; the push service refused it: " + response.getStatusLine());
+        } catch (TimeoutException e) {
+            sending.cancel(true);
+            return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(
+                    "Notification saved; the push service did not answer within " + pushTimeoutSeconds + " seconds");
+        } catch (ExecutionException e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(
+                    "Notification saved; it could not be sent to the user's device: " + e.getCause().getMessage());
+        }
+    }
+
+    /**
+     * The endpoint of the user's push subscription, or an empty object for a user
+     * who has not subscribed: the notifications panel asks on every opening to tell
+     * this browser's subscription from another's, and not being subscribed is an
+     * answer, not an error. The subscription's keys stay on the server.
+     */
     @GetMapping("/notification/pnconfig")
     public ResponseEntity<?> getSubscriptionDetails(HttpServletRequest request) {
         String sysUserId = getSysUserId(request);
@@ -136,16 +171,25 @@ public class NotificationRestController extends BaseRestController {
                 .getNotificationSubscriptionByUserId(Long.valueOf(sysUserId));
 
         if (ns == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Subscription not found");
+            return ResponseEntity.ok().body(Map.of());
         }
 
-        return ResponseEntity.ok().body(ns);
+        return ResponseEntity.ok().body(Map.of("pfEndpoint", ns.getPfEndpoint()));
 
     }
 
     @PutMapping("/notification/markasread/{id}")
     public ResponseEntity<?> markNotificationAsRead(@PathVariable String id) {
-        Notification notification = notificationDAO.getNotificationById(Long.parseLong(id));
+        long notificationId;
+        try {
+            notificationId = Long.parseLong(id);
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body("Invalid notification id");
+        }
+        Notification notification = notificationDAO.getNotificationById(notificationId);
+        if (notification == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Notification not found");
+        }
         notification.setReadAt(OffsetDateTime.now());
         notificationDAO.updateNotification(notification);
         return ResponseEntity.ok().body("Notification updated successfully");
@@ -159,6 +203,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @GetMapping("/systemusers")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<SystemUser> getSystemUsers() {
         return notificationDAO.getSystemUsers();
     }
@@ -205,7 +250,7 @@ public class NotificationRestController extends BaseRestController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Subscription not found");
         }
 
-        notificationSubscriptionDAO.delete(ns);
+        notificationSubscriptionDAO.deleteByUserId(Long.valueOf(sysUserId));
 
         return ResponseEntity.ok().body("Unsubscribed successfully");
     }

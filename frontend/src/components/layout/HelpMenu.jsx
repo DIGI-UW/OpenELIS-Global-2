@@ -4,13 +4,24 @@ import { HeaderGlobalAction, HeaderPanel } from "@carbon/react";
 import { Close, Help } from "@carbon/icons-react";
 import { getFromOpenElisServer } from "../utils/Utils";
 
-// Default when the kill-switch property is absent (FRS AC 12). "false" (any
-// casing) restores the legacy out-of-app manual URL; anything else, including
-// a missing property, routes the Manual button through the in-app viewer.
-const parseUseInAppManual = (raw) => {
-  if (raw === undefined || raw === null || raw === "") return true;
-  return String(raw).toLowerCase() !== "false";
-};
+function webUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value, window.location.origin);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+// The Manual button opens the in-app viewer only when a site sets
+// org.openelisglobal.help.manual.useInApp=true (any casing); otherwise it
+// keeps opening the configured manual URL, so a site upgraded before its help
+// content is generated never gets an empty help tab.
+const parseUseInAppManual = (raw) =>
+  String(raw ?? "")
+    .trim()
+    .toLowerCase() === "true";
 
 const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   const intl = useIntl();
@@ -19,8 +30,8 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
     tutorials: "",
     "release-notes": "",
   });
-  const [useInAppManual, setUseInAppManual] = useState(true);
-  const [error, setError] = useState(null);
+  const [useInAppManual, setUseInAppManual] = useState(false);
+  const [, setError] = useState(null);
   const panelRef = useRef(null);
   const buttonRef = useRef(null);
 
@@ -45,10 +56,11 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
       }
 
       setHelpUrls({
-        manual: properties["org.openelisglobal.help.manual.url"] || "",
-        tutorials: properties["org.openelisglobal.help.tutorials.url"] || "",
-        "release-notes":
-          properties["org.openelisglobal.help.release-notes.url"] || "",
+        manual: webUrl(properties["org.openelisglobal.help.manual.url"]),
+        tutorials: webUrl(properties["org.openelisglobal.help.tutorials.url"]),
+        "release-notes": webUrl(
+          properties["org.openelisglobal.help.release-notes.url"],
+        ),
       });
       setUseInAppManual(
         parseUseInAppManual(
@@ -87,8 +99,7 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   }, [helpOpen, handlePanelToggle]);
 
   // Opens the help URL in a new window and then closes the help panel.
-  // "manual" is routed through the in-app viewer at /help unless the operator
-  // has set org.openelisglobal.help.manual.useInApp=false (FRS AC 12).
+  // "manual" goes to the in-app viewer at /help when the site opted in.
   const openHelp = (type) => {
     if (type === "manual" && useInAppManual) {
       window.open("/help", "_blank");
@@ -97,7 +108,7 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
     }
     const url = helpUrls[type];
     if (url) {
-      window.open(url, "_blank");
+      window.open(url, "_blank", "noopener,noreferrer");
       handlePanelToggle("");
     }
   };
@@ -138,6 +149,9 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
                   gap: "0.75rem",
                   color: "white",
                 }}
+                disabled={
+                  !(helpUrls[type] || (type === "manual" && useInAppManual))
+                }
                 onClick={() => openHelp(type)}
                 onMouseEnter={(e) =>
                   (e.target.style.background = "rgba(255,255,255,0.15)")

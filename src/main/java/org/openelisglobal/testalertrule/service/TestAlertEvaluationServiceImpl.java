@@ -2,16 +2,25 @@ package org.openelisglobal.testalertrule.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.apache.commons.text.StringEscapeUtils;
 import org.openelisglobal.alert.service.AlertService;
 import org.openelisglobal.alert.valueholder.AlertSeverity;
 import org.openelisglobal.alert.valueholder.AlertType;
+import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.util.StringUtil;
+import org.openelisglobal.dictionary.service.DictionaryService;
+import org.openelisglobal.dictionary.valueholder.Dictionary;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.service.sender.AsyncNotificationDispatcher;
 import org.openelisglobal.notification.valueholder.EmailNotification;
 import org.openelisglobal.notification.valueholder.NotificationRecipientType;
@@ -24,15 +33,20 @@ import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
+import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.resultvalidation.util.ValidationSignals;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.role.valueholder.Role;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
+import org.openelisglobal.testresult.service.TestResultService;
+import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 @Service
 public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationService {
@@ -63,15 +77,30 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
     @Autowired
     private SampleHumanService sampleHumanService;
 
-    // Sends SMS/Email off the request thread so the result-entry response isn't
-    // blocked on SMTP / SMS-gateway calls (same async behavior as the default
-    // test-notification flow).
+    @Autowired
+    private AnalysisService analysisService;
+
     @Autowired
     private AsyncNotificationDispatcher asyncNotificationDispatcher;
+
+    @Autowired
+    private TestResultService testResultService;
+
+    @Autowired
+    private DictionaryService dictionaryService;
+
+    @Autowired
+    private UserRoleService userRoleService;
 
     @Override
     @Transactional
     public void evaluateAndDispatch(Result result, String sysUserId) {
+        evaluateAndDispatch(result, sysUserId, new HashSet<>());
+    }
+
+    @Override
+    @Transactional
+    public void evaluateAndDispatch(Result result, String sysUserId, Set<String> raised) {
         if (result == null || result.getAnalysis() == null) {
             return;
         }
@@ -79,17 +108,56 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         if (test == null) {
             return;
         }
-        // the number drives the rules; what the technologist wrote is what a
-        // person reads in the alert
+        // the number drives the rules; the critical alert shows what the
+        // technologist wrote
         String value = result.getValue();
-        String writtenValue = result.getEnteredValue();
         boolean critical = isCriticalValue(result, value);
         if (critical) {
-            recordCriticalResultAlert(result, test, writtenValue);
+            recordCriticalResultAlert(result, test,
+                    "D".equals(result.getResultType()) ? answerLabel(result) : result.getEnteredValue());
         }
+        for (TestAlertRule rule : matchingRules(result, test, critical)) {
+            String message = message(rule, test, result);
+            if (raised.add(result.getAnalysis().getId() + "|" + alertKey(rule, result, message))) {
+                dispatchHeader(rule, message, sysUserId);
+            }
+        }
+    }
+
+    @Override
+    @TransactionalEventListener
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void dispatchFinalized(ResultsValidatedEvent event) {
+        for (Long analysisId : event.analysisIds()) {
+            try {
+                Analysis analysis = analysisService.get(String.valueOf(analysisId));
+                Test test = analysis == null ? null : analysis.getTest();
+                if (test == null) {
+                    continue;
+                }
+                Set<String> sent = new HashSet<>();
+                for (Result result : resultService.getResultsByAnalysis(analysis)) {
+                    boolean critical = isCriticalValue(result, result.getValue());
+                    for (TestAlertRule rule : matchingRules(result, test, critical)) {
+                        String message = message(rule, test, result);
+                        if (sent.add(alertKey(rule, result, message))) {
+                            dispatchExternal(rule,
+                                    MessageUtil.getMessage("notification.testAlert.subject", testName(test)), message,
+                                    result);
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                LogEvent.logError(e);
+            }
+        }
+    }
+
+    private List<TestAlertRule> matchingRules(Result result, Test test, boolean critical) {
+        List<TestAlertRule> matching = new ArrayList<>();
         List<TestAlertRule> rules = alertRuleService.getByTestId(test.getId());
         if (rules == null || rules.isEmpty()) {
-            return;
+            return matching;
         }
         for (TestAlertRule rule : rules) {
             if (!Boolean.TRUE.equals(rule.getEnabled())) {
@@ -101,16 +169,26 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             if (!ruleResultScope.matches(result, rule.getComponentId(), rule.getSampleTypeId())) {
                 continue;
             }
-            if (!matches(rule, result, value, critical)) {
+            if (!matches(rule, result, result.getValue(), critical)) {
                 continue;
             }
-            String testName = test.getLocalizedName() != null ? test.getLocalizedName() : test.getName();
-            String subject = "Test alert: " + testName;
-            String message = "[ALERT: " + rule.getName() + "] " + testName
-                    + (writtenValue != null ? " result " + writtenValue : "");
-            dispatchHeader(rule, message, sysUserId);
-            dispatchExternal(rule, subject, message, result);
+            matching.add(rule);
         }
+        return matching;
+    }
+
+    private String testName(Test test) {
+        return test.getLocalizedName() != null ? test.getLocalizedName() : test.getName();
+    }
+
+    private String message(TestAlertRule rule, Test test, Result result) {
+        return MessageUtil.getMessage("notification.testAlert.message", new String[] { rule.getName(), testName(test),
+                StringEscapeUtils.unescapeHtml4(resultService.formatResultForDisplay(result, true)) });
+    }
+
+    private String answerLabel(Result result) {
+        Dictionary answer = dictionaryService.getDictionaryById(result.getValue());
+        return answer == null ? result.getValue() : answer.getLocalizedName();
     }
 
     private boolean matches(TestAlertRule rule, Result result, String value, boolean critical) {
@@ -138,15 +216,9 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      * Whether the recorded value is the value the rule names.
      *
      * <p>
-     * A numeric result is stored to the test's significant digits, so 200 entered
-     * on a two-digit test is persisted as "200.00". A rule authored for 200 holds
-     * the string the user typed, and comparing the two as text says they differ.
-     *
-     * <p>
-     * This is why the rule appeared to work on a new result and not on an edited
-     * one: entering a value posts the characters typed, while editing one posts
-     * what the field was showing — the formatted value. Same measurement, same
-     * rule, two spellings of the number. A numeric rule is about the number.
+     * Numeric equality ignores equivalent trailing zeros ("200" and "200.00").
+     * Historical results may contain reporting padding; a rule is about the
+     * clinical number rather than its text representation.
      *
      * <p>
      * The rule's value may itself be written in scientific notation, the way the
@@ -198,15 +270,23 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
     /**
      * OGC-1022 (R3) — a numeric value outside the authored critical bounds of the
      * patient-conditional result limit. POSITIVE_INFINITY is the "not authored"
-     * sentinel for both bounds, so tests without critical bounds never fire.
+     * sentinel for both bounds, so tests without critical bounds never fire. A
+     * coded value is critical when the catalog marks its answer critical.
      */
     private boolean isCriticalValue(Result result, String value) {
-        if (value == null || value.isBlank() || !"N".equals(result.getResultType())) {
+        if (value == null || value.isBlank()) {
             return false;
         }
         try {
-            double numeric = Double.parseDouble(value);
             Analysis analysis = result.getAnalysis();
+            if ("D".equals(result.getResultType())) {
+                String componentId = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
+                return testResultService.isCriticalAnswer(analysis.getTest().getId(), componentId, value);
+            }
+            if (!"N".equals(result.getResultType())) {
+                return false;
+            }
+            double numeric = Double.parseDouble(value);
             Patient patient = sampleHumanService.getPatientForSample(analysis.getSampleItem().getSample());
             ResultLimit limit = resultLimitService.getResultLimitForResult(analysis, result, patient);
             return ValidationSignals.isCritical(limit, numeric);
@@ -228,7 +308,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         try {
             Analysis analysis = result.getAnalysis();
             String accession = analysis.getSampleItem().getSample().getAccessionNumber();
-            String testName = test.getLocalizedName() != null ? test.getLocalizedName() : test.getName();
+            String testName = testName(test);
             String message = testName + " result " + value + " is a critical value (order " + accession + ")";
             Map<String, String> context = new LinkedHashMap<>();
             context.put("accessionNumber", accession);
@@ -242,20 +322,46 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         }
     }
 
+    /**
+     * One alert of a rule about one component's answer: the selections of a
+     * multi-select answer share its message, so they raise it once.
+     */
+    private String alertKey(TestAlertRule rule, Result result, String message) {
+        return rule.getId() + "|" + ruleResultScope.componentIdOf(result) + "|" + message;
+    }
+
+    /**
+     * The role's members and the user who saved the result, each once: the user
+     * always sees the alert in-app, and a user in the role sees it a single time.
+     */
     private void dispatchHeader(TestAlertRule rule, String message, String sysUserId) {
-        if (notBlank(rule.getNotifyRoleId())) {
+        Set<String> recipients = new LinkedHashSet<>(roleMembers(rule));
+        if (notBlank(sysUserId)) {
+            recipients.add(sysUserId);
+        }
+        for (String userId : recipients) {
             try {
-                Role role = roleService.get(rule.getNotifyRoleId());
-                if (role != null && role.getName() != null) {
-                    headerNotificationService.notifyRole(role.getName(), message);
-                }
+                headerNotificationService.notifyUser(userId, message);
             } catch (RuntimeException e) {
                 LogEvent.logError(e);
             }
         }
-        // Always surface to the validating user so the alert is visible in-app.
-        if (notBlank(sysUserId)) {
-            headerNotificationService.notifyUser(sysUserId, message);
+    }
+
+    private List<String> roleMembers(TestAlertRule rule) {
+        if (!notBlank(rule.getNotifyRoleId())) {
+            return List.of();
+        }
+        try {
+            Role role = roleService.get(rule.getNotifyRoleId());
+            if (role == null || role.getName() == null) {
+                return List.of();
+            }
+            List<String> members = userRoleService.getUserIdsForRole(role.getName());
+            return members == null ? List.of() : members;
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return List.of();
         }
     }
 

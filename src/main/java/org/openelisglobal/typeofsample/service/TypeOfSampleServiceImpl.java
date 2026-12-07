@@ -130,6 +130,14 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
 
     @Override
     @Transactional(readOnly = true)
+    public int countTestsBySampleTypeId(String sampleTypeId) {
+        // Counts include every assignment, without loading and sorting each test's
+        // localized catalog metadata just to obtain the list size.
+        return typeOfSampleTestService.getTypeOfSampleTestsForSampleType(sampleTypeId).size();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public TypeOfSample getTransientTypeOfSampleById(String id) {
         return baseObjectDAO.getTypeOfSampleById(id);
     }
@@ -214,6 +222,7 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
         typeOfSampleIdToNameMap = null;
         typeOfSampleWellKnownNameToIdMap = null;
         testIdToTypeOfSampleMap = null;
+        panelIdToTypeOfSampleMap = null;
     }
 
     private synchronized void createTypeOfSampleIdentityMap() {
@@ -261,6 +270,9 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
     @Transactional(readOnly = true)
     public synchronized List<TypeOfSample> getTypeOfSampleForPanelId(String id) {
         if (panelIdToTypeOfSampleMap == null) {
+            if (typeOfSampleIdtoTypeOfSampleMap == null) {
+                createTypeOfSampleIdentityMap();
+            }
             panelIdToTypeOfSampleMap = new HashMap<>();
 
             List<Panel> panels = panelService.getAllActivePanels();
@@ -270,8 +282,16 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
                         .getTypeOfSamplePanelsForPanel(panel.getId());
                 List<TypeOfSample> typeOfSampleList = new ArrayList<>();
                 for (TypeOfSamplePanel typeOfSamplePanel : typeOfSamplePanels) {
-                    typeOfSampleList.add(typeOfSampleIdtoTypeOfSampleMap
-                            .get(baseObjectDAO.getTypeOfSampleById(typeOfSamplePanel.getTypeOfSampleId()).getId()));
+                    TypeOfSample loaded = baseObjectDAO.getTypeOfSampleById(typeOfSamplePanel.getTypeOfSampleId());
+                    if (loaded == null) {
+                        continue;
+                    }
+                    TypeOfSample typeOfSample = typeOfSampleIdtoTypeOfSampleMap.get(loaded.getId());
+                    if (typeOfSample == null) {
+                        typeOfSample = loaded;
+                        typeOfSampleIdtoTypeOfSampleMap.put(loaded.getId(), loaded);
+                    }
+                    typeOfSampleList.add(typeOfSample);
                 }
                 panelIdToTypeOfSampleMap.put(panel.getId(), typeOfSampleList);
             }

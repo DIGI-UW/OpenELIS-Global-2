@@ -25,6 +25,8 @@ import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.program.controller.cytology.CytologySampleForm;
 import org.openelisglobal.program.dao.cytology.CytologySampleDAO;
+import org.openelisglobal.program.service.ClinicalAttachmentService;
+import org.openelisglobal.program.service.ProgramCaseAnalyses;
 import org.openelisglobal.program.valueholder.cytology.CytologySample;
 import org.openelisglobal.program.valueholder.cytology.CytologySample.CytologyStatus;
 import org.openelisglobal.result.action.util.ResultSet;
@@ -86,25 +88,17 @@ public class CytologySampleServiceImpl extends AuditableBaseObjectServiceImpl<Cy
     @Transactional
     @Override
     public List<CytologySample> searchWithStatusAndTerm(List<CytologyStatus> statuses, String searchTerm) {
-        List<CytologySample> cytologySamples = baseObjectDAO.getWithStatus(statuses);
-        if (StringUtils.isNotBlank(searchTerm)) {
-            Sample sample = sampleService.getSampleByAccessionNumber(searchTerm);
+        String term = StringUtils.trim(searchTerm);
+        if (StringUtils.isNotBlank(term)) {
+            // The search is by the order's own lab number, not the term: a dotted
+            // label carries more than the lab number.
+            Sample sample = sampleService.getSampleByAccessionNumber(term);
             if (sample != null) {
-                cytologySamples = baseObjectDAO.searchWithStatusAndAccesionNumber(statuses, searchTerm);
-            } else {
-                List<CytologySample> filteredCytologySamples = new ArrayList<>();
-                cytologySamples.forEach(cytologySample -> {
-                    Patient patient = sampleService.getPatient(cytologySample.getSample());
-                    if (patient.getPerson().getFirstName().equals(searchTerm)
-                            || patient.getPerson().getLastName().equals(searchTerm)) {
-                        filteredCytologySamples.add(cytologySample);
-                    }
-                });
-                cytologySamples = filteredCytologySamples;
+                return baseObjectDAO.searchWithStatusAndAccesionNumber(statuses, sample.getAccessionNumber());
             }
+            return baseObjectDAO.searchWithStatusAndTerm(statuses, term);
         }
-
-        return cytologySamples;
+        return baseObjectDAO.getWithStatus(statuses);
     }
 
     @Transactional
@@ -129,6 +123,22 @@ public class CytologySampleServiceImpl extends AuditableBaseObjectServiceImpl<Cy
     @Override
     public void updateWithFormValues(Integer cytologySampleId, CytologySampleForm form) {
         CytologySample cytologySample = get(cytologySampleId);
+        if (form.getSlides() != null) {
+            form.getSlides().forEach(upload -> {
+                if (!cytologySample.getSlides().stream().anyMatch(stored -> ClinicalAttachmentService
+                        .isUnchanged(upload, stored.getId(), stored.getImage(), stored.getFileType()))) {
+                    ClinicalAttachmentService.validate(upload);
+                }
+            });
+        }
+        if (form.getReports() != null) {
+            form.getReports().forEach(upload -> {
+                if (!cytologySample.getReports().stream().anyMatch(stored -> ClinicalAttachmentService
+                        .isUnchanged(upload, stored.getId(), stored.getImage(), stored.getFileType()))) {
+                    ClinicalAttachmentService.validate(upload);
+                }
+            });
+        }
         if (!GenericValidator.isBlankOrNull(form.getAssignedCytoPathologistId())) {
             cytologySample.setCytoPathologist(systemUserService.get(form.getAssignedCytoPathologistId()));
         }
@@ -231,6 +241,12 @@ public class CytologySampleServiceImpl extends AuditableBaseObjectServiceImpl<Cy
 
         logbookResultsPersistService.persistDataSet(actionDataSet, ResultUpdateRegister.getRegisteredUpdaters(),
                 form.getSystemUserId());
-        sample.setStatusId(SpringContext.getBean(IStatusService.class).getStatusID(OrderStatus.Finished));
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        if (ProgramCaseAnalyses.allFinished(analysisService.getAnalysesBySampleId(sample.getId()), statusService)) {
+            Sample storedOrder = sampleService.get(sample.getId());
+            storedOrder.setStatusId(statusService.getStatusID(OrderStatus.Finished));
+            storedOrder.setSysUserId(form.getSystemUserId());
+            sampleService.update(storedOrder);
+        }
     }
 }

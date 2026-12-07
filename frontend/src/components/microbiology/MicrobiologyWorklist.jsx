@@ -1,3 +1,5 @@
+import { useLabTimestamp } from "./MicrobiologyTime";
+import { searchCases } from "./CaseWorkspaceService";
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import {
   Download,
@@ -19,6 +21,7 @@ import {
   OverflowMenuItem,
   Pagination,
   Select,
+  MultiSelect,
   SelectItem,
   Stack,
   Switch,
@@ -91,6 +94,7 @@ const AST_STATUS_OPTIONS = [
   ["in-progress", "microbiology.worklist.summary.astInProgress"],
   ["results-in", "microbiology.worklist.summary.astResultsIn"],
   ["reviewed", "microbiology.worklist.filter.reviewed"],
+  ["all", "label.all"],
 ];
 const EMPTY_SUMMARY = {
   totalPending: 0,
@@ -230,6 +234,7 @@ const DUE_ACTION_DETAIL_IDS = {
 
 const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const history = useHistory();
   const location = useLocation();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
@@ -238,10 +243,11 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
     location.search,
     referenceNow,
   );
-  const canonicalWorklistUrl = getMicrobiologyWorklistUrl(
-    filters,
-    referenceNow,
-  );
+  const scopeFiltersReset =
+    new URLSearchParams(location.search).get("scopeFiltersReset") === "true";
+  const canonicalWorklistUrl =
+    getMicrobiologyWorklistUrl(filters, referenceNow) +
+    (scopeFiltersReset ? "&scopeFiltersReset=true" : "");
   const isAstGrain = filters.grain === "ast";
   const canExportWhonet = [
     Roles.GLOBAL_ADMIN,
@@ -273,6 +279,18 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
   });
   const [hasLoaded, setHasLoaded] = useState(false);
   const [refreshGeneration, setRefreshGeneration] = useState(0);
+  const [labUnits, setLabUnits] = useState([]);
+  useEffect(() => {
+    let live = true;
+    searchCases("pageSize=1")
+      .then((data) => {
+        if (live) setLabUnits(data.labUnits || []);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
   const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const { current: worklist, previousRows, newPositiveRowIds } = worklistState;
@@ -280,6 +298,8 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
   const loading = !responseMatchesLocation || requestState.status === "loading";
   const hasLoadError =
     responseMatchesLocation && requestState.status === "error";
+  const showsLastLoadedRows =
+    hasLoaded && hasLoadError && worklistState.sourceSearch !== location.search;
 
   useEffect(() => {
     if (location.pathname !== MICROBIOLOGY_WORKLIST_PATH) {
@@ -361,10 +381,16 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
   }, [newPositiveRowIds]);
 
   useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      setRefreshGeneration((generation) => generation + 1);
-    }, MICROBIOLOGY_WORKLIST_REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(intervalId);
+    const refresh = () => setRefreshGeneration((generation) => generation + 1);
+    const intervalId = window.setInterval(
+      refresh,
+      MICROBIOLOGY_WORKLIST_REFRESH_INTERVAL_MS,
+    );
+    window.addEventListener("online", refresh);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("online", refresh);
+    };
   }, [location.search, service]);
 
   useEffect(() => {
@@ -393,6 +419,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
   };
 
   const hasFilters = Boolean(
+    filters.labUnitIds.length > 0 ||
     filters.status ||
     filters.stage ||
     filters.urgency ||
@@ -560,12 +587,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
               astStatus: formatMicrobiologyEnum(row.astStatus, intl),
               flags: row.analyzerExpertFlags || "",
               started: row.astStartedAt
-                ? intl.formatDate(row.astStartedAt, {
-                    month: "short",
-                    day: "2-digit",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
+                ? labTimestamp(row.astStartedAt)
                 : intl.formatMessage({
                     id: "microbiology.worklist.notStarted",
                   }),
@@ -596,7 +618,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
               action: row.caseId,
             },
       ),
-    [intl, isAstGrain, worklist.rows],
+    [intl, isAstGrain, labTimestamp, worklist.rows],
   );
   const cultureSummaryTiles = [
     {
@@ -702,13 +724,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
         />
         <header className="microbiology-worklist__header">
           <div>
-            <p className="microbiology-worklist__eyebrow">
-              {intl.formatMessage({ id: "microbiology.worklist.sharedQueue" })}
-            </p>
             <h1>{intl.formatMessage({ id: "microbiology.worklist.title" })}</h1>
-            <p>
-              {intl.formatMessage({ id: "microbiology.worklist.subtitle" })}
-            </p>
           </div>
           <div className="microbiology-worklist__refresh-controls">
             {lastUpdatedAt !== null && (
@@ -739,6 +755,15 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
             </Tag>
           </div>
         </header>
+        {scopeFiltersReset && (
+          <InlineNotification
+            kind="info"
+            hideCloseButton
+            title={intl.formatMessage({
+              id: "microbiology.worklist.scopeFiltersReset",
+            })}
+          />
+        )}
         <div className="microbiology-worklist__grain-control">
           <ContentSwitcher
             selectedIndex={isAstGrain ? 1 : 0}
@@ -749,7 +774,6 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 status: "",
                 stage: "",
                 due: "",
-                q: "",
               })
             }
           >
@@ -766,6 +790,43 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
               })}
             />
           </ContentSwitcher>
+          <Stack orientation="horizontal" gap={3}>
+            {[
+              { grain: "cases", label: "microbiology.worklist.caseSearch" },
+              { grain: "bench", label: "microbiology.worklist.benchActions" },
+            ].map(({ grain, label }) => (
+              <Button
+                key={label}
+                size="sm"
+                kind="tertiary"
+                onClick={() => {
+                  const next = new URLSearchParams(location.search);
+                  const keys = [
+                    "from",
+                    "to",
+                    "status",
+                    "stage",
+                    "due",
+                    "specimen",
+                    "organism",
+                    "origin",
+                    "significance",
+                  ];
+                  if (keys.some((key) => next.has(key)))
+                    next.set("scopeFiltersReset", "true");
+                  keys.concat("page").forEach((key) => next.delete(key));
+                  if (grain) next.set("grain", grain);
+                  else next.delete("grain");
+                  history.push({
+                    pathname: location.pathname,
+                    search: next.toString(),
+                  });
+                }}
+              >
+                {intl.formatMessage({ id: label })}
+              </Button>
+            ))}
+          </Stack>
         </div>
         {hasLoadError && (
           <InlineNotification
@@ -785,16 +846,14 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
         >
           <div className="microbiology-worklist__section-heading">
             <div>
-              <h2 id="microbiology-worklist-summary-heading">
+              <h2
+                id="microbiology-worklist-summary-heading"
+                className="cds--visually-hidden"
+              >
                 {intl.formatMessage({
                   id: "microbiology.worklist.summary.title",
                 })}
               </h2>
-              <p>
-                {intl.formatMessage({
-                  id: "microbiology.worklist.summary.hint",
-                })}
-              </p>
             </div>
           </div>
           <div className="microbiology-worklist__summary-grid">
@@ -823,30 +882,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 </span>
               </ClickableTile>
             ))}
-            {isAstGrain ? (
-              <Tooltip
-                align="top"
-                label={intl.formatMessage({
-                  id: "microbiology.worklist.expertRulesUnavailable",
-                })}
-              >
-                <span
-                  className="microbiology-worklist__future-control"
-                  tabIndex={0}
-                >
-                  <Tile className="microbiology-worklist__summary-card microbiology-worklist__summary-card--disabled">
-                    <span className="microbiology-worklist__summary-value">
-                      -
-                    </span>
-                    <span className="microbiology-worklist__summary-label">
-                      {intl.formatMessage({
-                        id: "microbiology.worklist.summary.expertFlags",
-                      })}
-                    </span>
-                  </Tile>
-                </span>
-              </Tooltip>
-            ) : (
+            {!isAstGrain && (
               <Tile
                 className="microbiology-worklist__summary-card microbiology-worklist__summary-card--static"
                 data-testid="microbiology-worklist-summary-critical"
@@ -895,12 +931,20 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 </p>
               </div>
             </div>
+            {!["reviewed", "all"].includes(filters.status) && (
+              <p>
+                {intl.formatMessage({
+                  id: "microbiology.worklist.surveillance.activePeriodHint",
+                })}
+              </p>
+            )}
             <MicrobiologySurveillanceFilters
               state={filters}
               filterOptions={worklist.filterOptions}
               onChange={(changes) => updateFilters(changes)}
               now={referenceNow}
               idPrefix="microbiology-worklist-surveillance"
+              showPeriod={["reviewed", "all"].includes(filters.status)}
             />
           </section>
         )}
@@ -919,7 +963,10 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
               disabled={!hasFilters}
               onClick={() =>
                 history.push(
-                  getMicrobiologyWorklistUrl({ grain: filters.grain }),
+                  getMicrobiologyWorklistUrl(
+                    { grain: filters.grain },
+                    referenceNow,
+                  ),
                 )
               }
             >
@@ -927,6 +974,22 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
             </Button>
           </div>
           <div className="microbiology-worklist__filter-grid">
+            <MultiSelect
+              id="ast-lab-unit"
+              titleText={intl.formatMessage({
+                id: "microbiology.case.labUnit",
+              })}
+              label={intl.formatMessage({ id: "microbiology.case.allUnits" })}
+              items={labUnits}
+              itemToString={(u) => u?.value || ""}
+              selectedItems={(filters.labUnitIds || []).map(
+                (id) => labUnits.find((u) => u.id === id) || { id, value: id },
+              )}
+              onChange={({ selectedItems }) =>
+                updateFilters({ labUnitIds: selectedItems.map((u) => u.id) })
+              }
+            />
+
             {!isAstGrain && (
               <Select
                 id="microbiology-worklist-stage-filter"
@@ -1071,7 +1134,9 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 </h2>
                 <p>
                   {intl.formatMessage({
-                    id: "microbiology.worklist.table.hint",
+                    id: showsLastLoadedRows
+                      ? "microbiology.worklist.table.lastLoaded"
+                      : "microbiology.worklist.table.hint",
                   })}
                 </p>
               </div>
@@ -1389,14 +1454,8 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                                             <span>{cell.value}</span>
                                             {row.lastActivityAt && (
                                               <span>
-                                                {intl.formatDate(
+                                                {labTimestamp(
                                                   row.lastActivityAt,
-                                                  {
-                                                    month: "short",
-                                                    day: "2-digit",
-                                                    hour: "2-digit",
-                                                    minute: "2-digit",
-                                                  },
                                                 )}
                                               </span>
                                             )}
@@ -1439,7 +1498,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                                                   isAstGrain &&
                                                   row.astStatus === "REVIEWED"
                                                     ? "microbiology.worklist.viewReviewedAst"
-                                                    : "microbiology.worklist.openCase",
+                                                    : "common.openCase",
                                               })}
                                               onClick={() =>
                                                 history.push(caseUrl)
@@ -1633,14 +1692,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                         </div>
                         <div className="microbiology-worklist__activity-meta">
                           <span>{activity.performedByDisplay}</span>
-                          <span>
-                            {intl.formatDate(activity.occurredAt, {
-                              month: "short",
-                              day: "2-digit",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
+                          <span>{labTimestamp(activity.occurredAt)}</span>
                         </div>
                       </li>
                     ))}

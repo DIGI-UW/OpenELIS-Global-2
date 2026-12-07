@@ -254,8 +254,10 @@ export async function createAndCompleteAccessions(
 
 export interface SampleConfig {
   labNo: string;
-  receivedDate: string; // "2026-03-15"
-  receivedTime: string; // "09:30"
+  /** Not sent: the order is dated with the server's own today. */
+  receivedDate: string;
+  /** "09:30"; empty for the server's time now. */
+  receivedTime: string;
   priority?: "routine" | "stat";
   /** Sample type to order against; defaults to the seeded type used by TAT data. */
   sampleTypeId?: string;
@@ -267,6 +269,47 @@ export interface SampleConfig {
   referringSiteId?: string;
   /** Overrides for the new patient, e.g. a blank sex or birth date. */
   patient?: { gender?: string; birthDateForDisplay?: string };
+}
+
+/**
+ * Today, a next visit date and the time now, as the server reports them.
+ *
+ * The server's zone is neither the runner's nor always UTC: the
+ * analyzer-harness stack that dev-stack runs keeps Africa/Nairobi. The order
+ * form checks its dates against the server's own today, so a date taken from
+ * a UTC clock was a day behind it from 21:00 to 24:00 UTC, was read in the
+ * wrong day/month order, and the order was refused with HTTP 400. The open
+ * configuration endpoint carries the server's date and time, formatted the
+ * way that deployment formats dates, so they are sent as they come. The next
+ * visit must be strictly after today: the same day a year on (four years on
+ * from 29 February) is, whichever order the deployment reads day and month in.
+ */
+export function serverOrderDates(configProps: {
+  currentDateAsText?: string;
+  currentTimeAsText?: string;
+}): { today: string; nextVisit: string; time: string } {
+  const today = String(configProps?.currentDateAsText || "");
+  const time = String(configProps?.currentTimeAsText || "");
+  const parts = today.split("/");
+  if (
+    parts.length !== 3 ||
+    !parts.every((part) => /^\d+$/.test(part)) ||
+    parts[2].length !== 4 ||
+    !time
+  ) {
+    throw new Error(
+      `open-configuration-properties reported the date "${today}" and the ` +
+        `time "${time}"; an order seed needs both, as DD/MM/YYYY or ` +
+        "MM/DD/YYYY and HH:MM, to date the order the way the server does.",
+    );
+  }
+  const leapDay = [parts[0], parts[1]].sort().join("/") === "02/29";
+  const nextVisit = [
+    parts[0],
+    parts[1],
+    String(Number(parts[2]) + (leapDay ? 4 : 1)),
+  ].join("/");
+  return { today, nextVisit, time };
 }
 
 /**
@@ -299,38 +342,12 @@ export async function createSampleOrder(
     timeout: 15_000,
   });
 
-  // Server date format depends on configured locale (e.g. DD/MM/YYYY
-  // for fr-FR). Query the active locale's date format from the API.
-  const now = new Date();
-  const dateFormatRes = await page.request.get(
+  const configRes = await page.request.get(
     `${API_PREFIX}/rest/open-configuration-properties`,
   );
-  const configProps = await dateFormatRes.json();
-  // UTC-based so the helper is deterministic regardless of the runner's local
-  // timezone. Server defaults to UTC (docker-compose TZ); aligning here
-  // prevents "today/yesterday" flips near midnight.
-  const dd = String(now.getUTCDate()).padStart(2, "0");
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const yyyy = now.getUTCFullYear();
-  // The open properties do not publish the date locale, but they do carry
-  // today's date as the server formats it, which tells month-first from
-  // day-first.
-  const serverToday = String(configProps?.currentDateAsText || "");
-  const useMDY = configProps?.DEFAULT_DATE_LOCALE
-    ? String(configProps.DEFAULT_DATE_LOCALE).startsWith("en")
-    : serverToday.startsWith(`${mm}/`) &&
-      !serverToday.startsWith(`${dd}/${mm}`);
-  const today = useMDY ? `${mm}/${dd}/${yyyy}` : `${dd}/${mm}/${yyyy}`;
-  // nextVisitDate must be strictly in the future (@ValidDate(FUTURE) on the form).
-  // Using today as in the UI's default behavior triggers HTTP 400. Pick tomorrow.
-  const tomorrowDate = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const tdd = String(tomorrowDate.getUTCDate()).padStart(2, "0");
-  const tmm = String(tomorrowDate.getUTCMonth() + 1).padStart(2, "0");
-  const tyyyy = tomorrowDate.getUTCFullYear();
-  const tomorrow = useMDY ? `${tmm}/${tdd}/${tyyyy}` : `${tdd}/${tmm}/${tyyyy}`;
-  const time =
-    receivedTime ||
-    `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}`;
+  const server = serverOrderDates(await configRes.json());
+  const today = server.today;
+  const time = receivedTime || server.time;
   const uniqueId = String(Date.now());
 
   // Step 1: generate accession number via the same endpoint the UI uses.
@@ -380,7 +397,7 @@ export async function createSampleOrder(
       firstName: "Esig",
       lastName: "Testpatient",
       gender: "M",
-      birthDateForDisplay: useMDY ? "01/01/1990" : "01/01/1990",
+      birthDateForDisplay: "01/01/1990",
       nationalId: uniqueId,
       subjectNumber: uniqueId,
       ...config.patient,
@@ -397,7 +414,7 @@ export async function createSampleOrder(
       requestDate: today,
       receivedDateForDisplay: today,
       receivedTime: time,
-      nextVisitDate: tomorrow,
+      nextVisitDate: server.nextVisit,
       requesterSampleID: "",
       referringPatientNumber: "",
       referringSiteId: referringSiteId,

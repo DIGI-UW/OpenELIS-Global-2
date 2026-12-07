@@ -8,6 +8,7 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -234,8 +235,8 @@ public class ElectronicSignatureRestController extends BaseRestController {
     @PreAuthorize(QaPermissions.VIEW_QMS)
     public ResponseEntity<?> getSignatureLog(@RequestParam String fromDate, @RequestParam String toDate,
             @RequestParam(required = false) Long signerId, @RequestParam(required = false) String meaning,
-            @RequestParam(required = false) String recordType, @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int pageSize) {
+            @RequestParam(required = false) String recordType, @RequestParam(required = false) String text,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int pageSize) {
 
         if (page < 0) {
             page = 0;
@@ -250,12 +251,17 @@ public class ElectronicSignatureRestController extends BaseRestController {
         LogFilter filter = parseLogFilter(fromDate, toDate, meaning, recordType);
 
         List<ElectronicSignature> signatures = electronicSignatureService.searchSignatures(filter.start(), filter.end(),
-                signerId, filter.meaning(), filter.recordType(), page, pageSize);
+                signerId, filter.meaning(), filter.recordType(), text, page, pageSize);
         long totalCount = electronicSignatureService.countSearchSignatures(filter.start(), filter.end(), signerId,
-                filter.meaning(), filter.recordType());
+                filter.meaning(), filter.recordType(), text);
 
+        Map<Long, String> subjects = electronicSignatureService.describeSubjects(signatures);
         Map<String, Object> response = new HashMap<>();
-        response.put("items", signatures.stream().map(this::toSignatureResponse).toList());
+        response.put("items", signatures.stream().map(sig -> {
+            Map<String, Object> item = toSignatureResponse(sig);
+            item.put("subject", subjects.getOrDefault(sig.getId(), ""));
+            return item;
+        }).toList());
         response.put("totalCount", totalCount);
         return ResponseEntity.ok(response);
     }
@@ -268,9 +274,11 @@ public class ElectronicSignatureRestController extends BaseRestController {
     @PreAuthorize(QaPermissions.VIEW_QMS)
     public void exportSignatureLogCsv(@RequestParam String fromDate, @RequestParam String toDate,
             @RequestParam(required = false) Long signerId, @RequestParam(required = false) String meaning,
-            @RequestParam(required = false) String recordType, HttpServletResponse response) throws IOException {
+            @RequestParam(required = false) String recordType, @RequestParam(required = false) String text,
+            HttpServletResponse response) throws IOException {
 
-        List<ElectronicSignature> signatures = loadExportRows(fromDate, toDate, signerId, meaning, recordType);
+        List<ElectronicSignature> signatures = loadExportRows(fromDate, toDate, signerId, meaning, recordType, text);
+        Map<Long, String> subjects = electronicSignatureService.describeSubjects(signatures);
 
         response.setContentType("text/csv");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -283,7 +291,8 @@ public class ElectronicSignatureRestController extends BaseRestController {
             writer.printf("%s,%s,%s,%s,%s%n",
                     StringUtil.csvEscape(sig.getSignedAt() != null ? sdf.format(sig.getSignedAt()) : ""),
                     StringUtil.csvEscape(sig.getSignerNamePrinted()), StringUtil.csvEscape(meaningLabel(sig)),
-                    StringUtil.csvEscape(subjectLabel(sig)), StringUtil.csvEscape(sig.getRejectionReason()));
+                    StringUtil.csvEscape(subjects.getOrDefault(sig.getId(), "")),
+                    StringUtil.csvEscape(sig.getRejectionReason()));
         }
         writer.flush();
     }
@@ -296,9 +305,11 @@ public class ElectronicSignatureRestController extends BaseRestController {
     @PreAuthorize(QaPermissions.VIEW_QMS)
     public void exportSignatureLogPdf(@RequestParam String fromDate, @RequestParam String toDate,
             @RequestParam(required = false) Long signerId, @RequestParam(required = false) String meaning,
-            @RequestParam(required = false) String recordType, HttpServletResponse response) throws IOException {
+            @RequestParam(required = false) String recordType, @RequestParam(required = false) String text,
+            HttpServletResponse response) throws IOException {
 
-        List<ElectronicSignature> signatures = loadExportRows(fromDate, toDate, signerId, meaning, recordType);
+        List<ElectronicSignature> signatures = loadExportRows(fromDate, toDate, signerId, meaning, recordType, text);
+        Map<Long, String> subjects = electronicSignatureService.describeSubjects(signatures);
 
         response.setContentType("application/pdf");
         response.setHeader("Content-Disposition", "attachment; filename=\"e-signature-log.pdf\"");
@@ -329,7 +340,7 @@ public class ElectronicSignatureRestController extends BaseRestController {
                 table.addCell(new Phrase(sig.getSignedAt() != null ? sdf.format(sig.getSignedAt()) : "", cellFont));
                 table.addCell(new Phrase(Objects.toString(sig.getSignerNamePrinted(), ""), cellFont));
                 table.addCell(new Phrase(meaningLabel(sig), cellFont));
-                table.addCell(new Phrase(subjectLabel(sig), cellFont));
+                table.addCell(new Phrase(subjects.getOrDefault(sig.getId(), ""), cellFont));
                 table.addCell(new Phrase(Objects.toString(sig.getRejectionReason(), ""), cellFont));
             }
 
@@ -363,14 +374,21 @@ public class ElectronicSignatureRestController extends BaseRestController {
 
     /** The filtered rows both exports render, capped at the shared row limit. */
     private List<ElectronicSignature> loadExportRows(String fromDate, String toDate, Long signerId, String meaning,
-            String recordType) {
+            String recordType, String text) {
         LogFilter filter = parseLogFilter(fromDate, toDate, meaning, recordType);
         return electronicSignatureService.searchSignatures(filter.start(), filter.end(), signerId, filter.meaning(),
-                filter.recordType(), 0, PdfExportSupport.MAX_EXPORT_ROWS);
+                filter.recordType(), text, 0, PdfExportSupport.MAX_EXPORT_ROWS);
     }
 
+    /**
+     * The export column titles. Signing times are written on the lab server's
+     * clock, the zone the log screen shows them in too, and the column names it
+     * (OGC-1496).
+     */
     private String[] exportHeaders() {
-        return Arrays.stream(EXPORT_HEADER_KEYS).map(MessageUtil::getMessage).toArray(String[]::new);
+        String[] headers = Arrays.stream(EXPORT_HEADER_KEYS).map(MessageUtil::getMessage).toArray(String[]::new);
+        headers[0] = headers[0] + " (" + ZoneId.systemDefault().getId() + ")";
+        return headers;
     }
 
     /**
@@ -387,13 +405,6 @@ public class ElectronicSignatureRestController extends BaseRestController {
             return "";
         }
         return MessageUtil.getMessage("esig.meaning." + sig.getSignatureMeaning().name());
-    }
-
-    private String subjectLabel(ElectronicSignature sig) {
-        if (sig.getRecordType() == null) {
-            return "";
-        }
-        return sig.getRecordType() + " #" + sig.getRecordId();
     }
 
     // ========================

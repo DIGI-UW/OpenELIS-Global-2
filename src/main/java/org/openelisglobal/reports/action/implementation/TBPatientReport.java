@@ -23,8 +23,6 @@ import net.sf.jasperreports.engine.JRDataSource;
 import net.sf.jasperreports.engine.data.JRBeanCollectionDataSource;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.valueholder.Analysis;
-import org.openelisglobal.common.services.IStatusService;
-import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -35,29 +33,12 @@ import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.util.AccessionNumberUtil;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
+import org.openelisglobal.sampleorganization.valueholder.SampleOrganization;
 import org.openelisglobal.spring.util.SpringContext;
 
 public class TBPatientReport extends PatientReport implements IReportCreator, IReportParameterSetter {
 
-    private static Set<String> analysisStatusIds;
     protected List<ClinicalPatientData> clinicalReportItems;
-
-    static {
-        analysisStatusIds = new HashSet<>();
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.BiologistRejected));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NonConforming_depricated));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalRejected));
-    }
-
-    static final String configName = ConfigurationProperties.getInstance().getPropertyValue(Property.configurationName);
 
     public TBPatientReport() {
         super();
@@ -74,15 +55,7 @@ public class TBPatientReport extends PatientReport implements IReportCreator, IR
         reportParameters.put("billingNumberLabel",
                 SpringContext.getBean(LocalizationService.class).getLocalizedValueById(ConfigurationProperties
                         .getInstance().getPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL)));
-        reportParameters.put("footerName", getFooterName());
-    }
-
-    private Object getFooterName() {
-        if (configName.equals("CI IPCI") || configName.equals("CI LNSP")) {
-            return "CILNSPFooter.jasper";
-        } else {
-            return "";
-        }
+        reportParameters.put("footerName", cilnspFooterName());
     }
 
     @Override
@@ -95,8 +68,8 @@ public class TBPatientReport extends PatientReport implements IReportCreator, IR
         Set<SampleItem> sampleSet = new HashSet<>();
 
         boolean isConfirmationSample = sampleService.isConfirmationSample(currentSample);
-        List<Analysis> analysisList = analysisService
-                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), analysisStatusIds);
+        List<Analysis> analysisList = analysisService.getAnalysesBySampleIdAndStatusId(
+                sampleService.getId(currentSample), PatientClinicalReport.reportedAnalysisStatusIds());
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>(filteredAnalysisList.size());
         currentConclusion = null;
@@ -107,10 +80,12 @@ public class TBPatientReport extends PatientReport implements IReportCreator, IR
                 if (analysis.getTest() != null) {
                     currentAnalysis = analysis;
                     ClinicalPatientData resultsData = buildClinicalPatientData(hasParentResult);
-                    Organization referringOrg = sampleOrganizationService.getDataBySample(currentSample)
-                            .getOrganization();
-                    currentSiteInfo = referringOrg == null ? "" : referringOrg.getOrganizationName();
-                    resultsData.setSiteInfo(currentSiteInfo);
+                    SampleOrganization sampleOrganization = sampleOrganizationService.getDataBySample(currentSample);
+                    if (sampleOrganization != null) {
+                        Organization referringOrg = sampleOrganization.getOrganization();
+                        currentSiteInfo = referringOrg == null ? "" : referringOrg.getOrganizationName();
+                        resultsData.setSiteInfo(currentSiteInfo);
+                    }
                     if (isConfirmationSample) {
                         String alerts = resultsData.getAlerts();
                         if (!GenericValidator.isBlankOrNull(alerts)) {
@@ -201,7 +176,7 @@ public class TBPatientReport extends PatientReport implements IReportCreator, IR
                 ClinicalPatientData marker = new ClinicalPatientData(data);
                 ResultService resultResultService = SpringContext.getBean(ResultService.class);
                 Result result = data.getParentResult();
-                marker.setTestName(resultResultService.getSimpleResultValue(result));
+                marker.setTestName(resultResultService.formatSimpleResultForDisplay(result));
                 marker.setResult(null);
                 marker.setTestRefRange(null);
                 marker.setParentMarker(true);

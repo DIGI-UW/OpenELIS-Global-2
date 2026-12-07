@@ -3,6 +3,7 @@ package org.openelisglobal.compliance.service;
 import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.service.BaseObjectService;
+import org.openelisglobal.compliance.form.ComplianceStandardListQuery;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard.ComplianceStandardStatus;
 
@@ -27,8 +28,14 @@ public interface ComplianceStandardService extends BaseObjectService<ComplianceS
      */
     ComplianceStandard getByRegulationNumberAndName(String regulationNumber, String name);
 
-    /** Get paginated list of standards. */
-    List<ComplianceStandard> getPageOfStandards(int startingRecNo);
+    /**
+     * One page of the standards list: the standards that match the query's search
+     * and filters, in its sort order.
+     */
+    List<ComplianceStandard> getPageOfStandards(ComplianceStandardListQuery query);
+
+    /** Each sample type a standard declares, once, in alphabetical order. */
+    List<String> getDistinctSampleTypes();
 
     /** Search standards by multiple criteria. */
     List<ComplianceStandard> searchStandards(String name, String issuingBody, String regulationNumber,
@@ -45,6 +52,13 @@ public interface ComplianceStandardService extends BaseObjectService<ComplianceS
 
     /** Get tests linked to a compliance standard. */
     List<Map<String, Object>> getLinkedTests(String standardId);
+
+    /**
+     * OGC-768: the tests the standards' active thresholds ask for, each once,
+     * ordered by name, with the standards that cover it in the order given. Unknown
+     * ids are ignored.
+     */
+    List<org.openelisglobal.compliance.form.SuggestedTest> suggestedTests(List<String> standardIds);
 
     /**
      * FR-7-004: deep copy of a standard. Duplicates the standard and all of its

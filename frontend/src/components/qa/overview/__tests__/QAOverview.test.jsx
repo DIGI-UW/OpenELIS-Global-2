@@ -145,7 +145,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   // The TAT rollup asks for the 30-day window and the equal one before it.
-  const currentWindow = `fromDate=${isoDaysFromToday(-30)}`;
+  const currentWindow = `fromDate=${isoDaysFromToday(-29)}`;
   fetchFromOpenElisServer.mockImplementation((url) => {
     if (url.includes("/rest/nce/dashboard")) {
       return Promise.resolve({ nceList: NCE_LIST });
@@ -231,6 +231,84 @@ beforeEach(() => {
 });
 
 describe("QAOverview", () => {
+  test.each([
+    ["unconfigured inventory", 0, 0, 0, 2, null, "No QC data yet"],
+    [
+      "partially configured inventory",
+      1,
+      0,
+      0,
+      2,
+      null,
+      "1 of 2 analyzers in control",
+    ],
+    [
+      "fully in-control inventory",
+      2,
+      0,
+      0,
+      2,
+      "green",
+      "2 of 2 analyzers in control",
+    ],
+    [
+      "warning with an unconfigured instrument",
+      0,
+      1,
+      0,
+      2,
+      "amber",
+      "0 of 2 analyzers in control",
+    ],
+    [
+      "rejection with an unconfigured instrument",
+      0,
+      0,
+      1,
+      2,
+      "red",
+      "0 of 2 analyzers in control",
+    ],
+  ])(
+    "QC overview and inspector agree for %s",
+    async (_, compliant, warning, rejected, total, status, text) => {
+      const read = fetchFromOpenElisServer.getMockImplementation();
+      fetchFromOpenElisServer.mockImplementation((url) =>
+        url.includes("/rest/qa/overview/summary")
+          ? Promise.resolve({
+              ...SUMMARY,
+              qc: {
+                ...SUMMARY.qc,
+                compliantInstruments: compliant,
+                warningInstruments: warning,
+                nonCompliantInstruments: rejected,
+                totalInstruments: total,
+              },
+            })
+          : read(url),
+      );
+      await renderPage();
+      const pillars = screen.getByRole("region", { name: "Pillar Status" });
+      expect(
+        within(pillars).getByText(text).closest(".qa-pillar-chip"),
+      ).toHaveClass(`qa-pillar-${status || "none"}`);
+      fireEvent.click(
+        screen.getByRole("button", { name: /Inspector readiness/ }),
+      );
+      const inspector = screen.getByRole("region", {
+        name: /Inspector readiness/,
+      });
+      const answer = within(inspector)
+        .getByText(
+          compliant + warning + rejected === 0 ? text : `${text} (30d)`,
+        )
+        .closest("button");
+      const icon = answer.querySelector(".qa-pillar-icon");
+      if (status) expect(icon).toHaveClass(`qa-live-${status}`);
+      else expect(icon).toHaveTextContent("—");
+    },
+  );
+
   test("renders the six sections; remaining placeholders match the light-up plan", async () => {
     await renderPage();
 
@@ -417,7 +495,7 @@ describe("QAOverview", () => {
     });
 
     const qcChip = within(pillars)
-      .getByText("4 of 6 instruments in control")
+      .getByText("4 of 6 analyzers in control")
       .closest(".qa-pillar-chip");
     expect(qcChip).toHaveClass("qa-pillar-red");
     expect(within(qcChip).getByText("Statistical QC")).toBeInTheDocument();
@@ -472,7 +550,7 @@ describe("QAOverview", () => {
     });
     expect(within(inspector).getAllByText("Coming soon")).toHaveLength(1);
     expect(
-      within(inspector).getByText("4 of 6 instruments in control (30d)"),
+      within(inspector).getByText("4 of 6 analyzers in control (30d)"),
     ).toBeInTheDocument();
     expect(
       within(inspector).getByText("Avg TAT 33h 20m vs prior 30d"),

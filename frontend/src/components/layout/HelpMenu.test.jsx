@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import HelpMenu from "./HelpMenu";
@@ -20,6 +20,52 @@ const renderWithIntl = (component) =>
   );
 
 describe("HelpMenu", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+  test.each([
+    "javascript:alert(1)",
+    "java\nscript:alert(1)",
+    "data:text/html,test",
+    "file:///tmp/help",
+    "blob:https://example.org/id",
+    {},
+    "https://[",
+  ])("does not open unsafe configured URLs: %s", (value) => {
+    getFromOpenElisServer.mockImplementation((_, callback) =>
+      callback({ "org.openelisglobal.help.manual.url": value }),
+    );
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    renderWithIntl(<HelpMenu helpOpen handlePanelToggle={() => {}} />);
+    const button = screen.getByRole("button", {
+      name: messages["banner.menu.help.usermanual"],
+    });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(open).not.toHaveBeenCalled();
+  });
+  test.each([
+    "https://example.org/manual",
+    "http://example.org/manual",
+    "/manual",
+  ])("opens a web help URL with an isolated window: %s", (value) => {
+    getFromOpenElisServer.mockImplementation((_, callback) =>
+      callback({ "org.openelisglobal.help.manual.url": value }),
+    );
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    renderWithIntl(<HelpMenu helpOpen handlePanelToggle={() => {}} />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages["banner.menu.help.usermanual"],
+      }),
+    );
+    expect(open).toHaveBeenCalledWith(
+      new URL(value, window.location.origin).href,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  });
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -58,7 +104,7 @@ describe("HelpMenu", () => {
     ).not.toThrow();
   });
 
-  describe("manual button routing (FRS AC 12 kill switch)", () => {
+  describe("manual button routing (in-app viewer opt-in)", () => {
     const mockProperties = (properties) => {
       getFromOpenElisServer.mockImplementation((url, callback) => {
         if (url === "/rest/properties") callback(properties);
@@ -67,15 +113,14 @@ describe("HelpMenu", () => {
 
     const renderOpen = () => {
       const toggle = vi.fn();
-      const { getByText } = renderWithIntl(
-        <HelpMenu helpOpen={true} handlePanelToggle={toggle} />,
-      );
-      return { getByText, toggle };
+      renderWithIntl(<HelpMenu helpOpen={true} handlePanelToggle={toggle} />);
+      return { toggle };
     };
 
-    const clickManual = (getByText) => {
-      fireEvent.click(getByText("User Manual"));
-    };
+    const manualButton = () =>
+      screen.getByRole("button", {
+        name: messages["banner.menu.help.usermanual"],
+      });
 
     let openSpy;
     beforeEach(() => {
@@ -85,58 +130,72 @@ describe("HelpMenu", () => {
       openSpy.mockRestore();
     });
 
-    test("opens /help in a new tab when useInApp is absent (default true)", () => {
+    test("keeps opening the configured manual URL when useInApp is absent", () => {
       mockProperties({
         "org.openelisglobal.help.manual.url": "https://example.com/manual",
       });
-      const { getByText, toggle } = renderOpen();
-      clickManual(getByText);
-      expect(openSpy).toHaveBeenCalledWith("/help", "_blank");
+      const { toggle } = renderOpen();
+      fireEvent.click(manualButton());
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://example.com/manual",
+        "_blank",
+        "noopener,noreferrer",
+      );
       expect(toggle).toHaveBeenCalledWith("");
     });
 
-    test("opens /help when useInApp is explicitly true", () => {
+    test("opens /help in a new tab when useInApp is true", () => {
       mockProperties({
         "org.openelisglobal.help.manual.url": "https://example.com/manual",
         "org.openelisglobal.help.manual.useInApp": "true",
       });
-      const { getByText } = renderOpen();
-      clickManual(getByText);
+      const { toggle } = renderOpen();
+      fireEvent.click(manualButton());
+      expect(openSpy).toHaveBeenCalledWith("/help", "_blank");
+      expect(toggle).toHaveBeenCalledWith("");
+    });
+
+    test("accepts any casing of 'true'", () => {
+      mockProperties({
+        "org.openelisglobal.help.manual.url": "https://example.com/manual",
+        "org.openelisglobal.help.manual.useInApp": " TRUE ",
+      });
+      renderOpen();
+      fireEvent.click(manualButton());
       expect(openSpy).toHaveBeenCalledWith("/help", "_blank");
     });
 
-    test("falls back to the legacy manual URL when useInApp=false", () => {
+    test("opens /help when useInApp is true and no manual URL is set", () => {
+      mockProperties({
+        "org.openelisglobal.help.manual.useInApp": "true",
+      });
+      renderOpen();
+      expect(manualButton()).toBeEnabled();
+      fireEvent.click(manualButton());
+      expect(openSpy).toHaveBeenCalledWith("/help", "_blank");
+    });
+
+    test("keeps the configured manual URL when useInApp=false", () => {
       mockProperties({
         "org.openelisglobal.help.manual.url": "https://example.com/manual",
         "org.openelisglobal.help.manual.useInApp": "false",
       });
-      const { getByText } = renderOpen();
-      clickManual(getByText);
+      renderOpen();
+      fireEvent.click(manualButton());
       expect(openSpy).toHaveBeenCalledWith(
         "https://example.com/manual",
         "_blank",
+        "noopener,noreferrer",
       );
     });
 
-    test("accepts upper/mixed case 'FALSE' as the kill-switch value", () => {
-      mockProperties({
-        "org.openelisglobal.help.manual.url": "https://example.com/manual",
-        "org.openelisglobal.help.manual.useInApp": "FALSE",
-      });
-      const { getByText } = renderOpen();
-      clickManual(getByText);
-      expect(openSpy).toHaveBeenCalledWith(
-        "https://example.com/manual",
-        "_blank",
-      );
-    });
-
-    test("does not open anything when useInApp=false and the legacy URL is empty", () => {
+    test("opens nothing when useInApp is off and no manual URL is set", () => {
       mockProperties({
         "org.openelisglobal.help.manual.useInApp": "false",
       });
-      const { getByText, toggle } = renderOpen();
-      clickManual(getByText);
+      const { toggle } = renderOpen();
+      expect(manualButton()).toBeDisabled();
+      fireEvent.click(manualButton());
       expect(openSpy).not.toHaveBeenCalled();
       expect(toggle).not.toHaveBeenCalled();
     });

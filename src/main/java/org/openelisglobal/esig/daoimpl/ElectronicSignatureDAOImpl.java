@@ -1,6 +1,7 @@
 package org.openelisglobal.esig.daoimpl;
 
 import java.sql.Timestamp;
+import java.util.Collection;
 import java.util.List;
 import org.hibernate.HibernateException;
 import org.hibernate.Session;
@@ -111,6 +112,70 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
         }
     }
 
+    private static final String FOLDED = "function('unaccent', lower(coalesce(%s, '')))";
+
+    /**
+     * The typed text as a LIKE pattern over folded columns: lower case, accents
+     * removed, LIKE wildcards escaped; null when nothing was typed.
+     */
+    private static String textPattern(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String folded = java.text.Normalizer
+                .normalize(text.trim().toLowerCase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        return "%" + folded.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
+
+    /**
+     * A signature on results whose lab number or test name, in any language, holds
+     * the text: the result record_id names, looked up by its key, or a result
+     * signed off under the signature (the rest of a batch).
+     */
+    private static final String COVERS_A_MATCHING_RESULT = "(e.recordType IN ('RESULT', 'ANALYSIS',"
+            + " 'VALIDATION_BATCH') AND (EXISTS (SELECT a.id FROM Analysis a WHERE a.id = e.recordId AND "
+            + resultMatches("a") + ") OR e.id IN (SELECT so.electronicSignatureId FROM AnalysisReviewSignOff so,"
+            + " Analysis sa WHERE sa.id = so.analysisId AND " + resultMatches("sa") + ")))";
+
+    private static String resultMatches(String analysis) {
+        return "(" + String.format(FOLDED, analysis + ".sampleItem.sample.accessionNumber") + " LIKE :text ESCAPE '!'"
+                + " OR " + analysis + ".test.id IN (SELECT t.id FROM Test t, LocalizationValue lv"
+                + " WHERE lv.localization.id = t.localizedTestName.id AND " + String.format(FOLDED, "lv.value")
+                + " LIKE :text ESCAPE '!'))";
+    }
+
+    private String buildSearchWhereClause(Long signerId, SignatureMeaning meaning, String recordType, String text,
+            Collection<String> typesNamed) {
+        StringBuilder where = new StringBuilder(buildSearchWhereClause(signerId, meaning, recordType));
+        if (textPattern(text) != null) {
+            where.append(" AND (").append(String.format(FOLDED, "e.signerNamePrinted")).append(" LIKE :text ESCAPE '!'")
+                    .append(" OR ").append(String.format(FOLDED, "e.rejectionReason")).append(" LIKE :text ESCAPE '!'")
+                    .append(" OR ").append(String.format(FOLDED, "e.recordType")).append(" LIKE :text ESCAPE '!'")
+                    .append(" OR str(e.recordId) LIKE :text ESCAPE '!'");
+            if (namesTypes(typesNamed)) {
+                where.append(" OR e.recordType IN (:typesNamed)");
+            }
+            where.append(" OR ").append(COVERS_A_MATCHING_RESULT).append(")");
+        }
+        return where.toString();
+    }
+
+    private static boolean namesTypes(Collection<String> typesNamed) {
+        return typesNamed != null && !typesNamed.isEmpty();
+    }
+
+    private void setSearchParameters(Query<?> query, Timestamp startDate, Timestamp endDate, Long signerId,
+            SignatureMeaning meaning, String recordType, String text, Collection<String> typesNamed) {
+        setSearchParameters(query, startDate, endDate, signerId, meaning, recordType);
+        if (textPattern(text) != null) {
+            query.setParameter("text", textPattern(text));
+            if (namesTypes(typesNamed)) {
+                query.setParameterList("typesNamed", typesNamed);
+            }
+        }
+    }
+
     private String buildSearchWhereClause(Long signerId, SignatureMeaning meaning, String recordType) {
         StringBuilder where = new StringBuilder("WHERE e.signedAt BETWEEN :startDate AND :endDate");
         if (signerId != null) {
@@ -143,12 +208,20 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
     @Override
     public List<ElectronicSignature> searchSignatures(Timestamp startDate, Timestamp endDate, Long signerId,
             SignatureMeaning meaning, String recordType, int page, int pageSize) throws LIMSRuntimeException {
+        return searchSignatures(startDate, endDate, signerId, meaning, recordType, null, null, page, pageSize);
+    }
+
+    @Override
+    public List<ElectronicSignature> searchSignatures(Timestamp startDate, Timestamp endDate, Long signerId,
+            SignatureMeaning meaning, String recordType, String text, Collection<String> typesNamed, int page,
+            int pageSize) throws LIMSRuntimeException {
         try {
-            String sql = "FROM ElectronicSignature e " + buildSearchWhereClause(signerId, meaning, recordType)
+            String sql = "FROM ElectronicSignature e "
+                    + buildSearchWhereClause(signerId, meaning, recordType, text, typesNamed)
                     + " ORDER BY e.signedAt DESC";
             Query<ElectronicSignature> query = entityManager.unwrap(Session.class).createQuery(sql,
                     ElectronicSignature.class);
-            setSearchParameters(query, startDate, endDate, signerId, meaning, recordType);
+            setSearchParameters(query, startDate, endDate, signerId, meaning, recordType, text, typesNamed);
             query.setFirstResult(page * pageSize);
             query.setMaxResults(pageSize);
             return query.list();
@@ -161,11 +234,17 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
     @Override
     public long countSearchSignatures(Timestamp startDate, Timestamp endDate, Long signerId, SignatureMeaning meaning,
             String recordType) throws LIMSRuntimeException {
+        return countSearchSignatures(startDate, endDate, signerId, meaning, recordType, null, null);
+    }
+
+    @Override
+    public long countSearchSignatures(Timestamp startDate, Timestamp endDate, Long signerId, SignatureMeaning meaning,
+            String recordType, String text, Collection<String> typesNamed) throws LIMSRuntimeException {
         try {
             String sql = "SELECT count(*) FROM ElectronicSignature e "
-                    + buildSearchWhereClause(signerId, meaning, recordType);
+                    + buildSearchWhereClause(signerId, meaning, recordType, text, typesNamed);
             Query<Long> query = entityManager.unwrap(Session.class).createQuery(sql, Long.class);
-            setSearchParameters(query, startDate, endDate, signerId, meaning, recordType);
+            setSearchParameters(query, startDate, endDate, signerId, meaning, recordType, text, typesNamed);
             return query.uniqueResult();
         } catch (HibernateException e) {
             LogEvent.logError(e);

@@ -12,25 +12,29 @@ import {
   Tag,
   Button,
   Accordion,
-  DatePicker,
   DatePickerInput,
   InlineNotification,
 } from "@carbon/react";
-import { Add, Save, TrashCan } from "@carbon/icons-react";
+import { DatePicker } from "../../common/DatePicker";
+import { Add, Save } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
   putToOpenElisServer,
   putToOpenElisServerFullResponse,
-  deleteFromOpenElisServer,
+  deleteFromOpenElisServerFullResponse,
   toLocalIsoDate,
   parseIsoDate,
 } from "../../utils/Utils";
 import { NotificationContext } from "../../layout/Layout";
+import { RequiredMarker, requiredProps } from "../../common/RequiredMarker";
 import { NotificationKinds } from "../../common/CustomNotification";
 import ParameterGroupAccordionItem from "./ParameterGroupAccordionItem";
 import { toDateString } from "./dateUtils";
+import { responseReason } from "./thresholdErrors";
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const STATUSES = ["DRAFT", "ACTIVE", "SUPERSEDED", "ARCHIVED"];
 
@@ -278,7 +282,7 @@ function ParameterGroupsEditor({
               standardId={standardId}
               group={g}
               standardSampleTypes={sampleTypes}
-              onDelete={() => onDelete(g)}
+              onDelete={(onRefused) => onDelete(g, onRefused)}
               onEdit={onEdit ? (updated) => onEdit(updated) : undefined}
               onMoveUp={onMove ? () => onMove(g, "up") : undefined}
               onMoveDown={onMove ? () => onMove(g, "down") : undefined}
@@ -414,8 +418,9 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
     countryRegion: !trim(countryRegion),
     effectiveDate: !trim(effectiveDate),
   };
-  const dateOrderError =
-    effectiveDate && expiryDate && expiryDate < effectiveDate;
+  const dateOrderError = Boolean(
+    effectiveDate && expiryDate && expiryDate < effectiveDate,
+  );
 
   const handleSave = () => {
     setSubmitted(true);
@@ -448,11 +453,9 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
     }
     setError(null);
     setSaving(true);
-    const {
-      parameterGroupCount: _pgIgnored,
-      linkedTestCount: _ltIgnored,
-      ...standardBase
-    } = standard || {};
+    const standardBase = { ...standard };
+    delete standardBase.parameterGroupCount;
+    delete standardBase.linkedTestCount;
     const payload = {
       ...standardBase,
       name,
@@ -504,7 +507,7 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
             try {
               const saved = await response.json();
               onSaved && onSaved(saved);
-            } catch (_e) {
+            } catch {
               onSaved && onSaved(payload);
             }
           } else {
@@ -513,7 +516,7 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
               try {
                 const body = await response.json();
                 serverMsg = body?.error || body?.message;
-              } catch (_e) {
+              } catch {
                 /* ignore */
               }
             }
@@ -587,16 +590,12 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
     );
   };
 
-  const handleDeleteGroup = (g) => {
+  const handleDeleteGroup = (g, onRefused) => {
     if (!savedId) return;
-    deleteFromOpenElisServer(
+    deleteFromOpenElisServerFullResponse(
       `/rest/compliance/standards/${savedId}/parameter-groups/${g.id}`,
-      (resp) => {
-        // deleteFromOpenElisServer fires the callback regardless of HTTP
-        // status; treat anything non-2xx as a failure so the admin learns
-        // the row is still present.
-        const ok = !resp || resp === true || (resp.status && resp.status < 300);
-        if (ok) {
+      (response) => {
+        if (response && response.ok) {
           setGroups(groups.filter((x) => x.id !== g.id));
           toast(
             NotificationKinds.success,
@@ -605,15 +604,25 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
             "compliance.parameterGroup.deleted",
             "Parameter group deleted.",
           );
-        } else {
-          toast(
-            NotificationKinds.error,
-            "notification.title.error",
-            "Error",
-            "compliance.parameterGroup.deleteError",
-            "Could not delete parameter group.",
-          );
+          return;
         }
+        if (onRefused) onRefused();
+        responseReason(response).then((reason) => {
+          addNotification({
+            kind: NotificationKinds.error,
+            title: intl.formatMessage({
+              id: "notification.title.error",
+              defaultMessage: "Error",
+            }),
+            message:
+              reason ||
+              intl.formatMessage({
+                id: "compliance.parameterGroup.deleteError",
+                defaultMessage: "Could not delete parameter group.",
+              }),
+          });
+          setNotificationVisible(true);
+        });
       },
     );
   };
@@ -744,10 +753,15 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
         <Column lg={4} md={4} sm={4}>
           <TextInput
             id="std-name"
-            labelText={intl.formatMessage({
-              id: "compliance.standard.name",
-              defaultMessage: "Standard Name",
-            })}
+            labelText={
+              <>
+                {intl.formatMessage({
+                  id: "compliance.standard.name",
+                  defaultMessage: "Standard Name",
+                })}
+                <RequiredMarker />
+              </>
+            }
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={intl.formatMessage({
@@ -755,6 +769,7 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
               defaultMessage: "e.g., PP No. 22/2021 — Water Quality",
             })}
             required
+            {...requiredProps()}
             invalid={submitted && requiredErrors.name}
             invalidText={intl.formatMessage({
               id: "compliance.validation.required",
@@ -765,10 +780,15 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
         <Column lg={4} md={4} sm={4}>
           <TextInput
             id="std-issuing-body"
-            labelText={intl.formatMessage({
-              id: "compliance.standard.issuingBody",
-              defaultMessage: "Issuing Body",
-            })}
+            labelText={
+              <>
+                {intl.formatMessage({
+                  id: "compliance.standard.issuingBody",
+                  defaultMessage: "Issuing Body",
+                })}
+                <RequiredMarker />
+              </>
+            }
             value={issuingBody}
             onChange={(e) => setIssuingBody(e.target.value)}
             placeholder={intl.formatMessage({
@@ -776,6 +796,7 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
               defaultMessage: "e.g., Government of Indonesia",
             })}
             required
+            {...requiredProps()}
             invalid={submitted && requiredErrors.issuingBody}
             invalidText={intl.formatMessage({
               id: "compliance.validation.required",
@@ -786,10 +807,15 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
         <Column lg={4} md={4} sm={4}>
           <TextInput
             id="std-reg-number"
-            labelText={intl.formatMessage({
-              id: "compliance.standard.regulationNumber",
-              defaultMessage: "Regulation No.",
-            })}
+            labelText={
+              <>
+                {intl.formatMessage({
+                  id: "compliance.standard.regulationNumber",
+                  defaultMessage: "Regulation No.",
+                })}
+                <RequiredMarker />
+              </>
+            }
             value={regulationNumber}
             onChange={(e) => setRegulationNumber(e.target.value)}
             placeholder={intl.formatMessage({
@@ -797,6 +823,7 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
               defaultMessage: "e.g., PP 22/2021",
             })}
             required
+            {...requiredProps()}
             invalid={submitted && requiredErrors.regulationNumber}
             invalidText={intl.formatMessage({
               id: "compliance.validation.required",
@@ -807,10 +834,15 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
         <Column lg={4} md={4} sm={4}>
           <TextInput
             id="std-version"
-            labelText={intl.formatMessage({
-              id: "compliance.standard.version",
-              defaultMessage: "Version",
-            })}
+            labelText={
+              <>
+                {intl.formatMessage({
+                  id: "compliance.standard.version",
+                  defaultMessage: "Version",
+                })}
+                <RequiredMarker />
+              </>
+            }
             value={version}
             onChange={(e) => setVersion(e.target.value)}
             placeholder={intl.formatMessage({
@@ -818,6 +850,7 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
               defaultMessage: "e.g., 2021",
             })}
             required
+            {...requiredProps()}
             invalid={submitted && requiredErrors.version}
             invalidText={intl.formatMessage({
               id: "compliance.validation.required",
@@ -863,15 +896,26 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
           >
             <DatePickerInput
               id="std-eff-date"
-              labelText={intl.formatMessage({
-                id: "compliance.standard.effectiveDate",
-                defaultMessage: "Effective Date",
-              })}
+              onChange={(event) => {
+                if (ISO_DATE.test(event.target.value)) {
+                  setEffectiveDate(event.target.value);
+                }
+              }}
+              labelText={
+                <>
+                  {intl.formatMessage({
+                    id: "compliance.standard.effectiveDate",
+                    defaultMessage: "Effective Date",
+                  })}
+                  <RequiredMarker />
+                </>
+              }
               placeholder={intl.formatMessage({
                 id: "compliance.standard.placeholder.date",
                 defaultMessage: "yyyy-mm-dd",
               })}
               required
+              {...requiredProps()}
               invalid={submitted && requiredErrors.effectiveDate}
               invalidText={intl.formatMessage({
                 id: "compliance.validation.required",
@@ -896,6 +940,11 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
           >
             <DatePickerInput
               id="std-expiry-date"
+              onChange={(event) => {
+                if (ISO_DATE.test(event.target.value)) {
+                  setExpiryDate(event.target.value);
+                }
+              }}
               labelText={intl.formatMessage({
                 id: "compliance.standard.expiryDate",
                 defaultMessage: "Expiry Date",
@@ -921,10 +970,15 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
               one work the same way. */}
           <ComboBox
             id="std-country"
-            titleText={intl.formatMessage({
-              id: "compliance.standard.countryRegion",
-              defaultMessage: "Country / Region",
-            })}
+            titleText={
+              <>
+                {intl.formatMessage({
+                  id: "compliance.standard.countryRegion",
+                  defaultMessage: "Country / Region",
+                })}
+                <RequiredMarker />
+              </>
+            }
             items={countryRegionOptions}
             selectedItem={countryRegion || null}
             onChange={({ selectedItem }) =>
@@ -936,6 +990,7 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
               defaultMessage: "e.g., Indonesia",
             })}
             allowCustomValue
+            {...requiredProps()}
             invalid={submitted && requiredErrors.countryRegion}
             invalidText={intl.formatMessage({
               id: "compliance.validation.required",

@@ -10,14 +10,27 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.commons.lang3.StringUtils;
+import org.openelisglobal.barcode.BarcodeLabelMaker;
+import org.openelisglobal.barcode.labeltype.SnapshotLabel;
+import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
+import org.openelisglobal.common.provider.validation.IAccessionNumberValidator;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
+import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.IntegerUtil;
 import org.openelisglobal.labelpreset.dao.LabelPresetDAO;
+import org.openelisglobal.labelpreset.dto.Code128Fit;
 import org.openelisglobal.labelpreset.form.LabelPresetForm;
 import org.openelisglobal.labelpreset.valueholder.BarcodeType;
 import org.openelisglobal.labelpreset.valueholder.FieldSourceType;
 import org.openelisglobal.labelpreset.valueholder.LabelFieldKey;
 import org.openelisglobal.labelpreset.valueholder.LabelPreset;
 import org.openelisglobal.labelpreset.valueholder.LabelPresetField;
+import org.openelisglobal.labelpreset.valueholder.PresetSnapshotDto;
+import org.openelisglobal.microbiology.service.MicroContainerLabelSymbol;
+import org.openelisglobal.sample.util.AccessionNumberUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -155,6 +168,9 @@ public class LabelPresetServiceImpl extends AuditableBaseObjectServiceImpl<Label
         copy.setHeightMm(source.getHeightMm());
         copy.setWidthMm(source.getWidthMm());
         copy.setBarcodeType(source.getBarcodeType());
+        copy.setPrintsPerContainer(source.getPrintsPerContainer());
+        copy.setDefaultPerContainer(source.getDefaultPerContainer());
+        copy.setMaxPerContainer(source.getMaxPerContainer());
         copy.setPrintsPerOrder(source.getPrintsPerOrder());
         copy.setPrintsPerSample(source.getPrintsPerSample());
         copy.setDefaultPerOrder(source.getDefaultPerOrder());
@@ -210,6 +226,68 @@ public class LabelPresetServiceImpl extends AuditableBaseObjectServiceImpl<Label
         return keys;
     }
 
+    /**
+     * The narrowest Code 128 bar a 203 dpi label printer, the common thermal
+     * resolution, prints reliably: two printer dots.
+     */
+    static final float MINIMUM_CODE128_BAR_MM = 0.25f;
+
+    @Override
+    public Code128Fit code128Fit(int widthMm, boolean perSample) {
+        String format = ConfigurationProperties.getInstance().getPropertyValueUpperCase(Property.AccessionFormat);
+        String labNumber = exampleLabNumber(format, validatorFor(format), DateUtil.getTwoDigitYear())
+                + (perSample ? ".1" : "");
+        PresetSnapshotDto snapshot = new PresetSnapshotDto();
+        PresetSnapshotDto.PresetSnapshotPreset size = new PresetSnapshotDto.PresetSnapshotPreset();
+        size.setWidthMm(widthMm);
+        size.setHeightMm(25);
+        snapshot.setPreset(size);
+        float barWidthMm = BarcodeLabelMaker.narrowestCode128BarMm(new SnapshotLabel(snapshot, labNumber));
+        int minimumWidthMm = (int) Math.ceil(widthMm * MINIMUM_CODE128_BAR_MM / barWidthMm);
+        return new Code128Fit(labNumber, barWidthMm, MINIMUM_CODE128_BAR_MM, minimumWidthMm);
+    }
+
+    @Override
+    public Code128Fit containerCode128Fit(int widthMm, int heightMm) {
+        String code = MicroContainerLabelSymbol.EXAMPLE_CODE;
+        return new Code128Fit(code, MicroContainerLabelSymbol.narrowestCode128BarMm(code, widthMm, heightMm),
+                MINIMUM_CODE128_BAR_MM, null);
+    }
+
+    private static IAccessionNumberValidator validatorFor(String format) {
+        for (AccessionFormat known : AccessionFormat.values()) {
+            if (known.name().equals(format)) {
+                return AccessionNumberUtil.getAccessionNumberValidator(known);
+            }
+        }
+        return AccessionNumberUtil.getMainAccessionNumberValidator();
+    }
+
+    /**
+     * A lab number laid out the way the site's generator lays them out, built
+     * without asking the generator: asking it for the next number reserves one in
+     * some formats. It is the year's first number; an ALPHANUM counter is base 27
+     * and most of its values end in a letter, which adds bars, so that example ends
+     * in one.
+     */
+    static String exampleLabNumber(String accessionFormat, IAccessionNumberValidator validator, String twoDigitYear) {
+        String prefix = validator == null ? "" : StringUtils.defaultString(validator.getPrefix());
+        int length = validator == null ? prefix.length() : validator.getMaxAccessionLength();
+        if (AccessionFormat.ALPHANUM.name().equals(accessionFormat)) {
+            return twoDigitYear + prefix + StringUtils.leftPad(IntegerUtil.toStringBase27(26), 6, '0');
+        }
+        String start = prefix;
+        if (AccessionFormat.SITEYEARNUM.name().equals(accessionFormat)) {
+            start = prefix + twoDigitYear;
+        } else if (AccessionFormat.YEARNUM_SIX.name().equals(accessionFormat)
+                || AccessionFormat.YEARNUM_SEVEN.name().equals(accessionFormat)) {
+            start = twoDigitYear;
+        } else if (AccessionFormat.YEARNUM_DASH_SEVEN.name().equals(accessionFormat)) {
+            start = twoDigitYear + "-";
+        }
+        return start + StringUtils.leftPad("1", length - start.length(), '0');
+    }
+
     // ── Private helpers ──────────────────────────────────────────────────────
 
     private LabelPreset requireExists(Integer id) {
@@ -244,6 +322,11 @@ public class LabelPresetServiceImpl extends AuditableBaseObjectServiceImpl<Label
      * and the stored ones stay as they are; an empty list clears them.
      */
     private void applyForm(LabelPreset preset, LabelPresetForm form) {
+        if (!form.isAtLeastOneScopeSelected() || !form.isMaxPerContainerGteDefault())
+            throw new IllegalArgumentException("error.labelpreset.maxPerContainer.lte");
+        preset.setPrintsPerContainer(Boolean.TRUE.equals(form.getPrintsPerContainer()));
+        preset.setDefaultPerContainer(form.getDefaultPerContainer());
+        preset.setMaxPerContainer(form.getMaxPerContainer());
         preset.setHeightMm(form.getHeightMm());
         preset.setWidthMm(form.getWidthMm());
         preset.setBarcodeType(form.getBarcodeType());

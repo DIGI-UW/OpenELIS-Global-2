@@ -34,8 +34,6 @@ import org.openelisglobal.accreditation.service.AccreditationReportService;
 import org.openelisglobal.analysis.service.AnalysisServiceImpl;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.valueholder.History;
-import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
-import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.common.services.IReportTrackingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.ReportTrackingService.ReportType;
@@ -43,6 +41,7 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.IsoDateNormalizer;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.image.service.ImageService;
@@ -95,8 +94,6 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
     private Map<String, OrderWork> orderWork;
     private UiMessages messages;
 
-    static final String configName = ConfigurationProperties.getInstance().getPropertyValue(Property.configurationName);
-
     /**
      * What one order gathers while its rows are built, resolved once they all are.
      */
@@ -126,7 +123,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         reportParameters.put("billingNumberLabel",
                 SpringContext.getBean(LocalizationService.class).getLocalizedValueById(ConfigurationProperties
                         .getInstance().getPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL)));
-        reportParameters.put("footerName", getFooterName());
+        reportParameters.put("footerName", cilnspFooterName());
         Optional<Image> labDirectorSignature = imageService.getImageBySiteInfoName("labDirectorSignature");
         reportParameters.put("useLabDirectorSignature", labDirectorSignature.isPresent());
         if (labDirectorSignature.isPresent()) {
@@ -138,14 +135,6 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                 ConfigurationProperties.getInstance().getPropertyValue(Property.LAB_DIRECTOR_NAME));
         reportParameters.put("labDirectorTitle",
                 ConfigurationProperties.getInstance().getPropertyValue(Property.LAB_DIRECTOR_TITLE));
-    }
-
-    private Object getFooterName() {
-        if (configName.equals("CI IPCI") || configName.equals("CI LNSP")) {
-            return "CILNSPFooter.jasper";
-        } else {
-            return "";
-        }
     }
 
     @Override
@@ -167,6 +156,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                     validatedAnalysisStatusIds);
         }
 
+        analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>(filteredAnalysisList.size());
         currentConclusion = null;
@@ -177,6 +167,16 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                 if (analysis.getTest() != null) {
                     currentAnalysis = analysis;
                     work.analyses.add(analysis);
+                    var microReport = microbiologyReports().issuedForAnalysis(analysis.getId());
+                    if (microReport != null) {
+                        if (reportedMicroCases.add(microReport.caseId)) {
+                            var data = buildMicrobiologyPatientData(microReport, hasParentResult);
+                            describeAnalysis(data, analysis, work);
+                            reportItems.add(data);
+                            currentSampleReportItems.add(data);
+                        }
+                        continue;
+                    }
                     ClinicalPatientData resultsData = buildClinicalPatientData(hasParentResult);
                     // Reflect the analysis's real status (in progress / waiting
                     // validation / validated / rejected) rather than always "in
@@ -212,6 +212,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             }
         }
         setCollectionTime(sampleSet, currentSampleReportItems, true);
+        work.pending |= microbiologyReports().hasUnreleasedCase(currentSample.getId());
         sampleCompleteMap.put(orderKey, !work.pending);
         reportOrders.put(orderKey, describeOrder(work));
     }
@@ -261,11 +262,11 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
     private String orderDate(Timestamp received) {
         ObservationHistory requested = SpringContext.getBean(ObservationHistoryService.class)
                 .getObservationForSample(ObservationType.REQUEST_DATE, sampleService.getId(currentSample));
-        if (requested == null || GenericValidator.isBlankOrNull(requested.getValue())) {
+        java.time.LocalDate date = requested == null ? null : IsoDateNormalizer.toLocalDate(requested.getValue());
+        if (date == null) {
             return reportTime(received);
         }
-        return new SimpleDateFormat(DateUtil.getDateFormat().replace("yyyy", "yy"))
-                .format(DateUtil.convertStringDateToTruncatedTimestamp(requested.getValue()));
+        return new SimpleDateFormat(DateUtil.getDateFormat().replace("yyyy", "yy")).format(java.sql.Date.valueOf(date));
     }
 
     /**
@@ -632,35 +633,6 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             }
         }
         return currentSampleReportItems;
-    }
-
-    private void copyParentData(ClinicalPatientData data, ClinicalPatientData parentData) {
-        data.setContactInfo(parentData.getContactInfo());
-        data.setSiteInfo(parentData.getSiteInfo());
-        data.setReceivedDate(parentData.getReceivedDate());
-        data.setDob(parentData.getDob());
-        data.setAge(parentData.getAge());
-        data.setGender(parentData.getGender());
-        data.setNationalId(parentData.getNationalId());
-        data.setPatientName(parentData.getPatientName());
-        data.setFirstName(parentData.getFirstName());
-        data.setLastName(parentData.getLastName());
-        data.setDept(parentData.getDept());
-        data.setCommune(parentData.getCommune());
-        data.setStNumber(parentData.getStNumber());
-        data.setSubjectNumber(parentData.getSubjectNumber());
-        data.setBillingNumber(parentData.getBillingNumber());
-        data.setLabOrderType(parentData.getLabOrderType());
-        data.setOrderDate(parentData.getOrderDate());
-        data.setContactTracingIndexName(parentData.getContactTracingIndexName());
-        data.setContactTracingIndexRecordNumber(parentData.getContactTracingIndexRecordNumber());
-        if (AccessionFormat.ALPHANUM.toString()
-                .equals(ConfigurationProperties.getInstance().getPropertyValue(Property.AccessionFormat))) {
-            data.setAccessionNumber(
-                    AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(parentData.getAccessionNumber()));
-        } else {
-            data.setAccessionNumber(parentData.getAccessionNumber());
-        }
     }
 
     @Override

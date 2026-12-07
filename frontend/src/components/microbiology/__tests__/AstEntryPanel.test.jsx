@@ -26,7 +26,6 @@ const inProgressRun = {
     {
       antibioticId: "abx-1",
       displayOrder: 1,
-      tier: 1,
       reportBehavior: "ALWAYS",
     },
   ],
@@ -403,6 +402,14 @@ describe("AstEntryPanel", () => {
       screen.getByLabelText("Override reason"),
       "mixed growth confirmed on repeat",
     );
+    expect(screen.getByLabelText(/^Override interpretation/)).toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: "Apply override" }),
+    ).toBeDisabled();
+    await user.selectOptions(
+      screen.getByLabelText(/^Override interpretation/),
+      "RESISTANT",
+    );
     await user.click(screen.getByRole("button", { name: "Apply override" }));
 
     await waitFor(() =>
@@ -665,7 +672,6 @@ describe("AstEntryPanel", () => {
         {
           antibioticId: "abx-2",
           displayOrder: 2,
-          tier: 1,
           reportBehavior: "ALWAYS",
         },
       ],

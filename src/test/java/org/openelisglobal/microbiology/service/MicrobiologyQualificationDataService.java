@@ -35,12 +35,14 @@ public class MicrobiologyQualificationDataService {
     private final MicroIsolateService isolateService;
     private final MicroAstService astService;
     private final MicroCaseService caseService;
+    private final org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures fixtures;
     private final boolean enabled;
 
     public MicrobiologyQualificationDataService(MicrobiologyUatScenarioService scenarioService,
             MicrobiologyReferenceService referenceService, MicroBreakpointService breakpointService,
             MicrobiologyConfigurationService configurationService, MicroIsolateService isolateService,
-            MicroAstService astService, MicroCaseService caseService, boolean enabled) {
+            MicroAstService astService, MicroCaseService caseService,
+            org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures fixtures, boolean enabled) {
         this.scenarioService = scenarioService;
         this.referenceService = referenceService;
         this.breakpointService = breakpointService;
@@ -48,6 +50,7 @@ public class MicrobiologyQualificationDataService {
         this.isolateService = isolateService;
         this.astService = astService;
         this.caseService = caseService;
+        this.fixtures = fixtures;
         this.enabled = enabled;
     }
 
@@ -70,11 +73,21 @@ public class MicrobiologyQualificationDataService {
         return new WorklistDataset(normalizedRunKey, List.copyOf(scenarioKeys), List.copyOf(caseIds));
     }
 
+    public MicroIsolate identifiedIsolate(String caseId, String label, String organismId, String performedBy) {
+        MicroIsolate isolate = isolateService.createIsolate(caseId, label, "Gram negative rods",
+                "Qualification colonies " + label, MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, performedBy);
+        isolateService.updateIdentification(isolate.getId(), organismId, "Qualification organism " + label,
+                MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                "MALDI_TOF", new BigDecimal("99.5"), performedBy);
+        return isolate;
+    }
+
     public DenseCaseDataset buildDenseCase(String runKey, String performedBy) {
         requireEnabled();
         String normalizedRunKey = requireRunKey(runKey);
         MicroCaseServiceImpl.requireText(performedBy, "performedBy");
         MicrobiologyUatScenarioForm scenario = provision("qualification-" + normalizedRunKey + "-dense", performedBy);
+        fixtures.prepareAstCase(caseService.getCase(scenario.caseId), performedBy);
         MicroAstPanel panel = requireUatPanel();
         MicroBreakpointStandard standard = requireUatStandard();
         List<MicroAntibiotic> antibiotics = getOrCreateQualificationAntibiotics(panel, standard);
@@ -82,12 +95,8 @@ public class MicrobiologyQualificationDataService {
         List<String> isolateIds = new ArrayList<>(DENSE_ISOLATE_COUNT);
         int readingCount = 0;
         for (int isolateIndex = 1; isolateIndex <= DENSE_ISOLATE_COUNT; isolateIndex++) {
-            MicroIsolate isolate = isolateService.createIsolate(scenario.caseId, "QISO-" + isolateIndex,
-                    "Gram negative rods", "Qualification colonies " + isolateIndex,
-                    MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, performedBy);
-            isolateService.updateIdentification(isolate.getId(), scenario.organismId,
-                    "Qualification organism " + isolateIndex, MicroIsolateSignificance.CLINICALLY_SIGNIFICANT,
-                    MicroIsolateIdentificationStatus.CONFIRMED, "MALDI_TOF", new BigDecimal("99.5"), performedBy);
+            MicroIsolate isolate = identifiedIsolate(scenario.caseId, "QISO-" + isolateIndex, scenario.organismId,
+                    performedBy);
             isolateIds.add(isolate.getId());
             MicroAstRun run = astService.startRun(isolate.getId(), panel.getId(), standard.getId(), performedBy);
             for (int readingIndex = 0; readingIndex < READINGS_PER_ISOLATE; readingIndex++) {

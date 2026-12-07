@@ -1,12 +1,22 @@
 package org.openelisglobal.esig.service;
 
 import java.sql.Timestamp;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.util.ConfigurationProperties;
@@ -16,9 +26,13 @@ import org.openelisglobal.esig.valueholder.AuthMethod;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
 import org.openelisglobal.esig.valueholder.EsigFirstUseCertification;
 import org.openelisglobal.esig.valueholder.SignatureMeaning;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
+import org.openelisglobal.test.service.TestServiceImpl;
+import org.openelisglobal.validationpolicy.service.AnalysisReviewService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -36,6 +50,14 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
 
     @Autowired
     private SystemUserService systemUserService;
+
+    @Autowired
+    @Lazy
+    private AnalysisService analysisService;
+
+    @Autowired
+    @Lazy
+    private AnalysisReviewService analysisReviewService;
 
     @Autowired
     private CredentialVerificationService credentialVerificationService;
@@ -68,6 +90,17 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
 
     private static final java.util.Set<String> VALID_RECORD_TYPES = java.util.Set.of("RESULT", "RESULT_BATCH",
             "ANALYSIS", "VALIDATION_BATCH", "QC_RESULT", "REPORT");
+
+    /** Record types whose record id is an analysis id. */
+    private static final Set<String> ANALYSIS_RECORD_TYPES = Set.of("RESULT", "ANALYSIS", "VALIDATION_BATCH");
+
+    /**
+     * Signed once for every result released together; record_id holds only the
+     * first, so without sign-offs the batch is named by its order alone.
+     */
+    private static final Set<String> BATCH_RECORD_TYPES = Set.of("VALIDATION_BATCH");
+
+    private static final int IN_LIST_CHUNK = 1000;
 
     @Override
     @Transactional
@@ -195,6 +228,124 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
     public long countSearchSignatures(Timestamp startDate, Timestamp endDate, Long signerId, SignatureMeaning meaning,
             String recordType) {
         return electronicSignatureDAO.countSearchSignatures(startDate, endDate, signerId, meaning, recordType);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ElectronicSignature> searchSignatures(Timestamp startDate, Timestamp endDate, Long signerId,
+            SignatureMeaning meaning, String recordType, String text, int page, int pageSize) {
+        return electronicSignatureDAO.searchSignatures(startDate, endDate, signerId, meaning, recordType, text,
+                typesNamedBy(text), page, pageSize);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countSearchSignatures(Timestamp startDate, Timestamp endDate, Long signerId, SignatureMeaning meaning,
+            String recordType, String text) {
+        return electronicSignatureDAO.countSearchSignatures(startDate, endDate, signerId, meaning, recordType, text,
+                typesNamedBy(text));
+    }
+
+    /**
+     * The record types whose name, as the Subject column shows it, holds the typed
+     * text, ignoring case and accents.
+     */
+    private Set<String> typesNamedBy(String text) {
+        if (text == null || text.isBlank()) {
+            return Set.of();
+        }
+        String typed = folded(text);
+        return VALID_RECORD_TYPES.stream().filter(type -> folded(recordTypeLabel(type)).contains(typed))
+                .collect(Collectors.toSet());
+    }
+
+    private static String folded(String value) {
+        return Normalizer.normalize(value.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("\\p{M}",
+                "");
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, String> describeSubjects(List<ElectronicSignature> signatures) {
+        List<ElectronicSignature> onAnalyses = signatures.stream().filter(this::recordsAnalysis).toList();
+        Map<Long, List<String>> signedOff = new HashMap<>();
+        for (List<Long> ids : chunks(onAnalyses.stream().map(ElectronicSignature::getId).toList())) {
+            signedOff.putAll(analysisReviewService.analysisIdsSignedBy(ids));
+        }
+        Set<String> analysisIds = new LinkedHashSet<>();
+        for (ElectronicSignature signature : onAnalyses) {
+            analysisIds.add(String.valueOf(signature.getRecordId()));
+            analysisIds.addAll(signedOff.getOrDefault(signature.getId(), List.of()));
+        }
+        Map<String, Analysis> analyses = new HashMap<>();
+        for (List<String> ids : chunks(new ArrayList<>(analysisIds))) {
+            analysisService.getAnalysesByIdsWithDetails(ids)
+                    .forEach(analysis -> analyses.put(analysis.getId(), analysis));
+        }
+        Map<Long, String> subjects = new HashMap<>();
+        for (ElectronicSignature signature : signatures) {
+            subjects.put(signature.getId(),
+                    describe(signature, signedOff.getOrDefault(signature.getId(), List.of()), analyses));
+        }
+        return subjects;
+    }
+
+    /**
+     * Whether the signature's record id can name a result: analysis keys are read
+     * as int, so a larger id names none and is shown as the plain record.
+     */
+    private boolean recordsAnalysis(ElectronicSignature signature) {
+        Long recordId = signature.getRecordId();
+        return ANALYSIS_RECORD_TYPES.contains(signature.getRecordType()) && recordId != null && recordId > 0
+                && recordId <= Integer.MAX_VALUE;
+    }
+
+    private String describe(ElectronicSignature signature, List<String> signedOff, Map<String, Analysis> analyses) {
+        String type = signature.getRecordType();
+        if (type == null) {
+            return "";
+        }
+        if (recordsAnalysis(signature)) {
+            if (signedOff.size() > 1) {
+                String labNumbers = signedOff.stream().map(analyses::get).map(this::labNumber).filter(Objects::nonNull)
+                        .distinct().collect(Collectors.joining(", "));
+                return MessageUtil.getMessage("esig.subject.many",
+                        new String[] { recordTypeLabel(type), String.valueOf(signedOff.size()), labNumbers });
+            }
+            Analysis analysis = analyses.get(String.valueOf(signature.getRecordId()));
+            String labNumber = labNumber(analysis);
+            if (labNumber != null && signedOff.isEmpty() && BATCH_RECORD_TYPES.contains(type)) {
+                return MessageUtil.getMessage("esig.subject.batch", new String[] { recordTypeLabel(type), labNumber });
+            }
+            if (labNumber != null && analysis.getTest() != null) {
+                return MessageUtil.getMessage("esig.subject.analysis", new String[] { recordTypeLabel(type),
+                        TestServiceImpl.getUserLocalizedTestName(analysis.getTest()), labNumber });
+            }
+        }
+        if (signature.getRecordId() == null) {
+            return recordTypeLabel(type);
+        }
+        return MessageUtil.getMessage("esig.subject.record",
+                new String[] { recordTypeLabel(type), String.valueOf(signature.getRecordId()) });
+    }
+
+    private String labNumber(Analysis analysis) {
+        if (analysis == null || analysis.getSampleItem() == null || analysis.getSampleItem().getSample() == null) {
+            return null;
+        }
+        return analysis.getSampleItem().getSample().getAccessionNumber();
+    }
+
+    private String recordTypeLabel(String type) {
+        return VALID_RECORD_TYPES.contains(type) ? MessageUtil.getMessage("esig.recordType." + type) : type;
+    }
+
+    private static <T> List<List<T>> chunks(List<T> values) {
+        List<List<T>> chunks = new ArrayList<>();
+        for (int start = 0; start < values.size(); start += IN_LIST_CHUNK) {
+            chunks.add(values.subList(start, Math.min(values.size(), start + IN_LIST_CHUNK)));
+        }
+        return chunks;
     }
 
     // ========================

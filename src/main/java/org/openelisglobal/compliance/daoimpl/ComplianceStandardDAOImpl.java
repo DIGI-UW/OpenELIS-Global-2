@@ -1,13 +1,14 @@
 package org.openelisglobal.compliance.daoimpl;
 
 import jakarta.persistence.TypedQuery;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.daoimpl.BaseDAOImpl;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
-import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.compliance.dao.ComplianceStandardDAO;
+import org.openelisglobal.compliance.form.ComplianceStandardListQuery;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard.ComplianceStandardStatus;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class ComplianceStandardDAOImpl extends BaseDAOImpl<ComplianceStandard, String>
         implements ComplianceStandardDAO {
+
+    private static final Map<String, String> LIST_SORT_COLUMNS = Map.of("name", "LOWER(cs.name)", "issuingBody",
+            "LOWER(cs.issuingBody)", "regulationNumber", "LOWER(cs.regulationNumber)", "version", "LOWER(cs.version)",
+            "effectiveDate", "cs.effectiveDate", "status", "cs.status");
 
     public ComplianceStandardDAOImpl() {
         super(ComplianceStandard.class);
@@ -46,25 +51,68 @@ public class ComplianceStandardDAOImpl extends BaseDAOImpl<ComplianceStandard, S
 
     @Override
     @Transactional(readOnly = true)
-    public List<ComplianceStandard> getPageOfStandards(int startingRecNo) throws LIMSRuntimeException {
+    public List<ComplianceStandard> getPageOfStandards(ComplianceStandardListQuery listQuery)
+            throws LIMSRuntimeException {
         try {
-            int pageSize = Integer
-                    .parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"));
+            StringBuilder hql = new StringBuilder("SELECT cs FROM ComplianceStandard cs WHERE 1=1");
+            Map<String, Object> parameters = new HashMap<>();
+            if (hasText(listQuery.search())) {
+                hql.append(" AND (LOWER(cs.name) LIKE :search ESCAPE '!'")
+                        .append(" OR LOWER(cs.issuingBody) LIKE :search ESCAPE '!'")
+                        .append(" OR LOWER(cs.regulationNumber) LIKE :search ESCAPE '!'")
+                        .append(" OR LOWER(cs.countryRegion) LIKE :search ESCAPE '!')");
+                parameters.put("search", "%" + escapeLike(listQuery.search().trim().toLowerCase()) + "%");
+            }
+            if (listQuery.status() != null) {
+                hql.append(" AND cs.status = :status");
+                parameters.put("status", listQuery.status());
+            }
+            if (hasText(listQuery.countryRegion())) {
+                hql.append(" AND cs.countryRegion = :countryRegion");
+                parameters.put("countryRegion", listQuery.countryRegion());
+            }
+            if (hasText(listQuery.sampleType())) {
+                hql.append(" AND :sampleType MEMBER OF cs.sampleTypes");
+                parameters.put("sampleType", listQuery.sampleType());
+            }
+            String sortColumn = listQuery.sortBy() == null ? null : LIST_SORT_COLUMNS.get(listQuery.sortBy());
+            if (sortColumn == null) {
+                hql.append(" ORDER BY cs.issuingBody, cs.regulationNumber, cs.version, cs.id");
+            } else {
+                hql.append(" ORDER BY ").append(sortColumn).append(listQuery.descending() ? " DESC" : " ASC")
+                        .append(", cs.id");
+            }
 
-            // Protect against integer overflow.
-            long endingRecNoLong = (long) startingRecNo + pageSize + 1;
-            int endingRecNo = endingRecNoLong > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) endingRecNoLong;
-            int maxResults = Math.max(1, endingRecNo - 1);
-
-            String hql = "FROM ComplianceStandard cs ORDER BY cs.issuingBody, cs.regulationNumber, cs.version";
-            TypedQuery<ComplianceStandard> query = entityManager.createQuery(hql, ComplianceStandard.class);
-            query.setFirstResult(startingRecNo - 1);
-            query.setMaxResults(maxResults);
+            TypedQuery<ComplianceStandard> query = entityManager.createQuery(hql.toString(), ComplianceStandard.class);
+            parameters.forEach(query::setParameter);
+            query.setFirstResult(listQuery.firstResult());
+            query.setMaxResults(listQuery.size());
             return query.getResultList();
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in ComplianceStandard getPageOfStandards()", e);
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getDistinctSampleTypes() throws LIMSRuntimeException {
+        try {
+            return entityManager.createQuery(
+                    "SELECT DISTINCT sampleType FROM ComplianceStandard cs JOIN cs.sampleTypes sampleType ORDER BY sampleType",
+                    String.class).getResultList();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in ComplianceStandard getDistinctSampleTypes()", e);
+        }
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private static String escapeLike(String text) {
+        return text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     @Override
@@ -172,6 +220,25 @@ public class ComplianceStandardDAOImpl extends BaseDAOImpl<ComplianceStandard, S
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in ComplianceStandard getByRegulationNumberAndName()", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<org.openelisglobal.compliance.valueholder.ComplianceThreshold> getActiveTestThresholds(
+            java.util.Collection<String> standardIds) throws LIMSRuntimeException {
+        if (standardIds == null || standardIds.isEmpty()) {
+            return List.of();
+        }
+        try {
+            return entityManager.createQuery("SELECT ct FROM ComplianceThreshold ct JOIN FETCH ct.group pg"
+                    + " JOIN FETCH pg.standard s JOIN FETCH ct.test t WHERE s.id IN (:ids) AND ct.isActive = true"
+                    + " ORDER BY ct.sortOrder, ct.id",
+                    org.openelisglobal.compliance.valueholder.ComplianceThreshold.class)
+                    .setParameter("ids", standardIds).getResultList();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in ComplianceStandard getActiveTestThresholds()", e);
         }
     }
 

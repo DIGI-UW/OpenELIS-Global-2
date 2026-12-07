@@ -20,13 +20,24 @@ public final class AnalyzerMappingCatalogState {
     private final Map<String, List<AnalyzerMappingCatalogService.ComponentOption>> activeComponents = new HashMap<>();
 
     private AnalyzerMappingCatalogState(AnalyzerMappingCatalogService mappingCatalogService) {
+        this(mappingCatalogService, mappingCatalogService.searchActiveTests(null));
+    }
+
+    private AnalyzerMappingCatalogState(AnalyzerMappingCatalogService mappingCatalogService,
+            List<AnalyzerMappingCatalogService.TestOption> tests) {
         this.mappingCatalogService = mappingCatalogService;
-        this.activeTests = Optional.ofNullable(mappingCatalogService.searchActiveTests(null)).orElse(List.of()).stream()
+        this.activeTests = Optional.ofNullable(tests).orElse(List.of()).stream()
                 .collect(Collectors.toMap(AnalyzerMappingCatalogService.TestOption::id, Function.identity()));
     }
 
     public static AnalyzerMappingCatalogState load(AnalyzerMappingCatalogService mappingCatalogService) {
         return new AnalyzerMappingCatalogState(mappingCatalogService);
+    }
+
+    /** Reuse one catalog read within a service operation, never across requests. */
+    public static AnalyzerMappingCatalogState load(AnalyzerMappingCatalogService mappingCatalogService,
+            List<AnalyzerMappingCatalogService.TestOption> activeTests) {
+        return new AnalyzerMappingCatalogState(mappingCatalogService, activeTests);
     }
 
     public Validation validate(AnalyzerMappingSnapshot binding) {
@@ -67,6 +78,13 @@ public final class AnalyzerMappingCatalogState {
                 .copyOf(Optional.ofNullable(mappingCatalogService.getActiveComponents(id)).orElse(List.of())));
     }
 
+    private Map<String, AnalyzerMappingCatalogService.ResultOption> answersOf(String testId) {
+        return activeResultOptions.computeIfAbsent(testId,
+                id -> Optional.ofNullable(mappingCatalogService.getActiveResultOptions(id)).orElse(List.of()).stream()
+                        .collect(Collectors.toMap(AnalyzerMappingCatalogService.ResultOption::id, Function.identity(),
+                                (first, ignored) -> first)));
+    }
+
     private boolean hasComponent(String testId, String componentId) {
         var components = componentsOf(testId);
         return componentId == null || components.stream().anyMatch(component -> componentId.equals(component.id()));
@@ -80,21 +98,31 @@ public final class AnalyzerMappingCatalogState {
                 || test.getMappingState() != AnalyzerMappingState.BOUND || !isCurrentTest(test)) {
             return false;
         }
-        AnalyzerMappingCatalogService.ResultOption option = activeResultOptions.computeIfAbsent(test.getTestId(),
-                testId -> Optional.ofNullable(mappingCatalogService.getActiveResultOptions(testId)).orElse(List.of())
-                        .stream().collect(Collectors.toMap(AnalyzerMappingCatalogService.ResultOption::id,
-                                Function.identity(), (first, ignored) -> first)))
-                .get(result.getTestResultId());
+        AnalyzerMappingCatalogService.ResultOption option = answersOf(test.getTestId()).get(result.getTestResultId());
         if (option == null) {
             return false;
         }
         // The answer must belong to the component the record lands on.
-        String target = AnalyzerMappingTestDraft.answerComponentOf(test.getId().getSubIdentity(), test.getComponentId(),
-                test.getCallComponentId());
-        if (target != null) {
-            return target.equals(option.componentId());
+        return isOn(option, test.getTestId(), AnalyzerMappingTestDraft.answerComponentOf(test.getId().getSubIdentity(),
+                test.getComponentId(), test.getCallComponentId()));
+    }
+
+    /**
+     * Whether the place a record lands on takes one of the test's answers, so text
+     * that no answer mapping binds is not a result it can hold.
+     */
+    public boolean takesAnswers(String testId, String componentId) {
+        return answersOf(testId).values().stream().anyMatch(option -> isOn(option, testId, componentId));
+    }
+
+    /**
+     * Whether an answer belongs to a component or, with none, to the main record.
+     */
+    private boolean isOn(AnalyzerMappingCatalogService.ResultOption option, String testId, String componentId) {
+        if (componentId != null) {
+            return componentId.equals(option.componentId());
         }
-        return option.componentId() == null || componentsOf(test.getTestId()).stream()
+        return option.componentId() == null || componentsOf(testId).stream()
                 .anyMatch(component -> component.primary() && component.id().equals(option.componentId()));
     }
 

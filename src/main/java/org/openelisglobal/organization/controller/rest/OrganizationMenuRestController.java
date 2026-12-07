@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.web.bind.WebDataBinder;
@@ -165,6 +166,7 @@ public class OrganizationMenuRestController extends BaseMenuController<Organizat
 
     // gnr: Deactivate not Delete
     @PostMapping(value = "/DeleteOrganization")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Object> showDeleteOrganization(HttpServletRequest request,
             @RequestParam(value = ID, required = false) @Pattern(regexp = "[a-zA-Z0-9, -]*") String id,
             @RequestBody OrganizationMenuForm form, BindingResult result) throws LIMSRuntimeException {
