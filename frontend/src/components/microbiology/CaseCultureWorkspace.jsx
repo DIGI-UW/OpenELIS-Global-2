@@ -63,8 +63,14 @@ const applyMediumDefaults = (previous, selected, link, requireTrackedMedia) => {
       : sameMedium
         ? previous.notTracked
         : true,
-    atmosphereId: link?.atmosphereId || selected?.atmosphereId || "",
-    temperature: link?.temperature ?? selected?.temperature ?? "",
+    atmosphereId:
+      link?.atmosphereId ||
+      selected?.atmosphereId ||
+      (sameMedium ? previous.atmosphereId : ""),
+    temperature:
+      link?.temperature ??
+      selected?.temperature ??
+      (sameMedium ? previous.temperature : ""),
     duration: link?.duration ?? "",
     durationUnit: link?.durationUnit || "",
     checkIntervalHours: link?.checkIntervalHours ?? "",
