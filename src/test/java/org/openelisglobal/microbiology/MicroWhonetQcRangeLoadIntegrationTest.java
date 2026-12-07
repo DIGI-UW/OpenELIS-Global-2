@@ -206,6 +206,20 @@ public class MicroWhonetQcRangeLoadIntegrationTest extends BaseWebContextSensiti
     }
 
     @Test
+    public void aRetiredCodeLoadsUnderTheAntibioticThatReplacedIt() throws Exception {
+        load(antibioticTable, "testdata/microbiology/whonet-qc-retired-antibiotics.txt", "Antibiotics.txt");
+        load(qcTable, "testdata/microbiology/whonet-qc-retired-ranges.txt",
+                "pkg--amr-reference-clsi--2026.4--QC_Ranges.txt");
+
+        assertRange("0.004", "0.016", range("CLSI", "ETP", MicroAstMethod.MIC, null));
+        assertRange("0.03", "0.125", range("CLSI", "AZA", MicroAstMethod.MIC, null));
+        assertRange("1", "4", range("CLSI", "CPR", MicroAstMethod.MIC, null));
+        assertTrue("PRO is Cefprozil, not Propicillin",
+                rangeTable.getAll().stream().noneMatch(range -> range.getAntibioticId().equals(antibiotic("PRP"))));
+        assertEquals("No antibiotic TVC", reason(4));
+    }
+
+    @Test
     public void aTestWithTwoStrengthsTakesTheOneItsNumberNames() throws Exception {
         loadAgents();
 
