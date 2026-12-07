@@ -1320,7 +1320,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var run = start(isolate);
         enter(run, "4");
         ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
-        ast.setReported(run.getId(), drug, true, writer);
+        assertTrue(agent(run, drug).isReported());
 
         assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
                 assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator))
@@ -1343,6 +1343,33 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals("REVIEWED", runs.get(run.getId()).orElseThrow().getStatus());
         assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
                 .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointCannotBeTickedForTheReportAfterReviewWithoutAnOverride() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+        ast.reviewRun(run.getId(), validator);
+
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.setReported(run.getId(), drug, true, validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointCanBeTickedForTheReportOnceOverridden() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        var reading = ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.overrideReading(reading.getId(), MicroAstInterpretation.SUSCEPTIBLE, "Local SOP", validator);
+
+        assertTrue(ast.setReported(run.getId(), drug, true, validator).isReported());
     }
 
     @Test
