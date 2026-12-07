@@ -747,7 +747,7 @@ it("starts a run only after the technician picks a clinical indication", async (
     t("choose"),
     "Meningitis",
     "Endocarditis",
-    "Neither (other than meningitis or endocarditis)",
+    "General breakpoints",
     "Not stated",
   ]);
   expect(save).toBeDisabled();
@@ -793,9 +793,7 @@ it("shows each run's clinical indication", async () => {
     );
   expect(indication("r1")).toHaveTextContent(/: Meningitis$/);
   expect(indication("r2")).toHaveTextContent(/: Endocarditis$/);
-  expect(indication("r3")).toHaveTextContent(
-    /: Neither meningitis nor endocarditis$/,
-  );
+  expect(indication("r3")).toHaveTextContent(/: General breakpoints$/);
   expect(indication("r4")).toHaveTextContent(/: Not stated$/);
 });
 

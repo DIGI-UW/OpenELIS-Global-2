@@ -1,0 +1,10 @@
+/* Carbon indents every cell of an expanded row by 3.5rem, and its descendant
+   selector also reaches the tables nested in the standard editor: a linked
+   test's limit inputs were squeezed to 2rem (OGC-1682). Tables inside the
+   editor keep Carbon's usual cell padding. */
+tr.cds--parent-row.cds--expandable-row
+  + tr[data-child-row]
+  .compliance-standard-editor
+  td {
+  padding-inline-start: 1rem;
+}
