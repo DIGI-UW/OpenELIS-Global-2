@@ -116,4 +116,6 @@
   <include relativeToChangelogFile="true" file="063-backfill-area-fhir-uuid.xml"/>
   <!-- OGC-1603: an AST reading can be marked entered in error -->
   <include relativeToChangelogFile="true" file="060-microbiology-ast-reading-entered-in-error.xml"/>
+  <!-- #3530: reagent consumption/credit event provenance on inventory_usage and FIFO receipt_date index -->
+  <include relativeToChangelogFile="true" file="064-inventory-usage-reagent-events.xml"/>
 </databaseChangeLog>

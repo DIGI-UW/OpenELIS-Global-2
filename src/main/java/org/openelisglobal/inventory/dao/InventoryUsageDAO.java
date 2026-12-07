@@ -29,6 +29,12 @@ public interface InventoryUsageDAO extends BaseDAO<InventoryUsage, Long> {
      */
     List<InventoryUsage> getByAnalysisId(Long analysisId) throws LIMSRuntimeException;
 
+    /**
+     * Get usage records by analysis ID in chronological order with item &amp; lot
+     * eagerly fetched.
+     */
+    List<InventoryUsage> getByAnalysisIdChronological(Long analysisId) throws LIMSRuntimeException;
+
     /** Usage with startDate <= usageDate < endDate, newest first. */
     List<InventoryUsage> getByDateRange(Timestamp startDate, Timestamp endDate) throws LIMSRuntimeException;
 

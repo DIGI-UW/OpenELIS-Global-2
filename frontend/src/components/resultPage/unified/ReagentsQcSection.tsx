@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Button, Select, SelectItem, Tag, TextInput } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ReferenceSection from "./ReferenceSection";
+import ReagentFallbackPicker, {
+  type ReagentSyncFailure,
+  type ReagentUsageEntryDraft,
+} from "./ReagentFallbackPicker";
 import RowRunSummary from "./runs/RowRunSummary";
 import type { WaitingRun } from "./runs/WaitingTag";
 import {
@@ -81,6 +85,15 @@ interface ReagentsQcSectionProps {
    * row, or null once the run no longer holds its test.
    */
   onRowHoldChange?: (waitingRun: WaitingRun | null) => void;
+  /** #3530 fallback reagent usage entries for unlinked tests. */
+  reagentEntries?: ReagentUsageEntryDraft[];
+  onReagentEntriesChange?: (
+    entries: ReagentUsageEntryDraft[],
+    validationError: string | null,
+    isUserEdit?: boolean,
+  ) => void;
+  reagentSyncFailures?: ReagentSyncFailure[];
+  reagentReloadVersion?: number;
 }
 
 interface QcCaptureDraft {
@@ -143,6 +156,10 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
   hasSavedResult,
   runOfOneOpen,
   onRowHoldChange,
+  reagentEntries,
+  onReagentEntriesChange,
+  reagentSyncFailures,
+  reagentReloadVersion,
 }) => {
   const intl = useIntl();
   const [rowRunId, setRowRunId] = useState<number | null>(runId ?? null);
@@ -460,9 +477,21 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
             <FormattedMessage id="label.results.reagents.lotsUsed" />
           </div>
           {links !== null && links.length === 0 && (
-            <div className="unifiedHistoryFootnote">
-              <FormattedMessage id="label.results.reagents.noneLinked" />
-            </div>
+            <>
+              <div className="unifiedHistoryFootnote">
+                <FormattedMessage id="label.results.reagents.noneLinked" />
+              </div>
+              {!fromAnalyzer && (
+                <ReagentFallbackPicker
+                  analysisId={analysisId}
+                  editable={editable}
+                  entries={reagentEntries}
+                  onEntriesChange={onReagentEntriesChange}
+                  syncFailures={reagentSyncFailures}
+                  reloadVersion={reagentReloadVersion}
+                />
+              )}
+            </>
           )}
           {(links || []).map((link) => {
             const key = String(link.reagentId ?? "");

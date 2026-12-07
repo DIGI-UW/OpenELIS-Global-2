@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+      http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <!-- #3530: Support immutable consumption & compensating credit events in inventory_usage
+         (RESULT_ENTRY / RESULT_EDIT / RESULT_VOID) and FIFO ordering on receipt_date without
+         introducing any new database tables. -->
+
+    <changeSet id="inventory-059-usage-reagent-event-columns" author="agaba-derrick">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="inventory_usage" schemaName="clinlims"/>
+            <not>
+                <columnExists tableName="inventory_usage" schemaName="clinlims" columnName="source_type"/>
+            </not>
+        </preConditions>
+        <comment>Add event provenance and supersession columns to inventory_usage</comment>
+        <addColumn schemaName="clinlims" tableName="inventory_usage">
+            <column name="source_type" type="VARCHAR(30)"/>
+            <column name="source_test_id" type="VARCHAR(36)"/>
+            <column name="unit" type="VARCHAR(50)"/>
+            <column name="voided_event_ids" type="TEXT"/>
+        </addColumn>
+        <rollback>
+            <dropColumn schemaName="clinlims" tableName="inventory_usage" columnName="voided_event_ids"/>
+            <dropColumn schemaName="clinlims" tableName="inventory_usage" columnName="unit"/>
+            <dropColumn schemaName="clinlims" tableName="inventory_usage" columnName="source_test_id"/>
+            <dropColumn schemaName="clinlims" tableName="inventory_usage" columnName="source_type"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="inventory-059-usage-allow-credit-quantities" author="agaba-derrick">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="inventory_usage" schemaName="clinlims"/>
+        </preConditions>
+        <comment>Allow non-zero compensating credit quantities in inventory_usage so Forecasting nets voids and edits</comment>
+        <sql>
+            ALTER TABLE clinlims.inventory_usage DROP CONSTRAINT IF EXISTS chk_usage_quantity;
+            ALTER TABLE clinlims.inventory_usage ADD CONSTRAINT chk_usage_quantity CHECK (quantity_used &lt;&gt; 0);
+        </sql>
+        <rollback>
+            <sql>
+                ALTER TABLE clinlims.inventory_usage DROP CONSTRAINT IF EXISTS chk_usage_quantity;
+                ALTER TABLE clinlims.inventory_usage ADD CONSTRAINT chk_usage_quantity CHECK (quantity_used &gt; 0);
+            </sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="inventory-059-lot-receipt-date-index" author="agaba-derrick">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="inventory_lot" schemaName="clinlims"/>
+            <not>
+                <indexExists indexName="idx_lot_receipt_date" tableName="inventory_lot" schemaName="clinlims"/>
+            </not>
+        </preConditions>
+        <comment>Index receipt_date on inventory_lot for FIFO ordering</comment>
+        <createIndex indexName="idx_lot_receipt_date" tableName="inventory_lot" schemaName="clinlims">
+            <column name="receipt_date"/>
+        </createIndex>
+        <rollback>
+            <dropIndex indexName="idx_lot_receipt_date" tableName="inventory_lot" schemaName="clinlims"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
