@@ -39,9 +39,9 @@ it("asks to confirm release when validated AST results are not selected for repo
   );
   expect(confirm).toBeDisabled();
   fireEvent.click(
-    within(dialog).getByRole("checkbox", {
-      name: "9 validated AST/DST results are not selected for report and will not print. Release anyway.",
-    }),
+    within(dialog).getByLabelText(
+      "9 validated AST/DST results are not selected for report and will not print. Release anyway.",
+    ),
   );
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);

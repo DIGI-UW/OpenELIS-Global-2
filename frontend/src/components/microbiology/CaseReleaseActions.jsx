@@ -189,10 +189,6 @@ export default function CaseReleaseActions({
             {unselected > 0 && (
               <Checkbox
                 id="confirm-unselected-ast-release"
-                aria-label={intl.formatMessage(
-                  { id: "microbiology.release.astNotSelected" },
-                  { count: unselected },
-                )}
                 labelText={intl.formatMessage(
                   { id: "microbiology.release.astNotSelected" },
                   { count: unselected },

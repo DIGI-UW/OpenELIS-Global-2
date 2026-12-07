@@ -372,7 +372,6 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var row = reports.preview(c.getId()).isolates.get(0);
         int notSelected = readiness.getReadiness(c.getId()).astResultsNotSelected;
         assertEquals(1, notSelected);
-        assertEquals(row.tested() - row.susceptibilities().size(), notSelected);
     }
 
     @Test
@@ -758,6 +757,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(2, row.tested());
         assertEquals(List.of(reference.antibiotic().getId()),
                 row.susceptibilities().stream().map(r -> r.antibioticId()).toList());
+        assertEquals(0, readiness.getReadiness(c.getId()).astResultsNotSelected);
         assertEquals(Set.of(entered.get(0).getId(), entered.get(1).getId()),
                 readings.getSelectedByRunIds(List.of(run.getId())).stream().map(MicroAstReading::getId)
                         .collect(java.util.stream.Collectors.toSet()));
