@@ -98,7 +98,8 @@ export function sectionHeader(page: Page, sectionId: string) {
 /**
  * Expand one section, addressed by its item id. A section unlocks as soon as
  * the stage reaches it but keeps the open state it had when the screen
- * mounted, so it is opened here only when it is shut.
+ * mounted (only Begin review opens Findings itself), so it is opened here
+ * only when it is shut.
  */
 export async function expandSection(page: Page, sectionId: string) {
   const header = sectionHeader(page, sectionId);
@@ -364,8 +365,9 @@ export function overlaps(
 
 /**
  * The action bar's one primary button, whose label names where the case goes
- * next ("Begin grossing", "Send for processing"). There is none from Ready
- * for Pathologist on.
+ * next ("Begin grossing", "Send for processing"). From Ready for Pathologist
+ * it is "Begin review" where the laboratory uses the review stage and the
+ * case read offers it, and there is none after that.
  */
 export function primaryAction(page: Page) {
   return page.locator(".case-view__action-bar-actions .cds--btn--primary");
@@ -384,9 +386,9 @@ export function returnRow(page: Page) {
   return page.locator(".pathology-case-view__return-row");
 }
 
-/** The success toast a move raises, naming the stage the case went to. */
-function moveToast(page: Page, text: string) {
-  return page.locator(".cds--toast-notification").filter({ hasText: text });
+/** A toast carrying the sentence it was given: a move's, a mark's, a request's. */
+export function toast(page: Page, sentence: string | RegExp) {
+  return page.locator(".cds--toast-notification").filter({ hasText: sentence });
 }
 
 /**
@@ -461,7 +463,7 @@ export async function advanceCase(
     throw new Error(`"${label}" was answered with no stage`);
   }
   await expect(
-    moveToast(page, `Case sent to ${STAGE_LABELS[stage]}`),
+    toast(page, `Case sent to ${STAGE_LABELS[stage]}`),
   ).not.toHaveCount(0, { timeout: UI_TIMEOUT });
   await readBack;
   await expectStage(page, STAGE_LABELS[stage]);
@@ -495,7 +497,7 @@ export async function returnCase(
     throw new Error("The return was answered with no stage");
   }
   await expect(
-    moveToast(page, `Case returned to ${STAGE_LABELS[stage]}`),
+    toast(page, `Case returned to ${STAGE_LABELS[stage]}`),
   ).not.toHaveCount(0, { timeout: UI_TIMEOUT });
   await readBack;
   await expectStage(page, STAGE_LABELS[stage]);
@@ -639,4 +641,234 @@ export async function saveDraft(page: Page, caseId: string) {
   await expect(page.getByText("Unsaved changes")).toHaveCount(0, {
     timeout: UI_TIMEOUT,
   });
+}
+
+/** The Pathologist Review section, which holds the bench requests. */
+export const REVIEW_SECTION = "pathology-section-review";
+
+/** What a bench request asks for, by the id its radio button carries. */
+export type RequestKindId = "BLOCK" | "SLIDE" | "STAIN";
+
+/**
+ * The region the requests table scrolls in, present while the table is,
+ * which is what a layout check measures.
+ */
+export function requestsRegion(page: Page) {
+  return page.locator("#requestsRegion");
+}
+
+/** The toolbar's New request, offered only in the pathologist's open review. */
+export function newRequestButton(page: Page) {
+  return page.locator("#newRequest");
+}
+
+/** The new request's row, the first of the table while it is open. */
+export function newRequestRow(page: Page) {
+  return page.locator('[data-testid="newRequestRow"]');
+}
+
+/** The radio button of one kind on the new request's row. */
+export function requestKindRadio(page: Page, kind: RequestKindId) {
+  return page.locator(`#requestKind-${kind}`);
+}
+
+/**
+ * Pick the kind of the new request by clicking its label, since Carbon hides
+ * the radio input itself, and wait until the input reads checked.
+ */
+export async function chooseRequestKind(page: Page, kind: RequestKindId) {
+  await newRequestRow(page).locator(`label[for="requestKind-${kind}"]`).click();
+  await expect(requestKindRadio(page, kind)).toBeChecked();
+}
+
+/** The new request's target picker: blocks for a slide, slides for a stain. */
+export function requestTargetPicker(page: Page) {
+  return page.locator("input#requestTarget");
+}
+
+/** The new request's stain picker, drawn only for a stain request. */
+export function requestStainPicker(page: Page) {
+  return page.locator("input#requestStain");
+}
+
+/** The new request's instruction. */
+export function requestInstruction(page: Page) {
+  return page.locator("#requestInstruction");
+}
+
+/** The new request's Raise request. */
+export function raiseRequestButton(page: Page) {
+  return page.locator("#raiseRequest");
+}
+
+/**
+ * One request's row in the requests table, by its instruction, matched
+ * whole in the instruction column.
+ */
+export function requestRow(page: Page, instruction: string) {
+  return page
+    .locator(`#${REVIEW_SECTION} tr[data-testid^="requestRow-"]`)
+    .filter({
+      has: page.locator("td.pathology-case-view__request-col--instruction", {
+        hasText: new RegExp(`^${escapeRegExp(instruction)}$`),
+      }),
+    });
+}
+
+/** Every request row of the table, newest first. */
+export function requestRows(page: Page) {
+  return page.locator(`#${REVIEW_SECTION} tr[data-testid^="requestRow-"]`);
+}
+
+/** The status tag of one request's row. */
+export function requestStatusTag(page: Page, instruction: string) {
+  return requestRow(page, instruction).locator(
+    "td.pathology-case-view__request-col--status .cds--tag",
+  );
+}
+
+/**
+ * A request action in the Review section by its accessible name, which is
+ * the word the button shows and then the request's instruction ("Complete:
+ * Recut A1 at 3 microns"), or Confirm followed by the instruction on an
+ * inline row.
+ */
+export function requestAction(page: Page, name: string) {
+  return page
+    .locator(`#${REVIEW_SECTION}`)
+    .getByRole("button", { name, exact: true });
+}
+
+/**
+ * A wait for one request change (a raise, or a status change of the request
+ * with this id), registered before the click that starts it.
+ */
+export function waitForRequestChange(
+  page: Page,
+  caseId: string,
+  requestId?: number,
+) {
+  const path =
+    requestId === undefined
+      ? `/rest/pathology/caseView/${caseId}/requests`
+      : `/rest/pathology/caseView/${caseId}/requests/${requestId}/status`;
+  return page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname.endsWith(path),
+    { timeout: UI_TIMEOUT },
+  );
+}
+
+/**
+ * The confirmation in the action bar's status slot that lists the open
+ * requests before the case goes to the pathologist with them.
+ */
+export function sendAnywayConfirmation(page: Page) {
+  return page.locator("#sendAnywayConfirm");
+}
+
+/** The confirmation's Send anyway. */
+export function sendAnywayButton(page: Page) {
+  return page.locator("#sendAnyway");
+}
+
+/**
+ * The names a Carbon ComboBox offers, read by opening its list and closed
+ * again with Escape, so nothing is chosen.
+ */
+export async function pickerOptions(combobox: Locator): Promise<string[]> {
+  await expect(combobox).toBeEnabled();
+  await combobox.click();
+  await expect(combobox).toHaveAttribute("aria-expanded", "true");
+  const listboxId = await combobox.getAttribute("aria-controls");
+  if (!listboxId) {
+    throw new Error("The picker has no list it controls");
+  }
+  const options = combobox
+    .page()
+    .locator(`[id="${listboxId}"]`)
+    .getByRole("option");
+  await expect(options).not.toHaveCount(0);
+  const names = (await options.allInnerTexts()).map((name) => name.trim());
+  await combobox.press("Escape");
+  await expect(combobox).toHaveAttribute("aria-expanded", "false");
+  return names;
+}
+
+/** The Findings & Conclusion section. */
+export const FINDINGS_SECTION = "pathology-section-findings";
+
+/** The coded conclusion's search box, a Carbon ComboBox. */
+export function diagnosisBox(page: Page) {
+  return page.locator("#conclusion");
+}
+
+/** The chips of the diagnoses chosen, in the order they were picked. */
+export function diagnosisChips(page: Page) {
+  return page.getByTestId("findings-conclusion-chips");
+}
+
+/** The chips of the techniques chosen. */
+export function techniqueChips(page: Page) {
+  return page.getByTestId("findings-technique-chips");
+}
+
+/** The add-diagnosis control; absent while the picker cannot be edited. */
+export function addDiagnosisControl(page: Page) {
+  return page.getByTestId("findings-add-diagnosis");
+}
+
+/** The read-only table of the slides the pathologist has received. */
+export function slidesReceivedTable(page: Page) {
+  return page.getByTestId("review-slides-received");
+}
+
+/** The list the diagnosis search box shows its answer in. */
+export async function diagnosisMenu(page: Page) {
+  const box = diagnosisBox(page);
+  const listboxId = await box.getAttribute("aria-controls");
+  if (!listboxId) {
+    throw new Error("The diagnosis search has no list it controls");
+  }
+  return page.locator(`[id="${listboxId}"]`);
+}
+
+/**
+ * Type `query` into the diagnosis search and wait for the server's answer to
+ * it, leaving the list open. The search asks again only once typing pauses,
+ * so the wait is registered before the text goes in.
+ */
+export async function searchDiagnoses(page: Page, query: string) {
+  const box = diagnosisBox(page);
+  await expect(box).toBeEnabled({ timeout: UI_TIMEOUT });
+  const answered = page.waitForResponse(
+    (r) => {
+      const url = new URL(r.url());
+      return (
+        url.pathname.endsWith("/rest/pathology/conclusionEntries") &&
+        url.searchParams.get("q") === query.trim()
+      );
+    },
+    { timeout: UI_TIMEOUT },
+  );
+  await box.fill(query);
+  await answered;
+  if ((await box.getAttribute("aria-expanded")) !== "true") {
+    await box.click();
+  }
+  await expect(box).toHaveAttribute("aria-expanded", "true");
+  return diagnosisMenu(page);
+}
+
+/**
+ * Find a diagnosis by `query` and pick the item reading `label` ("code
+ * name"). The pick adds a chip, empties the box and leaves focus in it.
+ */
+export async function pickDiagnosis(page: Page, query: string, label: string) {
+  const menu = await searchDiagnoses(page, query);
+  await menu.getByRole("option", { name: label, exact: true }).click();
+  await expect(diagnosisChips(page)).toContainText(label);
+  await expect(diagnosisBox(page)).toHaveValue("");
+  await expect(diagnosisBox(page)).toBeFocused();
 }
