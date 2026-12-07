@@ -354,4 +354,23 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         assertNotNull(history.enteredInErrorByDisplay);
         assertNotNull(history.enteredInErrorAt);
     }
+
+    @Test
+    public void theRunHistoryTellsTheCurrentReadingFromReplacedVoidedAndMarkedOnes() {
+        var run = start();
+        ast.recordReading(run.getId(), drug, new BigDecimal("64"), actor);
+        var current = ast.recordReading(run.getId(), drug, new BigDecimal("4"), actor);
+        assertEquals(List.of("REPLACED", "CURRENT"), historyStatuses(run));
+
+        mark(current, "Wrong agent row");
+        assertEquals(List.of("VOIDED", "ENTERED_IN_ERROR"), historyStatuses(run));
+    }
+
+    private List<String> historyStatuses(MicroAstRun run) {
+        em.flush();
+        em.clear();
+        return workspace.get(microCase.getId(), actor).isolates.stream().flatMap(i -> i.runs().stream())
+                .filter(r -> r.id.equals(run.getId())).findFirst().orElseThrow().history.stream()
+                .map(r -> r.historyStatus).toList();
+    }
 }

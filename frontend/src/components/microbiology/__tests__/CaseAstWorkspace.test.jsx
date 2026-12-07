@@ -1321,3 +1321,43 @@ it("offers to mark a replaced manual reading entered in error from the run histo
     ),
   );
 });
+
+it("labels each run history reading the run no longer uses and keeps its interpretation secondary", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].runs[0].history = [
+    { ...reading("r-64", "a", 64), historyStatus: "VOIDED" },
+    {
+      ...reading("r-4", "a", 4),
+      historyStatus: "ENTERED_IN_ERROR",
+      enteredInErrorReason: "Wrong agent row",
+      enteredInErrorByDisplay: "Lab Tech",
+      enteredInErrorAt: "2026-10-01T11:00:00Z",
+    },
+    { ...reading("r-16", "b", 16), historyStatus: "REPLACED" },
+    { ...reading("r-2", "b", 2), historyStatus: "CURRENT" },
+  ];
+  show(data);
+  fireEvent.click(await screen.findByText(t("history")));
+  const row = (text) => screen.getByText(text).closest("p");
+  const susceptible = messages["microbiology.m6.interpretation.SUSCEPTIBLE"];
+
+  expect(row(/Ampicillin: 64 ug\/mL/)).toHaveTextContent(
+    t("historyStatus.VOIDED"),
+  );
+  expect(
+    within(row(/Ampicillin: 64 ug\/mL/)).getByText(susceptible).tagName,
+  ).toBe("SMALL");
+  expect(row(/Ceftriaxone: 16 ug\/mL/)).toHaveTextContent(
+    t("historyStatus.REPLACED"),
+  );
+  expect(
+    within(row(/Ceftriaxone: 16 ug\/mL/)).getByText(susceptible).tagName,
+  ).toBe("SMALL");
+  const current = row(/Ceftriaxone: 2 ug\/mL/);
+  expect(current).not.toHaveTextContent(t("historyStatus.VOIDED"));
+  expect(current).not.toHaveTextContent(t("historyStatus.REPLACED"));
+  expect(within(current).getByText(susceptible).tagName).not.toBe("SMALL");
+  expect(row(/Wrong agent row/).querySelector("s")).toHaveTextContent(
+    "Ampicillin: 4 ug/mL",
+  );
+});
