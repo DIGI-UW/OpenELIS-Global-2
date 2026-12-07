@@ -181,7 +181,11 @@ it.each(["IN_PROGRESS", "REVIEWED"])(
   },
 );
 it("starts a run with no technique chosen and keeps Save off until one is", async () => {
-  const { modal, indication, save } = await startDialog();
+  const { modal, indication, save } = await startDialog(
+    "ORGANISM_DEFAULT",
+    undefined,
+    "",
+  );
   fireEvent.change(indication, { target: { value: "NON_MENINGITIS" } });
   const technique = within(modal).getByLabelText(t("technique"), {
     exact: false,
@@ -794,7 +798,11 @@ it.each([
   },
 );
 
-const startDialog = async (provenance = "ORGANISM_DEFAULT", runs) => {
+const startDialog = async (
+  provenance = "ORGANISM_DEFAULT",
+  runs,
+  technique = "BROTH_MICRODILUTION",
+) => {
   const data = workspace("IN_PROGRESS");
   if (provenance === "ORGANISM_DEFAULT")
     data.isolates[0].defaultPanelId = "panel";
@@ -806,6 +814,10 @@ const startDialog = async (provenance = "ORGANISM_DEFAULT", runs) => {
     await screen.findByRole("button", { name: t("action.start") }),
   );
   const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("technique"), { exact: false }),
+    { target: { value: technique } },
+  );
   return {
     service,
     modal,
@@ -818,7 +830,12 @@ const startDialog = async (provenance = "ORGANISM_DEFAULT", runs) => {
 
 it("marks the panel, breakpoint standard and indication as required to start a run", async () => {
   const { modal } = await startDialog();
-  const required = ["ast-clinical-context", "ast-panel", "ast-standard"];
+  const required = [
+    "ast-clinical-context",
+    "ast-panel",
+    "ast-technique",
+    "ast-standard",
+  ];
   expect(
     Array.from(modal.querySelectorAll(".requiredlabel"), (marker) =>
       marker.closest("label").getAttribute("for"),
@@ -959,6 +976,10 @@ it.each([
   fireEvent.change(
     within(modal).getByLabelText(t("clinicalContext"), { exact: false }),
     { target: { value: "NON_MENINGITIS" } },
+  );
+  fireEvent.change(
+    within(modal).getByLabelText(t("technique"), { exact: false }),
+    { target: { value: "BROTH_MICRODILUTION" } },
   );
   fireEvent.click(
     within(modal).getByRole("button", { name: t("save"), exact: true }),
