@@ -180,6 +180,18 @@ it.each(["IN_PROGRESS", "REVIEWED"])(
     ).toBeEnabled();
   },
 );
+it("starts a run with no technique chosen and keeps Save off until one is", async () => {
+  const { modal, indication, save } = await startDialog();
+  fireEvent.change(indication, { target: { value: "NON_MENINGITIS" } });
+  const technique = within(modal).getByLabelText(t("technique"), {
+    exact: false,
+  });
+  expect(technique).toHaveValue("");
+  expect(technique).toHaveAttribute("aria-required", "true");
+  expect(save).toBeDisabled();
+  fireEvent.change(technique, { target: { value: "DISK_DIFFUSION" } });
+  expect(save).toBeEnabled();
+});
 it("marks an override's reason as required", async () => {
   show(workspace("IN_PROGRESS"));
   fireEvent.click(
