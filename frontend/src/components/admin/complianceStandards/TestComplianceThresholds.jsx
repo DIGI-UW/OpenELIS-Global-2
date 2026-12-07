@@ -31,6 +31,9 @@ import { NotificationKinds } from "../../common/CustomNotification";
 import MultiLimitForm from "./MultiLimitForm";
 import SelectMapForm from "./SelectMapForm";
 import { toDateString } from "./dateUtils";
+import { thresholdRowError } from "./thresholdErrors";
+import { forgetRemovedRows, saveLimitRows } from "./saveLimitRows";
+import { deleteSucceeded } from "./deleteSucceeded";
 
 const TAG_BY_TYPE = {
   MAXIMUM: "red",
@@ -120,7 +123,13 @@ function buildThresholdPayload(groupId, test, lt) {
   };
 }
 
-function AddThresholdInline({ test, onSaved, onCancel }) {
+function AddThresholdInline({
+  test,
+  thresholds,
+  onSaved,
+  onPartialSave,
+  onCancel,
+}) {
   const intl = useIntl();
   // Toast on every save outcome so the admin gets visible confirmation
   // without scanning the table for an updated row count. Errors still
@@ -134,6 +143,11 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
   const [groupId, setGroupId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const stored = useRef({ groupId: null, rows: {} });
+
+  useEffect(() => {
+    forgetRemovedRows(stored.current.rows, thresholds);
+  }, [thresholds]);
 
   const notifySuccess = (messageId, defaultMessage) => {
     addNotification({
@@ -164,7 +178,7 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
     // add form's standard selector. DRAFT and ARCHIVED standards are not
     // selectable here. Existing thresholds linked to non-ACTIVE standards
     // still render in the read-only threshold table.
-    getFromOpenElisServer("/rest/compliance/standards", (data) => {
+    getFromOpenElisServer("/rest/compliance/standards/active", (data) => {
       if (Array.isArray(data)) {
         setStandards(data.filter((s) => s.status === "ACTIVE"));
       }
@@ -189,30 +203,27 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
   const handleSaveNumeric = (limits) => {
     setLoading(true);
     setError(null);
-    const tasks = limits.map((lt) => {
-      const payload = buildThresholdPayload(groupId, test, lt);
-      return new Promise((resolve) =>
-        postToOpenElisServerJsonResponse(
-          "/rest/compliance/thresholds",
-          JSON.stringify(payload),
-          resolve,
-        ),
-      ).then((resp) => ({ type: lt.type, resp }));
-    });
-    return Promise.all(tasks).then((results) => {
+    if (stored.current.groupId !== groupId) {
+      stored.current = { groupId, rows: {} };
+    }
+    return saveLimitRows(
+      stored.current.rows,
+      limits,
+      (lt) => buildThresholdPayload(groupId, test, lt),
+      {
+        saveError: intl.formatMessage({
+          id: "compliance.threshold.saveError",
+          defaultMessage: "Could not save this row.",
+        }),
+        removeError: intl.formatMessage({
+          id: "compliance.threshold.deleteError",
+          defaultMessage: "Could not remove this row.",
+        }),
+      },
+    ).then((errs) => {
       setLoading(false);
-      const errs = {};
-      results.forEach(({ type, resp }) => {
-        if (!resp || resp.error || !resp.id) {
-          errs[type] =
-            (resp && (resp.error || resp.message)) ||
-            intl.formatMessage({
-              id: "compliance.threshold.saveError",
-              defaultMessage: "Could not save this row.",
-            });
-        }
-      });
       if (Object.keys(errs).length === 0) {
+        stored.current = { groupId: null, rows: {} };
         notifySuccess(
           "compliance.threshold.savedThresholds",
           "Compliance thresholds linked to the test.",
@@ -223,6 +234,7 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
           "compliance.threshold.savedPartialError",
           "Some thresholds could not be saved. Review the highlighted rows.",
         );
+        onPartialSave();
       }
       return errs;
     });
@@ -256,7 +268,7 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
           onSaved();
         } else {
           const msg =
-            (resp && (resp.error || resp.message)) ||
+            thresholdRowError(resp) ||
             intl.formatMessage({
               id: "compliance.threshold.saveError",
               defaultMessage: "Could not save this row.",
@@ -510,12 +522,14 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
     }
   }, [embeddedTestId]);
 
-  const reload = () => {
+  const reload = ({ quiet = false } = {}) => {
     if (!selectedTestId) {
       setThresholds([]);
       return;
     }
-    setLoading(true);
+    if (!quiet) {
+      setLoading(true);
+    }
     getFromOpenElisServer(
       `/rest/tests/${selectedTestId}/compliance-thresholds`,
       (data) => {
@@ -604,7 +618,7 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
         // outcome; treat anything non-2xx as a failure so the admin learns
         // the row is still linked. The conflict path (BR-002 / BR-003)
         // returns 409 and the row stays in place.
-        const ok = !resp || resp === true || (resp.status && resp.status < 300);
+        const ok = deleteSucceeded(resp);
         setUnlinkTarget(null);
         if (ok) {
           toast(
@@ -1416,10 +1430,12 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
                 {adding && selectedTest && (
                   <AddThresholdInline
                     test={selectedTest}
+                    thresholds={thresholds}
                     onSaved={() => {
                       setAdding(false);
                       reload();
                     }}
+                    onPartialSave={() => reload({ quiet: true })}
                     onCancel={() => setAdding(false)}
                   />
                 )}
@@ -1570,8 +1586,8 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
       >
         <p>
           <FormattedMessage
-            id="compliance.testEditor.unlinkPrompt"
-            defaultMessage="Remove this threshold from {test}? The threshold itself stays on the standard's parameter group; only the link to this specific test is removed."
+            id="compliance.testEditor.unlinkConfirm"
+            defaultMessage="Remove this threshold from {test}? Its limit is deleted from the standard's parameter group; the standard and the group stay."
             values={{ test: <strong>{selectedTest?.value || ""}</strong> }}
           />
         </p>
