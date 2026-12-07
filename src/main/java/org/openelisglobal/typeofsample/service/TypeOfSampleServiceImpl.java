@@ -166,6 +166,9 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
 
     private synchronized void createTestIdToTypeOfSampleMap() {
         testIdToTypeOfSampleMap = new HashMap<>();
+        if (typeOfSampleIdtoTypeOfSampleMap == null) {
+            createTypeOfSampleIdentityMap();
+        }
 
         List<TypeOfSampleTest> typeOfSampleTestList = typeOfSampleTestService.getAllTypeOfSampleTests();
 
@@ -218,11 +221,14 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
     @Override
     public synchronized void clearCache() {
         sampleIdTestMap.clear();
-        createTypeOfSampleIdentityMap();
+        typeOfSampleIdtoTypeOfSampleMap = null;
         typeOfSampleIdToNameMap = null;
         typeOfSampleWellKnownNameToIdMap = null;
         testIdToTypeOfSampleMap = null;
         panelIdToTypeOfSampleMap = null;
+        if (baseObjectDAO != null) {
+            baseObjectDAO.clearMap();
+        }
     }
 
     private synchronized void createTypeOfSampleIdentityMap() {
@@ -376,7 +382,7 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
     @Transactional
     public void delete(TypeOfSample typeOfSample) {
         super.delete(typeOfSample);
-        getBaseObjectDAO().clearMap();
+        clearCache();
     }
 
     @Override
@@ -385,8 +391,9 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
         if (duplicateTypeOfSampleExists(typeOfSample)) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + typeOfSample.getDescription());
         }
-        baseObjectDAO.clearMap();
-        return super.insert(typeOfSample);
+        String id = super.insert(typeOfSample);
+        clearCache();
+        return id;
     }
 
     @Override
@@ -395,8 +402,9 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
         if (duplicateTypeOfSampleExists(typeOfSample)) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + typeOfSample.getDescription());
         }
-        baseObjectDAO.clearMap();
-        return super.save(typeOfSample);
+        TypeOfSample saved = super.save(typeOfSample);
+        clearCache();
+        return saved;
     }
 
     @Override
@@ -405,8 +413,9 @@ public class TypeOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<Type
         if (duplicateTypeOfSampleExists(typeOfSample)) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + typeOfSample.getDescription());
         }
-        baseObjectDAO.clearMap();
-        return super.update(typeOfSample);
+        TypeOfSample updated = super.update(typeOfSample);
+        clearCache();
+        return updated;
     }
 
     private boolean duplicateTypeOfSampleExists(TypeOfSample typeOfSample) {
