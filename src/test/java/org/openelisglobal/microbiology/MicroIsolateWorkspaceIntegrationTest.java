@@ -704,6 +704,88 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void addingSamplingAndReferringAnIsolateNameItByLabel() {
+        String id = pick();
+        refer(List.of(id));
+        String tube = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()).getExternalId();
+
+        assertEquals("Gram stain for ISO-1: Gram negative", activity("ISOLATE_CREATED").getNote());
+        assertEquals("Isolate ISO-1 sample " + tube + " created for referral",
+                activity("ISOLATE_SAMPLE_CREATED").getNote());
+        assertTrue(activity("ISOLATE_REFERRED").getNote().startsWith("Isolate ISO-1 referred to M5 reference "));
+        for (String type : List.of("ISOLATE_CREATED", "ISOLATE_SAMPLE_CREATED", "ISOLATE_REFERRED")) {
+            assertFalse(type, activity(type).getNote().contains(id));
+            assertTrue(type, activity(type).getStructuredData().contains("\"isolateId\":\"" + id + "\""));
+        }
+    }
+
+    @Test
+    public void recordingAReceivedIsolatesOriginNamesItAndTheSender() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        var i = reload().isolates.getFirst();
+        var facility = new org.openelisglobal.organization.valueholder.Organization();
+        facility.setOrganizationName("M5 sender " + UUID.randomUUID());
+        facility.setIsActive("Y");
+        facility.setMlsSentinelLabFlag("N");
+        facility.setSysUserId(writer);
+        organizations.insert(facility);
+        var origin = new MicroIsolateWorkspaceRequestForm();
+        origin.originalSpecimenTypeId = c.getSampleTypeId();
+        origin.sendingOrganizationId = facility.getId();
+        origin.reportedOrganismId = organismA;
+
+        workspace.act(c.getId(), i.id(), "received-origin", origin, writer);
+
+        var recorded = activity("RECEIVED_ISOLATE_ORIGIN");
+        assertEquals("Isolate ISO-1 received from " + facility.getOrganizationName(), recorded.getNote());
+        assertTrue(recorded.getStructuredData().contains("\"isolateId\":\"" + i.id() + "\""));
+    }
+
+    @Test
+    public void referringASpecimenNamesItByExternalIdOrAccession() {
+        var request = minimalReferralRequest();
+        allowOnSource(request.testId);
+        String lab = organizations.get(request.referral.getReferredInstituteId()).getOrganizationName();
+        var aliquot = new SampleItem();
+        aliquot.setSample(source.getSample());
+        aliquot.setParentSampleItem(source);
+        aliquot.setTypeOfSample(source.getTypeOfSample());
+        aliquot.setSortOrder("2");
+        aliquot.setExternalId("M5-TUBE-" + UUID.randomUUID().toString().substring(0, 8));
+        aliquot.setStatusId(source.getStatusId());
+        aliquot.setSysUserId(writer);
+        sampleItems.insert(aliquot);
+
+        request.sampleItemId = aliquot.getId();
+        workspace.refer(c.getId(), request, writer);
+        request.sampleItemId = source.getId();
+        workspace.refer(c.getId(), request, writer);
+
+        var notes = activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "ISOLATE_REFERRED".equals(a.getActivityType())).toList();
+        assertEquals(
+                Set.of("Specimen " + aliquot.getExternalId() + " referred to " + lab,
+                        "Specimen " + source.getSample().getAccessionNumber() + " referred to " + lab),
+                notes.stream().map(MicroCaseActivity::getNote).collect(java.util.stream.Collectors.toSet()));
+        for (String id : List.of(aliquot.getId(), source.getId())) {
+            var referral = referrals.getWorkspaceReferrals(List.of(id)).getFirst();
+            assertEquals(1,
+                    notes.stream()
+                            .filter(a -> a.getStructuredData().contains("\"sampleItemId\":\"" + id + "\"")
+                                    && a.getStructuredData().contains("\"referralId\":\"" + referral.getId() + "\""))
+                            .count());
+        }
+    }
+
+    private MicroCaseActivity activity(String type) {
+        return activities.getByCaseId(c.getId()).stream().filter(a -> type.equals(a.getActivityType())).findFirst()
+                .orElseThrow();
+    }
+
+    @Test
     public void identificationActivityNamesTheOrganisms() {
         String id = pick();
         workspace.act(c.getId(), id, "identify", identification(id, organismA), writer);

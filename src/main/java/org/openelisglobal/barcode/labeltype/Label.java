@@ -2,6 +2,7 @@ package org.openelisglobal.barcode.labeltype;
 
 import java.util.ArrayList;
 import org.apache.commons.lang3.StringUtils;
+import org.openelisglobal.barcode.BarcodeLabelMaker;
 import org.openelisglobal.barcode.LabelField;
 import org.openelisglobal.barcode.service.BarcodeLabelInfoService;
 import org.openelisglobal.barcode.valueholder.BarcodeLabelInfo;
@@ -155,6 +156,24 @@ public abstract class Label {
 
     public void setWidth(float width) {
         this.width = width;
+    }
+
+    /**
+     * The width in millimetres this label prints at, or null when width and height
+     * only give the label's shape. A label with a print width gets a PDF page of
+     * its real size (OGC-1445); the others keep a page 350 points wide.
+     */
+    public Float getPrintWidthMm() {
+        return null;
+    }
+
+    /**
+     * The symbology this label prints its code in, or null to use the one the maker
+     * prints every label in. A label printed from a preset carries its preset's, so
+     * labels of different presets can share one PDF.
+     */
+    public BarcodeLabelMaker.BarcodeType getBarcodeType() {
+        return null;
     }
 
     public int getMargin() {
