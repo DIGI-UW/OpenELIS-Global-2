@@ -935,9 +935,14 @@ public class MicroAstServiceImpl implements MicroAstService {
                 && run.getAnalyzerFlagsAcknowledgedAt() == null) {
             throw new MicroAstConflictException("AST_ANALYZER_FLAGS_UNRESOLVED");
         }
-        if (latestReadings.stream().anyMatch(reading -> ("NONE".equals(reading.getMatchedBy())
-                || MicroAstInterpretation.NO_BREAKPOINT.name().equals(reading.getInterpretation()))
-                && (reading.getOverrideInterpretation() == null || reading.getOverrideInterpretation().isBlank()))) {
+        Set<String> unreported = runAntibioticDAO.getByRunId(run.getId()).stream()
+                .filter(ordered -> !ordered.isReported()).map(MicroAstRunAntibiotic::getAntibioticId)
+                .collect(Collectors.toSet());
+        if (latestReadings.stream().filter(reading -> !unreported.contains(reading.getAntibioticId()))
+                .anyMatch(reading -> ("NONE".equals(reading.getMatchedBy())
+                        || MicroAstInterpretation.NO_BREAKPOINT.name().equals(reading.getInterpretation()))
+                        && (reading.getOverrideInterpretation() == null
+                                || reading.getOverrideInterpretation().isBlank()))) {
             throw new MicroAstConflictException("AST_NO_BREAKPOINT_UNRESOLVED");
         }
         if (latestReadings.stream().anyMatch(this::hasUnresolvedInstrumentMismatch)) {
