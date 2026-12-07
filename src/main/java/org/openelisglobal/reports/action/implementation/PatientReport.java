@@ -1384,8 +1384,11 @@ public abstract class PatientReport extends Report {
         data.setHealthDistrict(getLazyPatientIdentity(currentPatient, healthDistrict,
                 PatientServiceImpl.getPatientHealthDistrictIdentity()));
 
-        data.setLabOrderType(observationHistoryService.getValueForSample(ObservationType.PROGRAM,
-                sampleService.getId(currentSample)));
+        String orderProgram = observationHistoryService.getValueForSample(ObservationType.PROGRAM,
+                sampleService.getId(currentSample));
+        data.setLabOrderType(GenericValidator.isBlankOrNull(orderProgram)
+                ? microbiologyReports().programNames(sampleService.getId(currentSample))
+                : orderProgram);
         data.setTestName(testName);
         data.setPatientSiteNumber(observationHistoryService.getValueForSample(ObservationType.REFERRERS_PATIENT_ID,
                 sampleService.getId(currentSample)));
