@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
+import org.hibernate.ObjectNotFoundException;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Task;
@@ -101,6 +102,7 @@ import org.openelisglobal.sampletyperequest.service.SampleTypeRequestService;
 import org.openelisglobal.sampletyperequest.valueholder.SampleTypeRequest;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.EffectiveTestStatusService;
+import org.openelisglobal.test.service.TestNotOrderableException;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
@@ -681,10 +683,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
                 // server is the authority (D1), not the UI. Existing analyses
                 // are handled above and never blocked (D3).
                 if (!effectiveTestStatusService.isEffectivelyActive(test)) {
-                    LogEvent.logWarn(this.getClass().getSimpleName(), "persistAnalyses",
-                            "Order skipped: no analysis created for test id " + test.getId()
-                                    + " because its lab unit is inactive (OGC-189).");
-                    continue;
+                    throw new TestNotOrderableException(effectiveTestStatusService.notOrderableReason(test));
                 }
 
                 Analysis analysis = populateAnalysis(analysisRevision, sampleTestCollection, test,
@@ -933,6 +932,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
                     : java.sql.Date.valueOf(java.time.LocalDate.parse(requested.getCollectionDate())));
             request.setCollectionTime(GenericValidator.isBlankOrNull(requested.getCollectionTime()) ? null
                     : java.time.LocalTime.parse(requested.getCollectionTime()).toString());
+            refuseNewlyRequestedTestsThatCannotBeOrdered(isNew ? null : request.getRequestedTests(),
+                    requested.getRequestedTests());
             request.setRequestedTests(requested.getRequestedTests());
             request.setRequestedPanels(requested.getRequestedPanels());
             request.setStatus(SampleTypeRequest.Status.REQUESTED);
@@ -955,6 +956,38 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         }
     }
 
+    /** The catalog test, or null for an id the catalog does not hold. */
+    private Test catalogTest(String testId) {
+        try {
+            return testService.get(testId);
+        } catch (ObjectNotFoundException e) {
+            return null;
+        }
+    }
+
+    /** The tests requested by themselves, not as members of a requested panel. */
+    private static Set<String> testsRequestedAlone(String requestedTests) {
+        return OrderTestEdits.requestedTests(requestedTests, null, panelId -> List.of());
+    }
+
+    /**
+     * A test added on Enter Order that can no longer be ordered is refused there,
+     * not at Prepare Samples (OGC-1415). Tests the specimen already requested keep
+     * their place; a panel's members are checked when they are ordered.
+     */
+    private void refuseNewlyRequestedTestsThatCannotBeOrdered(String storedTests, String requestedTests) {
+        Set<String> alreadyRequested = testsRequestedAlone(storedTests);
+        for (String testId : testsRequestedAlone(requestedTests)) {
+            if (alreadyRequested.contains(testId)) {
+                continue;
+            }
+            Test test = catalogTest(testId);
+            if (test != null && !effectiveTestStatusService.isEffectivelyActive(test)) {
+                throw new TestNotOrderableException(effectiveTestStatusService.notOrderableReason(test));
+            }
+        }
+    }
+
     /**
      * The Enter Order step lists a collected specimen's tests on its requested row
      * only. A test added there is ordered on the specimen; one taken off is
@@ -967,6 +1000,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         if (testIds.isEmpty()) {
             return;
         }
+        Set<String> requestedAlone = testsRequestedAlone(requested.getRequestedTests());
         request.setRequestedTests(requested.getRequestedTests());
         request.setRequestedPanels(requested.getRequestedPanels());
         request.setSysUserId(currentUserId);
@@ -979,9 +1013,14 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             if (activeAnalysisOf(onItem, testId) != null) {
                 continue;
             }
-            Test test = testService.get(testId);
-            if (test == null || (test.isOpensMicrobiologyCase() && "CASE".equals(test.getMicrobiologyCaseRole()))
-                    || !effectiveTestStatusService.isEffectivelyActive(test)) {
+            Test test = catalogTest(testId);
+            if (test == null || (test.isOpensMicrobiologyCase() && "CASE".equals(test.getMicrobiologyCaseRole()))) {
+                continue;
+            }
+            if (!effectiveTestStatusService.isEffectivelyActive(test)) {
+                if (requestedAlone.contains(testId)) {
+                    throw new TestNotOrderableException(effectiveTestStatusService.notOrderableReason(test));
+                }
                 continue;
             }
             Analysis analysis = new Analysis();

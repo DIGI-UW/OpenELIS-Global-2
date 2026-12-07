@@ -96,7 +96,6 @@ public class OrderLabelReprintServiceImpl implements OrderLabelReprintService {
                     "quantity must be at least 1");
         }
         ArrayList<Label> labels = new ArrayList<>();
-        BarcodeLabelMaker.BarcodeType barcodeType = BarcodeLabelMaker.BarcodeType.BARCODE;
 
         if (orderId != null) {
             for (OrderLabelRequest row : orderLabelRequestDAO.listByParentSampleId(orderId)) {
@@ -117,10 +116,6 @@ public class OrderLabelReprintServiceImpl implements OrderLabelReprintService {
                 SnapshotLabel label = new SnapshotLabel(snapshot, labNo, fieldValues(row));
                 label.setNumLabels(qty);
                 labels.add(label);
-                // Barcode symbology lives on the maker, not the Label. Apply the
-                // snapshot's frozen type; the last matching row wins (rows of the
-                // same preset share a symbology).
-                barcodeType = mapBarcodeType(snapshot.getPreset().getBarcodeType());
             }
         }
 
@@ -128,10 +123,9 @@ public class OrderLabelReprintServiceImpl implements OrderLabelReprintService {
             return new ByteArrayOutputStream();
         }
         // createLabelsAsStream() is the production render path with no DB coupling
-        // and no print accounting — exactly what reprint needs.
-        BarcodeLabelMaker maker = new BarcodeLabelMaker(labels);
-        maker.setBarcodeType(barcodeType);
-        return maker.createLabelsAsStream();
+        // and no print accounting — exactly what reprint needs. Each label prints
+        // in its own snapshot's symbology.
+        return new BarcodeLabelMaker(labels).createLabelsAsStream();
     }
 
     /**
@@ -265,14 +259,5 @@ public class OrderLabelReprintServiceImpl implements OrderLabelReprintService {
             return accession + "." + item.getSortOrder();
         }
         return accession;
-    }
-
-    /** Map the snapshot's STRING barcode_type to the maker's symbology enum. */
-    private BarcodeLabelMaker.BarcodeType mapBarcodeType(String snapshotType) {
-        if (snapshotType != null && "QR".equalsIgnoreCase(snapshotType.trim())) {
-            return BarcodeLabelMaker.BarcodeType.QR;
-        }
-        // CODE_128, DATAMATRIX (maker has no datamatrix), null → 1D barcode.
-        return BarcodeLabelMaker.BarcodeType.BARCODE;
     }
 }
