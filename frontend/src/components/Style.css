@@ -425,6 +425,14 @@ button {
   max-width: 200px;
 }
 
+/* Each half of a date range keeps to its own field. Order entry's stylesheet
+   sets every date input to 33rem (!important), so under the 200px cap each half
+   was wider than its 143.5px field and the From calendar icon sat on the To
+   date (OGC-1496). */
+.cds--date-picker--range .cds--date-picker__input {
+  width: 100% !important;
+}
+
 /* .cds--select-input {
   max-width: 200px;
 }

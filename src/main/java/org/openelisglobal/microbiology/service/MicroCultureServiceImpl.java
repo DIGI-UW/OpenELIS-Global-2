@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
@@ -30,6 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class MicroCultureServiceImpl implements MicroCultureService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService displayUsers;
+    private Clock clock = Clock.systemUTC();
     private final MicroCaseDAO cases;
     private final MicroCultureReadingDAO readings;
     private final MicroCultureExtensionDAO extensions;
@@ -91,6 +93,7 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         f.readings = choices("Culture reading");
         f.quantities = choices("Culture quantity");
         f.extensionReasons = choices("Extend incubation reason");
+        f.extendReasonOtherId = otherExtendReasonId();
         f.media = items.getAllActive().stream().filter(InventoryItem::isMicrobiologyMedium)
                 .map(item -> new MicroCultureOptionsForm.Medium(item.getId(), item.getName(), item.tracksLots(),
                         item.getUsualAtmosphereId(), item.getUsualTemperature(),
@@ -227,7 +230,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             bad("RECEIVED_ISOLATE_LOCKED");
         if (r == null)
             bad("REQUIRED");
-        Timestamp now = Timestamp.from(Instant.now());
+        // Bench undo compares JSON milliseconds with the stored row.
+        Timestamp now = Timestamp.from(clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
         if (!"outcome".equals(action)
                 && ("NO_GROWTH".equals(row.getOutcome()) || "CONTAMINATED".equals(row.getOutcome())))
             bad("CONCLUDED");
@@ -253,6 +257,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             MicroCultureTiming.milliseconds(r.extendBy, r.unit);
             coded(r.reasonId, "Extend incubation reason", true);
             note(r.note);
+            if (r.reasonId.equals(otherExtendReasonId()) && (r.note == null || r.note.isBlank()))
+                bad("NOTE_REQUIRED");
             var extension = new MicroCultureExtension();
             extension.setInoculation(row);
             extension.setExtendBy(r.extendBy);
@@ -373,6 +379,11 @@ public class MicroCultureServiceImpl implements MicroCultureService {
     private List<IdValuePair> choices(String category) {
         return dictionaries.getActiveSortedEntriesByCategoryName(category).stream()
                 .map(d -> new IdValuePair(d.getId(), d.getLocalizedName())).toList();
+    }
+
+    private String otherExtendReasonId() {
+        var other = dictionaries.getDictionaryEntryByNameAndCategoryName("Other", "Extend incubation reason");
+        return other == null ? null : other.getId();
     }
 
     private void coded(String id, String category, boolean required) {
