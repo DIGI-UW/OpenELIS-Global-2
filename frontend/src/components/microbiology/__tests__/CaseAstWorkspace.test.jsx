@@ -196,6 +196,30 @@ it("starts a run with no technique chosen and keeps Save off until one is", asyn
   fireEvent.change(technique, { target: { value: "DISK_DIFFUSION" } });
   expect(save).toBeEnabled();
 });
+it("asks for no panel adjustment reason before a panel is chosen", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].defaultPanelId = "p1";
+  data.isolates[0].panels = [
+    { id: "p1", label: "Gram-negative v1" },
+    { id: "p2", label: "Urine v1" },
+  ];
+  data.isolates[0].runs[0].panelId = "p1";
+  show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.start") }),
+  );
+  const modal = screen.getByRole("dialog");
+  const reason = messages["microbiology.ast.panelAdjustmentReason"];
+  expect(
+    within(modal).queryByLabelText(reason, { exact: false }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(within(modal).getByLabelText(new RegExp(`^${t("panel")}`)), {
+    target: { value: "p2" },
+  });
+  expect(
+    within(modal).getByLabelText(reason, { exact: false }),
+  ).toBeInTheDocument();
+});
 it("marks an override's reason as required", async () => {
   show(workspace("IN_PROGRESS"));
   fireEvent.click(
