@@ -720,7 +720,8 @@ export default function CaseAstWorkspace({
                           const Interpretation = superseded ? "small" : "span";
                           return reading.enteredInErrorAt ? (
                             <p key={reading.id}>
-                              <s>{value}</s> · {t("enteredInError")}:{" "}
+                              <s>{value}</s> · {labTimestamp(reading.createdAt)}{" "}
+                              · {t("enteredInError")}:{" "}
                               {reading.enteredInErrorReason} ·{" "}
                               {reading.enteredInErrorByDisplay} ·{" "}
                               {labTimestamp(reading.enteredInErrorAt)}
