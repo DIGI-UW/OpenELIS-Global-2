@@ -31,18 +31,27 @@ import org.openelisglobal.microbiology.valueholder.*;
 import org.openelisglobal.qaevent.service.NCEventService;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
 import org.openelisglobal.qc.builder.QCControlLotBuilder;
+import org.openelisglobal.qc.builder.QCStatisticsBuilder;
 import org.openelisglobal.qc.dao.QCRuleViolationDAO;
+import org.openelisglobal.qc.dao.QCStatisticsDAO;
+import org.openelisglobal.qc.event.QCResultCreatedEvent;
+import org.openelisglobal.qc.form.BenchQCCaptureForm;
 import org.openelisglobal.qc.service.QCControlLotService;
 import org.openelisglobal.qc.service.QCResultService;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.QCRuleViolation;
+import org.openelisglobal.qc.valueholder.QCSource;
 import org.openelisglobal.testreagentlink.service.TestReagentLinkService;
 import org.openelisglobal.testreagentlink.valueholder.TestReagentLink;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 
 @org.springframework.transaction.annotation.Transactional
+@RecordApplicationEvents
 public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     private static final String STRAIN = "E. coli ATCC 25922";
 
@@ -78,6 +87,10 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     private QCResultService qcResults;
     @Autowired
     private QCRuleViolationDAO violationDAO;
+    @Autowired
+    private QCStatisticsDAO statistics;
+    @Autowired
+    private ApplicationEvents events;
     @Autowired
     private NCEventService ncEvents;
     @Autowired
@@ -399,6 +412,31 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
                 .setParameter("lot", controlLot.getId()).getSingleResult().longValue());
         em.clear();
         assertEquals(QCStatus.PENDING, inventoryLots.get(otherReagent.getId()).getQcStatus());
+    }
+
+    @Test
+    public void anAstControlOnALotWithStatisticsCarriesNoZScoreAndSkipsRuleEvaluation() {
+        var lotStatistics = QCStatisticsBuilder.create().withControlLotId(controlLot.getId()).withMean("10")
+                .withStandardDeviation("1").asManufacturerFixed().build();
+        lotStatistics.setSystemUserId(Integer.valueOf(fixtures.defaultUserId()));
+        statistics.insert(lotStatistics);
+        em.flush();
+        var run = start(isolate("ISO-1"), List.of());
+
+        var recorded = qc.recordControl(run.getId(), request(List.of(), "4", "8"), writer);
+
+        assertTrue(recorded.passed);
+        for (var row : recorded.rows) {
+            assertNull(qcResults.get(row.qcResultId).getZScore());
+        }
+        assertEquals(0, events.stream(QCResultCreatedEvent.class).count());
+
+        QCResult bench = qcResults.createBenchQCResult(new BenchQCCaptureForm(QCSource.MANUAL, qcTest.getId(),
+                qcTest.getTestSection().getId(), controlLot.getId(), null, new BigDecimal("4"), "mm",
+                QCQualitativeOutcome.PASS, null, null, null, null), Integer.parseInt(writer));
+
+        assertEquals(0, new BigDecimal("-6").compareTo(bench.getZScore()));
+        assertEquals(1, events.stream(QCResultCreatedEvent.class).count());
     }
 
     @Test
