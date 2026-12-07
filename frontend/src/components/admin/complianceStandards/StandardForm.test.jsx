@@ -1,5 +1,6 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
@@ -17,6 +18,10 @@ vi.mock("../../utils/Utils", async () => {
   };
 });
 
+import {
+  deleteFromOpenElisServer,
+  getFromOpenElisServer,
+} from "../../utils/Utils";
 import { NotificationContext } from "../../layout/Layout";
 import StandardForm from "./StandardForm";
 
@@ -93,5 +98,86 @@ describe("Add Compliance Standard (OGC-1615 walk)", () => {
     });
 
     expect(save).toBeEnabled();
+  });
+});
+
+describe("Edit Compliance Standard: deleting a parameter group (OGC-1682)", () => {
+  const STANDARD = {
+    id: "66",
+    name: "National Drinking Water Quality Standard",
+    issuingBody: "Ministry",
+    regulationNumber: "NDWQS",
+    version: "1",
+    countryRegion: "Test",
+    status: "ACTIVE",
+    effectiveDate: "2026-01-01",
+    sampleTypes: [],
+  };
+  const GROUP = { id: "7", name: "Spare group", sortOrder: 1 };
+
+  const renderStandard = (deleteStatus) => {
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(url.endsWith("/parameter-groups") ? [GROUP] : []),
+    );
+    deleteFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(deleteStatus),
+    );
+    const addNotification = vi.fn();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <NotificationContext.Provider
+          value={{ setNotificationVisible: vi.fn(), addNotification }}
+        >
+          <StandardForm
+            standard={STANDARD}
+            isNew={false}
+            onSaved={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </NotificationContext.Provider>
+      </IntlProvider>,
+    );
+    return addNotification;
+  };
+
+  const deleteSpareGroup = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /Spare group/ }));
+    const item = screen
+      .getAllByRole("listitem")
+      .find((candidate) => within(candidate).queryByText("Spare group"));
+    fireEvent.click(within(item).getByRole("button", { name: /Delete$/ }));
+    fireEvent.click(
+      within(
+        await screen.findByRole("dialog", { name: "Delete Parameter Group" }),
+      ).getByRole("button", { name: /Delete$/ }),
+    );
+  };
+
+  it("drops the group and says so when the server deleted it", async () => {
+    const addNotification = renderStandard(204);
+
+    await deleteSpareGroup();
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Spare group/ })).toBeNull(),
+    );
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "success" }),
+    );
+  });
+
+  it("keeps the group and says so when the request did not reach the server", async () => {
+    const addNotification = renderStandard(0);
+
+    await deleteSpareGroup();
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "error" }),
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: /Spare group/ }),
+    ).toBeInTheDocument();
   });
 });

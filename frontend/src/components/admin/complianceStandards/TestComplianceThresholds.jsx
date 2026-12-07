@@ -32,6 +32,8 @@ import MultiLimitForm from "./MultiLimitForm";
 import SelectMapForm from "./SelectMapForm";
 import { toDateString } from "./dateUtils";
 import { thresholdRowError } from "./thresholdErrors";
+import { forgetRemovedRows, saveLimitRows } from "./saveLimitRows";
+import { deleteSucceeded } from "./deleteSucceeded";
 
 const TAG_BY_TYPE = {
   MAXIMUM: "red",
@@ -121,7 +123,7 @@ function buildThresholdPayload(groupId, test, lt) {
   };
 }
 
-function AddThresholdInline({ test, onSaved, onCancel }) {
+function AddThresholdInline({ test, thresholds, onSaved, onCancel }) {
   const intl = useIntl();
   // Toast on every save outcome so the admin gets visible confirmation
   // without scanning the table for an updated row count. Errors still
@@ -135,7 +137,11 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
   const [groupId, setGroupId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const savedTypes = useRef({ groupId: null, types: new Set() });
+  const stored = useRef({ groupId: null, rows: {} });
+
+  useEffect(() => {
+    forgetRemovedRows(stored.current.rows, thresholds);
+  }, [thresholds]);
 
   const notifySuccess = (messageId, defaultMessage) => {
     addNotification({
@@ -191,38 +197,27 @@ function AddThresholdInline({ test, onSaved, onCancel }) {
   const handleSaveNumeric = (limits) => {
     setLoading(true);
     setError(null);
-    if (savedTypes.current.groupId !== groupId) {
-      savedTypes.current = { groupId, types: new Set() };
+    if (stored.current.groupId !== groupId) {
+      stored.current = { groupId, rows: {} };
     }
-    const pending = limits.filter(
-      (lt) => !savedTypes.current.types.has(lt.type),
-    );
-    const tasks = pending.map((lt) => {
-      const payload = buildThresholdPayload(groupId, test, lt);
-      return new Promise((resolve) =>
-        postToOpenElisServerJsonResponse(
-          "/rest/compliance/thresholds",
-          JSON.stringify(payload),
-          resolve,
-        ),
-      ).then((resp) => ({ type: lt.type, resp }));
-    });
-    return Promise.all(tasks).then((results) => {
+    return saveLimitRows(
+      stored.current.rows,
+      limits,
+      (lt) => buildThresholdPayload(groupId, test, lt),
+      {
+        saveError: intl.formatMessage({
+          id: "compliance.threshold.saveError",
+          defaultMessage: "Could not save this row.",
+        }),
+        removeError: intl.formatMessage({
+          id: "compliance.threshold.deleteError",
+          defaultMessage: "Could not remove this row.",
+        }),
+      },
+    ).then((errs) => {
       setLoading(false);
-      const errs = {};
-      results.forEach(({ type, resp }) => {
-        if (resp && !resp.error && resp.id) {
-          savedTypes.current.types.add(type);
-        } else {
-          errs[type] =
-            thresholdRowError(resp) ||
-            intl.formatMessage({
-              id: "compliance.threshold.saveError",
-              defaultMessage: "Could not save this row.",
-            });
-        }
-      });
       if (Object.keys(errs).length === 0) {
+        stored.current = { groupId: null, rows: {} };
         notifySuccess(
           "compliance.threshold.savedThresholds",
           "Compliance thresholds linked to the test.",
@@ -614,7 +609,7 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
         // outcome; treat anything non-2xx as a failure so the admin learns
         // the row is still linked. The conflict path (BR-002 / BR-003)
         // returns 409 and the row stays in place.
-        const ok = !resp || resp === true || (resp.status && resp.status < 300);
+        const ok = deleteSucceeded(resp);
         setUnlinkTarget(null);
         if (ok) {
           toast(
@@ -1426,6 +1421,7 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
                 {adding && selectedTest && (
                   <AddThresholdInline
                     test={selectedTest}
+                    thresholds={thresholds}
                     onSaved={() => {
                       setAdding(false);
                       reload();

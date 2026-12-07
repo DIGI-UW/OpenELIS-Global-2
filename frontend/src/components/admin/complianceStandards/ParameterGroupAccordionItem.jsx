@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   AccordionItem,
   Stack,
@@ -34,6 +34,8 @@ import MultiLimitForm, { LIMIT_TYPES } from "./MultiLimitForm";
 import SelectMapForm from "./SelectMapForm";
 import LinkTestForm from "./LinkTestForm";
 import { thresholdRowError } from "./thresholdErrors";
+import { forgetRemovedRows, saveLimitRows } from "./saveLimitRows";
+import { deleteSucceeded } from "./deleteSucceeded";
 
 const TAG_BY_TYPE = {
   MAXIMUM: "red",
@@ -124,6 +126,7 @@ function ParameterGroupAccordionItem({
   const [unlinkTarget, setUnlinkTarget] = useState(null);
   const [testSampleTypes, setTestSampleTypes] = useState({});
   const [showDeleteGroupModal, setShowDeleteGroupModal] = useState(false);
+  const linked = useRef({ testId: null, rows: {} });
   // FR-2-003: inline rename + description edit for the group header. The
   // editor takes the same shape as the add-form below — local draft state,
   // confirm/cancel buttons.
@@ -150,6 +153,10 @@ function ParameterGroupAccordionItem({
     reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [standardId, group.id]);
+
+  useEffect(() => {
+    forgetRemovedRows(linked.current.rows, thresholds);
+  }, [thresholds]);
 
   // Resolve real per-test sample types from the compliance test-catalog
   // endpoint. Falls back to the standard's declared sampleTypes if the
@@ -366,54 +373,46 @@ function ParameterGroupAccordionItem({
   };
 
   const handleLinkNumeric = (test, limits) => {
-    const tasks = limits.map((lt) => ({
-      type: lt.type,
-      run: () => {
-        const payload = buildThresholdPayload(group, test, lt, lt);
-        return new Promise((resolve) =>
-          postToOpenElisServerJsonResponse(
-            "/rest/compliance/thresholds",
-            JSON.stringify(payload),
-            resolve,
-          ),
+    if (linked.current.testId !== String(test.id)) {
+      linked.current = { testId: String(test.id), rows: {} };
+    }
+    return saveLimitRows(
+      linked.current.rows,
+      limits,
+      (lt) => buildThresholdPayload(group, test, lt, lt),
+      {
+        saveError: intl.formatMessage({
+          id: "compliance.threshold.saveError",
+          defaultMessage: "Could not save this row.",
+        }),
+        removeError: intl.formatMessage({
+          id: "compliance.threshold.deleteError",
+          defaultMessage: "Could not remove this row.",
+        }),
+      },
+    ).then((errors) => {
+      if (Object.keys(errors).length === 0) {
+        linked.current = { testId: null, rows: {} };
+        setAddingTest(false);
+        toast(
+          NotificationKinds.success,
+          "notification.title.success",
+          "Linked",
+          "compliance.threshold.testLinked",
+          "Test linked to the parameter group.",
         );
-      },
-    }));
-    return Promise.all(tasks.map((t) => t.run().then((r) => [t, r]))).then(
-      (results) => {
-        const errors = {};
-        results.forEach(([t, resp]) => {
-          if (!resp || resp.error || !resp.id) {
-            errors[t.type] =
-              (resp && (resp.error || resp.message)) ||
-              intl.formatMessage({
-                id: "compliance.threshold.saveError",
-                defaultMessage: "Could not save this row.",
-              });
-          }
-        });
-        if (Object.keys(errors).length === 0) {
-          setAddingTest(false);
-          toast(
-            NotificationKinds.success,
-            "notification.title.success",
-            "Linked",
-            "compliance.threshold.testLinked",
-            "Test linked to the parameter group.",
-          );
-        } else {
-          toast(
-            NotificationKinds.error,
-            "notification.title.error",
-            "Error",
-            "compliance.threshold.savedPartialError",
-            "Some thresholds could not be saved. Review the highlighted rows.",
-          );
-        }
-        reload({ quiet: true });
-        return errors;
-      },
-    );
+      } else {
+        toast(
+          NotificationKinds.error,
+          "notification.title.error",
+          "Error",
+          "compliance.threshold.savedPartialError",
+          "Some thresholds could not be saved. Review the highlighted rows.",
+        );
+      }
+      reload({ quiet: true });
+      return errors;
+    });
   };
 
   const handleLinkSelect = (test, valueMap) => {
@@ -483,9 +482,7 @@ function ParameterGroupAccordionItem({
       // deleteFromOpenElisServer fires its callback regardless of HTTP
       // status. Treat anything non-2xx as a failure so an audit-blocking
       // BR-002 / BR-003 conflict (409) doesn't silently disappear.
-      const allOk = results.every(
-        (r) => !r || r === true || (r.status && r.status < 300),
-      );
+      const allOk = results.every(deleteSucceeded);
       if (allOk) {
         toast(
           NotificationKinds.success,
@@ -1047,7 +1044,10 @@ function ParameterGroupAccordionItem({
             kind="ghost"
             size="sm"
             renderIcon={Add}
-            onClick={() => setAddingTest(true)}
+            onClick={() => {
+              linked.current = { testId: null, rows: {} };
+              setAddingTest(true);
+            }}
           >
             <FormattedMessage
               id="compliance.button.linkTest"

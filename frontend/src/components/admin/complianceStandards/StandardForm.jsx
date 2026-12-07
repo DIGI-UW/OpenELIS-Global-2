@@ -32,6 +32,7 @@ import { RequiredMarker, requiredProps } from "../../common/RequiredMarker";
 import { NotificationKinds } from "../../common/CustomNotification";
 import ParameterGroupAccordionItem from "./ParameterGroupAccordionItem";
 import { toDateString } from "./dateUtils";
+import { deleteSucceeded } from "./deleteSucceeded";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -597,7 +598,7 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
         // deleteFromOpenElisServer fires the callback regardless of HTTP
         // status; treat anything non-2xx as a failure so the admin learns
         // the row is still present.
-        const ok = !resp || resp === true || (resp.status && resp.status < 300);
+        const ok = deleteSucceeded(resp);
         if (ok) {
           setGroups(groups.filter((x) => x.id !== g.id));
           toast(
