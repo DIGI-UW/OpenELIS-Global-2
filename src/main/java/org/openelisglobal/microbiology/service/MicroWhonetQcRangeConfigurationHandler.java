@@ -31,6 +31,9 @@ import org.springframework.stereotype.Component;
 public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHandler {
     private static final Pattern TEST_STRENGTH = Pattern.compile("_[A-Z]D(\\d+)$");
     private static final Pattern LEADING_NUMBER = Pattern.compile("^\\d+(\\.\\d+)?");
+    // Retired codes QC_Ranges.txt still uses, to their Antibiotics.txt codes.
+    private static final Map<String, String> RETIRED_CODES = Map.of("AVA", "AZA", "ERT", "ETP", "FIX", "CFM", "MXF",
+            "MFX", "PRO", "CPR", "TEB", "TBP", "TED", "TZD", "TEL", "TLT", "TVC", "TLV");
 
     private final MicroQcRangeService qcRanges;
     private final MicroBreakpointStandardDAO standards;
@@ -124,9 +127,8 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             List<MicroBreakpointStandard> editions = editionsByYear.computeIfAbsent(guideline + " " + year,
                     key -> standards.findWhonetEditions(guideline, year));
             String code = row.get("WHONET_ABX_CODE");
-            Optional<MicroAntibiotic> antibiotic = byCode.computeIfAbsent(code,
-                    antibiotics::findByWhonetCodeIgnoreCase);
-            String testAntibiotic = test.split("_", 2)[0];
+            Optional<MicroAntibiotic> antibiotic = byCode.computeIfAbsent(code, this::findAntibiotic);
+            String testAntibiotic = current(test.split("_", 2)[0]);
             MicroAstMethod method = switch (row.get("METHOD").toUpperCase(Locale.ROOT)) {
             case "MIC" -> MicroAstMethod.MIC;
             case "DISK" -> MicroAstMethod.ZONE;
@@ -141,8 +143,8 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             } else if (antibiotic.isEmpty()) {
                 unknownAntibiotics.add(code);
                 reason = "No antibiotic " + code;
-            } else if (!testAntibiotic.equalsIgnoreCase(code)
-                    && byCode.computeIfAbsent(testAntibiotic, antibiotics::findByWhonetCodeIgnoreCase).isPresent()) {
+            } else if (!testAntibiotic.equalsIgnoreCase(current(code))
+                    && byCode.computeIfAbsent(testAntibiotic, this::findAntibiotic).isPresent()) {
                 otherAntibiotic.add(code + " on " + test);
                 reason = test + " tests " + testAntibiotic + ", not " + code;
             } else if (row.isBlank("STRAIN")) {
@@ -190,6 +192,15 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             outcomes.add(created ? LoadedRow.created(range.strain()) : LoadedRow.unchanged("QC range already held"));
         }
         return outcomes;
+    }
+
+    private Optional<MicroAntibiotic> findAntibiotic(String code) {
+        return antibiotics.findByWhonetCodeIgnoreCase(code)
+                .or(() -> antibiotics.findByWhonetCodeIgnoreCase(current(code)));
+    }
+
+    private static String current(String code) {
+        return RETIRED_CODES.getOrDefault(code.toUpperCase(Locale.ROOT), code);
     }
 
     private static String strength(String test, Set<String> potencies) {
