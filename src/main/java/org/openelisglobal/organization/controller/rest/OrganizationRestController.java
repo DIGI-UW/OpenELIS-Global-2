@@ -44,6 +44,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -342,6 +343,7 @@ public class OrganizationRestController extends BaseController {
     }
 
     @PostMapping(value = "/Organization")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Object> showUpdateOrganization(@RequestBody @Valid OrganizationForm form,
             BindingResult result) throws IllegalAccessException, InvocationTargetException, NoSuchMethodException,
             FhirTransformationException, FhirPersistanceException {

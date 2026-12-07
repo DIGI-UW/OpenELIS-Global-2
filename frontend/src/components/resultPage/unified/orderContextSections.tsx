@@ -34,6 +34,7 @@ import {
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import { isStorageAssignmentSuccess } from "../../storage/LocationPicker/storageAssignmentResponse";
+import { sampleItemStatusLabel } from "../../storage/sampleItemStatus";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import config from "../../../config.json";
@@ -211,6 +212,7 @@ export const ProgrammeSection: React.FC<
 };
 
 interface StorageLocation extends QuantitySnapshot {
+  status?: string;
   hierarchicalPath?: string;
   positionCoordinate?: string;
   notes?: string;
@@ -381,7 +383,7 @@ export const StorageSection: React.FC<
           occupant={{
             label: accessionNumber || "",
             type: sampleType || "",
-            status: "Active",
+            status: sampleItemStatusLabel(location?.status, intl),
           }}
           currentLocation={
             path
