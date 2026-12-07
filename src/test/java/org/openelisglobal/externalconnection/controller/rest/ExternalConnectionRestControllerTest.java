@@ -111,6 +111,14 @@ public class ExternalConnectionRestControllerTest extends BaseWebContextSensitiv
                 .andReturn();
     }
 
+    @Test
+    public void showExternalConnection_shouldAnswer404ForAnUnknownId() throws Exception {
+        MvcResult result = super.mockMvc.perform(get("/rest/ExternalConnection").param("ID", "99997")
+                .accept(MediaType.APPLICATION_JSON_VALUE).contentType(MediaType.APPLICATION_JSON_VALUE)).andReturn();
+
+        assertEquals(404, result.getResponse().getStatus());
+    }
+
     @SuppressWarnings("unchecked")
     @Test
     public void showExternalConnection_shouldReturnExternalConnectionGivenId() throws Exception {
