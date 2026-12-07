@@ -64,6 +64,7 @@ public class MicroAstPanelConfigurationHandler extends AbstractCatalogCsvHandler
                     .add(row);
         }
         transaction.run(() -> {
+            Map<String, String> claimedBefore = admin.getClaimedPanelDefaults();
             Map<String, Integer> claimLines = new LinkedHashMap<>();
             List<String> errors = new ArrayList<>();
             for (List<CsvRow> panelRows : byPanel.values()) {
@@ -109,7 +110,7 @@ public class MicroAstPanelConfigurationHandler extends AbstractCatalogCsvHandler
                     claim(panel, null, null);
                 }
             }
-            admin.assignPanelDefaults(claimLines, SYS_USER_ID);
+            admin.assignPanelDefaults(claimLines, claimedBefore, SYS_USER_ID);
             return null;
         });
     }

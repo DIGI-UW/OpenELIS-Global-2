@@ -120,6 +120,37 @@ it("expands an override-reason phrase and records the expanded reason", async ()
     ),
   );
 });
+it("starts a manual override with no interpretation chosen", async () => {
+  const service = show(workspace("IN_PROGRESS"));
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: t("action.override") }))[0],
+  );
+  const modal = screen.getByRole("dialog");
+  const interpretation = within(modal).getByLabelText(/^Interpretation/);
+  const save = within(modal).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  expect(interpretation).toHaveValue("");
+  expect(save).toBeDisabled();
+  fireEvent.change(within(modal).getByLabelText(t("reason")), {
+    target: { value: "Repeat confirmed resistance" },
+  });
+  expect(save).toBeDisabled();
+  fireEvent.change(interpretation, { target: { value: "RESISTANT" } });
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "override",
+        interpretation: "RESISTANT",
+      }),
+      true,
+    ),
+  );
+});
 it("each AST run shows its Run QC", async () => {
   const service = {
     getAstWorkspace: vi.fn().mockResolvedValue(workspace()),
@@ -747,7 +778,7 @@ it("starts a run only after the technician picks a clinical indication", async (
     t("choose"),
     "Meningitis",
     "Endocarditis",
-    "Neither (other than meningitis or endocarditis)",
+    "General breakpoints",
     "Not stated",
   ]);
   expect(save).toBeDisabled();
@@ -793,9 +824,7 @@ it("shows each run's clinical indication", async () => {
     );
   expect(indication("r1")).toHaveTextContent(/: Meningitis$/);
   expect(indication("r2")).toHaveTextContent(/: Endocarditis$/);
-  expect(indication("r3")).toHaveTextContent(
-    /: Neither meningitis nor endocarditis$/,
-  );
+  expect(indication("r3")).toHaveTextContent(/: General breakpoints$/);
   expect(indication("r4")).toHaveTextContent(/: Not stated$/);
 });
 
@@ -903,9 +932,16 @@ const resolveDiscordance = async (service) => {
   fireEvent.change(within(modal).getByLabelText(t("reason")), {
     target: { value: "Reference laboratory confirmed resistance" },
   });
-  fireEvent.click(
-    within(modal).getByRole("button", { name: t("save"), exact: true }),
-  );
+  const save = within(modal).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  expect(within(modal).getByLabelText(/^Interpretation/)).toHaveValue("");
+  expect(save).toBeDisabled();
+  fireEvent.change(within(modal).getByLabelText(/^Interpretation/), {
+    target: { value: "RESISTANT" },
+  });
+  fireEvent.click(save);
   await waitFor(() => expect(service.resolveDst).toHaveBeenCalledTimes(1));
   return modal;
 };

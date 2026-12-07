@@ -17,7 +17,7 @@ import {
   Tag,
   TextInput,
 } from "@carbon/react";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 
 const qcStatusType = (status) =>
   status === "PASSED" ? "green" : status === "FAILED" ? "red" : "gray";
@@ -30,6 +30,7 @@ export default function CaseAstRunQc({
   reloadKey,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const [view, setView] = useState(null);
   const [open, setOpen] = useState(false);
   const [controlLotId, setControlLotId] = useState("");
@@ -139,7 +140,7 @@ export default function CaseAstRunQc({
           <div key={control.controlId}>
             <div>
               <span>{control.controlLotLabel}</span> ·{" "}
-              {labTimestamp(intl, control.recordedAt)}{" "}
+              {labTimestamp(control.recordedAt)}{" "}
               <Tag type={control.passed ? "green" : "red"}>
                 {t(
                   control.passed
