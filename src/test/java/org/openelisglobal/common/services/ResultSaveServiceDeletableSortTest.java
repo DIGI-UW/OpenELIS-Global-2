@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.hibernate.LazyInitializationException;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -99,6 +100,26 @@ public class ResultSaveServiceDeletableSortTest {
         ResultSaveService.sortDeletableResults(items);
 
         assertEquals(2, items.size());
+    }
+
+    @Test
+    public void sortDeletableResults_doesNotReadTheParentOfAResultThatIsNotBeingDeleted() {
+        Result notDeleted = new Result() {
+            @Override
+            public Result getParentResult() {
+                throw new LazyInitializationException("could not initialize proxy - no Session");
+            }
+        };
+        notDeleted.setId("kept");
+        Result parent = result("p", null);
+        Result child = result("c", parent);
+        Result childOfKept = result("k", notDeleted);
+
+        List<Result> items = new ArrayList<>(Arrays.asList(parent, childOfKept, child));
+        ResultSaveService.sortDeletableResults(items);
+
+        assertEquals(3, items.size());
+        assertTrue(items.indexOf(child) < items.indexOf(parent));
     }
 
     private Result result(String id, Result parent) {

@@ -403,19 +403,26 @@ public class ResultSaveService {
             return;
         }
         Map<String, Result> byId = new HashMap<>();
+        Set<Result> listed = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Result result : deletableResults) {
             if (result != null && result.getId() != null) {
                 byId.put(result.getId(), result);
             }
+            listed.add(result);
         }
         IdentityHashMap<Result, Integer> depths = new IdentityHashMap<>();
         for (Result result : deletableResults) {
-            depths.put(result, computeParentDepth(result, byId));
+            depths.put(result, computeParentDepth(result, byId, listed));
         }
         deletableResults.sort((o1, o2) -> Integer.compare(depths.getOrDefault(o2, 0), depths.getOrDefault(o1, 0)));
     }
 
-    private static int computeParentDepth(Result result, Map<String, Result> byId) {
+    /**
+     * The number of ancestors a result has among the results being deleted. The
+     * walk stops at a parent that is not being deleted: its order does not matter,
+     * and outside a session reading its own parent would load a lazy proxy.
+     */
+    private static int computeParentDepth(Result result, Map<String, Result> byId, Set<Result> listed) {
         int depth = 0;
         Set<Result> visitedRefs = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<String> visitedIds = new HashSet<>();
@@ -431,8 +438,10 @@ public class ResultSaveService {
             depth++;
             if (parent.getId() != null && byId.containsKey(parent.getId())) {
                 current = byId.get(parent.getId());
-            } else {
+            } else if (listed.contains(parent)) {
                 current = parent;
+            } else {
+                current = null;
             }
         }
         return depth;
