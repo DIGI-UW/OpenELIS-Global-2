@@ -284,6 +284,44 @@ it("says nothing when the server finds only ordinary tests", async () => {
   expect(sampleText(0)).toBe("");
 });
 
+it("shows the server's reason, not a connection hint, when it refuses the selection", async () => {
+  const refusal = new Error(
+    "Creatinine can no longer be ordered because its lab unit, Biochemistry, is inactive. Take it off the order to save.",
+  );
+  refusal.status = 400;
+  refusal.code = "TEST_NOT_ORDERABLE";
+  previewMicrobiologyOrder.mockRejectedValueOnce(refusal);
+  render(view());
+  await screen.findByText("Order preview unavailable");
+  expect(textOf("order-end")).toContain(
+    "Creatinine can no longer be ordered because its lab unit, Biochemistry, is inactive.",
+  );
+  expect(textOf("order-end")).not.toContain("Check your connection");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+it("keeps the generic text and Retry for any other refusal, whose message is not written for users", async () => {
+  const refusal = new Error("Unknown preview test");
+  refusal.status = 400;
+  refusal.code = "MICROBIOLOGY_VALIDATION_ERROR";
+  previewMicrobiologyOrder.mockRejectedValueOnce(refusal);
+  render(view());
+  await screen.findByText("Order preview unavailable");
+  expect(textOf("order-end")).not.toContain("Unknown preview test");
+  expect(textOf("order-end")).toContain("Check your connection");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+
+it("keeps the connection hint and Retry when the request itself failed", async () => {
+  const offline = new Error("Request failed");
+  offline.status = 0;
+  previewMicrobiologyOrder.mockRejectedValueOnce(offline);
+  render(view());
+  await screen.findByText("Order preview unavailable");
+  expect(textOf("order-end")).toContain("Check your connection");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+
 it("retries a failed preview without changing the order", async () => {
   previewMicrobiologyOrder
     .mockRejectedValueOnce(new Error("offline"))
