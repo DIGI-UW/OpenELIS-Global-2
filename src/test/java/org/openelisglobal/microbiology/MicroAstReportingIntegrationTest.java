@@ -1314,6 +1314,52 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals("NO_BREAKPOINT", reading.getInterpretation());
     }
 
+    @Test
+    public void aReadingWithNoBreakpointOnAReportedAgentStillBlocksReview() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, true, writer);
+
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointOnAnUnreportedAgentNeedsNoOverrideToReview() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        assertEquals("NO_BREAKPOINT",
+                ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer).getInterpretation());
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.reviewRun(run.getId(), validator);
+
+        em.flush();
+        em.clear();
+        assertEquals("REVIEWED", runs.get(run.getId()).orElseThrow().getStatus());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+    }
+
+    @Test
+    public void anUnreportedAgentWithAnInterpretationReviewsAndLeavesThePatientReport() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.setReported(run.getId(), drugB, false, writer);
+
+        ast.reviewRun(run.getId(), validator);
+
+        em.flush();
+        em.clear();
+        assertEquals(List.of(reference.antibiotic().getId()), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+        assertEquals("SUSCEPTIBLE", readings.get(entered.get(1).getId()).orElseThrow().getInterpretation());
+    }
+
     private void groupBreakpoint(String antibioticId, String group) {
         var rule = new MicroBreakpointRule();
         rule.setStandardId(reference.standard().getId());
