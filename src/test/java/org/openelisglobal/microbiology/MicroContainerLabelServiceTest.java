@@ -129,4 +129,74 @@ public class MicroContainerLabelServiceTest {
                 () -> service.resolve("PLT-" + caseId + "-" + rowId, "actor")).getMessage());
         java.nio.file.Files.write(java.nio.file.Path.of("target/m7-container-label.pdf"), pdf);
     }
+
+    private static final String CASE_ID = "6f1c2a9e-3b7d-4c5a-8e2f-9d4b1a7c3e60";
+    private static final String ROW_ID = "b2e8d5f1-7a4c-4e9b-a3d6-1c8f5e2b9a47";
+
+    @Test
+    public void code128ContainerLabel_theMeasuredBarIsTheBarOnThePrintedLabel() throws Exception {
+        String code = "PLT-" + CASE_ID + "-" + ROW_ID;
+        byte[] pdf = printCultureLabel(76, 25, BarcodeType.CODE_128);
+
+        float measured = org.openelisglobal.testsupport.PdfBarcodes.barSpanMm(pdf)
+                / new com.google.zxing.oned.Code128Writer().encode(code).length;
+
+        assertEquals(measured, MicroContainerLabelSymbol.narrowestCode128BarMm(code, 76, 25), measured * 0.02f);
+        assertTrue("a 77-character container code on a 76 x 25 mm label prints bars under 0.1 mm", measured < 0.1f);
+        assertTrue("a taller label prints wider bars", MicroContainerLabelSymbol.narrowestCode128BarMm(code, 76,
+                50) > MicroContainerLabelSymbol.narrowestCode128BarMm(code, 76, 25));
+    }
+
+    @Test
+    public void containerLabel_theCodeScansAsQrOrDataMatrixOnA203DpiPrinter() throws Exception {
+        for (BarcodeType type : List.of(BarcodeType.QR, BarcodeType.DATAMATRIX)) {
+            byte[] pdf = printCultureLabel(40, 15, type);
+
+            var decoded = org.openelisglobal.testsupport.PdfBarcodes.decode(pdf, 0, 203,
+                    org.apache.pdfbox.rendering.ImageType.BINARY, 0.45f);
+
+            assertEquals(type + " on a 40 x 15 mm label", "PLT-" + CASE_ID + "-" + ROW_ID, decoded.getText());
+        }
+    }
+
+    @Test
+    public void containerExampleCode_isShapedLikeTheCodesTheLabelsCarry() throws Exception {
+        assertEquals(77, MicroContainerLabelSymbol.EXAMPLE_CODE.length());
+        assertTrue(MicroContainerLabelSymbol.EXAMPLE_CODE.matches("PLT-[0-9a-f-]{36}-[0-9a-f-]{36}"));
+    }
+
+    private byte[] printCultureLabel(int widthMm, int heightMm, BarcodeType type) throws Exception {
+        var cultures = mock(MicroCaseInoculationDAO.class);
+        var workspace = mock(MicroCaseWorkspaceService.class);
+        var presets = mock(LabelPresetService.class);
+        var service = new MicroContainerLabelServiceImpl(cultures, mock(MicroIsolateDAO.class),
+                mock(MicroAstRunDAO.class), workspace, presets);
+        var row = new MicroCaseInoculation();
+        row.setId(ROW_ID);
+        row.setCaseId(CASE_ID);
+        row.setSourceSampleItemId("specimen");
+        when(cultures.get(ROW_ID)).thenReturn(Optional.of(row));
+        when(cultures.getSources(CASE_ID)).thenReturn(List.of());
+        var shell = new MicroCaseShellForm();
+        shell.canWrite = true;
+        shell.accessionNumber = "LABEL-001";
+        shell.id = CASE_ID;
+        when(workspace.get(CASE_ID, "actor")).thenReturn(shell);
+        var preset = new LabelPreset();
+        preset.setId(1);
+        preset.setIsActive(true);
+        preset.setPrintsPerContainer(true);
+        preset.setMaxPerContainer(3);
+        preset.setWidthMm(widthMm);
+        preset.setHeightMm(heightMm);
+        preset.setBarcodeType(type);
+        when(presets.get(1)).thenReturn(preset);
+        var request = new MicroContainerLabelForm();
+        request.kind = "PLT";
+        request.caseId = CASE_ID;
+        request.rowId = ROW_ID;
+        request.quantity = 1;
+        request.presetId = 1;
+        return service.print(request, "actor");
+    }
 }

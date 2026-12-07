@@ -79,7 +79,13 @@ public class ExternalConnectionRestController extends BaseController {
             form.setBasicAuthenticationData(new BasicAuthenticationData());
             form.setExternalConnectionContacts(new ArrayList<>());
         } else {
-            ExternalConnection connection = externalConnectionService.get(externalConnectionId);
+            ExternalConnection connection;
+            try {
+                connection = externalConnectionService.get(externalConnectionId);
+            } catch (org.hibernate.ObjectNotFoundException e) {
+                // get() throws for an unknown id instead of returning null.
+                connection = null;
+            }
             if (connection == null) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("External connection not found.");
             }

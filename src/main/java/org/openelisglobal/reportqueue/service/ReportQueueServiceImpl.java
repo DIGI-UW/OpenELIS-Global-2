@@ -40,6 +40,8 @@ import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroReportVersionDAO;
+import org.openelisglobal.microbiology.form.MicroPatientReportForm;
+import org.openelisglobal.microbiology.service.MicroPatientReportService;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroReportVersion;
 import org.openelisglobal.microbiology.valueholder.MicroReportVersionType;
@@ -118,6 +120,8 @@ public class ReportQueueServiceImpl implements ReportQueueService {
     private MicroCaseDAO microCaseDAO;
     @Autowired
     private MicroReportVersionDAO microReportVersionDAO;
+    @Autowired
+    private MicroPatientReportService microPatientReports;
     @Autowired
     private HistoryService historyService;
     @Autowired
@@ -994,25 +998,86 @@ public class ReportQueueServiceImpl implements ReportQueueService {
             String note = correctionNote(now.analysis, last.getIssuedAt());
             parts.add(note == null ? line : line + " (" + note + ")");
         }
-        if (!comparison.removed.isEmpty()) {
-            List<String> names = new ArrayList<>();
-            for (ReportVersionItem item : comparison.removed) {
-                names.add(item.getTestName());
-            }
-            parts.add(MessageUtil.getMessage("reportQueue.change.removed", new Object[] { String.join(", ", names) }));
+        List<String> removed = new ArrayList<>();
+        for (ReportVersionItem item : comparison.removed) {
+            removed.add(item.getTestName());
         }
-        if (!comparison.added.isEmpty()) {
-            List<String> names = new ArrayList<>();
-            for (SnapshotItem item : comparison.added) {
-                names.add(item.testName);
-            }
-            parts.add(MessageUtil.getMessage("reportQueue.change.added", new Object[] { String.join(", ", names) }));
+        List<String> added = new ArrayList<>();
+        for (SnapshotItem item : comparison.added) {
+            added.add(item.testName);
+        }
+        if (last.getIssuedAt() != null) {
+            microChanges(current, last.getIssuedAt(), parts, removed, added);
+        }
+        if (!removed.isEmpty()) {
+            parts.add(
+                    MessageUtil.getMessage("reportQueue.change.removed", new Object[] { String.join(", ", removed) }));
+        }
+        if (!added.isEmpty()) {
+            parts.add(MessageUtil.getMessage("reportQueue.change.added", new Object[] { String.join(", ", added) }));
         }
         if (parts.isEmpty() && last.isLegacy()) {
             parts.add(MessageUtil.getMessage(current.anyCorrected ? "reportQueue.change.correctedSinceLegacy"
                     : "reportQueue.change.releasedSinceLegacy"));
         }
         return parts.isEmpty() ? null : String.join("; ", parts);
+    }
+
+    private void microChanges(Snapshot current, OffsetDateTime printedAt, List<String> changed, List<String> removed,
+            List<String> added) {
+        Map<String, MicroReportVersion> printed = new HashMap<>();
+        Map<String, MicroReportVersion> latest = new LinkedHashMap<>();
+        for (MicroReportVersion version : current.microVersions) {
+            latest.put(version.getCaseId(), version);
+            if (!version.getReleasedAt().toInstant().isAfter(printedAt.toInstant())) {
+                printed.put(version.getCaseId(), version);
+            }
+        }
+        for (MicroReportVersion now : latest.values()) {
+            MicroReportVersion was = printed.get(now.getCaseId());
+            if (now == was) {
+                continue;
+            }
+            Map<String, MicroPatientReportForm.Isolate> before = new LinkedHashMap<>();
+            if (was != null) {
+                microPatientReports.decode(was.getStructuredContent()).isolates
+                        .forEach(isolate -> before.put(isolateKey(isolate), isolate));
+            }
+            for (MicroPatientReportForm.Isolate isolate : microPatientReports
+                    .decode(now.getStructuredContent()).isolates) {
+                MicroPatientReportForm.Isolate old = before.remove(isolateKey(isolate));
+                if (old == null) {
+                    added.add(isolateName(isolate));
+                    continue;
+                }
+                Map<String, MicroPatientReportForm.Susceptibility> oldRows = new LinkedHashMap<>();
+                old.susceptibilities().forEach(row -> oldRows.put(row.antibioticId(), row));
+                for (MicroPatientReportForm.Susceptibility row : isolate.susceptibilities()) {
+                    MicroPatientReportForm.Susceptibility oldRow = oldRows.remove(row.antibioticId());
+                    String name = isolateName(isolate) + ", " + row.agent();
+                    if (oldRow == null) {
+                        added.add(name);
+                    } else if (!nullToEmpty(oldRow.interpretation()).equals(nullToEmpty(row.interpretation()))) {
+                        changed.add(MessageUtil.getMessage("reportQueue.change.changed", new Object[] { name,
+                                category(oldRow.interpretation()), category(row.interpretation()) }));
+                    }
+                }
+                oldRows.values().forEach(row -> removed.add(isolateName(isolate) + ", " + row.agent()));
+            }
+            before.values().forEach(isolate -> removed.add(isolateName(isolate)));
+        }
+    }
+
+    private static String isolateName(MicroPatientReportForm.Isolate isolate) {
+        return isolate.label() + " " + isolate.organism();
+    }
+
+    private static String isolateKey(MicroPatientReportForm.Isolate isolate) {
+        return isolate.id() + "\n" + isolate.organism();
+    }
+
+    private static String category(String interpretation) {
+        return interpretation == null ? "" : MessageUtil.getMessage("microbiology.m6.interpretation." + interpretation);
     }
 
     private String correctionNote(Analysis analysis, OffsetDateTime since) {
