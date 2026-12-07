@@ -310,7 +310,8 @@ export default function CaseAstWorkspace({
   const activeIsolate = data?.isolates?.find((i) => i.id === draft?.isolateId);
   const panelChanged =
     draft?.action === "start" &&
-    (draft.adjustPanel || draft.panelId !== activeIsolate?.defaultPanelId);
+    (draft.adjustPanel ||
+      (!!draft.panelId && draft.panelId !== activeIsolate?.defaultPanelId));
   const needsReason = draft && (reasons.includes(draft.action) || panelChanged);
   const invalid =
     draft &&
