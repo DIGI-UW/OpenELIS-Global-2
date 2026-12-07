@@ -58,6 +58,7 @@ import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.OrderTestEdits;
 import org.openelisglobal.sample.service.PatientManagementUpdate;
 import org.openelisglobal.sample.service.SamplePatientEntryService;
+import org.openelisglobal.sample.service.SamplePatientEntryServiceImpl;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.validator.SamplePatientEntryFormValidator;
 import org.openelisglobal.sample.valueholder.OrderPriority;
@@ -287,7 +288,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
      * — so existing consumers (OrderContext.js, any integration that reads form
      * fields) keep working unchanged. Only the status code is new.
      */
-    @PostMapping(value = "SamplePatientEntry", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "SamplePatientEntry", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseEntity<?> samplePatientEntrySave(HttpServletRequest request,
             @Validated(SamplePatientEntryForm.SamplePatientEntry.class) @RequestBody SamplePatientEntryForm form,
@@ -311,6 +312,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         }
 
         formValidator.validate(form, result);
+        SamplePatientUpdateData.rejectInvalidSamplingSiteFields(sampleOrder, result);
 
         // OGC-356: For environmental workflow, only check for non-patient validation
         // errors
@@ -391,6 +393,8 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
 
         // Now that sample is loaded, we can initialize program questions (which needs
         // sample.id for updates)
+        prefillElectronicOrderIfPresent(sampleOrder);
+
         if (!GenericValidator.isBlankOrNull(sampleOrder.getProgramId())) {
             updateData.initProgramQuestions(sampleOrder.getProgramId(), sampleOrder.getAdditionalQuestions());
         }
@@ -774,6 +778,21 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         samplePatientService.persistLabelRequests(updateData, form.getLabelPersistRequest(), sysUserId);
     }
 
+    void prefillElectronicOrderIfPresent(SampleOrderItem sampleOrder) {
+        if (sampleOrder != null && StringUtils.isNotBlank(sampleOrder.getExternalOrderNumber())) {
+            if (!SamplePatientEntryServiceImpl.hasMeaningfulId(sampleOrder.getAdditionalQuestions())
+                    || GenericValidator.isBlankOrNull(sampleOrder.getProgramId())) {
+                List<ElectronicOrder> eOrders = electronicOrderService
+                        .getElectronicOrdersByExternalId(sampleOrder.getExternalOrderNumber());
+                ElectronicOrder eOrder = eOrders.isEmpty() ? null : eOrders.get(eOrders.size() - 1);
+                if (eOrder != null && StringUtils.isNotBlank(eOrder.getData())) {
+                    Task task = fhirUtil.getFhirParser().parseResource(Task.class, eOrder.getData());
+                    samplePatientService.resolveAndPrefillQuestionnaireResponse(sampleOrder, task, eOrder);
+                }
+            }
+        }
+    }
+
     void sendStatOrderNotifications(SampleOrderItem sampleOrder) {
         if (sampleOrder == null || !OrderPriority.STAT.equals(sampleOrder.getPriority())) {
             return;
@@ -813,7 +832,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         }
     }
 
-    private void setupForm(SamplePatientEntryForm form, HttpServletRequest request, String externalOrderNumber)
+    void setupForm(SamplePatientEntryForm form, HttpServletRequest request, String externalOrderNumber)
             throws LIMSRuntimeException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
         SampleOrderService sampleOrderService = new SampleOrderService();
         form.setSampleOrderItems(sampleOrderService.getSampleOrderItem());
@@ -829,7 +848,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         form.getSampleOrderItems().setExternalOrderNumber(externalOrderNumber);
         if (StringUtils.isNotBlank(externalOrderNumber)) {
             List<ElectronicOrder> eOrders = electronicOrderService.getElectronicOrdersByExternalId(externalOrderNumber);
-            ElectronicOrder eOrder = eOrders.isEmpty() ? null : eOrders.get(0);
+            ElectronicOrder eOrder = eOrders.isEmpty() ? null : eOrders.get(eOrders.size() - 1);
             if (eOrder != null) {
                 form.getSampleOrderItems().setPriority(eOrder.getPriority());
                 Task task = fhirUtil.getFhirParser().parseResource(Task.class, eOrder.getData());
@@ -851,6 +870,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
                         }
                     }
                 }
+                samplePatientService.resolveAndPrefillQuestionnaireResponse(form.getSampleOrderItems(), task, eOrder);
             }
         }
         form.setPatientProperties(new PatientManagementInfo());

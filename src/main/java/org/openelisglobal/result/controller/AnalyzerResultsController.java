@@ -868,9 +868,10 @@ public class AnalyzerResultsController extends BaseController {
     // After the accept commits, as Results Entry does: an alert never fails the
     // accept.
     private void evaluateAlerts(List<Result> recorded, String sysUserId) {
+        Set<String> raised = new HashSet<>();
         for (Result result : recorded) {
             try {
-                testAlertEvaluationService.evaluateAndDispatch(result, sysUserId);
+                testAlertEvaluationService.evaluateAndDispatch(result, sysUserId, raised);
             } catch (RuntimeException e) {
                 LogEvent.logError(e);
             }

@@ -110,6 +110,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         }
         String name = maxLength(requireText(request.displayName, "Name"), 255, "Name");
         String code = normalizeOrganismCode(request.whonetCode);
+        String protocol = requireProtocol(request.susceptibilityProtocol);
         assertAvailable(organismDAO.findByDisplayNameIgnoreCase(name), id, "Organism name is already in use");
         assertAvailable(organismDAO.findByWhonetCodeIgnoreCase(code), id, "WHONET code is already in use");
 
@@ -120,8 +121,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         organism.setWhonetCode(code);
         organism.setOclCode(maxLength(trimToNull(request.oclCode), 100, "OCL code"));
         organism.setOrganismGroup(maxLength(trimToNull(request.organismGroup), 100, "Organism group"));
-        organism.setSusceptibilityProtocol(
-                MicroTbResistanceClassifier.Protocol.valueOf(request.susceptibilityProtocol).name());
+        organism.setSusceptibilityProtocol(protocol);
         organism.setGramStain(maxLength(trimToNull(request.gramStain), 20, "Gram stain"));
         String significance = trimToNull(request.initialSignificance);
         significance = significance == null ? null : significance.toUpperCase(Locale.ROOT);
@@ -561,14 +561,21 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         throw new IllegalArgumentException("Unsupported option resource: " + resource);
     }
 
+    private String requireProtocol(String value) {
+        String protocol = requireText(value, "Susceptibility protocol");
+        if (Stream.of(MicroTbResistanceClassifier.Protocol.values()).map(Enum::name).noneMatch(protocol::equals)) {
+            throw new IllegalArgumentException("Susceptibility protocol must be GENERAL, TB or NTM");
+        }
+        return protocol;
+    }
+
     private void applyPanel(MicroAstPanel panel, MicroAstPanelAdminForm request, String actorId) {
         if (request == null) {
             throw new IllegalArgumentException("AST panel is required");
         }
         panel.setName(requireText(request.name, "name"));
         panel.setOrganismGroup(trimToNull(request.organismGroup));
-        panel.setSusceptibilityProtocol(
-                MicroTbResistanceClassifier.Protocol.valueOf(request.susceptibilityProtocol).name());
+        panel.setSusceptibilityProtocol(requireProtocol(request.susceptibilityProtocol));
         panel.setSpecimenTypeId(trimToNull(request.specimenTypeId));
         panel.setIsActive(request.active ? "Y" : "N");
         panel.setIsCurrent("Y");

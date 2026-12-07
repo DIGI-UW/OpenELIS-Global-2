@@ -42,6 +42,7 @@
         <class>org.openelisglobal.storage.valueholder.StorageBox</class>
         <class>org.openelisglobal.storage.valueholder.SampleStorageAssignment</class>
         <class>org.openelisglobal.storage.valueholder.SampleStorageMovement</class>
+        <class>org.openelisglobal.storage.valueholder.StorageLocationPrintHistory</class>
 
         <!-- Alert System entities (003-freezer-monitoring) -->
         <class>org.openelisglobal.alert.valueholder.Alert</class>
@@ -174,10 +175,12 @@
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerMappingConfirmation</class>
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerBridgePairing</class>
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerActivationRecord</class>
+        <class>org.openelisglobal.analyzer.valueholder.AnalyzerDeliveryAction</class>
         <class>org.openelisglobal.analyzerresults.valueholder.AnalyzerResults</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRun</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRunEvent</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRunTestDisposition</class>
+        <class>org.openelisglobal.resultrun.valueholder.ResultRunQcItem</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRunRetest</class>
         <class>org.openelisglobal.containertype.valueholder.ContainerType</class>
         <class>org.openelisglobal.containertype.valueholder.TestExpectedContainer</class>
@@ -275,6 +278,13 @@
         <class>org.openelisglobal.labelpreset.valueholder.OrderLabelRequest</class>
         <class>org.openelisglobal.orderentry.valueholder.OrderTestTestedElsewhere</class>
         <class>org.openelisglobal.orderentry.valueholder.PossibleMatchOverride</class>
+
+
+        <!-- SourceOfSample entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.sourceofsample.valueholder.SourceOfSample</class>
+
+        <!-- StatusOfSample entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.statusofsample.valueholder.StatusOfSample</class>
 
         <!-- Test Accreditation (OGC-686) -->
         <class>org.openelisglobal.accreditation.valueholder.AccreditingBody</class>
