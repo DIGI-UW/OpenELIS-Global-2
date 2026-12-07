@@ -3,6 +3,7 @@ package org.openelisglobal.compliance.controller.rest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.compliance.service.ComplianceThresholdService;
@@ -108,21 +109,20 @@ public class ComplianceThresholdRestController extends BaseRestController {
 
     @PostMapping
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<ComplianceThresholdListItem> create(@Valid @RequestBody ComplianceThreshold threshold,
-            HttpServletRequest request) {
+    public ResponseEntity<?> create(@Valid @RequestBody ComplianceThreshold threshold, HttpServletRequest request) {
         try {
             ComplianceThresholdListItem saved = complianceThresholdService.createThresholdItem(threshold,
                     getSysUserId(request));
             return ResponseEntity.status(HttpStatus.CREATED).body(saved);
         } catch (LIMSRuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<ComplianceThresholdListItem> update(@PathVariable String id,
-            @Valid @RequestBody ComplianceThreshold threshold, HttpServletRequest request) {
+    public ResponseEntity<?> update(@PathVariable String id, @Valid @RequestBody ComplianceThreshold threshold,
+            HttpServletRequest request) {
         try {
             ComplianceThresholdListItem updated = complianceThresholdService.updateThresholdItem(id, threshold,
                     getSysUserId(request));
@@ -131,13 +131,13 @@ public class ComplianceThresholdRestController extends BaseRestController {
             }
             return ResponseEntity.ok(updated);
         } catch (LIMSRuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable String id) {
+    public ResponseEntity<?> delete(@PathVariable String id) {
         try {
             ComplianceThreshold threshold = complianceThresholdService.get(id);
             if (threshold == null) {
@@ -148,7 +148,7 @@ public class ComplianceThresholdRestController extends BaseRestController {
         } catch (org.hibernate.ObjectNotFoundException e) {
             return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 }
