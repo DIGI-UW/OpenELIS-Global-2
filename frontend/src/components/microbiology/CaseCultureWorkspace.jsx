@@ -52,7 +52,8 @@ const mediaLink = (options, sourceId, mediumId) => {
   );
 };
 const applyMediumDefaults = (previous, selected, link, requireTrackedMedia) => {
-  const sameMedium = String(previous.mediumItemId) === String(selected?.id);
+  const sameMedium =
+    String(previous.mediumItemId ?? "") === String(selected?.id ?? "");
   const trackingRequired = selected?.trackLots || requireTrackedMedia;
   return {
     ...previous,
