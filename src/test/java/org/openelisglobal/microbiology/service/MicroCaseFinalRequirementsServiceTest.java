@@ -16,8 +16,11 @@ public class MicroCaseFinalRequirementsServiceTest {
             org.openelisglobal.program.service.ProgramSampleService.class);
     private final org.openelisglobal.sample.service.SampleService samples = mock(
             org.openelisglobal.sample.service.SampleService.class);
+    private final org.openelisglobal.sample.valueholder.Sample order = new org.openelisglobal.sample.valueholder.Sample();
 
     {
+        order.setDomain("H");
+        when(samples.get("1")).thenReturn(order);
         var clinical = new org.openelisglobal.program.valueholder.Program();
         clinical.setShowOnMicroCase(true);
         var environmental = new org.openelisglobal.program.valueholder.Program();
@@ -113,7 +116,9 @@ public class MicroCaseFinalRequirementsServiceTest {
 
     private org.openelisglobal.microbiology.dao.MicroCaseDAO cases() {
         var dao = mock(org.openelisglobal.microbiology.dao.MicroCaseDAO.class);
-        when(dao.get("case")).thenReturn(Optional.of(new org.openelisglobal.microbiology.valueholder.MicroCase()));
+        var c = new org.openelisglobal.microbiology.valueholder.MicroCase();
+        c.setSampleId("1");
+        when(dao.get("case")).thenReturn(Optional.of(c));
         return dao;
     }
 
@@ -124,6 +129,7 @@ public class MicroCaseFinalRequirementsServiceTest {
         var cases = cases();
         var c = cases.get("case").orElseThrow();
         c.setSiteId("7");
+        order.setDomain("E");
         var service = new MicroCaseFinalRequirementsService(details, cases, questionnaires, programs, programSamples,
                 samples, "patientOrigin,clinicalHistory");
         assertEquals(List.of("PROGRAM_REQUIRED"), service.blockers("case"));

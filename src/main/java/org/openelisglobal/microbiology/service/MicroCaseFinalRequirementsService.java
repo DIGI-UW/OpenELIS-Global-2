@@ -101,18 +101,23 @@ public class MicroCaseFinalRequirementsService {
     private String programBlocker(org.openelisglobal.microbiology.valueholder.MicroCase c) {
         if (hiddenProgram(c) != null)
             return "PROGRAM_HIDDEN";
-        var order = c.getSampleId() == null ? null : samples.get(c.getSampleId());
-        boolean environmental = order == null ? c.getSiteId() != null
-                : Domain.fromRaw(order.getDomain()) == Domain.ENVIRONMENTAL;
-        String domain = environmental ? "ENVIRONMENTAL" : "CLINICAL";
-        return programs.getAll().stream().anyMatch(p -> p.isShowOnMicroCase() && "Y".equals(p.getIsActive())
-                && Domain.normalize(p.getDomain()).equals(domain)) ? "PROGRAM_REQUIRED" : "PROGRAM_UNAVAILABLE";
+        var order = samples.get(c.getSampleId());
+        boolean environmental = Domain.fromRaw(order.getDomain()) == Domain.ENVIRONMENTAL;
+        return programChoices(programs.getAll(), environmental ? "ENVIRONMENTAL" : "CLINICAL").isEmpty()
+                ? "PROGRAM_UNAVAILABLE"
+                : "PROGRAM_REQUIRED";
+    }
+
+    static List<org.openelisglobal.program.valueholder.Program> programChoices(
+            List<org.openelisglobal.program.valueholder.Program> all, String domain) {
+        return all.stream().filter(p -> p.isShowOnMicroCase() && "Y".equals(p.getIsActive()))
+                .filter(p -> Domain.normalize(p.getDomain()).equals(domain)).toList();
     }
 
     private org.openelisglobal.program.valueholder.Program hiddenProgram(
             org.openelisglobal.microbiology.valueholder.MicroCase c) {
         var program = c.getProgramId() == null ? null : programs.get(c.getProgramId());
-        if (program == null && c.getSampleId() != null) {
+        if (program == null) {
             var association = programSamples.getProgrammeSampleBySample(Integer.valueOf(c.getSampleId()), null);
             program = association == null ? null : association.getProgram();
         }
