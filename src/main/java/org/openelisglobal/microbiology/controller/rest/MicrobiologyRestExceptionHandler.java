@@ -4,7 +4,6 @@ import java.util.Map;
 import org.openelisglobal.inventory.service.InventoryLotUnavailableException;
 import org.openelisglobal.microbiology.service.MicroAmendmentConflictException;
 import org.openelisglobal.microbiology.service.MicroAstConflictException;
-import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.microbiology.service.MicroReferenceConflictException;
 import org.openelisglobal.microbiology.service.MicroReleaseBlockedException;
 import org.openelisglobal.microbiology.service.MicroWhonetExportBlockedException;
@@ -42,12 +41,6 @@ public class MicrobiologyRestExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleAstConflict(MicroAstConflictException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
                 "MICROBIOLOGY_AST_CONFLICT", "message", exception.getMessage()));
-    }
-
-    @ExceptionHandler(MicroCaseLockedException.class)
-    public ResponseEntity<Map<String, Object>> handleLockedCase(MicroCaseLockedException exception) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
-                "MICROBIOLOGY_CASE_LOCKED", "message", exception.getMessage()));
     }
 
     @ExceptionHandler(MicroReleaseBlockedException.class)

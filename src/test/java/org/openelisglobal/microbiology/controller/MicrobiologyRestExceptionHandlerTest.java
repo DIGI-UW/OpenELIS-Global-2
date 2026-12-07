@@ -25,16 +25,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 public class MicrobiologyRestExceptionHandlerTest {
 
     @Test
-    public void finalCaseMutationReturnsNamedConflict() {
-        ResponseEntity<Map<String, Object>> response = new MicrobiologyRestExceptionHandler()
-                .handleLockedCase(new MicroCaseLockedException("Final-released microbiology cases cannot be changed"));
-
-        assertEquals(409, response.getStatusCode().value());
-        assertEquals("MICROBIOLOGY_CASE_LOCKED", response.getBody().get("error"));
-        assertEquals("Final-released microbiology cases cannot be changed", response.getBody().get("message"));
-    }
-
-    @Test
     public void amendmentConflictAndValidationReturnStableErrorCodes() {
         MicrobiologyRestExceptionHandler handler = new MicrobiologyRestExceptionHandler();
 
@@ -60,7 +50,7 @@ public class MicrobiologyRestExceptionHandlerTest {
     }
 
     @Test
-    public void moduleSpecificLockHandlerWinsOverGlobalRuntimeHandler() throws Exception {
+    public void aLockedCaseReturnsItsNamedConflictNotARuntimeError() throws Exception {
         var isolateService = org.mockito.Mockito
                 .mock(org.openelisglobal.microbiology.service.MicroIsolateWorkspaceService.class);
         when(isolateService.pick(any(), any(), any()))
@@ -80,6 +70,7 @@ public class MicrobiologyRestExceptionHandlerTest {
                           "significance": "UNKNOWN"
                         }
                         """)).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error").value("MICROBIOLOGY_CASE_LOCKED"));
+                .andExpect(jsonPath("$.error").value("MICROBIOLOGY_CASE_LOCKED"))
+                .andExpect(jsonPath("$.message").value("Final-released microbiology cases cannot be changed"));
     }
 }
