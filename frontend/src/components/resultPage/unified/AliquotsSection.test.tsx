@@ -13,6 +13,7 @@ import {
   postToOpenElisServerJsonResponse,
 } from "../../utils/Utils";
 import AliquotsSection from "./AliquotsSection";
+import { ConfigurationContext } from "../../layout/contexts";
 
 const getMock = getFromOpenElisServer as ReturnType<typeof vi.fn>;
 const postJsonMock = postToOpenElisServerJsonResponse as ReturnType<
@@ -47,6 +48,40 @@ describe("AliquotsSection", () => {
   beforeEach(() => {
     getMock.mockReset();
     postJsonMock.mockReset();
+  });
+
+  it("dates an aliquot in the site's date format", () => {
+    getMock.mockImplementation((_url: string, cb: (body: unknown) => void) =>
+      cb({
+        sampleItems: [
+          {
+            id: "41",
+            childAliquots: [
+              {
+                externalId: "DEV1.1",
+                createdDate: new Date(2027, 11, 31, 12).getTime(),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    render(
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <AliquotsSection
+            accessionNumber="DEV1"
+            sampleItemId="41"
+            open={true}
+            onToggle={() => {}}
+          />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+
+    expect(screen.getByText("31/12/2027")).toBeInTheDocument();
   });
 
   it("tells the panel once aliquots are created, so the parent's quantity reloads", () => {
