@@ -137,6 +137,9 @@ final class PatientResultsPdf {
     }
 
     private String title(PatientReportOrder order) {
+        if (order.isCorrected()) {
+            return messages.get("report.patient.title.amended");
+        }
         return messages.get(order.isComplete() ? "report.patient.title.final" : "report.patient.title.partial");
     }
 

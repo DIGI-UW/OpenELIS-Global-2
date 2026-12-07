@@ -484,6 +484,15 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                 }
             }
         }
+        Timestamp amendedAt = SpringContext
+                .getBean(org.openelisglobal.microbiology.service.MicroReportVersionService.class)
+                .lastAmendedReleaseForOrder(currentSample.getId());
+        if (amendedAt != null) {
+            corrected = true;
+            if (correctedAt == null || amendedAt.after(correctedAt)) {
+                correctedAt = amendedAt;
+            }
+        }
         order.setCorrected(corrected);
         if (!corrected) {
             return;

@@ -42,9 +42,9 @@ import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroReportVersionDAO;
 import org.openelisglobal.microbiology.form.MicroPatientReportForm;
 import org.openelisglobal.microbiology.service.MicroPatientReportService;
+import org.openelisglobal.microbiology.service.MicroReportVersionService;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroReportVersion;
-import org.openelisglobal.microbiology.valueholder.MicroReportVersionType;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -936,9 +936,11 @@ public class ReportQueueServiceImpl implements ReportQueueService {
             if (last.getIssuedAt() != null
                     && version.getReleasedAt().toInstant().isAfter(last.getIssuedAt().toInstant())) {
                 comparison.microNewer = true;
-                comparison.microAmended |= MicroReportVersionType.AMENDED.name().equals(version.getReleaseType());
             }
         }
+        Timestamp amendedAt = MicroReportVersionService.lastAmendedRelease(current.microVersions);
+        comparison.microAmended = amendedAt != null && last.getIssuedAt() != null
+                && amendedAt.toInstant().isAfter(last.getIssuedAt().toInstant());
         if (last.isLegacy()) {
             comparison.legacyNewer = current.latestRelease != null && last.getIssuedAt() != null
                     && current.latestRelease.toInstant().isAfter(last.getIssuedAt().toInstant());
@@ -1019,6 +1021,9 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         if (parts.isEmpty() && last.isLegacy()) {
             parts.add(MessageUtil.getMessage(current.anyCorrected ? "reportQueue.change.correctedSinceLegacy"
                     : "reportQueue.change.releasedSinceLegacy"));
+        }
+        if (parts.isEmpty() && comparison.microAmended) {
+            parts.add(MessageUtil.getMessage("reportQueue.change.microAmended"));
         }
         return parts.isEmpty() ? null : String.join("; ", parts);
     }

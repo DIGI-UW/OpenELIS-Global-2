@@ -24,6 +24,8 @@ public class MicroReportVersionServiceImpl implements MicroReportVersionService 
     private final MicroCaseAnalysisDAO caseAnalysisDAO;
     private final MicroReportProjectionService reportProjectionService;
     private final MicroReportVersionSourceDAO reportVersionSourceDAO;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroCaseDAO caseDAO;
 
     public MicroReportVersionServiceImpl(MicroReportVersionDAO reportVersionDAO, MicroCaseAnalysisDAO caseAnalysisDAO,
             MicroReportProjectionService reportProjectionService, MicroReportVersionSourceDAO reportVersionSourceDAO,
@@ -82,6 +84,13 @@ public class MicroReportVersionServiceImpl implements MicroReportVersionService 
         }
         return append(amendment.getCaseId(), amendment.getId(), previous.getVersionNumber() + 1,
                 MicroReportVersionType.AMENDED, projection, MicroCaseServiceImpl.now(), performedBy, previous.getId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Timestamp lastAmendedReleaseForOrder(String sampleId) {
+        return MicroReportVersionService.lastAmendedRelease(caseDAO.getByOrder(sampleId).stream()
+                .flatMap(microCase -> reportVersionDAO.getByCaseId(microCase.getId()).stream()).toList());
     }
 
     @Override
