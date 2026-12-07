@@ -23,3 +23,15 @@ export const thresholdRowError = (response) => {
   }
   return null;
 };
+
+/**
+ * The server's reason in a full fetch Response that was refused, or null when
+ * it gave none (OGC-1682).
+ */
+export const responseReason = (response) =>
+  response
+    ? Promise.resolve()
+        .then(() => response.json())
+        .then(thresholdRowError)
+        .catch(() => null)
+    : Promise.resolve(null);

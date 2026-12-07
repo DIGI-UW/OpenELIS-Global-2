@@ -15,11 +15,12 @@ vi.mock("../../utils/Utils", async () => {
     putToOpenElisServer: vi.fn(),
     putToOpenElisServerFullResponse: vi.fn(),
     deleteFromOpenElisServer: vi.fn(),
+    deleteFromOpenElisServerFullResponse: vi.fn(),
   };
 });
 
 import {
-  deleteFromOpenElisServer,
+  deleteFromOpenElisServerFullResponse,
   getFromOpenElisServer,
 } from "../../utils/Utils";
 import { NotificationContext } from "../../layout/Layout";
@@ -115,12 +116,12 @@ describe("Edit Compliance Standard: deleting a parameter group (OGC-1682)", () =
   };
   const GROUP = { id: "7", name: "Spare group", sortOrder: 1 };
 
-  const renderStandard = (deleteStatus) => {
+  const renderStandard = (deleteResponse) => {
     getFromOpenElisServer.mockImplementation((url, callback) =>
       callback(url.endsWith("/parameter-groups") ? [GROUP] : []),
     );
-    deleteFromOpenElisServer.mockImplementation((url, callback) =>
-      callback(deleteStatus),
+    deleteFromOpenElisServerFullResponse.mockImplementation((url, callback) =>
+      callback(deleteResponse),
     );
     const addNotification = vi.fn();
     render(
@@ -154,7 +155,7 @@ describe("Edit Compliance Standard: deleting a parameter group (OGC-1682)", () =
   };
 
   it("drops the group and says so when the server deleted it", async () => {
-    const addNotification = renderStandard(204);
+    const addNotification = renderStandard({ ok: true, status: 204 });
 
     await deleteSpareGroup();
 
@@ -167,7 +168,7 @@ describe("Edit Compliance Standard: deleting a parameter group (OGC-1682)", () =
   });
 
   it("keeps the group and says so when the request did not reach the server", async () => {
-    const addNotification = renderStandard(0);
+    const addNotification = renderStandard(undefined);
 
     await deleteSpareGroup();
 
@@ -179,5 +180,70 @@ describe("Edit Compliance Standard: deleting a parameter group (OGC-1682)", () =
     expect(
       screen.getByRole("button", { name: /Spare group/ }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the group and gives the server's reason when the server refuses", async () => {
+    const reason =
+      "Cannot delete parameter group while thresholds reference it. Remove the thresholds first.";
+    const addNotification = renderStandard({
+      ok: false,
+      status: 409,
+      json: () => Promise.resolve({ error: reason }),
+    });
+
+    await deleteSpareGroup();
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "error", message: reason }),
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: /Spare group/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the tests the server found linked when it refuses the delete", async () => {
+    let linkedRows = [];
+    renderStandard();
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(
+        url.endsWith("/parameter-groups")
+          ? [GROUP]
+          : url.startsWith("/rest/compliance/thresholds")
+            ? linkedRows
+            : [],
+      ),
+    );
+    deleteFromOpenElisServerFullResponse.mockImplementation((url, callback) => {
+      linkedRows = [
+        {
+          id: "69",
+          testId: "437",
+          parameterCode: "PB",
+          displayName: "Lead",
+          thresholdType: "MAXIMUM",
+          maxValue: 4,
+          units: "mg/L",
+        },
+      ];
+      callback({
+        ok: false,
+        status: 409,
+        json: () =>
+          Promise.resolve({
+            error:
+              "Cannot delete parameter group while thresholds reference it. Remove the thresholds first.",
+          }),
+      });
+    });
+
+    await deleteSpareGroup();
+
+    const heading = screen.getByRole("button", { name: /Spare group/ });
+    expect(
+      await within(heading).findByText("1 test", { exact: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Lead", { exact: true })).toBeInTheDocument();
   });
 });

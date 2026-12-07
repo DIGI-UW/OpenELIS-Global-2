@@ -515,10 +515,10 @@ function ParameterGroupAccordionItem({
           >
             <span style={{ fontWeight: 500 }}>{group.name}</span>
             <Tag size="sm" type="gray">
-              {testsInGroup.length}{" "}
               <FormattedMessage
-                id="compliance.label.tests"
-                defaultMessage="tests"
+                id="compliance.parameterGroup.testCount"
+                defaultMessage="{count, plural, one {# test} other {# tests}}"
+                values={{ count: testsInGroup.length }}
               />
             </Tag>
           </Stack>
@@ -1100,28 +1100,29 @@ function ParameterGroupAccordionItem({
           defaultMessage: "Cancel",
         })}
         danger
+        primaryButtonDisabled={testsInGroup.length > 0}
         onRequestClose={() => setShowDeleteGroupModal(false)}
         onRequestSubmit={() => {
+          if (testsInGroup.length > 0) return;
           setShowDeleteGroupModal(false);
-          if (onDelete) onDelete();
+          if (onDelete) onDelete(() => reload({ quiet: true }));
         }}
       >
         <p>
-          <FormattedMessage
-            id="compliance.parameterGroup.deletePrompt"
-            defaultMessage="Delete the parameter group {name} and all of its thresholds? This cannot be undone."
-            values={{ name: <strong>{group.name}</strong> }}
-          />
-        </p>
-        {testsInGroup.length > 0 && (
-          <p style={{ marginTop: "0.5rem", color: "var(--cds-text-02)" }}>
+          {testsInGroup.length > 0 ? (
             <FormattedMessage
-              id="compliance.parameterGroup.deleteWarning"
-              defaultMessage="{count, plural, one {# test is} other {# tests are}} currently linked. All linked thresholds will be removed."
+              id="compliance.parameterGroup.deleteBlocked"
+              defaultMessage="{count, plural, one {# test is still linked to this group. Remove it from the group before deleting the group.} other {# tests are still linked to this group. Remove them from the group before deleting the group.}}"
               values={{ count: testsInGroup.length }}
             />
-          </p>
-        )}
+          ) : (
+            <FormattedMessage
+              id="compliance.parameterGroup.deleteConfirm"
+              defaultMessage="Delete the parameter group {name}? This cannot be undone."
+              values={{ name: <strong>{group.name}</strong> }}
+            />
+          )}
+        </p>
       </Modal>
     </>
   );

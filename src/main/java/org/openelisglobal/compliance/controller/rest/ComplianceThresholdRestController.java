@@ -137,7 +137,7 @@ public class ComplianceThresholdRestController extends BaseRestController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable String id) {
+    public ResponseEntity<?> delete(@PathVariable String id) {
         try {
             ComplianceThreshold threshold = complianceThresholdService.get(id);
             if (threshold == null) {
@@ -146,7 +146,7 @@ public class ComplianceThresholdRestController extends BaseRestController {
             complianceThresholdService.delete(threshold);
             return ResponseEntity.noContent().build();
         } catch (LIMSRuntimeException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 }

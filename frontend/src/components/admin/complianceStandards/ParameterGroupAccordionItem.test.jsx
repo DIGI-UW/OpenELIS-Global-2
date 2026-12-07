@@ -279,3 +279,54 @@ describe("Parameter group: removing a test (OGC-1682)", () => {
     );
   });
 });
+
+describe("Parameter group: deleting a group (OGC-1682)", () => {
+  it("says a group with linked tests must be emptied first, and does not delete it", async () => {
+    const onDelete = vi.fn();
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(
+        url.startsWith("/rest/compliance/thresholds") ? [HIGH_LIMIT] : [],
+      ),
+    );
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <NotificationContext.Provider
+          value={{ setNotificationVisible: vi.fn(), addNotification: vi.fn() }}
+        >
+          <Accordion>
+            <ParameterGroupAccordionItem
+              standardId="66"
+              group={{ id: "7", name: "Microbiological" }}
+              standardSampleTypes={[]}
+              onDelete={onDelete}
+              onEdit={vi.fn()}
+              onMoveUp={vi.fn()}
+              onMoveDown={vi.fn()}
+              canMoveUp={false}
+              canMoveDown={false}
+            />
+          </Accordion>
+        </NotificationContext.Provider>
+      </IntlProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Microbiological/ }));
+    await screen.findByText("E. coli", { exact: true });
+    fireEvent.click(
+      screen
+        .getAllByRole("button", { name: /Delete$/ })
+        .find((button) => !button.closest('[role="dialog"]')),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Delete Parameter Group",
+    });
+
+    expect(dialog).toHaveTextContent(
+      "1 test is still linked to this group. Remove it from the group before deleting the group.",
+    );
+    expect(dialog).not.toHaveTextContent("will be removed");
+    const confirm = within(dialog).getByRole("button", { name: /Delete$/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+});

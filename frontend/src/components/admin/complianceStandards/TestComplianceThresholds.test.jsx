@@ -40,6 +40,20 @@ const ANSWERS = {
       status: "ACTIVE",
     },
   ],
+  "/rest/compliance/standards/active": [
+    {
+      id: "66",
+      name: "National Drinking Water Quality Standard",
+      regulationNumber: "NDWQS",
+      status: "ACTIVE",
+    },
+    {
+      id: "91",
+      name: "Recreational Water Standard",
+      regulationNumber: "RWS",
+      status: "ACTIVE",
+    },
+  ],
   "/rest/compliance/standards/66/parameter-groups": [
     { id: "7", name: "Microbiological" },
   ],
@@ -277,6 +291,12 @@ describe("Compliance tab: a refused threshold row (OGC-1682)", () => {
     expect(putToOpenElisServerFullResponse).not.toHaveBeenCalled();
   });
 
+  it("after a partial save, the table lists the row that was stored", async () => {
+    await saveHighZeroAndLowNegative();
+
+    expect(await screen.findByText("≤ 0", { exact: true })).toBeInTheDocument();
+  });
+
   it("sends a high limit of 0 as 0", async () => {
     postToOpenElisServerJsonResponse.mockImplementation((url, body, callback) =>
       callback({ id: "901" }),
@@ -294,6 +314,27 @@ describe("Compliance tab: a refused threshold row (OGC-1682)", () => {
     expect(payload.thresholdType).toBe("MAXIMUM");
     expect(Number(payload.maxValue)).toBe(0);
     expect(payload.maxValue).not.toBeNull();
+  });
+});
+
+describe("Compliance tab: choosing the standard (OGC-1682)", () => {
+  it("offers every active standard, not only those on the first page of the standards list", async () => {
+    renderEditor();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Add Threshold/ }),
+    );
+    const picker = await screen.findByLabelText("Compliance standard");
+
+    expect(
+      await within(picker).findByRole("option", {
+        name: /Recreational Water Standard/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(picker).getByRole("option", {
+        name: /National Drinking Water Quality Standard/,
+      }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -315,6 +356,25 @@ describe("Compliance tab: unlinking a threshold (OGC-1682)", () => {
     expect(addNotification).not.toHaveBeenCalledWith(
       expect.objectContaining({ kind: "error" }),
     );
+  });
+
+  it("says in its dialog that unlinking deletes the threshold", async () => {
+    renderEditor([OLD_LIMIT]);
+    const row = (await screen.findAllByRole("row")).find((candidate) =>
+      within(candidate).queryByText("≤ 9", { exact: true }),
+    );
+    fireEvent.click(within(row).getByRole("button", { name: "Unlink" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Unlink Threshold",
+    });
+
+    expect(dialog).toHaveTextContent(
+      messages["compliance.testEditor.unlinkConfirm"].replace(
+        "{test}",
+        "E. coli",
+      ),
+    );
+    expect(dialog).not.toHaveTextContent("stays on the standard");
   });
 
   it("says the threshold could not be unlinked when the server refused", async () => {

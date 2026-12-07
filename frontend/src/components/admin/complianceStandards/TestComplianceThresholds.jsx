@@ -123,7 +123,13 @@ function buildThresholdPayload(groupId, test, lt) {
   };
 }
 
-function AddThresholdInline({ test, thresholds, onSaved, onCancel }) {
+function AddThresholdInline({
+  test,
+  thresholds,
+  onSaved,
+  onPartialSave,
+  onCancel,
+}) {
   const intl = useIntl();
   // Toast on every save outcome so the admin gets visible confirmation
   // without scanning the table for an updated row count. Errors still
@@ -172,7 +178,7 @@ function AddThresholdInline({ test, thresholds, onSaved, onCancel }) {
     // add form's standard selector. DRAFT and ARCHIVED standards are not
     // selectable here. Existing thresholds linked to non-ACTIVE standards
     // still render in the read-only threshold table.
-    getFromOpenElisServer("/rest/compliance/standards", (data) => {
+    getFromOpenElisServer("/rest/compliance/standards/active", (data) => {
       if (Array.isArray(data)) {
         setStandards(data.filter((s) => s.status === "ACTIVE"));
       }
@@ -228,6 +234,7 @@ function AddThresholdInline({ test, thresholds, onSaved, onCancel }) {
           "compliance.threshold.savedPartialError",
           "Some thresholds could not be saved. Review the highlighted rows.",
         );
+        onPartialSave();
       }
       return errs;
     });
@@ -515,12 +522,14 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
     }
   }, [embeddedTestId]);
 
-  const reload = () => {
+  const reload = ({ quiet = false } = {}) => {
     if (!selectedTestId) {
       setThresholds([]);
       return;
     }
-    setLoading(true);
+    if (!quiet) {
+      setLoading(true);
+    }
     getFromOpenElisServer(
       `/rest/tests/${selectedTestId}/compliance-thresholds`,
       (data) => {
@@ -1426,6 +1435,7 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
                       setAdding(false);
                       reload();
                     }}
+                    onPartialSave={() => reload({ quiet: true })}
                     onCancel={() => setAdding(false)}
                   />
                 )}
@@ -1576,8 +1586,8 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
       >
         <p>
           <FormattedMessage
-            id="compliance.testEditor.unlinkPrompt"
-            defaultMessage="Remove this threshold from {test}? The threshold itself stays on the standard's parameter group; only the link to this specific test is removed."
+            id="compliance.testEditor.unlinkConfirm"
+            defaultMessage="Remove this threshold from {test}? Its limit is deleted from the standard's parameter group; the standard and the group stay."
             values={{ test: <strong>{selectedTest?.value || ""}</strong> }}
           />
         </p>

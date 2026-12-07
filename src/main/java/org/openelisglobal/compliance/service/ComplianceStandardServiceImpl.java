@@ -9,6 +9,7 @@ import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.compliance.dao.ComplianceStandardDAO;
 import org.openelisglobal.compliance.dao.ComplianceThresholdDAO;
 import org.openelisglobal.compliance.dao.ParameterGroupDAO;
+import org.openelisglobal.compliance.form.ComplianceStandardListQuery;
 import org.openelisglobal.compliance.form.SuggestedTest;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard.ComplianceStandardStatus;
@@ -67,8 +68,14 @@ public class ComplianceStandardServiceImpl extends AuditableBaseObjectServiceImp
 
     @Override
     @Transactional(readOnly = true)
-    public List<ComplianceStandard> getPageOfStandards(int startingRecNo) {
-        return baseObjectDAO.getPageOfStandards(startingRecNo);
+    public List<ComplianceStandard> getPageOfStandards(ComplianceStandardListQuery query) {
+        return baseObjectDAO.getPageOfStandards(query);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getDistinctSampleTypes() {
+        return baseObjectDAO.getDistinctSampleTypes();
     }
 
     @Override

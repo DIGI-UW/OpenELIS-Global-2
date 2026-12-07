@@ -23,7 +23,7 @@ import {
   postToOpenElisServerJsonResponse,
   putToOpenElisServer,
   putToOpenElisServerFullResponse,
-  deleteFromOpenElisServer,
+  deleteFromOpenElisServerFullResponse,
   toLocalIsoDate,
   parseIsoDate,
 } from "../../utils/Utils";
@@ -32,7 +32,7 @@ import { RequiredMarker, requiredProps } from "../../common/RequiredMarker";
 import { NotificationKinds } from "../../common/CustomNotification";
 import ParameterGroupAccordionItem from "./ParameterGroupAccordionItem";
 import { toDateString } from "./dateUtils";
-import { deleteSucceeded } from "./deleteSucceeded";
+import { responseReason } from "./thresholdErrors";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -282,7 +282,7 @@ function ParameterGroupsEditor({
               standardId={standardId}
               group={g}
               standardSampleTypes={sampleTypes}
-              onDelete={() => onDelete(g)}
+              onDelete={(onRefused) => onDelete(g, onRefused)}
               onEdit={onEdit ? (updated) => onEdit(updated) : undefined}
               onMoveUp={onMove ? () => onMove(g, "up") : undefined}
               onMoveDown={onMove ? () => onMove(g, "down") : undefined}
@@ -590,16 +590,12 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
     );
   };
 
-  const handleDeleteGroup = (g) => {
+  const handleDeleteGroup = (g, onRefused) => {
     if (!savedId) return;
-    deleteFromOpenElisServer(
+    deleteFromOpenElisServerFullResponse(
       `/rest/compliance/standards/${savedId}/parameter-groups/${g.id}`,
-      (resp) => {
-        // deleteFromOpenElisServer fires the callback regardless of HTTP
-        // status; treat anything non-2xx as a failure so the admin learns
-        // the row is still present.
-        const ok = deleteSucceeded(resp);
-        if (ok) {
+      (response) => {
+        if (response && response.ok) {
           setGroups(groups.filter((x) => x.id !== g.id));
           toast(
             NotificationKinds.success,
@@ -608,15 +604,25 @@ function StandardForm({ standard, isNew, hideHeading, onSaved, onCancel }) {
             "compliance.parameterGroup.deleted",
             "Parameter group deleted.",
           );
-        } else {
-          toast(
-            NotificationKinds.error,
-            "notification.title.error",
-            "Error",
-            "compliance.parameterGroup.deleteError",
-            "Could not delete parameter group.",
-          );
+          return;
         }
+        if (onRefused) onRefused();
+        responseReason(response).then((reason) => {
+          addNotification({
+            kind: NotificationKinds.error,
+            title: intl.formatMessage({
+              id: "notification.title.error",
+              defaultMessage: "Error",
+            }),
+            message:
+              reason ||
+              intl.formatMessage({
+                id: "compliance.parameterGroup.deleteError",
+                defaultMessage: "Could not delete parameter group.",
+              }),
+          });
+          setNotificationVisible(true);
+        });
       },
     );
   };

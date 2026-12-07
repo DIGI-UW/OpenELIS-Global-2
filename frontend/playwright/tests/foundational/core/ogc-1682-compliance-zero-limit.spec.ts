@@ -10,7 +10,11 @@ import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
  * row says why, and saving again after a partial save sends only what
  * changed: the refused rows are posted and a stored row that was edited is
  * updated, on the Compliance tab and in a standard's Link Test to Group.
- * Deleting a parameter group says it was deleted.
+ * Deleting a parameter group says it was deleted, a group that still has
+ * linked tests says they must be removed first, and a group a test was
+ * linked to meanwhile gives the server's reason and shows that test. The
+ * standards list asks the server for one page at a time and searches and
+ * sorts on the server, so every standard stays reachable.
  */
 
 const SAMPLE_TYPE = "Synthetic Drinking Water";
@@ -59,14 +63,16 @@ async function seedStandard(page: Page, run: string, groups: string[]) {
   );
   expect(created.ok(), "standard created").toBeTruthy();
   const standard = await created.json();
+  const groupIds: Record<string, string> = {};
   for (const [index, name] of groups.entries()) {
     const group = await page.request.post(
       `${API_PREFIX}/rest/compliance/standards/${standard.id}/parameter-groups`,
       { headers, data: { name, sortOrder: index + 1, isMandatory: true } },
     );
     expect(group.ok(), `parameter group ${name} created`).toBeTruthy();
+    groupIds[name] = String((await group.json()).id);
   }
-  return { standard, headers };
+  return { standard, headers, groupIds };
 }
 
 function recordThresholdWrites(page: Page) {
@@ -160,6 +166,13 @@ test("Compliance tab: limits of 0 save, a refused row says why, and a retry upda
       page.getByText("Minimum value cannot be negative"),
     ).toBeVisible({ timeout: UI_TIMEOUT });
     expect([...writes].sort()).toEqual(["POST MAXIMUM", "POST MINIMUM"]);
+    await expect(
+      page
+        .getByRole("row")
+        .filter({ hasText: `PW1682 standard ${run}` })
+        .filter({ hasText: "≤ 5" }),
+      "the stored row is listed while the form stays open",
+    ).toHaveCount(1, { timeout: UI_TIMEOUT });
 
     writes.length = 0;
     await limit("MAXIMUM", "upper").fill("0");
@@ -183,6 +196,16 @@ test("Compliance tab: limits of 0 save, a refused row says why, and a retry upda
       .filter({ hasText: `PW1682 standard ${run}` });
     await expect(rows.filter({ hasText: "≤ 0" })).toHaveCount(1);
     await expect(rows.filter({ hasText: "≥ 0" })).toHaveCount(1);
+
+    await rows
+      .filter({ hasText: "≥ 0" })
+      .getByRole("button", { name: "Unlink" })
+      .click();
+    const unlink = page.getByRole("dialog", { name: "Unlink Threshold" });
+    await expect(unlink).toContainText(
+      "Its limit is deleted from the standard's parameter group",
+    );
+    await unlink.getByRole("button", { name: "Cancel" }).click();
   } finally {
     await page.request.post(
       `${API_PREFIX}/rest/compliance/standards/${standard.id}/archive`,
@@ -198,9 +221,10 @@ test("Link Test to Group: a refused row says why, a retry finishes the link, and
   await page.goto("/", { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
   const run = suffix();
   const seeded = await seedTest(page, run, "Lead");
-  const { standard, headers } = await seedStandard(page, run, [
+  const { standard, headers, groupIds } = await seedStandard(page, run, [
     "Chemical",
     "Spare",
+    "Busy",
   ]);
 
   try {
@@ -258,6 +282,27 @@ test("Link Test to Group: a refused row says why, a retry finishes the link, and
     await expect(linked).toContainText("0–2");
     await expect(linked).toContainText("≤ 0");
 
+    const chemical = editor
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: /Chemical/ }) });
+    await expect(
+      chemical.getByRole("button", { name: /Chemical/ }),
+    ).toContainText("1 test");
+    await expect(
+      chemical.getByRole("button", { name: /Chemical/ }),
+    ).not.toContainText("1 tests");
+    await chemical.getByRole("button", { name: /Delete$/ }).click();
+    const blocked = page.getByRole("dialog", {
+      name: "Delete Parameter Group",
+    });
+    await expect(blocked).toContainText(
+      "1 test is still linked to this group. Remove it from the group before deleting the group.",
+    );
+    await expect(
+      blocked.getByRole("button", { name: /Delete$/ }),
+    ).toBeDisabled();
+    await blocked.getByRole("button", { name: "Cancel" }).click();
+
     const spare = editor
       .getByRole("listitem")
       .filter({ has: page.getByRole("button", { name: /Spare/ }) });
@@ -273,6 +318,113 @@ test("Link Test to Group: a refused row says why, a retry finishes the link, and
         .filter({ hasText: "Parameter group deleted." }),
     ).toBeVisible({ timeout: UI_TIMEOUT });
     await expect(editor.getByRole("button", { name: /Spare/ })).toHaveCount(0);
+
+    const busy = editor
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: /Busy/ }) });
+    await busy.getByRole("button", { name: /Busy/ }).click();
+    await expect(busy.getByRole("button", { name: /Busy/ })).toContainText(
+      "0 tests",
+    );
+    await busy.getByRole("button", { name: /Delete$/ }).click();
+    const confirm = page.getByRole("dialog", {
+      name: "Delete Parameter Group",
+    });
+    await expect(confirm).toContainText("Delete the parameter group Busy?");
+    const linkedMeanwhile = await page.request.post(
+      `${API_PREFIX}/rest/compliance/thresholds`,
+      {
+        headers,
+        data: {
+          group: { id: groupIds.Busy },
+          test: { id: seeded.id },
+          parameterCode: `PW1682-${run}`,
+          displayName: seeded.name,
+          thresholdType: "MAXIMUM",
+          maxValue: 4,
+          units: "mg/L",
+        },
+      },
+    );
+    expect(linkedMeanwhile.ok(), "threshold linked meanwhile").toBeTruthy();
+    await confirm.getByRole("button", { name: /Delete$/ }).click();
+    await expect(
+      page.locator(".cds--toast-notification").filter({
+        hasText:
+          "Cannot delete parameter group while thresholds reference it. Remove the thresholds first.",
+      }),
+    ).toBeVisible({ timeout: UI_TIMEOUT });
+    await expect(
+      busy.getByRole("button", { name: /Busy/ }),
+      "the refused group shows what the server found linked",
+    ).toContainText("1 test", { timeout: UI_TIMEOUT });
+    await expect(
+      busy.getByRole("row").filter({ hasText: seeded.name }),
+    ).toContainText("≤ 4");
+  } finally {
+    await page.request.post(
+      `${API_PREFIX}/rest/compliance/standards/${standard.id}/archive`,
+      { headers },
+    );
+  }
+});
+
+test("Compliance Standards list: the server pages, searches and sorts the standards", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/", { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+  const run = suffix();
+  const { standard, headers } = await seedStandard(page, run, ["Spare"]);
+  const listRequests: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      request.method() === "GET" &&
+      url.pathname.endsWith("/rest/compliance/standards")
+    ) {
+      listRequests.push(url);
+    }
+  });
+
+  try {
+    await page.goto("/MasterListsPage/ComplianceStandardsAdmin", {
+      waitUntil: "domcontentloaded",
+      timeout: NAV_TIMEOUT,
+    });
+    await expect.poll(() => listRequests.length).toBeGreaterThan(0);
+    expect(listRequests[0].searchParams.get("page")).toBe("0");
+    expect(listRequests[0].searchParams.get("size")).toBe("25");
+
+    const name = `PW1682 standard ${run}`;
+    await page.getByRole("searchbox", { name: "Search standards" }).fill(name);
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible({
+      timeout: UI_TIMEOUT,
+    });
+    await expect
+      .poll(() => listRequests.at(-1)?.searchParams.get("q"))
+      .toBe(name);
+    expect(listRequests.at(-1)?.searchParams.get("page")).toBe("0");
+
+    await page.getByRole("button", { name: "Issuing Body" }).click();
+    await expect(
+      page.getByRole("columnheader", { name: /Issuing Body/ }),
+    ).toHaveAttribute("aria-sort", "ascending");
+    await expect
+      .poll(() => listRequests.at(-1)?.searchParams.get("sortBy"))
+      .toBe("issuingBody");
+    await page.getByRole("button", { name: "Issuing Body" }).click();
+    await expect
+      .poll(() => listRequests.at(-1)?.searchParams.get("sortDir"))
+      .toBe("desc");
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+
+    await page
+      .getByRole("searchbox", { name: "Search standards" })
+      .fill(`${name} nothing`);
+    await expect(
+      page.getByText("No compliance standard matches the search and filters."),
+    ).toBeVisible({ timeout: UI_TIMEOUT });
   } finally {
     await page.request.post(
       `${API_PREFIX}/rest/compliance/standards/${standard.id}/archive`,
