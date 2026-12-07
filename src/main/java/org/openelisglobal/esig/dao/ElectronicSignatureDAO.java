@@ -1,6 +1,7 @@
 package org.openelisglobal.esig.dao;
 
 import java.sql.Timestamp;
+import java.util.Collection;
 import java.util.List;
 import org.openelisglobal.common.dao.BaseDAO;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
@@ -88,16 +89,18 @@ public interface ElectronicSignatureDAO extends BaseDAO<ElectronicSignature, Lon
 
     /**
      * The same search narrowed to the signatures whose signer, rejection reason,
-     * record type or record id contains the typed text, ignoring case and accents.
-     * A blank text narrows nothing.
+     * record type or record id contains the typed text, ignoring case and accents,
+     * or whose subject does: the lab number or test name of a result it covers, or
+     * a record type in {@code typesNamed}, the types whose displayed name contains
+     * the text. A blank text narrows nothing.
      */
     List<ElectronicSignature> searchSignatures(Timestamp startDate, Timestamp endDate, Long signerId,
-            SignatureMeaning meaning, String recordType, String text, int page, int pageSize)
-            throws LIMSRuntimeException;
+            SignatureMeaning meaning, String recordType, String text, Collection<String> typesNamed, int page,
+            int pageSize) throws LIMSRuntimeException;
 
     /** Count for {@link #searchSignatures} with typed text. */
     long countSearchSignatures(Timestamp startDate, Timestamp endDate, Long signerId, SignatureMeaning meaning,
-            String recordType, String text) throws LIMSRuntimeException;
+            String recordType, String text, Collection<String> typesNamed) throws LIMSRuntimeException;
 
     // ========================
     // First-Use Certification
