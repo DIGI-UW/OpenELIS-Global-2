@@ -9223,6 +9223,7 @@
   "compliance.search": "Search standards",
   "compliance.search.placeholder": "Search by name, issuing body, regulation, country…",
   "compliance.list.empty": "No compliance standards yet.",
+  "compliance.list.loadError": "Could not load the compliance standards.",
   "compliance.list.noMatch": "No compliance standard matches the search and filters.",
   "compliance.standard.name": "Standard Name",
   "compliance.standard.issuingBody": "Issuing Body",

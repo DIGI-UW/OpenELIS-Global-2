@@ -425,6 +425,31 @@ test("Compliance Standards list: the server pages, searches and sorts the standa
     await expect(
       page.getByText("No compliance standard matches the search and filters."),
     ).toBeVisible({ timeout: UI_TIMEOUT });
+
+    const failingSearch = (url: URL) =>
+      url.pathname.endsWith("/rest/compliance/standards") &&
+      url.searchParams.get("q") === name;
+    await page.route(failingSearch, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: "{}",
+      }),
+    );
+    await page.getByRole("searchbox", { name: "Search standards" }).fill(name);
+    const loadError = page.getByRole("cell", {
+      name: /Could not load the compliance standards\./,
+    });
+    await expect(loadError).toBeVisible({ timeout: UI_TIMEOUT });
+    await expect(
+      page.getByText("No compliance standard matches the search and filters."),
+    ).toBeHidden();
+    await page.unroute(failingSearch);
+    await loadError.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible({
+      timeout: UI_TIMEOUT,
+    });
+    await expect(loadError).toBeHidden();
   } finally {
     await page.request.post(
       `${API_PREFIX}/rest/compliance/standards/${standard.id}/archive`,

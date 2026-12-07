@@ -194,7 +194,13 @@ function ComplianceStandardsAdmin() {
   const [sortDir, setSortDir] = useState("asc");
   const [refreshes, setRefreshes] = useState(0);
   const [requested, setRequested] = useState({ filterKey: null, page: 1 });
-  const [shown, setShown] = useState({ request: null, page: 1, rows: [] });
+  const [shown, setShown] = useState({
+    request: null,
+    listing: null,
+    page: 1,
+    rows: [],
+    failed: false,
+  });
   const [lastPage, setLastPage] = useState({ listing: null, page: null });
   const [stepBacks, setStepBacks] = useState(0);
   const [regions, setRegions] = useState([]);
@@ -231,11 +237,36 @@ function ComplianceStandardsAdmin() {
     query || statusFilter || regionFilter || sampleTypeFilter,
   );
 
+  const showLoadError = () => {
+    setNotificationVisible(true);
+    addNotification({
+      kind: NotificationKinds.error,
+      title: intl.formatMessage({
+        id: "notification.title.error",
+        defaultMessage: "Error",
+      }),
+      message: intl.formatMessage({
+        id: "compliance.list.loadError",
+        defaultMessage: "Could not load the compliance standards.",
+      }),
+    });
+  };
+
   useEffect(() => {
     latestRequest.current = request;
     getFromOpenElisServer(request.split("#")[0], (data) => {
       if (latestRequest.current !== request) return;
-      const rows = Array.isArray(data) ? data : [];
+      if (!Array.isArray(data)) {
+        showLoadError();
+        if (shown.listing === listing && !shown.failed) {
+          setStepBacks((count) => count + 1);
+          setRequested({ filterKey, page: shown.page });
+        } else {
+          setShown({ request, listing, page, rows: [], failed: true });
+        }
+        return;
+      }
+      const rows = data;
       if (rows.length === 0 && page > 1) {
         setLastPage({ listing, page: page - 1 });
         setStepBacks((count) => count + 1);
@@ -245,7 +276,7 @@ function ComplianceStandardsAdmin() {
       if (rows.length < PAGE_SIZE) {
         setLastPage({ listing, page });
       }
-      setShown({ request, page, rows });
+      setShown({ request, listing, page, rows, failed: false });
     });
     return () => {
       latestRequest.current = null;
@@ -709,7 +740,24 @@ function ComplianceStandardsAdmin() {
                             <TableRow>
                               <TableCell colSpan={11}>
                                 <em>
-                                  {filtering ? (
+                                  {shown.failed ? (
+                                    <>
+                                      <FormattedMessage
+                                        id="compliance.list.loadError"
+                                        defaultMessage="Could not load the compliance standards."
+                                      />{" "}
+                                      <Button
+                                        kind="ghost"
+                                        size="sm"
+                                        onClick={reload}
+                                      >
+                                        <FormattedMessage
+                                          id="common.retry"
+                                          defaultMessage="Retry"
+                                        />
+                                      </Button>
+                                    </>
+                                  ) : filtering ? (
                                     <FormattedMessage
                                       id="compliance.list.noMatch"
                                       defaultMessage="No compliance standard matches the search and filters."

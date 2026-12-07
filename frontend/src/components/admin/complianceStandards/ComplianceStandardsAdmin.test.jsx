@@ -42,12 +42,22 @@ const standardsNamed = (count) =>
 
 let listRequests = [];
 
-const renderList = ({ standards, regions = [], sampleTypes = [] }) => {
+const renderList = ({
+  standards,
+  regions = [],
+  sampleTypes = [],
+  fails = () => false,
+}) => {
   listRequests = [];
+  const addNotification = vi.fn();
   getFromOpenElisServer.mockImplementation((url, callback) => {
     const { pathname, searchParams } = new URL(url, "https://lims.test");
     if (pathname === LIST) {
       listRequests.push(searchParams);
+      if (fails(searchParams)) {
+        callback(undefined);
+        return;
+      }
       const query = (searchParams.get("q") || "").toLowerCase();
       const matching = standards.filter((s) =>
         s.name.toLowerCase().includes(query),
@@ -74,7 +84,7 @@ const renderList = ({ standards, regions = [], sampleTypes = [] }) => {
           value={{
             notificationVisible: false,
             setNotificationVisible: vi.fn(),
-            addNotification: vi.fn(),
+            addNotification,
           }}
         >
           <ComplianceStandardsAdmin />
@@ -82,7 +92,16 @@ const renderList = ({ standards, regions = [], sampleTypes = [] }) => {
       </IntlProvider>
     </MemoryRouter>,
   );
+  return addNotification;
 };
+
+const loadErrorShown = (addNotification) =>
+  expect(addNotification).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "error",
+      message: messages["compliance.list.loadError"],
+    }),
+  );
 
 const lastListRequest = () => listRequests.at(-1);
 
@@ -119,6 +138,59 @@ describe("Compliance Standards list: paging through the server (OGC-1682)", () =
     ]);
     expect(await screen.findByText("Standard 01")).toBeInTheDocument();
     await waitFor(() => expect(nextPage()).toBeDisabled());
+  });
+
+  it("keeps the page shown and says so when the next page fails to load", async () => {
+    let pageOneFails = true;
+    const addNotification = renderList({
+      standards: standardsNamed(30),
+      fails: (request) => pageOneFails && request.get("page") === "1",
+    });
+    await screen.findByText("Standard 25");
+
+    fireEvent.click(nextPage());
+
+    await waitFor(() => loadErrorShown(addNotification));
+    expect(screen.getByText("Standard 01")).toBeInTheDocument();
+    expect(screen.getByText("Standard 25")).toBeInTheDocument();
+    expect(screen.queryByText(messages["compliance.list.empty"])).toBeNull();
+    expect(nextPage()).toBeEnabled();
+
+    pageOneFails = false;
+    fireEvent.click(nextPage());
+
+    expect(await screen.findByText("Standard 30")).toBeInTheDocument();
+    expect(lastListRequest().get("page")).toBe("1");
+  });
+
+  it("says the standards could not be loaded when the list fails, not that there are none, and Retry asks again", async () => {
+    let listFails = true;
+    const addNotification = renderList({
+      standards: standardsNamed(3),
+      fails: () => listFails,
+    });
+
+    expect(
+      await screen.findByText(messages["compliance.list.loadError"], {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(messages["compliance.list.empty"])).toBeNull();
+    loadErrorShown(addNotification);
+    const requestsBeforeRetry = listRequests.length;
+
+    listFails = false;
+    fireEvent.click(
+      screen.getByRole("button", { name: messages["common.retry"] }),
+    );
+
+    expect(await screen.findByText("Standard 03")).toBeInTheDocument();
+    expect(listRequests.length).toBe(requestsBeforeRetry + 1);
+    expect(
+      screen.queryByText(messages["compliance.list.loadError"], {
+        exact: false,
+      }),
+    ).toBeNull();
   });
 
   it("searches every standard on the server and starts again at the first page", async () => {
