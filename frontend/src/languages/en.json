@@ -10059,6 +10059,7 @@
   "microbiology.ast.organismMismatchDetail": "The analyzer identity is informational. Review the discrepancy; the confirmed case isolate remains authoritative.",
   "microbiology.ast.overrideQc": "Override QC flag",
   "microbiology.ast.panel": "AST panel",
+  "microbiology.ast.panelHasRun": "{panel} (already has a run on this isolate: use Repeat or Retest on that run)",
   "microbiology.ast.panelAdjustmentReason": "Reason for panel adjustment",
   "microbiology.ast.panelProvenance.organismDefault": "Ordered from the identified organism's configured default",
   "microbiology.ast.rawValue": "Result value",

@@ -53,6 +53,15 @@ const reasons = [
   "qc-override",
   "resolve",
 ];
+const panelsWithRuns = (isolate) =>
+  new Set(
+    (isolate?.runs || [])
+      .filter(
+        (run) =>
+          !["CANCELLED", "INVALIDATED", "RERUN_REQUIRED"].includes(run.status),
+      )
+      .map((run) => run.panelId),
+  );
 const techniques = [
   "BROTH_MICRODILUTION",
   "DISK_DIFFUSION",
@@ -170,7 +179,11 @@ export default function CaseAstWorkspace({
       readingId: reading?.id,
       antibioticId: antibioticId || reading?.antibioticId,
       panelId:
-        isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "",
+        [
+          isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "",
+        ].find(
+          (id) => action !== "start" || !panelsWithRuns(isolate).has(id),
+        ) ?? "",
       breakpointStandardId: data.defaultStandard?.configured
         ? data.defaultStandard.available
           ? data.defaultStandard.standardId
@@ -948,9 +961,26 @@ export default function CaseAstWorkspace({
                 }
               >
                 <SelectItem value="" text={t("choose")} />
-                {activeIsolate.panels.map((p) => (
-                  <SelectItem key={p.id} value={p.id} text={p.label} />
-                ))}
+                {activeIsolate.panels.map((p) => {
+                  const taken =
+                    draft.action === "start" &&
+                    panelsWithRuns(activeIsolate).has(p.id);
+                  return (
+                    <SelectItem
+                      key={p.id}
+                      value={p.id}
+                      disabled={taken}
+                      text={
+                        taken
+                          ? intl.formatMessage(
+                              { id: "microbiology.ast.panelHasRun" },
+                              { panel: p.label },
+                            )
+                          : p.label
+                      }
+                    />
+                  );
+                })}
               </Select>
             )}
             {draft.action === "start" && (
