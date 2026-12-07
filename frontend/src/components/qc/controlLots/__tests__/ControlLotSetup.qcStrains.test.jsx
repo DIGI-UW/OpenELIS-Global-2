@@ -60,6 +60,24 @@ describe("ControlLotSetup: Control Material from the QC strains", () => {
     ).toBeInTheDocument();
   });
 
+  test("a QC strain asks for one general AST test and other material does not", async () => {
+    serve(["atcc25922"]);
+    renderSetup();
+    const hint =
+      "For AST controls, pick one general test such as AST QC: every antibiotic's control result is filed under it.";
+    const picker = await screen.findByRole("combobox", {
+      name: /Control Material/,
+    });
+
+    await userEvent.type(picker, "Level 2");
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+
+    await userEvent.clear(picker);
+    await userEvent.type(picker, "25922");
+    await userEvent.click(await screen.findByText("atcc25922"));
+    expect(screen.getByText(hint)).toBeInTheDocument();
+  });
+
   test("a material that is no QC strain can still be typed", async () => {
     serve(["atcc25922"]);
     renderSetup();

@@ -660,6 +660,17 @@ const ControlLotSetup = () => {
                     onChange={({ selectedItem }) =>
                       setFieldValue("testId", selectedItem?.id || "")
                     }
+                    helperText={
+                      qcStrains.some(
+                        (strain) =>
+                          strain.toLowerCase() ===
+                          values.controlMaterial.trim().toLowerCase(),
+                      )
+                        ? intl.formatMessage({
+                            id: "qc.controlLot.field.testAstQcHelper",
+                          })
+                        : undefined
+                    }
                     invalid={touched.testId && !!errors.testId}
                     invalidText={errors.testId}
                     data-testid="control-lot-test-dropdown"

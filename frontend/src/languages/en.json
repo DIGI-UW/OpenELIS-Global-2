@@ -9192,6 +9192,7 @@
   "qc.controlLot.field.analyzerHelper": "Optional. Choose \"Bench / no analyzer\" for a manual method run at the bench without an analyzer.",
   "qc.controlLot.analyzer.bench": "Bench / no analyzer (manual method)",
   "qc.controlLot.field.test": "Test",
+  "qc.controlLot.field.testAstQcHelper": "For AST controls, pick one general test such as AST QC: every antibiotic's control result is filed under it.",
   "qc.controlLot.field.selectTest": "Select test",
   "qc.controlLot.field.isActive": "Status",
   "qc.controlLot.field.frequency": "QC frequency",
