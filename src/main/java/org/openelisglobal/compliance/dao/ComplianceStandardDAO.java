@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.dao.BaseDAO;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
+import org.openelisglobal.compliance.form.ComplianceStandardListQuery;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard.ComplianceStandardStatus;
 
@@ -18,8 +19,14 @@ public interface ComplianceStandardDAO extends BaseDAO<ComplianceStandard, Strin
     /** Retrieve standards by status. Used by getActiveComplianceStandards. */
     List<ComplianceStandard> getStandardsByStatus(ComplianceStandardStatus status) throws LIMSRuntimeException;
 
-    /** Get paginated standards list. */
-    List<ComplianceStandard> getPageOfStandards(int startingRecNo) throws LIMSRuntimeException;
+    /**
+     * One page of the standards list: the standards that match the query's search
+     * and filters, in its sort order, at most {@code query.size()} of them.
+     */
+    List<ComplianceStandard> getPageOfStandards(ComplianceStandardListQuery query) throws LIMSRuntimeException;
+
+    /** Each sample type a standard declares, once, in alphabetical order. */
+    List<String> getDistinctSampleTypes() throws LIMSRuntimeException;
 
     /** Check if a standard with the same natural key already exists. */
     boolean duplicateStandardExists(ComplianceStandard standard) throws LIMSRuntimeException;

@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.util.ControllerUtills;
+import org.openelisglobal.compliance.form.ComplianceStandardListQuery;
 import org.openelisglobal.compliance.service.ComplianceStandardService;
 import org.openelisglobal.compliance.service.ComplianceThresholdService;
 import org.openelisglobal.compliance.service.ParameterGroupService;
@@ -55,17 +57,27 @@ public class ComplianceStandardRestController extends BaseRestController {
 
     @GetMapping
     public ResponseEntity<List<ComplianceStandardListItem>> getAllStandards(@RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "100") int size) {
+            @RequestParam(defaultValue = "100") int size, @RequestParam(required = false) String q,
+            @RequestParam(required = false) ComplianceStandardStatus status,
+            @RequestParam(required = false) String countryRegion, @RequestParam(required = false) String sampleType,
+            @RequestParam(required = false) String sortBy, @RequestParam(defaultValue = "asc") String sortDir) {
         try {
-            page = Math.max(0, page);
-            size = Math.min(Math.max(1, size), 1000);
-
-            long startingRecNoLong = ((long) page * size) + 1;
-            int startingRecNo = startingRecNoLong > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) startingRecNoLong;
-
-            List<ComplianceStandard> standards = complianceStandardService.getPageOfStandards(startingRecNo);
+            List<ComplianceStandard> standards = complianceStandardService
+                    .getPageOfStandards(new ComplianceStandardListQuery(page, size, q, status, countryRegion,
+                            sampleType, sortBy, "desc".equalsIgnoreCase(sortDir)));
             return ResponseEntity.ok(toListItems(standards));
         } catch (LIMSRuntimeException e) {
+            LogEvent.logError(e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @GetMapping("/sample-types")
+    public ResponseEntity<List<String>> getDistinctSampleTypes() {
+        try {
+            return ResponseEntity.ok(complianceStandardService.getDistinctSampleTypes());
+        } catch (LIMSRuntimeException e) {
+            LogEvent.logError(e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
     }
@@ -226,6 +238,8 @@ public class ComplianceStandardRestController extends BaseRestController {
             }
             complianceStandardService.archive(id);
             return ResponseEntity.ok(complianceStandardService.get(id));
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
@@ -275,6 +289,8 @@ public class ComplianceStandardRestController extends BaseRestController {
 
             ParameterGroup saved = parameterGroupService.save(group);
             return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
@@ -309,7 +325,7 @@ public class ComplianceStandardRestController extends BaseRestController {
 
     @DeleteMapping("/{id}/parameter-groups/{groupId}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<Void> deleteParameterGroup(@PathVariable String id, @PathVariable String groupId) {
+    public ResponseEntity<?> deleteParameterGroup(@PathVariable String id, @PathVariable String groupId) {
         try {
             ParameterGroup group = parameterGroupService.get(groupId);
             if (group != null) {
@@ -318,8 +334,10 @@ public class ComplianceStandardRestController extends BaseRestController {
             } else {
                 return ResponseEntity.notFound().build();
             }
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 
@@ -336,6 +354,8 @@ public class ComplianceStandardRestController extends BaseRestController {
             Map<String, Object> response = Map.of("standard", standard, "linkedTests", linkedTests, "count",
                     linkedTests.size());
             return ResponseEntity.ok(response);
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
@@ -373,6 +393,8 @@ public class ComplianceStandardRestController extends BaseRestController {
             ComplianceStandard copy = complianceStandardService.copyStandard(original,
                     ControllerUtills.getSysUserId(request));
             return ResponseEntity.status(HttpStatus.CREATED).body(copy);
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }

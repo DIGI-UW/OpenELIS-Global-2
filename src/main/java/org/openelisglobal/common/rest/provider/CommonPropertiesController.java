@@ -8,15 +8,19 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/rest/properties")
+@PreAuthorize("hasRole('ADMIN')")
 public class CommonPropertiesController {
 
     @Autowired
     private ConfigurableEnvironment env;
 
+    // The help menu reads its URLs for every signed-in user.
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     public ResponseEntity<Map<String, String>> getProperties() {
         Map<String, String> properties = new HashMap<>();

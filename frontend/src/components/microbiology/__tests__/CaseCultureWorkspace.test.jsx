@@ -5,9 +5,10 @@ vi.mock("../../common/textMacro/TextMacroService", () => ({
 }));
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
-import { IntlProvider, createIntl } from "react-intl";
+import { IntlProvider } from "react-intl";
+import { format } from "date-fns";
 import messages from "../../../languages/en.json";
-import { labTimeZone } from "../MicrobiologyTime";
+import { labWallClock } from "../../utils/labClock";
 import CaseCultureWorkspace from "../CaseCultureWorkspace";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
 import {
@@ -660,13 +661,8 @@ it("previews an extension from the existing end without resetting inoculation", 
   change("Extend by", "12");
   change("Extension unit", "HOURS");
   const preview = screen.getByText(/New incubation end:/);
-  const intl = createIntl({ locale: "en", messages });
-  const end = new Date("2026-10-11T22:00:00Z");
   expect(preview).toHaveTextContent(
-    intl.formatDate(end, { timeZone: labTimeZone() }),
-  );
-  expect(preview).toHaveTextContent(
-    intl.formatTime(end, { timeZone: labTimeZone(), timeZoneName: "short" }),
+    format(labWallClock("2026-10-11T22:00:00Z"), "MM/dd/yyyy HH:mm"),
   );
   change("Extend by", "0");
   expect(screen.getByText(/New incubation end:/)).toHaveTextContent(
