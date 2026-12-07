@@ -190,6 +190,18 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void anUnjudgedControlDoesNotPassOrHold() {
+        QCResult control = analyzerControl(OTHER_TEST, "50");
+
+        assertNull(control.getRunVerdict());
+        assertTrue(runQcService.heldTestIds(run.getId()).isEmpty());
+        assertEquals(RunTestVerdict.NOT_EVALUATED, runQcService.testVerdicts(run.getId()).get(OTHER_TEST));
+        assertEquals("NOT_EVALUATED", runQcService.qcBlock(run.getId()).overall());
+        assertEquals(ResultRunState.OPEN, resultRunService.get(run.getId()).getState());
+        assertEquals(List.of(ResultRunEvent.CONTROL_RECORDED), events());
+    }
+
+    @Test
     public void aLaterPassingControlDoesNotClearTheHold() {
         analyzerControl(TEST, "120");
         analyzerControl(TEST, "101");
