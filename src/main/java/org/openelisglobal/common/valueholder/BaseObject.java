@@ -196,26 +196,41 @@ public abstract class BaseObject<PK extends Serializable> implements Serializabl
     }
 
     private static class ComparatorByLocalizedName implements Comparator<BaseObject> {
-        // if the string starts with a number, sort by that, otherwise sort
-        // using the string.
+        // Partition into three totally-ordered buckets (nulls, leading-integer names,
+        // other names) so numeric-prefix sorting satisfies Comparator reflexivity,
+        // antisymmetry, and transitivity across mixed alphanumeric inputs.
         @Override
         public int compare(BaseObject o0, BaseObject o1) {
             String ln0 = o0 == null ? null : o0.getLocalizedName();
             String ln1 = o1 == null ? null : o1.getLocalizedName();
+            if (ln0 == null && ln1 == null) {
+                return 0;
+            }
             if (ln0 == null) {
                 return -1;
             }
             if (ln1 == null) {
                 return 1;
             }
-            Scanner s0 = new Scanner(ln0);
-            Scanner s1 = new Scanner(ln1);
-            if (s0.hasNextInt() && s1.hasNextInt()) {
-                Integer n0 = s0.nextInt();
-                Integer n1 = s1.nextInt();
-                return n0.compareTo(n1);
+            Integer n0 = parseLeadingInt(ln0);
+            Integer n1 = parseLeadingInt(ln1);
+            if (n0 != null && n1 != null) {
+                int numCmp = n0.compareTo(n1);
+                return numCmp != 0 ? numCmp : ln0.compareTo(ln1);
+            }
+            if (n0 != null) {
+                return -1;
+            }
+            if (n1 != null) {
+                return 1;
             }
             return ln0.compareTo(ln1);
+        }
+
+        private static Integer parseLeadingInt(String value) {
+            try (Scanner scanner = new Scanner(value)) {
+                return scanner.hasNextInt() ? scanner.nextInt() : null;
+            }
         }
     }
 }
