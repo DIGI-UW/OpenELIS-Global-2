@@ -13,6 +13,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
 import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroBreakpointRuleDAO;
@@ -120,18 +121,30 @@ public class MicroWhonetQcRangeLoadIntegrationTest extends BaseWebContextSensiti
 
     @Test
     public void rowsThatCannotBePlacedAreLeftOut() throws Exception {
-        loadQc(fileText()
-                + "CLSI\t2026\tatcc25922\tTable 5A-1\teco\tUnheld agent\tZQX_NM\tZQX\tMIC\tMH\t1\t4\t\t\t\r\n");
+        loadQc(fileText() + "CLSI\t2026\tatcc25922\tTable 5A-1\teco\tUnheld agent\tZQX_NM\tZQX\tMIC\tMH\t1\t4\t\t\t\r\n"
+                + "CLSI\t2026\tatcc25922\tTable 4A-1\teco\tKanamycin\tKAN_ND30\tKAN\tDisk\tMH\t17\t25\t\t\t\r\n");
 
         List<MicroQcRange> loaded = rangeTable.getAll();
         assertEquals(3, loaded.size());
-        assertFalse("a disk test without one edition potency", loaded.stream().anyMatch(
-                range -> "ZONE".equals(range.getMethod()) && !range.getAntibioticId().equals(antibiotic("AMK"))));
+        assertEquals("Cannot place atcc25922 KAN_ND30 CLSI 2026", reason(10));
         assertFalse("CLSI 2013 is not a loaded edition",
                 loaded.stream().anyMatch(range -> "atcc25285".equals(range.getQcStrain())));
         assertFalse("two media give atcc27294 two amikacin ranges",
                 loaded.stream().anyMatch(range -> "atcc27294".equals(range.getQcStrain())));
-        assertEquals(5, qcTable.getLastSummary().getSkipped());
+        assertEquals(6, qcTable.getLastSummary().getSkipped());
+    }
+
+    @Test
+    public void aRowWithNoStrainIsLeftOutAndTheRestLoad() throws Exception {
+        loadQc(fileText() + "CLSI\t2026\t\tTable 5A-2\teco\tAmikacin\tAMK_NM\tAMK\tMIC\tCLSI\t1\t4\t\t\t\r\n");
+
+        assertEquals(3, rangeTable.getAll().size());
+        assertEquals("No strain for AMK_NM CLSI 2026", reason(9));
+    }
+
+    private String reason(int lineNumber) {
+        return qcTable.getLastSummary().getRows().stream().filter(row -> row.lineNumber() == lineNumber)
+                .map(CsvLoadSummary.RowOutcome::reason).findFirst().orElse(null);
     }
 
     @Test

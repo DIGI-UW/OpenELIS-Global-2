@@ -97,7 +97,7 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
         if (!unplaced.isEmpty()) {
             LogEvent.logWarn(getClass().getSimpleName(), "load",
                     fileName + ": " + unplaced.size()
-                            + " QC ranges left out, no single disk content, range or medium, for tests "
+                            + " QC ranges left out, no strain, single disk content, range or medium, for tests "
                             + new TreeSet<>(unplaced));
         }
         for (int i = 0; i < rows.size(); i++) {
@@ -121,7 +121,6 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             String guideline = row.get("GUIDELINE");
             String year = row.get("YEAR");
             String test = row.get("ABX_TEST");
-            String label = row.get("STRAIN") + " " + test + " " + guideline + " " + year;
             List<MicroBreakpointStandard> editions = editionsByYear.computeIfAbsent(guideline + " " + year,
                     key -> standards.findWhonetEditions(guideline, year));
             String code = row.get("WHONET_ABX_CODE");
@@ -146,10 +145,13 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
                     && byCode.computeIfAbsent(testAntibiotic, antibiotics::findByWhonetCodeIgnoreCase).isPresent()) {
                 otherAntibiotic.add(code + " on " + test);
                 reason = test + " tests " + testAntibiotic + ", not " + code;
+            } else if (row.isBlank("STRAIN")) {
+                unplaced.add(test);
+                reason = "No strain for " + test + " " + guideline + " " + year;
             } else if (method == null || method == MicroAstMethod.ZONE && potency == null || low == null || high == null
                     || low.compareTo(high) > 0) {
                 unplaced.add(test);
-                reason = "Cannot place " + label;
+                reason = "Cannot place " + label(row);
             }
             reasons.add(reason);
             if (reason != null) {
@@ -159,8 +161,8 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             String diskContent = method == MicroAstMethod.ZONE
                     ? MicroWhonetBreakpointEditionService.diskContent(potency)
                     : null;
-            Range range = new Range(row.get("STRAIN").trim(), antibiotic.get().getId(), method, diskContent, editions,
-                    low, high);
+            Range range = new Range(row.get("STRAIN"), antibiotic.get().getId(), method, diskContent, editions, low,
+                    high);
             ranges.add(range);
             boundsByKey.computeIfAbsent(key(range, guideline, year), key -> new HashSet<>()).add(low + "-" + high);
         }
@@ -173,10 +175,8 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
             }
             CsvRow row = rows.get(i);
             if (boundsByKey.get(key(range, row.get("GUIDELINE"), row.get("YEAR"))).size() > 1) {
-                String label = row.get("STRAIN") + " " + row.get("ABX_TEST") + " " + row.get("GUIDELINE") + " "
-                        + row.get("YEAR");
                 unplaced.add(row.get("ABX_TEST"));
-                outcomes.add(LoadedRow.unchanged("Cannot place " + label));
+                outcomes.add(LoadedRow.unchanged("Cannot place " + label(row)));
                 continue;
             }
             boolean created = false;
@@ -212,9 +212,13 @@ public class MicroWhonetQcRangeConfigurationHandler extends AbstractCatalogCsvHa
                 range.method().name(), String.valueOf(range.diskContent()));
     }
 
+    private static String label(CsvRow row) {
+        return row.get("STRAIN") + " " + row.get("ABX_TEST") + " " + row.get("GUIDELINE") + " " + row.get("YEAR");
+    }
+
     private static BigDecimal number(String value) {
         try {
-            return value == null || value.isBlank() ? null : new BigDecimal(value.trim());
+            return value.isEmpty() ? null : new BigDecimal(value);
         } catch (NumberFormatException notANumber) {
             return null;
         }
