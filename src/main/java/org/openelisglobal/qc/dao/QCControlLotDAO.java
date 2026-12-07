@@ -28,6 +28,9 @@ public interface QCControlLotDAO extends BaseDAO<QCControlLot, String> {
      */
     List<QCControlLot> getActiveBenchByTest(String testId) throws LIMSRuntimeException;
 
+    List<QCControlLot> getActiveBenchByProductNames(java.util.Collection<String> lowerNames)
+            throws LIMSRuntimeException;
+
     /**
      * Get all ACTIVE control lots for an instrument across every test it's mapped
      * to. Used by bridge registration so the bridge can disambiguate lots embedded

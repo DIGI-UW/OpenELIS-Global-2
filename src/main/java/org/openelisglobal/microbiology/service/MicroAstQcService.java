@@ -1,7 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
 import java.math.BigDecimal;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -108,7 +107,7 @@ public class MicroAstQcService {
 
         MicroAstMethod method = MicroAstTechnique.valueOf(run.getTechnique()).measurementType();
         String standardId = run.getBreakpointStandardId();
-        QCControlLot controlLot = offeredControlLots(method, standardId).stream()
+        QCControlLot controlLot = offeredControlLots(qcRanges.strains(method, standardId)).stream()
                 .filter(lot -> lot.getId().equals(request.controlLotId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(
                         "AST control lot is not an active bench lot of a QC strain for this run"));
@@ -229,9 +228,9 @@ public class MicroAstQcService {
         MicroAstQcViewForm form = new MicroAstQcViewForm();
         MicroAstMethod method = MicroAstTechnique.valueOf(run.getTechnique()).measurementType();
         String standardId = run.getBreakpointStandardId();
-        List<QCControlLot> offered = offeredControlLots(method, standardId);
-        form.configured = !offered.isEmpty();
         form.qcStrains = qcRanges.strains(method, standardId);
+        List<QCControlLot> offered = offeredControlLots(form.qcStrains);
+        form.configured = !offered.isEmpty();
         if (form.configured) {
             boolean mutable = true;
             try {
@@ -339,18 +338,17 @@ public class MicroAstQcService {
         return lot;
     }
 
-    private List<QCControlLot> offeredControlLots(MicroAstMethod method, String standardId) {
-        Set<String> strains = new HashSet<>();
-        qcRanges.strains(method, standardId).forEach(strain -> strains.add(strain.trim().toLowerCase(Locale.ROOT)));
-        Timestamp now = new Timestamp(System.currentTimeMillis());
-        return controlLots.getAllControlLots().stream()
-                .filter(lot -> (lot.getInstrumentId() == null || lot.getInstrumentId().isBlank())
-                        && "ACTIVE".equals(lot.getStatus())
-                        && (lot.getExpirationDate() == null || !lot.getExpirationDate().before(now))
-                        && lot.getProductName() != null
-                        && strains.contains(lot.getProductName().trim().toLowerCase(Locale.ROOT))
-                        && sectionedTest(lot.getTestId()) != null)
-                .toList();
+    private List<QCControlLot> offeredControlLots(List<String> strains) {
+        List<QCControlLot> lots = controlLots.getActiveBenchControlLotsByProductNames(
+                strains.stream().map(strain -> strain.trim().toLowerCase(Locale.ROOT)).toList());
+        Set<String> sectioned = new HashSet<>();
+        for (Test test : SpringContext.getBean(TestService.class).getTestsByIds(
+                lots.stream().map(QCControlLot::getTestId).filter(java.util.Objects::nonNull).distinct().toList())) {
+            if (test.getTestSection() != null) {
+                sectioned.add(test.getId());
+            }
+        }
+        return lots.stream().filter(lot -> sectioned.contains(lot.getTestId())).toList();
     }
 
     private Test sectionedTest(String testId) {
