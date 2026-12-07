@@ -13500,6 +13500,7 @@
   "microbiology.culture.MICROBIOLOGY_CULTURE_PROPOSAL": "The instrument proposal cannot be confirmed.",
   "microbiology.culture.MICROBIOLOGY_CULTURE_OUTCOME": "Select a culture outcome.",
   "microbiology.culture.MICROBIOLOGY_CULTURE_SOURCE": "Select a sample or aliquot belonging to this case.",
+  "microbiology.culture.receivedAt": "Sample received {at}",
   "microbiology.culture.MICROBIOLOGY_CULTURE_INOCULATED_TIME": "Inoculated time must be between sample receipt and now.",
   "microbiology.culture.MICROBIOLOGY_CULTURE_NOTE": "Keep the note within 2,000 characters.",
   "microbiology.culture.MICROBIOLOGY_CULTURE_NOTE_REQUIRED": "Enter a note when the reason is Other.",

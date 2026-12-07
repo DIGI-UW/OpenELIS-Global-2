@@ -207,6 +207,11 @@ function CultureActionForm({
       ))}
     </Select>
   );
+  const sourceReceivedAt = options.sources.find(
+    (source) =>
+      source.sampleItemId ===
+      (draft.sourceSampleItemId || selectedRow?.sourceSampleItemId),
+  )?.receivedAt;
   const input = (key, type = "text", label = key, required = false) => (
     <TextInput
       id={`culture-${key}`}
@@ -228,6 +233,11 @@ function CultureActionForm({
             : undefined
       }
       max={type === "datetime-local" ? localTime() : undefined}
+      helperText={
+        key === "inoculatedAt" && sourceReceivedAt
+          ? t("receivedAt", { at: labTimestamp(sourceReceivedAt) })
+          : undefined
+      }
       invalid={errorField === key}
       invalidText={errorField === key ? t(error) : undefined}
       onChange={(e) => change(key, e.target.value)}
