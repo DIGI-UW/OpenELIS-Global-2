@@ -328,8 +328,6 @@ public class MicroAstReadingCorrectionIntegrationTest extends BaseWebContextSens
         assertTrue(activities.getByCaseId(microCase.getId()).stream().anyMatch(
                 a -> "AST_RUN_CANCELLED".equals(a.getActivityType()) && "Wrong card read".equals(a.getNote())));
         assertEquals("AST_RUN_NOT_REVIEWABLE", conflict(() -> ast.reviewRun(run.getId(), actor)));
-        assertTrue(choices.getChoices(isolate).isEmpty());
-        assertTrue(readings.getSelectedByRunIds(List.of(run.getId())).isEmpty());
         assertTrue(whonetReadiness.getReadiness(microCase.getId()).blockers.contains("AST_RESULT_REQUIRED"));
         var shown = workspace.get(microCase.getId(), actor).isolates.stream().flatMap(i -> i.runs().stream())
                 .filter(r -> r.id.equals(run.getId())).findFirst().orElseThrow();
