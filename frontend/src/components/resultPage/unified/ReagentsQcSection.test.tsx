@@ -121,7 +121,11 @@ describe("ReagentsQcSection (R5/R6)", () => {
     });
     render(
       <ConfigurationContext.Provider
-        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+        value={
+          {
+            configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" },
+          } as React.ContextType<typeof ConfigurationContext>
+        }
       >
         <IntlProvider locale="en" messages={messages}>
           <ReagentsQcSection

@@ -41,8 +41,20 @@ export default function useSiteDateFormat() {
     },
     [formatIsoDate],
   );
+  const formatDay = useCallback(
+    (value) => {
+      if (value === undefined || value === null || value === "") return "";
+      if (/^\d{4}-\d{2}-\d{2}/.test(String(value))) return formatIsoDate(value);
+      const date = new Date(
+        /^\d+$/.test(String(value)) ? Number(value) : value,
+      );
+      return isValid(date) ? format(date, pattern) : String(value);
+    },
+    [formatIsoDate, pattern],
+  );
   return {
     pattern,
+    formatDay,
     dateFormat: dayFirst ? "d/m/Y" : "m/d/Y",
     parseDate,
     formatIsoDate,
