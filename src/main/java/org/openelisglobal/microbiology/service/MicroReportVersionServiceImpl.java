@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology.service;
 import java.sql.Timestamp;
 import java.util.List;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
+import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroReportVersionDAO;
 import org.openelisglobal.microbiology.dao.MicroReportVersionSourceDAO;
 import org.openelisglobal.microbiology.form.MicroReportVersionForm;
@@ -24,13 +25,13 @@ public class MicroReportVersionServiceImpl implements MicroReportVersionService 
     private final MicroCaseAnalysisDAO caseAnalysisDAO;
     private final MicroReportProjectionService reportProjectionService;
     private final MicroReportVersionSourceDAO reportVersionSourceDAO;
-    @org.springframework.beans.factory.annotation.Autowired
-    private org.openelisglobal.microbiology.dao.MicroCaseDAO caseDAO;
+    private final MicroCaseDAO caseDAO;
 
     public MicroReportVersionServiceImpl(MicroReportVersionDAO reportVersionDAO, MicroCaseAnalysisDAO caseAnalysisDAO,
             MicroReportProjectionService reportProjectionService, MicroReportVersionSourceDAO reportVersionSourceDAO,
-            MicroPatientReportService patientReports) {
+            MicroPatientReportService patientReports, MicroCaseDAO caseDAO) {
         this.patientReports = patientReports;
+        this.caseDAO = caseDAO;
         this.reportVersionDAO = reportVersionDAO;
         this.caseAnalysisDAO = caseAnalysisDAO;
         this.reportProjectionService = reportProjectionService;
