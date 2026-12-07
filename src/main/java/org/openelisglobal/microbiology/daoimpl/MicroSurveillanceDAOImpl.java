@@ -25,6 +25,15 @@ public class MicroSurveillanceDAOImpl extends BaseDAOImpl<MicroCase, String> imp
                 Object[].class).setParameter("ids", ids).getResultList();
     }
 
+    public List<String> eqaCaseIds(List<String> ids) {
+        if (ids.isEmpty())
+            return List.of();
+        return entityManager.createQuery(
+                "select c.id from MicroCase c, SampleEQA e"
+                        + " where e.sampleId = cast(c.sampleId as long) and e.isEqaSample = true and c.id in (:ids)",
+                String.class).setParameter("ids", ids).getResultList();
+    }
+
     public List<Object[]> originalSpecimens(List<String> ids) {
         if (ids.isEmpty())
             return List.of();

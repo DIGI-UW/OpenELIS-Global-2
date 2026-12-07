@@ -15,9 +15,62 @@ vi.mock("../../utils/Utils", () => ({
 }));
 
 import {
+  getFromOpenElisServer,
   postToOpenElisServerFullResponse,
   putToOpenElisServerFullResponse,
 } from "../../utils/Utils";
+
+const THIN_BARS = {
+  code: "DEV01260000000000001.1",
+  barWidthMm: 0.184,
+  minimumBarWidthMm: 0.25,
+  minimumWidthMm: 55,
+  fits: false,
+};
+
+const CONTAINER_BARS = {
+  code: "PLT-6f1c2a9e-3b7d-4c5a-8e2f-9d4b1a7c3e60-b2e8d5f1-7a4c-4e9b-a3d6-1c8f5e2b9a47",
+  barWidthMm: 0.0375,
+  minimumBarWidthMm: 0.25,
+  fits: false,
+};
+
+const answerCode128Fit = (fit, containerFit = CONTAINER_BARS) =>
+  getFromOpenElisServer.mockImplementation((url, callback) => {
+    if (url.startsWith("/api/labelPresets/code128Fit")) {
+      callback(fit);
+    } else if (url.startsWith("/api/labelPresets/containerCode128Fit")) {
+      callback(containerFit);
+    }
+  });
+
+const code128FitCalls = () =>
+  getFromOpenElisServer.mock.calls.filter(([url]) =>
+    url.startsWith("/api/labelPresets/code128Fit"),
+  );
+
+const containerFitCalls = () =>
+  getFromOpenElisServer.mock.calls.filter(([url]) =>
+    url.startsWith("/api/labelPresets/containerCode128Fit"),
+  );
+
+const presetWith = (overrides) => ({
+  id: 7,
+  name: "QA Cryovial",
+  barcodeType: "CODE_128",
+  heightMm: 15,
+  widthMm: 40,
+  printsPerSample: true,
+  printsPerOrder: false,
+  defaultPerSample: 1,
+  maxPerSample: 5,
+  defaultPerOrder: 0,
+  maxPerOrder: 10,
+  isActive: true,
+  isSystem: false,
+  fields: [],
+  ...overrides,
+});
 
 const renderEditor = (preset = null, onClose = vi.fn()) =>
   render(
@@ -115,6 +168,170 @@ describe("LabelPresetEditor", () => {
         ),
       ).toBeInTheDocument();
     });
+  });
+
+  // ── Code 128 bar width hint (OGC-1445) ───────────────────────────────────
+
+  test("warns when a Code 128 lab number prints bars too thin to scan on the label", async () => {
+    answerCode128Fit(THIN_BARS);
+    renderEditor(presetWith({}));
+
+    const hint = await screen.findByTestId("label-barcode-width-hint");
+
+    expect(code128FitCalls()[0][0]).toBe(
+      "/api/labelPresets/code128Fit?widthMm=40&perSample=true",
+    );
+    expect(hint).toHaveTextContent("On a 40 mm label");
+    expect(hint).toHaveTextContent("DEV01260000000000001.1");
+    expect(hint).toHaveTextContent("bars 0.18 mm wide");
+    expect(hint).toHaveTextContent("at least 0.25 mm");
+    expect(hint).toHaveTextContent("at least 55 mm wide");
+  });
+
+  test("shows a bar just under the minimum as under it, not rounded up to it", async () => {
+    answerCode128Fit({
+      ...THIN_BARS,
+      barWidthMm: 0.24698713,
+      minimumWidthMm: 61,
+    });
+    renderEditor(presetWith({ widthMm: 60 }));
+
+    const hint = await screen.findByTestId("label-barcode-width-hint");
+
+    expect(hint).toHaveTextContent("On a 60 mm label");
+    expect(hint).toHaveTextContent("bars 0.24 mm wide");
+    expect(hint).toHaveTextContent("at least 0.25 mm");
+    expect(hint).toHaveTextContent("at least 61 mm wide");
+  });
+
+  test("says nothing when the bars print", async () => {
+    answerCode128Fit({ ...THIN_BARS, barWidthMm: 0.33, fits: true });
+    renderEditor(presetWith({ widthMm: 76, heightMm: 25 }));
+
+    await waitFor(() => expect(code128FitCalls()).toHaveLength(1));
+    expect(
+      screen.queryByTestId("label-barcode-width-hint"),
+    ).not.toBeInTheDocument();
+  });
+
+  test("checks an order label's bare lab number", async () => {
+    answerCode128Fit(THIN_BARS);
+    renderEditor(presetWith({ printsPerSample: false, printsPerOrder: true }));
+
+    await waitFor(() => expect(code128FitCalls()).toHaveLength(1));
+    expect(code128FitCalls()[0][0]).toBe(
+      "/api/labelPresets/code128Fit?widthMm=40&perSample=false",
+    );
+  });
+
+  test("does not check a 2D preset, and choosing one clears the warning", async () => {
+    answerCode128Fit(THIN_BARS);
+    renderEditor(presetWith({}));
+    await screen.findByTestId("label-barcode-width-hint");
+
+    fireEvent.click(screen.getByText("DATAMATRIX"));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("label-barcode-width-hint"),
+      ).not.toBeInTheDocument(),
+    );
+    getFromOpenElisServer.mockClear();
+    renderEditor(
+      presetWith({ id: 8, barcodeType: "QR", printsPerContainer: true }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(code128FitCalls()).toHaveLength(0);
+    expect(containerFitCalls()).toHaveLength(0);
+  });
+
+  test("warns that a container code is too long for Code 128 on the label", async () => {
+    answerCode128Fit(THIN_BARS);
+    renderEditor(
+      presetWith({ printsPerSample: false, printsPerContainer: true }),
+    );
+
+    const hint = await screen.findByTestId("label-container-barcode-hint");
+
+    expect(containerFitCalls()[0][0]).toBe(
+      "/api/labelPresets/containerCode128Fit?widthMm=40&heightMm=15",
+    );
+    expect(code128FitCalls()).toHaveLength(0);
+    expect(hint).toHaveTextContent("77-character code");
+    expect(hint).toHaveTextContent("On a 40 x 15 mm label");
+    expect(hint).toHaveTextContent("bars 0.03 mm wide");
+    expect(hint).toHaveTextContent("at least 0.25 mm");
+    expect(hint).toHaveTextContent("choose QR or DATAMATRIX");
+    expect(
+      screen.queryByTestId("label-barcode-width-hint"),
+    ).not.toBeInTheDocument();
+  });
+
+  test("checks a preset's specimen labels and container labels each against their own code", async () => {
+    answerCode128Fit(THIN_BARS);
+    renderEditor(presetWith({ printsPerContainer: true }));
+
+    expect(
+      await screen.findByTestId("label-container-barcode-hint"),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("label-barcode-width-hint"),
+    ).toHaveTextContent("DEV01260000000000001.1");
+  });
+
+  test("rechecks a container label at its new size and clears the warning when containers are off", async () => {
+    answerCode128Fit(THIN_BARS);
+    renderEditor(
+      presetWith({ printsPerSample: false, printsPerContainer: true }),
+    );
+    await screen.findByTestId("label-container-barcode-hint");
+
+    fireEvent.change(
+      screen.getByLabelText(messages["admin.labelPresets.field.heightMm"]),
+      { target: { value: "30" } },
+    );
+    await waitFor(() =>
+      expect(containerFitCalls().map(([url]) => url)).toContain(
+        "/api/labelPresets/containerCode128Fit?widthMm=40&heightMm=30",
+      ),
+    );
+    fireEvent.click(
+      screen.getByLabelText(messages["admin.labelPresets.scope.container"]),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("label-container-barcode-hint"),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  test("rechecks the new width and never blocks the save", async () => {
+    answerCode128Fit(THIN_BARS);
+    putToOpenElisServerFullResponse.mockImplementation(
+      (url, payload, callback) => callback({ status: 200 }),
+    );
+    const onClose = vi.fn();
+    renderEditor(presetWith({}), onClose);
+    await screen.findByTestId("label-barcode-width-hint");
+
+    fireEvent.change(
+      screen.getByLabelText(messages["admin.labelPresets.field.widthMm"]),
+      { target: { value: "60" } },
+    );
+    await waitFor(() =>
+      expect(code128FitCalls().map(([url]) => url)).toContain(
+        "/api/labelPresets/code128Fit?widthMm=60&perSample=true",
+      ),
+    );
+    fireEvent.click(screen.getByText(messages["label.button.save"]));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
+    expect(
+      JSON.parse(putToOpenElisServerFullResponse.mock.calls[0][1]),
+    ).toEqual(
+      expect.objectContaining({ widthMm: 60, barcodeType: "CODE_128" }),
+    );
   });
 
   // ── Submit behavior ──────────────────────────────────────────────────────

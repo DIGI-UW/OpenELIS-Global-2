@@ -20,11 +20,17 @@ import java.sql.Timestamp;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
 import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
+import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
@@ -44,6 +50,8 @@ import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
+import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 
 public abstract class ActivityReport extends Report implements IReportCreator {
     protected List<ActivityReportBean> testsResults;
@@ -125,6 +133,62 @@ public abstract class ActivityReport extends Report implements IReportCreator {
         }
 
         return complete;
+    }
+
+    /**
+     * The rows for these results: one per analysis, except that a test with several
+     * components prints one row per component that has a result, in the components'
+     * order, each with its own value and named after the test and the component
+     * (OGC-1698). A quantification prints with the result it qualifies, and the
+     * selections of one multi-select component share a row.
+     */
+    protected List<ActivityReportBean> createActivityReportBeans(List<Result> results, boolean useTestName) {
+        Map<String, List<Result>> byAnalysis = new LinkedHashMap<>();
+        for (Result result : results) {
+            Result row = result.getParentResult() != null ? result.getParentResult() : result;
+            if (row.getAnalysis() != null && row.getAnalysis().getId() != null) {
+                byAnalysis.computeIfAbsent(row.getAnalysis().getId(), id -> new ArrayList<>()).add(row);
+            }
+        }
+        TestResultComponentService componentService = SpringContext.getBean(TestResultComponentService.class);
+        RuleResultScope scope = SpringContext.getBean(RuleResultScope.class);
+        Map<String, String> primaryByTest = new HashMap<>();
+        Map<String, List<TestResultComponent>> componentsByTest = new HashMap<>();
+        List<ActivityReportBean> beans = new ArrayList<>();
+        for (List<Result> rows : byAnalysis.values()) {
+            Result first = rows.get(0);
+            String testId = first.getAnalysis().getTest() == null ? null : first.getAnalysis().getTest().getId();
+            List<TestResultComponent> components = testId == null ? List.of()
+                    : componentsByTest.computeIfAbsent(testId, componentService::getActiveComponentsByTestId);
+            if (components.size() < 2) {
+                beans.add(createActivityReportBean(first, useTestName));
+                continue;
+            }
+            for (TestResultComponent component : components) {
+                rows.stream().filter(row -> component.getId().equals(scope.componentIdOf(row, primaryByTest)))
+                        .findFirst()
+                        .ifPresent(row -> beans.add(componentRow(row, component.getLocalizedLabel(), useTestName)));
+            }
+            Set<String> inactiveComponents = new HashSet<>();
+            for (Result row : rows) {
+                String componentId = scope.componentIdOf(row, primaryByTest);
+                if (components.stream().noneMatch(component -> component.getId().equals(componentId))
+                        && inactiveComponents.add(String.valueOf(componentId))) {
+                    beans.add(createActivityReportBean(row, useTestName));
+                }
+            }
+        }
+        return beans;
+    }
+
+    private ActivityReportBean componentRow(Result result, String componentLabel, boolean useTestName) {
+        ActivityReportBean item = createActivityReportBean(result, useTestName);
+        if (useTestName) {
+            item.setPatientOrTestName(item.getPatientOrTestName() + " - " + componentLabel);
+        } else {
+            item.setResultValue(componentLabel + ": " + item.getResultValue());
+        }
+        return item;
     }
 
     protected ActivityReportBean createActivityReportBean(Result result, boolean useTestName) {

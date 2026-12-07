@@ -71,6 +71,15 @@ const renderPage = (component) =>
 
 const query = { ...DEFAULT_REFERENCE_QUERY };
 
+const fillOrganism = (dialog) => {
+  fireEvent.change(dialog.querySelector("#microbiology-displayName"), {
+    target: { value: "Escherichia coli" },
+  });
+  fireEvent.change(dialog.querySelector("#microbiology-whonetCode"), {
+    target: { value: "eco" },
+  });
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   getDefaultBreakpointStandard.mockResolvedValue({
@@ -204,6 +213,7 @@ describe("microbiology reference administration", () => {
         .querySelector(".requiredlabel");
 
     expect(await marker("WHONET code")).not.toBeNull();
+    expect(await marker("Susceptibility protocol")).not.toBeNull();
     expect(await marker("Organism group")).toBeNull();
     expect(await marker("Initial significance")).toBeNull();
   });
@@ -231,6 +241,37 @@ describe("microbiology reference administration", () => {
     expect(await marker("Route")).toBeNull();
   });
 
+  it("keeps Save disabled while a required field is blank", async () => {
+    const user = userEvent.setup();
+    getReferencePage.mockResolvedValue({ rows: [], total: 0 });
+
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS.organisms}
+        query={{ ...query, edit: "new" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const save = within(dialog).getByRole("button", {
+      name: messages["button.save"],
+    });
+
+    await user.type(dialog.querySelector("#microbiology-whonetCode"), "eco");
+    await user.type(dialog.querySelector("#microbiology-displayName"), "  ");
+    expect(save).toBeDisabled();
+    await user.type(
+      dialog.querySelector("#microbiology-displayName"),
+      "Escherichia coli",
+    );
+    expect(save).toBeEnabled();
+    await user.selectOptions(
+      dialog.querySelector("#microbiology-susceptibilityProtocol"),
+      "",
+    );
+    expect(save).toBeDisabled();
+  });
+
   it("drops the saved notice when a later save is refused", async () => {
     const user = userEvent.setup();
     getReferencePage.mockResolvedValue({ rows: [], total: 0 });
@@ -245,7 +286,9 @@ describe("microbiology reference administration", () => {
         setQuery={vi.fn()}
       />,
     );
-    const save = within(await screen.findByRole("dialog")).getByRole("button", {
+    const dialog = await screen.findByRole("dialog");
+    fillOrganism(dialog);
+    const save = within(dialog).getByRole("button", {
       name: messages["button.save"],
     });
 
@@ -295,6 +338,7 @@ describe("microbiology reference administration", () => {
       expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull(),
     );
     const activeDialog = document.activeElement.closest('[role="dialog"]');
+    fillOrganism(activeDialog);
     await user.click(
       within(activeDialog).getByRole("button", {
         name: messages["button.save"],
