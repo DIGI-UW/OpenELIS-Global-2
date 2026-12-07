@@ -1361,3 +1361,26 @@ it("labels each run history reading the run no longer uses and keeps its interpr
     "Ampicillin: 4 ug/mL",
   );
 });
+
+it("shows a reading entered in error at its entry time before the time it was marked", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].runs[0].history = [
+    {
+      ...reading("r-x", "a", 64),
+      historyStatus: "ENTERED_IN_ERROR",
+      enteredInErrorReason: "Wrong agent row",
+      enteredInErrorByDisplay: "Lab Tech",
+      enteredInErrorAt: "2026-10-01T11:00:00Z",
+    },
+  ];
+  show(data);
+  fireEvent.click(await screen.findByText(t("history")));
+  const entry = (await screen.findByText(/Wrong agent row/)).textContent;
+  const times = entry.match(/\d\d:\d\d/g);
+
+  expect(times).toHaveLength(2);
+  expect(entry.indexOf(times[0])).toBeLessThan(
+    entry.indexOf(t("enteredInError")),
+  );
+  expect(times[0] < times[1]).toBe(true);
+});
