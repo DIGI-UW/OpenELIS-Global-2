@@ -57,6 +57,7 @@ public class MicroOrganismGroupConfigurationHandler extends AbstractCatalogCsvHa
     protected void load(List<CsvRow> rows, RowTransactionRunner transaction, CsvLoadSummary summary, String fileName) {
         List<String> removals = new ArrayList<>();
         List<LoadedRow<String>> outcomes = transaction.run(() -> {
+            Map<String, String> claimedBefore = panelDefaults.getClaimedPanelDefaults();
             List<String> errors = new ArrayList<>();
             List<MembershipRow> memberships = new ArrayList<>();
             Map<String, Map<String, Integer>> linesByOrganismAndGroup = new HashMap<>();
@@ -124,7 +125,7 @@ public class MicroOrganismGroupConfigurationHandler extends AbstractCatalogCsvHa
             if (!conflictErrors.isEmpty()) {
                 throw new IllegalArgumentException(String.join("; ", conflictErrors));
             }
-            panelDefaults.assignPanelDefaults(Map.of(), SYS_USER_ID);
+            panelDefaults.assignPanelDefaults(Map.of(), claimedBefore, SYS_USER_ID);
 
             List<LoadedRow<String>> results = new ArrayList<>();
             for (MembershipRow membership : memberships) {
