@@ -258,6 +258,15 @@ it("a first identification during an amendment requires a reason", async () => {
   expect(save).toBeEnabled();
 });
 
+it("does not call a first identification's reason a re-identification reason", async () => {
+  show(api());
+  const fields = await identify();
+  expect(fields.getByLabelText(/^Reason/)).toBeVisible();
+  expect(
+    fields.queryByLabelText(/Re-identification reason/),
+  ).not.toBeInTheDocument();
+});
+
 it("shows why the server refused an identification", async () => {
   const service = api();
   service.isolateAction.mockRejectedValue({
