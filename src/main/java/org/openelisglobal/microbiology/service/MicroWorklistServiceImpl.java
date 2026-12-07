@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -7,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.openelisglobal.microbiology.dao.MicroAstPanelDAO;
@@ -85,10 +87,18 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         if (AST_GRAIN.equals(normalized.grain) && "reviewed".equals(normalized.status)) {
             return getReviewedAstWorklistPage(normalized);
         }
-        List<MicroCase> worklistCases = caseDAO.getOpenCases().stream()
-                .filter(c -> normalized.permittedLabUnitIds == null
-                        || normalized.permittedLabUnitIds.contains(c.getLabUnitId()))
-                .toList();
+        List<MicroCase> sourceCases = new ArrayList<>(caseDAO.getOpenCases());
+        if (AST_GRAIN.equals(normalized.grain) && "all".equals(normalized.status)) {
+            Set<String> openIds = sourceCases.stream().map(MicroCase::getId).collect(Collectors.toSet());
+            caseDAO.getClosedByCollectionDateRange(
+                    normalized.from.isEmpty() ? null
+                            : Timestamp.valueOf(LocalDate.parse(normalized.from).atStartOfDay()),
+                    normalized.to.isEmpty() ? null
+                            : Timestamp.valueOf(LocalDate.parse(normalized.to).plusDays(1).atStartOfDay()))
+                    .stream().filter(c -> !openIds.contains(c.getId())).forEach(sourceCases::add);
+        }
+        List<MicroCase> worklistCases = sourceCases.stream().filter(c -> normalized.permittedLabUnitIds == null
+                || normalized.permittedLabUnitIds.contains(c.getLabUnitId())).toList();
         List<String> caseIds = worklistCases.stream().map(MicroCase::getId).toList();
         List<String> sampleItemIds = worklistCases.stream().map(MicroCase::getSampleItemId).distinct().toList();
         Map<String, List<MicroIsolate>> isolatesByCase = groupBy(isolateDAO.getByCaseIds(caseIds),
@@ -144,7 +154,9 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     private MicroWorklistPageForm getReviewedAstWorklistPage(MicroWorklistQueryForm query) {
         MicroReviewedAstWorklistQuery reviewedQuery = new MicroReviewedAstWorklistQuery(query.stage, query.urgency,
                 query.due, query.q, query.sort, (query.page - 1) * query.pageSize, query.pageSize,
-                query.permittedLabUnitIds);
+                query.permittedLabUnitIds,
+                query.from.isEmpty() ? null : Timestamp.valueOf(LocalDate.parse(query.from).atStartOfDay()),
+                query.to.isEmpty() ? null : Timestamp.valueOf(LocalDate.parse(query.to).plusDays(1).atStartOfDay()));
         List<MicroReviewedAstWorklistRow> selected = astRunDAO.getReviewedWorklistPage(reviewedQuery);
         List<MicroCase> cases = selected.stream().map(MicroReviewedAstWorklistRow::microCase).collect(
                 Collectors.toMap(MicroCase::getId, Function.identity(), (first, ignored) -> first, LinkedHashMap::new))
@@ -291,8 +303,10 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         normalized.permittedLabUnitIds = query.permittedLabUnitIds;
         normalized.grain = AST_GRAIN.equals(query.grain) ? AST_GRAIN : CULTURES_GRAIN;
         normalized.status = statusForGrain(normalized.grain, query.status);
-        normalized.from = AST_GRAIN.equals(normalized.grain) ? filterDate(query.from) : "";
-        normalized.to = AST_GRAIN.equals(normalized.grain) ? filterDate(query.to) : "";
+        boolean periodApplies = AST_GRAIN.equals(normalized.grain)
+                && List.of("reviewed", "all").contains(normalized.status);
+        normalized.from = periodApplies ? filterDate(query.from) : "";
+        normalized.to = periodApplies ? filterDate(query.to) : "";
         normalized.specimen = AST_GRAIN.equals(normalized.grain) ? filterValues(query.specimen) : List.of();
         normalized.organism = AST_GRAIN.equals(normalized.grain) ? filterValues(query.organism) : List.of();
         normalized.origin = AST_GRAIN.equals(normalized.grain) ? filterValues(query.origin) : List.of();
@@ -313,7 +327,7 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
                 && MicroAstRunStatus.REVIEWED.name().equals(row.astStatus)) {
             return false;
         }
-        if (!query.status.isEmpty() && !matchesStatus(row, query.status)) {
+        if (!query.status.isEmpty() && !"all".equals(query.status) && !matchesStatus(row, query.status)) {
             return false;
         }
         if (!query.stage.isEmpty() && !query.stage.equals(row.stage)) {
@@ -360,7 +374,7 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     private String statusForGrain(String grain, String value) {
         String status = text(value).toLowerCase(Locale.ROOT);
         List<String> allowed = AST_GRAIN.equals(grain)
-                ? List.of("pending-setup", "in-progress", "results-in", "reviewed")
+                ? List.of("all", "pending-setup", "in-progress", "results-in", "reviewed")
                 : List.of("incubating", "positive", "growth", "ready");
         return allowed.contains(status) ? status : "";
     }
