@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   Heading,
   Button,
@@ -29,14 +29,7 @@ import {
   TabPanels,
   TabPanel,
 } from "@carbon/react";
-import {
-  Add,
-  Archive,
-  ArrowUp,
-  ArrowDown,
-  Copy,
-  View,
-} from "@carbon/icons-react";
+import { Add, Archive, Copy, View } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   getFromOpenElisServer,
@@ -48,9 +41,11 @@ import {
   NotificationKinds,
 } from "../../common/CustomNotification";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import { serverPaginationProps } from "../../utils/serverPaging";
 import StandardForm from "./StandardForm";
 import TestComplianceThresholds from "./TestComplianceThresholds";
 import { toDateString } from "./dateUtils";
+import "./complianceStandards.css";
 
 const STATUS_TAG = {
   ACTIVE: "green",
@@ -60,6 +55,10 @@ const STATUS_TAG = {
 };
 
 const STATUSES = ["ACTIVE", "DRAFT", "SUPERSEDED", "ARCHIVED"];
+
+const LIST_URL = "/rest/compliance/standards";
+const PAGE_SIZE = 25;
+const SEARCH_DELAY_MS = 300;
 
 const breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -177,9 +176,8 @@ function ComplianceStandardsAdmin() {
     useContext(NotificationContext);
   const [selectedTabIndex, setSelectedTabIndex] = useState(0);
 
-  const [loading, setLoading] = useState(true);
-  const [standards, setStandards] = useState([]);
   const [searchText, setSearchText] = useState("");
+  const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [regionFilter, setRegionFilter] = useState("");
   // FR-1-008: filter by an applicable sample type — empty string means "any".
@@ -194,103 +192,128 @@ function ComplianceStandardsAdmin() {
   const [linkedTestsLoading, setLinkedTestsLoading] = useState(false);
   const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState("asc");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [refreshes, setRefreshes] = useState(0);
+  const [requested, setRequested] = useState({ filterKey: null, page: 1 });
+  const [shown, setShown] = useState({
+    request: null,
+    listing: null,
+    page: 1,
+    rows: [],
+    failed: false,
+  });
+  const [lastPage, setLastPage] = useState({ listing: null, page: null });
+  const [stepBacks, setStepBacks] = useState(0);
+  const [regions, setRegions] = useState([]);
+  const [sampleTypeOptions, setSampleTypeOptions] = useState([]);
+  const latestRequest = useRef(null);
 
-  const componentMounted = useRef(false);
-
-  const reload = () => {
-    setLoading(true);
-    getFromOpenElisServer("/rest/compliance/standards", (data) => {
-      if (componentMounted.current) {
-        setStandards(Array.isArray(data) ? data : []);
-        setLoading(false);
-      }
-    });
-  };
-
-  useEffect(() => {
-    componentMounted.current = true;
-    reload();
-    return () => {
-      componentMounted.current = false;
-    };
-  }, []);
-
-  const regions = useMemo(() => {
-    const set = new Set();
-    standards.forEach((s) => {
-      if (s.countryRegion) set.add(s.countryRegion);
-    });
-    return Array.from(set).sort();
-  }, [standards]);
-
-  // Distinct sample types declared across all loaded standards. Drives the
-  // FR-1-008 sample-type filter dropdown. Computed locally so the dropdown
-  // never offers a value that won't match anything.
-  const sampleTypeOptions = useMemo(() => {
-    const set = new Set();
-    standards.forEach((s) => {
-      (s.sampleTypes || []).forEach((t) => {
-        if (t) set.add(t);
-      });
-    });
-    return Array.from(set).sort();
-  }, [standards]);
-
-  const filtered = useMemo(() => {
-    return standards.filter((s) => {
-      if (statusFilter && s.status !== statusFilter) return false;
-      if (regionFilter && s.countryRegion !== regionFilter) return false;
-      if (
-        sampleTypeFilter &&
-        !(s.sampleTypes || []).includes(sampleTypeFilter)
-      ) {
-        return false;
-      }
-      if (searchText) {
-        const q = searchText.toLowerCase();
-        if (
-          !(
-            (s.name || "").toLowerCase().includes(q) ||
-            (s.issuingBody || "").toLowerCase().includes(q) ||
-            (s.regulationNumber || "").toLowerCase().includes(q) ||
-            (s.countryRegion || "").toLowerCase().includes(q)
-          )
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [standards, statusFilter, regionFilter, sampleTypeFilter, searchText]);
-
-  const sorted = useMemo(() => {
-    const arr = [...filtered];
-    arr.sort((a, b) => {
-      const av = (a[sortBy] || "").toString().toLowerCase();
-      const bv = (b[sortBy] || "").toString().toLowerCase();
-      const cmp = av < bv ? -1 : av > bv ? 1 : 0;
-      return sortDir === "asc" ? cmp : -cmp;
-    });
-    return arr;
-  }, [filtered, sortBy, sortDir]);
-
-  const total = sorted.length;
-  const pageStart = (page - 1) * pageSize;
-  const pageRows = sorted.slice(pageStart, pageStart + pageSize);
-
-  // Reset to page 1 on filter / sort changes
-  useEffect(() => {
-    setPage(1);
-  }, [
-    searchText,
+  const filterKey = JSON.stringify([
+    query,
     statusFilter,
     regionFilter,
     sampleTypeFilter,
     sortBy,
     sortDir,
   ]);
+  const page = requested.filterKey === filterKey ? requested.page : 1;
+  const goToPage = (pageNumber) =>
+    setRequested({ filterKey, page: pageNumber });
+  const listing = `${filterKey}#${refreshes}`;
+  const params = new URLSearchParams({
+    page: String(page - 1),
+    size: String(PAGE_SIZE),
+    sortBy,
+    sortDir,
+  });
+  if (query) params.set("q", query);
+  if (statusFilter) params.set("status", statusFilter);
+  if (regionFilter) params.set("countryRegion", regionFilter);
+  if (sampleTypeFilter) params.set("sampleType", sampleTypeFilter);
+  const request = `${LIST_URL}?${params}#${refreshes}`;
+  const loading = shown.request !== request;
+  const pageRows = shown.rows;
+  const knownLastPage = lastPage.listing === listing ? lastPage.page : null;
+  const filtering = Boolean(
+    query || statusFilter || regionFilter || sampleTypeFilter,
+  );
+
+  const showLoadError = () => {
+    setNotificationVisible(true);
+    addNotification({
+      kind: NotificationKinds.error,
+      title: intl.formatMessage({
+        id: "notification.title.error",
+        defaultMessage: "Error",
+      }),
+      message: intl.formatMessage({
+        id: "compliance.list.loadError",
+        defaultMessage: "Could not load the compliance standards.",
+      }),
+    });
+  };
+
+  useEffect(() => {
+    latestRequest.current = request;
+    getFromOpenElisServer(request.split("#")[0], (data) => {
+      if (latestRequest.current !== request) return;
+      if (!Array.isArray(data)) {
+        showLoadError();
+        if (shown.listing === listing && !shown.failed) {
+          setStepBacks((count) => count + 1);
+          setRequested({ filterKey, page: shown.page });
+        } else {
+          setShown({ request, listing, page, rows: [], failed: true });
+        }
+        return;
+      }
+      const rows = data;
+      if (rows.length === 0 && page > 1) {
+        setLastPage({ listing, page: page - 1 });
+        setStepBacks((count) => count + 1);
+        setRequested({ filterKey, page: page - 1 });
+        return;
+      }
+      if (rows.length < PAGE_SIZE) {
+        setLastPage({ listing, page });
+      }
+      setShown({ request, listing, page, rows, failed: false });
+    });
+    return () => {
+      latestRequest.current = null;
+    };
+  }, [request]);
+
+  useEffect(() => {
+    getFromOpenElisServer(`${LIST_URL}/country-regions`, (data) =>
+      setRegions(Array.isArray(data) ? data : []),
+    );
+    getFromOpenElisServer(`${LIST_URL}/sample-types`, (data) =>
+      setSampleTypeOptions(Array.isArray(data) ? data : []),
+    );
+  }, [refreshes]);
+
+  useEffect(() => {
+    const typed = searchText.trim();
+    if (typed === query) return undefined;
+    const timer = setTimeout(() => setQuery(typed), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchText, query]);
+
+  const reload = () => setRefreshes((count) => count + 1);
+
+  const filterBy = (setFilter) => (e) => setFilter(e.target.value);
+
+  const shownPage = shown.page;
+  const totalPages =
+    knownLastPage ??
+    (pageRows.length === PAGE_SIZE ? shownPage + 1 : shownPage);
+  const pagination = serverPaginationProps({
+    paging: { currentPage: shownPage, totalPages },
+    rowsOnPage: pageRows.length,
+    pageSize: PAGE_SIZE,
+    onPageRequest: goToPage,
+    intl,
+  });
 
   const toggleSort = (col) => {
     if (sortBy === col) {
@@ -299,14 +322,6 @@ function ComplianceStandardsAdmin() {
       setSortBy(col);
       setSortDir("asc");
     }
-  };
-  const SortIcon = ({ col }) => {
-    if (sortBy !== col) return null;
-    return sortDir === "asc" ? (
-      <ArrowUp size={12} style={{ marginLeft: "0.25rem" }} />
-    ) : (
-      <ArrowDown size={12} style={{ marginLeft: "0.25rem" }} />
-    );
   };
   // Vertical separator between column headers — Carbon's default DataTable
   // header has no divider, which makes a wide table read like one big run-on
@@ -319,20 +334,15 @@ function ComplianceStandardsAdmin() {
 
   const sortableHeader = (col, labelEl) => (
     <TableHeader
-      onClick={() => toggleSort(col)}
-      style={{ cursor: "pointer", userSelect: "none", ...headerSeparatorStyle }}
-      aria-sort={
-        sortBy === col
-          ? sortDir === "asc"
-            ? "ascending"
-            : "descending"
-          : "none"
+      isSortable
+      isSortHeader={sortBy === col}
+      sortDirection={
+        sortBy !== col ? "NONE" : sortDir === "asc" ? "ASC" : "DESC"
       }
+      onClick={() => toggleSort(col)}
+      style={headerSeparatorStyle}
     >
-      <span style={{ display: "inline-flex", alignItems: "center" }}>
-        {labelEl}
-        <SortIcon col={col} />
-      </span>
+      {labelEl}
     </TableHeader>
   );
 
@@ -545,7 +555,7 @@ function ComplianceStandardsAdmin() {
                           })}
                           hideLabel
                           value={statusFilter}
-                          onChange={(e) => setStatusFilter(e.target.value)}
+                          onChange={filterBy(setStatusFilter)}
                         >
                           <SelectItem
                             value=""
@@ -573,7 +583,7 @@ function ComplianceStandardsAdmin() {
                           })}
                           hideLabel
                           value={regionFilter}
-                          onChange={(e) => setRegionFilter(e.target.value)}
+                          onChange={filterBy(setRegionFilter)}
                         >
                           <SelectItem
                             value=""
@@ -594,7 +604,7 @@ function ComplianceStandardsAdmin() {
                           })}
                           hideLabel
                           value={sampleTypeFilter}
-                          onChange={(e) => setSampleTypeFilter(e.target.value)}
+                          onChange={filterBy(setSampleTypeFilter)}
                         >
                           <SelectItem
                             value=""
@@ -730,10 +740,34 @@ function ComplianceStandardsAdmin() {
                             <TableRow>
                               <TableCell colSpan={11}>
                                 <em>
-                                  <FormattedMessage
-                                    id="compliance.list.empty"
-                                    defaultMessage="No compliance standards yet."
-                                  />
+                                  {shown.failed ? (
+                                    <>
+                                      <FormattedMessage
+                                        id="compliance.list.loadError"
+                                        defaultMessage="Could not load the compliance standards."
+                                      />{" "}
+                                      <Button
+                                        kind="ghost"
+                                        size="sm"
+                                        onClick={reload}
+                                      >
+                                        <FormattedMessage
+                                          id="common.retry"
+                                          defaultMessage="Retry"
+                                        />
+                                      </Button>
+                                    </>
+                                  ) : filtering ? (
+                                    <FormattedMessage
+                                      id="compliance.list.noMatch"
+                                      defaultMessage="No compliance standard matches the search and filters."
+                                    />
+                                  ) : (
+                                    <FormattedMessage
+                                      id="compliance.list.empty"
+                                      defaultMessage="No compliance standards yet."
+                                    />
+                                  )}
                                 </em>
                               </TableCell>
                             </TableRow>
@@ -879,6 +913,7 @@ function ComplianceStandardsAdmin() {
                                 {isOpen && (
                                   <TableExpandedRow colSpan={11}>
                                     <div
+                                      className="compliance-standard-editor"
                                       style={{
                                         background: "#edf5ff",
                                         borderLeft: "3px solid #0f62fe",
@@ -902,14 +937,8 @@ function ComplianceStandardsAdmin() {
                       </Table>
                     </TableContainer>
                     <Pagination
-                      page={page}
-                      pageSize={pageSize}
-                      pageSizes={[10, 25, 50, 100]}
-                      totalItems={total}
-                      onChange={({ page: p, pageSize: ps }) => {
-                        setPage(p);
-                        setPageSize(ps);
-                      }}
+                      {...pagination}
+                      key={`${pagination.key}-${stepBacks}`}
                     />
                   </Column>
                 </Grid>

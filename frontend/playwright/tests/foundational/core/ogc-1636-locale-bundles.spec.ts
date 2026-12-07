@@ -47,15 +47,21 @@ async function openUserPanel(page: import("@playwright/test").Page) {
   await expect(page.locator("#selector")).toBeVisible({ timeout: UI_TIMEOUT });
 }
 
+/**
+ * Picks a language and waits for the server to take it as well. The switch
+ * changes the signed-in session's language on the server, and that session is
+ * the one every later spec in the shard uses: a switch still in flight when
+ * the test ends, or one answered out of order, left it in French.
+ */
 async function switchLanguage(
   page: import("@playwright/test").Page,
   code: string,
 ) {
-  const backend = page.waitForResponse((response) =>
-    response.url().endsWith(`/Home?lang=${code}`),
+  const answered = page.waitForResponse((response) =>
+    response.url().includes(`/Home?lang=${code}`),
   );
   await page.locator("#selector").selectOption(code);
-  await backend;
+  await answered;
 }
 
 test.describe("Locale bundles load on demand", () => {
