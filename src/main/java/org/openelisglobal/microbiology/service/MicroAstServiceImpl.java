@@ -757,6 +757,9 @@ public class MicroAstServiceImpl implements MicroAstService {
         requireOpenRun(run);
         MicroAstRunAntibiotic ordered = runAntibioticDAO.getByRunIdAndAntibioticId(runId, antibioticId)
                 .orElseThrow(() -> new MicroAstConflictException("AST_ANTIBIOTIC_NOT_ORDERED"));
+        if (reported && latestReadings(runId).stream().anyMatch(
+                reading -> antibioticId.equals(reading.getAntibioticId()) && needsBreakpointOverride(reading)))
+            throw new MicroAstConflictException("AST_NO_BREAKPOINT_UNRESOLVED");
         ordered.setReported(reported);
         ordered.setReportManual(true);
         MicroAstRunAntibiotic updated = runAntibioticDAO.update(ordered);
@@ -939,10 +942,7 @@ public class MicroAstServiceImpl implements MicroAstService {
                 .filter(ordered -> !ordered.isReported()).map(MicroAstRunAntibiotic::getAntibioticId)
                 .collect(Collectors.toSet());
         if (latestReadings.stream().filter(reading -> !unreported.contains(reading.getAntibioticId()))
-                .anyMatch(reading -> ("NONE".equals(reading.getMatchedBy())
-                        || MicroAstInterpretation.NO_BREAKPOINT.name().equals(reading.getInterpretation()))
-                        && (reading.getOverrideInterpretation() == null
-                                || reading.getOverrideInterpretation().isBlank()))) {
+                .anyMatch(MicroAstServiceImpl::needsBreakpointOverride)) {
             throw new MicroAstConflictException("AST_NO_BREAKPOINT_UNRESOLVED");
         }
         if (latestReadings.stream().anyMatch(this::hasUnresolvedInstrumentMismatch)) {
@@ -952,6 +952,12 @@ public class MicroAstServiceImpl implements MicroAstService {
                 && latestReadings.stream().anyMatch(MicroAstReading::contradictsExpertRule)) {
             throw new MicroAstConflictException("AST_INTRINSIC_RESISTANCE_UNVERIFIED");
         }
+    }
+
+    private static boolean needsBreakpointOverride(MicroAstReading reading) {
+        return ("NONE".equals(reading.getMatchedBy())
+                || MicroAstInterpretation.NO_BREAKPOINT.name().equals(reading.getInterpretation()))
+                && (reading.getOverrideInterpretation() == null || reading.getOverrideInterpretation().isBlank());
     }
 
     private boolean hasUnresolvedInstrumentMismatch(MicroAstReading reading) {
