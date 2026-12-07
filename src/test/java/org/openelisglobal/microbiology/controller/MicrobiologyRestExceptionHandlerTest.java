@@ -17,6 +17,7 @@ import org.openelisglobal.microbiology.controller.rest.MicrobiologyRestException
 import org.openelisglobal.microbiology.service.MicroAmendmentConflictException;
 import org.openelisglobal.microbiology.service.MicroAstConflictException;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
+import org.openelisglobal.test.service.TestNotOrderableException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
@@ -47,6 +48,18 @@ public class MicrobiologyRestExceptionHandlerTest {
         assertEquals("MICROBIOLOGY_AMENDMENT_CONFLICT", conflict.getBody().get("error"));
         assertEquals(400, validation.getStatusCode().value());
         assertEquals("MICROBIOLOGY_VALIDATION_ERROR", validation.getBody().get("error"));
+    }
+
+    @Test
+    public void aTestThatCanNoLongerBeOrderedReturnsItsOwnCodeAndReason() {
+        ResponseEntity<Map<String, Object>> response = new MicrobiologyRestExceptionHandler()
+                .handleNotOrderable(new TestNotOrderableException(
+                        "Culture can no longer be ordered because the test is inactive. Take it off the order to save."));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("TEST_NOT_ORDERABLE", response.getBody().get("error"));
+        assertEquals("Culture can no longer be ordered because the test is inactive. Take it off the order to save.",
+                response.getBody().get("message"));
     }
 
     @Test
