@@ -121,12 +121,13 @@ public class SampleEditServiceImpl implements SampleEditService {
     private SampleStorageService sampleStorageService;
     @Autowired
     private org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO microCaseAnalyses;
-    private List<String> analysisList = new ArrayList<>();
+    private final ThreadLocal<List<String>> updatedAnalysisList = new ThreadLocal<>();
 
     @Transactional
     @Override
     public void editSample(SampleEditForm form, HttpServletRequest request, Sample updatedSample, boolean sampleChanged,
             String sysUserId) {
+        updatedAnalysisList.remove();
         List<SampleEditItem> existingTests = form.getExistingTests() != null ? form.getExistingTests()
                 : new ArrayList<>();
         List<Analysis> cancelAnalysisList = createRemoveList(existingTests, sysUserId);
@@ -409,7 +410,7 @@ public class SampleEditServiceImpl implements SampleEditService {
         request.getSession().setAttribute("lastAccessionNumber", updatedSample.getAccessionNumber());
         request.getSession().setAttribute("lastPatientId", patientId);
 
-        analysisList = analysisIds;
+        updatedAnalysisList.set(new ArrayList<>(analysisIds));
     }
 
     private void addExternalResultsToDeleteList(Analysis analysis, Patient patient, Sample updatedSample,
@@ -738,6 +739,12 @@ public class SampleEditServiceImpl implements SampleEditService {
 
     @Override
     public List<String> getUpdatedAnalysisList() {
-        return analysisList;
+        List<String> ids = updatedAnalysisList.get();
+        return ids == null ? new ArrayList<>() : new ArrayList<>(ids);
+    }
+
+    @Override
+    public void clearUpdatedAnalysisList() {
+        updatedAnalysisList.remove();
     }
 }
