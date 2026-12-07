@@ -5,7 +5,10 @@ import java.sql.Date;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.text.StringEscapeUtils;
@@ -13,13 +16,13 @@ import org.apache.commons.validator.GenericValidator;
 import org.json.simple.JSONObject;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
+import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.referencetables.service.ReferenceTablesService;
 import org.openelisglobal.result.dao.ResultDAO;
-import org.openelisglobal.result.daoimpl.ResultDAOImpl;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.result.valueholder.ResultSignature;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
@@ -76,6 +79,10 @@ public class ResultServiceImpl extends AuditableBaseObjectServiceImpl<Result, St
     @Lazy
     @Autowired
     private AnalysisReviewService analysisReviewService;
+
+    @Lazy
+    @Autowired
+    private RuleResultScope ruleResultScope;
 
     ResultServiceImpl() {
         super(Result.class);
@@ -263,28 +270,7 @@ public class ResultServiceImpl extends AuditableBaseObjectServiceImpl<Result, St
                 if (resultList.size() == 1) {
                     reportResult = getDictEntry(result);
                 } else {
-                    // If dictionary result it can also have a quantified result
-                    List<Result> dictionaryResults = new ArrayList<>();
-                    Result quantification = null;
-                    for (Result sibResult : resultList) {
-                        if (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(sibResult.getResultType())) {
-                            dictionaryResults.add(sibResult);
-                        } else if (TypeOfTestResultServiceImpl.ResultType.ALPHA.matches(sibResult.getResultType())
-                                && sibResult.getParentResult() != null) {
-                            quantification = sibResult;
-                        }
-                    }
-
-                    for (Result sibResult : dictionaryResults) {
-                        Dictionary dictionary = dictionaryService.getDictionaryById(sibResult.getValue());
-                        reportResult = (dictionary != null && dictionary.getId() != null)
-                                ? dictionary.getLocalizedName()
-                                : "";
-                        if (quantification != null
-                                && quantification.getParentResult().getId().equals(sibResult.getId())) {
-                            reportResult += separator + quantification.getValue();
-                        }
-                    }
+                    reportResult = dictionaryValueWithQuantification(result, resultList, separator);
                 }
             }
 
@@ -301,10 +287,13 @@ public class ResultServiceImpl extends AuditableBaseObjectServiceImpl<Result, St
             boolean firstPass = true;
 
             List<Result> results = baseObjectDAO.getResultsByAnalysis(result.getAnalysis());
+            Map<String, String> primaryByTest = new HashMap<>();
+            String componentId = ruleResultScope.componentIdOf(result, primaryByTest);
 
             for (Result multiResult : results) {
                 if (!GenericValidator.isBlankOrNull(multiResult.getValue())
-                        && TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(multiResult.getResultType())) {
+                        && TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(multiResult.getResultType())
+                        && Objects.equals(ruleResultScope.componentIdOf(multiResult, primaryByTest), componentId)) {
                     if (firstPass) {
                         firstPass = false;
                     } else {
@@ -324,6 +313,23 @@ public class ResultServiceImpl extends AuditableBaseObjectServiceImpl<Result, St
         }
     }
 
+    /**
+     * A dictionary result's entry, followed by its quantification when it has one.
+     * The analysis's other dictionary results belong to the test's other components
+     * and print on their own (OGC-1698).
+     */
+    private String dictionaryValueWithQuantification(Result result, List<Result> analysisResults, String separator) {
+        Dictionary dictionary = dictionaryService.getDictionaryById(result.getValue());
+        String value = (dictionary != null && dictionary.getId() != null) ? dictionary.getLocalizedName() : "";
+        for (Result sibling : analysisResults) {
+            if (TypeOfTestResultServiceImpl.ResultType.ALPHA.matches(sibling.getResultType())
+                    && sibling.getParentResult() != null && sibling.getParentResult().getId().equals(result.getId())) {
+                value += separator + sibling.getValue();
+            }
+        }
+        return value;
+    }
+
     @Override
     public String getResultValueForDisplay(Result result, String separator, boolean printable, boolean includeUOM) {
         if (GenericValidator.isBlankOrNull(result.getValue())) {
@@ -341,28 +347,7 @@ public class ResultServiceImpl extends AuditableBaseObjectServiceImpl<Result, St
                 if (resultList.size() == 1) {
                     reportResult = getDictValueForDisplay(result);
                 } else {
-                    // If dictionary result it can also have a quantified result
-                    List<Result> dictionaryResults = new ArrayList<>();
-                    Result quantification = null;
-                    for (Result sibResult : resultList) {
-                        if (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(sibResult.getResultType())) {
-                            dictionaryResults.add(sibResult);
-                        } else if (TypeOfTestResultServiceImpl.ResultType.ALPHA.matches(sibResult.getResultType())
-                                && sibResult.getParentResult() != null) {
-                            quantification = sibResult;
-                        }
-                    }
-
-                    for (Result sibResult : dictionaryResults) {
-                        Dictionary dictionary = dictionaryService.getDictionaryById(sibResult.getValue());
-                        reportResult = (dictionary != null && dictionary.getId() != null)
-                                ? dictionary.getLocalizedName()
-                                : "";
-                        if (quantification != null
-                                && quantification.getParentResult().getId().equals(sibResult.getId())) {
-                            reportResult += separator + quantification.getValue();
-                        }
-                    }
+                    reportResult = dictionaryValueWithQuantification(result, resultList, separator);
                 }
             }
 
@@ -378,11 +363,14 @@ public class ResultServiceImpl extends AuditableBaseObjectServiceImpl<Result, St
             StringBuilder buffer = new StringBuilder();
             boolean firstPass = true;
 
-            List<Result> results = new ResultDAOImpl().getResultsByAnalysis(result.getAnalysis());
+            List<Result> results = baseObjectDAO.getResultsByAnalysis(result.getAnalysis());
+            Map<String, String> primaryByTest = new HashMap<>();
+            String componentId = ruleResultScope.componentIdOf(result, primaryByTest);
 
             for (Result multiResult : results) {
                 if (!GenericValidator.isBlankOrNull(multiResult.getValue())
-                        && TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(multiResult.getResultType())) {
+                        && TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(multiResult.getResultType())
+                        && Objects.equals(ruleResultScope.componentIdOf(multiResult, primaryByTest), componentId)) {
                     if (firstPass) {
                         firstPass = false;
                     } else {

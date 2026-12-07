@@ -7,6 +7,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import CaseTestingWorkspace from "../CaseTestingWorkspace";
+import { ConfigurationContext } from "../../layout/Layout";
 import messages from "../../../languages/en.json";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
 import {
@@ -1090,4 +1091,20 @@ test("pending AST links focus the requested isolate after loading and navigation
   await waitFor(() =>
     expect(screen.getByTestId("ast-isolate-i1")).toHaveFocus(),
   );
+});
+test("prints the date a test was performed in the site's date format", async () => {
+  const api = service();
+  api.getTests.mockResolvedValue([
+    { ...assay, performedAt: "2026-10-05", performedByDisplay: "Tech" },
+  ]);
+  render(
+    <ConfigurationContext.Provider
+      value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+    >
+      <IntlProvider locale="en" messages={messages}>
+        <CaseTestingWorkspace detail={detail} service={api} />
+      </IntlProvider>
+    </ConfigurationContext.Provider>,
+  );
+  expect(await screen.findByText("05/10/2026")).toBeInTheDocument();
 });

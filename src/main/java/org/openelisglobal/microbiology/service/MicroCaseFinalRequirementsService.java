@@ -42,15 +42,9 @@ public class MicroCaseFinalRequirementsService {
         return requiredFields;
     }
 
-    public List<String> blockers(String caseId) {
-        var blockers = new ArrayList<String>();
-        var microCase = cases.get(caseId).orElseThrow(() -> new IllegalArgumentException("Case not found"));
-        if (microCase.getSiteId() != null) {
-            if (microCase.getProgramId() == null)
-                blockers.add(programBlocker(microCase));
-            return blockers;
-        }
-        var detail = details.getByCaseId(caseId);
+    public List<String> missingFields(org.openelisglobal.microbiology.valueholder.MicroCase microCase) {
+        var missing = new ArrayList<String>();
+        var detail = details.getByCaseId(microCase.getId());
         for (String field : requiredFields) {
             Object value = switch (field) {
             case "clinicalHistory" -> detail == null ? null : detail.getClinicalHistory();
@@ -62,8 +56,20 @@ public class MicroCaseFinalRequirementsService {
             default -> null;
             };
             if (value == null || value instanceof String text && text.isBlank())
-                blockers.add("CLINICAL_FIELD_REQUIRED:" + field);
+                missing.add(field);
         }
+        return missing;
+    }
+
+    public List<String> blockers(String caseId) {
+        var blockers = new ArrayList<String>();
+        var microCase = cases.get(caseId).orElseThrow(() -> new IllegalArgumentException("Case not found"));
+        if (microCase.getSiteId() != null) {
+            if (microCase.getProgramId() == null)
+                blockers.add(programBlocker(microCase));
+            return blockers;
+        }
+        missingFields(microCase).forEach(field -> blockers.add("CLINICAL_FIELD_REQUIRED:" + field));
         if (microCase.getProgramId() == null) {
             blockers.add(programBlocker(microCase));
             return blockers;

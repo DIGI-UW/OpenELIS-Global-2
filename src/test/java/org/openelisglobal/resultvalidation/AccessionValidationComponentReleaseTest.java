@@ -30,6 +30,8 @@ import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
+import org.openelisglobal.validationpolicy.form.ValidationPolicyForm;
+import org.openelisglobal.validationpolicy.service.ValidationPolicyService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -70,6 +72,9 @@ public class AccessionValidationComponentReleaseTest extends BaseWebContextSensi
 
     @Autowired
     private SystemUserService systemUserService;
+
+    @Autowired
+    private ValidationPolicyService validationPolicyService;
 
     private MockHttpSession session;
 
@@ -264,6 +269,44 @@ public class AccessionValidationComponentReleaseTest extends BaseWebContextSensi
         assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance),
                 analysisService.get("100").getStatusId());
         assertNotNull(resultService.get("100").getValidatedDate());
+    }
+
+    /**
+     * OGC-1364: with review levels on, validating one part signs nothing; the last
+     * level is signed when the last part releases the test.
+     */
+    @Test
+    public void withReviewLevelsTheLastLevelIsSignedWhenTheLastPartReleasesTheTest() throws Exception {
+        String levelsFlag = ConfigurationProperties.getInstance().getPropertyValue(Property.USE_MULTI_LEVEL_VALIDATION);
+        ConfigurationProperties.getInstance().setPropertyValue(Property.USE_MULTI_LEVEL_VALIDATION, "true");
+        try {
+            validationPolicyService.saveLabWideDefault(new ValidationPolicyForm("ALL", 1, null), "1");
+            entityManager.flush();
+            entityManager.clear();
+
+            mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)
+                    .contentType(MediaType.APPLICATION_JSON).content(row("100", "1010"))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.outcome").value("accepted"));
+            entityManager.flush();
+            entityManager.clear();
+            assertEquals(0, signOffs());
+
+            mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)
+                    .contentType(MediaType.APPLICATION_JSON).content(row("101", "33.0"))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.outcome").value("released"));
+            entityManager.flush();
+            entityManager.clear();
+            assertEquals(1, signOffs());
+            assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), analysisService.get("100").getStatusId());
+        } finally {
+            ConfigurationProperties.getInstance().setPropertyValue(Property.USE_MULTI_LEVEL_VALIDATION,
+                    levelsFlag == null ? "false" : levelsFlag);
+        }
+    }
+
+    private int signOffs() {
+        return jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM clinlims.analysis_review_sign_off WHERE analysis_id = 100", Integer.class);
     }
 
     /** The rows the Validation page is served for the accession. */
