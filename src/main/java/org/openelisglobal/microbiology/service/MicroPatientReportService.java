@@ -147,7 +147,8 @@ public class MicroPatientReportService {
                 rows.add(new MicroPatientReportForm.Susceptibility(antibiotic.getId(), antibiotic.getDisplayName(),
                         reading.getId(), run.getId(), reading.getRawText(), reading.getUnits(),
                         MicroAstReportChoiceService.interpretation(reading), standard.getAuthority(),
-                        run.getBreakpointVersion(), reading.getMatchedBy(), run.getClinicalContext()));
+                        run.getBreakpointVersion(), reading.getMatchedBy(), run.getClinicalContext(),
+                        reading.getOverrideInterpretation() != null && reading.getOverrideRuleId() == null));
                 agent.map(MicroAstRunAntibiotic::getReportRuleId).flatMap(reportingRules::get)
                         .map(rule -> rule.noteFor(MicroAstReportChoiceService.interpretation(reading)))
                         .ifPresent(text -> form.notes

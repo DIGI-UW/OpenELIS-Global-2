@@ -7,6 +7,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.test.service.EffectiveTestStatusService;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.service.TestService;
+import org.openelisglobal.test.service.TestServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -125,5 +126,28 @@ public class EffectiveTestStatusServiceTest extends BaseWebContextSensitiveTest 
     @Test
     public void nullTest_isNotEffectivelyActive() {
         Assert.assertFalse(effectiveTestStatusService.isEffectivelyActive(null));
+    }
+
+    @Test
+    public void notOrderableReason_namesTheTestAndItsInactiveLabUnit() {
+        setLabUnitActive("1", false);
+        org.openelisglobal.test.valueholder.Test test = testService.getTestById("1");
+
+        String reason = effectiveTestStatusService.notOrderableReason(test);
+
+        Assert.assertTrue(reason, reason.contains(TestServiceImpl.getUserLocalizedTestName(test)));
+        Assert.assertTrue(reason, reason.contains(testSectionService.get("1").getLocalizedName()));
+        Assert.assertTrue(reason, reason.contains("lab unit"));
+    }
+
+    @Test
+    public void notOrderableReason_saysTheTestItselfIsInactive() {
+        jdbcTemplate.update("update clinlims.test set is_active = 'N' where id = 1");
+        org.openelisglobal.test.valueholder.Test test = testService.getTestById("1");
+
+        String reason = effectiveTestStatusService.notOrderableReason(test);
+
+        Assert.assertTrue(reason, reason.contains(TestServiceImpl.getUserLocalizedTestName(test)));
+        Assert.assertTrue(reason, reason.contains("the test is inactive"));
     }
 }
