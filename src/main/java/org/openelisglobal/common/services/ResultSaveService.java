@@ -165,6 +165,12 @@ public class ResultSaveService {
                 if (isQualifiedResult) {
                     qualifiedResult = getQuantifiedResult(serviceBean, result);
                 }
+            } else if (result.getMinNormal() == null && result.getMaxNormal() == null) {
+                result.setMinNormal(serviceBean.getLowerNormalRange());
+                result.setMaxNormal(serviceBean.getUpperNormalRange());
+                if (result.getReportingDecimalPlaces() < 0 && serviceBean.getReportingDecimalPlaces() >= 0) {
+                    result.setReportingDecimalPlaces(serviceBean.getReportingDecimalPlaces());
+                }
             }
 
             setAnalyteForResult(result);

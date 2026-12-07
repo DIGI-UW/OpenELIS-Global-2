@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.openelisglobal.labelpreset.dto.Code128Fit;
 import org.openelisglobal.labelpreset.form.LabelPresetForm;
 import org.openelisglobal.labelpreset.service.LabelPresetService;
 import org.openelisglobal.labelpreset.valueholder.BarcodeType;
@@ -80,6 +81,28 @@ public class LabelPresetRestController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(singleError("name", e.getMessage()));
         }
+    }
+
+    // ── GET /api/labelPresets/code128Fit ──────────────────────────────────────
+
+    @GetMapping("/code128Fit")
+    public ResponseEntity<Code128Fit> code128Fit(@RequestParam(name = "widthMm") int widthMm,
+            @RequestParam(name = "perSample", defaultValue = "true") boolean perSample) {
+        if (widthMm < 5 || widthMm > 200) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(labelPresetService.code128Fit(widthMm, perSample));
+    }
+
+    // ── GET /api/labelPresets/containerCode128Fit ─────────────────────────────
+
+    @GetMapping("/containerCode128Fit")
+    public ResponseEntity<Code128Fit> containerCode128Fit(@RequestParam(name = "widthMm") int widthMm,
+            @RequestParam(name = "heightMm") int heightMm) {
+        if (widthMm < 5 || widthMm > 200 || heightMm < 5 || heightMm > 200) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(labelPresetService.containerCode128Fit(widthMm, heightMm));
     }
 
     // ── GET /api/labelPresets/{id} ────────────────────────────────────────────
