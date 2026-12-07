@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
@@ -30,6 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class MicroCultureServiceImpl implements MicroCultureService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService displayUsers;
+    private Clock clock = Clock.systemUTC();
     private final MicroCaseDAO cases;
     private final MicroCultureReadingDAO readings;
     private final MicroCultureExtensionDAO extensions;
@@ -228,7 +230,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             bad("RECEIVED_ISOLATE_LOCKED");
         if (r == null)
             bad("REQUIRED");
-        Timestamp now = Timestamp.from(Instant.now());
+        // Bench undo compares JSON milliseconds with the stored row.
+        Timestamp now = Timestamp.from(clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
         if (!"outcome".equals(action)
                 && ("NO_GROWTH".equals(row.getOutcome()) || "CONTAMINATED".equals(row.getOutcome())))
             bad("CONCLUDED");
