@@ -110,6 +110,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         }
         String name = maxLength(requireText(request.displayName, "Name"), 255, "Name");
         String code = normalizeOrganismCode(request.whonetCode);
+        String protocol = requireProtocol(request.susceptibilityProtocol);
         assertAvailable(organismDAO.findByDisplayNameIgnoreCase(name), id, "Organism name is already in use");
         assertAvailable(organismDAO.findByWhonetCodeIgnoreCase(code), id, "WHONET code is already in use");
 
@@ -120,8 +121,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         organism.setWhonetCode(code);
         organism.setOclCode(maxLength(trimToNull(request.oclCode), 100, "OCL code"));
         organism.setOrganismGroup(maxLength(trimToNull(request.organismGroup), 100, "Organism group"));
-        organism.setSusceptibilityProtocol(
-                MicroTbResistanceClassifier.Protocol.valueOf(request.susceptibilityProtocol).name());
+        organism.setSusceptibilityProtocol(protocol);
         organism.setGramStain(maxLength(trimToNull(request.gramStain), 20, "Gram stain"));
         String significance = trimToNull(request.initialSignificance);
         significance = significance == null ? null : significance.toUpperCase(Locale.ROOT);
@@ -401,10 +401,17 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 for (String entry : defaultForEntries(panel.getDefaultFor())) {
                     int rank = specificity(entry, organism.getDisplayName(), organism.getLabGroups());
                     if (organism.getId().equals(whonetSpecies.get(entry))) {
-                        rank = 3;
-                    } else if (rank < 2 && whonetOrganism != null
-                            && whonetGenus.get(entry).contains(whonetOrganism.getGenusCode())) {
-                        rank = 2;
+                        rank = 5;
+                    } else if (whonetOrganism != null) {
+                        if (whonetCode("SPECIES_GROUP", entry, whonetOrganism)) {
+                            rank = Math.max(rank, 4);
+                        }
+                        if (whonetGenus.get(entry).contains(whonetOrganism.getGenusCode())) {
+                            rank = Math.max(rank, 3);
+                        }
+                        if (whonetCode("FAMILY_CODE", entry, whonetOrganism)) {
+                            rank = Math.max(rank, 2);
+                        }
                     }
                     if (rank > 0) {
                         matched.add(panel.getId() + "\n" + entry);
@@ -493,9 +500,13 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 : (numbers.size() == 1 ? "Line " : "Lines ") + String.join(" and ", numbers) + ": ";
     }
 
+    private static boolean whonetCode(String codeType, String entry, MicroWhonetOrganism organism) {
+        return MicroBreakpointServiceImpl.level(codeType, entry, organism) < MicroBreakpointServiceImpl.NO_LEVEL;
+    }
+
     /**
-     * 3 for the species itself, 2 for its genus, 1 for one of its laboratory
-     * groups, 0 otherwise.
+     * 5 species, 3 genus, 1 laboratory group, 0 none; WHONET species group (4) and
+     * family (2) codes fit between, as in the breakpoint ladder.
      */
     static int specificity(String entry, String organismName, Set<String> labGroups) {
         if (entry.isBlank() || organismName == null) {
@@ -503,10 +514,10 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         }
         String name = organismName.trim();
         if (name.equalsIgnoreCase(entry)) {
-            return 3;
+            return 5;
         }
         if (name.toLowerCase(Locale.ROOT).startsWith(entry.toLowerCase(Locale.ROOT) + " ")) {
-            return 2;
+            return 3;
         }
         return labGroups.stream().anyMatch(entry::equalsIgnoreCase) ? 1 : 0;
     }
@@ -551,14 +562,21 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         throw new IllegalArgumentException("Unsupported option resource: " + resource);
     }
 
+    private String requireProtocol(String value) {
+        String protocol = requireText(value, "Susceptibility protocol");
+        if (Stream.of(MicroTbResistanceClassifier.Protocol.values()).map(Enum::name).noneMatch(protocol::equals)) {
+            throw new IllegalArgumentException("Susceptibility protocol must be GENERAL, TB or NTM");
+        }
+        return protocol;
+    }
+
     private void applyPanel(MicroAstPanel panel, MicroAstPanelAdminForm request, String actorId) {
         if (request == null) {
             throw new IllegalArgumentException("AST panel is required");
         }
         panel.setName(requireText(request.name, "name"));
         panel.setOrganismGroup(trimToNull(request.organismGroup));
-        panel.setSusceptibilityProtocol(
-                MicroTbResistanceClassifier.Protocol.valueOf(request.susceptibilityProtocol).name());
+        panel.setSusceptibilityProtocol(requireProtocol(request.susceptibilityProtocol));
         panel.setSpecimenTypeId(trimToNull(request.specimenTypeId));
         panel.setIsActive(request.active ? "Y" : "N");
         panel.setIsCurrent("Y");
