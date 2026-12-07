@@ -15,8 +15,9 @@
  */
 package org.openelisglobal.common.provider.validation;
 
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.spring.util.SpringContext;
@@ -29,7 +30,7 @@ public class DigitAccessionValidator implements IAccessionNumberGenerator {
     private int upperIncRange = 9999999;
     private int maxLength = 7;
     private static final boolean NEED_PROGRAM_CODE = false;
-    private static Set<String> REQUESTED_NUMBERS = new HashSet<>();
+    private static final Set<String> REQUESTED_NUMBERS = ConcurrentHashMap.newKeySet();
     private String format;
 
     public DigitAccessionValidator(int length) {
@@ -109,21 +110,20 @@ public class DigitAccessionValidator implements IAccessionNumberGenerator {
 
     @Override
     public String getNextAvailableAccessionNumber(String prefix, boolean reserve) throws IllegalStateException {
-        String nextAccessionNumber;
         String curLargestAccessionNumber = sampleService.getLargestAccessionNumber();
 
-        if (curLargestAccessionNumber == null) {
-            nextAccessionNumber = incrementStartingValue;
-        } else {
-            nextAccessionNumber = incrementAccessionNumber(curLargestAccessionNumber);
+        String nextAccessionNumber = curLargestAccessionNumber == null ? incrementStartingValue
+                : incrementAccessionNumber(curLargestAccessionNumber);
 
+        if (reserve) {
+            while (!REQUESTED_NUMBERS.add(nextAccessionNumber)) {
+                nextAccessionNumber = incrementAccessionNumber(nextAccessionNumber);
+            }
+        } else {
             while (REQUESTED_NUMBERS.contains(nextAccessionNumber)) {
                 nextAccessionNumber = incrementAccessionNumber(nextAccessionNumber);
             }
-
-            REQUESTED_NUMBERS.add(nextAccessionNumber);
         }
-
         return nextAccessionNumber;
     }
 
