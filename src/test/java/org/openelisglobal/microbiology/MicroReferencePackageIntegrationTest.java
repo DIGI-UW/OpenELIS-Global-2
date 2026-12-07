@@ -767,6 +767,104 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void anOrganismRemovedFromDefaultForOnThePanelsPageHasNoDefaultPanel() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.75", "RELEASED");
+        load(fixture);
+        var released = organism("Released organism " + suffix());
+        String panel = filePanel(fixture, "Synthetic released panel " + suffix());
+
+        String claimed = setDefaultFor(panel, released.getDisplayName());
+        assertEquals(claimed, organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
+        setDefaultFor(claimed);
+
+        assertNull(organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
+    public void anOrganismRemovedFromDefaultForTakesThePanelThatStillClaimsIt() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.76", "STILLCLAIMED");
+        load(fixture);
+        String genus = "Stillclaimed" + suffix();
+        var species = organism(genus + " species");
+        String byGenus = setDefaultFor(filePanel(fixture, "Synthetic genus panel " + suffix()), genus);
+        String bySpecies = setDefaultFor(filePanel(fixture, "Synthetic species panel " + suffix()),
+                species.getDisplayName());
+        assertEquals(bySpecies, organisms.get(species.getId()).orElseThrow().getDefaultAstPanelId());
+
+        setDefaultFor(bySpecies);
+
+        assertEquals(byGenus, organisms.get(species.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
+    public void aDefaultPanelSetOnTheOrganismSurvivesItsPanelLosingAClaim() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.77", "HANDSET");
+        load(fixture);
+        var claimed = organism("Claimed organism " + suffix());
+        var handSet = organism("Hand set organism " + suffix());
+        String panel = setDefaultFor(filePanel(fixture, "Synthetic hand set panel " + suffix()),
+                claimed.getDisplayName());
+        var form = referenceAdmin.getOrganism(handSet.getId());
+        form.defaultAstPanelId = panel;
+        referenceAdmin.saveOrganism(form.id, form, "1");
+
+        String published = setDefaultFor(panel);
+
+        assertNull(organisms.get(claimed.getId()).orElseThrow().getDefaultAstPanelId());
+        assertEquals(published, organisms.get(handSet.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
+    public void anOrganismRemovedFromAPanelFilesDefaultForHasNoDefaultPanel() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.78", "FILERELEASED");
+        load(fixture);
+        var released = organism("File released organism " + suffix());
+        String name = "Synthetic file released panel " + suffix();
+        String header = "panelName,antibioticWhonetCode,defaultFor\n";
+        writePanels(header + name + "," + fixture.antibiotic + "," + released.getDisplayName() + "\n");
+        assertFalse(reloadPanels(false).hasErrors());
+        assertEquals(panels.findCurrentByNameIgnoreCase(name).getId(),
+                organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
+
+        writePanels(header + name + "," + fixture.antibiotic + ",\n");
+        assertFalse(reloadPanels(false).hasErrors());
+
+        assertNull(organisms.get(released.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
+    public void anOrganismTakenOutOfAClaimedGroupHasNoDefaultPanel() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.79", "GROUPRELEASED");
+        load(fixture);
+        var leaving = organism("Leaving organism " + suffix());
+        var staying = organism("Staying organism " + suffix());
+        String group = "Released group " + suffix();
+        writeOrganismGroups(GROUPS_HEADER + leaving.getDisplayName() + ",,," + group + "\n" + staying.getDisplayName()
+                + ",,," + group + "\n");
+        assertFalse(reloadOrganismGroups(false).hasErrors());
+        String panel = setDefaultFor(filePanel(fixture, "Synthetic group panel " + suffix()), group);
+        assertEquals(panel, organisms.get(leaving.getId()).orElseThrow().getDefaultAstPanelId());
+
+        writeOrganismGroups(GROUPS_HEADER + staying.getDisplayName() + ",,," + group + "\n");
+        assertFalse(reloadOrganismGroups(false).hasErrors());
+
+        assertNull(organisms.get(leaving.getId()).orElseThrow().getDefaultAstPanelId());
+        assertEquals(panel, organisms.get(staying.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    private String filePanel(ReferencePackageFixture fixture, String name) throws Exception {
+        writePanels("panelName,antibioticWhonetCode\n" + name + "," + fixture.antibiotic + "\n");
+        assertFalse(reloadPanels(false).hasErrors());
+        return panels.findCurrentByNameIgnoreCase(name).getId();
+    }
+
+    private String setDefaultFor(String panelId, String... organismNames) {
+        var form = referenceAdmin.getAstPanel(panelId);
+        form.defaultFor = java.util.List.of(organismNames);
+        return referenceAdmin.publishPanelVersion(panelId, form, "1").id;
+    }
+
+    @Test
     public void aPanelsPageDefaultForThatMatchesNoOrganismIsRefused() throws Exception {
         var fixture = new ReferencePackageFixture("2099.67", "PAGEUNMATCHED");
         load(fixture);
@@ -1798,6 +1896,33 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aPanelDefaultCanNameAWhonetSpeciesGroupOrFamilyCode() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.73", "WHONETGROUPS");
+        load(fixture);
+        loadWhonetOrganisms(
+                "WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS"
+                        + "\tSPECIES_GROUP\tFAMILY_CODE",
+                "qmi\t\tQuerococcus mitis\tC\tQUE\tQuerococcus\tSVI\tQEB\n"
+                        + "qor\t\tQuerococcus oralis\tC\tQUE\tQuerococcus\tSVI\tQEB\n"
+                        + "qpy\t\tQuerococcus pyogenes\tC\tQUE\tQuerococcus\t\tQEB\n"
+                        + "rfr\t\tRexella freundii\tC\tREX\tRexella\t\tQEB\n"
+                        + "sma\t\tSorella marcescens\tC\tSOR\tSorella\t\tQEB\n");
+        writePanels("panelName,antibioticWhonetCode,defaultFor\nWhonet species group panel," + fixture.antibiotic
+                + ",SVI\nWhonet genus panel," + fixture.antibiotic + ",Querococcus; Rexella\nWhonet family panel,"
+                + fixture.antibiotic + ",QEB\n");
+
+        var result = reloadPanels(false);
+
+        assertFalse(result.toString(), result.hasErrors());
+        assertTrue(labGroups(organisms.findByWhonetCodeIgnoreCase("qmi").orElseThrow()).isEmpty());
+        assertEquals("Whonet species group panel", defaultPanel("qmi"));
+        assertEquals("Whonet species group panel", defaultPanel("qor"));
+        assertEquals("Whonet genus panel", defaultPanel("qpy"));
+        assertEquals("Whonet genus panel", defaultPanel("rfr"));
+        assertEquals("Whonet family panel", defaultPanel("sma"));
+    }
+
+    @Test
     public void panelOrganismCoverageCountsAWhonetRuleOnlyForTheOrganismsItsLevelCovers() throws Exception {
         var fixture = new ReferencePackageFixture("2099.72", "WHONETCOVERAGE");
         load(fixture);
@@ -1831,7 +1956,11 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     private void loadWhonetOrganisms(String rows) throws Exception {
-        String table = "WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS\n" + rows;
+        loadWhonetOrganisms("WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS", rows);
+    }
+
+    private void loadWhonetOrganisms(String header, String rows) throws Exception {
+        String table = header + "\n" + rows;
         whonetOrganismTable.processConfiguration(
                 new java.io.ByteArrayInputStream(table.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                 "Organisms.txt");
