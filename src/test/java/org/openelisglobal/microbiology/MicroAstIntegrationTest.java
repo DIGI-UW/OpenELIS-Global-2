@@ -241,6 +241,26 @@ public class MicroAstIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aStatCaseRanksAboveARoutineCaseWaitingForAstReview() {
+        String actor = fixtures.defaultUserId();
+        MicroCase review = fixtures.prepareAstCase(caseService.createOrGetCase(sampleItemId, methodId, actor), actor);
+        astService.startRun(identified(review, "ISO-1").getId(), referenceData.panel().getId(),
+                referenceData.standard().getId(), actor);
+        var statItem = fixtures.createSampleWithSampleItem("OGC1528S");
+        MicroCase stat = caseService.createOrGetCase(statItem.getId(), methodId, actor);
+        entityManager.find(Sample.class, statItem.getSample().getId()).setPriority(OrderPriority.STAT);
+        entityManager.flush();
+        entityManager.clear();
+        MicroWorklistQueryForm query = new MicroWorklistQueryForm();
+        query.pageSize = 100;
+
+        List<String> order = worklistService.getWorklistPage(query).rows.stream().map(row -> row.caseId)
+                .filter(id -> id.equals(review.getId()) || id.equals(stat.getId())).toList();
+
+        assertEquals(List.of(stat.getId(), review.getId()), order);
+    }
+
+    @Test
     public void allAstStatusesKeepReviewedRunsAndAddFinalReleasedCasesInThePeriod() {
         String actor = fixtures.defaultUserId();
         MicroCase open = fixtures.prepareAstCase(caseService.createOrGetCase(sampleItemId, methodId, actor), actor);
