@@ -79,6 +79,20 @@ const indications = {
   NON_MENINGITIS: "NON_MENINGITIS",
 };
 
+const historyFields = {
+  antibioticId: "antibiotic",
+  organismId: "organism",
+  organismGroup: "organismGroup",
+  sampleTypeIds: "sampleTypes",
+  clinicalContext: "indication",
+  reportBehavior: "reportDefault",
+  cascadeCondition: "cascadeCondition",
+  note: "note",
+  noteWhen: "noteWhen",
+  addAutomatically: "addAutomatically",
+  active: "active",
+};
+
 const displayValue = (value) => {
   if (value === null || value === undefined) return "";
   if (Array.isArray(value)) return value.join(", ");
@@ -307,7 +321,19 @@ export default function AstRulesPage() {
     antibioticId: options.antibiotics,
     sampleTypeIds: options.sampleTypes,
   };
+  const coded = {
+    reportBehavior: (value) => behaviors[value] && t(behaviors[value]),
+    noteWhen: (value) => noteWhens[value] && t(noteWhens[value]),
+    clinicalContext: (value) =>
+      indications[value] && indication(indications[value]),
+    addAutomatically: (value) =>
+      typeof value === "boolean" && t(value ? "yes" : "no"),
+    active: (value) =>
+      typeof value === "boolean" && t(value ? "active" : "inactive"),
+  };
   const historyValue = (key, value) => {
+    const codedLabel = coded[key]?.(value);
+    if (codedLabel) return codedLabel;
     if (key === "organismId" && value)
       return <OrganismName id={value} fallback={value} />;
     const label = (id) =>
@@ -328,7 +354,7 @@ export default function AstRulesPage() {
         message: intl.formatMessage(
           { id: "microbiology.admin.astRules.change" },
           {
-            field: key,
+            field: historyFields[key] ? t(historyFields[key]) : key,
             before: historyValue(key, before[key]),
             after: historyValue(key, after[key]),
           },
