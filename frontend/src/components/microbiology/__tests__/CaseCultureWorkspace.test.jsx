@@ -633,6 +633,20 @@ test("changing source keeps a chosen atmosphere that the medium does not set", a
   expect(heat()).toHaveValue(37);
 });
 
+test("Inoculate culture shows when the chosen source was received", async () => {
+  const service = api([]);
+  service.getCultureOptions.mockResolvedValue({
+    ...options,
+    sources: [{ ...sources[0], receivedAt: "2026-10-08T09:00:00Z" }],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Inoculate culture" }),
+  );
+
+  expect(screen.getByText(/^Sample received /)).toBeInTheDocument();
+});
+
 test("ticking lot not tracked clears the chosen lot", async () => {
   const service = api([]);
   service.getCultureOptions.mockResolvedValue({
