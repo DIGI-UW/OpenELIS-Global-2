@@ -299,7 +299,7 @@ export function serverOrderDates(configProps: {
   ) {
     throw new Error(
       `open-configuration-properties reported the date "${today}" and the ` +
-        `time "${time}"; createSampleOrder needs both, as DD/MM/YYYY or ` +
+        `time "${time}"; an order seed needs both, as DD/MM/YYYY or ` +
         "MM/DD/YYYY and HH:MM, to date the order the way the server does.",
     );
   }

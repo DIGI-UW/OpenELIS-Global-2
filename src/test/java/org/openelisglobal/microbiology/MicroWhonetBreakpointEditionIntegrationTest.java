@@ -332,6 +332,29 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
     }
 
     @Test
+    public void aRuleWithOnlyASusceptibleValueGivesSusceptibleOnThatSideAndNoBreakpointBeyondIt() throws Exception {
+        load(susceptibleOnly(), PACKAGE_FILE);
+        String clsi = edition("CLSI", "2026-2026.4").getId();
+        String klebsiella = organisms.findByWhonetCodeIgnoreCase("kpn").orElseThrow().getId();
+        String amikacin = antibiotics.findByWhonetCodeIgnoreCase("AMK").orElseThrow().getId();
+
+        MicroBreakpointRule mic = breakpoints.findWhonetBreakpointRule(clsi, klebsiella, amikacin, "MIC", null, null,
+                null);
+        assertNull(mic.getResistantValue());
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                interpreter.interpret(mic, MicroAstMethod.MIC, value("3"), "CLSI"));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                interpreter.interpret(mic, MicroAstMethod.MIC, value("5"), "CLSI"));
+
+        MicroBreakpointRule zone = breakpoints.findWhonetBreakpointRule(clsi, klebsiella, amikacin, "ZONE", "30 mcg",
+                null, null);
+        assertNull(zone.getResistantValue());
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE, interpreter.interpret(zone, MicroAstMethod.ZONE, value("20")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                interpreter.interpret(zone, MicroAstMethod.ZONE, value("19")));
+    }
+
+    @Test
     public void aUrineSpecimenTakesTheUrinaryBreakpointAndOthersNeverDo() throws Exception {
         load(fileText(), PACKAGE_FILE);
         String eucast = edition("EUCAST", "2026-2026.4").getId();
@@ -440,6 +463,14 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
         String text = fileText();
         assertTrue(text.contains(row + "4\t"));
         return text.replace(row + "4\t", row + "2\t");
+    }
+
+    private String susceptibleOnly() throws Exception {
+        String mic = "\tAMK\tAMK_NM\t16\t8\t\t4\t", disk = "\tAMK\tAMK_ND30\t16\t17-19\t\t20\t";
+        String text = fileText();
+        assertTrue(text.contains("Table 2A-1\t" + mic) && text.contains("Table 2A-1\t" + disk));
+        return text.replace("Table 2A-1\t" + mic, "Table 2A-1\t\tAMK\tAMK_NM\t\t\t\t4\t").replace("Table 2A-1\t" + disk,
+                "Table 2A-1\t\tAMK\tAMK_ND30\t\t-\t\t20\t");
     }
 
     private static BigDecimal value(String text) {

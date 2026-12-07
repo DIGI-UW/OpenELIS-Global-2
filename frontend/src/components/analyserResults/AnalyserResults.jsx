@@ -52,6 +52,8 @@ const REVIEWABLE_HOLDS = ["awaiting_specimen", "awaiting_placement"];
 const LEFT_IN_REVIEW_GUIDANCE = {
   awaiting_placement: "analyzer.results.save.leftInReview.placement",
   awaiting_specimen: "analyzer.results.save.leftInReview.specimen",
+  unknown_analyzer_result_value:
+    "analyzer.results.save.leftInReview.unknownValue",
 };
 
 const readJson = async (response) => {
