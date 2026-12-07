@@ -10106,6 +10106,7 @@
   "microbiology.critical.outcomes.UNABLE_TO_REACH": "Unable to reach",
   "microbiology.critical.message": "Message",
   "microbiology.critical.messageRequired": "Message is required",
+  "microbiology.critical.closedBy": "Closed by {user} · {at}",
   "microbiology.critical.none": "No critical communications logged",
   "microbiology.critical.recipient": "Recipient",
   "microbiology.critical.recipientContact": "Recipient contact",

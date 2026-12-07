@@ -373,6 +373,19 @@ const CriticalCommunicationPanel = ({
                   {communication.resolutionNote && (
                     <p>{communication.resolutionNote}</p>
                   )}
+                  {communication.closedAt && (
+                    <p className="microbiology-list__meta">
+                      {intl.formatMessage(
+                        { id: "microbiology.critical.closedBy" },
+                        {
+                          user:
+                            communication.closedByDisplay ||
+                            communication.closedBy,
+                          at: labTimestamp(communication.closedAt),
+                        },
+                      )}
+                    </p>
+                  )}
                 </div>
                 <div className="microbiology-critical-row__actions">
                   {communication.followUpNeeded &&
