@@ -230,8 +230,8 @@ public class QCRestControllerTest {
     public void calculateRollingStatistics_authenticated_forwardsUserIdAndReturns200() throws Exception {
         UserSessionData usd = new UserSessionData();
         usd.setSytemUserId(7);
-        QCStatistics stats = QCStatisticsBuilder.create().withId("stats-2").withControlLotId("lot-1").asRolling(10)
-                .build();
+        QCStatistics stats = QCStatisticsBuilder.create().withId("stats-2").withControlLotId("lot-1").asRollingWindow()
+                .withNumValues(10).build();
         when(statisticsService.calculateRollingStatistics("lot-1", 10, 7)).thenReturn(stats);
 
         mockMvc.perform(post("/rest/qc/controlLot/lot-1/statistics/rolling").param("windowSize", "10")
