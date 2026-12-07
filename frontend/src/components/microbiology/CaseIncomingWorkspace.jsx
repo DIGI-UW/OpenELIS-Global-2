@@ -1,4 +1,4 @@
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import React, { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import {
@@ -28,6 +28,7 @@ import OfflineNotice, { useOnline } from "./OfflineNotice";
 
 export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (id) => intl.formatMessage({ id });
   const [rows, setRows] = useState([]),
     [error, setError] = useState(false),
@@ -168,7 +169,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
       )}
       <h3>{t("microbiology.incoming.title")}</h3>
       {loading && <InlineLoading description={t("common.loading")} />}
-      {error && (
+      {error && !selected && (
         <InlineNotification
           kind="error"
           title={t("microbiology.incoming.error")}
@@ -197,7 +198,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
                 <TableCell>
                   {t(`microbiology.incoming.state.${row.state}`)}
                 </TableCell>
-                <TableCell>{labTimestamp(intl, row.receivedAt)}</TableCell>
+                <TableCell>{labTimestamp(row.receivedAt)}</TableCell>
                 <TableCell>
                   {row.rawResultValue ||
                     row.result?.components?.map((c) => c.value).join("; ")}
@@ -238,12 +239,22 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
           selectorPrimaryFocus={MODAL_FIRST_FIELD}
           modalHeading={selected.testName}
           onRequestClose={() => {
-            if (!saving) setSelected(null);
+            if (!saving) {
+              setSelected(null);
+              setError(false);
+            }
           }}
           closeButtonLabel={t("button.close")}
         >
           <Stack gap={4}>
             <OfflineNotice />
+            {error && (
+              <InlineNotification
+                kind="error"
+                title={t("microbiology.incoming.error")}
+                hideCloseButton
+              />
+            )}
             <h4>{selected.testName}</h4>
             <p>{selected.rawResultValue}</p>
             <TextInput
@@ -305,7 +316,13 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
             >
               {t("microbiology.incoming.fail")}
             </Button>
-            <Button kind="secondary" onClick={() => setSelected(null)}>
+            <Button
+              kind="secondary"
+              onClick={() => {
+                setSelected(null);
+                setError(false);
+              }}
+            >
               {t("common.cancel")}
             </Button>
           </Stack>

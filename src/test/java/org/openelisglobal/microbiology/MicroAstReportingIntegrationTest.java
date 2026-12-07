@@ -583,6 +583,32 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void aManualOverrideIsMarkedOnTheIssuedReportWithoutItsStandardOrReason() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.overrideReading(entered.get(1).getId(), MicroAstInterpretation.RESISTANT, "Private override reason",
+                validator);
+        ast.reviewRun(run.getId(), validator);
+        versions.recordPreliminary(c.getId(), projection.releasePreliminary(c.getId(), writer), writer);
+        em.flush();
+        em.clear();
+        assertFalse(versions.getVersions(c.getId()).get(0).getStructuredContent().contains("Private override reason"));
+        var issued = reports.versions(c.getId()).get(0).report();
+        var byDrug = issued.isolates.get(0).susceptibilities().stream()
+                .collect(java.util.stream.Collectors.toMap(r -> r.antibioticId(), r -> r));
+        assertTrue(byDrug.get(drugB).manualInterpretation());
+        assertFalse(byDrug.get(reference.antibiotic().getId()).manualInterpretation());
+        var printed = MicroPatientReportRows.of(issued);
+        var overridden = printed.stream().filter(r -> "Second agent".equals(r.getAgent())).findFirst().orElseThrow();
+        assertEquals("Resistant †", overridden.getInterpretation());
+        assertEquals("", overridden.getStandard());
+        var calculated = printed.stream().filter(r -> reference.antibiotic().getDisplayName().equals(r.getAgent()))
+                .findFirst().orElseThrow();
+        assertTrue(calculated.getStandard().startsWith(byDrug.get(drugB).standard()));
+        assertTrue(printed.stream().anyMatch(r -> "† Interpreted by the laboratory".equals(r.getText())));
+    }
+
+    @Test
     public void enabledSelfValidationPolicyRejectsTheResultAuthorEvenWithBothRoles() {
         var assignment = em.find(org.openelisglobal.userrole.valueholder.UserLabUnitRoles.class,
                 Integer.valueOf(writer));
