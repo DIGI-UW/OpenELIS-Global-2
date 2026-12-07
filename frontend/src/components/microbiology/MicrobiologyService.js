@@ -268,6 +268,7 @@ const settleJsonResponse = (resolve, reject) => (response) => {
       response?.message || response?.error || "Request failed",
     );
     failure.status = status;
+    failure.code = response?.error;
     reject(failure);
     return;
   }
