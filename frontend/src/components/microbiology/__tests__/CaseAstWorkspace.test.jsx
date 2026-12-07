@@ -154,6 +154,32 @@ it("starts a manual override with no interpretation chosen", async () => {
     ),
   );
 });
+it.each(["IN_PROGRESS", "REVIEWED"])(
+  "does not offer a panel that already has a %s run on the isolate",
+  async (status) => {
+    const data = workspace(status);
+    data.isolates[0].defaultPanelId = "p1";
+    data.isolates[0].panels = [
+      { id: "p1", label: "Gram-negative v1" },
+      { id: "p2", label: "Urine v1" },
+    ];
+    data.isolates[0].runs[0].panelId = "p1";
+    show(data);
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("action.start") }),
+    );
+    const panel = within(screen.getByRole("dialog")).getByLabelText(
+      new RegExp(`^${t("panel")}`),
+    );
+    expect(panel).toHaveValue("");
+    expect(
+      within(panel).getByRole("option", { name: /Gram-negative/ }),
+    ).toBeDisabled();
+    expect(
+      within(panel).getByRole("option", { name: "Urine v1" }),
+    ).toBeEnabled();
+  },
+);
 it("marks an override's reason as required", async () => {
   show(workspace("IN_PROGRESS"));
   fireEvent.click(
