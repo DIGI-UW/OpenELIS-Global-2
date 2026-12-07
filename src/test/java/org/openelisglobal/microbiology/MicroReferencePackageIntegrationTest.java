@@ -177,6 +177,32 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void susceptibleOnlyRowsLoadAndHaveNoBreakpointBeyondTheSusceptibleValue() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.52", "SONLY");
+        var lines = fixture.files.get("breakpoints.csv").lines().toList();
+        String mic = lines.get(1).replace(",MIC,,MIC,1,,,4,mg/L,", ",MIC,,MIC,1,,,,mg/L,");
+        String zone = lines.get(1).replace(",MIC,,MIC,1,,,4,mg/L,", ",ZONE,,ZONE,20,,,,mm,");
+        fixture.files.put("breakpoints.csv", lines.get(0) + ",disk_content\n" + mic + ",\n" + zone + ",30ug\n");
+        load(fixture);
+        var standard = standard(fixture);
+        var organism = organisms.findByReference("AMR", fixture.organism).orElseThrow();
+        var antibiotic = antibiotics.findByReference("AMR", fixture.antibiotic).orElseThrow();
+        var micRule = rules.findBestRule(standard.getId(), organism.getId(), java.util.Set.of(), antibiotic.getId(),
+                "MIC", null, "MIC");
+        var zoneRule = rules.findContextualRule(standard.getId(), organism.getId(), java.util.Set.of(),
+                antibiotic.getId(), "ZONE", null, "ZONE", null, "30ug");
+
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                interpreter.interpret(micRule, MicroAstMethod.MIC, new BigDecimal("1")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                interpreter.interpret(micRule, MicroAstMethod.MIC, new BigDecimal("2")));
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                interpreter.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("20")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                interpreter.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("19")));
+    }
+
+    @Test
     public void organismAndAntimicrobialFilesListEveryBadRowAndSaveNothing() throws Exception {
         var fixture = new ReferencePackageFixture("2099.56", "BADROWS");
         fixture.files.put("organisms.csv", "source,code,displayName,whonetCode,gramStain\nAMR," + fixture.organism
@@ -1772,6 +1798,33 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aPanelDefaultCanNameAWhonetSpeciesGroupOrFamilyCode() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.73", "WHONETGROUPS");
+        load(fixture);
+        loadWhonetOrganisms(
+                "WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS"
+                        + "\tSPECIES_GROUP\tFAMILY_CODE",
+                "qmi\t\tQuerococcus mitis\tC\tQUE\tQuerococcus\tSVI\tQEB\n"
+                        + "qor\t\tQuerococcus oralis\tC\tQUE\tQuerococcus\tSVI\tQEB\n"
+                        + "qpy\t\tQuerococcus pyogenes\tC\tQUE\tQuerococcus\t\tQEB\n"
+                        + "rfr\t\tRexella freundii\tC\tREX\tRexella\t\tQEB\n"
+                        + "sma\t\tSorella marcescens\tC\tSOR\tSorella\t\tQEB\n");
+        writePanels("panelName,antibioticWhonetCode,defaultFor\nWhonet species group panel," + fixture.antibiotic
+                + ",SVI\nWhonet genus panel," + fixture.antibiotic + ",Querococcus; Rexella\nWhonet family panel,"
+                + fixture.antibiotic + ",QEB\n");
+
+        var result = reloadPanels(false);
+
+        assertFalse(result.toString(), result.hasErrors());
+        assertTrue(labGroups(organisms.findByWhonetCodeIgnoreCase("qmi").orElseThrow()).isEmpty());
+        assertEquals("Whonet species group panel", defaultPanel("qmi"));
+        assertEquals("Whonet species group panel", defaultPanel("qor"));
+        assertEquals("Whonet genus panel", defaultPanel("qpy"));
+        assertEquals("Whonet genus panel", defaultPanel("rfr"));
+        assertEquals("Whonet family panel", defaultPanel("sma"));
+    }
+
+    @Test
     public void panelOrganismCoverageCountsAWhonetRuleOnlyForTheOrganismsItsLevelCovers() throws Exception {
         var fixture = new ReferencePackageFixture("2099.72", "WHONETCOVERAGE");
         load(fixture);
@@ -1779,8 +1832,9 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
                 + "sep\t\tStaphylococcus epidermidis\tC\tSTA\tStaphylococcus\n"
                 + "eco\t\tEscherichia coli\tC\tESC\tEscherichia\n");
         String drug = antibiotics.findByReference("AMR", fixture.antibiotic).orElseThrow().getId();
-        whonetRule(fixture, drug, "GENUS_CODE", "STA", "2");
-        whonetRule(fixture, drug, "WHONET_ORG_CODE", "sau", null);
+        whonetRule(fixture, drug, "GENUS_CODE", "STA", "2", "64");
+        whonetRule(fixture, drug, "WHONET_ORG_CODE", "sau", null, null);
+        whonetRule(fixture, drug, "GENUS_CODE", "ESC", "2", null);
         var edition = standard(fixture);
         edition.setIsActive("Y");
         edition.setLifecycleStatus("ACTIVE");
@@ -1793,7 +1847,8 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
             assertEquals(Integer.valueOf(1), covered.apply("Staphylococcus epidermidis"));
             assertEquals("A closer rule without values means no breakpoint", Integer.valueOf(0),
                     covered.apply("Staphylococcus aureus ss. aureus"));
-            assertEquals(Integer.valueOf(0), covered.apply("Escherichia coli"));
+            assertEquals("A susceptible-only rule is a breakpoint", Integer.valueOf(1),
+                    covered.apply("Escherichia coli"));
         } finally {
             var loadedAgain = standard(fixture);
             loadedAgain.setIsActive("N");
@@ -1803,7 +1858,11 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     private void loadWhonetOrganisms(String rows) throws Exception {
-        String table = "WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS\n" + rows;
+        loadWhonetOrganisms("WHONET_ORG_CODE\tREPLACED_BY\tORGANISM\tTAXONOMIC_STATUS\tGENUS_CODE\tGENUS", rows);
+    }
+
+    private void loadWhonetOrganisms(String header, String rows) throws Exception {
+        String table = header + "\n" + rows;
         whonetOrganismTable.processConfiguration(
                 new java.io.ByteArrayInputStream(table.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                 "Organisms.txt");
@@ -1816,17 +1875,15 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     private void whonetRule(ReferencePackageFixture fixture, String antibioticId, String level, String code,
-            String susceptible) {
+            String susceptible, String resistant) {
         var rule = new MicroBreakpointRule();
         rule.setStandardId(standard(fixture).getId());
         rule.setAntibioticId(antibioticId);
         rule.setBreakpointType("MIC");
         rule.setOrganismCodeType(level);
         rule.setOrganismCode(code);
-        if (susceptible != null) {
-            rule.setSusceptibleValue(new BigDecimal(susceptible));
-            rule.setResistantValue(new BigDecimal("64"));
-        }
+        rule.setSusceptibleValue(susceptible == null ? null : new BigDecimal(susceptible));
+        rule.setResistantValue(resistant == null ? null : new BigDecimal(resistant));
         rule.setIsActive("Y");
         rules.insert(rule);
     }

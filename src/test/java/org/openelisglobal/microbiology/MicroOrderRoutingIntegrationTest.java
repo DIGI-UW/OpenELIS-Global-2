@@ -75,6 +75,8 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
     private org.openelisglobal.sample.service.SampleEditService sampleEdits;
     @Autowired
     private MicroWorklistService worklist;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroCaseWorkspaceService workspace;
     private Sample order;
     private org.openelisglobal.test.valueholder.Test test;
     private TypeOfSample type;
@@ -394,6 +396,58 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(1, cases.getByOrder(order.getId()).size());
         assertEquals(requests.getActiveByRequestAndTest(first.getId(), test.getId()).getCaseId(),
                 requests.getActiveByRequestAndTest(second.getId(), test.getId()).getCaseId());
+    }
+
+    @Test
+    public void caseShellMarksTheBottlesOfASetTest() {
+        test.setMicrobiologyCaseRole("CULTURE");
+        test.setCollectedInSets(true);
+        em.flush();
+        for (int set : new int[] { 1, 1, 2, 2 })
+            routing.routeAnalysis(fixtures.createAnalysis(bottle(set), test), actor);
+        var setCases = cases.getByOrder(order.getId());
+        assertEquals(1, setCases.size());
+        var shell = workspace.get(setCases.getFirst().getId(), actor);
+        assertEquals(List.of(1, 1, 2, 2), shell.samples.stream().map(s -> s.cultureSetNumber).sorted().toList());
+        assertEquals(List.of(true, true, true, true), shell.samples.stream().map(s -> s.collectedInSets).toList());
+
+        var plain = em.find(org.openelisglobal.test.valueholder.Test.class, fixtures.createCatalogTest().getId());
+        plain.setTestSection(test.getTestSection());
+        plain.setOpensMicrobiologyCase(true);
+        plain.setMicrobiologyCaseRole("DIRECT");
+        var single = fixtures.createAnalysis(bottle(null), plain);
+        routing.routeAnalysis(single, actor);
+        var plainShell = workspace.get(analysisLinks.getActiveByAnalysisId(single.getId()).getCaseId(), actor);
+        assertEquals(List.of(false),
+                plainShell.samples.stream().filter(s -> s.sampleItemId.equals(single.getSampleItem().getId()))
+                        .map(s -> s.collectedInSets).toList());
+    }
+
+    @Test
+    public void caseShellKeepsTheRoutedSetsAfterTheTestStopsUsingSets() {
+        test.setMicrobiologyCaseRole("CULTURE");
+        test.setCollectedInSets(true);
+        em.flush();
+        for (int set : new int[] { 1, 2 })
+            routing.routeAnalysis(fixtures.createAnalysis(bottle(set), test), actor);
+        test.setCollectedInSets(false);
+        em.flush();
+
+        var shell = workspace.get(cases.getByOrder(order.getId()).getFirst().getId(), actor);
+
+        assertEquals(List.of(true, true), shell.samples.stream().map(s -> s.collectedInSets).toList());
+    }
+
+    private SampleItem bottle(Integer set) {
+        SampleItem bottle = new SampleItem();
+        bottle.setSample(order);
+        bottle.setTypeOfSample(type);
+        bottle.setCultureSetNumber(set);
+        bottle.setSortOrder("1");
+        bottle.setStatusId(fixtures.ensureSampleEnteredStatus());
+        bottle.setSysUserId(actor);
+        samples.insert(bottle);
+        return bottle;
     }
 
     @Test
