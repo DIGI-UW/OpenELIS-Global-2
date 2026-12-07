@@ -107,7 +107,7 @@ public class ExportStudyProjectByDate extends CSVSampleExportReport implements I
      *         otherwise
      */
     private boolean validateProject() {
-        if (isBlankOrNull(projectStr) || "0".equals(Integer.getInteger(projectStr))) {
+        if (isBlankOrNull(projectStr) || "0".equals(projectStr.trim())) {
             add1LineErrorMessage("report.error.message.project.missing");
             return false;
         }
