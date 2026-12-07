@@ -1144,12 +1144,16 @@ export default function CaseAstWorkspace({
               <MacroTextArea
                 id="ast-reason"
                 context="MICROBIOLOGY_OVERRIDE_REASON"
+                {...requiredProps()}
                 labelText={
-                  panelChanged
-                    ? intl.formatMessage({
-                        id: "microbiology.ast.panelAdjustmentReason",
-                      })
-                    : t("reason")
+                  <>
+                    {panelChanged
+                      ? intl.formatMessage({
+                          id: "microbiology.ast.panelAdjustmentReason",
+                        })
+                      : t("reason")}
+                    <RequiredMarker />
+                  </>
                 }
                 value={draft.reason}
                 maxLength={4000}

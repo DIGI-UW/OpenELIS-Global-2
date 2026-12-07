@@ -96,7 +96,7 @@ it("expands an override-reason phrase and records the expanded reason", async ()
     await screen.findByRole("button", { name: t("action.select") }),
   );
   const modal = screen.getByRole("dialog");
-  const field = within(modal).getByLabelText(t("reason"));
+  const field = within(modal).getByLabelText(t("reason"), { exact: false });
   await typePhraseCode(field);
 
   expect(field).toHaveValue("Seen Phrase for MICROBIOLOGY_OVERRIDE_REASON ");
@@ -133,9 +133,12 @@ it("starts a manual override with no interpretation chosen", async () => {
   });
   expect(interpretation).toHaveValue("");
   expect(save).toBeDisabled();
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Repeat confirmed resistance" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Repeat confirmed resistance" },
+    },
+  );
   expect(save).toBeDisabled();
   fireEvent.change(interpretation, { target: { value: "RESISTANT" } });
   expect(save).toBeEnabled();
@@ -201,9 +204,12 @@ it("selects only the requested validated drug with a recorded reason", async () 
     exact: true,
   });
   expect(save).toBeDisabled();
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Confirmed on repeat" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Confirmed on repeat" },
+    },
+  );
   fireEvent.click(save);
   await waitFor(() =>
     expect(service.astAction).toHaveBeenCalledWith(
@@ -275,9 +281,12 @@ it("requires and submits a replacement card when invalidating an instrument run"
     await screen.findByRole("button", { name: t("action.invalidate") }),
   );
   const modal = screen.getByRole("dialog");
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Failed QC" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Failed QC" },
+    },
+  );
   const save = within(modal).getByRole("button", {
     name: t("save"),
     exact: true,
@@ -481,9 +490,12 @@ it("repeats a chosen antibiotic without silently ordering the whole panel", asyn
     within(modal).getByLabelText(messages["microbiology.ast.attemptScope"]),
     { target: { value: "b" } },
   );
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Confirm the discordant agent" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Confirm the discordant agent" },
+    },
+  );
   fireEvent.click(
     within(modal).getByRole("button", { name: t("save"), exact: true }),
   );
@@ -666,9 +678,12 @@ it.each([
       within(dialog).getByLabelText(messages["microbiology.ast.attemptType"]),
       { target: { value: "retest" } },
     );
-    fireEvent.change(within(dialog).getByLabelText(t("reason")), {
-      target: { value: "Confirm susceptibility" },
-    });
+    fireEvent.change(
+      within(dialog).getByLabelText(t("reason"), { exact: false }),
+      {
+        target: { value: "Confirm susceptibility" },
+      },
+    );
     fireEvent.click(
       within(dialog).getByRole("button", { name: t("save"), exact: true }),
     );
@@ -847,6 +862,7 @@ it("asks for a panel adjustment reason only when the run does not use the organi
   fireEvent.change(
     within(modal).getByLabelText(
       messages["microbiology.ast.panelAdjustmentReason"],
+      { exact: false },
     ),
     { target: { value: "No default panel configured for this organism" } },
   );
@@ -875,11 +891,15 @@ it("starts from the organism's current default panel, not an older default assig
   const reason = messages["microbiology.ast.panelAdjustmentReason"];
   const panel = within(modal).getByLabelText(new RegExp(`^${t("panel")}`));
   expect(panel).toHaveValue("current");
-  expect(within(modal).queryByLabelText(reason)).not.toBeInTheDocument();
+  expect(
+    within(modal).queryByLabelText(reason, { exact: false }),
+  ).not.toBeInTheDocument();
   fireEvent.change(panel, {
     target: { value: "older" },
   });
-  expect(within(modal).getByLabelText(reason)).toBeInTheDocument();
+  expect(
+    within(modal).getByLabelText(reason, { exact: false }),
+  ).toBeInTheDocument();
 });
 
 it.each([
@@ -941,9 +961,12 @@ const resolveDiscordance = async (service) => {
     await screen.findByRole("button", { name: t("action.resolve") }),
   );
   const modal = screen.getByRole("dialog");
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Reference laboratory confirmed resistance" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Reference laboratory confirmed resistance" },
+    },
+  );
   const save = within(modal).getByRole("button", {
     name: t("save"),
     exact: true,
@@ -996,9 +1019,12 @@ it("cancels a run started by mistake with a recorded reason", async () => {
     name: t("action.cancel"),
   });
   expect(cancelRun).toBeDisabled();
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Started on the wrong isolate" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Started on the wrong isolate" },
+    },
+  );
   fireEvent.click(cancelRun);
   await waitFor(() =>
     expect(service.astAction).toHaveBeenCalledWith(
@@ -1025,9 +1051,12 @@ it("explains a run that can no longer be cancelled", async () => {
     await screen.findByRole("button", { name: t("action.cancel") }),
   );
   const modal = screen.getByRole("dialog");
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Started on the wrong isolate" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Started on the wrong isolate" },
+    },
+  );
   fireEvent.click(
     within(modal).getByRole("button", { name: t("action.cancel") }),
   );
