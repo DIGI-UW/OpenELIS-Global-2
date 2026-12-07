@@ -29,7 +29,24 @@ import DataTable from "react-data-table-component";
 import { Formik } from "formik";
 import { jpSet } from "../utils/JsonPath";
 import { requestFailed, serverMessage } from "../utils/requestOutcome";
+import ResultMultiSelect from "../common/multiSelect";
+import CascadingMultiSelect from "../common/cascadingMultiSelect";
 import config from "../../config.json";
+
+/** The names of a multi-select answer's selections, as Results shows them. */
+const selectionNames = (row) => {
+  try {
+    const ids = Object.values(JSON.parse(row.multiSelectResultValues || "{}"))
+      .flatMap((group) => String(group).split(","))
+      .filter(Boolean);
+    return (row.dictionaryResults || [])
+      .filter((option) => ids.includes(String(option.id)))
+      .map((option) => option.value)
+      .join(", ");
+  } catch {
+    return "";
+  }
+};
 
 /**
  * GenericSampleResults - Configurable result entry component for Generic Sample menu.
@@ -416,12 +433,20 @@ function GenericSampleResults({
       id: "result",
       name: intl.formatMessage({ id: "column.name.result" }),
       cell: (row) => {
-        if (
-          row.resultType === "D" ||
-          row.resultType === "M" ||
-          row.resultType === "C"
-        ) {
-          // Dictionary/Multi/Cascading - dropdown
+        if (row.resultType === "M" || row.resultType === "C") {
+          const SelectionControl =
+            row.resultType === "M" ? ResultMultiSelect : CascadingMultiSelect;
+          return (
+            <SelectionControl
+              id={"testResult" + row.id + ".multiSelectResultValues"}
+              name={"testResult[" + row.id + "].multiSelectResultValues"}
+              dictionaryValues={row.dictionaryResults || []}
+              value={row.multiSelectResultValues || "{}"}
+              onChange={(e) => handleResultChange(e, row.id)}
+            />
+          );
+        }
+        if (row.resultType === "D") {
           return (
             <Select
               id={"testResult" + row.id + ".resultValue"}
@@ -461,11 +486,12 @@ function GenericSampleResults({
         id: "currentResult",
         name: intl.formatMessage({ id: "column.name.currentResult" }),
         cell: (row) => {
+          if (row.resultType === "M" || row.resultType === "C") {
+            return selectionNames(row);
+          }
           // For dictionary/coded results, show the display text instead of the ID
           if (
-            (row.resultType === "D" ||
-              row.resultType === "M" ||
-              row.resultType === "C") &&
+            row.resultType === "D" &&
             row.resultValue &&
             row.dictionaryResults
           ) {

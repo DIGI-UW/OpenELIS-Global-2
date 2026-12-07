@@ -256,16 +256,39 @@ public abstract class PatientReport extends Report {
     }
 
     protected String convertToAlphaNumericDisplay(Sample currentSample) {
-        String displayAccesionNumber = "";
+        String accessionNumber = sampleService.getAccessionNumber(currentSample);
         if (AccessionFormat.ALPHANUM.toString()
                 .equals(ConfigurationProperties.getInstance().getPropertyValue(Property.AccessionFormat))) {
-            displayAccesionNumber = AlphanumAccessionValidator
-                    .convertAlphaNumLabNumForDisplay(sampleService.getAccessionNumber(currentSample).split("-")[0]);
-        } else {
-            // a sample's accession number has no sample item suffix, and may contain a dash
-            displayAccesionNumber = sampleService.getAccessionNumber(currentSample);
+            return AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(accessionNumber);
         }
-        return displayAccesionNumber;
+        return accessionNumber;
+    }
+
+    /**
+     * A referred test's row takes the order's details from the row of the test it
+     * was referred from: patient, site, dates and the order's own identifiers.
+     */
+    protected void copyParentData(ClinicalPatientData data, ClinicalPatientData parentData) {
+        data.setContactInfo(parentData.getContactInfo());
+        data.setSiteInfo(parentData.getSiteInfo());
+        data.setReceivedDate(parentData.getReceivedDate());
+        data.setDob(parentData.getDob());
+        data.setAge(parentData.getAge());
+        data.setGender(parentData.getGender());
+        data.setNationalId(parentData.getNationalId());
+        data.setPatientName(parentData.getPatientName());
+        data.setFirstName(parentData.getFirstName());
+        data.setLastName(parentData.getLastName());
+        data.setDept(parentData.getDept());
+        data.setCommune(parentData.getCommune());
+        data.setStNumber(parentData.getStNumber());
+        data.setSubjectNumber(parentData.getSubjectNumber());
+        data.setBillingNumber(parentData.getBillingNumber());
+        data.setLabOrderType(parentData.getLabOrderType());
+        data.setOrderDate(parentData.getOrderDate());
+        data.setContactTracingIndexName(parentData.getContactTracingIndexName());
+        data.setContactTracingIndexRecordNumber(parentData.getContactTracingIndexRecordNumber());
+        data.setAccessionNumber(parentData.getAccessionNumber());
     }
 
     public void setRequestParameters(ReportForm form) {
@@ -519,10 +542,8 @@ public abstract class PatientReport extends Report {
         }
 
         if (lowerNumber.length() != upperNumber.length()
-                || AccessionNumberUtil.correctFormat(lowerNumber,
-                        false) != IAccessionNumberValidator.ValidationResults.SUCCESS
-                || AccessionNumberUtil.correctFormat(lowerNumber,
-                        false) != IAccessionNumberValidator.ValidationResults.SUCCESS) {
+                || !(isInCurrentFormat(lowerNumber) && isInCurrentFormat(upperNumber)
+                        || isRecordedLabNumber(lowerNumber) && isRecordedLabNumber(upperNumber))) {
             add1LineErrorMessage("report.error.message.accession.not.valid");
             return false;
         }
@@ -534,6 +555,19 @@ public abstract class PatientReport extends Report {
         }
 
         return true;
+    }
+
+    private boolean isInCurrentFormat(String labNumber) {
+        return AccessionNumberUtil.correctFormat(labNumber,
+                false) == IAccessionNumberValidator.ValidationResults.SUCCESS;
+    }
+
+    /**
+     * Orders keep the lab number they were given, so a number in a format the site
+     * no longer uses is still a valid search when an order holds it.
+     */
+    private boolean isRecordedLabNumber(String labNumber) {
+        return sampleService.getSampleByAccessionNumber(labNumber) != null;
     }
 
     private List<Sample> findReportSamples(String lowerNumber, String upperNumber) {
