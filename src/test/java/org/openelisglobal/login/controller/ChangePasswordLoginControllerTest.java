@@ -80,6 +80,18 @@ public class ChangePasswordLoginControllerTest extends BaseWebContextSensitiveTe
     }
 
     @Test
+    public void changePassword_apiCallReusingCurrentPassword_returns401AndLeavesPasswordUnchanged() throws Exception {
+        mockMvc.perform(changePasswordRequest(CURRENT_PASSWORD, CURRENT_PASSWORD, true))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").value("login.error.password.reuse"));
+        Assert.assertTrue("original password must still be valid after password reuse is rejected",
+                loginService.getValidatedLogin("admin", CURRENT_PASSWORD).isPresent());
+        Assert.assertFalse("rejected password change must not alter the stored password",
+                loginService.getValidatedLogin("admin", NEW_PASSWORD).isPresent());
+    }
+
+    @Test
     public void changePassword_legacyWrongCurrentPassword_forwardsToJspWithoutRedirect() throws Exception {
         mockMvc.perform(changePasswordRequest("wrongPASS9!", NEW_PASSWORD, false)).andExpect(status().isOk())
                 .andExpect(forwardedUrl("/pages/common/formTemplate.jsp"));
