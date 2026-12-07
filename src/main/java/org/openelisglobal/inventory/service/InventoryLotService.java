@@ -59,6 +59,16 @@ public interface InventoryLotService extends BaseObjectService<InventoryLot, Lon
     InventoryLot getByBarcode(String barcode);
 
     /**
+     * Get lots by inventory item ID ordered FIFO (oldest receiptDate first).
+     */
+    List<InventoryLot> getLotsByItemFIFO(Long itemId);
+
+    /**
+     * Search active-item lots by lot number substring ordered FIFO.
+     */
+    List<InventoryLot> searchLotsByLotNumber(String query, int limit);
+
+    /**
      * Get lot by FHIR UUID
      */
     InventoryLot getByFhirUuid(String fhirUuid);

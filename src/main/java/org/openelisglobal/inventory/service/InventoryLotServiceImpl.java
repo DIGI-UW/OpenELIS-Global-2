@@ -206,6 +206,18 @@ public class InventoryLotServiceImpl extends AuditableBaseObjectServiceImpl<Inve
 
     @Override
     @Transactional(readOnly = true)
+    public List<InventoryLot> getLotsByItemFIFO(Long itemId) {
+        return inventoryLotDAO.getLotsByItemFIFO(itemId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InventoryLot> searchLotsByLotNumber(String query, int limit) {
+        return inventoryLotDAO.searchLotsByLotNumber(query, limit);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public InventoryLot getByFhirUuid(String fhirUuid) {
         return inventoryLotDAO.getByFhirUuid(fhirUuid);
     }
