@@ -1,10 +1,13 @@
 package org.openelisglobal.testconfiguration.controller.rest;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.HashMap;
+import java.util.Map;
 import javax.validation.Valid;
 import org.hibernate.HibernateException;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.common.controller.BaseController;
-import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
@@ -12,6 +15,7 @@ import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.testconfiguration.form.TestSectionRenameEntryForm;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
@@ -80,31 +84,39 @@ public class TestSectionRenameEntryRestController extends BaseController {
         String nameFrench = form.getNameFrench();
         String userId = getSysUserId(request);
 
-        updateTestSectionNames(testSectionId, nameEnglish, nameFrench, userId);
+        TestSection testSection;
+        try {
+            testSection = testSectionService.getTestSectionById(testSectionId);
+        } catch (ObjectNotFoundException e) {
+            testSection = null;
+        }
+        if (testSection == null) {
+            return refusal(HttpStatus.NOT_FOUND, "notFound", "No test section with this id.");
+        }
+
+        Localization name = testSection.getLocalization();
+        name.setEnglish(nameEnglish.trim());
+        name.setFrench(nameFrench.trim());
+        name.setSysUserId(userId);
+
+        try {
+            localizationService.update(name);
+        } catch (LIMSRuntimeException | HibernateException e) {
+            return saveFailure(e);
+        }
+
+        // Refresh Test Section names
+        DisplayListService.getInstance().getFreshList(DisplayListService.ListType.TEST_SECTION_ACTIVE);
 
         // return findForward(FWD_SUCCESS_INSERT, form);
         return ResponseEntity.ok(form);
     }
 
-    private void updateTestSectionNames(String testSectionId, String nameEnglish, String nameFrench, String userId) {
-        TestSection testSection = testSectionService.getTestSectionById(testSectionId);
-
-        if (testSection != null) {
-
-            Localization name = testSection.getLocalization();
-            name.setEnglish(nameEnglish.trim());
-            name.setFrench(nameFrench.trim());
-            name.setSysUserId(userId);
-
-            try {
-                localizationService.update(name);
-            } catch (HibernateException e) {
-                LogEvent.logDebug(e);
-            }
-        }
-
-        // Refresh Test Section names
-        DisplayListService.getInstance().getFreshList(DisplayListService.ListType.TEST_SECTION_ACTIVE);
+    private static ResponseEntity<Map<String, Object>> refusal(HttpStatus status, String error, String message) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("error", error);
+        body.put("message", message);
+        return ResponseEntity.status(status).body(body);
     }
 
     @Override
