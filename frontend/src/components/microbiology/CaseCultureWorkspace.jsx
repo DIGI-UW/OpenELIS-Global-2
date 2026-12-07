@@ -80,6 +80,7 @@ function CultureActionForm({
   onSave,
   onClose,
   saving,
+  error,
 }) {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
@@ -88,6 +89,21 @@ function CultureActionForm({
   const t = (key, values) =>
     intl.formatMessage({ id: `microbiology.culture.${key}` }, values);
   const [draft, setDraft] = useState(action.draft);
+  const timeField =
+    action.kind === "positive-time" || draft.outcome === "GROWTH"
+      ? "positiveAt"
+      : ["inoculate", "inoculated-time"].includes(action.kind)
+        ? "inoculatedAt"
+        : null;
+  const errorField =
+    {
+      MICROBIOLOGY_CULTURE_POSITIVE_TIME: "positiveAt",
+      MICROBIOLOGY_CULTURE_INOCULATED_TIME: "inoculatedAt",
+      MICROBIOLOGY_CULTURE_PARENT_TIME: "inoculatedAt",
+      MICROBIOLOGY_CULTURE_FIRST_READING_LOCK: "inoculatedAt",
+    }[error] === timeField
+      ? timeField
+      : null;
   const eligibleRows = rows.filter(
     (row) =>
       !row.receivedIsolate &&
@@ -206,6 +222,8 @@ function CultureActionForm({
             : undefined
       }
       max={type === "datetime-local" ? localTime() : undefined}
+      invalid={errorField === key}
+      invalidText={errorField === key ? t(error) : undefined}
       onChange={(e) => change(key, e.target.value)}
     />
   );
@@ -224,8 +242,16 @@ function CultureActionForm({
       !!draft.containerIdentifier?.trim() &&
       ((draft.notTracked && !tracked) || !!draft.lotId);
   if (action.kind === "reading") valid = !!draft.readingId;
+  const noteRequired =
+    action.kind === "extension" &&
+    !!draft.reasonId &&
+    draft.reasonId === options.extendReasonOtherId;
   if (action.kind === "extension")
-    valid = Number(draft.extendBy) > 0 && !!draft.unit && !!draft.reasonId;
+    valid =
+      Number(draft.extendBy) > 0 &&
+      !!draft.unit &&
+      !!draft.reasonId &&
+      (!noteRequired || !!draft.note?.trim());
   if (action.kind === "outcome")
     valid =
       !!draft.outcome &&
@@ -272,6 +298,9 @@ function CultureActionForm({
     >
       <Stack gap={5}>
         <OfflineNotice />
+        {error && !errorField && (
+          <InlineNotification kind="error" title={t(error)} hideCloseButton />
+        )}
         {action.kind === "inoculate" && (
           <>
             {action.chooseParent &&
@@ -409,7 +438,13 @@ function CultureActionForm({
           <MacroTextArea
             id="culture-note"
             context="MICROBIOLOGY_CULTURE_READING"
-            labelText={t("note")}
+            {...requiredProps(noteRequired)}
+            labelText={
+              <>
+                {t("note")}
+                <RequiredMarker required={noteRequired} />
+              </>
+            }
             value={draft.note || ""}
             maxLength={2000}
             onChange={(e) => change("note", e.target.value)}
@@ -995,7 +1030,7 @@ export default function CaseCultureWorkspace({
     <Stack gap={5}>
       <h2>{t("title")}</h2>
       {!options && !error && <InlineLoading description={t("loading")} />}
-      {error && (
+      {error && !action && (
         <InlineNotification kind="error" title={t(error)} hideCloseButton />
       )}
       {options && detail.canWrite && options.sources.length > 0 && (
@@ -1016,8 +1051,12 @@ export default function CaseCultureWorkspace({
           detail={detail}
           rows={rows}
           saving={saving}
+          error={error}
           onSave={save}
-          onClose={() => setAction(null)}
+          onClose={() => {
+            setAction(null);
+            setError("");
+          }}
         />
       )}
     </Stack>
