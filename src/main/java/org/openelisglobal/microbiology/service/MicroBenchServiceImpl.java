@@ -5,6 +5,7 @@ import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.form.*;
+import org.openelisglobal.microbiology.valueholder.MicroCaseFinalReleaseState;
 import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,7 +46,9 @@ public class MicroBenchServiceImpl implements MicroBenchService {
         result.page = Math.max(1, query.page);
         result.pageSize = Math.max(1, Math.min(100, query.pageSize));
         // Normalize filters and enforce the same unit boundary as the case worklist.
-        result.labUnits = workspace.search(query, actor).labUnits;
+        var eligibleUnits = search.getEligibleLabUnits().stream().map(IdValuePair::getId).toList();
+        result.labUnits = workspace.search(query, actor).labUnits.stream()
+                .filter(unit -> eligibleUnits.contains(unit.getId())).toList();
         Set<String> resultsUnits = access.permittedLabUnitIds(actor, Constants.ROLE_RESULTS);
         Set<String> validationUnits = access.permittedLabUnitIds(actor, Constants.ROLE_VALIDATION);
         Set<String> allowed = null;
@@ -118,6 +121,8 @@ public class MicroBenchServiceImpl implements MicroBenchService {
             var shell = workspace.get(caseId, actor);
             if (!labUnitId.equals(shell.labUnitId))
                 throw new org.springframework.security.access.AccessDeniedException("Case lab unit access required");
+            if (MicroCaseFinalReleaseState.FINAL_RELEASED.name().equals(shell.finalReleaseState))
+                continue;
             var cultureRows = cultures.getRows(caseId).stream().filter(row -> !row.receivedIsolate).toList();
             if (awaitingInoculation) {
                 var pending = row(shell, null, List.of(), actor, cultureRows);
@@ -207,8 +212,10 @@ public class MicroBenchServiceImpl implements MicroBenchService {
                         r.specimenType = s.getTypeOfSample() == null ? null : s.getTypeOfSample().getDescription();
                     });
         }
+        var testIds = new HashSet<String>();
         r.cultureTests = cultureAnalyses.stream().filter(a -> Objects.equals(r.sampleItemId, a.getSampleItem().getId()))
-                .map(a -> new IdValuePair(a.getTest().getId(), a.getTest().getName())).distinct().toList();
+                .filter(a -> testIds.add(a.getTest().getId()))
+                .map(a -> new IdValuePair(a.getTest().getId(), a.getTest().getName())).toList();
         return r;
     }
 

@@ -1,6 +1,7 @@
 package org.openelisglobal.labelpreset.controller;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
@@ -19,11 +21,18 @@ import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory;
+import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
+import org.openelisglobal.common.provider.validation.IAccessionNumberValidator;
+import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.labelpreset.controller.rest.LabelPresetRestController;
 import org.openelisglobal.labelpreset.form.LabelPresetForm;
 import org.openelisglobal.labelpreset.valueholder.BarcodeType;
 import org.openelisglobal.labelpreset.valueholder.LabelPreset;
+import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -90,6 +99,28 @@ public class LabelPresetRestControllerValidationTest extends BaseWebContextSensi
     @After
     public void tearDown() {
         cleanTestData();
+        if (originalAccessionFormat != null) {
+            ConfigurationProperties.getInstance().setPropertyValue(Property.AccessionFormat, originalAccessionFormat);
+            Mockito.reset(SpringContext.getBean(AccessionNumberValidatorFactory.class));
+        }
+    }
+
+    private String originalAccessionFormat;
+
+    /**
+     * Configures the site's lab number format; the test context's validator factory
+     * is a mock, so it answers with a validator of that format's prefix and length.
+     */
+    private void useLabNumbers(String format, String prefix, int maxLength) throws Exception {
+        if (originalAccessionFormat == null) {
+            originalAccessionFormat = ConfigurationProperties.getInstance().getPropertyValue(Property.AccessionFormat);
+        }
+        ConfigurationProperties.getInstance().setPropertyValue(Property.AccessionFormat, format);
+        IAccessionNumberValidator validator = Mockito.mock(IAccessionNumberValidator.class);
+        Mockito.when(validator.getPrefix()).thenReturn(prefix);
+        Mockito.when(validator.getMaxAccessionLength()).thenReturn(maxLength);
+        Mockito.when(SpringContext.getBean(AccessionNumberValidatorFactory.class)
+                .getValidator(AccessionFormat.valueOf(format))).thenReturn(validator);
     }
 
     private void cleanTestData() {
@@ -423,6 +454,90 @@ public class LabelPresetRestControllerValidationTest extends BaseWebContextSensi
                 .perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(form)))
                 .andExpect(status().isCreated()).andReturn();
         return JSON.readValue(result.getResponse().getContentAsString(), LabelPreset.class);
+    }
+
+    // ── OGC-1445: Code 128 bar width for a label width ──────────────────────
+
+    @Test
+    public void code128Fit_saysTheNarrowestLabelWhoseBarsPrint() throws Exception {
+        useLabNumbers("SITEYEARNUM", "DEV01", 20);
+        JsonNode narrow = code128Fit(40, true);
+        int minimumWidthMm = narrow.get("minimumWidthMm").asInt();
+
+        assertTrue(narrow.get("code").asText(), narrow.get("code").asText().matches("DEV01\\d{15}\\.1"));
+        assertEquals(0.25, narrow.get("minimumBarWidthMm").asDouble(), 0.0001);
+        assertEquals(false, narrow.get("fits").asBoolean());
+        assertTrue("bars on 40 mm are under the minimum", narrow.get("barWidthMm").asDouble() < 0.25);
+        assertTrue("the label it names is wider", minimumWidthMm > 40);
+        assertEquals(false, code128Fit(minimumWidthMm - 1, true).get("fits").asBoolean());
+        JsonNode atMinimum = code128Fit(minimumWidthMm, true);
+        assertEquals(true, atMinimum.get("fits").asBoolean());
+        assertTrue(atMinimum.get("barWidthMm").asDouble() >= 0.25);
+    }
+
+    @Test
+    public void code128Fit_aShortLabNumberFitsTheSameLabel() throws Exception {
+        useLabNumbers("YEARNUM_SIX", null, 8);
+        JsonNode shortNumber = code128Fit(40, true);
+
+        assertTrue(shortNumber.get("code").asText(), shortNumber.get("code").asText().matches("\\d{8}\\.1"));
+        assertEquals(true, shortNumber.get("fits").asBoolean());
+    }
+
+    @Test
+    public void code128Fit_anOrderLabelCarriesTheBareLabNumber() throws Exception {
+        useLabNumbers("SITEYEARNUM", "DEV01", 20);
+        JsonNode orderLabel = code128Fit(40, false);
+        JsonNode specimenLabel = code128Fit(40, true);
+
+        assertEquals(specimenLabel.get("code").asText(), orderLabel.get("code").asText() + ".1");
+        assertTrue("fewer characters print wider bars",
+                orderLabel.get("barWidthMm").asDouble() > specimenLabel.get("barWidthMm").asDouble());
+    }
+
+    @Test
+    public void code128Fit_refusesAWidthTheEditorRefuses() throws Exception {
+        mockMvc.perform(get(BASE_URL + "/code128Fit").param("widthMm", "4")).andExpect(status().isBadRequest());
+        mockMvc.perform(get(BASE_URL + "/code128Fit").param("widthMm", "201")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void containerCode128Fit_aContainerCodeIsTooLongForCode128AtAnySize() throws Exception {
+        JsonNode cryovial = containerCode128Fit(40, 15);
+        JsonNode largest = containerCode128Fit(200, 200);
+
+        assertTrue(cryovial.get("code").asText(),
+                cryovial.get("code").asText().matches("PLT-[0-9a-f-]{36}-[0-9a-f-]{36}"));
+        assertEquals(0.25, cryovial.get("minimumBarWidthMm").asDouble(), 0.0001);
+        assertEquals(false, cryovial.get("fits").asBoolean());
+        assertTrue("bars on 40 x 15 mm are under 0.05 mm", cryovial.get("barWidthMm").asDouble() < 0.05);
+        assertFalse("no label width reaches the minimum", cryovial.hasNonNull("minimumWidthMm"));
+        assertEquals(false, largest.get("fits").asBoolean());
+        assertTrue("a larger label prints wider bars",
+                largest.get("barWidthMm").asDouble() > cryovial.get("barWidthMm").asDouble());
+    }
+
+    @Test
+    public void containerCode128Fit_refusesASizeTheEditorRefuses() throws Exception {
+        for (String[] size : new String[][] { { "4", "15" }, { "201", "15" }, { "40", "4" }, { "40", "201" } }) {
+            mockMvc.perform(get(BASE_URL + "/containerCode128Fit").param("widthMm", size[0]).param("heightMm", size[1]))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(get(BASE_URL + "/containerCode128Fit").param("widthMm", "40"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private JsonNode containerCode128Fit(int widthMm, int heightMm) throws Exception {
+        MvcResult result = mockMvc.perform(get(BASE_URL + "/containerCode128Fit")
+                .param("widthMm", String.valueOf(widthMm)).param("heightMm", String.valueOf(heightMm)))
+                .andExpect(status().isOk()).andReturn();
+        return JSON.readTree(result.getResponse().getContentAsString());
+    }
+
+    private JsonNode code128Fit(int widthMm, boolean perSample) throws Exception {
+        MvcResult result = mockMvc.perform(get(BASE_URL + "/code128Fit").param("widthMm", String.valueOf(widthMm))
+                .param("perSample", String.valueOf(perSample))).andExpect(status().isOk()).andReturn();
+        return JSON.readTree(result.getResponse().getContentAsString());
     }
 
     private LabelPresetForm.FieldEntry fieldEntry(String key, boolean required, int order) {
