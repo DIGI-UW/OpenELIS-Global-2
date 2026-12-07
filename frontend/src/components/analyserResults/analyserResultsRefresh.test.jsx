@@ -382,4 +382,39 @@ describe("Analyzer results worklist", () => {
       expect.objectContaining({ kind: "success" }),
     );
   });
+
+  it("tells the reviewer to map a value that is not one of the test's answers", async () => {
+    worklist = { resultList: [row(2)], type: "Demo Analyzer" };
+    renderScreen();
+    await screen.findByText(/ACC2/);
+    fireEvent.click(document.getElementById("resultList2.isAccepted"));
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({
+        status: 200,
+        json: async () => ({
+          leftInReview: [
+            {
+              id: "2",
+              accessionNumber: "ACC2",
+              testName: "Test 2",
+              reason: "unknown_analyzer_result_value",
+            },
+          ],
+        }),
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("Save-btn"));
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "warning",
+          message: expect.stringMatching(
+            /ACC2 Test 2: its value is not one of the test's answers; map the value on the analyzer's mapping page/,
+          ),
+        }),
+      ),
+    );
+  });
 });
