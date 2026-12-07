@@ -13498,6 +13498,7 @@
   "microbiology.culture.MICROBIOLOGY_CULTURE_SOURCE": "Select a sample or aliquot belonging to this case.",
   "microbiology.culture.MICROBIOLOGY_CULTURE_INOCULATED_TIME": "Inoculated time must be between sample receipt and now.",
   "microbiology.culture.MICROBIOLOGY_CULTURE_NOTE": "Keep the note within 2,000 characters.",
+  "microbiology.culture.MICROBIOLOGY_CULTURE_NOTE_REQUIRED": "Enter a note when the reason is Other.",
   "microbiology.culture.MICROBIOLOGY_CULTURE_ACTION": "This culture action is unavailable.",
   "inventory.microbiologyMedium": "Microbiology medium",
   "inventory.trackLots": "Track lots",

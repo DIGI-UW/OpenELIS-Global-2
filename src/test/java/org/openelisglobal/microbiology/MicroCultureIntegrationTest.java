@@ -94,6 +94,7 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         ensureVocabulary("Culture reading", "Growth observed");
         ensureVocabulary("Culture quantity", "Scant");
         ensureVocabulary("Extend incubation reason", "Awaiting growth");
+        ensureVocabulary("Extend incubation reason", "Other");
         var unit = fixtures.createLabUnit();
         actor = writer(unit.getId());
         outsider = writer(fixtures.createLabUnit().getId());
@@ -186,7 +187,7 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
             value.setDictionaryCategory(category);
             value.setDictEntry(entry);
             value.setIsActive("Y");
-            value.setSortOrder(1);
+            value.setSortOrder(dictionaries.getDictionaryEntriesByCategoryId(category.getId()).size() + 1);
             value.setSysUserId("1");
             dictionaries.insert(value);
         }
@@ -681,6 +682,36 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         assertEquals(2, loaded.extensions.size());
         assertEquals(row.inoculatedAt, loaded.inoculatedAt);
         assertEquals(72 * 3600000L, loaded.incubationEnds.getTime() - loaded.inoculatedAt.getTime());
+    }
+
+    @Test
+    public void otherExtensionReasonRequiresANote() {
+        var row = create();
+        String other = dictionaries.getDictionaryEntryByNameAndCategoryName("Other", "Extend incubation reason")
+                .getId();
+        var r = new MicroCultureRequestForm();
+        r.extendBy = new BigDecimal("12");
+        r.unit = "HOURS";
+        r.reasonId = other;
+        rejects(() -> service.act(microCase.getId(), row.id, "extension", r, actor),
+                "MICROBIOLOGY_CULTURE_NOTE_REQUIRED");
+        r.note = "   ";
+        rejects(() -> service.act(microCase.getId(), row.id, "extension", r, actor),
+                "MICROBIOLOGY_CULTURE_NOTE_REQUIRED");
+        assertTrue(reload().get(0).extensions.isEmpty());
+
+        r.note = "Plate cracked, re-streaked";
+        service.act(microCase.getId(), row.id, "extension", r, actor);
+        var stored = reload().get(0).extensions;
+        assertEquals(1, stored.size());
+        assertEquals(other, stored.get(0).reasonId());
+        assertEquals("Plate cracked, re-streaked", stored.get(0).note());
+    }
+
+    @Test
+    public void optionsNameTheOtherExtensionReason() {
+        assertEquals(dictionaries.getDictionaryEntryByNameAndCategoryName("Other", "Extend incubation reason").getId(),
+                service.getOptions(microCase.getId()).extendReasonOtherId);
     }
 
     @Test
