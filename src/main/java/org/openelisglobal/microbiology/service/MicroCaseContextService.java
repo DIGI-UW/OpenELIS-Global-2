@@ -137,8 +137,8 @@ public class MicroCaseContextService {
             requireEnvironmental(sibling);
         }
         if (!Objects.equals(programId, c.getProgramId())) {
-            record(c.getId(), "PROGRAM_CHANGED_REEXPORT_REQUIRED", c.getProgramId(), programId == null ? "" : programId,
-                    actor);
+            record(c.getId(), "PROGRAM_CHANGED_REEXPORT_REQUIRED", programName(c.getProgramId()),
+                    programName(programId), actor);
             c.setProgramId(programId);
             c.setSysUserId(actor);
             cases.update(c);
@@ -157,6 +157,11 @@ public class MicroCaseContextService {
             order.setSysUserId(actor);
             samples.update(order);
         }
+    }
+
+    private String programName(String programId) {
+        var program = programId == null ? null : programs.get(programId);
+        return program == null ? "" : program.getProgramName();
     }
 
     private void requireEnvironmental(MicroCase c) {
