@@ -9,4 +9,7 @@ public interface AnalysisReviewSignOffDAO extends BaseDAO<AnalysisReviewSignOff,
 
     /** Every signature on the analyses, superseded ones included, oldest first. */
     List<AnalysisReviewSignOff> findByAnalysisIds(Collection<Integer> analysisIds);
+
+    /** Every sign-off recorded under the e-signatures, superseded ones included. */
+    List<AnalysisReviewSignOff> findByElectronicSignatureIds(Collection<Long> signatureIds);
 }
