@@ -96,6 +96,10 @@ public class NotificationTriggerDispatcherTest {
             String phiValue = "PHI_SECRET_" + identifyingToken;
             assertFalse("Subject leaked " + identifyingToken, request.getSubject().contains(phiValue));
             assertFalse("Message leaked " + identifyingToken, request.getMessage().contains(phiValue));
+            assertFalse("Subject kept the placeholder for " + identifyingToken,
+                    request.getSubject().contains("[" + identifyingToken + "]"));
+            assertFalse("Message kept the placeholder for " + identifyingToken,
+                    request.getMessage().contains("[" + identifyingToken + "]"));
             assertFalse("Template variables kept key " + identifyingToken,
                     request.getTemplateVariables().containsKey(identifyingToken));
             assertFalse("Template variables leaked value for " + identifyingToken,

@@ -107,6 +107,9 @@ public class NotificationTriggerDispatcher {
             return NotificationPayload.of("", "");
         }
         Map<String, String> safeVariables = withoutIdentifyingTokens(context.getVariables());
+        for (String token : EventVariableRegistry.IDENTIFYING_TOKENS) {
+            safeVariables.put(token, "");
+        }
         String subject = substitute(template.getSubjectTemplate(), safeVariables);
         String message = substitute(template.getMessageTemplate(), safeVariables);
         return NotificationPayload.of(subject, message);
