@@ -710,6 +710,28 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void undoAcceptsAnExtensionRecordedJustBeforeAMillisecondTicks() throws Exception {
+        var row = create();
+        var request = new MicroBenchRequestForm();
+        request.action = "EXTEND";
+        request.culture = new MicroCultureRequestForm();
+        request.culture.reasonId = code("Extend incubation reason", 0);
+        Object target = org.springframework.test.util.AopTestUtils.getTargetObject(service);
+        Instant lateInMillisecond = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).plusNanos(999_600);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "clock",
+                java.time.Clock.fixed(lateInMillisecond, java.time.ZoneOffset.UTC));
+        try {
+            var reply = bench().apply(request, selection(row.id), actor);
+            em.flush();
+            em.clear();
+            bench().undo(microCase.getId(), reply.actionId, actor);
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "clock", java.time.Clock.systemUTC());
+        }
+        assertEquals(row.incubationEnds, reload().get(0).incubationEnds);
+    }
+
+    @Test
     public void batchExtensionIncludesGrowthButSkipsCompletedNegativeCultures() throws Exception {
         var row = create();
         service.inoculate(microCase.getId(), request(), actor);
