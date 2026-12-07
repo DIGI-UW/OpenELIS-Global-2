@@ -68,4 +68,11 @@ public interface EffectiveTestStatusService {
      * rule.
      */
     boolean isLabUnitInactive(TestSection testSection);
+
+    /**
+     * Why a NEW analysis of this test cannot be created, in words the user can act
+     * on: the test itself is inactive, or its lab unit is (OGC-1415). Ask only
+     * after {@link #isEffectivelyActive(Test)} said no.
+     */
+    String notOrderableReason(Test test);
 }
