@@ -3,7 +3,7 @@ package org.openelisglobal.config.task;
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.parser.DataFormatException;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
-import ca.uhn.fhir.rest.server.exceptions.UnprocessableEntityException;
+import ca.uhn.fhir.rest.server.exceptions.BaseServerResponseException;
 import jakarta.annotation.PostConstruct;
 import java.net.URI;
 import java.util.Arrays;
@@ -92,6 +92,38 @@ public class RegisterFhirHooksTask {
             return;
         }
 
+        try {
+            registerSubscriptions();
+        } catch (BaseServerResponseException | DataFormatException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "startTask",
+                    "the FHIR subscriptions for " + fhirSubscriber.get() + " could not be registered on the local FHIR"
+                            + " store " + localFhirStorePath + " (" + describe(e) + "). OpenELIS starts without them;"
+                            + " the scheduled export to the subscriber still runs. Restart once the store answers.");
+            LogEvent.logError(e);
+        }
+
+        DataExportTask dataExportTask = dataExportTaskService.getDAO().findByEndpoint(fhirSubscriber.get())
+                .orElse(new DataExportTask());
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Server-Name", ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName));
+        headers.put("Server-Code", ConfigurationProperties.getInstance().getPropertyValue(Property.SiteCode));
+
+        dataExportTask.setFhirResources(Arrays.asList(fhirSubscriptionResources).stream().map(ResourceType::fromCode)
+                .collect(Collectors.toList()));
+        dataExportTask.setHeaders(headers);
+        dataExportTask.setMaxDataExportInterval(backupInterval); // minutes
+        dataExportTask.setDataRequestAttemptTimeout(backupTimeout); // seconds // currently unused
+        dataExportTask.setEndpoint(fhirSubscriber.get());
+        dataExportTaskService.getDAO().save(dataExportTask);
+    }
+
+    /**
+     * Replaces this server's subscriptions on the local FHIR store. A store that
+     * answers an error or cannot be reached throws, and the caller logs it: the
+     * subscriptions are a push optimisation over the scheduled export, so they must
+     * never keep OpenELIS from starting.
+     */
+    private void registerSubscriptions() {
         IGenericClient fhirClient = fhirUtil.getFhirClient(localFhirStorePath);
 
         removeOldSubscription();
@@ -109,28 +141,16 @@ public class RegisterFhirHooksTask {
 
             subscriptionBundle.addEntry(bundleEntry);
         }
-        try {
-            Bundle returnedBundle = fhirClient.transaction().withBundle(subscriptionBundle).encodedJson().execute();
-            LogEvent.logDebug(this.getClass().getSimpleName(), "startTask", "subscription bundle returned:\n"
-                    + fhirContext.newJsonParser().encodeResourceToString(returnedBundle));
-        } catch (UnprocessableEntityException | DataFormatException e) {
-            LogEvent.logError("error while communicating subscription bundle to " + localFhirStorePath + " for "
-                    + fhirSubscriber.get(), e);
+        Bundle returnedBundle = fhirClient.transaction().withBundle(subscriptionBundle).encodedJson().execute();
+        LogEvent.logDebug(this.getClass().getSimpleName(), "registerSubscriptions",
+                "subscription bundle returned:\n" + fhirContext.newJsonParser().encodeResourceToString(returnedBundle));
+    }
+
+    private static String describe(RuntimeException e) {
+        if (e instanceof BaseServerResponseException && ((BaseServerResponseException) e).getStatusCode() > 0) {
+            return "HTTP " + ((BaseServerResponseException) e).getStatusCode() + ": " + e.getMessage();
         }
-
-        DataExportTask dataExportTask = dataExportTaskService.getDAO().findByEndpoint(fhirSubscriber.get())
-                .orElse(new DataExportTask());
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Server-Name", ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName));
-        headers.put("Server-Code", ConfigurationProperties.getInstance().getPropertyValue(Property.SiteCode));
-
-        dataExportTask.setFhirResources(Arrays.asList(fhirSubscriptionResources).stream().map(ResourceType::fromCode)
-                .collect(Collectors.toList()));
-        dataExportTask.setHeaders(headers);
-        dataExportTask.setMaxDataExportInterval(backupInterval); // minutes
-        dataExportTask.setDataRequestAttemptTimeout(backupTimeout); // seconds // currently unused
-        dataExportTask.setEndpoint(fhirSubscriber.get());
-        dataExportTaskService.getDAO().save(dataExportTask);
+        return e.getMessage();
     }
 
     private void removeOldSubscription() {

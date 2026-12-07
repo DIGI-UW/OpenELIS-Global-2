@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
+import ca.uhn.fhir.rest.client.exceptions.FhirClientConnectionException;
+import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import java.util.Optional;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Subscription;
@@ -92,6 +94,46 @@ public class RegisterFhirHooksTaskTest {
         task.startTask();
         verifyZeroInteractions(fhir);
         verify(exports.getDAO(), never()).save(any());
+    }
+
+    @Test
+    public void aStoreAnsweringAServerErrorDoesNotStopStartupAndTheExportIsStillScheduled() {
+        var query = client.search().forResource(Subscription.class)
+                .where(any(ca.uhn.fhir.rest.gclient.ICriterion.class));
+        doThrow(new InternalErrorException("HSEARCH600016: Unable to index entity")).when(query).execute();
+        ReflectionTestUtils.setField(task, "fhirSubscriber", Optional.of("https://partner.example/fhir/"));
+
+        task.startTask();
+
+        ArgumentCaptor<DataExportTask> job = ArgumentCaptor.forClass(DataExportTask.class);
+        verify(exports.getDAO()).save(job.capture());
+        assertEquals("https://partner.example/fhir/", job.getValue().getEndpoint());
+    }
+
+    @Test
+    public void anUnreachableStoreDoesNotStopStartupAndTheExportIsStillScheduled() {
+        var query = client.search().forResource(Subscription.class)
+                .where(any(ca.uhn.fhir.rest.gclient.ICriterion.class));
+        doThrow(new FhirClientConnectionException("Connection refused")).when(query).execute();
+        ReflectionTestUtils.setField(task, "fhirSubscriber", Optional.of("https://partner.example/fhir/"));
+
+        task.startTask();
+
+        verify(exports.getDAO()).save(any(DataExportTask.class));
+    }
+
+    @Test
+    public void aRegistrationTheStoreRefusesDoesNotStopStartup() {
+        ca.uhn.fhir.rest.gclient.ITransactionTyped<Bundle> failing = mock(
+                ca.uhn.fhir.rest.gclient.ITransactionTyped.class, RETURNS_SELF);
+        doReturn(new Bundle()).doThrow(new InternalErrorException("HTTP 500")).when(failing).execute();
+        when(client.transaction().withBundle(any(Bundle.class))).thenReturn(failing);
+        ReflectionTestUtils.setField(task, "fhirSubscriber", Optional.of("https://partner.example/fhir/"));
+
+        task.startTask();
+
+        verify(failing, times(2)).execute();
+        verify(exports.getDAO()).save(any(DataExportTask.class));
     }
 
     private void assertDestination(String endpoint) {
