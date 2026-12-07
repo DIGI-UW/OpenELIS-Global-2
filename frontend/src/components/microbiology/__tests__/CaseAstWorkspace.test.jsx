@@ -151,6 +151,18 @@ it("starts a manual override with no interpretation chosen", async () => {
     ),
   );
 });
+it("marks an override's reason as required", async () => {
+  show(workspace("IN_PROGRESS"));
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: t("action.override") }))[0],
+  );
+  const modal = screen.getByRole("dialog");
+  const reason = modal.querySelector("#ast-reason");
+  expect(reason).toHaveAttribute("aria-required", "true");
+  expect(
+    modal.querySelector('label[for="ast-reason"] .requiredlabel'),
+  ).not.toBeNull();
+});
 it("each AST run shows its Run QC", async () => {
   const service = {
     getAstWorkspace: vi.fn().mockResolvedValue(workspace()),
