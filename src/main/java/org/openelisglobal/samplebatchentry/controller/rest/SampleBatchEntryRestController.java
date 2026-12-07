@@ -168,6 +168,10 @@ public class SampleBatchEntryRestController extends BaseController {
             saveErrors(result);
             request.setAttribute(ALLOW_EDITS_KEY, "false");
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(buildErrorBody(result));
+        } catch (IllegalArgumentException e) {
+            result.reject("order.save.refused", e.getMessage());
+            saveErrors(result);
+            return ResponseEntity.badRequest().body(buildErrorBody(result));
         }
 
         redirectAttributes.addFlashAttribute(FWD_SUCCESS, true);
