@@ -10,6 +10,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.CsvParsingUtil;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
@@ -245,17 +247,22 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
 
     private void updateStandardFromCsv(ComplianceStandard standard, String[] values, Map<String, Integer> columnIndices,
             Map<String, Integer> localizationColumns) {
+        boolean creating = standard.getId() == null;
+        BiConsumer<String, Consumer<String>> column = (name, setter) -> {
+            Integer index = columnIndices.get(name);
+            if (index != null || creating) {
+                setter.accept(ComplianceCsvUtil.getValueOrEmpty(values, index));
+            }
+        };
 
-        standard.setName(ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("name")));
-        standard.setRegulationNumber(ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("regulationnumber")));
-        standard.setIssuingBody(ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("issuingbody")));
-        standard.setVersion(ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("version")));
-        standard.setCountryRegion(ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("countryregion")));
-        standard.setDescription(ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("description")));
-        standard.setRegulatoryContext(
-                ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("regulatorycontext")));
-        standard.setEnforcementAuthority(
-                ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("enforcementauthority")));
+        column.accept("name", standard::setName);
+        column.accept("regulationnumber", standard::setRegulationNumber);
+        column.accept("issuingbody", standard::setIssuingBody);
+        column.accept("version", standard::setVersion);
+        column.accept("countryregion", standard::setCountryRegion);
+        column.accept("description", standard::setDescription);
+        column.accept("regulatorycontext", standard::setRegulatoryContext);
+        column.accept("enforcementauthority", standard::setEnforcementAuthority);
         // Only touch sampleTypes when the column is actually present in the
         // CSV — calling the setter clears the join-table collection, which
         // would silently wipe out admin-configured sample types on update.
@@ -263,7 +270,7 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
         if (sampleTypesIdx != null) {
             standard.setApplicableSampleTypes(ComplianceCsvUtil.getValueOrEmpty(values, sampleTypesIdx));
         }
-        standard.setSupersededById(ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("supersededbyid")));
+        column.accept("supersededbyid", standard::setSupersededById);
 
         setDateField(standard, "effectiveDate", values, columnIndices.get("effectivedate"));
         // Accept both column-name conventions: the entity property is expiryDate
@@ -274,26 +281,23 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
         }
         setDateField(standard, "expiryDate", values, expiryIdx);
 
-        // Handle status
-        String statusStr = ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("status"));
-        if (!statusStr.isEmpty()) {
-            try {
-                standard.setStatus(ComplianceStandard.ComplianceStandardStatus.valueOf(statusStr.toUpperCase()));
-            } catch (IllegalArgumentException e) {
-                LogEvent.logWarn(this.getClass().getSimpleName(), "updateStandardFromCsv",
-                        "Invalid status value: " + statusStr + ", defaulting to ACTIVE");
-                standard.setStatus(ComplianceStandard.ComplianceStandardStatus.ACTIVE);
+        if (creating || columnIndices.containsKey("status")) {
+            String statusStr = ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("status"));
+            ComplianceStandard.ComplianceStandardStatus status = ComplianceStandard.ComplianceStandardStatus.ACTIVE;
+            if (!statusStr.isEmpty()) {
+                try {
+                    status = ComplianceStandard.ComplianceStandardStatus.valueOf(statusStr.toUpperCase());
+                } catch (IllegalArgumentException e) {
+                    LogEvent.logWarn(this.getClass().getSimpleName(), "updateStandardFromCsv",
+                            "Invalid status value: " + statusStr + ", defaulting to ACTIVE");
+                }
             }
-        } else {
-            standard.setStatus(ComplianceStandard.ComplianceStandardStatus.ACTIVE);
+            standard.setStatus(status);
         }
 
-        // Handle isPreSeeded boolean
         String preSeededStr = ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("ispreseeded"));
         if ("true".equalsIgnoreCase(preSeededStr) || "1".equals(preSeededStr) || "yes".equalsIgnoreCase(preSeededStr)) {
             standard.setIsPreSeeded(true);
-        } else {
-            standard.setIsPreSeeded(false);
         }
 
         // Generate UUID if not set
