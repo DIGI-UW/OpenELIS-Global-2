@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -254,8 +255,10 @@ describe("EqaAndNoPatientSection", () => {
     await user.click(await findSchemeSelector());
     await user.click(screen.getByRole("option", { name: "WHO Malaria (WHO)" }));
 
-    expect(applied()).toEqual(
-      expect.objectContaining({ eqaProgramId: "7", eqaCycleId: "" }),
+    await waitFor(() =>
+      expect(applied()).toEqual(
+        expect.objectContaining({ eqaProgramId: "7", eqaCycleId: "" }),
+      ),
     );
   });
 
