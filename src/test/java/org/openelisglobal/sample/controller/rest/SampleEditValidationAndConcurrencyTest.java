@@ -48,10 +48,12 @@ import org.springframework.validation.Errors;
 public class SampleEditValidationAndConcurrencyTest {
 
     private Object originalFactory;
+    private Object originalMessageUtil;
 
     @Before
     public void setUp() {
         originalFactory = ReflectionTestUtils.getField(SpringContext.class, "factory");
+        originalMessageUtil = ReflectionTestUtils.getField(MessageUtil.class, "instance");
         AutowireCapableBeanFactory factory = mock(AutowireCapableBeanFactory.class);
         IStatusService statusService = mock(IStatusService.class);
         when(statusService.getStatusID(any(org.openelisglobal.common.services.StatusService.AnalysisStatus.class)))
@@ -69,6 +71,7 @@ public class SampleEditValidationAndConcurrencyTest {
     @After
     public void tearDown() {
         ReflectionTestUtils.setField(SpringContext.class, "factory", originalFactory);
+        ReflectionTestUtils.setField(MessageUtil.class, "instance", originalMessageUtil);
     }
 
     @Test
