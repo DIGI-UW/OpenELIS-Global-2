@@ -88,12 +88,12 @@ public class NotificationRestControllerSecurityTest extends SecuritySliceMockMvc
     public void sendNotification() throws Exception {
         assertRoleAccess(
                 post("/rest/notification/1").contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"test\"}"),
-                HttpStatus.NOT_FOUND, "ADMIN");
+                HttpStatus.OK, "ADMIN");
     }
 
     @Test
     public void subscriptionDetails() throws Exception {
-        assertAuthenticatedAccess(get("/rest/notification/pnconfig"), HttpStatus.NOT_FOUND);
+        assertAuthenticatedAccess(get("/rest/notification/pnconfig"), HttpStatus.OK);
     }
 
     @Test
