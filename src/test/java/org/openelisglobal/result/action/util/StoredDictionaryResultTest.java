@@ -65,6 +65,28 @@ public class StoredDictionaryResultTest {
         verify(service, never()).getDataForId(anyString());
     }
 
+    /**
+     * OGC-1239: a test configured with the same answer twice (two test_result rows
+     * naming one dictionary entry) listed that answer twice on Results and
+     * Validation, under one key, before any result was entered and after.
+     */
+    @Test
+    public void anAnswerConfiguredTwiceIsOfferedOnce() {
+        DictionaryService service = dictionaryWith("1103", "Negative");
+        List<IdValuePair> configured = activeOptions();
+        configured.add(new IdValuePair("1100", "Positive +"));
+        configured.add(new IdValuePair("821", "Negative"));
+
+        List<IdValuePair> beforeEntry = StoredDictionaryResult.withStoredValue(new ArrayList<>(configured), null,
+                service);
+        List<IdValuePair> afterEntry = StoredDictionaryResult.withStoredValue(new ArrayList<>(configured),
+                result("1100", "D"), service);
+
+        for (List<IdValuePair> options : List.of(beforeEntry, afterEntry)) {
+            assertEquals(List.of("0", "821", "1100"), options.stream().map(IdValuePair::getId).toList());
+        }
+    }
+
     @Test
     public void aNonSelectListResultOrANonSelectListTestIsLeftAlone() {
         DictionaryService service = dictionaryWith("820", "Positive");
