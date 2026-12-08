@@ -162,6 +162,8 @@ const OrderWorkflowLayout = ({
     rangeNotApplied,
     sampleCheckEnabled,
     progress,
+    awaitingAddressedOrder,
+    addressedOrderMissing,
   } = useOrderContext();
   const currentLabNumber = labNumber || orderData?.sampleOrderItems?.labNo;
 
@@ -289,10 +291,32 @@ const OrderWorkflowLayout = ({
             />
           )}
 
-          {/* Persistent Order Context Card */}
-          {(labNumber || orderData?.sampleOrderItems?.labNo) && (
-            <OrderContextCard className="order-context-section" />
+          {awaitingAddressedOrder && (
+            <InlineLoading
+              className="order-content-section"
+              description={intl.formatMessage(
+                { id: "order.loading.addressed" },
+                { labNumber: awaitingAddressedOrder },
+              )}
+            />
           )}
+
+          {addressedOrderMissing && (
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              className="order-content-section"
+              title={intl.formatMessage({ id: "order.load.error" })}
+              subtitle={addressedOrderMissing}
+            />
+          )}
+
+          {/* Persistent Order Context Card */}
+          {!awaitingAddressedOrder &&
+            (labNumber || orderData?.sampleOrderItems?.labNo) && (
+              <OrderContextCard className="order-context-section" />
+            )}
 
           {rangeNotApplied?.labNumber &&
             rangeNotApplied.labNumber === currentLabNumber && (
@@ -307,14 +331,16 @@ const OrderWorkflowLayout = ({
           <MicroCasesOpened />
 
           {/* Main Content Area */}
-          <div
-            className={`order-content-section ${isReadOnly && !isEditMode ? "readonly-mode" : ""}`}
-          >
-            {children}
-          </div>
+          {!awaitingAddressedOrder && (
+            <div
+              className={`order-content-section ${isReadOnly && !isEditMode ? "readonly-mode" : ""}`}
+            >
+              {children}
+            </div>
+          )}
 
           {/* To continue checklist (FR-A9) and the footer (FR-A1) */}
-          {showSaveButtons && (
+          {showSaveButtons && !awaitingAddressedOrder && (
             <div className="order-navigation-section">
               {!(isReadOnly && !isEditMode) && (
                 <ToContinueChecklist

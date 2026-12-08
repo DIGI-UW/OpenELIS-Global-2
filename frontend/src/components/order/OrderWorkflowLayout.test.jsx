@@ -2,7 +2,7 @@ import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import userEvent from "@testing-library/user-event";
 import messages from "../../languages/en.json";
 
@@ -63,6 +63,37 @@ const renderLayout = () =>
       </OrderWorkflowLayout>
     </IntlProvider>,
   );
+
+describe("a step opened on an order the address names", () => {
+  afterEach(() => {
+    orderContextValue.awaitingAddressedOrder = "";
+    orderContextValue.addressedOrderMissing = "";
+  });
+
+  it("shows the order loading instead of a form that could be typed into", () => {
+    orderContextValue.awaitingAddressedOrder = "DEV01260000000000394";
+    renderLayout();
+    expect(
+      screen.getByText("Loading order DEV01260000000000394..."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("form")).not.toBeInTheDocument();
+  });
+
+  it("shows the form once the order is in place", () => {
+    orderContextValue.awaitingAddressedOrder = "";
+    renderLayout();
+    expect(screen.getByText("form")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load order")).not.toBeInTheDocument();
+  });
+
+  it("says the order it names could not be loaded, rather than show a blank order silently", () => {
+    orderContextValue.addressedOrderMissing = "DEV01260000000000999";
+    renderLayout();
+    expect(screen.getByText("Failed to load order")).toBeInTheDocument();
+    expect(screen.getByText("DEV01260000000000999")).toBeInTheDocument();
+    expect(screen.getByText("form")).toBeInTheDocument();
+  });
+});
 
 describe("the state after the entry step saves", () => {
   beforeEach(() => {
