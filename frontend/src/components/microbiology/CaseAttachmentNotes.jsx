@@ -40,9 +40,16 @@ export default function CaseAttachmentNotes({
     setBusy(true);
     setError(false);
     try {
-      await service.addNote(detail.id, text, external, targetType, targetId);
+      const saved = await service.addNote(
+        detail.id,
+        text,
+        external,
+        targetType,
+        targetId,
+      );
       setText("");
-      await onSaved?.();
+      setExternal(false);
+      onSaved?.(saved);
     } catch {
       setError(true);
     } finally {

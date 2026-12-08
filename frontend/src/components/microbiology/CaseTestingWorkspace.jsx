@@ -482,16 +482,7 @@ export default function CaseTestingWorkspace({
       timeline={timeline}
       targetType={targetType}
       targetId={targetId}
-      onSaved={() =>
-        service
-          .getTimeline(detail.id)
-          .then((history) => {
-            if (mounted.current) setTimeline(history);
-          })
-          .catch(() => {
-            if (mounted.current) setError(true);
-          })
-      }
+      onSaved={(saved) => setTimeline((previous) => [...previous, saved])}
     />
   );
   const refreshTesting = () => {
