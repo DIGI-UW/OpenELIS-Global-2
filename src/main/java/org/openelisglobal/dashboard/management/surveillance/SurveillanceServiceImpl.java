@@ -100,7 +100,8 @@ public class SurveillanceServiceImpl implements SurveillanceService {
             Set<String> antibioticCodes = codes((String) row[5]);
             Set<String> organismIds = new HashSet<>();
             for (Object[] organism : organisms) {
-                if (organismCodes.contains(lower(organism[1])) || (group != null && group.equals(lower(organism[2])))) {
+                if (organismCodes.contains(lower(organism[1])) || organismCodes.contains(lower(organism[3]))
+                        || (group != null && group.equals(lower(organism[2])))) {
                     organismIds.add((String) organism[0]);
                 }
             }
