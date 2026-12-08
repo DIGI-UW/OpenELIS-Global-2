@@ -13,6 +13,7 @@ import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroCaseStatus;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
@@ -72,7 +73,23 @@ public class PatientReportCaseProgramTest extends BaseWebContextSensitiveTest {
         assertEquals("Antenatal clinic", printedProgram(specimen));
     }
 
-    private void caseOn(Sample order, String programName, String createdAt) {
+    @Test
+    public void aRejectedOrCancelledCaseDoesNotPrintItsProgram() {
+        SampleItem specimen = fixtures.createSampleWithSampleItem("PRG");
+        Sample order = specimen.getSample();
+        caseOn(order, "Routine Testing", "2026-12-01 08:00:00");
+        MicroCase rejected = caseOn(order, "Surveillance", "2026-12-01 09:00:00");
+        rejected.setStatus(MicroCaseStatus.REJECTED);
+        cases.update(rejected);
+        MicroCase cancelled = caseOn(order, "Outbreak response", "2026-12-01 10:00:00");
+        cancelled.setStatus(MicroCaseStatus.CANCELLED);
+        cases.update(cancelled);
+        em.flush();
+
+        assertEquals("Routine Testing", printedProgram(specimen));
+    }
+
+    private MicroCase caseOn(Sample order, String programName, String createdAt) {
         Program program = new Program();
         program.setCode("PRG_" + UUID.randomUUID().toString().substring(0, 8));
         program.setProgramName(programName);
@@ -84,6 +101,7 @@ public class PatientReportCaseProgramTest extends BaseWebContextSensitiveTest {
         microCase.setCreatedAt(Timestamp.valueOf(createdAt));
         cases.insert(microCase);
         em.flush();
+        return microCase;
     }
 
     private String printedProgram(SampleItem specimen) {

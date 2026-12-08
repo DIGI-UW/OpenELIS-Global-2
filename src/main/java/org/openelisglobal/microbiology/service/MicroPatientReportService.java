@@ -230,9 +230,9 @@ public class MicroPatientReportService {
     }
 
     public String programNames(String sampleId) {
-        String names = cases.getByOrder(sampleId).stream().map(MicroCase::getProgramId).filter(Objects::nonNull)
-                .map(id -> programs.get(id).getProgramName()).distinct()
-                .collect(java.util.stream.Collectors.joining(", "));
+        String names = cases.getByOrder(sampleId).stream().filter(c -> c.getStatus() == MicroCaseStatus.ACTIVE)
+                .map(MicroCase::getProgramId).filter(Objects::nonNull).map(id -> programs.get(id).getProgramName())
+                .distinct().collect(java.util.stream.Collectors.joining(", "));
         return names.isEmpty() ? null : names;
     }
 
