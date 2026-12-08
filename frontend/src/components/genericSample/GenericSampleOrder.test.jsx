@@ -11,6 +11,7 @@ import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
 import messages from "../../languages/en.json";
 import GenericSampleOrder from "./GenericSampleOrder";
+import { postToOpenElisServerJsonResponse } from "../utils/Utils";
 import { ConfigurationContext, NotificationContext } from "../layout/Layout";
 
 vi.mock("../utils/Utils", async (importOriginal) => {
@@ -72,7 +73,7 @@ describe("GenericSampleOrder — notebook picker", () => {
   });
 });
 
-const renderOrder = () =>
+const renderOrder = (props = {}) =>
   render(
     <MemoryRouter>
       <ConfigurationContext.Provider
@@ -85,7 +86,7 @@ const renderOrder = () =>
           }}
         >
           <IntlProvider locale="en" messages={messages}>
-            <GenericSampleOrder />
+            <GenericSampleOrder {...props} />
           </IntlProvider>
         </NotificationContext.Provider>
       </ConfigurationContext.Provider>
@@ -128,5 +129,90 @@ describe("GenericSampleOrder — sample type and unit of measure", () => {
     expect(optionsOf(sampleType)).toEqual(["Sérum"]);
     await userEvent.click(screen.getByRole("option", { name: "Sérum" }));
     expect(sampleType).toHaveValue("Sérum");
+  });
+});
+
+/**
+ * A negative quantity and a collection date in the future were both saved as
+ * entered (#2633). The quantity must be above zero, and the date picker
+ * refuses a date after today the way the other order screens do.
+ */
+describe("GenericSampleOrder — quantity and collection date", () => {
+  beforeEach(() => postToOpenElisServerJsonResponse.mockClear());
+
+  const typeQuantity = (value) =>
+    fireEvent.change(document.getElementById("quantity"), {
+      target: { value },
+    });
+  const save = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: messages["button.save"] }),
+    );
+
+  it.each(["-5", "0"])(
+    "refuses to save a quantity of %s and says why",
+    (value) => {
+      renderOrder({ initialValues: { labNo: "ACC-1" } });
+
+      typeQuantity(value);
+      save();
+
+      expect(
+        screen.getByText(
+          messages["genericSample.order.error.quantityPositive"],
+        ),
+      ).toBeInTheDocument();
+      expect(postToOpenElisServerJsonResponse).not.toHaveBeenCalled();
+    },
+  );
+
+  it("saves a positive quantity, including a fraction", () => {
+    renderOrder({ initialValues: { labNo: "ACC-1" } });
+
+    typeQuantity("2.5");
+    save();
+
+    expect(
+      screen.queryByText(
+        messages["genericSample.order.error.quantityPositive"],
+      ),
+    ).not.toBeInTheDocument();
+    expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(postToOpenElisServerJsonResponse.mock.calls[0][1])
+        .defaultFields.quantity,
+    ).toBe("2.5");
+  });
+
+  it("saves when no quantity is entered", () => {
+    renderOrder({ initialValues: { labNo: "ACC-1" } });
+
+    save();
+
+    expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a collection date in the future", () => {
+    renderOrder();
+
+    fireEvent.input(document.getElementById("collectionDate"), {
+      target: { value: "01/01/2099" },
+    });
+
+    expect(
+      screen.getByText(messages["datepicker.future.notAllowed"]),
+    ).toBeInTheDocument();
+  });
+
+  it("accepts a collection date in the past", () => {
+    renderOrder();
+
+    fireEvent.input(document.getElementById("collectionDate"), {
+      target: { value: "01/01/2020" },
+    });
+
+    expect(
+      screen.queryByText(messages["datepicker.future.notAllowed"]),
+    ).not.toBeInTheDocument();
   });
 });
