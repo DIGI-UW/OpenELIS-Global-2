@@ -78,12 +78,7 @@ public class SampleEditServiceImpl implements SampleEditService {
     private EntityManager entityManager;
 
     private static final String DEFAULT_ANALYSIS_TYPE = "MANUAL";
-    private static final String CANCELED_SAMPLE_STATUS_ID;
     private final String SAMPLE_SUBJECT = "Sample Note";
-
-    static {
-        CANCELED_SAMPLE_STATUS_ID = SpringContext.getBean(IStatusService.class).getStatusID(SampleStatus.Canceled);
-    }
 
     @Autowired
     private SampleItemService sampleItemService;
@@ -676,7 +671,7 @@ public class SampleEditServiceImpl implements SampleEditService {
 
         if (item.getId() != null) {
             storedSampleItems.putIfAbsent(item.getId(), sampleItemService.getStoredCopy(item.getId()));
-            item.setStatusId(CANCELED_SAMPLE_STATUS_ID);
+            item.setStatusId(SpringContext.getBean(IStatusService.class).getStatusID(SampleStatus.Canceled));
             item.setSysUserId(sysUserId);
             return item;
         }
