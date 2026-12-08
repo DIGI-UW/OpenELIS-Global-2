@@ -60,7 +60,7 @@ import {
   parseLabNumberSearch,
   searchFromLocation,
 } from "./validationSearch";
-import { flagFor } from "./validationReview";
+import { displayResult, flagFor } from "./validationReview";
 import { FlagChip, accentClass } from "../resultPage/unified/flags";
 import "../resultPage/unified/unified-results.scss";
 
@@ -1038,7 +1038,7 @@ const Validation = (props) => {
                         : row.accessionNumber}
                     </td>
                     <td>{row.testName}</td>
-                    <td>{row.displayResult ?? row.result}</td>
+                    <td>{displayResult(row)}</td>
                     <td>{row.normalRange}</td>
                   </tr>
                 ))}
@@ -1401,7 +1401,7 @@ const Validation = (props) => {
                               : row.accessionNumber}
                           </td>
                           <td>{row.testName}</td>
-                          <td>{row.displayResult ?? row.result}</td>
+                          <td>{displayResult(row)}</td>
                           <td>{row.normalRange}</td>
                           <td>{row.autoReleasedAt || row.resultDate}</td>
                           <td>{row.autoReleasedBy}</td>
