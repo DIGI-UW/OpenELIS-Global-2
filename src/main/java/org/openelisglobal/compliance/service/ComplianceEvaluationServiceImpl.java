@@ -45,9 +45,10 @@ import org.springframework.transaction.annotation.Transactional;
  * Limit, High Limit, Exact). A result that misses a limit is Non-compliant,
  * unless a Borderline (Advisory) zone configured for the test covers it, which
  * makes it Borderline. There is no implicit margin around a limit. A
- * select-list result takes the status its option is mapped to; a qualitative
- * threshold or an unmapped option is left Borderline for the analyst to review.
- * The Compliance Dashboard counts results by the same rule.
+ * select-list result takes the status its option is mapped to, and a
+ * multi-select result the worst status of its options; a qualitative threshold
+ * or an unmapped option is left Borderline for the analyst to review. The
+ * Compliance Dashboard counts results by the same rule.
  */
 @Service
 @Transactional(readOnly = true)
@@ -240,7 +241,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
 
         ComplianceEvaluationResult evalResult = new ComplianceEvaluationResult();
         evalResult.setParameterResults(paramResults);
-        evalResult.setOverallStatus(rollUp(paramResults));
+        evalResult.setOverallStatus(worst(paramResults.stream().map(ParameterResult::getStatus)));
         return evalResult;
     }
 
@@ -250,20 +251,20 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
             return List.of(first);
         }
         List<Result> selected = results.stream()
+                .filter(result -> ResultType.isMultiSelectVariant(result.getResultType()))
                 .filter(result -> result.getValue() != null && !result.getValue().isBlank()).toList();
         return selected.isEmpty() ? List.of(first) : selected;
     }
 
     private ParameterResult buildParameterResult(List<ComplianceThreshold> thresholds, List<Result> results,
             String standardLabel) {
-        String rawValue = results.get(0).getValue();
         ComplianceThreshold first = thresholds.get(0);
         String display = thresholds.stream().map(ComplianceThreshold::getThresholdRangeDisplay).map(String::trim)
                 .filter(text -> !text.isEmpty()).collect(Collectors.joining("; "));
         ParameterResult pr = new ParameterResult();
         pr.setParameterCode(first.getParameterCode());
         pr.setDisplayName(first.getDisplayName());
-        pr.setResultValue(rawValue);
+        pr.setResultValue(displayValue(results));
         pr.setThresholdDisplay(standardLabel == null ? display : standardLabel + ": " + display);
         pr.setUnits(first.getUnits());
         pr.setStatus(worst(chosen(results).stream().map(result -> evaluateStatus(thresholds, result.getValue()))));
@@ -348,10 +349,6 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
         return standard.getRegulationNumber() != null && !standard.getRegulationNumber().isBlank()
                 ? standard.getRegulationNumber()
                 : standard.getName();
-    }
-
-    private ComplianceStatus rollUp(List<ParameterResult> results) {
-        return worst(results.stream().map(ParameterResult::getStatus));
     }
 
     private static ComplianceStatus worst(Stream<ComplianceStatus> statuses) {

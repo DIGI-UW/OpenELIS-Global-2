@@ -25,6 +25,7 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.compliance.service.ComplianceEvaluationResult.ParameterResult;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.compliance.valueholder.ComplianceStatus;
 import org.openelisglobal.compliance.valueholder.ComplianceThreshold;
@@ -464,11 +465,36 @@ public class ComplianceEvaluationServiceImplTest {
         when(resultService.getResultsByAnalysis(analysis)).thenReturn(List.of(first, second));
         analysis.getTest().setDescription("Coliforms");
 
-        assertEquals(ComplianceStatus.NON_COMPLIANT, service.evaluate(sample).getOverallStatus());
+        ComplianceEvaluationResult evaluated = service.evaluate(sample);
+        assertEquals(ComplianceStatus.NON_COMPLIANT, evaluated.getOverallStatus());
+        assertEquals("Absent, Present", evaluated.getParameterResults().get(0).getResultValue());
         List<EnvironmentalReportRow> rows = service.reportRows(sample);
         assertEquals(1, rows.size());
         assertEquals("Absent, Present", rows.get(0).result());
         assertEquals(ComplianceStatus.NON_COMPLIANT, rows.get(0).status());
+    }
+
+    @Test
+    public void theQuantityEnteredForAChosenOptionIsNotJudgedAsAnOption() {
+        ComplianceThreshold selectMap = threshold(ThresholdType.SELECT_MAP, null, null);
+        ComplianceThresholdValueMap absent = new ComplianceThresholdValueMap();
+        absent.setOptionValue("Absent");
+        absent.setComplianceStatus(ComplianceStatus.COMPLIANT);
+        selectMap.setValueMappings(List.of(absent));
+        Dictionary absentEntry = new Dictionary();
+        absentEntry.setDictEntry("Absent");
+        when(dictionaryService.getDictionaryById("301")).thenReturn(absentEntry);
+        givenOneTest(List.of(selectMap), "301");
+        Result option = resultWithValue("301");
+        option.setResultType("M");
+        Result quantity = resultWithValue("12");
+        quantity.setResultType("A");
+        quantity.setParentResult(option);
+        when(resultService.getResultsByAnalysis(analysis)).thenReturn(List.of(option, quantity));
+
+        ParameterResult judged = service.evaluate(sample).getParameterResults().get(0);
+        assertEquals(ComplianceStatus.COMPLIANT, judged.getStatus());
+        assertEquals("Absent", judged.getResultValue());
     }
 
     @Test
