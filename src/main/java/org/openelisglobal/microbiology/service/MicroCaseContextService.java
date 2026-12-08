@@ -84,7 +84,7 @@ public class MicroCaseContextService {
                 fields.antibioticExposure = detail.getAntibioticExposure();
             }
             form.orderDetail = fields;
-            form.requiredClinicalFields = requirements.requiredFields();
+            form.requiredClinicalFields = requirements.missingFields(c);
             return;
         }
         requireEnvironmental(c);
