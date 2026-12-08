@@ -29,6 +29,7 @@ import { uploadOrderAttachments } from "./api/orderAttachmentsApi";
 import {
   buildLoadedOrderData,
   buildSubmissionSampleOrderItems,
+  withSavedProvider,
 } from "./orderDataUtils";
 import {
   currentLocalTime,
@@ -1115,6 +1116,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                       // This prevents "stale state" errors when saving again (patient already exists)
                       setOrderDataState((prev) => ({
                         ...prev,
+                        sampleOrderItems: withSavedProvider(
+                          prev.sampleOrderItems,
+                          response.sampleOrderItems,
+                        ),
                         patientProperties: {
                           ...prev.patientProperties,
                           patientUpdateStatus: "NO_ACTION",
@@ -1376,6 +1381,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                     setSaveStatus(SaveStatus.SAVED);
                     setOrderDataState((prev) => ({
                       ...prev,
+                      sampleOrderItems: withSavedProvider(
+                        prev.sampleOrderItems,
+                        response.sampleOrderItems,
+                      ),
                       patientProperties: {
                         ...prev.patientProperties,
                         patientUpdateStatus: "NO_ACTION",
