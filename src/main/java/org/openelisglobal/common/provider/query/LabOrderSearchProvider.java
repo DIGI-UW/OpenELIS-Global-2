@@ -273,7 +273,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                             .withId(specimen.getCollection().getCollector().getReferenceElement().getIdPart()) //
                             .execute();
                     LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                            "found matching collector " + requesterPerson.getIdElement().getIdPart());
+                            "found matching collector " + collector.getIdElement().getIdPart());
                 } catch (ResourceNotFoundException e) {
                     LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching collector");
                 }
