@@ -8,6 +8,7 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -254,8 +255,13 @@ public class ElectronicSignatureRestController extends BaseRestController {
         long totalCount = electronicSignatureService.countSearchSignatures(filter.start(), filter.end(), signerId,
                 filter.meaning(), filter.recordType(), text);
 
+        Map<Long, String> subjects = electronicSignatureService.describeSubjects(signatures);
         Map<String, Object> response = new HashMap<>();
-        response.put("items", signatures.stream().map(this::toSignatureResponse).toList());
+        response.put("items", signatures.stream().map(sig -> {
+            Map<String, Object> item = toSignatureResponse(sig);
+            item.put("subject", subjects.getOrDefault(sig.getId(), ""));
+            return item;
+        }).toList());
         response.put("totalCount", totalCount);
         return ResponseEntity.ok(response);
     }
@@ -272,6 +278,7 @@ public class ElectronicSignatureRestController extends BaseRestController {
             HttpServletResponse response) throws IOException {
 
         List<ElectronicSignature> signatures = loadExportRows(fromDate, toDate, signerId, meaning, recordType, text);
+        Map<Long, String> subjects = electronicSignatureService.describeSubjects(signatures);
 
         response.setContentType("text/csv");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -284,7 +291,8 @@ public class ElectronicSignatureRestController extends BaseRestController {
             writer.printf("%s,%s,%s,%s,%s%n",
                     StringUtil.csvEscape(sig.getSignedAt() != null ? sdf.format(sig.getSignedAt()) : ""),
                     StringUtil.csvEscape(sig.getSignerNamePrinted()), StringUtil.csvEscape(meaningLabel(sig)),
-                    StringUtil.csvEscape(subjectLabel(sig)), StringUtil.csvEscape(sig.getRejectionReason()));
+                    StringUtil.csvEscape(subjects.getOrDefault(sig.getId(), "")),
+                    StringUtil.csvEscape(sig.getRejectionReason()));
         }
         writer.flush();
     }
@@ -301,6 +309,7 @@ public class ElectronicSignatureRestController extends BaseRestController {
             HttpServletResponse response) throws IOException {
 
         List<ElectronicSignature> signatures = loadExportRows(fromDate, toDate, signerId, meaning, recordType, text);
+        Map<Long, String> subjects = electronicSignatureService.describeSubjects(signatures);
 
         response.setContentType("application/pdf");
         response.setHeader("Content-Disposition", "attachment; filename=\"e-signature-log.pdf\"");
@@ -331,7 +340,7 @@ public class ElectronicSignatureRestController extends BaseRestController {
                 table.addCell(new Phrase(sig.getSignedAt() != null ? sdf.format(sig.getSignedAt()) : "", cellFont));
                 table.addCell(new Phrase(Objects.toString(sig.getSignerNamePrinted(), ""), cellFont));
                 table.addCell(new Phrase(meaningLabel(sig), cellFont));
-                table.addCell(new Phrase(subjectLabel(sig), cellFont));
+                table.addCell(new Phrase(subjects.getOrDefault(sig.getId(), ""), cellFont));
                 table.addCell(new Phrase(Objects.toString(sig.getRejectionReason(), ""), cellFont));
             }
 
@@ -371,8 +380,15 @@ public class ElectronicSignatureRestController extends BaseRestController {
                 filter.recordType(), text, 0, PdfExportSupport.MAX_EXPORT_ROWS);
     }
 
+    /**
+     * The export column titles. Signing times are written on the lab server's
+     * clock, the zone the log screen shows them in too, and the column names it
+     * (OGC-1496).
+     */
     private String[] exportHeaders() {
-        return Arrays.stream(EXPORT_HEADER_KEYS).map(MessageUtil::getMessage).toArray(String[]::new);
+        String[] headers = Arrays.stream(EXPORT_HEADER_KEYS).map(MessageUtil::getMessage).toArray(String[]::new);
+        headers[0] = headers[0] + " (" + ZoneId.systemDefault().getId() + ")";
+        return headers;
     }
 
     /**
@@ -389,13 +405,6 @@ public class ElectronicSignatureRestController extends BaseRestController {
             return "";
         }
         return MessageUtil.getMessage("esig.meaning." + sig.getSignatureMeaning().name());
-    }
-
-    private String subjectLabel(ElectronicSignature sig) {
-        if (sig.getRecordType() == null) {
-            return "";
-        }
-        return sig.getRecordType() + " #" + sig.getRecordId();
     }
 
     // ========================

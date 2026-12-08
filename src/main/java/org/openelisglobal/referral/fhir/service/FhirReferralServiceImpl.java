@@ -76,6 +76,7 @@ import org.openelisglobal.reports.valueholder.DocumentTrack;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.openelisglobal.resultvalidation.util.ResultValidationSaveService;
@@ -123,6 +124,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     private FhirPersistanceService fhirPersistanceService;
     @Autowired
     private ResultService resultService;
+    @Autowired
+    @Lazy
+    private ResultLimitService resultLimitService;
     @Autowired
     private ResultValidationService resultValidationService;
     @Autowired
@@ -763,6 +767,7 @@ public class FhirReferralServiceImpl implements FhirReferralService {
             result.setValue(observationValueAsString(observation));
         }
 
+        resultLimitService.setNormalRangeWhereMissing(result);
         LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation", "result made from observation");
         return result;
     }
