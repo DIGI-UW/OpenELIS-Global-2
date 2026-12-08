@@ -58,7 +58,11 @@ import PlacementNotice, {
   PlacementStateTag,
 } from "./PlacementNotice";
 import InstrumentReported from "./InstrumentReported";
-import ResultParts, { decisionKey, groupTestParts } from "./ResultParts";
+import ResultParts, {
+  decisionKey,
+  groupTestParts,
+  reviewPriority,
+} from "./ResultParts";
 import DeliveryBundleModal from "./DeliveryBundleModal";
 import RedirectControl from "./RedirectControl";
 import { analyzerResultsPath } from "./analyzerResultsRoutes.jsx";
@@ -91,6 +95,8 @@ const HOLD_REASONS = [
 const LEFT_IN_REVIEW_GUIDANCE = {
   awaiting_placement: "analyzer.results.save.leftInReview.placement",
   awaiting_specimen: "analyzer.results.save.leftInReview.specimen",
+  unknown_analyzer_result_value:
+    "analyzer.results.save.leftInReview.unknownValue",
 };
 
 const readJson = async (response) => {
@@ -106,6 +112,30 @@ const DECISION_FIELDS = {
   retest: "isRejected",
   ignore: "isDeleted",
 };
+
+/**
+ * The edits a reread restores after a save. A read-only copy carries its
+ * test's decision only while it is a copy; the save can release it as a
+ * reading of its own (OGC-1667), which then loads undecided, as the server
+ * sent it.
+ */
+export const editsToRestoreAfterSave = (edits, savedRows) => {
+  const copies = new Set(
+    savedRows.filter((row) => row.readOnly).map((row) => String(row.id)),
+  );
+  return Object.fromEntries(
+    Object.entries(edits)
+      .map(([id, fields]) => {
+        const kept = { ...fields };
+        if (copies.has(id)) {
+          Object.values(DECISION_FIELDS).forEach((field) => delete kept[field]);
+        }
+        return [id, kept];
+      })
+      .filter(([, fields]) => Object.keys(fields).length > 0),
+  );
+};
+
 const DECISION_LABELS = {
   accept: "analyzer.results.decision.accept",
   retest: "analyzer.results.decision.retest",
@@ -167,12 +197,10 @@ export const decisionOf = (row) =>
     Boolean(row[DECISION_FIELDS[decision]]),
   ) || "";
 
-const reviewPriority = (row) =>
-  !row.importIssueReason
-    ? 2
-    : REVIEWABLE_HOLDS.includes(row.importIssueReason)
-      ? 1
-      : 0;
+/** Held for a fix made elsewhere: the reviewer cannot decide it on this page. */
+const heldElsewhere = (row) =>
+  Boolean(row.importIssueReason) &&
+  !REVIEWABLE_HOLDS.includes(row.importIssueReason);
 
 /** A part's value as the lab reads it. */
 const partValue = (part) =>
@@ -219,8 +247,8 @@ export const groupBySample = (rows) => {
     groups.get(key).rows.push(row);
   });
   return Array.from(groups.values()).map((group) => {
-    const reviewRows = group.rows.filter((row) => reviewPriority(row) > 0);
-    const heldRows = group.rows.filter((row) => reviewPriority(row) === 0);
+    const reviewRows = group.rows.filter((row) => !heldElsewhere(row));
+    const heldRows = group.rows.filter(heldElsewhere);
     const representative = group.rows.reduce((best, row) =>
       reviewPriority(row) > reviewPriority(best) ? row : best,
     );
@@ -383,7 +411,7 @@ const AnalyserResults = (props) => {
   const tableRows = patientResults.filter((row) => !partIds.has(row.id));
   const sampleGroups = groupBySample(tableRows);
   const decisionRows = tableRows.filter(
-    (row) => reviewPriority(row) > 0 && decisionHeadIds.has(row.id),
+    (row) => !heldElsewhere(row) && decisionHeadIds.has(row.id),
   );
   const decidable = (group) =>
     group.reviewRows.filter((row) => decisionHeadIds.has(row.id));
@@ -476,9 +504,13 @@ const AnalyserResults = (props) => {
         message = intl.formatMessage({ id: "validation.save.success" });
         kind = NotificationKinds.success;
       }
-      props.refreshResults?.(Number(props.results?.paging?.currentPage) || 1, {
-        ...draftEdits.current,
-      });
+      props.refreshResults?.(
+        Number(props.results?.paging?.currentPage) || 1,
+        editsToRestoreAfterSave(
+          draftEdits.current,
+          props.results?.resultList ?? [],
+        ),
+      );
     } else {
       const detail = await response.text().catch(() => "");
       if (detail) {

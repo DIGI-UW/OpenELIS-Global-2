@@ -30,6 +30,9 @@ import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
+import org.openelisglobal.testresultcomponent.NumberWithCallMapping;
+import org.openelisglobal.validationpolicy.form.ValidationPolicyForm;
+import org.openelisglobal.validationpolicy.service.ValidationPolicyService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -70,6 +73,9 @@ public class AccessionValidationComponentReleaseTest extends BaseWebContextSensi
 
     @Autowired
     private SystemUserService systemUserService;
+
+    @Autowired
+    private ValidationPolicyService validationPolicyService;
 
     private MockHttpSession session;
 
@@ -215,6 +221,51 @@ public class AccessionValidationComponentReleaseTest extends BaseWebContextSensi
     }
 
     /**
+     * An instrument mapped to send the viral load with a call sent the call alone,
+     * not detected: validating the call releases the test, whose required number
+     * the instrument does not send with that call.
+     */
+    @Test
+    public void aNotDetectedCallSentWithoutItsNumberReleasesTheTest() throws Exception {
+        callAloneOnARequiredNumber(NumberWithCallMapping.NOT_DETECTED);
+
+        mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(callRow(NumberWithCallMapping.NOT_DETECTED)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("released"));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), analysisService.get("100").getStatusId());
+    }
+
+    /** A detected call without its number leaves the test open for the number. */
+    @Test
+    public void aDetectedCallSentWithoutItsNumberHoldsTheTestOpen() throws Exception {
+        callAloneOnARequiredNumber(NumberWithCallMapping.DETECTED);
+
+        mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(callRow(NumberWithCallMapping.DETECTED)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("accepted"));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance),
+                analysisService.get("100").getStatusId());
+    }
+
+    private void callAloneOnARequiredNumber(String answer) {
+        jdbcTemplate.update("DELETE FROM clinlims.result WHERE id = 100");
+        jdbcTemplate.update(
+                "UPDATE clinlims.test_result_component SET is_required = true, is_primary = true WHERE id = 'vcu-load'");
+        NumberWithCallMapping.add(jdbcTemplate, "1", "vcu-ct", true);
+        NumberWithCallMapping.storeCall(jdbcTemplate, "101", answer);
+    }
+
+    private String callRow(String answer) {
+        return row("101", answer).replace("\"resultType\":\"N\"", "\"resultType\":\"D\"");
+    }
+
+    /**
      * OGC-1608: an optional part with no result does not hold the test open; the
      * test is released with the parts that have a result.
      */
@@ -264,6 +315,44 @@ public class AccessionValidationComponentReleaseTest extends BaseWebContextSensi
         assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance),
                 analysisService.get("100").getStatusId());
         assertNotNull(resultService.get("100").getValidatedDate());
+    }
+
+    /**
+     * OGC-1364: with review levels on, validating one part signs nothing; the last
+     * level is signed when the last part releases the test.
+     */
+    @Test
+    public void withReviewLevelsTheLastLevelIsSignedWhenTheLastPartReleasesTheTest() throws Exception {
+        String levelsFlag = ConfigurationProperties.getInstance().getPropertyValue(Property.USE_MULTI_LEVEL_VALIDATION);
+        ConfigurationProperties.getInstance().setPropertyValue(Property.USE_MULTI_LEVEL_VALIDATION, "true");
+        try {
+            validationPolicyService.saveLabWideDefault(new ValidationPolicyForm("ALL", 1, null), "1");
+            entityManager.flush();
+            entityManager.clear();
+
+            mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)
+                    .contentType(MediaType.APPLICATION_JSON).content(row("100", "1010"))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.outcome").value("accepted"));
+            entityManager.flush();
+            entityManager.clear();
+            assertEquals(0, signOffs());
+
+            mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)
+                    .contentType(MediaType.APPLICATION_JSON).content(row("101", "33.0"))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.outcome").value("released"));
+            entityManager.flush();
+            entityManager.clear();
+            assertEquals(1, signOffs());
+            assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), analysisService.get("100").getStatusId());
+        } finally {
+            ConfigurationProperties.getInstance().setPropertyValue(Property.USE_MULTI_LEVEL_VALIDATION,
+                    levelsFlag == null ? "false" : levelsFlag);
+        }
+    }
+
+    private int signOffs() {
+        return jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM clinlims.analysis_review_sign_off WHERE analysis_id = 100", Integer.class);
     }
 
     /** The rows the Validation page is served for the accession. */

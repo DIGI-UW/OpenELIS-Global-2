@@ -1082,6 +1082,18 @@ describe("AnalyserResults", () => {
     expect(groups[0].uniformState).toBe("RESOLVED");
   });
 
+  it("lets the reading in review speak for its sample when a waiting copy comes first", () => {
+    const copy = matched("8051", 1, { readOnly: true });
+    const reading = matched("8052", 1);
+    const held = { ...heldResult, id: "8053", sampleGroupingNumber: 1 };
+
+    const [group] = groupBySample([copy, reading, held]);
+
+    expect(group.representative.id).toBe("8052");
+    expect(group.reviewRows.map((row) => row.id)).toEqual(["8051", "8052"]);
+    expect(group.heldRows.map((row) => row.id)).toEqual(["8053"]);
+  });
+
   it("states a placement once for the sample only when its results share it", () => {
     const [group] = groupBySample([
       matched("8101", 1),

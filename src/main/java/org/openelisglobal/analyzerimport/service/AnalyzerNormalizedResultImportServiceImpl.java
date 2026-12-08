@@ -260,12 +260,12 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
                     .map(result -> held(contract, result, analyzer, AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST))
                     .toList();
         }
+        AnalyzerMappingCatalogState catalogState = AnalyzerMappingCatalogState.load(mappingCatalogService);
         Mapping mapping = new Mapping(
                 binding.tests().stream().collect(Collectors.toMap(AnalyzerMappingRowKey::of, row -> row)),
                 binding.results().stream().collect(Collectors.toMap(
                         row -> new ResultKey(AnalyzerMappingRowKey.of(row), row.getId().getRawValue()), row -> row)),
-                binding.results().stream().map(AnalyzerMappingRowKey::of).collect(Collectors.toSet()),
-                AnalyzerMappingCatalogState.load(mappingCatalogService).validate(binding));
+                catalogState, catalogState.validate(binding));
         boolean confirmed = confirmationService.hasMatchingConfirmation(binding);
         return contract.results().stream()
                 .flatMap(result -> toStagedResults(contract, result, analyzer, mapping, confirmed).stream()).toList();
@@ -340,7 +340,8 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
             AnalyzerMappingResult answer = mapping.results().get(new ResultKey(record, result.call()));
             if (answer != null && !bindAnswer(call, answer, record, result.call(), mapping, result.answerCodings())) {
                 call = null;
-            } else if (answer == null && mapping.recordsWithAnswers().contains(record)) {
+            } else if (answer == null && mapping.catalogState().takesAnswers(testMapping.getTestId(), target)) {
+                // Text that is not mapped to one of the test's answers is never stored as one.
                 hold(call, AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE);
             }
             if (call != null) {
@@ -511,7 +512,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
     }
 
     private record Mapping(Map<AnalyzerMappingRowKey, AnalyzerMappingTest> tests,
-            Map<ResultKey, AnalyzerMappingResult> results, Set<AnalyzerMappingRowKey> recordsWithAnswers,
+            Map<ResultKey, AnalyzerMappingResult> results, AnalyzerMappingCatalogState catalogState,
             AnalyzerMappingCatalogState.Validation catalog) {
     }
 }

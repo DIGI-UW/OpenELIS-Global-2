@@ -575,6 +575,58 @@ describe("Validation — Check before release (OGC-1027)", () => {
     );
   });
 
+  it("'Include auto-validated' shows only the rows of the accession searched last", () => {
+    const pending = {};
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/AccessionValidation/auto-validated")) {
+        pending[new URL(url, "http://x").searchParams.get("accessionNumber")] =
+          callback;
+      }
+    });
+    const autoRow = (analysisId, accessionNumber) => ({
+      analysisId,
+      accessionNumber,
+      testName: `Auto ${accessionNumber}(Serum)`,
+      result: "7",
+      autoValidated: true,
+    });
+    const page = (accession, rows) => (
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: BULK_ON }}
+      >
+        <NotificationContext.Provider
+          value={{ setNotificationVisible: vi.fn(), addNotification: vi.fn() }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <Validation
+              params={`?type=order&accessionNumber=${accession}`}
+              results={{ resultList: rows, qcFailureList: [] }}
+            />
+          </IntlProvider>
+        </NotificationContext.Provider>
+      </ConfigurationContext.Provider>
+    );
+    const { rerender } = render(page("ACC0", [row(0)]));
+    fireEvent.click(
+      screen
+        .getByTestId("auto-validated-toggle")
+        .querySelector('[role="switch"], button, input'),
+    );
+
+    act(() => pending.ACC0([autoRow("900", "ACC0")]));
+    expect(screen.getByTestId("auto-validated-row-900")).toBeInTheDocument();
+
+    rerender(page("ACC1", [row(1)]));
+    expect(screen.queryByTestId("auto-validated-row-900")).toBeNull();
+
+    rerender(page("ACC2", [row(2)]));
+    act(() => pending.ACC2([autoRow("922", "ACC2")]));
+    act(() => pending.ACC1([autoRow("911", "ACC1")]));
+    expect(screen.getByTestId("auto-validated-row-922")).toBeInTheDocument();
+    expect(screen.queryByTestId("auto-validated-row-911")).toBeNull();
+  });
+
   it("'Include auto-validated' is not offered before a search or for a non-accession search", () => {
     renderValidation([], BULK_ON, "?type=order&accessionNumber=ACC0");
     expect(screen.queryByTestId("auto-validated-toggle")).toBeNull();
