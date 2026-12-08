@@ -431,6 +431,18 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCorrectedOrderWithTestsPendingKeepsItsPartialTitleUnderTheCorrectedBanner() throws Exception {
+        PatientReportOrder order = order();
+        order.setCorrected(true);
+        order.setComplete(false);
+        String text = PdfText.of(render(rows(ORDER), Map.of(ORDER, order)));
+
+        assertTrue(text, text.contains("Results: partial report"));
+        assertTrue(text, text.contains("Corrected report."));
+        assertFalse(text, text.contains("Results: amended report"));
+    }
+
+    @Test
     public void signOffNamesTheValidatorsThenTheReportEnds() throws Exception {
         PatientReportOrder order = order();
         order.setValidators(List.of("Sarah Chen, 01/10/26 10:15", "Ben Okello, 01/10/26 11:40"));
