@@ -1147,3 +1147,71 @@ test("prints the date a test was performed in the site's date format", async () 
   );
   expect(await screen.findByText("05/10/2026")).toBeInTheDocument();
 });
+test("a note sent with the result leaves the next case note internal", async () => {
+  const api = service();
+  api.addNote
+    .mockResolvedValueOnce({ id: "n1" })
+    .mockResolvedValueOnce({ id: "n2" });
+  show(api);
+  await screen.findByText("Two-component assay");
+  const send = screen.getByLabelText("Send with Result");
+  fireEvent.change(screen.getByLabelText("New note"), {
+    target: { value: "Report this" },
+  });
+  fireEvent.click(send);
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("New note")).toHaveValue(""),
+  );
+  expect(api.addNote).toHaveBeenLastCalledWith("case-1", "Report this", true);
+  expect(send).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText("New note"), {
+    target: { value: "Internal only" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(api.addNote).toHaveBeenLastCalledWith(
+      "case-1",
+      "Internal only",
+      false,
+    ),
+  );
+});
+test("an external laboratory search asks for reference laboratories", async () => {
+  const { getFromOpenElisServer } = await import("../../utils/Utils");
+  show(service());
+  await openEditor();
+  fireEvent.click(screen.getByLabelText("Tested elsewhere"));
+  fireEvent.change(
+    screen.getByLabelText(messages["microbiology.testing.performerType"]),
+    { target: { value: "lab" } },
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Performed by" }), {
+    target: { value: "Central" },
+  });
+  await waitFor(() =>
+    expect(getFromOpenElisServer).toHaveBeenLastCalledWith(
+      "/rest/organization/search?search=Central&type=referralLab",
+      expect.any(Function),
+    ),
+  );
+});
+test("a failed timeline refresh after a result note shows the page error", async () => {
+  const api = service();
+  api.addNote.mockResolvedValue({ id: "n1" });
+  api.getTimeline
+    .mockResolvedValueOnce([])
+    .mockRejectedValueOnce(new Error("refresh failed"));
+  show(api);
+  await screen.findByText("Two-component assay");
+  fireEvent.click(screen.getByRole("button", { name: "Notes (0)" }));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("New note"), {
+    target: { value: "Plate checked" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save note" }));
+  const pageError = await screen.findByText(
+    messages["microbiology.testing.saveError"],
+  );
+  expect(dialog).not.toContainElement(pageError);
+});
