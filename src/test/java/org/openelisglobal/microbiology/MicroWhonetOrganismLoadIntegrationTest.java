@@ -14,7 +14,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.configuration.service.CatalogImportServiceImpl;
-import org.openelisglobal.microbiology.dao.MicroAstPanelDAO;
 import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetOrganismDAO;
 import org.openelisglobal.microbiology.form.MicroAstPanelAdminForm;
@@ -22,7 +21,6 @@ import org.openelisglobal.microbiology.form.MicroOrganismAdminForm;
 import org.openelisglobal.microbiology.service.MicroOrganismConfigurationHandler;
 import org.openelisglobal.microbiology.service.MicroWhonetOrganismConfigurationHandler;
 import org.openelisglobal.microbiology.service.MicrobiologyReferenceAdminService;
-import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroWhonetOrganism;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,8 +40,6 @@ public class MicroWhonetOrganismLoadIntegrationTest extends BaseWebContextSensit
     private MicrobiologyReferenceAdminService admin;
     @Autowired
     private MicroOrganismConfigurationHandler packageOrganisms;
-    @Autowired
-    private MicroAstPanelDAO panels;
     @Autowired
     private ApplicationContext context;
 
@@ -210,17 +206,13 @@ public class MicroWhonetOrganismLoadIntegrationTest extends BaseWebContextSensit
         packageOrganisms.processConfiguration(new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)),
                 "organisms.csv");
         MicroOrganism codeless = organisms.findByDisplayNameIgnoreCase("Codeless package organism").orElseThrow();
-        MicroAstPanel panel = new MicroAstPanel();
-        panel.setName("Codeless organism panel");
-        panels.insert(panel);
-        String panelId = panel.getId();
         MicroOrganismAdminForm form = admin.getOrganism(codeless.getId());
-        form.defaultAstPanelId = panelId;
+        form.notes = "Edited";
 
         admin.saveOrganism(form.id, form, "1");
 
         MicroOrganism saved = organisms.get(codeless.getId()).orElseThrow();
-        assertEquals(panelId, saved.getDefaultAstPanelId());
+        assertEquals("Edited", saved.getNotes());
         assertNull(saved.getWhonetCode());
         form.whonetCode = "a";
         assertEquals("Organism WHONET code must be 3-10 letters, digits, + or -", refusal(form));
