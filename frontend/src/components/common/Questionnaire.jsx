@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { useIntl } from "react-intl";
 import {
   FilterableMultiSelect,
@@ -6,6 +6,43 @@ import {
   SelectItem,
   TextInput,
 } from "@carbon/react";
+
+/**
+ * The choices of each multi-select question, by linkId, built once per
+ * questionnaire. Carbon keeps the chosen options first in an open list by
+ * comparing them by reference, so options built again on every render let the
+ * list sort itself again under the pointer after each pick (OGC-1239).
+ */
+const multiSelectChoices = (questionnaire) => {
+  const choices = new Map();
+  (questionnaire?.item ?? []).forEach((item) => {
+    if (
+      item.type == "choice" &&
+      item.repeats === true &&
+      "answerOption" in item
+    ) {
+      const options = [];
+      item.answerOption.forEach((answerOption) => {
+        if ("valueString" in answerOption) {
+          options.push({
+            value: answerOption.valueString,
+            text: answerOption.valueString,
+            id: answerOption.valueString,
+          });
+        }
+        if ("valueCoding" in answerOption) {
+          options.push({
+            value: answerOption.valueCoding.code,
+            text: answerOption.valueCoding.display,
+            id: answerOption.valueCoding.code,
+          });
+        }
+      });
+      choices.set(item.linkId, options);
+    }
+  });
+  return choices;
+};
 
 /**
  * A program's questions with the answers `getAnswer(linkId)` gives. Every
@@ -47,30 +84,13 @@ const Questionnaire = ({
     }
   };
 
+  const choicesByLinkId = useMemo(
+    () => multiSelectChoices(questionnaire),
+    [questionnaire],
+  );
+
   const renderQuestion = (item) => {
-    var options = [];
-    if (
-      item.type == "choice" &&
-      item.repeats === true &&
-      "answerOption" in item
-    ) {
-      item.answerOption.map((answerOption, _index) => {
-        if ("valueString" in answerOption) {
-          options.push({
-            value: answerOption.valueString,
-            text: answerOption.valueString,
-            id: answerOption.valueString,
-          });
-        }
-        if ("valueCoding" in answerOption) {
-          options.push({
-            value: answerOption.valueCoding.code,
-            text: answerOption.valueCoding.display,
-            id: answerOption.valueCoding.code,
-          });
-        }
-      });
-    }
+    const options = choicesByLinkId.get(item.linkId) ?? [];
 
     const selectedChoices = (linkId) => {
       const answer = getAnswer(linkId);

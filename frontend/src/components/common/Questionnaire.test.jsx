@@ -112,4 +112,51 @@ describe("Questionnaire", () => {
       "Routine Call",
     ]);
   });
+
+  /**
+   * OGC-1239: a page keeps the answers in its own state, so every pick draws
+   * the questions again. The open list then lost its order (chosen first) and
+   * sorted itself again under the pointer, and a quick second click landed on
+   * a different choice than the one aimed at.
+   */
+  it("keeps the order of an open multi-select's choices when one is picked", async () => {
+    const AnsweringPage = () => {
+      const [answers, setAnswers] = React.useState({
+        condition: ["Routine Call"],
+      });
+      return (
+        <IntlProvider locale="en" messages={messages}>
+          <Questionnaire
+            questionnaire={conditions}
+            getAnswer={(linkId) => answers[linkId] ?? ""}
+            onAnswerChange={(e) =>
+              setAnswers((prev) => ({
+                ...prev,
+                [e.target.id]: e.target.value.map((choice) => choice.value),
+              }))
+            }
+          />
+        </IntlProvider>
+      );
+    };
+    const shownChoices = () =>
+      screen.getAllByRole("option").map((option) => option.textContent);
+    render(<AnsweringPage />);
+
+    fireEvent.click(conditionBox());
+    const opened = shownChoices();
+    fireEvent.click(
+      screen.getByRole("option", { name: "Clinically Indicated" }),
+    );
+    await waitFor(() =>
+      expect(conditionBox()).toHaveAccessibleName(/Total items selected: 2/),
+    );
+
+    expect(opened).toEqual([
+      "Routine Call",
+      "Clinically Indicated",
+      "Previous abnormal smear",
+    ]);
+    expect(shownChoices()).toEqual(opened);
+  });
 });
