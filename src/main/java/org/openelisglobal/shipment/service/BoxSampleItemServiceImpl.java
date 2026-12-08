@@ -3,13 +3,19 @@ package org.openelisglobal.shipment.service;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.hibernate.Hibernate;
+import org.openelisglobal.analysis.dao.AnalysisDAO;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.eqa.valueholder.EQAPanelSample;
 import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.shipment.dao.BoxSampleItemDAO;
 import org.openelisglobal.shipment.dao.ShippingBoxDAO;
+import org.openelisglobal.shipment.dto.ReferralTestDTO;
 import org.openelisglobal.shipment.dto.SampleItemDTO;
 import org.openelisglobal.shipment.valueholder.BoxSampleItem;
 import org.openelisglobal.shipment.valueholder.ReceptionStatus;
@@ -46,6 +52,12 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
 
     @Autowired
     private UnassignedSampleItemService unassignedSampleItemService;
+
+    @Autowired
+    private AnalysisDAO analysisDAO;
+
+    @Autowired
+    private IStatusService statusService;
 
     @Override
     @Transactional(readOnly = true)
@@ -184,7 +196,8 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
     }
 
     /**
-     * Initialize lazy loaded associations to prevent LazyInitializationException
+     * The contents row for a sample item no referral describes, built from the item
+     * itself.
      */
     private SampleItemDTO buildDTOFromSampleItem(SampleItem sampleItem) {
         SampleItemDTO dto = new SampleItemDTO();
@@ -197,9 +210,36 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
             dto.setTypeOfSample(sampleItem.getTypeOfSample().getDescription());
             dto.setTypeOfSampleId(sampleItem.getTypeOfSample().getId());
         }
+        dto.setReferralTests(testsOf(sampleItem));
         return dto;
     }
 
+    /**
+     * The tests a sample item with no referral is for: those of its analyses, each
+     * named once, cancelled ones left out. Such an item is usually a sample
+     * received in an inbound box and entered here from the sender's order, and the
+     * box contents list these where a referred item lists its referred tests.
+     */
+    private List<ReferralTestDTO> testsOf(SampleItem sampleItem) {
+        String cancelled = statusService.getStatusID(AnalysisStatus.Canceled);
+        List<ReferralTestDTO> tests = new ArrayList<>();
+        for (Analysis analysis : analysisDAO.getAnalysesBySampleItem(sampleItem)) {
+            if (analysis.getTest() == null || Objects.equals(cancelled, analysis.getStatusId())) {
+                continue;
+            }
+            String name = analysis.getTest().getName();
+            if (tests.stream().noneMatch(test -> Objects.equals(test.getTestName(), name))) {
+                ReferralTestDTO test = new ReferralTestDTO();
+                test.setTestName(name);
+                tests.add(test);
+            }
+        }
+        return tests;
+    }
+
+    /**
+     * Initialize lazy loaded associations to prevent LazyInitializationException
+     */
     private void initializeAssociations(BoxSampleItem boxSampleItem) {
         if (boxSampleItem.getEqaPanelSample() != null) {
             EQAPanelSample panelSample = boxSampleItem.getEqaPanelSample();

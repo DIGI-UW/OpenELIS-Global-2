@@ -32,6 +32,8 @@ import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
+import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.shipment.dao.ShippingBoxDAO;
 import org.openelisglobal.shipment.dto.ExpectedSpecimenDTO;
 import org.openelisglobal.shipment.service.ShipmentReceptionService;
@@ -86,6 +88,9 @@ public class LabOrderShipmentAcceptanceTest extends BaseWebContextSensitiveTest 
 
     @Autowired
     private ShipmentReceptionService receptionService;
+
+    @Autowired
+    private SampleService sampleService;
 
     private ShippingBox testBox;
 
@@ -246,5 +251,32 @@ public class LabOrderShipmentAcceptanceTest extends BaseWebContextSensitiveTest 
         assertEquals(SPECIMEN_UUID, dto.getSpecimenUuid());
         assertEquals(EXTERNAL_ORDER_ID, dto.getExternalOrderNumber());
         assertEquals(ExpectedSpecimenDTO.Status.PENDING, dto.getStatus());
+    }
+
+    /**
+     * An order the receptionist accepted and saved on Enter Order has its sample
+     * here, but the order flow makes its sample items at Prepare Samples, so there
+     * is nothing to put in the box yet. Reception says so and names the order's lab
+     * number, instead of offering Accept again, which only answers "already
+     * entered" (OGC-1239: the retired Add Order screen made the items in the same
+     * save, so a re-scan linked them).
+     */
+    @Test
+    public void reconcile_names_an_order_entered_here_whose_samples_are_not_prepared() {
+        Sample entered = new Sample();
+        entered.setAccessionNumber("QARECEPT" + (System.currentTimeMillis() % 100000000L));
+        entered.setReferringId(EXTERNAL_ORDER_ID);
+        entered.setEnteredDate(new java.sql.Date(System.currentTimeMillis()));
+        entered.setReceivedTimestamp(new Timestamp(System.currentTimeMillis()));
+        entered.setSysUserId("1");
+        String sampleId = sampleService.insert(entered);
+        try {
+            ExpectedSpecimenDTO dto = receptionService.reconcileAndGetExpectedSpecimens(testBox.getId(), 1).get(0);
+
+            assertEquals(ExpectedSpecimenDTO.Status.ENTERED, dto.getStatus());
+            assertEquals(entered.getAccessionNumber(), dto.getLabNumber());
+        } finally {
+            sampleService.delete(sampleService.get(sampleId));
+        }
     }
 }

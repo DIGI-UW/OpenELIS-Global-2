@@ -1,10 +1,15 @@
 package org.openelisglobal.shipment.service;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.util.List;
+import javax.sql.DataSource;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.shipment.dto.SampleItemDTO;
 import org.openelisglobal.shipment.valueholder.BoxSampleItem;
 import org.openelisglobal.shipment.valueholder.ReceptionStatus;
@@ -14,6 +19,12 @@ public class BoxSampleItemServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private BoxSampleItemService boxSampleItemService;
+
+    @Autowired
+    private IStatusService statusService;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Before
     public void init() throws Exception {
@@ -64,6 +75,32 @@ public class BoxSampleItemServiceTest extends BaseWebContextSensitiveTest {
         List<SampleItemDTO> dtos = boxSampleItemService.getBoxSampleItemDTOsByShippingBoxId(2);
 
         Assert.assertEquals(0, dtos.size());
+    }
+
+    /**
+     * A sample received in an inbound box was entered here from the sender's order,
+     * so it carries analyses, not referrals: its row in the box contents names the
+     * tests it is for, leaving out a cancelled one (OGC-1239). An item that does
+     * carry referrals keeps naming its referred tests.
+     */
+    @Test
+    public void getBoxSampleItemDTOsByShippingBoxId_namesTheTestsOfAnItemWithoutReferrals() throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement cancel = connection
+                        .prepareStatement("UPDATE clinlims.analysis SET status_id = ? WHERE id = 2")) {
+            cancel.setInt(1, Integer.parseInt(statusService.getStatusID(AnalysisStatus.Canceled)));
+            cancel.executeUpdate();
+        }
+
+        List<SampleItemDTO> dtos = boxSampleItemService.getBoxSampleItemDTOsByShippingBoxId(1);
+
+        SampleItemDTO received = dtos.stream().filter(dto -> "1".equals(dto.getSampleItemId())).findFirst()
+                .orElseThrow();
+        Assert.assertEquals("BSI Haemoglobin", received.getReferralTestsAsString());
+        SampleItemDTO referred = dtos.stream().filter(dto -> "2".equals(dto.getSampleItemId())).findFirst()
+                .orElseThrow();
+        Assert.assertEquals("BSI Glucose", referred.getReferralTestsAsString());
+        Assert.assertEquals("Test Facility", referred.getReferralTests().get(0).getOrganizationName());
     }
 
     @Test
