@@ -102,7 +102,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Controller
 @RequestMapping(value = "/rest/")
-@PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
+@PreAuthorize("hasAnyRole('RESULTS', 'PATHOLOGIST', 'ADMIN')")
 public class LogbookResultsRestController extends LogbookResultsBaseController {
 
     private final String[] ALLOWED_FIELDS = new String[] { "accessionNumber", "collectionDate", "recievedDate",

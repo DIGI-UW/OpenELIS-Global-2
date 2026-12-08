@@ -35,7 +35,8 @@ public class ReportRestControllerSecurityTest extends SecuritySliceMockMvcTest {
 
     @Parameterized.Parameters(name = "{0}")
     public static List<String> principals() {
-        return List.of("anonymous", "no roles", "ADMIN", "REPORTS", "RECEPTION", "RESULTS", "VALIDATION");
+        return List.of("anonymous", "no roles", "ADMIN", "REPORTS", "RECEPTION", "RESULTS", "VALIDATION", "PATHOLOGIST",
+                "CYTOPATHOLOGIST");
     }
 
     @Parameterized.Parameter
@@ -63,6 +64,6 @@ public class ReportRestControllerSecurityTest extends SecuritySliceMockMvcTest {
     @Test
     public void showReportPrint() throws Exception {
         assertRoleAccess(post("/rest/ReportPrint").contentType(MediaType.APPLICATION_JSON).content("{\"report\":\"\"}"),
-                HttpStatus.OK, "RESULTS", "REPORTS", "ADMIN");
+                HttpStatus.OK, "RESULTS", "REPORTS", "PATHOLOGIST", "CYTOPATHOLOGIST", "ADMIN");
     }
 }

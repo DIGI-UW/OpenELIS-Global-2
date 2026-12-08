@@ -116,7 +116,8 @@ public class LogbookResultsRestControllerSecurityTest extends SecuritySliceMockM
 
     @Parameterized.Parameters(name = "{0}")
     public static List<String> principals() {
-        return List.of("anonymous", "no roles", "ADMIN", "REPORTS", "RECEPTION", "RESULTS", "VALIDATION");
+        return List.of("anonymous", "no roles", "ADMIN", "REPORTS", "RECEPTION", "RESULTS", "VALIDATION", "PATHOLOGIST",
+                "CYTOPATHOLOGIST");
     }
 
     @Parameterized.Parameter
@@ -143,14 +144,14 @@ public class LogbookResultsRestControllerSecurityTest extends SecuritySliceMockM
 
     @Test
     public void showRestLogbookResults() throws Exception {
-        assertRoleAccess(get("/rest/LogbookResults"), HttpStatus.OK, "RESULTS", "ADMIN");
+        assertRoleAccess(get("/rest/LogbookResults"), HttpStatus.OK, "RESULTS", "PATHOLOGIST", "ADMIN");
     }
 
     @Test
     public void showReactLogbookResultsUpdate() throws Exception {
         assertRoleAccess(
                 post("/rest/LogbookResults").contentType(MediaType.APPLICATION_JSON).content("{\"testResult\":[]}"),
-                HttpStatus.BAD_REQUEST, "RESULTS", "ADMIN");
+                HttpStatus.BAD_REQUEST, "RESULTS", "PATHOLOGIST", "ADMIN");
     }
 
     @Configuration

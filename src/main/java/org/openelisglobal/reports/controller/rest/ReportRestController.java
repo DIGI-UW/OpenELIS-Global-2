@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 @Controller
 @RequestMapping(value = "/rest/")
-@PreAuthorize("hasAnyRole('RESULTS', 'REPORTS', 'ADMIN')")
+@PreAuthorize("hasAnyRole('RESULTS', 'REPORTS', 'PATHOLOGIST', 'CYTOPATHOLOGIST', 'ADMIN')")
 public class ReportRestController extends BaseRestController {
 
     @Autowired
