@@ -238,8 +238,6 @@ public class ComplianceStandardRestController extends BaseRestController {
             }
             complianceStandardService.archive(id);
             return ResponseEntity.ok(complianceStandardService.get(id));
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
@@ -289,8 +287,6 @@ public class ComplianceStandardRestController extends BaseRestController {
 
             ParameterGroup saved = parameterGroupService.save(group);
             return ResponseEntity.status(HttpStatus.CREATED).body(saved);
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
@@ -334,8 +330,6 @@ public class ComplianceStandardRestController extends BaseRestController {
             } else {
                 return ResponseEntity.notFound().build();
             }
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
         }
@@ -354,8 +348,6 @@ public class ComplianceStandardRestController extends BaseRestController {
             Map<String, Object> response = Map.of("standard", standard, "linkedTests", linkedTests, "count",
                     linkedTests.size());
             return ResponseEntity.ok(response);
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
@@ -393,8 +385,6 @@ public class ComplianceStandardRestController extends BaseRestController {
             ComplianceStandard copy = complianceStandardService.copyStandard(original,
                     ControllerUtills.getSysUserId(request));
             return ResponseEntity.status(HttpStatus.CREATED).body(copy);
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
