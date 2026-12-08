@@ -111,7 +111,7 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
      *         otherwise
      */
     private boolean validateProject() {
-        if (isBlankOrNull(projectStr) || "0".equals(Integer.getInteger(projectStr).toString())) {
+        if (isBlankOrNull(projectStr) || "0".equals(projectStr.trim())) {
             add1LineErrorMessage("report.error.message.project.missing");
             return false;
         }
@@ -146,7 +146,7 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
             if (splitLine[0].equals(currentAccessionNumber)) {
                 merge(splitBase, splitLine);
             } else {
-                if (currentAccessionNumber != null && writeAble(splitBase[16].trim())) {
+                if (currentAccessionNumber != null && splitBase.length > 16 && writeAble(splitBase[16].trim())) {
 
                     writeConsolidatedBaseToBuffer(buffer, splitBase);
                 }
@@ -154,7 +154,7 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
                 currentAccessionNumber = splitBase[0];
             }
         }
-        if (writeAble(splitBase[16].trim())) {
+        if (currentAccessionNumber != null && splitBase.length > 16 && writeAble(splitBase[16].trim())) {
             writeConsolidatedBaseToBuffer(buffer, splitBase);
         }
     }
