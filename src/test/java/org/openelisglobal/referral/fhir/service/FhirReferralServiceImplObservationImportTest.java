@@ -47,6 +47,7 @@ import org.openelisglobal.referral.service.ReferralSetService;
 import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
@@ -117,6 +118,7 @@ public class FhirReferralServiceImplObservationImportTest {
         ReflectionTestUtils.setField(service, "testService", testService);
         ReflectionTestUtils.setField(service, "testResultService", testResultService);
         ReflectionTestUtils.setField(service, "dictionaryService", dictionaryService);
+        ReflectionTestUtils.setField(service, "resultLimitService", mock(ResultLimitService.class));
     }
 
     @After
