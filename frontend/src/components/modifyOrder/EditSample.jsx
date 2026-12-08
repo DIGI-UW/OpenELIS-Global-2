@@ -29,6 +29,7 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 import { OrderCurrentTestsHeaders } from "../data/orderCurrentTestsHeaders";
 import ExistingSampleTests from "./ExistingSampleTests";
+import PendingSpecimensNotice from "./PendingSpecimensNotice";
 /**
  * The row id of a test on Modify Order: the analysis for a current test, the
  * sample item and test for one that can be added. A test id alone repeats
@@ -328,6 +329,7 @@ const EditSample = (props) => {
 
   return (
     <>
+      <PendingSpecimensNotice labNumber={orderFormValues.accessionNumber} />
       <div className="orderLegendBody">
         <Column lg={16}>
           <DataTable
@@ -413,14 +415,15 @@ const EditSample = (props) => {
         <h3>
           <FormattedMessage id="availabletests.title" />
         </h3>
-        {availableSamples.length === 0 && (
-          <InlineNotification
-            kind="info"
-            lowContrast
-            hideCloseButton
-            title={intl.formatMessage({ id: "availabletests.none" })}
-          />
-        )}
+        {availableSamples.length === 0 &&
+          (orderFormValues.existingTests || []).length > 0 && (
+            <InlineNotification
+              kind="info"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage({ id: "availabletests.none" })}
+            />
+          )}
         {availableSamples.map((sample, index) => (
           <ExistingSampleTests
             key={"available-" + (sample.sampleItemId || index)}
