@@ -873,7 +873,7 @@ public class ResultsValidationUtility {
         Dictionary dictionary;
 
         if (testResults != null) {
-            for (TestResult testResult : testResults) {
+            for (TestResult testResult : StoredDictionaryResult.inConfiguredOrder(testResults)) {
                 // Note: result group use to be a criteria but was removed, if
                 // results are not as expected investigate
                 // A multi-component test mixes row types, so dictionary options
