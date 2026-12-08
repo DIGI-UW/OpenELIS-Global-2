@@ -81,10 +81,11 @@ public class TATReportWindowIntegrationTest extends BaseWebContextSensitiveTest 
                 .collect(Collectors.toMap(TATResult::getLabNumber, TATResult::getPriority));
 
         assertEquals(Map.of("S" + run, "STAT"), statRows);
-        assertEquals(1, tatReportService
-                .getDetail(DAY, DAY, TATSegment.RECEIPT_TO_VALIDATION, TATCalculationMode.CALENDAR, null, null, null,
-                        "stat", null, null, true, 0, 25, "selectedTat", "desc", null, null)
-                .getResults().stream().filter(r -> r.getLabNumber().endsWith(run)).count());
+        assertEquals(1,
+                tatReportService
+                        .getDetail(DAY, DAY, TATSegment.RECEIPT_TO_VALIDATION, TATCalculationMode.CALENDAR, null, null,
+                                null, "stat", null, null, true, 0, 25, "selectedTat", "desc", null, null)
+                        .getResults().stream().filter(r -> r.getLabNumber().endsWith(run)).count());
         assertTrue(tatReportService
                 .getTrend(DAY, DAY, TATSegment.RECEIPT_TO_VALIDATION, TATCalculationMode.CALENDAR, null, null, null,
                         "ASAP", null, null, true, "DAILY", null)
