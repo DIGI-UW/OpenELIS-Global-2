@@ -781,12 +781,12 @@ public class MicroAstServiceImpl implements MicroAstService {
                 org.openelisglobal.common.constants.Constants.ROLE_RESULTS,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         for (MicroAstRun run : runDAO.getByIsolateId(isolateId)) {
-            Map<String, String> interpretations = latestReadings(run.getId()).stream().collect(
-                    Collectors.toMap(MicroAstReading::getAntibioticId, MicroAstReportChoiceService::interpretation));
+            Map<String, MicroAstReading> latest = latestReadings(run.getId()).stream()
+                    .collect(Collectors.toMap(MicroAstReading::getAntibioticId, reading -> reading));
             for (MicroAstRunAntibiotic ordered : runAntibioticDAO.getByRunId(run.getId())) {
                 ordered.setReportManual(false);
                 ordered.setReported(
-                        defaultReported(ordered.getReportBehavior(), interpretations.get(ordered.getAntibioticId())));
+                        defaultReported(run, ordered.getReportBehavior(), latest.get(ordered.getAntibioticId())));
                 runAntibioticDAO.update(ordered);
             }
         }
@@ -867,10 +867,9 @@ public class MicroAstServiceImpl implements MicroAstService {
         ordered.setReportRuleId(rule.map(MicroReportingRule::getId).orElse(null));
         boolean changed = false;
         if (!ordered.isReportManual()) {
-            String interpretation = latestReadings(run.getId()).stream()
-                    .filter(reading -> antibioticId.equals(reading.getAntibioticId()))
-                    .map(MicroAstReportChoiceService::interpretation).findFirst().orElse(null);
-            boolean reported = defaultReported(reportBehavior, interpretation);
+            MicroAstReading reading = latestReadings(run.getId()).stream()
+                    .filter(latest -> antibioticId.equals(latest.getAntibioticId())).findFirst().orElse(null);
+            boolean reported = defaultReported(run, reportBehavior, reading);
             changed = reported != ordered.isReported();
             ordered.setReported(reported);
         }
@@ -1254,6 +1253,14 @@ public class MicroAstServiceImpl implements MicroAstService {
 
     private static String reportBehavior(java.util.Optional<MicroReportingRule> rule) {
         return rule.map(MicroReportingRule::getReportBehavior).orElse("ALWAYS");
+    }
+
+    private static boolean defaultReported(MicroAstRun run, String reportBehavior, MicroAstReading reading) {
+        if (reading == null) {
+            return defaultReported(reportBehavior, null);
+        }
+        return !(MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()) && needsBreakpointOverride(reading))
+                && defaultReported(reportBehavior, MicroAstReportChoiceService.interpretation(reading));
     }
 
     static boolean defaultReported(String reportBehavior, String interpretation) {

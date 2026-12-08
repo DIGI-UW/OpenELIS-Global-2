@@ -1373,18 +1373,58 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    public void anUnreportedAgentWithAnInterpretationReviewsAndLeavesThePatientReport() {
+    public void resetAfterReviewDoesNotTickAReadingWithNoBreakpointOntoThePatientReport() {
+        String drug = thirdPanelDrug();
         var run = start(isolate);
-        var entered = enter(run, "4");
-        ast.setReported(run.getId(), drugB, false, writer);
-
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
         ast.reviewRun(run.getId(), validator);
+
+        ast.resetReportDefaults(isolate, writer);
 
         em.flush();
         em.clear();
-        assertEquals(List.of(reference.antibiotic().getId()), reports.preview(c.getId()).isolates.get(0)
+        assertFalse(agent(run, drug).isReported());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
                 .susceptibilities().stream().map(r -> r.antibioticId()).toList());
-        assertEquals("SUSCEPTIBLE", readings.get(entered.get(1).getId()).orElseThrow().getInterpretation());
+    }
+
+    @Test
+    public void resetBeforeReviewTicksAReadingWithNoBreakpointSoReviewStillAsksForAnOverride() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.resetReportDefaults(isolate, writer);
+
+        assertTrue(agent(run, drug).isReported());
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aRuleChangeAfterReviewDoesNotTickAReadingWithNoBreakpointOntoThePatientReport() {
+        String drug = thirdPanelDrug();
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        form.antibioticId = drug;
+        form.id = reportingRules.save(form, writer).getId();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+
+        form.reportBehavior = "ALWAYS";
+        reportingRules.save(form, writer);
+
+        em.flush();
+        em.clear();
+        assertFalse(agent(run, drug).isReported());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
     }
 
     private void groupBreakpoint(String antibioticId, String group) {
