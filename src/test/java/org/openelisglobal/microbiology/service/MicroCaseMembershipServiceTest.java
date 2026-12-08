@@ -20,6 +20,7 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.sampletyperequest.valueholder.SampleTypeRequest;
+import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 
 public class MicroCaseMembershipServiceTest {
@@ -32,6 +33,7 @@ public class MicroCaseMembershipServiceTest {
     private final MicroCaseAnalysisService linkService = mock(MicroCaseAnalysisService.class);
     private final AnalysisService analyses = mock(AnalysisService.class);
     private final ResultService results = mock(ResultService.class);
+    private final TestService tests = mock(TestService.class);
     private MicroCaseMembershipServiceImpl service;
     private MicroCase microCase;
     private SampleTypeRequest request;
@@ -42,7 +44,7 @@ public class MicroCaseMembershipServiceTest {
     @Before
     public void setup() {
         service = new MicroCaseMembershipServiceImpl(cases, members, requests, splits, activities, links, linkService,
-                analyses, results);
+                analyses, results, tests);
         Sample order = new Sample();
         order.setId("10");
         TypeOfSample type = new TypeOfSample();
@@ -66,6 +68,7 @@ public class MicroCaseMembershipServiceTest {
         org.openelisglobal.test.valueholder.Test test = new org.openelisglobal.test.valueholder.Test();
         test.setId("70");
         analysis.setTest(test);
+        when(tests.get("70")).thenReturn(test);
         link = new MicroCaseAnalysis();
         link.setCaseId("case-a");
         link.setAnalysisId("60");
