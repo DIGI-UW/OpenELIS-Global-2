@@ -238,11 +238,13 @@ public class SampleEditRestController extends BaseSampleEntryController {
         Sample updatedSample = null;
 
         if (sampleChanged) {
-            sampleUtil.validateNewAccessionNumber(form.getNewAccessionNumber(), result);
-            if (result.hasErrors()) {
+            BeanPropertyBindingResult accessionErrors = new BeanPropertyBindingResult(form, "form");
+            sampleUtil.validateNewAccessionNumber(form.getNewAccessionNumber(), accessionErrors);
+            if (accessionErrors.hasErrors()) {
+                accessionErrors.getAllErrors().forEach(result::addError);
                 saveErrors(result);
-            } else {
-                // updatedSample = updateAccessionNumberInSample(form);
+                return ResponseEntity.badRequest().body(SamplePatientEntryRestController.buildErrorBody(accessionErrors,
+                        "Validation failed", null, false));
             }
             updatedSample = sampleUtil.updateAccessionNumberInSample(form, ControllerUtills.getSysUserId(request));
         }
@@ -262,6 +264,8 @@ public class SampleEditRestController extends BaseSampleEntryController {
             fhirTransformService.transformAnalysisByIds(sampleEditService.getUpdatedAnalysisList());
         } catch (Exception e) {
             LogEvent.logError(e);
+        } finally {
+            sampleEditService.clearUpdatedAnalysisList();
         }
         return ResponseEntity.ok().build();
     }
