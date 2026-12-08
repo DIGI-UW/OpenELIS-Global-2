@@ -1,9 +1,10 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
+import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../languages/en.json";
 
 const { orderContextValue, programSectionProps, configurationValue } =
@@ -60,6 +61,7 @@ vi.mock("react-router-dom", () => ({
 
 vi.mock("../OrderContext", () => ({
   useOrderContext: () => orderContextValue,
+  sampleObject: { sampleTypeId: "", tests: [], panels: [] },
   SaveStatus: {
     SAVED: "saved",
     SAVING: "saving",
@@ -85,6 +87,15 @@ vi.mock("../../common/CustomNotification", () => ({
 vi.mock("../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
 }));
+
+const { externalOrderApi } = vi.hoisted(() => ({
+  externalOrderApi: {
+    fetchExternalOrder: vi.fn(),
+    fetchPatientByGuid: vi.fn(),
+    fetchSampleTypeTests: vi.fn(),
+  },
+}));
+vi.mock("../api/externalOrderApi", () => externalOrderApi);
 
 const layoutProps = vi.fn();
 vi.mock("../OrderWorkflowLayout", () => ({
@@ -377,6 +388,24 @@ describe("ClinicalOrderEnter required-field configuration", () => {
 
   it("asks nothing of a patient on an order declared to have none", () => {
     orderContextValue.orderData = {
+      patientProperties: {},
+      sampleOrderItems: {
+        noPatientOverride: true,
+        environmentalFields: { workflowType: "clinical" },
+      },
+    };
+    renderEnter();
+
+    expect(screen.getByRole("button", { name: "Save and exit" })).toBeEnabled();
+    expect(screen.getByTestId("to-continue")).not.toHaveTextContent(
+      "National ID",
+    );
+  });
+
+  // OGC-1239: a patient on the order wins over the no-patient tick, as the
+  // form says, and the save stores that patient, so it must be complete.
+  it("asks for the required fields of a patient on the order even with no patient ticked", () => {
+    orderContextValue.orderData = {
       patientProperties: { lastName: "Ada" },
       sampleOrderItems: {
         noPatientOverride: true,
@@ -385,9 +414,10 @@ describe("ClinicalOrderEnter required-field configuration", () => {
     };
     renderEnter();
 
-    expect(screen.getByTestId("to-continue")).not.toHaveTextContent(
-      "National ID",
-    );
+    expect(screen.getByTestId("to-continue")).toHaveTextContent("National ID");
+    expect(
+      screen.getByRole("button", { name: "Save and exit" }),
+    ).toBeDisabled();
   });
 
   // PatientRequired is TRUE in DefaultFormFields and every shipped profile,
@@ -404,6 +434,69 @@ describe("ClinicalOrderEnter required-field configuration", () => {
     expect(screen.getByTestId("to-continue")).toHaveTextContent(
       messages["order.continue.item.patient"],
     );
+  });
+
+  // OGC-1239: the EQA panel receipt moved here from the retired Add Order
+  // screen, and the receipt service refuses a damaged panel with no note.
+  const eqaOrder = (receipt) => ({
+    patientProperties: {},
+    sampleOrderItems: {
+      isEQASample: true,
+      noPatientOverride: true,
+      noPatientReasonCode: "EQA",
+      eqaProgramId: "7",
+      environmentalFields: { workflowType: "clinical" },
+      ...receipt,
+    },
+  });
+
+  it("holds both saves while an EQA panel marked not intact has no note, naming it", () => {
+    orderContextValue.orderData = eqaOrder({ eqaIntegrityOk: false });
+    renderEnter();
+
+    expect(
+      screen.getByRole("button", { name: "Save and exit" }),
+    ).toBeDisabled();
+    expect(screen.getByTestId("to-continue")).toHaveTextContent(
+      messages["order.continue.item.eqaReceiptNote"],
+    );
+  });
+
+  it("saves an EQA panel marked not intact once the note says why", () => {
+    orderContextValue.orderData = eqaOrder({
+      eqaIntegrityOk: false,
+      eqaIntegrityNotes: "Two vials cracked",
+    });
+    renderEnter();
+
+    expect(screen.getByRole("button", { name: "Save and exit" })).toBeEnabled();
+    expect(screen.getByTestId("to-continue")).toBeEmptyDOMElement();
+  });
+
+  it("warns when an EQA order's tests fall outside the enrolment", async () => {
+    const samples = orderContextValue.samples;
+    orderContextValue.samples = [
+      { sampleTypeId: "blood", tests: [{ id: "5", name: "HIV-1 Viral Load" }] },
+    ];
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/eqa/my-programs/7") {
+        callback({ id: 7, tests: [{ id: "6" }], panels: [] });
+      }
+    });
+    orderContextValue.orderData = eqaOrder({});
+    try {
+      renderEnter();
+
+      expect(
+        await screen.findByText(messages["eqa.order.coverage.title"]),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/does not cover: HIV-1 Viral Load/),
+      ).toBeVisible();
+    } finally {
+      orderContextValue.samples = samples;
+      getFromOpenElisServer.mockReset();
+    }
   });
 });
 
@@ -493,6 +586,51 @@ describe("ClinicalOrderEnter EQA pre-set", () => {
     );
   });
 
+  it("sets the scheme and cycle of the panel My Cycles is receiving", async () => {
+    currentLocation.search = "?eqa=true&cycleId=9";
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/eqa/my-programs?active=true") {
+        callback([{ id: 12, programName: "Haematology" }]);
+      } else if (url === "/rest/eqa/my-programs/12/open-cycles") {
+        callback([{ id: 9 }]);
+      }
+    });
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ClinicalOrderEnter />
+      </IntlProvider>,
+    );
+
+    const presets = () =>
+      orderContextValue.seedOrderData.mock.calls
+        .map(([value]) => value)
+        .filter((value) => typeof value === "function");
+    const eqaOrder = {
+      patientProperties: {},
+      sampleOrderItems: { isEQASample: true },
+    };
+    await waitFor(() =>
+      expect(
+        presets()
+          .map((update) => update(eqaOrder))
+          .find((next) => next.sampleOrderItems?.eqaCycleId),
+      ).toBeDefined(),
+    );
+    const cyclePreset = presets()
+      .map((update) => update(eqaOrder))
+      .find((next) => next.sampleOrderItems?.eqaCycleId);
+    expect(cyclePreset.sampleOrderItems).toEqual(
+      expect.objectContaining({ eqaProgramId: "12", eqaCycleId: "9" }),
+    );
+    const untickedOrder = { sampleOrderItems: { isEQASample: false } };
+    expect(
+      presets()
+        .map((update) => update(untickedOrder))
+        .some((next) => next.sampleOrderItems?.eqaCycleId),
+    ).toBe(false);
+    getFromOpenElisServer.mockReset();
+  });
+
   it("leaves an ordinary new order alone", () => {
     render(
       <IntlProvider locale="en" messages={messages}>
@@ -507,5 +645,180 @@ describe("ClinicalOrderEnter EQA pre-set", () => {
       .find((next) => next.sampleOrderItems?.isEQASample);
 
     expect(applied).toBeUndefined();
+  });
+});
+
+// OGC-1239 A1: Incoming Orders opens an electronic order in the new order
+// flow, which fills in what the order carries and leaves the save to the user.
+describe("ClinicalOrderEnter opened from an electronic order", () => {
+  const awaitingOrder = {
+    fieldmessage: {
+      message: "valid",
+      formfield: {
+        order: {
+          patient: { guid: "guid-1" },
+          requester: { firstName: "Grace", lastName: "Okello" },
+          requestingOrg: "",
+          location: "",
+          sampleTypes: "",
+          crosspanels: "",
+          crosstests: {
+            crosstest: {
+              name: "HIV-1 Viral Load",
+              crosssampletypes: {
+                crosssampletype: [
+                  { name: "Plasma", testid: 380, id: 3 },
+                  { name: "Serum", testid: 380, id: 2 },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const generatorCalls = () =>
+    getFromOpenElisServer.mock.calls.filter(([url]) =>
+      url.includes("SampleEntryGenerateScanProvider"),
+    );
+  const renderStep = () =>
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ClinicalOrderEnter />
+      </IntlProvider>,
+    );
+
+  beforeEach(() => {
+    configurationValue.configurationProperties = {
+      ACCEPT_EXTERNAL_ORDERS: "true",
+      DEFAULT_DATE_LOCALE: "en-US",
+    };
+    orderContextValue.labNumber = null;
+    orderContextValue.setSamples = vi.fn();
+    orderContextValue.setOrderData = vi.fn();
+    orderContextValue.orderData = {
+      patientProperties: { lastName: "Ada", nationalId: "NID-1" },
+      sampleOrderItems: { environmentalFields: { workflowType: "clinical" } },
+    };
+    externalOrderApi.fetchPatientByGuid.mockResolvedValue(null);
+    getFromOpenElisServer.mockReset();
+    requesterSectionProps.mockClear();
+    layoutProps.mockClear();
+  });
+
+  afterEach(() => {
+    currentLocation.search = "";
+    orderContextValue.labNumber = "LAB-1";
+    externalOrderApi.fetchExternalOrder.mockReset();
+  });
+
+  it("holds the form and both saves while the order loads", () => {
+    currentLocation.search = "?externalOrder=ORD-1&labNo=DEV01";
+    externalOrderApi.fetchExternalOrder.mockReturnValue(new Promise(() => {}));
+    renderStep();
+
+    expect(screen.getByText("Loading electronic order ORD-1...")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: /Lab Number/ })).toBeNull();
+    expect(requesterSectionProps).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Save and exit" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Save and next" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps the lab number it came with and the order's own requester", async () => {
+    currentLocation.search = "?externalOrder=ORD-1&labNo=DEV01";
+    externalOrderApi.fetchExternalOrder.mockResolvedValue(awaitingOrder);
+    renderStep();
+
+    expect(await screen.findByText("Electronic order ORD-1")).toBeVisible();
+    expect(generatorCalls()).toHaveLength(0);
+    expect(requesterSectionProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ restoreRemembered: false }),
+    );
+    expect(
+      screen.getByText(messages["order.externalOrder.patientNotFound"]),
+    ).toBeVisible();
+  });
+
+  it("holds Save and next until the sample type of an awaiting test is chosen", async () => {
+    currentLocation.search = "?externalOrder=ORD-1";
+    externalOrderApi.fetchExternalOrder.mockResolvedValue(awaitingOrder);
+    renderStep();
+
+    const chooser = await screen.findByRole("combobox", {
+      name: "Sample type for HIV-1 Viral Load",
+    });
+    expect(screen.getByTestId("to-continue")).toHaveTextContent(
+      "Choose the sample type for HIV-1 Viral Load",
+    );
+    expect(
+      screen.getByRole("button", { name: "Save and next" }),
+    ).toBeDisabled();
+
+    orderContextValue.setSamples.mockClear();
+    await userEvent.click(chooser);
+    await userEvent.click(screen.getByRole("option", { name: "Plasma" }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText("Sample type for HIV-1 Viral Load"),
+      ).toBeNull(),
+    );
+    const filed = orderContextValue.setSamples.mock.calls.at(-1)[0]([
+      { index: 0, sampleTypeId: "", tests: [], panels: [] },
+    ]);
+    expect(filed[0]).toEqual(
+      expect.objectContaining({
+        sampleTypeId: "3",
+        tests: [{ id: "380", name: "HIV-1 Viral Load" }],
+      }),
+    );
+    expect(screen.getByTestId("to-continue")).not.toHaveTextContent(
+      "Choose the sample type",
+    );
+  });
+
+  it("says why nothing was filled in when the order cannot be found", async () => {
+    currentLocation.search = "?externalOrder=ORD-404";
+    externalOrderApi.fetchExternalOrder.mockResolvedValue({
+      fieldmessage: {
+        message: "Order not found for providers lab number.",
+        formfield: "empty",
+      },
+    });
+    renderStep();
+
+    expect(
+      await screen.findByText("Electronic order ORD-404 could not be loaded"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Order not found for providers lab number\./),
+    ).toBeVisible();
+    expect(screen.getByRole("textbox", { name: /Lab Number/ })).toBeVisible();
+    expect(orderContextValue.setOrderData).not.toHaveBeenCalledWith(
+      expect.any(Function),
+    );
+  });
+
+  it("says the setting is off and opens an empty new order", () => {
+    configurationValue.configurationProperties = {
+      ACCEPT_EXTERNAL_ORDERS: "false",
+      DEFAULT_DATE_LOCALE: "en-US",
+    };
+    currentLocation.search = "?externalOrder=ORD-1&labNo=DEV01";
+    renderStep();
+
+    expect(
+      screen.getByText("Electronic order ORD-1 was not opened"),
+    ).toBeVisible();
+    expect(externalOrderApi.fetchExternalOrder).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: /Lab Number/ })).toBeVisible();
+    expect(generatorCalls()).toHaveLength(1);
+    expect(requesterSectionProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ restoreRemembered: true }),
+    );
   });
 });

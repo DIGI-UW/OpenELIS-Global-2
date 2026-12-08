@@ -16,6 +16,7 @@ import SaveFailureNotice, { saveFailureMessage } from "../SaveFailureNotice";
 import InlineNceForm from "../../nonconform/common/InlineNceForm";
 import { useOrderContext } from "../OrderContext";
 import { useNewOrderReset } from "../useNewOrderReset";
+import { useExternalOrder } from "../useExternalOrder";
 import {
   describeUnmetRequirements,
   fieldOrderRequirements,
@@ -27,6 +28,7 @@ import {
   NotificationKinds,
 } from "../../common/CustomNotification";
 import LabNumberField from "./sections/LabNumberField";
+import ExternalOrderSection from "./sections/ExternalOrderSection";
 import OrderAttachmentsSection from "./sections/OrderAttachmentsSection";
 import VectorSection from "./sections/VectorSection";
 import CollectionConditionsSection from "./sections/CollectionConditionsSection";
@@ -72,6 +74,10 @@ const EnvironmentalOrderEnter = () => {
     useContext(NotificationContext);
 
   const isNewOrder = useNewOrderReset(WORKFLOW_PREFIX);
+  const externalOrder = useExternalOrder({
+    workflowType: WORKFLOW_TYPE,
+    isNewOrder,
+  });
 
   // Initialise empty — the sync effect below populates from context only after
   // the mount reset has run, preventing stale cross-domain lab numbers from a
@@ -161,7 +167,7 @@ const EnvironmentalOrderEnter = () => {
     },
   ];
   const canSave = saveRequirements.every((requirement) => requirement.met);
-  const canProceed = canSave;
+  const canProceed = canSave && externalOrder.awaitingSpecimen.length === 0;
 
   // Stamp collection date/time on samples that don't already have one.
   // Environmental collects date per-sample in the manifest; fall back to the
@@ -271,6 +277,20 @@ const EnvironmentalOrderEnter = () => {
     }
   };
 
+  if (externalOrder.holdsForm) {
+    return (
+      <OrderWorkflowLayout
+        title="order.step.enter"
+        canProceed={false}
+        canSave={false}
+        onSave={handleSave}
+        onSaveAndNext={handleSaveAndNext}
+      >
+        <ExternalOrderSection externalOrder={externalOrder} />
+      </OrderWorkflowLayout>
+    );
+  }
+
   return (
     <OrderWorkflowLayout
       title="order.step.enter"
@@ -311,6 +331,10 @@ const EnvironmentalOrderEnter = () => {
       <SaveFailureNotice inlineFields={["sampleOrderItems.labNo"]} />
 
       <Stack gap={7}>
+        <ExternalOrderSection
+          externalOrder={externalOrder}
+          isReadOnly={isReadOnly && !isEditMode}
+        />
         {/* Lab Number */}
         <Tile className="order-section">
           <h4 className="section-title">
@@ -326,7 +350,7 @@ const EnvironmentalOrderEnter = () => {
                 value={localLabNumber}
                 onLabNumberChange={handleLabNumberChange}
                 disabled={isReadOnly && !isEditMode}
-                autoGenerate={isNewOrder}
+                autoGenerate={isNewOrder && !externalOrder.labNo}
                 invalid={Boolean(fieldErrors?.["sampleOrderItems.labNo"])}
                 invalidText={fieldErrors?.["sampleOrderItems.labNo"]}
               />
@@ -426,8 +450,10 @@ const EnvironmentalOrderEnter = () => {
         <RequesterSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
+          restoreRemembered={!externalOrder.loaded}
         />
 
         {/* Applicable Compliance Standards (regulation-driven orders) */}

@@ -6,6 +6,10 @@ import OrderWorkflowLayout from "../OrderWorkflowLayout";
 import SaveFailureNotice, { saveFailureMessage } from "../SaveFailureNotice";
 import { useOrderContext } from "../OrderContext";
 import { useNewOrderReset } from "../useNewOrderReset";
+import { useExternalOrder } from "../useExternalOrder";
+import { eqaFieldsForCycle } from "../eqaCyclePreset";
+import { eqaReceiptNoteMissing } from "../../eqa/eqaReceipt";
+import EQAEnrollmentCoverageNotice from "../../eqa/EQAEnrollmentCoverageNotice";
 import { describeUnmetRequirements } from "../saveRequirements";
 import { orderSavedMessage } from "../orderSavedMessage";
 import { ConfigurationContext, NotificationContext } from "../../layout/Layout";
@@ -15,6 +19,9 @@ import {
 } from "../../common/CustomNotification";
 import LabNumberField from "./sections/LabNumberField";
 import EqaAndNoPatientSection from "./sections/EqaAndNoPatientSection";
+import ExternalOrderSection, {
+  awaitingSpecimenFieldId,
+} from "./sections/ExternalOrderSection";
 import OrderAttachmentsSection from "./sections/OrderAttachmentsSection";
 import PatientSearchSection from "./sections/PatientSearchSection";
 import ProgramSection from "./sections/ProgramSection";
@@ -72,6 +79,10 @@ const ClinicalOrderEnter = () => {
     configurationProperties.PATIENT_AGE_REQUIRED !== "false";
 
   const isNewOrder = useNewOrderReset(WORKFLOW_PREFIX);
+  const externalOrder = useExternalOrder({
+    workflowType: WORKFLOW_TYPE,
+    isNewOrder,
+  });
   const microPreview = useMicroOrderPreview({
     samples,
     savedOrder: isReadOnly || isEditMode,
@@ -87,12 +98,14 @@ const ClinicalOrderEnter = () => {
 
   // A caller can pre-set the EQA control, which is what makes the override a
   // recorded decision rather than something only a human click can produce:
-  // the EQA worklist links straight in here with it already on.
+  // the EQA worklist links straight in here with it already on, and My Cycles
+  // also names the cycle whose panel arrived, so its scheme and cycle are set.
   useEffect(() => {
     if (!isNewOrder) {
       return;
     }
-    if (new URLSearchParams(location.search).get("eqa") !== "true") {
+    const params = new URLSearchParams(location.search);
+    if (params.get("eqa") !== "true") {
       return;
     }
     seedOrderData((prev) => ({
@@ -104,6 +117,23 @@ const ClinicalOrderEnter = () => {
         noPatientReasonCode: "EQA",
       },
     }));
+    eqaFieldsForCycle(
+      params.get("cycleId"),
+      configurationProperties.DEFAULT_DATE_LOCALE || "en-US",
+    ).then((fields) => {
+      if (!fields) {
+        return;
+      }
+      seedOrderData((prev) =>
+        prev.sampleOrderItems?.isEQASample &&
+        !prev.sampleOrderItems?.eqaProgramId
+          ? {
+              ...prev,
+              sampleOrderItems: { ...prev.sampleOrderItems, ...fields },
+            }
+          : prev,
+      );
+    });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Seed workflowType into orderData on mount (or when editing an existing order
@@ -176,7 +206,7 @@ const ClinicalOrderEnter = () => {
     "patient-edit-details",
   ];
   const patientFieldRequirements =
-    hasPatient && !noPatientOverride && !isEqa
+    hasPatient && !isEqa
       ? [
           {
             met: !nationalIdRequired || patientValue("nationalId"),
@@ -228,6 +258,12 @@ const ClinicalOrderEnter = () => {
       itemId: "order.continue.item.eqaScheme",
       targetId: "eqaProgramId",
     },
+    {
+      met: !eqaReceiptNoteMissing(orderData),
+      labelId: "order.save.requirement.eqaReceiptNote",
+      itemId: "order.continue.item.eqaReceiptNote",
+      targetId: "eqaIntegrityNotes",
+    },
     ...patientFieldRequirements,
     {
       met: hasSampleTypes,
@@ -258,6 +294,13 @@ const ClinicalOrderEnter = () => {
         values: { number: index + 1 },
         targetId: `testSearch-${index}`,
       })),
+    ...externalOrder.awaitingSpecimen.map((item, index) => ({
+      met: false,
+      key: `order.continue.item.awaitingSpecimen-${index}`,
+      itemId: "order.continue.item.awaitingSpecimen",
+      values: { name: item.name },
+      targetId: awaitingSpecimenFieldId(index),
+    })),
   ];
   const canSave = saveRequirements.every((requirement) => requirement.met);
   const toContinue = [...saveRequirements, ...completeRequirements]
@@ -328,6 +371,20 @@ const ClinicalOrderEnter = () => {
     }
   };
 
+  if (externalOrder.holdsForm) {
+    return (
+      <OrderWorkflowLayout
+        title="order.step.enter"
+        canProceed={false}
+        canSave={false}
+        onSave={handleSave}
+        onSaveAndNext={handleSaveAndNext}
+      >
+        <ExternalOrderSection externalOrder={externalOrder} />
+      </OrderWorkflowLayout>
+    );
+  }
+
   return (
     <OrderWorkflowLayout
       title="order.step.enter"
@@ -348,6 +405,10 @@ const ClinicalOrderEnter = () => {
       />
 
       <Stack gap={7}>
+        <ExternalOrderSection
+          externalOrder={externalOrder}
+          isReadOnly={isReadOnly && !isEditMode}
+        />
         {/* 1. Order: the lab number, with the EQA and no-patient decisions
             (FR-B1, FR-B3). The dead Print Labels accordion is gone; labels
             print from Prepare Samples. */}
@@ -365,7 +426,7 @@ const ClinicalOrderEnter = () => {
                 value={localLabNumber}
                 onLabNumberChange={handleLabNumberChange}
                 disabled={isReadOnly && !isEditMode}
-                autoGenerate={isNewOrder}
+                autoGenerate={isNewOrder && !externalOrder.labNo}
                 invalid={Boolean(fieldErrors?.["sampleOrderItems.labNo"])}
                 invalidText={fieldErrors?.["sampleOrderItems.labNo"]}
               />
@@ -398,10 +459,12 @@ const ClinicalOrderEnter = () => {
         <RequesterSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
           siteRequired={siteRequired}
           providerRequired={providerRequired}
+          restoreRemembered={!externalOrder.loaded}
         />
 
         {/* 4. Request details: program, then clinical information */}
@@ -419,6 +482,12 @@ const ClinicalOrderEnter = () => {
         />
 
         {/* 5. Tests */}
+        {isEqa && (
+          <EQAEnrollmentCoverageNotice
+            enrollmentId={orderData?.sampleOrderItems?.eqaProgramId}
+            samples={samples}
+          />
+        )}
         <SampleTestSection
           samples={samples}
           setSamples={setSamples}

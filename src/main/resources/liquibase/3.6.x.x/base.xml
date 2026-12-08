@@ -104,4 +104,6 @@
   <include relativeToChangelogFile="true" file="051-remove-legacy-whonet-export.xml"/>
   <!-- #4596: last_updated on storage_location_print_history for BaseObject optimistic locking -->
   <include relativeToChangelogFile="true" file="057-print-history-add-last-updated.xml"/>
+  <!-- OGC-1239: the legacy Add Order menu entry is turned off; orders are entered in the domain flows -->
+  <include relativeToChangelogFile="true" file="059-retire-legacy-add-order-menu.xml"/>
 </databaseChangeLog>

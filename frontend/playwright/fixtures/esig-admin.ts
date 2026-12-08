@@ -182,12 +182,14 @@ export class SiteInformationPage {
 
 /**
  * Which admin menu each boolean setting is edited on: the e-signature flag
- * lives in site identity, the patient sex and age rules in sample entry.
+ * lives in site identity, the patient sex and age rules and whether
+ * electronic orders are accepted in sample entry.
  */
 const SETTING_MENU: Record<string, SettingsMenu> = {
   electronicSignatureEnabled: "SiteInformationMenu",
   "Patient sex required": "SampleEntryConfigurationMenu",
   "Patient age required": "SampleEntryConfigurationMenu",
+  "external orders": "SampleEntryConfigurationMenu",
 };
 
 /** Read a boolean site_information setting off its admin menu. */
