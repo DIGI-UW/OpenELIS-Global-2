@@ -15,6 +15,7 @@ import { DatePicker } from "../../../common/DatePicker";
 import { getFromOpenElisServer } from "../../../utils/Utils";
 import { filterByTypedLabel } from "../../comboFilter";
 import Questionnaire from "../../../common/Questionnaire";
+import { questionnaireAnswer } from "../../../common/questionnaireAnswers";
 import VectorFieldSurveyPanel from "./VectorFieldSurveyPanel";
 
 /**
@@ -225,47 +226,8 @@ const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
     applyProgramChange(selectedItem);
   };
 
-  // Get answer for a questionnaire item
-  const getAnswer = (linkId) => {
-    if (!questionnaireResponse?.item || !questionnaire?.item) {
-      return "";
-    }
-
-    const responseItem = questionnaireResponse.item.find(
-      (item) => item.linkId === linkId,
-    );
-    const questionnaireItem = questionnaire.item.find(
-      (item) => item.linkId === linkId,
-    );
-
-    if (!responseItem || !questionnaireItem || !responseItem.answer?.length) {
-      return "";
-    }
-
-    switch (questionnaireItem.type) {
-      case "boolean":
-        return responseItem.answer[0]?.valueBoolean ?? "";
-      case "decimal":
-        return responseItem.answer[0]?.valueDecimal ?? "";
-      case "integer":
-        return responseItem.answer[0]?.valueInteger ?? "";
-      case "date":
-        return responseItem.answer[0]?.valueDate ?? "";
-      case "time":
-        return responseItem.answer[0]?.valueTime ?? "";
-      case "string":
-      case "text":
-        return responseItem.answer[0]?.valueString ?? "";
-      case "quantity":
-        return responseItem.answer[0]?.valueQuantity ?? "";
-      case "choice":
-        return responseItem.answer[0]?.valueCoding
-          ? responseItem.answer[0].valueCoding.code
-          : (responseItem.answer[0]?.valueString ?? "");
-      default:
-        return "";
-    }
-  };
+  const getAnswer = (linkId) =>
+    questionnaireAnswer(questionnaire, questionnaireResponse, linkId);
 
   // Handle questionnaire answer change
   const handleAnswerChange = (e) => {

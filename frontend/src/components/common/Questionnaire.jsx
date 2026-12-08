@@ -7,6 +7,13 @@ import {
   TextInput,
 } from "@carbon/react";
 
+/**
+ * A program's questions with the answers `getAnswer(linkId)` gives. Every
+ * question shows that answer on each render, a multi-select included: it shows
+ * the list of choices `getAnswer` gives for it, so answers that arrive after the
+ * form is drawn (an order opened on Modify Order) show, and a pick adds to them
+ * (OGC-1239).
+ */
 const Questionnaire = ({
   questionnaire,
   onAnswerChange = () => {
@@ -65,28 +72,22 @@ const Questionnaire = ({
       });
     }
 
-    // Get initial selected items for multi-select
-    const getInitialSelectedItems = (linkId) => {
+    const selectedChoices = (linkId) => {
       const answer = getAnswer(linkId);
-      if (!answer) return [];
-
-      // If answer is an array, convert to items format
-      if (Array.isArray(answer)) {
-        return answer.map((val) => {
-          const option = options.find(
-            (opt) => opt.value === val || opt.value === val.value,
-          );
-          return option || { id: val, value: val, text: val };
-        });
+      if (answer === undefined || answer === null || answer === "") {
+        return [];
       }
-
-      // If answer is a single value wrapped in an object array
-      if (typeof answer === "object" && !Array.isArray(answer)) {
-        const option = options.find((opt) => opt.value === answer.value);
-        return option ? [option] : [];
-      }
-
-      return [];
+      const chosen = Array.isArray(answer) ? answer : [answer];
+      return chosen.map((val) => {
+        const picked = val?.value ?? val;
+        return (
+          options.find((opt) => opt.value === picked) || {
+            id: picked,
+            value: picked,
+            text: picked,
+          }
+        );
+      });
     };
 
     return (
@@ -148,7 +149,7 @@ const Questionnaire = ({
                 e.target.value = changes.selectedItems;
                 onAnswerChange(e);
               }}
-              initialSelectedItems={getInitialSelectedItems(item.linkId)}
+              selectedItems={selectedChoices(item.linkId)}
               selectionFeedback="top-after-reopen"
             />
           )}

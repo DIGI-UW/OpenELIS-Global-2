@@ -79,6 +79,7 @@ import org.openelisglobal.program.service.PathologySampleService;
 import org.openelisglobal.program.service.ProgramSampleService;
 import org.openelisglobal.program.service.ProgramService;
 import org.openelisglobal.program.valueholder.Program;
+import org.openelisglobal.program.valueholder.ProgramSample;
 import org.openelisglobal.program.valueholder.immunohistochemistry.ImmunohistochemistrySample;
 import org.openelisglobal.program.valueholder.pathology.PathologySample;
 import org.openelisglobal.provider.service.ProviderService;
@@ -575,29 +576,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             sampleService.saveSampleAdditionalField(field);
         }
 
-        if (updateData.getProgramSample() != null) {
-            // Only set new UUID if this is a new ProgramSample (no existing UUID)
-            if (updateData.getProgramQuestionnaireResponse() != null
-                    && updateData.getProgramSample().getQuestionnaireResponseUuid() == null) {
-                updateData.getProgramSample()
-                        .setQuestionnaireResponseUuid(resolveProgramQuestionnaireResponseUuid(updateData));
-            }
-            updateData.getProgramSample().setSample(updateData.getSample());
-
-            if (updateData.getProgramSample() instanceof PathologySample) {
-                pathologySampleService.save((PathologySample) updateData.getProgramSample());
-            } else if (updateData.getProgramSample() instanceof ImmunohistochemistrySample) {
-                immunohistochemistrySampleService.save((ImmunohistochemistrySample) updateData.getProgramSample());
-            } else {
-                programSampleService.save(updateData.getProgramSample());
-            }
-            if (updateData.getProgramQuestionnaireResponse() != null) {
-                updateData.getProgramQuestionnaireResponse()
-                        .setId(updateData.getProgramSample().getQuestionnaireResponseUuid().toString());
-                questionnaireStorageService
-                        .storeQuestionnaireResponseLocally(updateData.getProgramQuestionnaireResponse());
-            }
-        }
+        persistProgramSample(updateData);
 
         // Process sample items and tests (may be empty in decoupled workflow)
         Map<SampleItem, Integer> specimenLabelQuantities = new LinkedHashMap<>();
@@ -1847,6 +1826,32 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             }
         }
         return questionnaireStorageService.getQuestionnaireResponseForServiceRequest(serviceRequestId, null);
+    }
+
+    @Override
+    @Transactional
+    public void persistProgramSample(SamplePatientUpdateData updateData) {
+        ProgramSample programSample = updateData.getProgramSample();
+        if (programSample == null) {
+            return;
+        }
+        QuestionnaireResponse answers = updateData.getProgramQuestionnaireResponse();
+        if (answers != null && programSample.getQuestionnaireResponseUuid() == null) {
+            programSample.setQuestionnaireResponseUuid(resolveProgramQuestionnaireResponseUuid(updateData));
+        }
+        programSample.setSample(updateData.getSample());
+
+        if (programSample instanceof PathologySample) {
+            pathologySampleService.save((PathologySample) programSample);
+        } else if (programSample instanceof ImmunohistochemistrySample) {
+            immunohistochemistrySampleService.save((ImmunohistochemistrySample) programSample);
+        } else {
+            programSampleService.save(programSample);
+        }
+        if (answers != null) {
+            answers.setId(programSample.getQuestionnaireResponseUuid().toString());
+            questionnaireStorageService.storeQuestionnaireResponseLocally(answers);
+        }
     }
 
     public UUID resolveProgramQuestionnaireResponseUuid(SamplePatientUpdateData updateData) {

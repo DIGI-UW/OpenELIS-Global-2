@@ -9,7 +9,17 @@ import {
   programDomainForOrder,
 } from "../addOrder/OrderEntryAdditionalQuestions";
 import Questionnaire from "../common/Questionnaire";
+import {
+  answeredQuestionnaireResponse,
+  questionnaireAnswer,
+} from "../common/questionnaireAnswers";
 
+/**
+ * Modify Order's program step: the order's program and its questions with the
+ * stored answers. A changed answer goes on the order the page saves
+ * (OGC-1239); before, the form showed the change but never kept it, so the save
+ * stored the answers Enter Order had stored.
+ */
 const EditOrderEntryAdditionalQuestions = ({
   orderFormValues,
   setOrderFormValues = () => {
@@ -108,39 +118,27 @@ const EditOrderEntryAdditionalQuestions = ({
     }
   }
 
-  const getAnswer = (linkId) => {
-    var responseItem = questionnaireResponse?.item?.find(
-      (item) => item.linkId === linkId,
+  const answerChange = (e) => {
+    const answered = answeredQuestionnaireResponse(
+      questionnaire,
+      questionnaireResponse,
+      e.target,
     );
-    var questionnaireItem = questionnaire?.item?.find(
-      (item) => item.linkId === linkId,
-    );
-    switch (questionnaireItem.type) {
-      case "boolean":
-        return responseItem?.answer?.[0]?.valueBoolean ?? "";
-      case "decimal":
-        return responseItem?.answer?.[0]?.valueDecimal ?? "";
-      case "integer":
-        return responseItem?.answer?.[0]?.valueInteger ?? "";
-      case "date":
-        return responseItem?.answer?.[0]?.valueDate ?? "";
-      case "time":
-        return responseItem?.answer?.[0]?.valueTime ?? "";
-      case "string":
-      case "text":
-        return responseItem?.answer?.[0]?.valueString ?? "";
-      case "quantity":
-        return responseItem?.answer?.[0]?.valueQuantity ?? "";
-      case "choice":
-        if (responseItem?.answer?.[0]) {
-          const firstAnswer = responseItem.answer[0];
-          return (
-            firstAnswer?.valueCoding?.code ?? firstAnswer?.valueString ?? ""
-          );
-        }
-        return "";
+    if (answered === questionnaireResponse) {
+      return;
     }
+    setQuestionnaireResponse(answered);
+    setOrderFormValues((prev) => ({
+      ...prev,
+      sampleOrderItems: {
+        ...prev.sampleOrderItems,
+        additionalQuestions: answered,
+      },
+    }));
   };
+
+  const getAnswer = (linkId) =>
+    questionnaireAnswer(questionnaire, questionnaireResponse, linkId);
 
   return (
     <>
@@ -155,7 +153,11 @@ const EditOrderEntryAdditionalQuestions = ({
             editable={true}
             domain={programDomainForOrder(orderFormValues)}
           />
-          <Questionnaire questionnaire={questionnaire} getAnswer={getAnswer} />
+          <Questionnaire
+            questionnaire={questionnaire}
+            onAnswerChange={answerChange}
+            getAnswer={getAnswer}
+          />
           {questionnaireResponse && (
             <input
               type="hidden"
