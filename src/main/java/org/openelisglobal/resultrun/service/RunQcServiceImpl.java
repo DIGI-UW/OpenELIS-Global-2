@@ -183,11 +183,6 @@ public class RunQcServiceImpl implements RunQcService {
         return resultRunDAO.get(runId).map(run -> run.getAnalysisId() != null).orElse(false);
     }
 
-    /**
-     * FR-C3, FR-H1, FR-H2: Fail if a covering control failed, Pass if every one
-     * passed (a control the analyzer sent counts as one recorded), and with none
-     * recorded, No control when the test requires one per run, else Not required.
-     */
     /** What result_run_qc_item.observed_value (numeric(15,5)) holds. */
     static final BigDecimal MAX_ITEM_VALUE = BigDecimal.TEN.pow(10);
     /** The length of result_run_qc_item.observed_outcome. */
@@ -200,10 +195,13 @@ public class RunQcServiceImpl implements RunQcService {
     /**
      * FR-C12: Fail if a control failed, or a blank or duplicate failed under a Hold
      * failure policy; No control if a kind the test requires per run is missing (a
-     * run of one requires no blank or duplicate, FR-H4); Pass with warning if the
-     * only failures are blanks or duplicates under a Warn policy; Pass if what was
-     * recorded passes; Not required if nothing is required and nothing recorded. An
-     * item Not evaluated or Below LOQ counts as present.
+     * run of one requires no blank or duplicate, FR-H4); Not evaluated if any
+     * control was never judged (an analyzer-sent control counts as recorded and
+     * does not trigger a missing-control hold even when a control is required);
+     * Pass with warning if the only failures are blanks or duplicates under a Warn
+     * policy; Not required if nothing is required and nothing recorded; Not
+     * evaluated if only unjudged items were recorded; Pass if what was recorded
+     * passes. An item Not evaluated or Below LOQ counts as present.
      */
     static RunTestVerdict verdictOf(List<QCResult> controls, List<ResultRunQcItem> items, TestQcPolicy policy,
             boolean runOfOne) {
@@ -214,6 +212,9 @@ public class RunQcServiceImpl implements RunQcService {
         }
         if (!missingKinds(controls, items, policy, runOfOne).isEmpty()) {
             return RunTestVerdict.NO_CONTROL;
+        }
+        if (controls.stream().anyMatch(control -> control.getRunVerdict() != RunControlVerdict.PASS)) {
+            return RunTestVerdict.NOT_EVALUATED;
         }
         if (items.stream().anyMatch(item -> item.getEvaluation() == QcItemRules.Evaluation.FAIL)) {
             return RunTestVerdict.PASS_WITH_WARNING;
