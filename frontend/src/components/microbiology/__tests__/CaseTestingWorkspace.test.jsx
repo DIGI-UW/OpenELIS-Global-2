@@ -871,6 +871,45 @@ test("a locked case still lets results users log a critical call", async () => {
   ).toBeInTheDocument();
 });
 
+test("offers the case's results as critical call targets by name", async () => {
+  const api = service();
+  api.getTests.mockResolvedValue([
+    {
+      ...assay,
+      components: [
+        {
+          ...component("primary", "Two-component assay - MTB"),
+          resultId: "result-1",
+        },
+        {
+          ...component("rif", "Two-component assay - Rifampicin"),
+          resultId: "result-2",
+        },
+      ],
+    },
+  ]);
+  api.getCriticalCommunications = vi.fn().mockResolvedValue([]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseTestingWorkspace
+        detail={detail}
+        service={api}
+        scanSearch="?scope=CRITICAL"
+      />
+    </IntlProvider>,
+  );
+  await screen.findByRole("option", { name: "Result" });
+  fireEvent.change(screen.getByLabelText("Critical result target"), {
+    target: { value: "RESULT" },
+  });
+  expect(
+    screen.getByRole("option", { name: "Two-component assay - MTB" }),
+  ).toHaveValue("result-1");
+  expect(
+    screen.getByRole("option", { name: "Two-component assay - Rifampicin" }),
+  ).toHaveValue("result-2");
+});
+
 test("re-identifying from the Isolates section refreshes the case timeline", async () => {
   const api = service();
   const identified = {
