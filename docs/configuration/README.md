@@ -76,6 +76,43 @@ testName,testSection,sampleType,localCode,opensMicrobiologyCase,microbiologyCase
 Blood culture,Microbiology,Blood Culture,BCULT,Y,CULTURE,Y
 ```
 
+### Microbiology culture media
+
+`configuration/backend/microbiology-media/*.csv` sets up culture media and the
+culture defaults that each culture test uses. Each row links one medium to one
+test. The loader runs at load order 370, after tests, sample types, and the
+`Culture atmosphere` dictionary entries.
+
+```csv
+mediumName,category,units,trackLots,testCode,sampleTypeAbbrev,usageType,cultureDuration,cultureDurationUnit,cultureCheckIntervalHours,cultureLoopVolume,cultureAtmosphere,cultureTemperature
+Blood agar,Culture media,plate,Y,BCULT,,PRIMARY,5,DAYS,24,,Aerobic,35
+Blood agar,Culture media,plate,Y,UCULT,Urine,PRIMARY,24,HOURS,,1,Aerobic,35
+Chocolate agar,Culture media,plate,N,CSFCULT,CSF,SECONDARY,48,HOURS,12,10,CO2,35
+```
+
+- `mediumName`: the inventory item. The loader matches an existing item by name,
+  ignoring case, or creates one. It marks the item as a microbiology medium. A
+  row that names an inactive item fails; reactivate the item in Inventory first.
+- `category` and `units`: the item's category and units. `units` is required.
+- `trackLots`: `Y` or `N`. The loader never creates lots. Receive lots in
+  Inventory.
+- `testCode`: the test's `localCode` from the tests CSV.
+- `sampleTypeAbbrev`: optional. The `localAbbreviation` of a sample type that
+  the test takes.
+- `usageType`: `PRIMARY` or `SECONDARY`.
+- `cultureDuration` with `cultureDurationUnit` (`HOURS`, `DAYS`, or `WEEKS`),
+  `cultureCheckIntervalHours`, `cultureLoopVolume`, and `cultureTemperature`:
+  optional. The limits of the culture media defaults in the Test Catalog apply.
+- `cultureAtmosphere`: optional. The name of an active entry in the
+  `Culture atmosphere` dictionary category.
+
+A blank optional cell keeps the stored value, so a reload does not clear a value
+that an administrator set. The loader writes a medium or a link only when a
+value differs. A file loads whole or not at all. An inactive medium, an unknown
+test, a sample type that the test does not take, an unknown or inactive
+atmosphere, or an invalid culture default fails the file, and the error names
+the line.
+
 ## How Configuration Loading Works
 
 Configuration files are loaded automatically during application startup:

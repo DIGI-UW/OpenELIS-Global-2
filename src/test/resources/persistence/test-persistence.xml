@@ -16,6 +16,7 @@
         <class>org.openelisglobal.security.converter.EncryptionConverter</class>
 
         <!-- entities -->
+        <class>org.openelisglobal.common.valueholder.AccessionNumberInfo</class>
         <class>org.openelisglobal.menu.valueholder.Menu</class>
         <class>org.openelisglobal.localization.valueholder.Localization</class>
         <class>org.openelisglobal.localization.valueholder.LocalizationValue</class>
@@ -141,6 +142,7 @@
         <class>org.openelisglobal.storage.valueholder.StorageBox</class>
         <class>org.openelisglobal.storage.valueholder.SampleStorageAssignment</class>
         <class>org.openelisglobal.storage.valueholder.SampleStorageMovement</class>
+        <class>org.openelisglobal.storage.valueholder.StorageLocationPrintHistory</class>
 
         <!-- Cold Storage/Freezer Monitoring entities -->
         <class>org.openelisglobal.coldstorage.valueholder.Freezer</class>
@@ -160,6 +162,7 @@
         <class>org.openelisglobal.notification.valueholder.NotificationLogAttempt</class>
         <class>org.openelisglobal.delivery.valueholder.DeliveryChannel</class>
         <class>org.openelisglobal.notifications.entity.Notification</class>
+        <class>org.openelisglobal.notifications.entity.NotificationSubscriptions</class>
 
         <!-- Dictionary entities (required by NoteBook.type relationship) -->
         <class>org.openelisglobal.dictionary.valueholder.Dictionary</class>
@@ -197,6 +200,7 @@
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerMappingConfirmation</class>
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerBridgePairing</class>
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerActivationRecord</class>
+        <class>org.openelisglobal.analyzer.valueholder.AnalyzerDeliveryAction</class>
         <class>org.openelisglobal.analyzerimport.valueholder.AnalyzerDeliveryReceipt</class>
         <class>org.openelisglobal.analyzerresults.valueholder.AnalyzerResults</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRun</class>
@@ -344,6 +348,16 @@
         <class>org.openelisglobal.orderentry.valueholder.OrderTestTestedElsewhere</class>
         <class>org.openelisglobal.orderentry.valueholder.PossibleMatchOverride</class>
 
+
+        <!-- SourceOfSample entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.sourceofsample.valueholder.SourceOfSample</class>
+
+        <!-- StatusOfSample entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.statusofsample.valueholder.StatusOfSample</class>
+
+        <!-- SiteInformation entities (migrated from HBM to JPA annotations) -->
+        <!-- <class>org.openelisglobal.siteinformation.valueholder.SiteInformation</class> -->
+        <!-- <class>org.openelisglobal.siteinformation.valueholder.SiteInformationDomain</class> -->
         <!-- Test Accreditation (OGC-686) -->
         <class>org.openelisglobal.accreditation.valueholder.AccreditingBody</class>
         <class>org.openelisglobal.accreditation.valueholder.TestAccreditation</class>
