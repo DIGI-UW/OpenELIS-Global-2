@@ -153,6 +153,7 @@ const OrderWorkflowLayout = ({
 }) => {
   const intl = useIntl();
   const location = useLocation();
+  const history = useHistory();
   const {
     isReadOnly,
     isEditMode,
@@ -199,8 +200,17 @@ const OrderWorkflowLayout = ({
     },
   ];
 
-  const handleOrderLoaded = () => {
-    // Order loaded via barcode scan - context is already updated
+  /**
+   * An order scanned on a step becomes the order the address names, on the same
+   * step, so a refresh or a shared link opens the scanned order rather than the
+   * one the step was opened on (OGC-1239).
+   */
+  const handleOrderLoaded = (loaded) => {
+    if (!loaded?.labNumber) return;
+    history.replace({
+      pathname: location.pathname,
+      search: "?labNumber=" + encodeURIComponent(loaded.labNumber),
+    });
   };
 
   // A cancelled order opens read-only and stays that way (FR-A4).

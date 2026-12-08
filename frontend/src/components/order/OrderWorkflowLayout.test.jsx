@@ -6,22 +6,26 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import userEvent from "@testing-library/user-event";
 import messages from "../../languages/en.json";
 
-const { orderContextValue, push } = vi.hoisted(() => ({
-  orderContextValue: {
-    saveStatus: "saved",
-    isDirty: false,
-    labNumber: "LAB-42",
-    isReadOnly: false,
-    isEditMode: false,
-    enableEditMode: vi.fn(),
-    orderData: {},
-  },
-  push: vi.fn(),
-}));
+const { orderContextValue, push, replace, routerLocation, scanner } =
+  vi.hoisted(() => ({
+    orderContextValue: {
+      saveStatus: "saved",
+      isDirty: false,
+      labNumber: "LAB-42",
+      isReadOnly: false,
+      isEditMode: false,
+      enableEditMode: vi.fn(),
+      orderData: {},
+    },
+    push: vi.fn(),
+    replace: vi.fn(),
+    routerLocation: { pathname: "/order/clinical/enter", search: "" },
+    scanner: {},
+  }));
 
 vi.mock("react-router-dom", () => ({
-  useLocation: () => ({ pathname: "/order/clinical/enter", search: "" }),
-  useHistory: () => ({ push }),
+  useLocation: () => routerLocation,
+  useHistory: () => ({ push, replace }),
 }));
 vi.mock("./OrderContext", () => ({
   useOrderContext: () => orderContextValue,
@@ -46,7 +50,12 @@ const { searchCases } = vi.hoisted(() => ({
   searchCases: vi.fn(() => Promise.resolve({ rows: [] })),
 }));
 vi.mock("../microbiology/CaseWorkspaceService", () => ({ searchCases }));
-vi.mock("./BarcodeScannerBar", () => ({ default: () => null }));
+vi.mock("./BarcodeScannerBar", () => ({
+  default: (props) => {
+    scanner.props = props;
+    return null;
+  },
+}));
 vi.mock("./SaveNavigationButtons", () => ({ default: () => null }));
 vi.mock("./OrderStepper", async () => {
   const actual = await vi.importActual("./OrderStepper");
@@ -92,6 +101,37 @@ describe("a step opened on an order the address names", () => {
     expect(screen.getByText("Failed to load order")).toBeInTheDocument();
     expect(screen.getByText("DEV01260000000000999")).toBeInTheDocument();
     expect(screen.getByText("form")).toBeInTheDocument();
+  });
+});
+
+/**
+ * OGC-1239: a step opened on an order that could not be loaded kept that order
+ * in its address after another order was scanned, so a refresh brought the
+ * failed order back instead of the scanned one.
+ */
+describe("an order scanned on a step", () => {
+  beforeEach(() => {
+    replace.mockClear();
+    routerLocation.pathname = "/order/clinical/collect";
+    routerLocation.search = "?labNumber=NOTANORDER999";
+  });
+
+  afterEach(() => {
+    routerLocation.pathname = "/order/clinical/enter";
+    routerLocation.search = "";
+  });
+
+  it("becomes the order the address names, on the same step", () => {
+    renderLayout();
+
+    act(() =>
+      scanner.props.onOrderLoaded({ labNumber: "DEV01260000000000476" }, true),
+    );
+
+    expect(replace).toHaveBeenCalledWith({
+      pathname: "/order/clinical/collect",
+      search: "?labNumber=DEV01260000000000476",
+    });
   });
 });
 
