@@ -1,5 +1,6 @@
 import { Page, expect } from "@playwright/test";
 import { existingPatientProperties } from "./program-order";
+import { serverOrderDates } from "./seed-tat-data";
 
 /**
  * Creates an anatomic-pathology case on whatever stack the run is pointed at.
@@ -312,55 +313,6 @@ async function firstProvider(
 }
 
 /**
- * The day after a date written in the deployment's own order, in that same
- * order. The three parts are already a calendar day, so the arithmetic is done
- * in UTC: any other zone could move the date the server just reported.
- */
-function nextDay(date: string, useMDY: boolean): string {
-  const parts = date.split("/").map((part) => Number(part));
-  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) {
-    throw new Error(
-      `The server reported its date as "${date}", which is neither ` +
-        `MM/DD/YYYY nor DD/MM/YYYY, so this seed cannot work out tomorrow.`,
-    );
-  }
-
-  const [day, month, year] = useMDY
-    ? [parts[1], parts[0], parts[2]]
-    : [parts[0], parts[1], parts[2]];
-  const next = new Date(Date.UTC(year, month - 1, day + 1));
-  const dd = String(next.getUTCDate()).padStart(2, "0");
-  const mm = String(next.getUTCMonth() + 1).padStart(2, "0");
-  const yyyy = next.getUTCFullYear();
-  return useMDY ? `${mm}/${dd}/${yyyy}` : `${dd}/${mm}/${yyyy}`;
-}
-
-/**
- * Today, tomorrow and the time now, all read from the deployment rather than
- * from the machine the run is started on.
- *
- * The two are not in the same timezone: the dev stack keeps the laboratory's
- * own zone, and the next visit date is validated as strictly after the
- * server's today, so a date taken from the runner's clock is refused with HTTP
- * 400 for part of every day. The open configuration endpoint already reports
- * the server's own date and time, formatted the way that deployment formats
- * dates, so those are used as they come and tomorrow is derived from them.
- */
-function orderDates(configProps: Record<string, string>) {
-  const today = configProps?.currentDateAsText || "";
-  const time = configProps?.currentTimeAsText || "";
-  if (!today || !time) {
-    throw new Error(
-      "open-configuration-properties reported no currentDateAsText or " +
-        "currentTimeAsText, so this seed has no server clock to order against.",
-    );
-  }
-
-  const useMDY = (configProps?.DEFAULT_DATE_LOCALE || "fr-FR").startsWith("en");
-  return { today, tomorrow: nextDay(today, useMDY), time };
-}
-
-/**
  * Order one histopathology examination on a new patient, and return the
  * accession number and the id of the pathology case it created.
  *
@@ -389,7 +341,7 @@ export async function createPathologyCase(
     page,
     `${API_PREFIX}/rest/open-configuration-properties`,
   );
-  const { today, tomorrow, time } = orderDates(configProps);
+  const { today, nextVisit, time } = serverOrderDates(configProps);
 
   const generated = await apiGet<{ body?: string }>(
     page,
@@ -450,7 +402,7 @@ export async function createPathologyCase(
       requestDate: today,
       receivedDateForDisplay: today,
       receivedTime: time,
-      nextVisitDate: tomorrow,
+      nextVisitDate: nextVisit,
       requesterSampleID: "",
       referringPatientNumber: "",
       referringSiteId: order.referringSiteId,

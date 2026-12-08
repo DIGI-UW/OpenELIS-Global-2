@@ -111,8 +111,7 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
 
         assertTrue(text, text.contains("Penicillin G 1 mg/L Resistant EUCAST 2026 - Meningitis"));
         assertTrue(text, text.contains("Ampicillin 1 mg/L Resistant EUCAST 2026 - Endocarditis"));
-        assertTrue(text,
-                text.contains("Ceftriaxone 1 mg/L Resistant EUCAST 2026 - Neither meningitis nor endocarditis"));
+        assertTrue(text, text.contains("Ceftriaxone 1 mg/L Resistant EUCAST 2026 - General breakpoints"));
         assertTrue(text, text.matches(".*Vancomycin 1 mg/L Resistant EUCAST 2026(?! -).*"));
     }
 
