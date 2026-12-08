@@ -14,4 +14,7 @@ public interface NotificationSubscriptionDAO {
 
     void delete(NotificationSubscriptions ns);
 
+    /** Removes every subscription the user holds. */
+    void deleteByUserId(Long id);
+
 }

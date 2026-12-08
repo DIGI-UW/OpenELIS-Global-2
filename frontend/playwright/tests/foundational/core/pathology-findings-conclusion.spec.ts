@@ -752,7 +752,11 @@ test.describe.serial("Pathology findings and conclusion", () => {
     const rows = slidesReceivedTable(page).locator("tbody tr");
     await expect(rows).toHaveCount(2);
     for (const designation of ["A1", "A2"]) {
-      const row = rows.filter({ hasText: designation });
+      const row = rows.filter({
+        has: page.getByRole("cell", {
+          name: new RegExp(`^${designation}\\.`),
+        }),
+      });
       await expect(row).toHaveCount(1);
       await expect(row).toContainText(text("pathology.badge.verified"));
     }
