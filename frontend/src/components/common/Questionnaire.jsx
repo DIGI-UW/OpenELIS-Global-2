@@ -120,15 +120,6 @@ const Questionnaire = ({
             <Select
               id={item.linkId}
               labelText={item.text}
-              defaultValue={
-                "inital" in item
-                  ? "valueString" in item.initial[0]
-                    ? item.initial[0].valueString
-                    : "valueCoding" in item.initial[0]
-                      ? item.initial[0].valueCoding
-                      : ""
-                  : ""
-              }
               value={getAnswer(item.linkId)}
               onChange={onAnswerChange}
             >
