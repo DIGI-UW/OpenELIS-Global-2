@@ -31,6 +31,12 @@ public class PathologySampleForm {
 
     private List<String> techniques;
 
+    /**
+     * Not read: a case save no longer writes requests. Each is raised and changes
+     * status through its own endpoint, so it keeps its id, who raised it and when.
+     * The field stays so a page or helper that still posts it binds, and what it
+     * posts is ignored.
+     */
     private List<PathologyRequestForm> requests;
 
     private List<String> resolvedRequests;
@@ -40,6 +46,9 @@ public class PathologySampleForm {
     private String grossExam;
 
     private String microscopyExam;
+
+    /** Null when the client did not post it, so the stored notes stand. */
+    private String reviewNotes;
 
     /** Null when the client did not post it, so the stored flag stands. */
     private Boolean decalcificationRequired;
@@ -160,6 +169,14 @@ public class PathologySampleForm {
 
     public void setMicroscopyExam(String microscopyExam) {
         this.microscopyExam = microscopyExam;
+    }
+
+    public String getReviewNotes() {
+        return reviewNotes;
+    }
+
+    public void setReviewNotes(String reviewNotes) {
+        this.reviewNotes = reviewNotes;
     }
 
     public Boolean getDecalcificationRequired() {

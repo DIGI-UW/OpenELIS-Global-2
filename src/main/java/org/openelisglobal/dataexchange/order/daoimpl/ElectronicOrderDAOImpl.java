@@ -16,6 +16,7 @@ package org.openelisglobal.dataexchange.order.daoimpl;
 import java.sql.Date;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Vector;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.HibernateException;
@@ -121,6 +122,20 @@ public class ElectronicOrderDAOImpl extends BaseDAOImpl<ElectronicOrder, String>
         return null;
     }
 
+    /**
+     * Lower cases each value so it can be compared against
+     * {@code lower(eo.externalId)}.
+     */
+    private List<String> toLowerCase(List<String> values) {
+        List<String> lowerCased = new ArrayList<>();
+        if (values != null) {
+            for (String value : values) {
+                lowerCased.add(value == null ? null : value.toLowerCase(Locale.ROOT));
+            }
+        }
+        return lowerCased;
+    }
+
     @Override
     public List<ElectronicOrder> getAllElectronicOrdersMatchingAnyValue(List<String> identifierValues,
             String patientValue, SortOrder order) {
@@ -152,7 +167,7 @@ public class ElectronicOrderDAOImpl extends BaseDAOImpl<ElectronicOrder, String>
         }
         try {
             Query<ElectronicOrder> query = entityManager.unwrap(Session.class).createQuery(hql, ElectronicOrder.class);
-            query.setParameterList("identifierValues", identifierValues);
+            query.setParameterList("identifierValues", toLowerCase(identifierValues));
             query.setParameter("patientValue", patientValue);
             return query.list();
         } catch (HibernateException e) {

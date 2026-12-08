@@ -1,4 +1,4 @@
-import { labTimeZone } from "./MicrobiologyTime";
+import { useLabDate } from "./MicrobiologyTime";
 import CultureWorklist from "./CultureWorklist";
 import React, { useEffect, useState } from "react";
 import { useHistory, useLocation } from "react-router-dom";
@@ -34,6 +34,7 @@ import { MICROBIOLOGY_CASE_PATH } from "./MicrobiologyRoutes";
 
 export default function CaseWorklist({ service = serviceDefault }) {
   const intl = useIntl();
+  const labDate = useLabDate();
   const history = useHistory();
   const location = useLocation();
   const t = (id, values) => intl.formatMessage({ id }, values);
@@ -326,9 +327,7 @@ export default function CaseWorklist({ service = serviceDefault }) {
                                     </>
                                   ) : cell.info.header === "createdAt" &&
                                     cell.value ? (
-                                    intl.formatDate(new Date(cell.value), {
-                                      timeZone: labTimeZone(),
-                                    })
+                                    labDate(cell.value)
                                   ) : (
                                     cell.value || t("not.available")
                                   )}
