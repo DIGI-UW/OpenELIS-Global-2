@@ -30,8 +30,6 @@ import org.openelisglobal.common.services.StatusSet;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.StringUtil;
-import org.openelisglobal.dictionary.service.DictionaryService;
-import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl;
@@ -69,6 +67,7 @@ import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeofsample.service.TypeOfSampleTestService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSampleTest;
+import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl.ResultType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -80,7 +79,6 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
 
     private static final String REJECT_VALUE = "XXXX";
     private static final String RESULT_SUBJECT = "Analyzer Result Note";
-    private static final Set<String> DICTIONARY_OPTION_TYPES = Set.of("D", "M", "Q", "C");
 
     @Autowired
     private AnalyzerResultsService analyzerResultsService;
@@ -114,8 +112,6 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
     private TypeOfSampleTestService typeOfSampleTestService;
     @Autowired
     private NoteService noteService;
-    @Autowired
-    private DictionaryService dictionaryService;
     @Autowired
     private SampleQaEventService sampleQaEventService;
     @Autowired
@@ -156,6 +152,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             retainResolvableResults(actionableResults);
             applyRedirects(actionableResults, sysUserId);
             keepGroupingsOnOneOrder(actionableResults);
+            holdValuesThatFitNoOption(actionableResults, sysUserId);
 
             if (actionableResults.isEmpty()) {
                 return List.of();
@@ -229,7 +226,8 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             AnalyzerResults row = item.getAnalyzerId() == null
                     ? analyzerResultsService.getMatch("id", item.getId()).orElse(null)
                     : staged.get(item.getId());
-            if (row != null && !row.isReadOnly()) {
+            if (row != null && (!row.isReadOnly()
+                    || AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE.equals(row.getImportIssueReason()))) {
                 reasons.put(item.getId(), Objects.toString(row.getImportIssueReason(), ""));
             }
         }
@@ -384,6 +382,29 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                             + ", not its grouping's order " + order + "; it stays staged.");
             return true;
         });
+    }
+
+    /**
+     * Removes each accepted result that none of its test's options can store: text
+     * that is none of its answers, or a number or text where the test takes the
+     * other. The staged row stays in review, held as an unknown result value, so
+     * the value is mapped on the analyzer's mapping instead of an option being
+     * chosen for it.
+     */
+    private void holdValuesThatFitNoOption(List<AnalyzerResultItem> actionableResults, String sysUserId) {
+        List<AnalyzerResultItem> held = actionableResults.stream()
+                .filter(item -> item.getIsAccepted() && !GenericValidator.isBlankOrNull(item.getTestId()))
+                .filter(this::fitsNoOption).toList();
+        actionableResults.removeAll(held);
+        for (AnalyzerResultItem item : held) {
+            AnalyzerResults stagedRow = analyzerResultsService.get(item.getId());
+            stagedRow.setReadOnly(true);
+            stagedRow.setImportIssueReason(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE);
+            stagedRow.setSysUserId(sysUserId);
+            analyzerResultsService.update(stagedRow);
+            LogEvent.logWarn(this.getClass().getSimpleName(), "holdValuesThatFitNoOption", "holding analyzer result "
+                    + item.getId() + " for test " + item.getTestId() + ": its value fits none of the test's options");
+        }
     }
 
     // ---------------------------------------------------------------
@@ -1290,45 +1311,50 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
         }
     }
 
+    /**
+     * The option a result is stored on. A result staged as an answer takes the
+     * answer whose id it carries. Any other result takes an option of its own kind:
+     * text one that takes text, a number one that takes a number. A staged row is a
+     * number unless its type says text. Null when its test has no such option. A
+     * value is never read as an answer, by its text or by its digits; the
+     * analyzer's mapping names the answer.
+     */
     TestResult getTestResultForResult(AnalyzerResultItem resultItem) {
-        List<TestResult> all = testResultService.getActiveTestResultsByTest(resultItem.getTestId());
+        return optionFor(resultItem, testResultService.getActiveTestResultsByTest(resultItem.getTestId()));
+    }
+
+    private TestResult optionFor(AnalyzerResultItem resultItem, List<TestResult> all) {
         if (all == null || all.isEmpty()) {
             return null;
         }
         // OGC-1129: bind to the test_result rows of the resolved component so the
         // created Result carries the component (null = PRIMARY, today's behavior).
         List<TestResult> candidates = filterTestResultsByComponent(all, resultItem.getComponentId());
-        boolean hasDictCandidates = candidates.stream().anyMatch(c -> "D".equals(c.getTestResultType()));
-        if (hasDictCandidates) {
-            // Another component of the test can offer the same answer, so the answer is
-            // matched among this record's own options, never test-wide.
-            TestResult testResult = null;
-            if (StringUtil.isInteger(resultItem.getResult())) {
-                String answer = resultItem.getResult().trim();
-                testResult = candidates.stream()
-                        .filter(candidate -> DICTIONARY_OPTION_TYPES.contains(candidate.getTestResultType())
-                                && answer.equals(candidate.getValue()))
-                        .findFirst().orElse(null);
-            }
-            if (testResult == null && !StringUtil.isInteger(resultItem.getResult())) {
-                String desired = resultItem.getResult().trim();
-                for (TestResult candidate : candidates) {
-                    if (!"D".equals(candidate.getTestResultType())) {
-                        continue;
-                    }
-                    Dictionary dict = dictionaryService.get(candidate.getValue());
-                    if (dict != null && dict.getDictEntry() != null
-                            && desired.equalsIgnoreCase(dict.getDictEntry().trim())) {
-                        testResult = candidate;
-                        break;
-                    }
-                }
-            }
-            if (testResult != null) {
-                return testResult;
-            }
+        if (resultItem.getIsRejected()) {
+            // A rejected result stores no value; its option only ties it to its component.
+            return candidates.get(0);
         }
-        return candidates.get(0);
+        if (!ResultType.isDictionaryVariant(resultItem.getTestResultType())) {
+            boolean text = ResultType.isTextOnlyVariant(resultItem.getTestResultType());
+            return candidates.stream().filter(
+                    candidate -> !isAnswer(candidate) && text != ResultType.isNumeric(candidate.getTestResultType()))
+                    .findFirst().orElse(null);
+        }
+        String answer = resultItem.getResult() == null ? "" : resultItem.getResult().trim();
+        // Another component of the test can offer the same answer, so the answer is
+        // matched among this record's own options, never test-wide.
+        return candidates.stream().filter(candidate -> isAnswer(candidate) && answer.equals(candidate.getValue()))
+                .findFirst().orElse(null);
+    }
+
+    private static boolean isAnswer(TestResult option) {
+        return ResultType.isDictionaryVariant(option.getTestResultType());
+    }
+
+    /** Whether the test has options and the result's value fits none of them. */
+    private boolean fitsNoOption(AnalyzerResultItem item) {
+        List<TestResult> options = testResultService.getActiveTestResultsByTest(item.getTestId());
+        return options != null && !options.isEmpty() && optionFor(item, options) == null;
     }
 
     /**

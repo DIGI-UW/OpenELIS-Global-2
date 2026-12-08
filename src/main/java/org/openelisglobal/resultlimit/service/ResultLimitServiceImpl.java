@@ -42,6 +42,8 @@ import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.test.service.TestServiceImpl;
 import org.openelisglobal.test.valueholder.Test;
+import org.openelisglobal.testresult.service.TestResultService;
+import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultService;
@@ -88,6 +90,9 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
     private org.openelisglobal.analysis.service.AnalysisAnchorService analysisAnchorService;
     @Autowired
     private TestResultComponentService testResultComponentService;
+    @Lazy
+    @Autowired
+    private TestResultService testResultService;
 
     @PostConstruct
     public void initializeGlobalVariables() {
@@ -799,6 +804,37 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
             }
         }
         return components.get(0);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void setNormalRangeWhereMissing(Result result) {
+        if (result == null || result.getAnalysis() == null || result.getAnalysis().getTest() == null
+                || result.getMinNormal() != null || result.getMaxNormal() != null) {
+            return;
+        }
+        ResultLimit resultLimit = getResultLimitForAnalysis(result.getAnalysis());
+        if (resultLimit != null) {
+            result.setMinNormal(resultLimit.getLowNormal());
+            result.setMaxNormal(resultLimit.getHighNormal());
+            Integer decimalPlaces = numericReportingDecimalPlaces(result.getAnalysis().getTest());
+            if (result.getReportingDecimalPlaces() < 0 && decimalPlaces != null) {
+                result.setReportingDecimalPlaces(decimalPlaces);
+            }
+        }
+    }
+
+    /**
+     * The decimal places a numeric test reports with, as the Results page reads
+     * them for a new row: from the test's first active result definition.
+     */
+    private Integer numericReportingDecimalPlaces(Test test) {
+        List<TestResult> testResults = testResultService.getAllActiveTestResultsPerTest(test);
+        if (testResults.isEmpty() || !"N".equals(testResults.get(0).getTestResultType())
+                || GenericValidator.isBlankOrNull(testResults.get(0).getReportingDecimalPlaces())) {
+            return null;
+        }
+        return Integer.valueOf(testResults.get(0).getReportingDecimalPlaces());
     }
 
     @Override

@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.util.IdValuePair;
@@ -22,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @Transactional(readOnly = true)
 public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceService {
+    private static final ObjectMapper JSON = new ObjectMapper();
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService displayUsers;
     private final org.openelisglobal.method.service.MethodService methods;
@@ -194,7 +196,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         if (amendment != null)
             isolate.setAmendmentId(amendment.getId());
         isolates.insert(isolate);
-        audit(caseId, "ISOLATE_CREATED", isolate.getId(), actor);
+        audit(caseId, "ISOLATE_CREATED",
+                isolate.getGramStain() == null ? "Isolate " + isolate.getIsolateLabel() + " added"
+                        : "Gram stain for " + isolate.getIsolateLabel() + ": " + isolate.getGramStain(),
+                json("isolateId", isolate.getId()), actor);
         if (amendment == null)
             c.setStage(MicroCaseStage.IDENTIFICATION.name());
         c.setSysUserId(actor);
@@ -262,7 +267,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             i.setReportedOrganismText(trim(r.reportedOrganismText));
             i.setSysUserId(actor);
             isolates.update(i);
-            audit(caseId, "RECEIVED_ISOLATE_ORIGIN", isolateId, actor);
+            audit(caseId, "RECEIVED_ISOLATE_ORIGIN",
+                    "Isolate " + i.getIsolateLabel() + " received from " + org.getOrganizationName(),
+                    json("isolateId", isolateId), actor);
         }
         case "acknowledge" -> {
             requireVersion(i, r.version);
@@ -273,12 +280,12 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             i.setMismatchAcknowledgedAt(MicroCaseServiceImpl.now());
             i.setSysUserId(actor);
             isolates.update(i);
-            audit(caseId, "IDENTIFICATION_MISMATCH_ACKNOWLEDGED", r.reason.trim(), actor);
+            audit(caseId, "IDENTIFICATION_MISMATCH_ACKNOWLEDGED", r.reason.trim(), null, actor);
         }
         case "referral" -> {
             var sample = ensureSampleItem(c, i, r.sampleTypeId, "REFERRAL", actor);
             r.sampleItemId = sample.getId();
-            createReferral(c, r, actor);
+            createReferral(c, r, "Isolate " + i.getIsolateLabel(), "isolateId", i.getId(), actor);
         }
         case "test" -> {
             var sample = ensureSampleItem(c, i, r.sampleTypeId, "TESTING", actor);
@@ -295,8 +302,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         var c = writeCase(caseId, actor, Constants.ROLE_RESULTS);
         if (r == null)
             bad("REQUIRED");
-        source(caseId, r.sampleItemId);
-        createReferral(c, r, actor);
+        var specimen = source(caseId, r.sampleItemId);
+        createReferral(c, r, "Specimen "
+                + Objects.requireNonNullElse(specimen.getExternalId(), specimen.getSample().getAccessionNumber()),
+                "sampleItemId", specimen.getId(), actor);
         return get(caseId, actor);
     }
 
@@ -305,7 +314,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                 .filter(o -> "Y".equals(o.getIsActive())).toList();
     }
 
-    private void createReferral(MicroCase c, MicroIsolateWorkspaceRequestForm r, String actor) {
+    private void createReferral(MicroCase c, MicroIsolateWorkspaceRequestForm r, String subject, String subjectKey,
+            String subjectId, String actor) {
         if (r.referral == null)
             bad("REFERRAL_REQUIRED");
         var item = r.referral;
@@ -341,7 +351,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         item.setReferralId(null);
         item.setReferredTestId(r.testId);
         var referral = referralSets.createDraftForAnalysis(analysis, item, actor);
-        audit(c.getId(), "ISOLATE_REFERRED", referral.getId(), actor);
+        audit(c.getId(), "ISOLATE_REFERRED", subject + " referred to " + receivingLab.getOrganizationName(),
+                json(subjectKey, subjectId, "referralId", referral.getId()), actor);
     }
 
     private org.openelisglobal.analysis.valueholder.Analysis addTest(String caseId, String sampleItemId, String testId,
@@ -389,7 +400,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         i.setSampleItemId(sample.getId());
         i.setSysUserId(actor);
         isolates.update(i);
-        audit(c.getId(), "ISOLATE_SAMPLE_CREATED", i.getId() + ":" + purpose, actor);
+        audit(c.getId(), "ISOLATE_SAMPLE_CREATED",
+                "Isolate " + i.getIsolateLabel() + " sample " + sample.getExternalId() + " created for "
+                        + Map.of("LABEL", "labelling", "REFERRAL", "referral", "TESTING", "testing").get(purpose),
+                json("isolateId", i.getId(), "sampleItemId", sample.getId(), "purpose", purpose), actor);
         return sample;
     }
 
@@ -498,11 +512,19 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         }
     }
 
-    private void audit(String caseId, String type, String note, String actor) {
+    private static String json(String... keysAndValues) {
+        var fields = JSON.createObjectNode();
+        for (int k = 0; k < keysAndValues.length; k += 2)
+            fields.put(keysAndValues[k], keysAndValues[k + 1]);
+        return fields.toString();
+    }
+
+    private void audit(String caseId, String type, String note, String structuredData, String actor) {
         var activity = new MicroCaseActivity();
         activity.setCaseId(caseId);
         activity.setActivityType(type);
         activity.setNote(note);
+        activity.setStructuredData(structuredData);
         activity.setPerformedBy(actor);
         activity.setOccurredAt(MicroCaseServiceImpl.now());
         activity.setSysUserId(actor);
