@@ -14,6 +14,9 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistorytype.service.ObservationHistoryTypeService;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.SampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
@@ -54,6 +57,9 @@ public class OrderDashboardPatientlessTest extends BaseWebContextSensitiveTest {
     @Autowired
     private PagingProperties pagingProperties;
 
+    @Autowired
+    private SampleOrderOverrideService overrideService;
+
     private Integer resultsPageSizeBefore;
 
     private MockHttpSession session;
@@ -92,6 +98,31 @@ public class OrderDashboardPatientlessTest extends BaseWebContextSensitiveTest {
     @After
     public void restorePageSize() {
         pagingProperties.setResultsPageSize(resultsPageSizeBefore);
+    }
+
+    @After
+    public void removeNoPatientDecision() {
+        jdbcTemplate.update("DELETE FROM clinlims.sample_order_override WHERE sample_id = 9124");
+    }
+
+    /**
+     * A clinical order taken without a patient on purpose carries its decision, so
+     * the dashboard can say why there is no patient; one merely lacking a patient
+     * still reads "---" (OGC-1239).
+     */
+    @Test
+    public void anOrderTakenWithoutAPatientCarriesItsDecision() throws Exception {
+        overrideService.record(9124L, OverrideType.NO_PATIENT, OverrideReasonCode.MANUAL, "Unconscious, unidentified",
+                1L);
+
+        dashboardMvc.perform(get("/rest/order/dashboard").param("workflowType", "clinical").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.orders[0].labNumber").value("DASH-0024"))
+                .andExpect(jsonPath("$.orders[0].patientName").isEmpty())
+                .andExpect(jsonPath("$.orders[0].noPatientReasonCode").value("MANUAL"))
+                .andExpect(jsonPath("$.orders[0].noPatientReason").value("Unconscious, unidentified"))
+                .andExpect(jsonPath("$.orders[1].labNumber").value("DASH-0023"))
+                .andExpect(jsonPath("$.orders[1].patientName").value("---"))
+                .andExpect(jsonPath("$.orders[1].noPatientReasonCode").doesNotExist());
     }
 
     @Test

@@ -3,13 +3,14 @@ import { Tile, Tag, ProgressBar } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useOrderContext } from "./OrderContext";
 import { progressReached } from "./OrderStepper";
+import NoPatientTag from "../common/NoPatientTag";
 
 /**
  * OrderContextCard - Persistent context card displayed on all workflow steps.
  *
  * Shows key order information to prevent "wrong order" errors:
  * - Lab Number with status badge
- * - Patient/Subject name
+ * - Patient/Subject name, or that the order has no patient and why (OGC-1239)
  * - Sample types and test count
  * - Step progress indicator
  *
@@ -208,6 +209,18 @@ const OrderContextCard = ({ className = "" }) => {
               <FormattedMessage id="patient.label" defaultMessage="Patient" />:
             </span>
             <span className="context-value">{patientName}</span>
+          </div>
+        )}
+        {!patientName && orderData?.sampleOrderItems?.noPatientOverride && (
+          <div className="context-item">
+            <span className="context-label">
+              <FormattedMessage id="patient.label" defaultMessage="Patient" />:
+            </span>
+            <NoPatientTag
+              size="sm"
+              reasonCode={orderData.sampleOrderItems.noPatientReasonCode}
+              reason={orderData.sampleOrderItems.noPatientReason}
+            />
           </div>
         )}
 

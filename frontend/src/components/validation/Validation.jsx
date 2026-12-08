@@ -15,6 +15,7 @@ import {
 import { Copy, Launch, WarningAltFilled } from "@carbon/icons-react";
 import DataTable from "react-data-table-component";
 import { displayRange } from "../common/rangeNotApplied";
+import NoPatientTag from "../common/NoPatientTag";
 import { FormattedMessage, useIntl } from "react-intl";
 import { NotificationKinds } from "../common/CustomNotification";
 import {
@@ -193,6 +194,11 @@ const Validation = (props) => {
       case "rangeNotApplied":
         return intl.formatMessage(
           { id: "label.validation.emptyState.rangeNotApplied" },
+          { count: reason.count },
+        );
+      case "noPatient":
+        return intl.formatMessage(
+          { id: "label.validation.emptyState.noPatient" },
           { count: reason.count },
         );
       case "noReference":
@@ -640,6 +646,13 @@ const Validation = (props) => {
                 <>
                   {row.patientName} <br></br>
                   {row.patientInfo}
+                  {row.noPatientReasonCode && (
+                    <NoPatientTag
+                      size="sm"
+                      reasonCode={row.noPatientReasonCode}
+                      reason={row.noPatientReason}
+                    />
+                  )}
                 </>
               )}
               <br></br>

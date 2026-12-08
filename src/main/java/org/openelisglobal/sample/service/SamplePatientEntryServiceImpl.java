@@ -89,6 +89,9 @@ import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.bean.SampleOrderItem;
 import org.openelisglobal.sample.form.SamplePatientEntryForm;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sample.valueholder.SampleAdditionalField;
 import org.openelisglobal.sample.valueholder.SampleComplianceStandard;
@@ -216,6 +219,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
     @Lazy
     @Autowired
     private org.openelisglobal.panel.service.PanelService panelService;
+    @Autowired
+    private SampleOrderOverrideService sampleOrderOverrideService;
 
     @Transactional(readOnly = true)
     @Override
@@ -290,6 +295,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         // Only persist requester data and observations if sample was successfully
         // created
         if (updateData.getSample() != null && updateData.getSample().getId() != null) {
+            recordNoPatientDecision(updateData, form.getSampleOrderItems());
             if (updateData.isEqaSample()) {
                 persistSampleEQAData(updateData);
             }
@@ -321,6 +327,28 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         // tx had already committed by the time listeners ran.
         eventPublisher.publishEvent(new org.openelisglobal.sample.event.SamplePatientUpdateDataCreatedEvent(this,
                 updateData, patientInfo, form));
+    }
+
+    /**
+     * An order saved without a patient records that decision and its reason (EQA,
+     * or the reason the user gave) with the order, in the same transaction, so a
+     * decision that cannot be recorded fails the save rather than leaving an order
+     * with no patient and no reason (OGC-1239 B8). An order that names a patient
+     * records none, as the order form tells the user.
+     */
+    private void recordNoPatientDecision(SamplePatientUpdateData updateData, SampleOrderItem sampleOrder) {
+        if (sampleOrder == null || !(sampleOrder.isNoPatientOverride() || sampleOrder.getIsEQASample())
+                || !GenericValidator.isBlankOrNull(updateData.getPatientId())) {
+            return;
+        }
+        OverrideReasonCode reasonCode = sampleOrder.getIsEQASample() ? OverrideReasonCode.EQA
+                : OverrideReasonCode.MANUAL;
+        String reason = StringUtils.isNotBlank(sampleOrder.getNoPatientReason()) ? sampleOrder.getNoPatientReason()
+                : reasonCode.name();
+        String sysUserId = updateData.getCurrentUserId();
+        Long userId = StringUtils.isNotBlank(sysUserId) ? Long.valueOf(sysUserId) : null;
+        sampleOrderOverrideService.record(Long.valueOf(updateData.getSample().getId()), OverrideType.NO_PATIENT,
+                reasonCode, reason, userId);
     }
 
     /**

@@ -1001,3 +1001,54 @@ describe("Validation — sequential sign-off (OGC-1364 v2)", () => {
     ).toHaveAttribute("data-meaning", "VALIDATED_AND_RELEASED");
   });
 });
+
+describe("Validation: an order taken without a patient (OGC-1239)", () => {
+  it("marks the row with the reason, says its range was not evaluated, and leaves other rows alone", () => {
+    renderValidation([
+      held(0, {
+        patientName: "",
+        patientInfo: "",
+        normalRange: "",
+        rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+        noPatientReasonCode: "MANUAL",
+        noPatientReason: "Unconscious, unidentified",
+      }),
+      held(1, {
+        noPatientReasonCode: "EQA",
+        noPatientReason: "EQA",
+      }),
+      row(2, { patientName: "Doe, Jane" }),
+    ]);
+
+    const tags = screen.getAllByTestId("no-patient-tag");
+    expect(tags.map((tag) => tag.textContent)).toEqual([
+      "No patient: Unconscious, unidentified",
+      "No patient (EQA)",
+    ]);
+    expect(screen.getByText("Not evaluated: no patient")).toBeInTheDocument();
+  });
+});
+
+describe("Validation: why bulk release is unavailable for orders without a patient (OGC-1239)", () => {
+  it("says the results were not evaluated because their order has no patient", () => {
+    renderValidation(
+      [
+        held(0, {
+          normalRange: "",
+          normal: false,
+          rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+        }),
+      ],
+      BULK_ON,
+    );
+
+    expect(
+      screen.getByText(
+        /1 result was not evaluated against a reference range because its order has no patient/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/patient sex or age is not recorded/),
+    ).not.toBeInTheDocument();
+  });
+});

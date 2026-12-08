@@ -53,6 +53,7 @@ import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
@@ -83,6 +84,10 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimit.valueholder.ResultLimitSelection;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.util.AccessionNumberUtil;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -101,6 +106,7 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.openelisglobal.unitofmeasure.service.UnitOfMeasureService;
 import org.openelisglobal.unitofmeasure.valueholder.UnitOfMeasure;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 public abstract class PatientReport extends Report {
 
@@ -152,6 +158,11 @@ public abstract class PatientReport extends Report {
     protected String completionDate;
     protected Sample currentSample;
     protected Patient currentPatient;
+    /**
+     * The no-patient decision of the current sample when it has no patient: an
+     * order taken without one on purpose (OGC-1239). Null otherwise.
+     */
+    protected SampleOrderOverride currentNoPatientDecision;
     protected Boolean onlyResultsForReportBySite = false;
 
     protected static final NoteType[] FILTER = { NoteType.EXTERNAL, NoteType.REJECTION_REASON,
@@ -366,7 +377,8 @@ public abstract class PatientReport extends Report {
                 sampleCompleteMap.put(convertToAlphaNumericDisplay(sample), Boolean.TRUE);
                 findCompletionDate();
                 findPatientFromSample();
-                if (currentPatient == null) {
+                findNoPatientDecision();
+                if (!hasSubject()) {
                     continue;
                 }
                 findContactInfo();
@@ -654,7 +666,58 @@ public abstract class PatientReport extends Report {
         return identity;
     }
 
+    /**
+     * Looks up the no-patient decision of the current sample when it has no
+     * patient, so an order taken without one prints instead of being skipped.
+     */
+    protected void findNoPatientDecision() {
+        currentNoPatientDecision = currentPatient != null || currentSample == null ? null
+                : SpringContext.getBean(SampleOrderOverrideService.class)
+                        .findBySampleIdAndType(Long.valueOf(currentSample.getId()), OverrideType.NO_PATIENT)
+                        .orElse(null);
+    }
+
+    /**
+     * Whether the current sample is reported: it has a patient, or it was taken
+     * without one on purpose. Any other sample without a patient (an environmental
+     * one) has no patient report.
+     */
+    protected boolean hasSubject() {
+        return currentPatient != null || currentNoPatientDecision != null;
+    }
+
+    /**
+     * The screens' labels in the reader's language, for what the report prints as
+     * the screens show it: every language the interface ships, and a site's
+     * reworded labels.
+     */
+    private static UiMessages screenLabels() {
+        return UiMessages.cached(LocaleContextHolder.getLocale());
+    }
+
+    /**
+     * What stands in for the patient's name on an order taken without one, in the
+     * words of the tag the order screens show: "No patient (EQA)" for an EQA panel,
+     * otherwise "No patient" with the reason the user recorded. A decision saved
+     * without a reason stores its code as the reason, which is not printed as if
+     * typed.
+     */
+    static String noPatientName(SampleOrderOverride decision, UiMessages labels) {
+        if (decision.getReasonCode() == OverrideReasonCode.EQA) {
+            return labels.get("order.noPatient.badge.eqa");
+        }
+        String reason = decision.getReason() == null ? "" : decision.getReason().trim();
+        boolean typed = !reason.isEmpty()
+                && (decision.getReasonCode() == null || !reason.equals(decision.getReasonCode().name()));
+        String label = labels.get("order.noPatient.badge");
+        return typed ? label + ": " + reason : label;
+    }
+
     protected void setPatientName(ClinicalPatientData data) {
+        if (currentPatient == null && currentNoPatientDecision != null) {
+            data.setPatientName(noPatientName(currentNoPatientDecision, screenLabels()));
+            return;
+        }
         data.setPatientName(patientService.getLastFirstName(currentPatient));
         data.setFirstName(patientService.getFirstName(currentPatient));
         data.setLastName(patientService.getLastName(currentPatient));
@@ -865,11 +928,13 @@ public abstract class PatientReport extends Report {
 
     /**
      * Appends the reason no reference range was applied when the patient's sex or
-     * birth date is missing and the test has a range that depends on it. Evaluated
-     * when the report is built, so recording the missing value later removes it.
+     * birth date is missing and the test has a range that depends on it, or when
+     * the order has no patient and every range of the test depends on one, in the
+     * words the Results and Validation screens show. Evaluated when the report is
+     * built, so recording the missing value later removes it.
      */
     protected String withRangeNotAppliedNote(String note, List<Result> resultList) {
-        if (currentAnalysis == null || currentPatient == null || resultList == null || resultList.isEmpty()
+        if (currentAnalysis == null || !hasSubject() || resultList == null || resultList.isEmpty()
                 || resultList.stream().allMatch(result -> GenericValidator.isBlankOrNull(result.getValue()))) {
             return note;
         }
@@ -879,7 +944,7 @@ public abstract class PatientReport extends Report {
             if (!selection.isRangeNotApplied()) {
                 return note;
             }
-            String reason = MessageUtil.getMessage(selection.getReason().getMessageKey());
+            String reason = screenLabels().get(selection.getReason().getMessageKey());
             return GenericValidator.isBlankOrNull(note) ? reason : note + "<br/>" + reason;
         } catch (RuntimeException e) {
             LogEvent.logError("No range-not-applied note for analysis " + currentAnalysis.getId(), e);
