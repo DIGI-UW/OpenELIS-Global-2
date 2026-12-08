@@ -43,9 +43,10 @@ describe("Modify Order validation — requester names (OGC-1366)", () => {
   });
 });
 
-// OGC-1239 walk: Enter Order saves an order without a referring site unless the
-// deployment requires one (an EQA panel never has one), and Modify Order then
-// refused every change to it until a site was invented.
+// OGC-1239 walk: Enter Order saves an order without a referring site (the
+// site setting only marks the field there, OGC-1201 K, and an EQA panel never
+// has one), and Modify Order then refused every change to it until a site was
+// invented, also where the deployment marks the site as required.
 describe("Modify Order validation: referring site (OGC-1239)", () => {
   const orderWithoutSite = () => {
     const order = orderWithoutRequester();
@@ -53,13 +54,13 @@ describe("Modify Order validation: referring site (OGC-1239)", () => {
     return order;
   };
 
-  test("is required where SampleEntryReferralSiteNameRequired is on", async () => {
+  test("holds no save where SampleEntryReferralSiteNameRequired is on, as on Enter Order", async () => {
     await expect(
       createModifyOrderEntryValidationSchema({
         REQUESTER_REQUIRED: "false",
         SampleEntryReferralSiteNameRequired: "true",
       }).validate(orderWithoutSite()),
-    ).rejects.toThrow("Referring Site is required");
+    ).resolves.toBeTruthy();
   });
 
   test("is optional where it is off", async () => {
