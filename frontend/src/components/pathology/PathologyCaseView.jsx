@@ -6,10 +6,12 @@ import {
   Column,
   Grid,
   Heading,
+  ListItem,
   Loading,
   Section,
   Stack,
   TextInput,
+  UnorderedList,
 } from "@carbon/react";
 import {
   getFromOpenElisServer,
@@ -17,6 +19,7 @@ import {
   postToOpenElisServerJsonResponse,
   postToOpenElisServerForPDF,
   hasRole,
+  Roles,
 } from "../utils/Utils";
 import { requestFailed } from "../utils/requestOutcome";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
@@ -47,15 +50,20 @@ import {
   advanceLabelKey,
   COVERSLIPPING_SECTION_ID,
   decalcificationFlagFrozen,
+  FINDINGS_SECTION_ID,
+  grossExamPlace,
   deriveCaseSections,
   deriveRailItems,
   EMBEDDING_SECTION_ID,
   embeddingStatement,
   MICROTOMY_SECTION_ID,
   openRequestNames,
+  openRequests,
   PROCESSING_SECTION_ID,
   railCurrentIndex,
   returnBlockedReason,
+  REVIEW_SECTION_ID,
+  reviewTakesRequests,
   sectionBadge,
   sectionHeader,
   sectionHoldsRecords,
@@ -76,6 +84,7 @@ import {
   stripClientKeys,
 } from "./pathologyRows";
 import DeactivateRowDialog from "./DeactivateRowDialog";
+import { NEW_REQUEST_BUTTON_ID } from "./RequestsTable";
 import { focusFirstOf } from "./focus";
 import CaseInformationSection from "./sections/CaseInformationSection";
 import GrossingSection from "./sections/GrossingSection";
@@ -115,7 +124,35 @@ const RETURN_REASON_MAX_LENGTH = 255;
 const RETURN_BLOCKED_HINT_ID = "returnStageBlockedReason";
 const RETURN_CONFIRM_HINT_ID = "returnStageConfirmReason";
 
+// The confirmation that asks before a case goes to the pathologist with
+// requests still open (FR-10.11): itself, its sentence, its two buttons and
+// the sentence that says why Send anyway cannot be pressed.
+const SEND_CONFIRM_ID = "sendAnywayConfirm";
+const SEND_CONFIRM_TEXT_ID = "sendAnywayText";
+const SEND_ANYWAY_ID = "sendAnyway";
+const SEND_ANYWAY_CANCEL_ID = "sendAnywayCancel";
+const SEND_ANYWAY_HINT_ID = "sendAnywayHint";
+
+// The refusal of a move onto the pathologist that names an open request the
+// move did not, such as one raised after the page was read.
+const OPEN_REQUESTS_REFUSAL = "pathology.error.openRequestsUnacknowledged";
+
 const TISSUE_TYPES_URL = "/rest/dictionary/category/pathology_tissue_types";
+
+// Where focus lands once a request change has been read back: the table's
+// New request, or the Review section's header where it is not offered.
+const AFTER_REQUEST_CHANGE = [
+  "#" + NEW_REQUEST_BUTTON_ID,
+  sectionHeader(REVIEW_SECTION_ID),
+];
+
+// The toast a request status change ends on, by the status it posts.
+// i18n-keys: pathology.toast.request*
+const REQUEST_STATUS_TOASTS = Object.freeze({
+  COMPLETED: "pathology.toast.requestCompleted",
+  CANCELLED: "pathology.toast.requestCancelled",
+  OPENED: "pathology.toast.requestReopened",
+});
 
 const STAINS_URL =
   "/rest/dictionary/category/" + encodeURIComponent("Pathology Stains");
@@ -193,9 +230,6 @@ function PathologyCaseView() {
   const [formVersion, setFormVersion] = useState(0);
 
   const [techniques, setTechniques] = useState([]);
-  const [requests, setRequests] = useState([]);
-  const [requestStatuses, setRequestStatuses] = useState([]);
-  const [conclusions, setConclusions] = useState([]);
   const [immunoHistoChemistryTests, setImmunoHistoChemistryTests] = useState(
     [],
   );
@@ -205,13 +239,7 @@ function PathologyCaseView() {
   // laboratory has configured none.
   const [tissueTypes, setTissueTypes] = useState(null);
   const [stains, setStains] = useState(null);
-  const [loadingConclusions, setLoadingConclusions] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
-  const [nextPage, setNextPage] = useState(null);
-  const [previousPage, setPreviousPage] = useState(null);
-  const [pagination, setPagination] = useState(false);
-  const [currentApiPage, setCurrentApiPage] = useState(null);
-  const [totalApiPages, setTotalApiPages] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [postSavePrintModel, setPostSavePrintModel] = useState(null);
   const [pendingDeactivation, setPendingDeactivation] = useState(null);
@@ -228,6 +256,17 @@ function PathologyCaseView() {
   // The inline return row: whether it is open, and the reason typed into it.
   const [returnOpen, setReturnOpen] = useState(false);
   const [returnReason, setReturnReason] = useState("");
+  // The confirmation before sending the case to the pathologist with open
+  // requests, which shares the status slot with the return row, one at a
+  // time, and the primary that opened it, where Cancel puts focus back.
+  const [sendConfirmOpen, setSendConfirmOpen] = useState(false);
+  const primaryButton = useRef(null);
+  // A request started from a Microtomy row: its kind and target, and a nonce
+  // so each press opens the new request again (see RequestsTable).
+  const [requestPrefill, setRequestPrefill] = useState(null);
+  // Counts the moves to Under Pathologist Review, each of which opens
+  // Findings & Conclusion (see CaseSection's openRequest).
+  const [findingsOpenRequest, setFindingsOpenRequest] = useState(0);
   // The selectors, in order of preference, for the control that takes focus
   // once the case is read back, and, when set, the only controls focus may be
   // taken from (see focusFirstOf).
@@ -339,44 +378,6 @@ function PathologyCaseView() {
     getFromOpenElisServer(caseUrl, loadCase);
   };
 
-  const loadConclusionData = (res) => {
-    if (res && res.displayItems && res.displayItems.length > 0) {
-      setConclusions(res.displayItems);
-    } else {
-      setConclusions([]);
-    }
-
-    if (res && res.paging) {
-      const { totalPages, currentPage } = res.paging;
-      if (totalPages > 1) {
-        setPagination(true);
-        setCurrentApiPage(currentPage);
-        setTotalApiPages(totalPages);
-        if (parseInt(currentPage) < parseInt(totalPages)) {
-          setNextPage(parseInt(currentPage) + 1);
-        } else {
-          setNextPage(null);
-        }
-
-        if (parseInt(currentPage) > 1) {
-          setPreviousPage(parseInt(currentPage) - 1);
-        } else {
-          setPreviousPage(null);
-        }
-      }
-    }
-
-    setLoadingConclusions(false);
-  };
-
-  const loadConclusionsPage = (page) => {
-    setLoadingConclusions(true);
-    getFromOpenElisServer(
-      "/rest/paginatedDisplayList/PATHOLOGIST_CONCLUSIONS" + "?page=" + page,
-      loadConclusionData,
-    );
-  };
-
   // The sentence for a refusal the server names by a message id, in the
   // reader's language, or null when it names none this build knows; the
   // server's own words are English and are never shown.
@@ -385,6 +386,18 @@ function PathologyCaseView() {
     body?.messageKey && intl.messages[body.messageKey]
       ? intl.formatMessage({ id: body.messageKey }, body.messageArgs ?? {})
       : null;
+
+  // What a refused change says: the server's sentence where it names one,
+  // else, for a version check lost to another change, the save's generic
+  // "another save changed this case", else the caller's own fallback.
+  const refusalMessage = (body, fallbackKey) =>
+    translatedRefusal(body) ??
+    intl.formatMessage({
+      id:
+        body?.conflict === "version"
+          ? "pathology.error.designationConflict"
+          : fallbackKey,
+    });
 
   // A network failure never reaches this as a response at all: the post
   // helper catches it and calls back with nothing. A response whose body is
@@ -430,8 +443,7 @@ function PathologyCaseView() {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message:
-          translatedRefusal(body) ?? intl.formatMessage({ id: messageId }),
+        message: refusalMessage(body, messageId),
       });
     }
   }
@@ -669,6 +681,22 @@ function PathologyCaseView() {
           });
           setReturnOpen(false);
           setReturnReason("");
+          setSendConfirmOpen(false);
+          // Begin review opens Findings & Conclusion and lands in the reading
+          // itself, not on its header: the pathologist pressed it to write the
+          // microscopic description, the macroscopic one being already
+          // written.
+          if (response.status === "UNDER_REVIEW") {
+            if (direction === "advance") {
+              setFindingsOpenRequest((count) => count + 1);
+            }
+            return [
+              "#microscopyExam",
+              "#grossExam",
+              sectionHeader(FINDINGS_SECTION_ID),
+              RETURN_STAGE_BUTTON,
+            ];
+          }
           const sectionId = sectionIdOfStage(response.status);
           return sectionId
             ? [sectionHeader(sectionId), RETURN_STAGE_BUTTON]
@@ -690,7 +718,16 @@ function PathologyCaseView() {
           // closed rather than left naming a different target.
           setReturnOpen(false);
           setReturnReason("");
+          setSendConfirmOpen(false);
           return direction === "return" ? [RETURN_STAGE_BUTTON] : null;
+        }
+        // A request opened behind the page: the confirmation is shown, or
+        // stays, listing what the case read after this refusal holds open.
+        if (response?.messageKey === OPEN_REQUESTS_REFUSAL) {
+          setReturnOpen(false);
+          setReturnReason("");
+          setSendConfirmOpen(true);
+          return ["#" + SEND_ANYWAY_ID];
         }
         return null;
       },
@@ -740,30 +777,136 @@ function PathologyCaseView() {
         addNotification({
           kind: NotificationKinds.error,
           title: intl.formatMessage({ id: "notification.title" }),
-          message:
-            translatedRefusal(response) ??
-            intl.formatMessage({
-              // The key is the save's: its sentence is the generic "another
-              // save changed this case", which is what a lost mark means.
-              // A key of its own with the same words would only duplicate it.
-              id:
-                response?.conflict === "version"
-                  ? "pathology.error.designationConflict"
-                  : "pathology.toast.slideWorkFailed",
-            }),
+          message: refusalMessage(response, "pathology.toast.slideWorkFailed"),
         });
         return refusalFocusTargets;
       },
     });
   };
 
-  const advanceCase = (event) =>
+  // A bench request change (FR-10): raising one, or completing, cancelling or
+  // reopening one, each its own request that reads the case again, as a
+  // slide mark does. A refusal keeps the row the change came from as it was
+  // typed, and focus goes back to the control that sent it, also when the
+  // read after it fails.
+  const sendRequestChange = ({ path, body, toastKey, startedBy }) => {
+    const refusalTargets = [
+      ...(startedBy?.id ? ["#" + startedBy.id] : []),
+      ...AFTER_REQUEST_CHANGE,
+    ];
+    return sendHeld({
+      path,
+      body,
+      startedBy,
+      onAnswer: (response, ok) => {
+        if (ok) {
+          addNotification({
+            kind: NotificationKinds.success,
+            title: intl.formatMessage({ id: "notification.title" }),
+            message: intl.formatMessage({ id: toastKey }),
+          });
+          return AFTER_REQUEST_CHANGE;
+        }
+        addNotification({
+          kind: NotificationKinds.error,
+          title: intl.formatMessage({ id: "notification.title" }),
+          message: refusalMessage(
+            response,
+            response?.conflict === "request"
+              ? "pathology.error.requestConflict"
+              : "error.save.msg",
+          ),
+        });
+        return refusalTargets;
+      },
+    }).then((outcome) => {
+      if (!outcome.ok && startedBy) {
+        focusFirstOf(refusalTargets, { onlyFrom: [startedBy] });
+      }
+      return outcome;
+    });
+  };
+
+  const raiseRequest = (body, startedBy) =>
+    sendRequestChange({
+      path: "/requests",
+      body,
+      toastKey: "pathology.toast.requestRaised",
+      startedBy,
+    });
+
+  const changeRequestStatus = (request, body, startedBy) =>
+    sendRequestChange({
+      path: "/requests/" + request.id + "/status",
+      body,
+      toastKey: REQUEST_STATUS_TOASTS[body.status],
+      startedBy,
+    });
+
+  const openRequestRows = openRequests(caseInfo.requests);
+  const openNames = openRequestNames(caseInfo.requests);
+
+  // FR-10.11: a case that would land on the pathologist with requests open
+  // asks first, inline, since nothing is destroyed; every other move goes at
+  // once. The return row closes, as the status slot holds one row at a time.
+  const advanceCase = (event) => {
+    primaryButton.current = event?.currentTarget ?? null;
+    if (
+      caseInfo.nextStage === "READY_PATHOLOGIST" &&
+      openRequestRows.length > 0
+    ) {
+      setReturnOpen(false);
+      setReturnReason("");
+      setSendConfirmOpen(true);
+      focusFirstOf("#" + SEND_ANYWAY_ID);
+      return;
+    }
     moveCase(
       "advance",
       {},
       "pathology.toast.stageAdvanced",
       event?.currentTarget,
     );
+  };
+
+  // The move names the requests the confirmation listed, so one opened
+  // behind the page is refused and shown before it is overridden (AC-20).
+  const sendAnyway = (event) =>
+    moveCase(
+      "advance",
+      {
+        acknowledgedRequestIds: openRequestRows.map((request) => request.id),
+      },
+      "pathology.toast.sentWithOpenRequests",
+      event?.currentTarget,
+    );
+
+  const cancelSend = () => {
+    setSendConfirmOpen(false);
+    const primary = primaryButton.current;
+    setTimeout(() => primary?.isConnected && primary.focus());
+  };
+
+  // Opens a section whose header is collapsed. CaseSection seeds its open
+  // state once, so its own header is pressed.
+  const openSection = (sectionId) => {
+    const header = document.querySelector(sectionHeader(sectionId));
+    if (header?.getAttribute("aria-expanded") === "false") {
+      header.click();
+    }
+  };
+
+  // A request started from a block or slide in Microtomy (FR-10.2): the
+  // review opens and its new request takes the kind and the target, with
+  // focus on the instruction.
+  const startRequest = (kind, targetId) => {
+    openSection(REVIEW_SECTION_ID);
+    setRequestPrefill((previous) => ({
+      kind,
+      targetId,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+  };
 
   const returnCase = (event) =>
     moveCase(
@@ -774,6 +917,7 @@ function PathologyCaseView() {
     );
 
   const openReturn = () => {
+    setSendConfirmOpen(false);
     setReturnOpen(true);
     focusFirstOf("#" + RETURN_REASON_ID);
   };
@@ -836,6 +980,9 @@ function PathologyCaseView() {
     }
     setIsSubmitting(true);
     setPostSavePrintModel(null);
+    // The ids lists are sent even when empty, so clearing the last
+    // technique or diagnosis is saved as cleared. A case already referred
+    // stays referred: the box is shown ticked and cannot be unticked.
     let submitValues = {
       assignedTechnicianId: caseInfo.assignedTechnicianId,
       assignedPathologistId: caseInfo.assignedPathologistId,
@@ -846,8 +993,13 @@ function PathologyCaseView() {
       decalcificationRequired,
       microscopyExam: caseInfo.microscopyExam,
       conclusionText: caseInfo.conclusionText,
+      reviewNotes: caseInfo.reviewNotes ?? null,
+      techniques: (caseInfo.techniques ?? []).map((e) => e.id),
+      conclusions: (caseInfo.conclusions ?? []).map((e) => e.id),
       release: caseInfo.release != undefined ? caseInfo.release : false,
-      referToImmunoHistoChemistry: caseInfo.referToImmunoHistoChemistry,
+      referToImmunoHistoChemistry: Boolean(
+        caseInfo.referredToIhc || caseInfo.referToImmunoHistoChemistry,
+      ),
     };
     // The run reference is written once per processing entry, so it is sent
     // only while the server says it can still be recorded.
@@ -868,26 +1020,6 @@ function PathologyCaseView() {
         ),
       };
     }
-    if (caseInfo.techniques) {
-      submitValues = {
-        ...submitValues,
-        techniques: caseInfo.techniques.map((e) => e.id),
-      };
-    }
-    if (caseInfo.requests) {
-      submitValues = {
-        ...submitValues,
-        requests: caseInfo.requests.map((e) => {
-          return { value: e.id, status: e.status };
-        }),
-      };
-    }
-    if (caseInfo.conclusions) {
-      submitValues = {
-        ...submitValues,
-        conclusions: caseInfo.conclusions.map((e) => e.id),
-      };
-    }
 
     postToOpenElisServerFullResponse(
       caseUrl,
@@ -898,28 +1030,13 @@ function PathologyCaseView() {
 
   useEffect(() => {
     componentMounted.current = true;
-    setNextPage(null);
-    setPreviousPage(null);
-    setPagination(false);
     getFromOpenElisServer(
       "/rest/displayList/PATHOLOGY_TECHNIQUES",
       setTechniques,
     );
     getFromOpenElisServer(
-      "/rest/displayList/PATHOLOGIST_REQUESTS",
-      setRequests,
-    );
-    getFromOpenElisServer(
-      "/rest/displayList/PATHOLOGY_REQUEST_STATUS",
-      setRequestStatuses,
-    );
-    getFromOpenElisServer(
       "/rest/displayList/IMMUNOHISTOCHEMISTRY_MARKERS_TESTS",
       setImmunoHistoChemistryTests,
-    );
-    getFromOpenElisServer(
-      "/rest/paginatedDisplayList/PATHOLOGIST_CONCLUSIONS",
-      loadConclusionData,
     );
     getFromOpenElisServer("/rest/users", setTechnicianUsers);
     getFromOpenElisServer("/rest/users/Pathologist", setPathologistUsers);
@@ -928,7 +1045,7 @@ function PathologyCaseView() {
     return () => {
       componentMounted.current = false;
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   const breadcrumbs = [
     { label: "home.label", link: "/" },
@@ -947,8 +1064,13 @@ function PathologyCaseView() {
     configurationProperties,
     decalcificationRequired,
     sectionHasRows: (candidate) => sectionHoldsRecords(candidate.id, caseInfo),
+    requestCount: (caseInfo.requests ?? []).length,
+    readingStage: caseInfo.readingStage,
+    findingsOpen: caseInfo.findingsOpen,
   });
-  const openNames = openRequestNames(caseInfo.requests);
+  const reviewOpenForRequests = reviewTakesRequests(
+    sections.find((section) => section.id === REVIEW_SECTION_ID),
+  );
 
   const sectionBody = (section, readOnly) => {
     switch (section.id) {
@@ -957,6 +1079,7 @@ function PathologyCaseView() {
       case "pathology-section-grossing":
         return (
           <GrossingSection
+            grossExamHere={grossExamPlace(stage) === "grossing"}
             caseInfo={caseInfo}
             updateCase={updateCase}
             readOnly={readOnly}
@@ -1038,36 +1161,48 @@ function PathologyCaseView() {
             moving={held}
             onDeactivate={setPendingDeactivation}
             onVerifyLabel={verifySlideLabel}
+            onRequestWork={reviewOpenForRequests ? startRequest : undefined}
           />
         );
-      case "pathology-section-review":
+      // As Staining: the section's own state and the change in flight apart,
+      // so a held request keeps its row and what was typed. The fields follow
+      // the section's state; the requests table offers New request and its
+      // actions only on a review that takes requests, so a signed-out case
+      // leaves its requests with no action.
+      case REVIEW_SECTION_ID:
         return (
           <ReviewSection
             caseInfo={caseInfo}
             updateCase={updateCase}
-            readOnly={readOnly}
+            readOnly={section.state === SECTION_STATE.READ_ONLY}
+            held={held}
+            takesRequests={reviewTakesRequests(section)}
+            benchRequests={Boolean(section.benchRequests)}
             pathologistUsers={pathologistUsers}
-            requests={requests}
-            requestStatuses={requestStatuses}
-            formVersion={formVersion}
+            stains={stains}
+            dirty={dirty}
+            saving={isSubmitting}
+            requestPrefill={requestPrefill}
+            onRaiseRequest={raiseRequest}
+            onChangeRequestStatus={changeRequestStatus}
           />
         );
-      case "pathology-section-findings":
+      // A locked Findings renders no body: the accordion still mounts a
+      // disabled item's children, and the macroscopic field must exist in
+      // one place at a time (AC-23), Grossing's on the bench, none in the
+      // queue. Nothing in a locked section can be read or changed anyway.
+      case FINDINGS_SECTION_ID:
+        if (section.state === SECTION_STATE.DISABLED) {
+          return null;
+        }
         return (
           <FindingsSection
             caseInfo={caseInfo}
             updateCase={updateCase}
             readOnly={readOnly}
             techniques={techniques}
-            conclusions={conclusions}
             immunoHistoChemistryTests={immunoHistoChemistryTests}
-            pagination={pagination}
-            currentApiPage={currentApiPage}
-            totalApiPages={totalApiPages}
-            previousPage={previousPage}
-            nextPage={nextPage}
-            onPreviousPage={() => loadConclusionsPage(previousPage)}
-            onNextPage={() => loadConclusionsPage(nextPage)}
+            canAddDiagnosis={hasRole(userSessionDetails, Roles.GLOBAL_ADMIN)}
             formVersion={formVersion}
           />
         );
@@ -1123,10 +1258,14 @@ function PathologyCaseView() {
     blocked ? intl.formatMessage({ id: blocked.key }, blocked.values) : null;
 
   // One primary whose label names where the case goes next (S-7.2). From
-  // Ready for Pathologist on there is none: the pathologist's own actions
-  // move the case from there. A next stage this build has no label for gets
-  // no primary either, rather than a button with no words.
-  const advanceKey = advanceLabelKey(nextStage);
+  // Ready for Pathologist it is Begin review, the pathologist's own, where
+  // the laboratory tracks Under Pathologist Review (D1); from there on the
+  // pathologist's own actions move the case. A next stage this build has no
+  // label for gets no primary either, rather than a button with no words.
+  const advanceKey =
+    nextStage === "UNDER_REVIEW" && !isPathologist
+      ? null
+      : advanceLabelKey(nextStage);
   const primary = advanceKey
     ? {
         labelKey: advanceKey,
@@ -1135,6 +1274,74 @@ function PathologyCaseView() {
         onClick: advanceCase,
       }
     : undefined;
+
+  // FR-10.11: the case goes to the pathologist with requests open only once
+  // the person has seen each one. Inline in the status slot, not a modal, as
+  // nothing is destroyed; Send anyway is held as the primary is.
+  const sendConfirmShown = sendConfirmOpen && openRequestRows.length > 0;
+  const sendConfirmation = (
+    <div
+      id={SEND_CONFIRM_ID}
+      role="group"
+      aria-labelledby={SEND_CONFIRM_TEXT_ID}
+    >
+      <Stack gap={3}>
+        <p id={SEND_CONFIRM_TEXT_ID}>
+          <FormattedMessage
+            id="pathology.banner.openRequests"
+            values={{ count: openRequestRows.length }}
+          />
+        </p>
+        <UnorderedList>
+          {openRequestRows.map((request) => (
+            <ListItem key={request.id}>
+              {request.targetName
+                ? intl.formatMessage(
+                    { id: "pathology.label.requestOnTarget" },
+                    {
+                      instruction: request.instruction,
+                      target: request.targetName,
+                    },
+                  )
+                : request.instruction}
+            </ListItem>
+          ))}
+        </UnorderedList>
+        <div className="pathology-case-view__stage-control">
+          <Button
+            kind="secondary"
+            size="sm"
+            id={SEND_ANYWAY_ID}
+            disabled={Boolean(advanceBlocked)}
+            title={blockedText(advanceBlocked) ?? undefined}
+            aria-label={intl.formatMessage(
+              { id: "pathology.action.sendAnywayOf" },
+              { name: openNames.join(", ") },
+            )}
+            aria-describedby={advanceBlocked ? SEND_ANYWAY_HINT_ID : undefined}
+            onClick={sendAnyway}
+          >
+            <FormattedMessage id="pathology.action.sendAnyway" />
+          </Button>
+          {/* Held while the move is out, as the return row's Cancel is. */}
+          <Button
+            kind="ghost"
+            size="sm"
+            id={SEND_ANYWAY_CANCEL_ID}
+            disabled={held}
+            onClick={cancelSend}
+          >
+            <FormattedMessage id="common.cancel" />
+          </Button>
+          {advanceBlocked && (
+            <span id={SEND_ANYWAY_HINT_ID} className="case-view__locked-hint">
+              {blockedText(advanceBlocked)}
+            </span>
+          )}
+        </div>
+      </Stack>
+    </div>
+  );
 
   // The stage as text, and the return beside it. A return is not
   // destructive, so its reason is asked for inline rather than in a modal,
@@ -1151,7 +1358,8 @@ function PathologyCaseView() {
           <FormattedMessage id="caseView.label.notRecorded" />
         )}
       </span>
-      {!returnOpen && (
+      {sendConfirmShown && sendConfirmation}
+      {!sendConfirmShown && !returnOpen && (
         <>
           <Button
             kind="ghost"
@@ -1397,11 +1605,6 @@ function PathologyCaseView() {
             />
           ) : (
             <>
-              {loadingConclusions && (
-                <Loading
-                  description={intl.formatMessage({ id: "common.loading" })}
-                />
-              )}
               <CaseViewLayout
                 rail={
                   <ProgressRail
@@ -1449,6 +1652,11 @@ function PathologyCaseView() {
                         configurationProperties,
                       })}
                       defaultOpen={section.openByDefault}
+                      openRequest={
+                        section.id === FINDINGS_SECTION_ID
+                          ? findingsOpenRequest
+                          : undefined
+                      }
                     >
                       {/* Read-only while a move or a slide mark is out, so
                           nothing typed can be lost to the read-back that
