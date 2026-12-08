@@ -18,7 +18,8 @@ import {
  * Modify Order's program step: the order's program and its questions with the
  * stored answers. A changed answer goes on the order the page saves
  * (OGC-1239); before, the form showed the change but never kept it, so the save
- * stored the answers Enter Order had stored.
+ * stored the answers Enter Order had stored. The questions load when the order
+ * (its lab number and program) arrives, not again on each answer.
  */
 const EditOrderEntryAdditionalQuestions = ({
   orderFormValues,
@@ -29,22 +30,20 @@ const EditOrderEntryAdditionalQuestions = ({
   const [questionnaire, setQuestionnaire] = useState({});
   const [questionnaireResponse, setQuestionnaireResponse] = useState({});
   const [loading, setLoading] = useState(true);
+  const programId = orderFormValues?.sampleOrderItems?.programId;
+  const labNo = orderFormValues?.sampleOrderItems?.labNo;
 
   useEffect(() => {
-    if (orderFormValues?.sampleOrderItems?.programId) {
+    if (programId) {
       getFromOpenElisServer(
-        "/rest/program/" +
-          orderFormValues.sampleOrderItems.programId +
-          "/questionnaire",
+        "/rest/program/" + programId + "/questionnaire",
         setDefaultAdditionalQuestions,
       );
     }
-    if (orderFormValues?.sampleOrderItems?.labNo) {
-      if (!orderFormValues.sampleOrderItems.programId) {
-        setLoading(false);
-      }
+    if (labNo && !programId) {
+      setLoading(false);
     }
-  }, [orderFormValues]);
+  }, [programId, labNo]);
 
   const handleProgramSelection = (event) => {
     if (!event.target.value) {

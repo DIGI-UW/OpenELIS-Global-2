@@ -122,7 +122,9 @@ describe("Modify Order program answers (OGC-1239)", () => {
     getFromOpenElisServer.mockReset();
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url === "/rest/program/5/questionnaire") {
-        Promise.resolve().then(() => callback(cytologyQuestions));
+        Promise.resolve().then(() =>
+          callback(JSON.parse(JSON.stringify(cytologyQuestions))),
+        );
       } else if (url === "/rest/program/5") {
         callback({ id: "5", programName: "Cytology", isActive: "Y" });
       } else if (url.startsWith("/rest/user-programs")) {
@@ -217,5 +219,75 @@ describe("Modify Order program answers (OGC-1239)", () => {
         { valueString: "Routine Call" },
       ]),
     );
+  });
+
+  /**
+   * Every answer goes on the order's values, and the step loaded the program's
+   * questions again whenever those values changed: each answer asked the
+   * server again and put back the answers the order held when it asked.
+   */
+  it("loads the program's questions once, not again on every answer", async () => {
+    renderStep(storedAnswers);
+    await userEvent.selectOptions(
+      await screen.findByLabelText("Source of Smear"),
+      "Vault",
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText("Reason for Smear"),
+      "Clinically Indicated",
+    );
+
+    await waitFor(() =>
+      expect(answerOf(REASON)).toEqual([
+        { valueString: "Clinically Indicated" },
+      ]),
+    );
+    expect(answerOf(SOURCE)).toEqual([{ valueString: "Vault" }]);
+    expect(
+      getFromOpenElisServer.mock.calls.filter(
+        ([url]) => url === "/rest/program/5/questionnaire",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("keeps the order of the open multi-select's choices when one is picked", async () => {
+    renderStep({
+      ...conditionsStored,
+      item: [
+        {
+          linkId: CONDITION,
+          text: "Condition",
+          answer: [{ valueString: "Routine Call" }],
+        },
+      ],
+    });
+    const condition = await screen.findByRole("combobox", {
+      name: /^Condition/,
+    });
+    await waitFor(() =>
+      expect(condition).toHaveAccessibleName(/Total items selected: 1/),
+    );
+    const choices = () => screen.getByRole("listbox", { name: /^Condition/ });
+    const shownChoices = () =>
+      within(choices())
+        .getAllByRole("option")
+        .map((option) => option.textContent);
+
+    await userEvent.click(condition);
+    const opened = shownChoices();
+    await userEvent.click(
+      within(choices()).getByRole("option", { name: "Clinically Indicated" }),
+    );
+    await waitFor(() =>
+      expect(condition).toHaveAccessibleName(/Total items selected: 2/),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(opened).toEqual([
+      "Routine Call",
+      "Clinically Indicated",
+      "Previous abnormal smear",
+    ]);
+    expect(shownChoices()).toEqual(opened);
   });
 });

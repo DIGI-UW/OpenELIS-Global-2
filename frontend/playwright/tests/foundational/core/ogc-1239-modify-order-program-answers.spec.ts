@@ -8,7 +8,9 @@ import { letters } from "../../../helpers/seed-patient-order";
  * answers and lets the user change them, but saving never stored a change:
  * the page said "Successfully saved" and the order kept the answers Enter
  * Order had stored. A multi-select also showed none of its stored choices,
- * and the next pick there replaced them all with that one pick.
+ * and the next pick there replaced them all with that one pick; once it did
+ * keep them, its open list sorted itself again after each pick, so a quick
+ * second click could land on another choice.
  *
  * The order is placed under Cytology, whose questionnaire the foundational
  * fixtures load; the questions are the first single choice and the first
@@ -91,10 +93,12 @@ async function saveModifiedOrder(page: Page) {
 const multiSelect = (page: Page, label: string) =>
   page.getByRole("combobox", { name: new RegExp(`^${escaped(label)}`) });
 
+const choiceList = (page: Page, label: string) =>
+  page.getByRole("listbox", { name: new RegExp(`^${escaped(label)}`) });
+
 async function pickInMultiSelect(page: Page, label: string, option: string) {
   await multiSelect(page, label).click();
-  await page
-    .getByRole("listbox", { name: new RegExp(`^${escaped(label)}`) })
+  await choiceList(page, label)
     .getByRole("option", { name: option, exact: true })
     .click();
   await page.keyboard.press("Escape");
@@ -164,16 +168,24 @@ test.describe("Modify Order: program answers (OGC-1239)", () => {
       await saveModifiedOrder(page);
     });
 
-    await test.step("opened again, it shows that choice; a second pick keeps it", async () => {
+    await test.step("opened again, it shows that choice; a second pick keeps it and the open list keeps its order", async () => {
       await openModifyOrder(page, order.labNo);
       await expect(multiSelect(page, label)).toHaveAccessibleName(
         chosenCount(1),
         { timeout: NAV_TIMEOUT },
       );
-      await pickInMultiSelect(page, label, options[1]);
+      await multiSelect(page, label).click();
+      const shown = choiceList(page, label).getByRole("option");
+      await expect(shown.first()).toHaveText(options[0]);
+      const opened = await shown.allInnerTexts();
+      await choiceList(page, label)
+        .getByRole("option", { name: options[1], exact: true })
+        .click();
       await expect(multiSelect(page, label)).toHaveAccessibleName(
         chosenCount(2),
       );
+      await expect(shown).toHaveText(opened);
+      await page.keyboard.press("Escape");
       await saveModifiedOrder(page);
     });
 
@@ -184,9 +196,7 @@ test.describe("Modify Order: program answers (OGC-1239)", () => {
         { timeout: NAV_TIMEOUT },
       );
       await multiSelect(page, label).click();
-      const choices = page.getByRole("listbox", {
-        name: new RegExp(`^${escaped(label)}`),
-      });
+      const choices = choiceList(page, label);
       for (const option of options.slice(0, 2)) {
         await expect(
           choices.getByRole("option", { name: option, exact: true }),
