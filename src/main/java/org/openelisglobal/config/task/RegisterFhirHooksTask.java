@@ -4,6 +4,7 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.parser.DataFormatException;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import ca.uhn.fhir.rest.server.exceptions.BaseServerResponseException;
+import ca.uhn.fhir.util.HapiExtensions;
 import jakarta.annotation.PostConstruct;
 import java.net.URI;
 import java.util.Arrays;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
+import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryRequestComponent;
@@ -179,6 +181,16 @@ public class RegisterFhirHooksTask {
         return fhirSubscriptionIdPrefix + resourceType.toString();
     }
 
+    /**
+     * A rest-hook subscription forwarding every create and update of the resource
+     * type to the subscriber. The store sends the latest version without its
+     * version id: a PUT carrying the local version id reads as "update only if this
+     * is your current version", and the subscriber numbers its own history, so
+     * every update after the first was refused with 409 and only arrived with the
+     * next scheduled export (OGC-1239: a validated result stayed preliminary at the
+     * EMR until then). Taking the latest version also keeps a retried older version
+     * from overwriting a newer one.
+     */
     private Subscription createSubscriptionForResource(ResourceType resourceType) {
         Subscription subscription = new Subscription();
         subscription.setText(new Narrative().setStatus(NarrativeStatus.GENERATED).setDiv(new XhtmlNode(NodeType.Text)));
@@ -191,6 +203,8 @@ public class RegisterFhirHooksTask {
         channel.addHeader("Server-Name: " + ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName));
         channel.addHeader("Server-Code: " + ConfigurationProperties.getInstance().getPropertyValue(Property.SiteCode));
         channel.setPayload("application/fhir+json");
+        channel.addExtension(HapiExtensions.EXT_SUBSCRIPTION_RESTHOOK_STRIP_VERSION_IDS, new BooleanType(true));
+        channel.addExtension(HapiExtensions.EXT_SUBSCRIPTION_RESTHOOK_DELIVER_LATEST_VERSION, new BooleanType(true));
         subscription.setChannel(channel);
 
         subscription.setCriteria(createCriteriaString(resourceType));

@@ -136,6 +136,33 @@ public class RegisterFhirHooksTaskTest {
         verify(exports.getDAO()).save(any(DataExportTask.class));
     }
 
+    /**
+     * The store forwards each create or update to the subscriber as a PUT. Sent
+     * with the local version id, the subscriber reads it as "update only if this is
+     * your current version"; its own history numbers differently, so every update
+     * after the first was refused with 409 and reached it only with the next
+     * scheduled export: a validated result stayed preliminary at the EMR for up to
+     * the export interval (OGC-1239).
+     */
+    @Test
+    public void everySubscriptionForwardsTheLatestVersionWithoutItsVersionId() {
+        ReflectionTestUtils.setField(task, "fhirSubscriber", Optional.of("https://partner.example/fhir/"));
+
+        task.startTask();
+
+        ArgumentCaptor<Bundle> bundles = ArgumentCaptor.forClass(Bundle.class);
+        verify(client.transaction(), times(2)).withBundle(bundles.capture());
+        Bundle registration = bundles.getAllValues().get(1);
+        assertEquals(2, registration.getEntry().size());
+        for (Bundle.BundleEntryComponent entry : registration.getEntry()) {
+            Subscription subscription = (Subscription) entry.getResource();
+            assertEquals(subscription.getCriteria(), "true", subscription.getChannel().getExtensionString(
+                    "http://hapifhir.io/fhir/StructureDefinition/subscription-resthook-strip-version-ids"));
+            assertEquals(subscription.getCriteria(), "true", subscription.getChannel().getExtensionString(
+                    "http://hapifhir.io/fhir/StructureDefinition/subscription-resthook-deliver-latest-version"));
+        }
+    }
+
     private void assertDestination(String endpoint) {
         ReflectionTestUtils.setField(task, "fhirSubscriber", Optional.of(endpoint));
         task.startTask();
