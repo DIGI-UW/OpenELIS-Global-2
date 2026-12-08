@@ -48,15 +48,23 @@ import { RequiredMarker, requiredProps } from "../../../common/RequiredMarker";
  * - Requester element revamp — Env/Vector use the same
  *   Requesting-Organization + Requestor-contact element (Vector no longer
  *   hides the organization search); Provider (Clinical) surfaces Fax/Email.
+ *
+ * A new order starts from the remembered site and requester unless
+ * `restoreRemembered` is false: an order opened from an electronic order
+ * carries its own. They are put on through `seedOrderData` when the step
+ * passes it, since a default the form sets for itself leaves the order
+ * untouched: no "Unsaved changes" and no prompt on leaving it.
  */
 
 const RequesterSection = ({
   orderData,
   setOrderData,
+  seedOrderData,
   isReadOnly,
   workflowType,
   siteRequired = false,
   providerRequired = false,
+  restoreRemembered = true,
 }) => {
   const intl = useIntl();
   const componentMounted = useRef(true);
@@ -124,22 +132,23 @@ const RequesterSection = ({
 
   // Pre-fill a brand-new order from the last remembered site and requester.
   useEffect(() => {
-    if (restoredRef.current || isReadOnly) {
+    if (restoredRef.current || isReadOnly || !restoreRemembered) {
       return;
     }
     restoredRef.current = true;
-    if (orderData?.sampleOrderItems?.referringSiteId) {
-      return;
-    }
     const remembered = readRememberedRequester();
     if (!remembered) {
       return;
     }
-    setOrderData((prev) => ({
-      ...prev,
-      rememberSiteAndRequester: true,
-      sampleOrderItems: { ...prev.sampleOrderItems, ...remembered },
-    }));
+    (seedOrderData || setOrderData)((prev) =>
+      prev?.sampleOrderItems?.referringSiteId
+        ? prev
+        : {
+            ...prev,
+            rememberSiteAndRequester: true,
+            sampleOrderItems: { ...prev?.sampleOrderItems, ...remembered },
+          },
+    );
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the stored copy in step with what is on the order right now, so the

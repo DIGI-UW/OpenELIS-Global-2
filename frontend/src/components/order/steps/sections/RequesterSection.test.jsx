@@ -35,6 +35,7 @@ function renderSection({
   setOrderData = vi.fn(),
   isReadOnly = false,
   configurationProperties = {},
+  restoreRemembered,
 } = {}) {
   return render(
     <ConfigurationContext.Provider value={{ configurationProperties }}>
@@ -44,6 +45,7 @@ function renderSection({
           setOrderData={setOrderData}
           isReadOnly={isReadOnly}
           workflowType={workflowType}
+          restoreRemembered={restoreRemembered}
         />
       </IntlProvider>
     </ConfigurationContext.Provider>,
@@ -1583,5 +1585,53 @@ describe("RequesterSection — Required By follows the site date format (OGC-165
       screen.getByText("The date cannot be in the past."),
     ).toBeInTheDocument();
     expect(lastOrderUpdate(setOrderData).requiredBy).toBe("");
+  });
+});
+
+// OGC-1239 A1: a new order starts from the remembered site and requester; an
+// order opened from an electronic order carries its own.
+describe("RequesterSection remembered site and requester", () => {
+  const remembered = {
+    referringSiteId: "7",
+    referringSiteName: "Kasangati HC IV",
+    providerFirstName: "Remembered",
+    providerLastName: "Requester",
+  };
+
+  beforeEach(() => {
+    window.localStorage.setItem(
+      "openelis.order.rememberedRequester",
+      JSON.stringify(remembered),
+    );
+    getFromOpenElisServerMock.mockReset();
+  });
+
+  afterEach(() => {
+    window.localStorage.removeItem("openelis.order.rememberedRequester");
+  });
+
+  it("puts the remembered site and requester on a new order", () => {
+    const setOrderData = vi.fn();
+    renderSection({ setOrderData });
+
+    expect(lastOrderUpdate(setOrderData)).toEqual(
+      expect.objectContaining(remembered),
+    );
+  });
+
+  it("leaves them off an order that carries its own", () => {
+    const setOrderData = vi.fn();
+    renderSection({
+      setOrderData,
+      restoreRemembered: false,
+      orderData: {
+        sampleOrderItems: {
+          providerFirstName: "Grace",
+          providerLastName: "Okello",
+        },
+      },
+    });
+
+    expect(setOrderData).not.toHaveBeenCalled();
   });
 });
