@@ -1060,9 +1060,8 @@ public abstract class PatientReport extends Report {
      * component carries its own unit, and its own range for the patient's age and
      * sex, this specimen and that component — resolved through the same selection
      * Results Entry and Validation use, so all three agree. A component without a
-     * result is left out (OGC-1608), unless the test is not released yet and the
-     * component is required: it then prints as in progress, since the test is held
-     * open until it is resulted.
+     * result is left out (OGC-1608), unless the test is not released yet and still
+     * waits on the component, a required one: it then prints as in progress.
      */
     private void buildMultiComponentRow(List<Result> resultList, List<TestResultComponent> components,
             ClinicalPatientData data) {
@@ -1074,7 +1073,7 @@ public abstract class PatientReport extends Report {
      *                      validated one by one, so a component prints its value
      *                      only once it was validated on its own and otherwise
      *                      prints its own status: awaiting validation with a value,
-     *                      in progress without one when it is required
+     *                      in progress without one when the test waits on it
      */
     private void buildMultiComponentRow(List<Result> resultList, List<TestResultComponent> components,
             ClinicalPatientData data, boolean validatedOnly) {
@@ -1087,6 +1086,8 @@ public abstract class PatientReport extends Report {
         StringBuilder ranges = new StringBuilder();
         List<String> alerts = new ArrayList<>();
         List<ReportComponentLine> lines = new ArrayList<>();
+        Set<String> awaitedComponentIds = validatedOnly ? requiredComponentsWithoutResult(resultList, components)
+                : Set.of();
         for (TestResultComponent component : components) {
             // OGC-1127: a component flagged not to print is omitted from the report.
             // The primary is always kept so the test never renders with no result.
@@ -1104,7 +1105,7 @@ public abstract class PatientReport extends Report {
                             !hasReceivedLog(component, components, resultList));
             String status = null;
             if (GenericValidator.isBlankOrNull(componentValue)) {
-                if (!validatedOnly || !component.getIsRequired()) {
+                if (!awaitedComponentIds.contains(component.getId())) {
                     continue;
                 }
                 status = componentInProgressText();
@@ -1228,6 +1229,26 @@ public abstract class PatientReport extends Report {
         return components.stream().filter(source -> sourceCode.equals(source.getCode()))
                 .anyMatch(source -> results.stream().anyMatch(result -> belongsToComponent(result, source)
                         && !GenericValidator.isBlankOrNull(result.getEnteredValue())));
+    }
+
+    /**
+     * The required components the test still waits on (OGC-1608), as Results Entry
+     * and Validation decide it.
+     */
+    private Set<String> requiredComponentsWithoutResult(List<Result> resultList, List<TestResultComponent> components) {
+        if (components.isEmpty()) {
+            return Set.of();
+        }
+        Map<String, String> componentResults = new HashMap<>();
+        for (TestResultComponent component : components) {
+            resultList.stream()
+                    .filter(result -> belongsToComponent(result, component)
+                            && !GenericValidator.isBlankOrNull(result.getValue()))
+                    .findFirst().ifPresent(result -> componentResults.put(component.getId(), result.getValue()));
+        }
+        return SpringContext.getBean(TestResultComponentService.class)
+                .getRequiredComponentsWithoutResult(components.get(0).getTestId(), componentResults).stream()
+                .map(TestResultComponent::getId).collect(Collectors.toSet());
     }
 
     private boolean belongsToComponent(Result result, TestResultComponent component) {
