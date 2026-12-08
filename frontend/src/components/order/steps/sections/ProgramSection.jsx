@@ -30,8 +30,19 @@ import VectorFieldSurveyPanel from "./VectorFieldSurveyPanel";
  * `domain` is the order's domain (CLINICAL / ENVIRONMENTAL / VECTOR). When it
  * is given the picker only offers active programs of that domain (OGC-781
  * FR-6); without it every active program is offered.
+ *
+ * The program's questions, once loaded, go on the order through
+ * `seedOrderData`, which does not count as a change: picking the program
+ * already did, and opening an order saved under a program must not leave it
+ * "Unsaved changes" before anyone touches it (OGC-1239).
  */
-const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
+const ProgramSection = ({
+  orderData,
+  setOrderData,
+  seedOrderData = setOrderData,
+  isReadOnly,
+  domain,
+}) => {
   const intl = useIntl();
   const componentMounted = useRef(true);
   const questionnaireProgramIdRef = useRef(null);
@@ -145,7 +156,7 @@ const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
             const convertedResponse = preserveResponses
               ? undefined
               : convertQuestionnaireToResponse(response);
-            setOrderData((prev) => ({
+            seedOrderData((prev) => ({
               ...prev,
               sampleOrderItems: {
                 ...prev.sampleOrderItems,
@@ -158,7 +169,7 @@ const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
           } else if (componentMounted.current) {
             setQuestionnaire(null);
             if (!preserveResponses) {
-              setOrderData((prev) => ({
+              seedOrderData((prev) => ({
                 ...prev,
                 sampleOrderItems: {
                   ...prev.sampleOrderItems,
@@ -171,7 +182,7 @@ const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
         },
       );
     },
-    [setOrderData],
+    [seedOrderData],
   );
 
   useEffect(() => {

@@ -442,6 +442,7 @@ const EnvironmentalOrderEnter = () => {
         <ProgramSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           domain="ENVIRONMENTAL"
         />

@@ -383,6 +383,7 @@ const VectorOrderEnter = () => {
         <ProgramSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           domain="VECTOR"
         />

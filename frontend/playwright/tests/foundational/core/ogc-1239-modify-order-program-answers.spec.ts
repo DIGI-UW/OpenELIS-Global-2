@@ -193,5 +193,17 @@ test.describe("Modify Order: program answers (OGC-1239)", () => {
         ).toHaveAttribute("aria-selected", "true");
       }
     });
+
+    await test.step("Enter Order opened on the order shows both choices, with nothing unsaved", async () => {
+      await page.goto(
+        `/order/clinical/enter?labNumber=${encodeURIComponent(order.labNo)}`,
+        { waitUntil: "domcontentloaded" },
+      );
+      await expect(multiSelect(page, label)).toHaveAccessibleName(
+        chosenCount(2),
+        { timeout: NAV_TIMEOUT },
+      );
+      await expect(page.locator(".save-status-indicator")).toHaveText("Saved");
+    });
   });
 });
