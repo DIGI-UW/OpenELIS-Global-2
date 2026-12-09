@@ -1457,8 +1457,13 @@ const AnalyzerTypeMappingEditor = ({
       selectedItem:
         result.mappingState === "UNRESOLVED" ? null : selectedOption,
       disabled: readOnly || result.mappingState === "EXCLUDED",
-      onChange: ({ selectedItem }) =>
-        selectResult(key, result.rawValue, selectedItem),
+      // Clearing a controlled ComboBox fires onChange(null), which must not
+      // undo a saved exclusion.
+      onChange: ({ selectedItem }) => {
+        if (result.mappingState !== "EXCLUDED") {
+          selectResult(key, result.rawValue, selectedItem);
+        }
+      },
     };
     return (
       <li

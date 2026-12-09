@@ -1643,6 +1643,67 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
   });
 
+  it("keeps a saved value exclusion when the server clears its answer in a long answer list", async () => {
+    const longAnswerList = [
+      ...resultOptions[9701],
+      ...Array.from({ length: 12 }, (_, index) => ({
+        id: `90${index}`,
+        value: `V${index}`,
+        label: `Answer ${index}`,
+      })),
+    ];
+    getAnalyzerMappingResultOptions.mockImplementation((testId, callback) =>
+      callback(String(testId) === "9701" ? longAnswerList : []),
+    );
+    const saved = {
+      ...mapping,
+      mappingFingerprint: `sha256:${"d".repeat(64)}`,
+      tests: mapping.tests.map((test) =>
+        test.sourceRowKey === "RAW-A"
+          ? {
+              ...test,
+              results: test.results.map((result) =>
+                result.rawValue === "DETECTED"
+                  ? {
+                      ...result,
+                      mappingState: "EXCLUDED",
+                      resultOptionId: null,
+                      selectedOption: null,
+                    }
+                  : result,
+              ),
+            }
+          : test,
+      ),
+      confirmation: { ...unconfirmed, state: "STALE" },
+    };
+    saveAnalyzerMapping.mockImplementation((_id, _request, callback) =>
+      callback(saved),
+    );
+    renderEditor();
+    await showAllRows();
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: "Do not receive DETECTED" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save mapping" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Save changes",
+      }),
+    );
+    await screen.findByText("Mappings saved");
+
+    expect(
+      screen.getByRole("checkbox", { name: "Do not receive DETECTED" }),
+    ).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Save mapping" }));
+    expect(
+      within(await screen.findByRole("dialog")).getByText(
+        "Nothing has changed since the last save.",
+      ),
+    ).toBeVisible();
+  });
+
   it("keeps the selections of an excluded test so that un-excluding restores them", async () => {
     renderEditor();
     await screen.findByRole("heading", {
