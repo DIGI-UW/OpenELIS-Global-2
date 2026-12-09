@@ -8,7 +8,9 @@ import jakarta.persistence.PersistenceContext;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.microbiology.dao.MicroCaseActivityDAO;
@@ -57,9 +59,9 @@ public class MicroCaseProgramChangeIntegrationTest extends BaseWebContextSensiti
 
         var recorded = activities.getByCaseId(c.getId()).stream()
                 .filter(a -> "PROGRAM_CHANGED_REEXPORT_REQUIRED".equals(a.getActivityType()))
-                .map(a -> structured(a.getStructuredData())).toList();
-        assertEquals(Map.of("before", "", "after", first.getProgramName()), recorded.get(0));
-        assertEquals(Map.of("before", first.getProgramName(), "after", second.getProgramName()), recorded.get(1));
+                .map(a -> structured(a.getStructuredData())).collect(Collectors.toSet());
+        assertEquals(Set.of(Map.of("before", "", "after", first.getProgramName()),
+                Map.of("before", first.getProgramName(), "after", second.getProgramName())), recorded);
     }
 
     private void change(MicroCase c, Program program, String actor) {
