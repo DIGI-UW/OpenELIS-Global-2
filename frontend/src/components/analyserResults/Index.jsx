@@ -129,10 +129,12 @@ const Index = () => {
   const extractUniqueGroups = (data) => {
     const reviewPriority = (item) =>
       !item.importIssueReason
-        ? 2
+        ? item.readOnly
+          ? 0
+          : 3
         : reviewableHolds.includes(item.importIssueReason)
-          ? 1
-          : 0;
+          ? 2
+          : 1;
     const groups = new Map();
     data.forEach((item) => {
       const current = groups.get(item.sampleGroupingNumber);

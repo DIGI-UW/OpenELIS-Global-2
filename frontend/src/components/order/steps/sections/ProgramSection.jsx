@@ -15,6 +15,7 @@ import { DatePicker } from "../../../common/DatePicker";
 import { getFromOpenElisServer } from "../../../utils/Utils";
 import { filterByTypedLabel } from "../../comboFilter";
 import Questionnaire from "../../../common/Questionnaire";
+import { questionnaireAnswer } from "../../../common/questionnaireAnswers";
 import VectorFieldSurveyPanel from "./VectorFieldSurveyPanel";
 
 /**
@@ -29,8 +30,19 @@ import VectorFieldSurveyPanel from "./VectorFieldSurveyPanel";
  * `domain` is the order's domain (CLINICAL / ENVIRONMENTAL / VECTOR). When it
  * is given the picker only offers active programs of that domain (OGC-781
  * FR-6); without it every active program is offered.
+ *
+ * The program's questions, once loaded, go on the order through
+ * `seedOrderData`, which does not count as a change: picking the program
+ * already did, and opening an order saved under a program must not leave it
+ * "Unsaved changes" before anyone touches it (OGC-1239).
  */
-const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
+const ProgramSection = ({
+  orderData,
+  setOrderData,
+  seedOrderData = setOrderData,
+  isReadOnly,
+  domain,
+}) => {
   const intl = useIntl();
   const componentMounted = useRef(true);
   const questionnaireProgramIdRef = useRef(null);
@@ -144,7 +156,7 @@ const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
             const convertedResponse = preserveResponses
               ? undefined
               : convertQuestionnaireToResponse(response);
-            setOrderData((prev) => ({
+            seedOrderData((prev) => ({
               ...prev,
               sampleOrderItems: {
                 ...prev.sampleOrderItems,
@@ -157,7 +169,7 @@ const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
           } else if (componentMounted.current) {
             setQuestionnaire(null);
             if (!preserveResponses) {
-              setOrderData((prev) => ({
+              seedOrderData((prev) => ({
                 ...prev,
                 sampleOrderItems: {
                   ...prev.sampleOrderItems,
@@ -170,7 +182,7 @@ const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
         },
       );
     },
-    [setOrderData],
+    [seedOrderData],
   );
 
   useEffect(() => {
@@ -225,47 +237,8 @@ const ProgramSection = ({ orderData, setOrderData, isReadOnly, domain }) => {
     applyProgramChange(selectedItem);
   };
 
-  // Get answer for a questionnaire item
-  const getAnswer = (linkId) => {
-    if (!questionnaireResponse?.item || !questionnaire?.item) {
-      return "";
-    }
-
-    const responseItem = questionnaireResponse.item.find(
-      (item) => item.linkId === linkId,
-    );
-    const questionnaireItem = questionnaire.item.find(
-      (item) => item.linkId === linkId,
-    );
-
-    if (!responseItem || !questionnaireItem || !responseItem.answer?.length) {
-      return "";
-    }
-
-    switch (questionnaireItem.type) {
-      case "boolean":
-        return responseItem.answer[0]?.valueBoolean ?? "";
-      case "decimal":
-        return responseItem.answer[0]?.valueDecimal ?? "";
-      case "integer":
-        return responseItem.answer[0]?.valueInteger ?? "";
-      case "date":
-        return responseItem.answer[0]?.valueDate ?? "";
-      case "time":
-        return responseItem.answer[0]?.valueTime ?? "";
-      case "string":
-      case "text":
-        return responseItem.answer[0]?.valueString ?? "";
-      case "quantity":
-        return responseItem.answer[0]?.valueQuantity ?? "";
-      case "choice":
-        return responseItem.answer[0]?.valueCoding
-          ? responseItem.answer[0].valueCoding.code
-          : (responseItem.answer[0]?.valueString ?? "");
-      default:
-        return "";
-    }
-  };
+  const getAnswer = (linkId) =>
+    questionnaireAnswer(questionnaire, questionnaireResponse, linkId);
 
   // Handle questionnaire answer change
   const handleAnswerChange = (e) => {

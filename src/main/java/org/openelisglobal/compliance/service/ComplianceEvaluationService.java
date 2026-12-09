@@ -28,4 +28,26 @@ public interface ComplianceEvaluationService {
      * with an empty guideline.
      */
     List<EnvironmentalReportRow> reportRows(Sample sample);
+
+    /**
+     * The order's samples in order, each with the tests requested on it named once,
+     * cancelled tests left out (OGC-1757).
+     */
+    List<EnvironmentalReportSample> requestedSamples(Sample sample);
+
+    /**
+     * When the laboratory received the order: the earliest "received at lab" time
+     * recorded on its samples, or the order's own received time when no sample has
+     * one (OGC-1757). Environmental order entry records the time per sample; the
+     * order's time is only the moment the entry form was opened.
+     */
+    java.sql.Timestamp receivedAt(Sample sample);
+
+    /**
+     * A collection condition picked from a dictionary list (collection method,
+     * weather), which the order stores as the entry's text, read as the entry's
+     * label in the reader's language (OGC-1757). A value no entry of the list
+     * matches, typed or since renamed, reads as stored.
+     */
+    String dictionaryLabel(String categoryName, String storedEntry);
 }

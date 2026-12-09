@@ -6,10 +6,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.util.CsvParsingUtil;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.dictionarycategory.service.DictionaryCategoryService;
 import org.openelisglobal.dictionarycategory.valueholder.DictionaryCategory;
@@ -21,7 +25,7 @@ import org.openelisglobal.localization.service.SupportedLocaleService;
 import org.openelisglobal.localization.valueholder.Localization;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Handler for loading dictionary configuration files. Supports CSV format with
@@ -65,6 +69,11 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
     @Autowired
     private DictionaryTerminologyMappingService answerTerminology;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private volatile CsvLoadSummary lastSummary;
+
     @Override
     public String getDomainName() {
         return "dictionaries";
@@ -81,7 +90,18 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
     }
 
     @Override
-    @Transactional
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    /**
+     * Loads each row in its own transaction, so a row the service or the database
+     * refuses (an entry repeating another's name or local abbreviation in its
+     * category, an over-long value) is skipped with its reason and the other rows
+     * of the file are kept. The file closes with a SUMMARY line of the rows
+     * created, updated and skipped (OGC-1751).
+     */
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
         BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
@@ -104,27 +124,28 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         // Detect localization columns (localization:en, localization:fr, etc.)
         Map<String, Integer> localizationColumns = detectLocalizationColumns(headers);
 
-        List<Dictionary> processedDictionaries = new ArrayList<>();
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         String line;
         int lineNumber = 1; // Start at 1 since we already read the header
 
-        while ((line = reader.readLine()) != null) {
-            lineNumber++;
-            // Skip empty lines and comments (lines starting with #)
-            if (line.trim().isEmpty() || line.trim().startsWith("#")) {
-                continue;
-            }
-
-            try {
-                String[] values = parseCsvLine(line);
-                Dictionary dictionary = processCsvLine(values, categoryIndex, dictEntryIndex, localAbbreviationIndex,
-                        isActiveIndex, sortOrderIndex, loincCodeIndex, displayKeyIndex, localizationColumns);
-                if (dictionary != null) {
-                    processedDictionaries.add(dictionary);
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                // Skip empty lines and comments (lines starting with #)
+                if (line.trim().isEmpty() || line.trim().startsWith("#")) {
+                    continue;
                 }
-            } catch (Exception e) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration",
-                        "Error processing line " + lineNumber + " in file " + fileName + ": " + e.getMessage());
+
+                String[] values = parseCsvLine(line);
+                LoadedRow<Dictionary> result;
+                try {
+                    result = rowTransaction.run(() -> processCsvLine(values, categoryIndex, dictEntryIndex,
+                            localAbbreviationIndex, isActiveIndex, sortOrderIndex, loincCodeIndex, displayKeyIndex,
+                            localizationColumns));
+                } catch (RuntimeException e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                summary.record(result, getClass().getSimpleName(), lineNumber);
             }
         }
 
@@ -134,8 +155,8 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             displayListService.refreshLists();
         }
 
-        LogEvent.logInfo(this.getClass().getSimpleName(), "processConfiguration",
-                "Successfully loaded " + processedDictionaries.size() + " dictionaries from " + fileName);
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
     /**
@@ -231,7 +252,7 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         return -1;
     }
 
-    private Dictionary processCsvLine(String[] values, int categoryIndex, int dictEntryIndex,
+    private LoadedRow<Dictionary> processCsvLine(String[] values, int categoryIndex, int dictEntryIndex,
             int localAbbreviationIndex, int isActiveIndex, int sortOrderIndex, int loincCodeIndex, int displayKeyIndex,
             Map<String, Integer> localizationColumns) {
 
@@ -239,13 +260,11 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         String dictEntry = getValueOrEmpty(values, dictEntryIndex);
 
         if (categoryName.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine", "Skipping row with missing category");
-            return null;
+            return LoadedRow.skipped("missing category");
         }
 
         if (dictEntry.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine", "Skipping row with missing dictEntry");
-            return null;
+            return LoadedRow.skipped("missing dictEntry");
         }
 
         DictionaryCategory category = getOrCreateCategory(categoryName);
@@ -258,9 +277,11 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         Dictionary existingDict = findExisting(dictEntry, categoryName,
                 getValueOrEmpty(values, displayKeyIndex).trim());
         Dictionary saved;
-        if (existingDict != null) {
+        boolean created = existingDict == null;
+        if (!created) {
             updateDictionaryFromCsv(existingDict, values, category, localAbbreviationIndex, isActiveIndex,
                     sortOrderIndex, loincCodeIndex, displayKeyIndex, dictEntry, localizationColumns);
+            refuseDuplicate(existingDict, categoryName);
             dictionaryService.update(existingDict);
             saved = existingDict;
         } else {
@@ -268,6 +289,7 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             newDict.setDictEntry(dictEntry);
             updateDictionaryFromCsv(newDict, values, category, localAbbreviationIndex, isActiveIndex, sortOrderIndex,
                     loincCodeIndex, displayKeyIndex, dictEntry, localizationColumns);
+            refuseDuplicate(newDict, categoryName);
             String dictId = dictionaryService.insert(newDict);
             newDict.setId(dictId);
             saved = newDict;
@@ -278,7 +300,25 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         if (!loincCode.isEmpty()) {
             answerTerminology.syncLegacyLoinc(saved.getId(), loincCode, "1");
         }
-        return saved;
+        return created ? LoadedRow.created(saved) : LoadedRow.updated(saved);
+    }
+
+    /**
+     * Refuses an entry that repeats another entry's name (ignoring case) or local
+     * abbreviation in its category, naming that entry, so the skipped row tells the
+     * file's author what to correct. Thrown inside the row's transaction, it rolls
+     * back what the row had written (its category, its labels).
+     */
+    private void refuseDuplicate(Dictionary dictionary, String categoryName) {
+        for (Dictionary other : dictionaryService.findDuplicates(dictionary)) {
+            String otherName = other.getDictEntry() == null ? "" : other.getDictEntry().trim();
+            if (otherName.equalsIgnoreCase(dictionary.getDictEntry().trim())) {
+                throw new LIMSDuplicateRecordException(
+                        "'" + otherName + "' is already an entry of category '" + categoryName + "'");
+            }
+            throw new LIMSDuplicateRecordException("local abbreviation '" + dictionary.getLocalAbbreviation()
+                    + "' is already used by '" + otherName + "' in category '" + categoryName + "'");
+        }
     }
 
     private String getValueOrEmpty(String[] values, int index) {

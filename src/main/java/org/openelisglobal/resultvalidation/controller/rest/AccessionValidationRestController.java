@@ -741,10 +741,10 @@ public class AccessionValidationRestController extends BaseResultValidationContr
             return false;
         }
         List<Result> stored = resultService.getResultsByAnalysis(analysis);
-        Set<String> componentsWithResult = new HashSet<>();
+        Map<String, String> componentResults = new HashMap<>();
         for (Result other : stored) {
             if (other.getParentResult() == null && !isBlankOrNull(other.getValue())) {
-                componentsWithResult.add(scope.componentIdOf(other));
+                componentResults.put(scope.componentIdOf(other), other.getValue());
             }
             if (other.getParentResult() != null || other.getId().equals(acceptedResult.getId())
                     || isBlankOrNull(other.getValue()) || other.getValidatedDate() != null
@@ -758,7 +758,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
             }
         }
         return !SpringContext.getBean(TestResultComponentService.class)
-                .getRequiredComponentsWithoutResult(analysisService.getTest(analysis).getId(), componentsWithResult)
+                .getRequiredComponentsWithoutResult(analysisService.getTest(analysis).getId(), componentResults)
                 .isEmpty();
     }
 

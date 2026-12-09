@@ -62,12 +62,26 @@ vi.mock("./EditOrderEntryAdditionalQuestions", async () => {
   };
   return { default: ProgramStep };
 });
-vi.mock("../addOrder/OrderSuccessMessage", () => ({ default: () => <div /> }));
+vi.mock("../addOrder/OrderSuccessMessage", async () => {
+  const { useEffect } = await vi.importActual("react");
+  /** Like the real success step, it clears the form when it mounts. */
+  const SuccessStep = ({ setOrderFormValues }) => {
+    useEffect(() => {
+      setOrderFormValues({ sampleOrderItems: {} });
+    }, []);
+    return <div data-testid="order-saved" />;
+  };
+  return { default: SuccessStep };
+});
 vi.mock("../common/PatientHeader", () => ({
-  default: () => <div data-testid="patient-header" />,
+  default: ({ noPatient }) => (
+    <div data-testid="patient-header">
+      {noPatient ? `${noPatient.reasonCode}:${noPatient.reason}` : ""}
+    </div>
+  ),
 }));
 vi.mock("../common/PageBreadCrumb", () => ({ default: () => <div /> }));
-vi.mock("../addOrder/Index", () => ({
+vi.mock("../addOrder/sampleObject", () => ({
   sampleObject: { tests: [], sampleXML: {} },
 }));
 
@@ -486,5 +500,89 @@ describe("ModifyOrder — nothing is editable before the order loads (OGC-1543)"
     const steps = document.querySelectorAll(".cds--progress-step-button");
     expect(steps.length).toBe(3);
     steps.forEach((step) => expect(step).not.toBeDisabled());
+  });
+});
+
+/**
+ * An order taken without a patient says so in the header, before and after
+ * the save (OGC-1239). The success step clears the form, so the header keeps
+ * the decision it loaded.
+ */
+describe("ModifyOrder: an order taken without a patient (OGC-1239)", () => {
+  beforeEach(() => {
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.postToOpenElisServerFullResponse.mockReset();
+  });
+
+  const eqaPanel = () => ({
+    accessionNumber: "DEV01260000000000271",
+    sampleOrderItems: {
+      labNo: "DEV01260000000000271",
+      referringSiteName: "QA_AUTO Referring Clinic",
+      referringSiteId: "42",
+      providerLastName: "Doe",
+      providerFirstName: "Jane",
+      noPatientOverride: true,
+      noPatientReasonCode: "EQA",
+      noPatientReason: "EQA",
+    },
+  });
+
+  const mountNoPatientOrder = () => {
+    let loadCb;
+    utilsMock.getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.includes("/rest/order/search")) {
+        cb({
+          labNumber: "DEV01260000000000271",
+          sampleOrderItems: { noPatientOverride: true },
+        });
+      }
+      if (url.includes("/rest/SampleEdit")) {
+        loadCb = cb;
+      }
+    });
+    window.history.replaceState(
+      null,
+      "",
+      "/ModifyOrder?accessionNumber=DEV01260000000000271",
+    );
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ModifyOrder />
+      </IntlProvider>,
+    );
+    act(() => loadCb(eqaPanel()));
+  };
+
+  test("never looks for a patient by lab number", () => {
+    mountNoPatientOrder();
+
+    const urls = utilsMock.getFromOpenElisServer.mock.calls.map((c) => c[0]);
+    expect(urls.some((u) => u.includes("patientByLabNumer"))).toBe(false);
+  });
+
+  test("the header carries the decision once the order loads", () => {
+    mountNoPatientOrder();
+
+    expect(screen.getByTestId("patient-header")).toHaveTextContent("EQA:EQA");
+  });
+
+  test("the header still carries it after the save clears the form", async () => {
+    let submitCallback;
+    utilsMock.postToOpenElisServerFullResponse.mockImplementation(
+      (url, body, cb) => {
+        submitCallback = cb;
+      },
+    );
+    mountNoPatientOrder();
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+    await act(async () => {
+      await submitCallback({ ok: true });
+    });
+
+    expect(screen.getByTestId("order-saved")).toBeInTheDocument();
+    expect(screen.getByTestId("patient-header")).toHaveTextContent("EQA:EQA");
   });
 });

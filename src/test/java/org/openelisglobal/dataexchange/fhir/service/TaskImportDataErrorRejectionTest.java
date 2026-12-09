@@ -21,6 +21,9 @@ import ca.uhn.fhir.rest.api.MethodOutcome;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import ca.uhn.fhir.rest.gclient.ICriterion;
 import ca.uhn.fhir.rest.gclient.IQuery;
+import ca.uhn.fhir.rest.gclient.IRead;
+import ca.uhn.fhir.rest.gclient.IReadExecutable;
+import ca.uhn.fhir.rest.gclient.IReadTyped;
 import ca.uhn.fhir.rest.gclient.IUntypedQuery;
 import ca.uhn.fhir.rest.gclient.IUpdate;
 import ca.uhn.fhir.rest.gclient.IUpdateExecutable;
@@ -87,6 +90,7 @@ public class TaskImportDataErrorRejectionTest {
 
         remoteUpdateTyped = stubUpdate(remoteClient);
         localUpdateTyped = stubUpdate(localClient);
+        doReturn(true).when(service).acceptsExternalOrders();
     }
 
     @SuppressWarnings("unchecked")
@@ -100,11 +104,23 @@ public class TaskImportDataErrorRejectionTest {
         return typed;
     }
 
+    @SuppressWarnings("unchecked")
+    private void stubRead(IGenericClient client, String id, Task task) {
+        IRead read = mock(IRead.class);
+        IReadTyped<Task> readTyped = mock(IReadTyped.class);
+        IReadExecutable<Task> readExecutable = mock(IReadExecutable.class);
+        when(client.read()).thenReturn(read);
+        when(read.resource(Task.class)).thenReturn(readTyped);
+        when(readTyped.withId(id)).thenReturn(readExecutable);
+        when(readExecutable.execute()).thenReturn(task);
+    }
+
     @Test
     public void constraintViolationRejectsRemoteAndLocalTaskWithReason() throws Exception {
         Task remoteTask = new Task();
         remoteTask.setId("Task/remote-task-1");
         remoteTask.setStatus(TaskStatus.REQUESTED);
+        stubRead(remoteClient, "remote-task-1", remoteTask);
 
         OriginalReferralObjects localObjects = localObjectsFor(remoteTask);
         TaskWorker worker = mock(TaskWorker.class);
@@ -139,6 +155,7 @@ public class TaskImportDataErrorRejectionTest {
         Task remoteTask = new Task();
         remoteTask.setId("Task/remote-task-2");
         remoteTask.setStatus(TaskStatus.REQUESTED);
+        stubRead(remoteClient, "remote-task-2", remoteTask);
 
         OriginalReferralObjects localObjects = localObjectsFor(remoteTask);
         TaskWorker worker = mock(TaskWorker.class);

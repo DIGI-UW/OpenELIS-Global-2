@@ -448,3 +448,143 @@ describe("OrderContext — an address that changes after the provider mounted", 
     expect(searchCalls()).toEqual(["/rest/order/search?labNumber=DEV-11"]);
   });
 });
+
+const AwaitingProbe = () => {
+  const {
+    awaitingAddressedOrder,
+    addressedOrderMissing,
+    labNumber,
+    loadOrder,
+  } = useOrderContext();
+  return (
+    <div>
+      <span data-testid="awaiting">{awaitingAddressedOrder}</span>
+      <span data-testid="missing">{addressedOrderMissing}</span>
+      <span data-testid="held">{labNumber || ""}</span>
+      <button onClick={() => loadOrder("DEV-9", true).catch(() => {})}>
+        scan DEV-9
+      </button>
+    </div>
+  );
+};
+
+const awaitingTree = (url, configurationProperties, workflowType) => (
+  <ConfigurationContext.Provider value={{ configurationProperties }}>
+    <MemoryRouter initialEntries={[url]}>
+      <OrderProvider workflowType={workflowType}>
+        <AwaitingProbe />
+      </OrderProvider>
+    </MemoryRouter>
+  </ConfigurationContext.Provider>
+);
+
+/**
+ * A step opened on an order the address names shows that order, never a blank
+ * form a user could type into before the order arrives and replaces what was
+ * typed (OGC-1239: a collector typed on Prepare Samples was lost this way).
+ */
+describe("OrderContext: the order the address names is awaited", () => {
+  let answerSearch;
+
+  beforeEach(() => {
+    answerSearch = null;
+    getFromOpenElisServerMock.mockReset();
+    getFromOpenElisServerMock.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/order/search?labNumber=")) {
+        answerSearch = callback;
+      } else if (typeof callback === "function") {
+        callback({});
+      }
+    });
+  });
+
+  it("is awaited from the first render until the order and its samples are in place", async () => {
+    const { rerender } = render(
+      awaitingTree(
+        "/order/environmental/collect?labNumber=DEV-7",
+        {},
+        "environmental",
+      ),
+    );
+    expect(screen.getByTestId("awaiting")).toHaveTextContent("DEV-7");
+
+    rerender(
+      awaitingTree(
+        "/order/environmental/collect?labNumber=DEV-7",
+        { DEFAULT_DATE_LOCALE: "fr-FR" },
+        "environmental",
+      ),
+    );
+    expect(screen.getByTestId("awaiting")).toHaveTextContent("DEV-7");
+
+    await act(async () => {
+      answerSearch(orderResponse("DEV-7"));
+    });
+    expect(
+      await screen.findByText("DEV-7", { selector: "[data-testid=held]" }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("awaiting")).toBeEmptyDOMElement();
+    expect(screen.getByTestId("missing")).toBeEmptyDOMElement();
+  });
+
+  it("is no longer awaited once the address names no order on file, and is named as not loaded", async () => {
+    render(
+      awaitingTree(
+        "/order/environmental/collect?labNumber=NOPE-1",
+        { DEFAULT_DATE_LOCALE: "fr-FR" },
+        "environmental",
+      ),
+    );
+    expect(screen.getByTestId("awaiting")).toHaveTextContent("NOPE-1");
+    expect(screen.getByTestId("missing")).toBeEmptyDOMElement();
+
+    await act(async () => {
+      answerSearch(undefined);
+    });
+    expect(screen.getByTestId("awaiting")).toBeEmptyDOMElement();
+    expect(screen.getByTestId("missing")).toHaveTextContent("NOPE-1");
+  });
+
+  it("no longer names the address's order as not loaded once another order loads", async () => {
+    render(
+      awaitingTree(
+        "/order/environmental/collect?labNumber=NOPE-1",
+        { DEFAULT_DATE_LOCALE: "fr-FR" },
+        "environmental",
+      ),
+    );
+    await act(async () => {
+      answerSearch(undefined);
+    });
+    expect(screen.getByTestId("missing")).toHaveTextContent("NOPE-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "scan DEV-9" }));
+    await act(async () => {
+      answerSearch(orderResponse("DEV-9"));
+    });
+    expect(
+      await screen.findByText("DEV-9", { selector: "[data-testid=held]" }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("missing")).toBeEmptyDOMElement();
+  });
+
+  it("is not awaited by another lane's provider, nor without an address", () => {
+    render(
+      <>
+        {awaitingTree(
+          "/order/clinical/collect?labNumber=DEV-8",
+          { DEFAULT_DATE_LOCALE: "fr-FR" },
+          "environmental",
+        )}
+        {awaitingTree(
+          "/order/environmental/collect",
+          { DEFAULT_DATE_LOCALE: "fr-FR" },
+          "environmental",
+        )}
+      </>,
+    );
+    screen
+      .getAllByTestId("awaiting")
+      .forEach((node) => expect(node).toBeEmptyDOMElement());
+  });
+});

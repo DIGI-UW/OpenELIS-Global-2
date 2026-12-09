@@ -51,6 +51,7 @@ import {
 } from "../../utils/Utils";
 import CustomLabNumberInput from "../../common/CustomLabNumberInput";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import NoPatientTag from "../../common/NoPatientTag";
 import SearchPatientForm from "../../patient/SearchPatientForm";
 import config from "../../../config.json";
 import "./ReportPrintQueue.scss";
@@ -1300,7 +1301,18 @@ export default function ReportPrintQueue() {
                               <span>{row.labNumber}</span>
                             </TableCell>
                             <TableCell>
-                              <div>{row.patientName || "–"}</div>
+                              <div>
+                                {row.patientName ||
+                                  (row.noPatientReasonCode ? (
+                                    <NoPatientTag
+                                      size="sm"
+                                      reasonCode={row.noPatientReasonCode}
+                                      reason={row.noPatientReason}
+                                    />
+                                  ) : (
+                                    "–"
+                                  ))}
+                              </div>
                               <small>{row.patientCode || ""}</small>
                             </TableCell>
                             <TableCell>

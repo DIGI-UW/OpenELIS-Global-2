@@ -116,7 +116,7 @@ import Aliquot from "./components/sample/Aliquot";
 import Workplan from "./components/workplan/Workplan";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
-import AddOrder from "./components/addOrder/Index";
+import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
 import ModifyOrder from "./components/modifyOrder/ModifyOrder";
 import RoutineReports from "./components/reports/Routine";
@@ -182,6 +182,7 @@ const GenericSampleResults = lazyWithRetry(
 
 import ShipmentSettings from "./components/shipment/ShipmentSettings";
 import RouteErrorBoundary from "./components/common/RouteErrorBoundary";
+import HelpViewer from "./components/help/HelpViewer";
 import {
   OrderProvider,
   OrderDashboard,
@@ -393,13 +394,10 @@ export default function App() {
     // the best bundle (exact, then base language, then English) so a
     // configured locale like fr_MG lands on its own translations.
     // The bundle downloads first, so the page never shows the old language's
-    // strings under the new locale while it is on its way; a switch overtaken
-    // by a later one applies nothing and stores nothing.
-    switchLocale(lang).then((loaded) => {
-      if (loaded) {
-        localStorage.setItem("locale", loaded.code);
-      }
-    });
+    // strings under the new locale while it is on its way; the hook stores
+    // the locale before the page renders in it, and a switch overtaken by a
+    // later one applies nothing and stores nothing.
+    switchLocale(lang);
   };
 
   const changeLanguageBackend = async (lang) => {
@@ -443,11 +441,6 @@ export default function App() {
   const routeErrorResultsSearch = {
     titleKey: "errorBoundary.route.resultsSearch.title",
     messageKey: "errorBoundary.route.resultsSearch.message",
-  };
-
-  const routeErrorSamplePatientEntry = {
-    titleKey: "errorBoundary.route.samplePatientEntry.title",
-    messageKey: "errorBoundary.route.samplePatientEntry.message",
   };
 
   const routeErrorModifyOrder = {
@@ -502,6 +495,11 @@ export default function App() {
                   render={() => <ChangePassword />}
                 />
                 <Route path="/landing" exact render={() => <LandingPage />} />
+                <SecureRoute
+                  path="/help/:slug?"
+                  render={() => <HelpViewer />}
+                  role=""
+                />
                 <SecureRoute path="/" exact render={() => <Home />} role="" />
                 <SecureRoute
                   path="/Dashboard"
@@ -713,15 +711,10 @@ export default function App() {
                   )}
                   role={[Roles.RECEPTION, Roles.GLOBAL_ADMIN]}
                 />
-                <SecureRoute
+                <Route
                   path="/SamplePatientEntry"
                   exact
-                  render={() => (
-                    <RouteErrorBoundary {...routeErrorSamplePatientEntry}>
-                      <AddOrder />
-                    </RouteErrorBoundary>
-                  )}
-                  role={Roles.RECEPTION}
+                  component={LegacyOrderEntryRedirect}
                 />
                 {/* Clinical Order Workflow */}
                 <Route

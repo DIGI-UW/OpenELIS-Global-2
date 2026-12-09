@@ -12,6 +12,7 @@ import org.openelisglobal.internationalization.GlobalLocaleResolver;
 import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.unitofmeasure.dao.UnitOfMeasureDAO;
 import org.openelisglobal.unitofmeasure.valueholder.UnitOfMeasure;
+import org.openelisglobal.unitofmeasure.valueholder.UomTypeMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Service;
@@ -116,6 +117,18 @@ public class UnitOfMeasureServiceImpl extends AuditableBaseObjectServiceImpl<Uni
     @Transactional(readOnly = true)
     public List<UnitOfMeasure> getUnitOfMeasuresByType(String uomType) {
         return uomTypeMapDAO.getUnitOfMeasuresByType(uomType);
+    }
+
+    @Override
+    @Transactional
+    public void addType(String uomId, String uomType) {
+        if (uomTypeMapDAO.getTypesForUom(uomId).contains(uomType)) {
+            return;
+        }
+        UomTypeMap mapping = new UomTypeMap();
+        mapping.setUnitOfMeasure(getUnitOfMeasureById(uomId));
+        mapping.setUomType(uomType);
+        uomTypeMapDAO.insert(mapping);
     }
 
     @Override

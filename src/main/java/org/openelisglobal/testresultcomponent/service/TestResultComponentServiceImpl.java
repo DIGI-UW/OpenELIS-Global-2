@@ -1,7 +1,6 @@
 package org.openelisglobal.testresultcomponent.service;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,6 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.openelisglobal.analyzer.dao.AnalyzerMappingTestDAO;
+import org.openelisglobal.analyzer.valueholder.AnalyzerMappingTest;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
@@ -76,6 +77,9 @@ public class TestResultComponentServiceImpl extends AuditableBaseObjectServiceIm
     @Autowired
     private LocalizationService localizationService;
 
+    @Autowired
+    private AnalyzerMappingTestDAO analyzerMappingTestDAO;
+
     TestResultComponentServiceImpl() {
         super(TestResultComponent.class);
     }
@@ -106,9 +110,39 @@ public class TestResultComponentServiceImpl extends AuditableBaseObjectServiceIm
     @Override
     @Transactional(readOnly = true)
     public List<TestResultComponent> getRequiredComponentsWithoutResult(String testId,
-            Collection<String> componentIdsWithResult) {
-        return baseObjectDAO.getActiveComponentsByTestId(testId).stream()
-                .filter(c -> c.getIsRequired() && !componentIdsWithResult.contains(c.getId())).toList();
+            Map<String, String> resultByComponentId) {
+        List<TestResultComponent> components = baseObjectDAO.getActiveComponentsByTestId(testId);
+        Set<String> answeredByCall = numbersAnsweredByTheirCall(testId, components, resultByComponentId);
+        return components.stream().filter(c -> c.getIsRequired() && !resultByComponentId.containsKey(c.getId())
+                && !answeredByCall.contains(c.getId())).toList();
+    }
+
+    /**
+     * The components an instrument sends a number to together with a call, whose
+     * call holds a normal answer. The instrument sends no number with such a call,
+     * as with not detected: the call is then the whole reading. Any other call
+     * without its number leaves the number awaited.
+     */
+    private Set<String> numbersAnsweredByTheirCall(String testId, List<TestResultComponent> components,
+            Map<String, String> resultByComponentId) {
+        Set<String> answered = new HashSet<>();
+        for (AnalyzerMappingTest record : analyzerMappingTestDAO.findNumberWithCallRecordsInForce(testId)) {
+            if (!isNormalAnswer(record.getCallComponentId(), resultByComponentId.get(record.getCallComponentId()))) {
+                continue;
+            }
+            if (record.getComponentId() != null) {
+                answered.add(record.getComponentId());
+            } else {
+                components.stream().filter(TestResultComponent::getIsPrimary).map(TestResultComponent::getId)
+                        .forEach(answered::add);
+            }
+        }
+        return answered;
+    }
+
+    private boolean isNormalAnswer(String componentId, String value) {
+        return value != null && testResultService.getActiveOptionsByComponentId(componentId).stream()
+                .anyMatch(option -> Boolean.TRUE.equals(option.getIsNormal()) && value.equals(option.getValue()));
     }
 
     @Override

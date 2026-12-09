@@ -19,6 +19,8 @@ import { createSampleOrderFormValues } from "../../../formModel/innitialValues/O
 import NewEqaCycleModal from "../../../eqa/MyCycles/NewEqaCycleModal";
 import { formatIsoDateForBackend } from "../../dateUtils";
 import SearchableSelect from "../../../common/SearchableSelect";
+import { EMPTY_EQA_RECEIPT } from "../../../eqa/eqaReceipt";
+import EqaReceiptFields from "./EqaReceiptFields";
 
 const EQA_PRIORITIES = ["STANDARD", "URGENT"];
 
@@ -154,6 +156,7 @@ const EqaAndNoPatientSection = ({
       eqaProviderSampleId: "",
       eqaDeadline: "",
       eqaPriority: "",
+      ...EMPTY_EQA_RECEIPT,
     });
   };
 
@@ -219,14 +222,10 @@ const EqaAndNoPatientSection = ({
           lowContrast
           hideCloseButton
           title={intl.formatMessage({
-            id: "order.noPatient.warning.title",
-            defaultMessage:
-              "Results will not be evaluated against a reference range",
+            id: "order.noPatient.rangeWarning.title",
           })}
           subtitle={intl.formatMessage({
-            id: "order.noPatient.warning.subtitle",
-            defaultMessage:
-              "Without a patient there is no age or sex to select a reference range from, so results on this order will not be flagged normal or abnormal.",
+            id: "order.noPatient.rangeWarning.subtitle",
           })}
         />
       )}
@@ -438,6 +437,15 @@ const EqaAndNoPatientSection = ({
               ))}
             </Select>
           </Column>
+          {enrollmentId && cycleId && (
+            <Column lg={16} md={8} sm={4}>
+              <EqaReceiptFields
+                sampleOrderItems={sampleOrderItems}
+                updateOrder={updateOrder}
+                isReadOnly={isReadOnly}
+              />
+            </Column>
+          )}
         </Grid>
       )}
 

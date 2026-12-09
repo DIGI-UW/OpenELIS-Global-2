@@ -2,7 +2,37 @@ import { describe, expect, it } from "vitest";
 import {
   buildLoadedOrderData,
   buildSubmissionSampleOrderItems,
+  withSavedProvider,
 } from "./orderDataUtils";
+
+describe("withSavedProvider (OGC-1239)", () => {
+  it("names the stored provider when the typed name matches it, spaces aside", () => {
+    const typed = {
+      providerPersonId: "",
+      providerFirstName: " Lydia",
+      providerLastName: "Walkera ",
+    };
+
+    expect(
+      withSavedProvider(typed, {
+        providerPersonId: 575,
+        providerFirstName: "Lydia",
+        providerLastName: "Walkera",
+      }),
+    ).toEqual({ ...typed, providerPersonId: "575" });
+  });
+
+  it("hands back the same fields when there is nothing to adopt", () => {
+    const typed = {
+      providerPersonId: "",
+      providerFirstName: "Lydia",
+      providerLastName: "Walkera",
+    };
+
+    expect(withSavedProvider(typed, undefined)).toBe(typed);
+    expect(withSavedProvider(typed, { providerPersonId: "" })).toBe(typed);
+  });
+});
 
 describe("buildLoadedOrderData", () => {
   it("carries the lab number and resets the patient update status", () => {
