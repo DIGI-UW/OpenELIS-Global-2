@@ -27,6 +27,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunication;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunicationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunicationTargetType;
+import org.openelisglobal.systemuser.service.SystemUserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,7 +59,7 @@ public class MicroCriticalCommunicationAlertIntegrationTest extends BaseWebConte
     private MicroCaseDAO caseDAO;
 
     @Autowired
-    private org.openelisglobal.systemuser.service.SystemUserService systemUsers;
+    private SystemUserService systemUsers;
 
     private MicroCase microCase;
 
@@ -187,18 +188,15 @@ public class MicroCriticalCommunicationAlertIntegrationTest extends BaseWebConte
     @Test
     public void aClosedCallNamesWhoClosedItAndWhen() throws Exception {
         MicroCriticalCommunication communication = log("UNABLE_TO_REACH");
-        communicationService.close(communication.getId(), "Reached the ward", fixtures.defaultUserId());
-        var closer = systemUsers.getUserById(fixtures.defaultUserId());
-        String name = (nullToEmpty(closer.getFirstName()) + " " + nullToEmpty(closer.getLastName())).trim();
+        String closer = fixtures.createScenarioActor();
+        communicationService.close(communication.getId(), "Reached the ward", closer);
+        var closed = communicationService.getByCaseId(microCase.getId()).get(0);
 
         mockMvc.perform(get("/rest/microbiology/cases/" + microCase.getId() + "/critical-communications")
                 .requestAttr(IActionConstants.USER_SESSION_DATA, session())).andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].closedByDisplay").value(name.isEmpty() ? closer.getId() : name))
-                .andExpect(jsonPath("$[0].closedAt").isNotEmpty());
-    }
-
-    private static String nullToEmpty(String value) {
-        return value == null ? "" : value.trim();
+                .andExpect(jsonPath("$[0].closedByDisplay")
+                        .value(systemUsers.getUserById(closer).getFirstName() + " Operator"))
+                .andExpect(jsonPath("$[0].closedAt").value(closed.getClosedAt().getTime()));
     }
 
     private MicroCriticalCommunication log(String outcome) {
