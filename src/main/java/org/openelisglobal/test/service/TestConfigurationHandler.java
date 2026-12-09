@@ -72,7 +72,7 @@ import org.springframework.transaction.PlatformTransactionManager;
  * <p>
  * Optional columns: {@code loinc}; {@code isActive} (default Y);
  * {@code isOrderable} (default Y); {@code sortOrder} (auto-assigned);
- * {@code unitOfMeasure} (must already exist); {@code isReportable} (default Y);
+ * {@code unitOfMeasure} (see below); {@code isReportable} (default Y);
  * {@code notifyResults}; {@code localCode} (at most 10 characters);
  * {@code reportingName} (the name printed on reports); {@code domain}
  * (CLINICAL, ENVIRONMENTAL, ...; defaults to the lab unit's); {@code amr}
@@ -83,6 +83,12 @@ import org.springframework.transaction.PlatformTransactionManager;
  * the fallback locale. A lab unit or sample type the row names but the catalog
  * does not know is looked up among the remembered aliases and otherwise queued
  * for a decision (OGC-1194).
+ * <p>
+ * The {@code unitOfMeasure} is found by its exact name, then by name or
+ * description in any case, then among the remembered aliases. A unit found
+ * nowhere is queued for a decision and the row still loads without it (an
+ * existing test keeps its unit), with a warning on its line (OGC-1752). Units
+ * are loaded by the {@code units-of-measure} domain, which runs first.
  */
 @Component
 public class TestConfigurationHandler implements DomainConfigurationHandler {
@@ -134,6 +140,13 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
     private PlatformTransactionManager transactionManager;
 
     private volatile CsvLoadSummary lastSummary;
+
+    /**
+     * Where a row came from, for the decision queue, and the warnings it collects
+     * while it is applied; they are recorded once the row's transaction succeeds.
+     */
+    private record RowNotes(String where, Set<String> warnings) {
+    }
 
     private record Columns(int testName, int testSection, int sampleType, int loinc, int isActive, int isOrderable,
             int sortOrder, int unitOfMeasure, int isReportable, int notifyResults, int localCode, int reportingName,
@@ -209,13 +222,20 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
                 String[] values = parseCsvLine(line);
                 int rowLine = lineNumber;
                 int defaultSortOrder = nextSortOrder;
+                Set<String> warnings = new LinkedHashSet<>();
                 LoadedRow<List<String>> result;
                 try {
-                    result = rowTransaction.run(() -> processRow(values, columns, rowLine, fileName, defaultSortOrder));
+                    result = rowTransaction
+                            .run(() -> processRow(values, columns, rowLine, fileName, defaultSortOrder, warnings));
                 } catch (Exception e) {
                     result = LoadedRow.skipped(CsvLoadSummary.reason(e));
                 }
                 summary.record(result, getClass().getSimpleName(), rowLine);
+                if (!result.isSkipped()) {
+                    for (String warning : warnings) {
+                        summary.warned(getClass().getSimpleName(), rowLine, warning);
+                    }
+                }
                 recordUnresolved(fileName, rowLine);
                 if (!result.isSkipped()) {
                     touchedTestIds.addAll(result.value());
@@ -249,7 +269,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
     }
 
     private LoadedRow<List<String>> processRow(String[] values, Columns columns, int lineNumber, String fileName,
-            int defaultSortOrder) {
+            int defaultSortOrder, Set<String> warnings) {
         String testName = getValueOrEmpty(values, columns.testName());
         if (testName.isEmpty()) {
             return LoadedRow.skipped("missing testName");
@@ -282,9 +302,10 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
         if (existing == null) {
             existing = findTestByPlainName(testName);
         }
+        RowNotes notes = new RowNotes(fileName + " line " + lineNumber + " (test " + testName + ")", warnings);
         if (existing != null) {
             applyRow(existing, values, columns, testName, testSection, localCode, defaultSortOrder, false,
-                    matchedByCode);
+                    matchedByCode, notes);
             linkSampleTypes(existing, sampleTypes);
             LogEvent.logInfo(this.getClass().getSimpleName(), "processRow",
                     "Updated existing test: " + existing.getDescription());
@@ -298,7 +319,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
             for (LegacyTestVariant variant : variants) {
                 renameVariant(variant, testName);
                 applyRow(variant.test(), values, columns, testName, testSection, collapsed ? localCode : "",
-                        defaultSortOrder, false, false);
+                        defaultSortOrder, false, false, notes);
                 linkSampleTypes(variant.test(), collapsed ? sampleTypes : List.of(variant.specimen()));
                 ids.add(variant.test().getId());
             }
@@ -309,7 +330,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
 
         String testId = createTest(testName, testSection, localCode, sampleTypes, values, columns);
         Test created = testService.get(testId);
-        applyRow(created, values, columns, testName, testSection, localCode, defaultSortOrder, true, false);
+        applyRow(created, values, columns, testName, testSection, localCode, defaultSortOrder, true, false, notes);
         LogEvent.logInfo(this.getClass().getSimpleName(), "processRow",
                 "Created new test: " + testName + " with " + sampleTypes.size() + " sample type(s)");
         return LoadedRow.created(List.of(testId));
@@ -370,7 +391,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
      * code, so a legacy {@code Name(SampleType)} record keeps its name.
      */
     private void applyRow(Test test, String[] values, Columns columns, String testName, TestSection testSection,
-            String localCode, int defaultSortOrder, boolean isNew, boolean matchedByCode) {
+            String localCode, int defaultSortOrder, boolean isNew, boolean matchedByCode, RowNotes notes) {
         if (matchedByCode && !testName.equals(test.getDescription())) {
             test.setDescription(testName);
         }
@@ -403,9 +424,11 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
 
         String uomName = getValueOrEmpty(values, columns.unitOfMeasure());
         if (!uomName.isEmpty()) {
-            UnitOfMeasure uom = findUnitOfMeasure(uomName);
+            UnitOfMeasure uom = findUnitOfMeasure(uomName, notes.where());
             if (uom != null) {
                 test.setUnitOfMeasure(uom);
+            } else {
+                notes.warnings().add("unit of measure '" + uomName + "' not found, so the test's unit is not set");
             }
         }
 
@@ -702,8 +725,19 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
         return translations;
     }
 
-    private UnitOfMeasure findUnitOfMeasure(String uomName) {
+    /**
+     * The unit spelled exactly as the row spells it wins over one that differs only
+     * in case ({@code mg/dL} and {@code mg/dl} can both exist). A name found
+     * nowhere is left to the resolver, which tries the remembered aliases and
+     * queues the name for a decision.
+     */
+    private UnitOfMeasure findUnitOfMeasure(String uomName, String context) {
         List<UnitOfMeasure> allUom = unitOfMeasureService.getAll();
+        for (UnitOfMeasure uom : allUom) {
+            if (uomName.equals(uom.getUnitOfMeasureName())) {
+                return uom;
+            }
+        }
         for (UnitOfMeasure uom : allUom) {
             if (uom.getUnitOfMeasureName() != null && uom.getUnitOfMeasureName().equalsIgnoreCase(uomName)) {
                 return uom;
@@ -712,7 +746,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
                 return uom;
             }
         }
-        return null;
+        return referenceResolver.resolveUnitOfMeasure(uomName, context);
     }
 
     private void createSingleSampleTypeMapping(Test test, TypeOfSample sampleType) {

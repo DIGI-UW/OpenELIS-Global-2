@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -86,6 +87,9 @@ import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimit.valueholder.ResultLimitSelection;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.resultvalidation.util.ValidationSignals;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -173,6 +177,8 @@ public class ResultsLoadUtility {
     private TestResultService testResultService;
     @Autowired
     private SampleEQAService sampleEQAService;
+    @Autowired
+    private SampleOrderOverrideService sampleOrderOverrideService;
     @Autowired
     private EQAParticipantResultService eqaParticipantResultService;
     @Autowired
@@ -332,6 +338,7 @@ public class ResultsLoadUtility {
         qcProfilesBySampleItemId = loadQcProfilesForAnalyses(filteredAnalysisList);
 
         List<TestResultItem> selectedTestList = new ArrayList<>();
+        Map<String, Optional<SampleOrderOverride>> noPatientDecisions = new HashMap<>();
 
         for (Analysis analysis : filteredAnalysisList) {
             patientService = SpringContext.getBean(PatientService.class);
@@ -364,7 +371,17 @@ public class ResultsLoadUtility {
             List<TestResultItem> testResultItemList = getTestResultItemFromAnalysis(analysis, anchor, patientName,
                     patientInfo, nationalId);
 
+            SampleOrderOverride noPatientDecision = currentPatient != null ? null
+                    : noPatientDecisions
+                            .computeIfAbsent(sample.getId(), sampleId -> sampleOrderOverrideService
+                                    .findBySampleIdAndType(Long.valueOf(sampleId), OverrideType.NO_PATIENT))
+                            .orElse(null);
             for (TestResultItem selectionItem : testResultItemList) {
+                if (noPatientDecision != null) {
+                    selectionItem.setNoPatientReasonCode(noPatientDecision.getReasonCode() == null ? null
+                            : noPatientDecision.getReasonCode().name());
+                    selectionItem.setNoPatientReason(noPatientDecision.getReason());
+                }
                 selectedTestList.add(selectionItem);
             }
         }

@@ -61,6 +61,7 @@ const show = (
     }),
     getTests: vi.fn().mockResolvedValue([]),
     releaseReport: vi.fn(),
+    downloadEnvironmentalCertificate: vi.fn().mockResolvedValue(),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -69,6 +70,30 @@ const show = (
   );
   return service;
 };
+it("downloads a released environmental case's test results under its lab number", async () => {
+  const service = show({
+    canWrite: true,
+    canValidate: true,
+    domain: "ENVIRONMENTAL",
+    finalReleaseState: "FINAL_RELEASED",
+    orderId: "429",
+    accessionNumber: "UATMICRO9228642ABA",
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Download environmental test results",
+    }),
+  );
+
+  await waitFor(() =>
+    expect(service.downloadEnvironmentalCertificate).toHaveBeenCalledWith(
+      "429",
+      "UATMICRO9228642ABA",
+    ),
+  );
+});
+
 it("shows four ordered sections and the chosen raw drug reading with its standard", async () => {
   show();
   await screen.findByText("Microbiology unit");
@@ -252,6 +277,36 @@ it("says how many of the isolate's tested antibiotics are reported", async () =>
   expect(
     await screen.findByText("1 of 3 antibiotics reported"),
   ).toBeInTheDocument();
+});
+it("prints each count under its own isolate's heading, not the previous isolate's table", async () => {
+  const data = report();
+  const [ampicillin] = data.isolates[0].susceptibilities;
+  data.isolates = [
+    {
+      id: "i6",
+      label: "ISO-6",
+      organism: "E. coli",
+      tested: 0,
+      susceptibilities: [],
+    },
+    {
+      id: "i7",
+      label: "ISO-7",
+      organism: "K. pneumoniae",
+      tested: 3,
+      susceptibilities: ["a", "b", "c"].map((antibioticId) => ({
+        ...ampicillin,
+        antibioticId,
+      })),
+    },
+  ];
+  show(undefined, undefined, data);
+  expect(
+    await screen.findByRole("table", { name: "ISO-7: K. pneumoniae" }),
+  ).toHaveAccessibleDescription("3 of 3 antibiotics reported");
+  expect(
+    screen.getByRole("table", { name: "ISO-6: E. coli" }),
+  ).toHaveAccessibleDescription("");
 });
 it("prints a rule note under its drug without an author", async () => {
   const data = report();

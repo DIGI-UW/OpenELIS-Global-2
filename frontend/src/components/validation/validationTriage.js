@@ -45,6 +45,9 @@ export const SIGNAL_KEYS = [
 
 const isTrue = (value) => value === true;
 
+/** The range reason of a result whose order has no patient (OGC-1239). */
+const NO_PATIENT_RANGE_REASON = "result.rangeNotApplied.noPatient";
+
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
 
 export function deriveSignals(row) {
@@ -136,7 +139,8 @@ function dominantSignals(items) {
  * reported as such rather than as a risk, because the fix for it lives in the
  * Test Catalogue, not in the queue; a row whose range was not applied because
  * the patient's sex or age is missing is reported apart, since its fix is the
- * patient record.
+ * patient record; so is one not evaluated because its order has no patient
+ * (OGC-1239), which has no patient record to fix.
  */
 export function bulkUnavailableReasons(triaged, { bulkAllowed = true } = {}) {
   const reasons = [];
@@ -152,7 +156,13 @@ export function bulkUnavailableReasons(triaged, { bulkAllowed = true } = {}) {
     return reasons;
   }
   const withReference = items.filter((item) => item.signals.rangeKnown);
-  const rangeNotApplied = items.filter((item) => item.signals.rangeNotApplied);
+  const notEvaluated = items.filter((item) => item.signals.rangeNotApplied);
+  const noPatient = notEvaluated.filter(
+    (item) => item.row?.rangeNotAppliedReason === NO_PATIENT_RANGE_REASON,
+  );
+  const rangeNotApplied = notEvaluated.filter(
+    (item) => item.row?.rangeNotAppliedReason !== NO_PATIENT_RANGE_REASON,
+  );
   const noReference = items.filter(
     (item) => !item.signals.rangeKnown && !item.signals.rangeNotApplied,
   );
@@ -165,6 +175,9 @@ export function bulkUnavailableReasons(triaged, { bulkAllowed = true } = {}) {
   }
   if (rangeNotApplied.length > 0) {
     reasons.push({ key: "rangeNotApplied", count: rangeNotApplied.length });
+  }
+  if (noPatient.length > 0) {
+    reasons.push({ key: "noPatient", count: noPatient.length });
   }
   if (noReference.length > 0) {
     reasons.push({ key: "noReference", count: noReference.length });
@@ -367,9 +380,21 @@ export function bulkSuccessMessages(response) {
   return messages;
 }
 
+export function lockedCaseMessageKey(response) {
+  // i18n-keys: label.validation.review.error.*
+  return response?.error === "MICROBIOLOGY_CASE_LOCKED" &&
+    ["FINAL_CASE_LOCKED", "TERMINAL_CASE_LOCKED"].includes(response.message)
+    ? `label.validation.review.error.${response.message}`
+    : null;
+}
+
 /** i18n key describing why a bulk release did nothing (or failed). */
 export function bulkOutcomeKey(response) {
   const code = response && response.error;
+  const locked = lockedCaseMessageKey(response);
+  if (locked) {
+    return locked;
+  }
   if (code === "bulkReleaseDisabled" || code === "qcAcknowledgmentRequired") {
     return `label.validation.bulk.error.${code}`;
   }

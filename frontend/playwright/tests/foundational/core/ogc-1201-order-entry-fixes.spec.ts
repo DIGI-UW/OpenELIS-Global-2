@@ -153,7 +153,7 @@ test.describe("OGC-1201 order entry", () => {
     // EQA suppresses the warning, because a proficiency sample has no patient
     // by design.
     await expect(
-      page.getByText(/will not be evaluated against a reference range/),
+      page.getByText(/may not be evaluated against a reference range/),
     ).toHaveCount(0);
   });
 

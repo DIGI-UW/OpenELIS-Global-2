@@ -457,6 +457,31 @@ describe("ValidationReviewPanel (OGC-1028)", () => {
     expect(onActionDone).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      "FINAL_CASE_LOCKED",
+      "This test belongs to a microbiology case whose final report has been released. Amend the case to change it.",
+    ],
+    [
+      "TERMINAL_CASE_LOCKED",
+      "This test belongs to a microbiology case that was cancelled or rejected, so it cannot be changed.",
+    ],
+  ])(
+    "a release refused for a %s microbiology case says why",
+    (reason, sentence) => {
+      renderPanel(row());
+
+      fireEvent.click(screen.getByText("Validate & release"));
+      lastPost()[2]({
+        status: 409,
+        error: "MICROBIOLOGY_CASE_LOCKED",
+        message: reason,
+      });
+
+      expect(screen.getByTestId("review-error")).toHaveTextContent(sentence);
+    },
+  );
+
   it("unacknowledged failed QC blocks per-row release and says why", () => {
     renderPanel(row(), { qcAck: { required: true, satisfied: false } });
     expect(screen.getByText("Validate & release")).toBeDisabled();
@@ -879,5 +904,26 @@ describe("ValidationReviewPanel sequential sign-off (OGC-1364 v2)", () => {
       screen.getByRole("button", { name: "Validate & release" }),
     ).toBeEnabled();
     expect(screen.queryByTestId("review-sign-offs")).not.toBeInTheDocument();
+  });
+});
+
+describe("ValidationReviewPanel: an order taken without a patient (OGC-1239)", () => {
+  it("names an order taken without a patient, with its reason (OGC-1239)", () => {
+    renderPanel(
+      row({
+        noPatientReasonCode: "MANUAL",
+        noPatientReason: "Unconscious, unidentified",
+      }),
+    );
+
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      "No patient: Unconscious, unidentified",
+    );
+  });
+
+  it("an ordinary row carries no no-patient tag", () => {
+    renderPanel(row({ patientName: "Doe, Jane" }));
+
+    expect(screen.queryByTestId("no-patient-tag")).not.toBeInTheDocument();
   });
 });

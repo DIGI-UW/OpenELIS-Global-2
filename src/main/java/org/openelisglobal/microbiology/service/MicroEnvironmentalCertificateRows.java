@@ -4,70 +4,85 @@ import java.util.List;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.form.MicroPatientReportForm;
 import org.openpdf.text.*;
+import org.openpdf.text.pdf.PdfPCell;
 import org.openpdf.text.pdf.PdfPTable;
 
-/** Renders released snapshots inside the existing Laporan Hasil certificate. */
+/**
+ * Renders a microbiology case's released snapshots inside the environmental
+ * test results report, one table per lab unit drawn in the report's own style.
+ */
 public final class MicroEnvironmentalCertificateRows {
+    private static final int COLUMNS = 4;
+
+    /** How the report around these rows draws a table and its cells (OGC-1757). */
+    public interface Style {
+        PdfPTable table(int columns) throws DocumentException;
+
+        /** A line across the table naming what follows: a lab unit or an isolate. */
+        PdfPCell heading(String text, int columns);
+
+        PdfPCell column(String header);
+
+        PdfPCell cell(String text);
+    }
+
     private MicroEnvironmentalCertificateRows() {
     }
 
-    public static void append(Document document, List<MicroPatientReportForm> reports, Font heading, Font cell)
+    public static void append(Document document, List<MicroPatientReportForm> reports, Style style)
             throws DocumentException {
         for (var report : reports) {
-            document.add(new Paragraph(report.labUnitName, heading));
-            var results = new PdfPTable(4);
-            results.setWidthPercentage(100);
+            PdfPTable table = style.table(COLUMNS);
+            table.addCell(style.heading(safe(report.labUnitName), COLUMNS));
             for (String key : List.of("parameter", "result", "threshold", "status"))
-                results.addCell(new Phrase(message(key), heading));
+                table.addCell(style.column(message(key)));
             for (var test : java.util.stream.Stream.concat(report.initial.stream(), report.additional.stream())
                     .toList()) {
                 for (var value : test.values())
-                    row(results, cell, test.name() + " / " + value.component(), value.value(), "—",
+                    row(table, style, test.name() + " / " + value.component(), value.value(), "\u2014",
                             message("released"));
-                tableNotes(results, cell, report, "RESULT", test.analysisId());
+                notes(table, style, report, "RESULT", test.analysisId());
             }
             for (var culture : report.cultures) {
-                row(results, cell, culture.label(),
-                        MessageUtil.getMessage("microbiology.m6.outcome." + culture.outcome()), "—",
+                row(table, style, culture.label(),
+                        MessageUtil.getMessage("microbiology.m6.outcome." + culture.outcome()), "\u2014",
                         message("released"));
-                tableNotes(results, cell, report, "CULTURE", culture.id());
+                notes(table, style, report, "CULTURE", culture.id());
             }
-            document.add(results);
             for (var isolate : report.isolates) {
-                document.add(new Paragraph(isolate.label() + ": " + isolate.organism(), heading));
-                for (var note : report.notes)
-                    if ("ISOLATE".equals(note.targetType()) && isolate.id().equals(note.targetId()))
-                        document.add(new Paragraph(note.text(), cell));
-                var ast = new PdfPTable(4);
-                ast.setWidthPercentage(100);
+                table.addCell(style.heading(isolate.label() + ": " + isolate.organism(), COLUMNS));
+                notes(table, style, report, "ISOLATE", isolate.id());
                 for (String key : List.of("agent", "raw", "interpretation", "breakpoint"))
-                    ast.addCell(new Phrase(MessageUtil.getMessage("microbiology.m6." + key), heading));
+                    table.addCell(style.column(MessageUtil.getMessage("microbiology.m6." + key)));
                 for (var reading : isolate.susceptibilities()) {
-                    row(ast, cell, reading.agent(), reading.raw() + " " + safe(reading.units()),
+                    row(table, style, reading.agent(), reading.raw() + " " + safe(reading.units()),
                             MessageUtil.getMessage("microbiology.m6.interpretation." + reading.interpretation()),
                             reading.standard() + " " + reading.version());
-                    tableNotes(ast, cell, report, "DRUG", reading.readingId());
+                    notes(table, style, report, "DRUG", reading.readingId());
                 }
-                document.add(ast);
             }
-            for (var note : report.notes)
-                if (note.targetType() == null)
-                    document.add(new Paragraph(note.text(), cell));
+            notes(table, style, report, null, null);
+            document.add(table);
         }
     }
 
-    private static void tableNotes(PdfPTable table, Font font, MicroPatientReportForm report, String type, String id) {
+    /**
+     * The notes on one target, or with a null type the notes on the whole report,
+     * across the table.
+     */
+    private static void notes(PdfPTable table, Style style, MicroPatientReportForm report, String type, String id) {
         for (var note : report.notes)
-            if (type.equals(note.targetType()) && id.equals(note.targetId())) {
-                var cell = new org.openpdf.text.pdf.PdfPCell(new Phrase(note.text(), font));
-                cell.setColspan(4);
+            if (java.util.Objects.equals(type, note.targetType())
+                    && (type == null || java.util.Objects.equals(id, note.targetId()))) {
+                PdfPCell cell = style.cell(note.text());
+                cell.setColspan(COLUMNS);
                 table.addCell(cell);
             }
     }
 
-    private static void row(PdfPTable table, Font font, String... values) {
+    private static void row(PdfPTable table, Style style, String... values) {
         for (var value : values)
-            table.addCell(new Phrase(safe(value), font));
+            table.addCell(style.cell(safe(value)));
     }
 
     private static String safe(String value) {

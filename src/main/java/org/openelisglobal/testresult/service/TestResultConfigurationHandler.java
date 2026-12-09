@@ -10,7 +10,10 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.util.CsvParsingUtil;
 import org.openelisglobal.configuration.service.CatalogReferenceResolver;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.test.service.TestService;
@@ -22,7 +25,7 @@ import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 import org.openelisglobal.testterminology.service.TestTerminologyMappingService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Handler for loading test result configuration files. Supports CSV format for
@@ -58,6 +61,9 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
     @Autowired
     private TestService testService;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
     @Autowired
     private TestResultService testResultService;
 
@@ -78,6 +84,8 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
     @Autowired
     private CatalogReferenceResolver resolver;
 
+    private volatile CsvLoadSummary lastSummary;
+
     @Override
     public String getDomainName() {
         return "test-results";
@@ -94,7 +102,16 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
     }
 
     @Override
-    @Transactional
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    /**
+     * Loads each row, then bridges each loaded test, in its own transaction, so a
+     * row the service or the database refuses is skipped with its reason and the
+     * rest of the file is kept; the file closes with a SUMMARY line (OGC-1751).
+     */
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
         BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
@@ -131,72 +148,62 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
         int significanceIndex = findColumnIndex(headers, "significance");
         int componentCodeIndex = findColumnIndex(headers, "componentCode");
 
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         String line;
         int lineNumber = 1;
-        int skippedRows = 0;
-        int dataRows = 0;
-        int totalResultsCreated = 0;
         // Tests whose legacy results were loaded — bridged to the new editor model
         // once, after all rows for the file are in.
         Set<String> touchedTestIds = new LinkedHashSet<>();
 
-        while ((line = reader.readLine()) != null) {
-            lineNumber++;
-            // Skip empty lines and comments (lines starting with #)
-            if (line.trim().isEmpty() || line.trim().startsWith("#")) {
-                continue;
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                // Skip empty lines and comments (lines starting with #)
+                if (line.trim().isEmpty() || line.trim().startsWith("#")) {
+                    continue;
+                }
+
+                int rowLine = lineNumber;
+                int decimalPlacesIndex = reportingDecimalPlacesIndex;
+                LoadedRow<String> result;
+                try {
+                    String[] values = parseCsvLine(line);
+                    result = rowTransaction.run(() -> processCsvLine(values, testNameIndex, resultTypeIndex,
+                            resultValueIndex, dictionaryCategoryIndex, sortOrderIndex, isQuantifiableIndex,
+                            isActiveIndex, isNormalIndex, isCriticalIndex, decimalPlacesIndex, flagsIndex,
+                            significanceIndex, componentCodeIndex, rowLine, fileName, touchedTestIds));
+                } catch (RuntimeException e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                summary.record(result, getClass().getSimpleName(), rowLine);
             }
 
-            dataRows++;
-            try {
-                String[] values = parseCsvLine(line);
-                int resultsCreated = processCsvLine(values, testNameIndex, resultTypeIndex, resultValueIndex,
-                        dictionaryCategoryIndex, sortOrderIndex, isQuantifiableIndex, isActiveIndex, isNormalIndex,
-                        isCriticalIndex, reportingDecimalPlacesIndex, flagsIndex, significanceIndex, componentCodeIndex,
-                        lineNumber, fileName, touchedTestIds);
-                if (resultsCreated > 0) {
-                    totalResultsCreated += resultsCreated;
-                } else {
-                    skippedRows++;
+            // Bridge every loaded test to the new editor model: create/refresh its
+            // PRIMARY result component (Sample & Results) + repoint its options and
+            // ranges onto that component, and sync its LOINC into a terminology mapping.
+            for (String testId : touchedTestIds) {
+                try {
+                    rowTransaction.run(() -> {
+                        testResultComponentService.syncPrimaryComponentFromLegacy(testId, "1");
+                        testResultComponentService.syncDictionaryNormals(testId, "1");
+                        Test test = testService.getTestById(testId);
+                        if (test != null && test.getLoinc() != null && !test.getLoinc().trim().isEmpty()) {
+                            terminologyMappingService.syncLegacyLoinc(testId, test.getLoinc(), "1");
+                        }
+                        return null;
+                    });
+                } catch (RuntimeException e) {
+                    LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration", "Failed to bridge test "
+                            + testId + " to the new editor model: " + CsvLoadSummary.reason(e));
                 }
-            } catch (Exception e) {
-                skippedRows++;
-                LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration",
-                        "Error processing line " + lineNumber + " in file " + fileName + ": " + e.getMessage());
-            }
-        }
-
-        // Bridge every loaded test to the new editor model: create/refresh its
-        // PRIMARY result component (Sample & Results) + repoint its options and
-        // ranges onto that component, and sync its LOINC into a terminology mapping.
-        for (String testId : touchedTestIds) {
-            try {
-                testResultComponentService.syncPrimaryComponentFromLegacy(testId, "1");
-                testResultComponentService.syncDictionaryNormals(testId, "1");
-                Test test = testService.getTestById(testId);
-                if (test != null && test.getLoinc() != null && !test.getLoinc().trim().isEmpty()) {
-                    terminologyMappingService.syncLegacyLoinc(testId, test.getLoinc(), "1");
-                }
-            } catch (Exception e) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration",
-                        "Failed to bridge test " + testId + " to the new editor model: " + e.getMessage());
             }
         }
 
         // Refresh display lists
         DisplayListService.getInstance().refreshLists();
 
-        // Log summary with clear indication if rows were skipped
-        if (skippedRows > 0) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processConfiguration",
-                    "Loaded " + totalResultsCreated + " test results from " + fileName + ", but " + skippedRows + " of "
-                            + dataRows + " data rows were SKIPPED. "
-                            + "Check ERROR logs above for details on missing dictionary entries or tests.");
-        } else {
-            LogEvent.logInfo(this.getClass().getSimpleName(), "processConfiguration",
-                    "Successfully loaded " + totalResultsCreated + " test results from " + fileName + " (" + dataRows
-                            + " data rows processed, 0 skipped)");
-        }
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
     private String[] parseCsvLine(String line) {
@@ -258,11 +265,13 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
      * multiple tests (e.g., "Glucose" matches "Glucose(Serum)", "Glucose(Plasma)"),
      * the result configuration is applied to all matching tests.
      *
-     * @return the number of test results created/updated (0 if skipped)
+     * @return created when the row added a result to any matching test, updated
+     *         when it only changed existing results, skipped with the reason
+     *         otherwise
      */
-    private int processCsvLine(String[] values, int testNameIndex, int resultTypeIndex, int resultValueIndex,
-            int dictionaryCategoryIndex, int sortOrderIndex, int isQuantifiableIndex, int isActiveIndex,
-            int isNormalIndex, int isCriticalIndex, int reportingDecimalPlacesIndex, int flagsIndex,
+    private LoadedRow<String> processCsvLine(String[] values, int testNameIndex, int resultTypeIndex,
+            int resultValueIndex, int dictionaryCategoryIndex, int sortOrderIndex, int isQuantifiableIndex,
+            int isActiveIndex, int isNormalIndex, int isCriticalIndex, int reportingDecimalPlacesIndex, int flagsIndex,
             int significanceIndex, int componentCodeIndex, int lineNumber, String fileName,
             Set<String> touchedTestIds) {
 
@@ -270,32 +279,24 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
         String resultType = getValueOrEmpty(values, resultTypeIndex);
 
         if (testName.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine",
-                    "Skipping row " + lineNumber + " in " + fileName + " with missing testName");
-            return 0;
+            return LoadedRow.skipped("missing testName");
         }
 
         if (resultType.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine",
-                    "Skipping row " + lineNumber + " in " + fileName + " with missing resultType");
-            return 0;
+            return LoadedRow.skipped("missing resultType");
         }
 
         // Validate result type
         resultType = resultType.toUpperCase();
         if (!isValidResultType(resultType)) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine", "Invalid resultType '" + resultType
-                    + "' in line " + lineNumber + " of " + fileName + ". Valid types: D, N, A, R, T, M, C. Skipping.");
-            return 0;
+            return LoadedRow.skipped("invalid resultType '" + resultType + "'. Valid types: D, N, A, R, T, M, C");
         }
 
         // Find all tests matching the name (handles augmented names like
         // "Glucose(Serum)")
         List<Test> tests = findTestsByName(testName);
         if (tests.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine",
-                    "Test '" + testName + "' not found in line " + lineNumber + " of " + fileName + ". Skipping.");
-            return 0;
+            return LoadedRow.skipped("test '" + testName + "' not found");
         }
 
         String resultValue = getValueOrEmpty(values, resultValueIndex);
@@ -305,11 +306,8 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
         // entry
         if ("D".equals(resultType) || "M".equals(resultType) || "C".equals(resultType)) {
             if (resultValue.isEmpty()) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processCsvLine",
-                        "CONFIGURATION ERROR: Dictionary result type '" + resultType + "' requires resultValue "
-                                + "for test '" + testName + "' in line " + lineNumber + " of " + fileName
-                                + ". Skipping row.");
-                return 0;
+                return LoadedRow.skipped(
+                        "dictionary result type '" + resultType + "' requires resultValue for test '" + testName + "'");
             }
 
             Dictionary dictionary = null;
@@ -330,14 +328,11 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
                 dictionary = dictionaryService.getDictionaryByDictEntry(resultValue);
             }
             if (dictionary == null) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processCsvLine",
-                        "CONFIGURATION ERROR: Dictionary entry '" + resultValue + "'"
-                                + (dictionaryCategory.isEmpty() ? "" : " in category '" + dictionaryCategory + "'")
-                                + " not found for test '" + testName + "' (result type: " + resultType + ") "
-                                + "in line " + lineNumber + " of " + fileName + ". "
-                                + "Ensure the dictionary entry exists in the 'dictionaries' domain configuration "
-                                + "(loaded at order 300) before test-results (loaded at order 310). Skipping row.");
-                return 0;
+                return LoadedRow.skipped("dictionary entry '" + resultValue + "'"
+                        + (dictionaryCategory.isEmpty() ? "" : " in category '" + dictionaryCategory + "'")
+                        + " not found for test '" + testName + "' (result type: " + resultType + "). "
+                        + "Ensure the dictionary entry exists in the 'dictionaries' domain configuration "
+                        + "(loaded at order 300) before test-results (loaded at order 310)");
             }
 
             // For dictionary types, store the dictionary ID as the value
@@ -350,6 +345,7 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
 
         // Apply the result configuration to all matching tests
         int resultsCreated = 0;
+        int resultsUpdated = 0;
         for (Test test : tests) {
             String componentId = null;
             if (!componentCode.isEmpty()) {
@@ -371,15 +367,21 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
                         isNormalIndex, isCriticalIndex, reportingDecimalPlacesIndex, flagsIndex, significanceIndex);
                 LogEvent.logDebug(this.getClass().getSimpleName(), "processCsvLine",
                         "Updated existing test result for test: " + test.getDescription());
+                resultsUpdated++;
             } else {
                 createTestResult(test, resultType, resultValue, componentId, values, sortOrderIndex,
                         isQuantifiableIndex, isActiveIndex, isNormalIndex, isCriticalIndex, reportingDecimalPlacesIndex,
                         flagsIndex, significanceIndex);
                 LogEvent.logDebug(this.getClass().getSimpleName(), "processCsvLine",
                         "Created new test result for test: " + test.getDescription());
+                resultsCreated++;
             }
             touchedTestIds.add(test.getId());
-            resultsCreated++;
+        }
+
+        if (resultsCreated + resultsUpdated == 0) {
+            return LoadedRow.skipped("component '" + componentCode + "' not found for test '" + testName
+                    + "'. Load it in the 'result-components' domain first");
         }
 
         if (tests.size() > 1) {
@@ -390,7 +392,7 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
                     "Created/updated test result for test: " + testName);
         }
 
-        return resultsCreated;
+        return resultsCreated > 0 ? LoadedRow.created(testName) : LoadedRow.updated(testName);
     }
 
     /**

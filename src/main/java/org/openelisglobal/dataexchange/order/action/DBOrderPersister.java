@@ -48,6 +48,7 @@ import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.userrole.service.UserRoleService;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Service;
@@ -256,9 +257,10 @@ public class DBOrderPersister implements IOrderPersister {
             for (PatientIdentity identity : identityList) {
                 if (identity.getIdentityTypeId().equals(identityTypeId)) {
                     if (!newIdentityValue.equals(identity.getIdentityData())) {
+                        PatientIdentity storedIdentity = storedCopyOf(identity, new PatientIdentity());
                         identity.setIdentityData(newIdentityValue);
                         identity.setSysUserId(SERVICE_USER_ID);
-                        identityService.update(identity);
+                        identityService.updateAgainst(identity, storedIdentity);
                     }
                     assigned = true;
                     break;
@@ -277,6 +279,7 @@ public class DBOrderPersister implements IOrderPersister {
     }
 
     private void updatePatientIfNeeded(MessagePatient orderPatient, Patient patient) {
+        Patient storedPatient = storedCopyOf(patient, new Patient());
         boolean updatePatient = false;
 
         if (needsUpdating(orderPatient.getDisplayDOB(), patientService.getBirthdayForDisplay(patient))) {
@@ -296,11 +299,12 @@ public class DBOrderPersister implements IOrderPersister {
 
         if (updatePatient) {
             patient.setSysUserId(SERVICE_USER_ID);
-            patientService.update(patient);
+            patientService.updateAgainst(patient, storedPatient);
         }
     }
 
     private void updatePersonIfNeeded(MessagePatient orderPatient, Patient patient, Person person) {
+        Person storedPerson = storedCopyOf(person, new Person());
         boolean updatePerson = false;
 
         if (needsUpdating(orderPatient.getFirstName(), patientService.getFirstName(patient))) {
@@ -343,8 +347,19 @@ public class DBOrderPersister implements IOrderPersister {
 
         if (updatePerson) {
             person.setSysUserId(SERVICE_USER_ID);
-            personService.update(person);
+            personService.updateAgainst(person, storedPerson);
         }
+    }
+
+    /**
+     * A copy of a row as stored, taken before the order's values are applied. The
+     * audit trail compares the saved row with this copy: reading the row again in
+     * the same session returns the changed instance, so an order that changed a
+     * patient's national ID, name or identifier left no history row (OGC-1239).
+     */
+    private static <T> T storedCopyOf(T entity, T copy) {
+        BeanUtils.copyProperties(entity, copy);
+        return copy;
     }
 
     private boolean needsUpdating(String orderPatientValue, String currentPatientValue) {

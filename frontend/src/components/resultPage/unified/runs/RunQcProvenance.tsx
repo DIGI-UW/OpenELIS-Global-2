@@ -21,6 +21,7 @@ export interface RunQcFact {
   controls: RunControlLine[];
   missing?: string[] | null;
   items?: RunQcItemLine[] | null;
+  reagentLot?: string | null;
 }
 
 interface RunQcProvenanceProps {
@@ -101,8 +102,15 @@ const RunQcProvenance: React.FC<RunQcProvenanceProps> = ({ runQc }) => {
         </ul>
       )}
       <RunQcItems items={runQc.items} testIdPrefix="run-qc-provenance-item" />
-      <p className="unifiedFieldHint">
-        <FormattedMessage id="run.entry.noLot" />
+      <p className="unifiedFieldHint" data-testid="run-qc-provenance-lot">
+        {runQc.reagentLot ? (
+          <FormattedMessage
+            id="run.entry.lot"
+            values={{ lot: runQc.reagentLot }}
+          />
+        ) : (
+          <FormattedMessage id="run.entry.noLot" />
+        )}
       </p>
     </div>
   );
