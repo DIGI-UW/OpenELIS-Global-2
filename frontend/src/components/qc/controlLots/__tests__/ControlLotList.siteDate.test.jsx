@@ -22,7 +22,7 @@ test("dates a control lot's expiry in the site's date format", async () => {
           lotNumber: "CL-1",
           productName: "Bench control",
           status: "ACTIVE",
-          expirationDate: "2027-12-31",
+          expirationDate: Date.UTC(2027, 11, 31, 12),
         },
       ]);
     }

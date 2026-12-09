@@ -116,7 +116,7 @@ describe("ReagentsQcSection (R5/R6)", () => {
     respondWith({
       "/rest/results-entry/test/6/reagents": LINKS,
       "/rest/inventory/lots/item/1/available": [
-        { ...LOTS[0], expirationDate: "2027-12-31" },
+        { ...LOTS[0], expirationDate: Date.UTC(2027, 11, 31, 12) },
       ],
     });
     render(
