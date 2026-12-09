@@ -546,6 +546,30 @@ it("explains a validation blocker and clears it when another action opens", asyn
   expect(screen.queryByText(message)).not.toBeInTheDocument();
 });
 
+it("keeps Save off on a retest of a run with a legacy unspecified technique until one is chosen", async () => {
+  const data = workspace();
+  data.isolates[0].runs[0].technique = "LEGACY_UNSPECIFIED_MIC";
+  show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.retest") }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    { target: { value: "Fresh inoculum" } },
+  );
+  const save = within(modal).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  expect(save).toBeDisabled();
+  fireEvent.change(
+    within(modal).getByLabelText(t("technique"), { exact: false }),
+    { target: { value: "DISK_DIFFUSION" } },
+  );
+  expect(save).toBeEnabled();
+});
+
 it("repeats a chosen antibiotic without silently ordering the whole panel", async () => {
   const service = show(workspace());
   fireEvent.click(
