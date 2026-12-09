@@ -15,6 +15,7 @@ import org.openelisglobal.compliance.service.ComplianceReportArchiveService;
 import org.openelisglobal.compliance.service.ComplianceReportGenerationService;
 import org.openelisglobal.compliance.service.LhuAmendmentService;
 import org.openelisglobal.esig.service.ElectronicSignatureService;
+import org.openelisglobal.image.service.ImageService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.sample.dao.SampleComplianceStandardDAO;
@@ -163,6 +164,11 @@ public class ComplianceReportReissueSecurityTest extends SecuritySliceMockMvcTes
         @Bean
         AnalysisService analysisService() {
             return mock(AnalysisService.class);
+        }
+
+        @Bean
+        ImageService imageService() {
+            return mock(ImageService.class);
         }
 
         @Bean
