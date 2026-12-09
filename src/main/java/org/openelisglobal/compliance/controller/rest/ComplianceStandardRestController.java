@@ -119,14 +119,7 @@ public class ComplianceStandardRestController extends BaseRestController {
     @GetMapping("/{id}")
     public ResponseEntity<?> getStandard(@PathVariable String id) {
         try {
-            ComplianceStandard standard = complianceStandardService.get(id);
-            if (standard != null) {
-                return ResponseEntity.ok(standard);
-            } else {
-                return ResponseEntity.notFound().build();
-            }
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.ok(complianceStandardService.get(id));
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("error", e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
@@ -158,10 +151,6 @@ public class ComplianceStandardRestController extends BaseRestController {
             HttpServletRequest request) {
         try {
             ComplianceStandard existing = complianceStandardService.get(id);
-            if (existing == null) {
-                return ResponseEntity.notFound().build();
-            }
-
             existing.setName(standard.getName());
             existing.setIssuingBody(standard.getIssuingBody());
             existing.setRegulationNumber(standard.getRegulationNumber());
@@ -184,8 +173,6 @@ public class ComplianceStandardRestController extends BaseRestController {
 
             ComplianceStandard updated = complianceStandardService.update(existing);
             return ResponseEntity.ok(updated);
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (jakarta.persistence.OptimisticLockException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
         } catch (IllegalArgumentException | LIMSRuntimeException e) {
@@ -199,9 +186,6 @@ public class ComplianceStandardRestController extends BaseRestController {
     public ResponseEntity<Void> deleteStandard(@PathVariable String id) {
         try {
             ComplianceStandard standard = complianceStandardService.get(id);
-            if (standard == null) {
-                return ResponseEntity.notFound().build();
-            }
             // FR-6-004 / BR-007: pre-seeded standards cannot be deleted, only
             // archived. Pre-check here so the API returns 403 (the FRS-required
             // status code) rather than the generic 400 the service-level
@@ -211,8 +195,6 @@ public class ComplianceStandardRestController extends BaseRestController {
             }
             complianceStandardService.delete(standard);
             return ResponseEntity.noContent().build();
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (jakarta.persistence.OptimisticLockException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
         } catch (LIMSRuntimeException e) {
