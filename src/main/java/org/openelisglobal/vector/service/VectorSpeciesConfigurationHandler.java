@@ -5,7 +5,10 @@ import java.io.InputStream;
 import java.util.List;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.CsvParsingUtil;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.dictionarycategory.service.DictionaryCategoryService;
 import org.openelisglobal.dictionarycategory.valueholder.DictionaryCategory;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
@@ -13,7 +16,7 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.vector.valueholder.VectorSpecies;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Loads vector species from vector-species.csv at startup.
@@ -42,6 +45,11 @@ public class VectorSpeciesConfigurationHandler implements DomainConfigurationHan
     @Autowired
     private DictionaryCategoryService dictionaryCategoryService;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private volatile CsvLoadSummary lastSummary;
+
     @Override
     public String getDomainName() {
         return "vector-species";
@@ -58,7 +66,16 @@ public class VectorSpeciesConfigurationHandler implements DomainConfigurationHan
     }
 
     @Override
-    @Transactional
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    /**
+     * Loads each row in its own transaction, so a row the database refuses is
+     * skipped with its reason and the other rows of the file are kept; the file
+     * closes with a SUMMARY line (OGC-1751).
+     */
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
         BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
@@ -89,31 +106,33 @@ public class VectorSpeciesConfigurationHandler implements DomainConfigurationHan
                     "Vector species CSV " + fileName + " must have genus, species, sampleTypeAbbrev columns");
         }
 
-        int loaded = 0;
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         String line;
         int lineNum = 1;
-        while ((line = reader.readLine()) != null) {
-            lineNum++;
-            if (line.trim().isEmpty() || line.trim().startsWith("#")) {
-                continue;
-            }
-            try {
-                if (processRow(CsvParsingUtil.parseCsvLine(line), genusIdx, speciesIdx, subspeciesIdx, sampleTypeIdx,
-                        isActiveIdx, pathogenCatIdx, lifecycleCatIdx)) {
-                    loaded++;
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+            while ((line = reader.readLine()) != null) {
+                lineNum++;
+                if (line.trim().isEmpty() || line.trim().startsWith("#")) {
+                    continue;
                 }
-            } catch (Exception e) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration",
-                        "Error on line " + lineNum + " of " + fileName + ": " + e.getMessage());
+                String[] values = CsvParsingUtil.parseCsvLine(line);
+                LoadedRow<VectorSpecies> result;
+                try {
+                    result = rowTransaction.run(() -> processRow(values, genusIdx, speciesIdx, subspeciesIdx,
+                            sampleTypeIdx, isActiveIdx, pathogenCatIdx, lifecycleCatIdx));
+                } catch (RuntimeException e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                summary.record(result, getClass().getSimpleName(), lineNum);
             }
         }
 
-        LogEvent.logInfo(this.getClass().getSimpleName(), "processConfiguration",
-                "Loaded " + loaded + " vector species from " + fileName);
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
-    private boolean processRow(String[] values, int genusIdx, int speciesIdx, int subspeciesIdx, int sampleTypeIdx,
-            int isActiveIdx, int pathogenCatIdx, int lifecycleCatIdx) {
+    private LoadedRow<VectorSpecies> processRow(String[] values, int genusIdx, int speciesIdx, int subspeciesIdx,
+            int sampleTypeIdx, int isActiveIdx, int pathogenCatIdx, int lifecycleCatIdx) {
 
         String genus = get(values, genusIdx);
         String species = get(values, speciesIdx);
@@ -121,16 +140,12 @@ public class VectorSpeciesConfigurationHandler implements DomainConfigurationHan
         String sampleTypeAbbrev = get(values, sampleTypeIdx);
 
         if (genus.isEmpty() || species.isEmpty() || sampleTypeAbbrev.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processRow",
-                    "Skipping row with missing genus, species, or sampleTypeAbbrev");
-            return false;
+            return LoadedRow.skipped("missing genus, species or sampleTypeAbbrev");
         }
 
         TypeOfSample sampleType = typeOfSampleService.getTypeOfSampleByLocalAbbrevAndDomain(sampleTypeAbbrev, "V");
         if (sampleType == null) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processRow",
-                    "Unknown sampleTypeAbbrev '" + sampleTypeAbbrev + "' — skipping " + genus + " " + species);
-            return false;
+            return LoadedRow.skipped("unknown vector sampleTypeAbbrev '" + sampleTypeAbbrev + "'");
         }
 
         boolean isActive = !"N".equalsIgnoreCase(get(values, isActiveIdx));
@@ -151,6 +166,7 @@ public class VectorSpeciesConfigurationHandler implements DomainConfigurationHan
             vectorSpeciesService.update(existing);
             LogEvent.logInfo(this.getClass().getSimpleName(), "processRow",
                     "Updated vector species: " + genus + " " + species);
+            return LoadedRow.updated(existing);
         } else {
             VectorSpecies newSpecies = new VectorSpecies();
             newSpecies.setGenus(genus);
@@ -166,8 +182,8 @@ public class VectorSpeciesConfigurationHandler implements DomainConfigurationHan
             vectorSpeciesService.create(newSpecies, sampleType.getId(), "1");
             LogEvent.logInfo(this.getClass().getSimpleName(), "processRow",
                     "Created vector species: " + genus + " " + species);
+            return LoadedRow.created(newSpecies);
         }
-        return true;
     }
 
     private DictionaryCategory resolveCategory(String categoryName) {

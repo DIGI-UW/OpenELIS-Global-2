@@ -108,6 +108,8 @@
   <include relativeToChangelogFile="true" file="059-retire-legacy-add-order-menu.xml"/>
   <!-- OGC-1239: an inbound box counts what the sender shipped, not the samples Reception linked to it -->
   <include relativeToChangelogFile="true" file="060-inbound-box-shipped-count.xml"/>
+  <!-- OGC-1757: Table or List layout for the environmental test results report -->
+  <include relativeToChangelogFile="true" file="061-env-report-results-layout.xml"/>
   <!-- OGC-1603: an AST reading can be marked entered in error -->
   <include relativeToChangelogFile="true" file="060-microbiology-ast-reading-entered-in-error.xml"/>
 </databaseChangeLog>

@@ -472,6 +472,36 @@ describe("Validation — Check before release (OGC-1027)", () => {
     );
   });
 
+  it("a bulk release refused for a locked microbiology case says why", () => {
+    postToOpenElisServerJsonResponse.mockReset();
+    postToOpenElisServerJsonResponse.mockImplementation((url, body, callback) =>
+      callback({
+        status: 409,
+        error: "MICROBIOLOGY_CASE_LOCKED",
+        message: "FINAL_CASE_LOCKED",
+      }),
+    );
+    const addNotification = vi.fn();
+    renderValidation(
+      [row(0)],
+      BULK_ON,
+      "?type=order&accessionNumber=ACC0",
+      addNotification,
+    );
+    fireEvent.click(screen.getByTestId("release-all-clear"));
+    fireEvent.click(
+      screen.getByTestId("release-all-clear-sign").querySelector("button"),
+    );
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message:
+          "This test belongs to a microbiology case whose final report has been released. Amend the case to change it.",
+      }),
+    );
+  });
+
   it("a needs-review row offers 'Review →' which opens its panel (OGC-1029)", () => {
     renderValidation([row(0), held(1, { normal: false })], BULK_ON);
     expect(screen.queryByTestId("review-row-0")).toBeNull();

@@ -147,6 +147,40 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
         return rows;
     }
 
+    @Override
+    public List<EnvironmentalReportSample> requestedSamples(Sample sample) {
+        List<SampleItem> items = new ArrayList<>(sampleItemService.getSampleItemsBySampleId(sample.getId()));
+        items.sort(java.util.Comparator.comparing(item -> sortKey(item.getSortOrder())));
+        List<EnvironmentalReportSample> samples = new ArrayList<>();
+        for (SampleItem item : items) {
+            List<String> tests = liveTests(item).stream().map(analysis -> analysis.getTest().getName()).distinct()
+                    .toList();
+            if (tests.isEmpty()) {
+                continue;
+            }
+            samples.add(new EnvironmentalReportSample(item.getSortOrder(),
+                    item.getTypeOfSample() == null ? null : item.getTypeOfSample().getLocalizedName(), tests));
+        }
+        return samples;
+    }
+
+    @Override
+    public java.sql.Timestamp receivedAt(Sample sample) {
+        return sampleItemService.getSampleItemsBySampleId(sample.getId()).stream().map(SampleItem::getReceivedDate)
+                .filter(java.util.Objects::nonNull).min(java.util.Comparator.naturalOrder())
+                .orElse(sample.getReceivedTimestamp());
+    }
+
+    @Override
+    public String dictionaryLabel(String categoryName, String storedEntry) {
+        if (storedEntry == null || storedEntry.isBlank()) {
+            return storedEntry;
+        }
+        return dictionaryService.getDictionaryEntrysByCategoryAbbreviation("categoryName", categoryName, true).stream()
+                .filter(entry -> storedEntry.equals(entry.getDictEntry())).findFirst().map(Dictionary::getDisplayValue)
+                .orElse(storedEntry);
+    }
+
     private static int sortKey(String sortOrder) {
         try {
             return Integer.parseInt(sortOrder);
