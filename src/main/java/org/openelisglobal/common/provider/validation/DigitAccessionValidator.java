@@ -16,7 +16,6 @@
 package org.openelisglobal.common.provider.validation;
 
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.sample.service.SampleService;
@@ -30,7 +29,7 @@ public class DigitAccessionValidator implements IAccessionNumberGenerator {
     private int upperIncRange = 9999999;
     private int maxLength = 7;
     private static final boolean NEED_PROGRAM_CODE = false;
-    private static final Set<String> REQUESTED_NUMBERS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> REQUESTED_NUMBERS = AccessionNumberReservationCache.newBoundedSet();
     private String format;
 
     public DigitAccessionValidator(int length) {
