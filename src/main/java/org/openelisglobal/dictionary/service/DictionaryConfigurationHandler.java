@@ -90,7 +90,7 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             throw new IllegalArgumentException("Dictionary configuration file " + fileName + " is empty");
         }
 
-        String[] headers = parseCsvLine(headerLine);
+        String[] headers = CsvParsingUtil.parseCsvLine(headerLine);
         validateHeaders(headers, fileName);
 
         int categoryIndex = findColumnIndex(headers, "category");
@@ -116,7 +116,7 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             }
 
             try {
-                String[] values = parseCsvLine(line);
+                String[] values = CsvParsingUtil.parseCsvLine(line);
                 Dictionary dictionary = processCsvLine(values, categoryIndex, dictEntryIndex, localAbbreviationIndex,
                         isActiveIndex, sortOrderIndex, loincCodeIndex, displayKeyIndex, localizationColumns);
                 if (dictionary != null) {
@@ -157,29 +157,6 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             }
         }
         return localizationColumns;
-    }
-
-    private String[] parseCsvLine(String line) {
-        // Simple CSV parser that handles quoted fields
-        List<String> values = new ArrayList<>();
-        StringBuilder currentValue = new StringBuilder();
-        boolean inQuotes = false;
-
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-
-            if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                values.add(currentValue.toString().trim());
-                currentValue = new StringBuilder();
-            } else {
-                currentValue.append(c);
-            }
-        }
-        values.add(currentValue.toString().trim());
-
-        return values.toArray(new String[0]);
     }
 
     private void validateHeaders(String[] headers, String fileName) {
