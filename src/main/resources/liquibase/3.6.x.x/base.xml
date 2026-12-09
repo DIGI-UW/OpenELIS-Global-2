@@ -110,4 +110,6 @@
   <include relativeToChangelogFile="true" file="060-inbound-box-shipped-count.xml"/>
   <!-- OGC-1757: Table or List layout for the environmental test results report -->
   <include relativeToChangelogFile="true" file="061-env-report-results-layout.xml"/>
+  <!-- New timestamped migrations (Issue #4517) -->
+  <includeAll path="changes/" relativeToChangelogFile="true" errorIfMissingOrEmpty="false"/>
 </databaseChangeLog>
