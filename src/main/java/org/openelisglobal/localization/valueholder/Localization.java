@@ -16,6 +16,7 @@
 
 package org.openelisglobal.localization.valueholder;
 
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -51,9 +52,17 @@ import org.springframework.context.i18n.LocaleContextHolder;
  * localization_value table. Each Localization can have multiple
  * LocalizationValue entries, one per supported language.
  * </p>
+ *
+ * <p>
+ * A screen posts back the localization it was served with one language changed,
+ * and the body is read in its own order. {@code values} replaces every language
+ * and {@code localizedValue} writes the request's language, so both are served
+ * before {@code english} and {@code french}, which then apply the change last.
+ * </p>
  */
 @Entity
 @Table(name = "localization")
+@JsonPropertyOrder({ "id", "description", "values", "localizedValue", "english", "french" })
 @DynamicUpdate
 @AttributeOverride(name = "lastupdated", column = @Column(name = "lastupdated"))
 public class Localization extends BaseObject<String> {

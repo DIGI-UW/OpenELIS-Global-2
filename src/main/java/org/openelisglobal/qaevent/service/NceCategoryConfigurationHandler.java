@@ -6,16 +6,18 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.CsvParsingUtil;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.localization.ShippedLabels;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.qaevent.valueholder.NceCategory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Configuration handler for NCE (Non-Conforming Event) categories. Loads NCE
@@ -35,6 +37,11 @@ public class NceCategoryConfigurationHandler implements DomainConfigurationHandl
     @Autowired
     private LocalizationService localizationService;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private volatile CsvLoadSummary lastSummary;
+
     @Override
     public String getDomainName() {
         return "nce-categories";
@@ -51,7 +58,16 @@ public class NceCategoryConfigurationHandler implements DomainConfigurationHandl
     }
 
     @Override
-    @Transactional
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    /**
+     * Loads each row in its own transaction, so a row the database refuses is
+     * skipped with its reason and the other rows of the file are kept; the file
+     * closes with a SUMMARY line (OGC-1751).
+     */
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
         BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
@@ -85,29 +101,34 @@ public class NceCategoryConfigurationHandler implements DomainConfigurationHandl
             }
         }
 
-        int processedCount = 0;
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         String line;
         int lineNumber = 1;
 
-        while ((line = reader.readLine()) != null) {
-            lineNumber++;
-            if (line.trim().isEmpty() || line.trim().startsWith("#")) {
-                continue;
-            }
-
-            try {
-                String[] values = parseCsvLine(line);
-                boolean processed = processCsvLine(values, nameIndex, displayKeyIndex, activeIndex, localeColumnIndexes,
-                        existingByName);
-                if (processed) {
-                    processedCount++;
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (line.trim().isEmpty() || line.trim().startsWith("#")) {
+                    continue;
                 }
-            } catch (Exception e) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration",
-                        "Error processing line " + lineNumber + " in file " + fileName + ": " + e.getMessage());
+
+                String[] values = parseCsvLine(line);
+                LoadedRow<NceCategory> result;
+                try {
+                    result = rowTransaction.run(() -> processCsvLine(values, nameIndex, displayKeyIndex, activeIndex,
+                            localeColumnIndexes, existingByName));
+                } catch (RuntimeException e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                if (result.outcome() == CsvLoadSummary.Outcome.CREATED) {
+                    existingByName.put(result.value().getName(), result.value());
+                }
+                summary.record(result, getClass().getSimpleName(), lineNumber);
             }
         }
 
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
     private String[] parseCsvLine(String line) {
@@ -147,23 +168,25 @@ public class NceCategoryConfigurationHandler implements DomainConfigurationHandl
         return -1;
     }
 
-    private boolean processCsvLine(String[] values, int nameIndex, int displayKeyIndex, int activeIndex,
+    private LoadedRow<NceCategory> processCsvLine(String[] values, int nameIndex, int displayKeyIndex, int activeIndex,
             Map<String, Integer> localeColumnIndexes, Map<String, NceCategory> existingByName) {
         String name = getValueOrEmpty(values, nameIndex);
         String displayKey = getValueOrEmpty(values, displayKeyIndex);
         String active = getValueOrEmpty(values, activeIndex);
 
         if (name.isEmpty()) {
-            return false;
+            return LoadedRow.skipped("missing name");
         }
 
         // Check if category already exists by name (O(1) lookup)
-        NceCategory existing = existingByName.get(name);
+        NceCategory cached = existingByName.get(name);
+        NceCategory existing = cached == null ? null : nceCategoryService.get(cached.getId());
 
         if (existing != null) {
             // Update existing category
             updateCategory(existing, displayKey, active, values, localeColumnIndexes);
             nceCategoryService.update(existing);
+            return LoadedRow.updated(existing);
         } else {
             // Create new NCE category with localization
             Localization localization = createLocalization(name, values, localeColumnIndexes);
@@ -175,12 +198,8 @@ public class NceCategoryConfigurationHandler implements DomainConfigurationHandl
             category.setNameLocalization(localization);
 
             nceCategoryService.insert(category);
-
-            // Add to map for potential subsequent lookups within same import
-            existingByName.put(name, category);
+            return LoadedRow.created(category);
         }
-
-        return true;
     }
 
     private void updateCategory(NceCategory category, String displayKey, String active, String[] values,
