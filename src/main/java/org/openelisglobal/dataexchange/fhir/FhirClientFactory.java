@@ -9,6 +9,7 @@ import ca.uhn.fhir.rest.client.api.IHttpResponse;
 import jakarta.annotation.PostConstruct;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Locale;
@@ -179,16 +180,38 @@ public class FhirClientFactory {
         @Override
         public void interceptRequest(IHttpRequest request) {
             URI target = URI.create(request.getUri());
-            URI origin = baseUri(target.getScheme() + "://" + target.getRawAuthority());
-            URI expected = baseUri(base.getScheme() + "://" + base.getRawAuthority());
-            String path = safePath(target);
-            if (!origin.equals(expected) || target.getFragment() != null
-                    || !(path.equals(base.getPath()) || path.startsWith(base.getPath() + "/"))) {
+            if (!withinDestination(target) && isServerPage(target)) {
+                target = URI.create(base + "?" + target.getRawQuery());
+                request.setUri(target.toString());
+            }
+            if (!withinDestination(target)) {
                 throw new IllegalArgumentException("FHIR request escaped its configured destination");
             }
             request.removeHeaders("Authorization");
             if (!authorization.isEmpty())
                 request.addHeader("Authorization", authorization);
+        }
+
+        private boolean withinDestination(URI target) {
+            URI origin = baseUri(target.getScheme() + "://" + target.getRawAuthority());
+            URI expected = baseUri(base.getScheme() + "://" + base.getRawAuthority());
+            String path = safePath(target);
+            return origin.equals(expected) && target.getFragment() == null
+                    && (path.equals(base.getPath()) || path.startsWith(base.getPath() + "/"));
+        }
+
+        /**
+         * A page of search results a HAPI FHIR server keeps for the client
+         * ({@code ?_getpages=}). The server links it at the address it is set to
+         * advertise, which often is not the one OpenELIS reaches it on (http on 8080
+         * behind https on 8443, a container name, localhost behind a proxy), and every
+         * page after the first was refused. The page is asked of the configured
+         * destination instead: nothing is sent to the advertised address.
+         */
+        private static boolean isServerPage(URI target) {
+            String query = target.getRawQuery();
+            return query != null && target.getFragment() == null
+                    && Arrays.stream(query.split("&")).anyMatch(parameter -> parameter.startsWith("_getpages="));
         }
 
         @Override

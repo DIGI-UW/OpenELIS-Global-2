@@ -103,3 +103,9 @@
   padding-top: 2rem;
   border-top: 1px solid #e0e0e0;
 }
+
+.expected-specimen-lab-number {
+  color: #525252;
+  font-size: 0.75rem;
+  margin-top: 0.25rem;
+}

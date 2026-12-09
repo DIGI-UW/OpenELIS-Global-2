@@ -180,23 +180,32 @@ public class EQAFhirSubmissionServiceImpl implements EQAFhirSubmissionService {
         return fhirResources;
     }
 
+    /**
+     * The provider is another instance: the same bundle goes to every remote store
+     * this lab is configured to exchange with (the shipment loop's hub), then to
+     * this lab's own store. A remote it cannot reach is a failed attempt, so the
+     * sweep's backoff and alert apply, exactly as for the local store; any
+     * transport or serialization failure is a failed attempt too, never a crash.
+     *
+     * <p>
+     * The remotes come first because the local store forwards new Observations and
+     * DiagnosticReports to the consolidated server, which in an SHR deployment is
+     * the same hub. Written locally first, that forward and the push created the
+     * same resources at once and the hub refused one with HTTP 409, so a submission
+     * the hub held was reported as not reaching the provider (OGC-1239). Pushed
+     * first, the forward finds them in place and updates them.
+     */
     @Override
     public boolean submitCycleViaFhir(Long cycleId, Long labEnrollmentId) {
         Map<String, Resource> fhirResources = participantSubmissionResources(cycleId, labEnrollmentId);
-
+        boolean sentToRemotes = pushToRemoteStores(fhirResources, cycleId);
         try {
             Bundle responseBundle = fhirPersistanceService.createFhirResourcesInFhirStore(fhirResources);
             LogEvent.logInfo(this.getClass().getSimpleName(), "submitCycleViaFhir",
-                    "EQA cycle submission successful: cycle=" + cycleId + ", enrollment=" + labEnrollmentId
-                            + ", resources=" + fhirResources.size() + ", bundle=" + responseBundle.getId());
-            // The provider is another instance: the same bundle goes to every remote
-            // store this lab is configured to exchange with (the shipment loop's
-            // hub). A remote it cannot reach is a failed attempt, so the sweep's
-            // backoff and alert apply, exactly as for the local store.
-            return pushToRemoteStores(fhirResources, cycleId);
+                    "EQA cycle submission stored: cycle=" + cycleId + ", enrollment=" + labEnrollmentId + ", resources="
+                            + fhirResources.size() + ", bundle=" + responseBundle.getId());
+            return sentToRemotes;
         } catch (FhirLocalPersistingException | RuntimeException e) {
-            // Any transport or serialization failure is a failed attempt, not a
-            // crash: the caller counts it and retries under the submission backoff.
             LogEvent.logError(this.getClass().getSimpleName(), "submitCycleViaFhir",
                     "EQA cycle submission failed: cycle=" + cycleId + ", enrollment=" + labEnrollmentId + ": "
                             + e.getMessage());

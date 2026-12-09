@@ -407,6 +407,29 @@ describe("Validation — Check before release (OGC-1027)", () => {
     expect(payload.signatureId).toBeNull();
   });
 
+  it("the confirm list names a coded result by its label, not its dictionary id (OGC-1239)", () => {
+    renderValidation(
+      [
+        row(0, {
+          resultType: "D",
+          result: "1103",
+          normalRange: "Négatif",
+          dictionaryResults: [
+            { id: "1103", value: "Négatif" },
+            { id: "1104", value: "Positif VIH1" },
+          ],
+        }),
+      ],
+      BULK_ON,
+    );
+
+    fireEvent.click(screen.getByTestId("release-all-clear"));
+
+    const listed = screen.getByTestId("release-all-clear-row-0");
+    expect(listed.querySelectorAll("td")[2]).toHaveTextContent(/^Négatif$/);
+    expect(listed).not.toHaveTextContent("1103");
+  });
+
   it("a bulk release carries the e-signature the validator gave (OGC-1364 v2)", () => {
     postToOpenElisServerJsonResponse.mockReset();
     globalThis.__nextSignature = { signatureId: 77 };
@@ -550,6 +573,34 @@ describe("Validation — Check before release (OGC-1027)", () => {
     );
     expect(screen.getByText("Released under")).toBeInTheDocument();
     expect(screen.getByText("Saved by")).toBeInTheDocument();
+  });
+
+  it("an auto-validated coded result shows its label, not its dictionary id (OGC-1239)", () => {
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/AccessionValidation/auto-validated")) {
+        callback([
+          {
+            analysisId: "903",
+            accessionNumber: "ACC0",
+            testName: "Coded Test(Serum)",
+            resultType: "D",
+            result: "1103",
+            dictionaryResults: [{ id: "1103", value: "Négatif" }],
+            normalRange: "Négatif",
+            resultDate: "01/09/2026",
+            autoValidated: true,
+          },
+        ]);
+      }
+    });
+    renderValidation([row(0)], BULK_ON, "?type=order&accessionNumber=ACC0");
+    const toggle = screen.getByTestId("auto-validated-toggle");
+    fireEvent.click(toggle.querySelector('[role="switch"], button, input'));
+
+    const coded = screen.getByTestId("auto-validated-row-903");
+    expect(coded.querySelectorAll("td")[2]).toHaveTextContent(/^Négatif$/);
+    expect(coded).not.toHaveTextContent("1103");
   });
 
   it("'Include auto-validated' stays reachable when nothing on the accession awaits validation (OGC-1361)", () => {
@@ -999,5 +1050,56 @@ describe("Validation — sequential sign-off (OGC-1364 v2)", () => {
     expect(
       screen.getByTestId("release-all-clear-sign").querySelector("button"),
     ).toHaveAttribute("data-meaning", "VALIDATED_AND_RELEASED");
+  });
+});
+
+describe("Validation: an order taken without a patient (OGC-1239)", () => {
+  it("marks the row with the reason, says its range was not evaluated, and leaves other rows alone", () => {
+    renderValidation([
+      held(0, {
+        patientName: "",
+        patientInfo: "",
+        normalRange: "",
+        rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+        noPatientReasonCode: "MANUAL",
+        noPatientReason: "Unconscious, unidentified",
+      }),
+      held(1, {
+        noPatientReasonCode: "EQA",
+        noPatientReason: "EQA",
+      }),
+      row(2, { patientName: "Doe, Jane" }),
+    ]);
+
+    const tags = screen.getAllByTestId("no-patient-tag");
+    expect(tags.map((tag) => tag.textContent)).toEqual([
+      "No patient: Unconscious, unidentified",
+      "No patient (EQA)",
+    ]);
+    expect(screen.getByText("Not evaluated: no patient")).toBeInTheDocument();
+  });
+});
+
+describe("Validation: why bulk release is unavailable for orders without a patient (OGC-1239)", () => {
+  it("says the results were not evaluated because their order has no patient", () => {
+    renderValidation(
+      [
+        held(0, {
+          normalRange: "",
+          normal: false,
+          rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+        }),
+      ],
+      BULK_ON,
+    );
+
+    expect(
+      screen.getByText(
+        /1 result was not evaluated against a reference range because its order has no patient/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/patient sex or age is not recorded/),
+    ).not.toBeInTheDocument();
   });
 });

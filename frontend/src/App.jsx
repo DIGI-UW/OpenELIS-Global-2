@@ -116,7 +116,7 @@ import Aliquot from "./components/sample/Aliquot";
 import Workplan from "./components/workplan/Workplan";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
-import AddOrder from "./components/addOrder/Index";
+import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
 import ModifyOrder from "./components/modifyOrder/ModifyOrder";
 import RoutineReports from "./components/reports/Routine";
@@ -446,11 +446,6 @@ export default function App() {
     messageKey: "errorBoundary.route.resultsSearch.message",
   };
 
-  const routeErrorSamplePatientEntry = {
-    titleKey: "errorBoundary.route.samplePatientEntry.title",
-    messageKey: "errorBoundary.route.samplePatientEntry.message",
-  };
-
   const routeErrorModifyOrder = {
     titleKey: "errorBoundary.route.modifyOrder.title",
     messageKey: "errorBoundary.route.modifyOrder.message",
@@ -719,15 +714,10 @@ export default function App() {
                   )}
                   role={[Roles.RECEPTION, Roles.GLOBAL_ADMIN]}
                 />
-                <SecureRoute
+                <Route
                   path="/SamplePatientEntry"
                   exact
-                  render={() => (
-                    <RouteErrorBoundary {...routeErrorSamplePatientEntry}>
-                      <AddOrder />
-                    </RouteErrorBoundary>
-                  )}
-                  role={Roles.RECEPTION}
+                  component={LegacyOrderEntryRedirect}
                 />
                 {/* Clinical Order Workflow */}
                 <Route

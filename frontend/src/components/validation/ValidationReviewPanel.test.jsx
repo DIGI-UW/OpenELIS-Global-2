@@ -881,3 +881,24 @@ describe("ValidationReviewPanel sequential sign-off (OGC-1364 v2)", () => {
     expect(screen.queryByTestId("review-sign-offs")).not.toBeInTheDocument();
   });
 });
+
+describe("ValidationReviewPanel: an order taken without a patient (OGC-1239)", () => {
+  it("names an order taken without a patient, with its reason (OGC-1239)", () => {
+    renderPanel(
+      row({
+        noPatientReasonCode: "MANUAL",
+        noPatientReason: "Unconscious, unidentified",
+      }),
+    );
+
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      "No patient: Unconscious, unidentified",
+    );
+  });
+
+  it("an ordinary row carries no no-patient tag", () => {
+    renderPanel(row({ patientName: "Doe, Jane" }));
+
+    expect(screen.queryByTestId("no-patient-tag")).not.toBeInTheDocument();
+  });
+});
