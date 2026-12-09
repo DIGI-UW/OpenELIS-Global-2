@@ -2,7 +2,7 @@ import { useCallback, useContext, useRef } from "react";
 import { useIntl } from "react-intl";
 import { format, isValid, parse } from "date-fns";
 import { ConfigurationContext } from "../layout/contexts";
-import { labNow } from "../utils/labClock";
+import { labNow, labWallClock } from "../utils/labClock";
 
 export default function useSiteDateFormat() {
   const { configurationProperties = { DEFAULT_DATE_LOCALE: "en-US" } } =
@@ -48,7 +48,9 @@ export default function useSiteDateFormat() {
       const date = new Date(
         /^\d+$/.test(String(value)) ? Number(value) : value,
       );
-      return isValid(date) ? format(date, pattern) : String(value);
+      return isValid(date)
+        ? format(labWallClock(date), pattern)
+        : String(value);
     },
     [formatIsoDate, pattern],
   );
