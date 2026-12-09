@@ -98,11 +98,14 @@ test("routes a site subject, records environmental culture context and releases 
   const downloaded = page.waitForEvent("download");
   await page
     .getByRole("button", {
-      name: "Download certificate of test results",
+      name: "Download environmental test results",
       exact: true,
     })
     .click();
   const certificate = await downloaded;
+  expect(certificate.suggestedFilename()).toBe(
+    `LH-${seeded.accessionNumber.replace(/[^a-zA-Z0-9-]/g, "")}.pdf`,
+  );
   const certificatePath = testInfo.outputPath("environmental-certificate.pdf");
   await certificate.saveAs(certificatePath);
   const pdf = await readFile(certificatePath);
@@ -118,7 +121,9 @@ test("routes a site subject, records environmental culture context and releases 
         .map((item) => ("str" in item ? item.str : ""))
         .join(" ");
     }
-    expect(text).toMatch(/CERTIFICATE OF TEST RESULTS|TEST RESULTS REPORT/);
+    expect(text).toMatch(
+      /CERTIFICATE OF TEST RESULTS|Environmental Test Results Report/,
+    );
     expect(text).toContain(seeded.accessionNumber);
     expect(text).toContain("M8 water sampling site");
     expect(text).toContain("M8-WATER-PLATE");

@@ -15,13 +15,15 @@ import { UI_TIMEOUT, NAV_TIMEOUT } from "../helpers/timeouts";
 export type SettingsMenu =
   | "SiteInformationMenu"
   | "ResultConfigurationMenu"
-  | "SampleEntryConfigurationMenu";
+  | "SampleEntryConfigurationMenu"
+  | "PrintedReportsConfigurationMenu";
 
 const SETTINGS_MENU_HEADING: Record<SettingsMenu, RegExp> = {
   SiteInformationMenu: /site information/i,
   ResultConfigurationMenu:
     /result entry configuration|result & validation configuration/i,
   SampleEntryConfigurationMenu: /order entry configuration/i,
+  PrintedReportsConfigurationMenu: /printed reports? configuration/i,
 };
 
 export class SiteInformationPage {
@@ -159,6 +161,28 @@ export class SiteInformationPage {
       this.page
         .getByRole("button", { name: "Modify", exact: true })
         .or(this.page.getByTestId("result-validation-settings")),
+    ).toBeVisible({ timeout: NAV_TIMEOUT });
+  }
+
+  /**
+   * Set a setting whose value is picked from a list (a dictionary-valued
+   * site_information row): select its row, Modify, pick the value, Save.
+   */
+  async setDictionarySetting(settingName: string, value: string) {
+    const row = this.page.locator("tr", { hasText: settingName });
+    await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
+    await row.locator("label").first().click();
+    await this.page
+      .getByRole("button", { name: "Modify", exact: true })
+      .click();
+    const values = this.page.locator("#dictionaryDropdown");
+    await expect(values).toBeVisible({ timeout: UI_TIMEOUT });
+    await values.click();
+    await this.page.getByRole("option", { name: value, exact: true }).click();
+    await this.page.getByRole("button", { name: "Save", exact: true }).click();
+    await this.page.waitForLoadState("domcontentloaded");
+    await expect(
+      this.page.getByRole("button", { name: "Modify", exact: true }),
     ).toBeVisible({ timeout: NAV_TIMEOUT });
   }
 
