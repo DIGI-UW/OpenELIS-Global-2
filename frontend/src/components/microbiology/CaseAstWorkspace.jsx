@@ -169,6 +169,8 @@ export default function CaseAstWorkspace({
       ? "confirmIdentification"
       : action;
   const open = (action, isolate, run, reading, antibioticId) => {
+    const defaultPanel =
+      isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "";
     setError(false);
     setSelectedLots({});
     setDraft({
@@ -179,11 +181,9 @@ export default function CaseAstWorkspace({
       readingId: reading?.id,
       antibioticId: antibioticId || reading?.antibioticId,
       panelId:
-        [
-          isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "",
-        ].find(
-          (id) => action !== "start" || !panelsWithRuns(isolate).has(id),
-        ) ?? "",
+        action === "start" && panelsWithRuns(isolate).has(defaultPanel)
+          ? ""
+          : defaultPanel,
       breakpointStandardId: data.defaultStandard?.configured
         ? data.defaultStandard.available
           ? data.defaultStandard.standardId
@@ -308,6 +308,7 @@ export default function CaseAstWorkspace({
     </Button>
   );
   const activeIsolate = data?.isolates?.find((i) => i.id === draft?.isolateId);
+  const takenPanels = panelsWithRuns(activeIsolate);
   const panelChanged =
     draft?.action === "start" &&
     (draft.adjustPanel ||
@@ -966,8 +967,7 @@ export default function CaseAstWorkspace({
                 <SelectItem value="" text={t("choose")} />
                 {activeIsolate.panels.map((p) => {
                   const taken =
-                    draft.action === "start" &&
-                    panelsWithRuns(activeIsolate).has(p.id);
+                    draft.action === "start" && takenPanels.has(p.id);
                   return (
                     <SelectItem
                       key={p.id}
