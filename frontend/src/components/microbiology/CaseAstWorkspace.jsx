@@ -323,11 +323,12 @@ export default function CaseAstWorkspace({
         (draft.rawValue === "" ||
           !Number.isFinite(Number(draft.rawValue)) ||
           Number(draft.rawValue) < 0)) ||
+      (["start", "repeat", "retest"].includes(draft.action) &&
+        !techniques.includes(draft.technique)) ||
       (draft.action === "start" &&
         (!draft.panelId ||
           !draft.breakpointStandardId ||
-          !draft.clinicalContext ||
-          !draft.technique)) ||
+          !draft.clinicalContext)) ||
       (draft.action === "assign" && !draft.panelId) ||
       (draft.action === "invalidate" &&
         draft.analyzerInstrumentId &&
