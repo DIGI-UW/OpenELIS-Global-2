@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Draggable } from "@carbon/icons-react";
 import { Button, Checkbox } from "@carbon/react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 
 export const SortableTestList = ({ sampleType, tests, onSort }) => {
+  const intl = useIntl();
   const [items, setItems] = useState(tests);
 
   const handleDragStart = (e, index) => {
@@ -62,7 +63,10 @@ export const SortableTestList = ({ sampleType, tests, onSort }) => {
             border: "1px solid #bbb",
           }}
         >
-          <Draggable aria-label="test-list-draggable" size={24} />
+          <Draggable
+            aria-label={intl.formatMessage({ id: "label.dragToReorder" })}
+            size={24}
+          />
           {test.value}
         </div>
       ))}
@@ -71,6 +75,7 @@ export const SortableTestList = ({ sampleType, tests, onSort }) => {
 };
 
 export const SortableSampleTypeList = ({ tests, onSort }) => {
+  const intl = useIntl();
   const [items, setItems] = useState(tests);
 
   const handleDragStart = (e, index) => {
@@ -113,7 +118,7 @@ export const SortableSampleTypeList = ({ tests, onSort }) => {
       <h3
         style={{ background: "#cce0d0", padding: "5px", textAlign: "center" }}
       >
-        Sample Types
+        <FormattedMessage id="sample.label.types" />
       </h3>
       {items.map((test, index) => (
         <div
@@ -132,7 +137,10 @@ export const SortableSampleTypeList = ({ tests, onSort }) => {
             border: "1px solid #bbb",
           }}
         >
-          <Draggable aria-label="sample-type-list-draggable" size={24} />
+          <Draggable
+            aria-label={intl.formatMessage({ id: "label.dragToReorder" })}
+            size={24}
+          />
           {test.value}
         </div>
       ))}
@@ -145,6 +153,7 @@ export const SortableResultSelectionOptionList = ({
   onSort,
   onRemove,
 }) => {
+  const intl = useIntl();
   const [tests, setTests] = useState(test);
 
   const handleDragStart = (e, index) => {
@@ -226,7 +235,7 @@ export const SortableResultSelectionOptionList = ({
             }}
           >
             <Draggable
-              aria-label="result-select-values-list-draggable"
+              aria-label={intl.formatMessage({ id: "label.dragToReorder" })}
               size={24}
               key={item.id}
             />
@@ -240,7 +249,9 @@ export const SortableResultSelectionOptionList = ({
               {Object.prototype.hasOwnProperty.call(item, "qualifiable") && (
                 <Checkbox
                   id={`qualifiable-checkbox-${test.id}-${index}`}
-                  labelText={"Qualifiable"}
+                  labelText={intl.formatMessage({
+                    id: "label.testCatalog.sampleResults.option.qualifiable",
+                  })}
                   checked={item.qualifiable}
                   onChange={() => {
                     const updatedItems = test.items.map((itm, idx) =>
@@ -257,7 +268,9 @@ export const SortableResultSelectionOptionList = ({
               {Object.prototype.hasOwnProperty.call(item, "normal") && (
                 <Checkbox
                   id={`normal-checkbox-${test.id}-${index}`}
-                  labelText={"Normal"}
+                  labelText={intl.formatMessage({
+                    id: "label.testCatalog.sampleResults.option.normal",
+                  })}
                   onChange={() => {
                     const updatedItems = test.items.map((itm, idx) =>
                       idx === index ? { ...itm, normal: !itm.normal } : itm,
@@ -295,6 +308,7 @@ export const CustomCommonSortableOrderList = ({
   onSort,
   disableSorting,
 }) => {
+  const intl = useIntl();
   const [tests, setTests] = useState(test);
 
   const handleDragStart = (e, index) => {
@@ -364,7 +378,10 @@ export const CustomCommonSortableOrderList = ({
             border: "1px solid #bbb",
           }}
         >
-          <Draggable aria-label="sample-type-list-draggable" size={24} />
+          <Draggable
+            aria-label={intl.formatMessage({ id: "label.dragToReorder" })}
+            size={24}
+          />
           {test.value ? test.value : test.name}
         </div>
       ))}

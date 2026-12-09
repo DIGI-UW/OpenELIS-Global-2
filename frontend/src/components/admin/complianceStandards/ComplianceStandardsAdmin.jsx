@@ -501,7 +501,12 @@ function ComplianceStandardsAdmin() {
         <br />
         <div className="orderLegendBody">
           <Tabs selectedIndex={selectedTabIndex} onChange={handleTabChange}>
-            <TabList aria-label="Compliance module" contained>
+            <TabList
+              aria-label={intl.formatMessage({
+                id: "compliance.tabs.ariaLabel",
+              })}
+              contained
+            >
               <Tab>
                 <FormattedMessage
                   id="compliance.tabs.standardsAdmin"

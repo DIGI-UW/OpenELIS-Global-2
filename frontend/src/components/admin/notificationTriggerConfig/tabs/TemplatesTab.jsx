@@ -230,7 +230,11 @@ export default function TemplatesTab() {
             setSelectedChannel(CHANNEL_EMAIL);
           }}
         >
-          <TabList aria-label="Notification template tabs">
+          <TabList
+            aria-label={intl.formatMessage({
+              id: "notificationtrigger.templates.tabs",
+            })}
+          >
             {sortedTypes.map((type) => (
               <Tab key={type}>
                 <span

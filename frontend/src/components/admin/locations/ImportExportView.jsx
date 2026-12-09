@@ -70,6 +70,11 @@ const inferArea = (name) => {
   return "organizations";
 };
 
+/**
+ * Posts an import. A refusal rejects with the server's message; a reply that
+ * cannot be read rejects with `messageId`, so the page names it in the
+ * reader's language.
+ */
 const send = (path, files, areas, mode, decisions, renames) =>
   new Promise((resolve, reject) => {
     const data = new FormData();
@@ -81,9 +86,9 @@ const send = (path, files, areas, mode, decisions, renames) =>
     postToOpenElisServerFormDataJsonResponse(path, data, (response) => {
       if (requestFailed(response) || !response || !response.counts) {
         const error = new Error(
-          (response && (serverMessage(response) || response.error)) ||
-            "The import could not be read",
+          (response && (serverMessage(response) || response.error)) || "",
         );
+        error.messageId = "label.locations.import.unreadable";
         reject(error);
         return;
       }
@@ -164,7 +169,9 @@ const ImportExportView = () => {
       .catch((e) => {
         setError(
           e.message ||
-            intl.formatMessage({ id: "error.locations.request.failed" }),
+            intl.formatMessage({
+              id: e.messageId || "error.locations.request.failed",
+            }),
         );
         setBusy(false);
       });
@@ -196,7 +203,9 @@ const ImportExportView = () => {
       .catch((e) => {
         setError(
           e.message ||
-            intl.formatMessage({ id: "error.locations.request.failed" }),
+            intl.formatMessage({
+              id: e.messageId || "error.locations.request.failed",
+            }),
         );
         setConfirming(false);
         setBusy(false);

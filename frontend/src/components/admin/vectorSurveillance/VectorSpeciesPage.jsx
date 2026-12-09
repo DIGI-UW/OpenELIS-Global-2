@@ -318,7 +318,9 @@ function SpeciesRow({
             kind="ghost"
             size="sm"
             renderIcon={expanded ? ChevronUp : ChevronDown}
-            iconDescription="Toggle"
+            iconDescription={intl.formatMessage({
+              id: expanded ? "button.collapse" : "button.expand",
+            })}
             hasIconOnly
             onClick={() => setExpanded((v) => !v)}
           />
