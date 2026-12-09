@@ -13776,6 +13776,7 @@
   "microbiology.incoming.moveReason": "Reason for moving or declining the result",
   "microbiology.incoming.place": "Place result",
   "microbiology.incoming.confirmRelease": "I reviewed the pending incoming results, including late arrivals, and confirm release without placing them.",
+  "microbiology.release.astNotSelected": "{count} validated AST/DST {count, plural, one {result is} other {results are}} not selected for report and will not print. Release anyway.",
   "microbiology.bench.attentionOnly": "Needs attention",
   "microbiology.bench.due": "Due at",
   "microbiology.bench.inoculationPairRequired": "Select cases with the same specimen type and a culture test they share.",
