@@ -1,11 +1,18 @@
 import { test, expect, Page } from "../../../helpers/test-base";
 import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
+import {
+  seedOrderForPatient,
+  seedPatient,
+} from "../../../helpers/seed-patient-order";
 
 /**
- * OGC-1387 / OGC-1388 — the Add Order sample step carries exactly what it
- * shows. Changing the sample type clears the test search and its results, an
+ * OGC-1387 / OGC-1388: the sample step carries exactly what it shows.
+ * Changing the sample type clears the test search and its results, an
  * unticked test or a test from a replaced sample type is not ordered, Back
  * does not bring an unticked test back, and "Select sample type" sticks.
+ *
+ * The step is Modify Order's Add Sample step; the retired Add Order screen
+ * showed the same step (OGC-1239).
  */
 
 const API = "/api/OpenELIS-Global";
@@ -49,9 +56,16 @@ async function twoSampleTypes(page: Page) {
   throw new Error("No two sample types with distinguishable tests");
 }
 
+/** Modify Order on a saved order, at its Add Sample step. */
 async function openSampleStep(page: Page) {
-  await page.goto("/SamplePatientEntry", { timeout: NAV_TIMEOUT });
-  await page.getByRole("button", { name: /^Add Sample/ }).click();
+  const labNumber = await seedOrderForPatient(page, await seedPatient(page));
+  await page.goto(`/ModifyOrder?accessionNumber=${labNumber}`, {
+    timeout: NAV_TIMEOUT,
+  });
+  await page
+    .getByRole("button", { name: /^Add Sample/ })
+    .first()
+    .click();
   await expect(page.locator("#sampleId_0")).toBeVisible({
     timeout: UI_TIMEOUT,
   });
@@ -74,7 +88,7 @@ const testLabel = (page: Page, test: CatalogTest) =>
 const resultReporting = (page: Page) =>
   page.locator(".orderLegendBody", { hasText: /Result Reporting/i });
 
-test.describe("Add Order sample step state (OGC-1387, OGC-1388)", () => {
+test.describe("Sample step state (OGC-1387, OGC-1388)", () => {
   test("changing the sample type clears the test search and its results", async ({
     page,
   }) => {

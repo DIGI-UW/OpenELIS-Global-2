@@ -15,6 +15,7 @@ import {
 import { Copy, Launch, WarningAltFilled } from "@carbon/icons-react";
 import DataTable from "react-data-table-component";
 import { displayRange } from "../common/rangeNotApplied";
+import NoPatientTag from "../common/NoPatientTag";
 import { FormattedMessage, useIntl } from "react-intl";
 import { NotificationKinds } from "../common/CustomNotification";
 import {
@@ -59,7 +60,7 @@ import {
   parseLabNumberSearch,
   searchFromLocation,
 } from "./validationSearch";
-import { flagFor } from "./validationReview";
+import { displayResult, flagFor } from "./validationReview";
 import { FlagChip, accentClass } from "../resultPage/unified/flags";
 import "../resultPage/unified/unified-results.scss";
 
@@ -193,6 +194,11 @@ const Validation = (props) => {
       case "rangeNotApplied":
         return intl.formatMessage(
           { id: "label.validation.emptyState.rangeNotApplied" },
+          { count: reason.count },
+        );
+      case "noPatient":
+        return intl.formatMessage(
+          { id: "label.validation.emptyState.noPatient" },
           { count: reason.count },
         );
       case "noReference":
@@ -406,12 +412,22 @@ const Validation = (props) => {
     if (!includeAutoValidated || !autoValidatedAccession) {
       return;
     }
+    // A late answer for the accession searched before must not replace these.
+    let current = true;
+    setAutoValidatedRows(null);
     getFromOpenElisServer(
       `/rest/AccessionValidation/auto-validated?accessionNumber=${encodeURIComponent(
         autoValidatedAccession,
       )}`,
-      (rows) => setAutoValidatedRows(Array.isArray(rows) ? rows : []),
+      (rows) => {
+        if (current) {
+          setAutoValidatedRows(Array.isArray(rows) ? rows : []);
+        }
+      },
     );
+    return () => {
+      current = false;
+    };
   }, [includeAutoValidated, autoValidatedAccession]);
 
   /**
@@ -630,6 +646,13 @@ const Validation = (props) => {
                 <>
                   {row.patientName} <br></br>
                   {row.patientInfo}
+                  {row.noPatientReasonCode && (
+                    <NoPatientTag
+                      size="sm"
+                      reasonCode={row.noPatientReasonCode}
+                      reason={row.noPatientReason}
+                    />
+                  )}
                 </>
               )}
               <br></br>
@@ -1015,7 +1038,7 @@ const Validation = (props) => {
                         : row.accessionNumber}
                     </td>
                     <td>{row.testName}</td>
-                    <td>{row.displayResult ?? row.result}</td>
+                    <td>{displayResult(row)}</td>
                     <td>{row.normalRange}</td>
                   </tr>
                 ))}
@@ -1378,7 +1401,7 @@ const Validation = (props) => {
                               : row.accessionNumber}
                           </td>
                           <td>{row.testName}</td>
-                          <td>{row.displayResult ?? row.result}</td>
+                          <td>{displayResult(row)}</td>
                           <td>{row.normalRange}</td>
                           <td>{row.autoReleasedAt || row.resultDate}</td>
                           <td>{row.autoReleasedBy}</td>

@@ -62,4 +62,23 @@ describe("OGC-1200 FR-G3 the run's QC in Validation", () => {
       "No blank",
     );
   });
+
+  it("names the reagent lot recorded on the run (OGC-1735)", () => {
+    renderFact({ verdict: "PASS", reagentLot: "GL26114" });
+
+    expect(screen.getByTestId("run-qc-provenance-lot")).toHaveTextContent(
+      "Reagent lot GL26114.",
+    );
+    expect(
+      screen.queryByText("No reagent lot is recorded on this run."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says so when the run has no reagent lot", () => {
+    renderFact({ verdict: "PASS", reagentLot: null });
+
+    expect(screen.getByTestId("run-qc-provenance-lot")).toHaveTextContent(
+      "No reagent lot is recorded on this run.",
+    );
+  });
 });

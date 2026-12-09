@@ -73,6 +73,8 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.sample.dao.SampleDAO;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -136,6 +138,9 @@ public class ReportQueueServiceImpl implements ReportQueueService {
     private TestResultComponentService testResultComponentService;
     @Autowired
     private PatientService patientService;
+
+    @Autowired
+    private SampleOrderOverrideService sampleOrderOverrideService;
     @Autowired
     private UnitOfMeasureService unitOfMeasureService;
     @Autowired
@@ -288,6 +293,13 @@ public class ReportQueueServiceImpl implements ReportQueueService {
                 if (patient != null) {
                     row.setPatientName(patientName(patient));
                     row.setPatientCode(patientCode(patient));
+                } else {
+                    sampleOrderOverrideService.findBySampleIdAndType(sampleId, OverrideType.NO_PATIENT)
+                            .ifPresent(decision -> {
+                                row.setNoPatientReasonCode(
+                                        decision.getReasonCode() == null ? null : decision.getReasonCode().name());
+                                row.setNoPatientReason(decision.getReason());
+                            });
                 }
                 queryDAO.findParties(sampleId, criteria).ifPresent(parties -> {
                     row.setFacility(parties.getFacilityName());
@@ -429,6 +441,8 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         row.setSampleId(record.getSampleId());
         row.setLabNumber(record.getAccessionNumber());
         row.setPatientName(joinName(record.getPatientLastName(), record.getPatientFirstName()));
+        row.setNoPatientReasonCode(record.getNoPatientReasonCode());
+        row.setNoPatientReason(record.getNoPatientReason());
         row.setPatientCode(GenericValidator.isBlankOrNull(record.getPatientNationalId()) ? record.getPatientId()
                 : record.getPatientNationalId());
         row.setFacility(record.getFacilityName());

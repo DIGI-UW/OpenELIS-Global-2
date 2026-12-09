@@ -51,6 +51,7 @@ import {
 } from "../utils/serverPaging";
 import ServerPageArrows from "../common/ServerPageArrows";
 import BarcodeScannerBar from "./BarcodeScannerBar";
+import NoPatientTag from "../common/NoPatientTag";
 import { useOrderContext } from "./OrderContext";
 import "./order-workflow.scss";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
@@ -543,7 +544,17 @@ const OrderDashboardContent = () => {
     ),
     patient: isEnvOrVector
       ? order.samplingSiteName || "---"
-      : order.patientName || order.subjectName || "---",
+      : order.patientName ||
+        order.subjectName ||
+        (order.noPatientReasonCode ? (
+          <NoPatientTag
+            size="sm"
+            reasonCode={order.noPatientReasonCode}
+            reason={order.noPatientReason}
+          />
+        ) : (
+          "---"
+        )),
     ...(!isEnvOrVector ? { facility: order.facilityName || "---" } : {}),
     priority: (() => {
       const p = order.priority?.toLowerCase();

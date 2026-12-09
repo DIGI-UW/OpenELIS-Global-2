@@ -471,3 +471,45 @@ describe("the Last Updated column", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("the patient column of an order taken without a patient (OGC-1239)", () => {
+  const withoutPatient = {
+    id: "9",
+    labNumber: "LAB-NOPATIENT",
+    patientName: null,
+    noPatientReasonCode: "MANUAL",
+    noPatientReason: "Unconscious, unidentified",
+    priority: "routine",
+    workflowType: "clinical",
+    progressStatus: "ENTERED",
+    complete: false,
+    stepProgress: { enter: true },
+    sampleCheckEnabled: true,
+  };
+
+  beforeEach(() => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/order/dashboard")) {
+        callback({
+          orders: [withoutPatient, ORDERS[0]],
+          paging: { currentPage: 1, totalPages: 1 },
+        });
+      }
+    });
+  });
+
+  it("says the order has no patient and why, and names the others", async () => {
+    renderDashboard();
+    await listed("LAB-NOPATIENT");
+
+    expect(
+      within(rowOf("LAB-NOPATIENT")).getByTestId("no-patient-tag"),
+    ).toHaveTextContent("No patient: Unconscious, unidentified");
+    expect(
+      within(rowOf("LAB-ENTERED")).getByText("Ada Lovelace"),
+    ).toBeInTheDocument();
+    expect(
+      within(rowOf("LAB-ENTERED")).queryByTestId("no-patient-tag"),
+    ).not.toBeInTheDocument();
+  });
+});

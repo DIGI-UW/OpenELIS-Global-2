@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
@@ -85,6 +86,7 @@ import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralSubcontract;
 import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
 import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.OrderProgressService;
 import org.openelisglobal.sample.service.SampleComplianceStandardService;
 import org.openelisglobal.sample.service.SampleLabUnitScopeService;
@@ -614,7 +616,14 @@ public class OrderSearchRestController extends BaseRestController {
                         + patientService.getLastName(orderPatient)).trim();
                 orderData.put("patientName", patientName);
             } else {
-                orderData.put("patientName", "---");
+                Optional<SampleOrderOverride> decision = sampleOrderOverrideService
+                        .findBySampleIdAndType(Long.valueOf(sample.getId()), OverrideType.NO_PATIENT);
+                orderData.put("patientName", decision.isPresent() ? null : "---");
+                decision.ifPresent(override -> {
+                    orderData.put("noPatientReasonCode",
+                            override.getReasonCode() == null ? null : override.getReasonCode().name());
+                    orderData.put("noPatientReason", override.getReason());
+                });
             }
         }
 
@@ -1381,6 +1390,21 @@ public class OrderSearchRestController extends BaseRestController {
     }
 
     /**
+     * The informed consent recorded on the order, in the shape the save takes back:
+     * a step that reopens the order shows the consent as given instead of asking
+     * for it again, and its next save keeps the record as it is (OGC-1239).
+     */
+    private void putConsent(Map<String, Object> sampleOrderItems, Sample sample) {
+        sampleOrderItems.put("consentGiven", Boolean.TRUE.equals(sample.getConsentGiven()));
+        sampleOrderItems.put("consentFormReference",
+                sample.getConsentFormReference() == null ? "" : sample.getConsentFormReference());
+        sampleOrderItems.put("consentRecordedBy",
+                sample.getConsentRecordedBy() == null ? "" : sample.getConsentRecordedBy());
+        sampleOrderItems.put("consentRecordedAt", sample.getConsentRecordedAt() == null ? ""
+                : DateUtil.convertTimestampToStringDate(sample.getConsentRecordedAt()));
+    }
+
+    /**
      * Build sampleOrderItems with all order-level data including: - Lab number and
      * dates - Provider/Requester info from SampleHuman (provider) and
      * SampleRequester (organization) - Referring site (organization) info - Program
@@ -1401,6 +1425,7 @@ public class OrderSearchRestController extends BaseRestController {
 
         String sampleId = sample.getId();
         putEqaAndNoPatient(sampleOrderItems, sampleId);
+        putConsent(sampleOrderItems, sample);
 
         // Provider - get from SampleHuman.providerId via
         // sampleHumanService.getProviderForSample()

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useOrderContext } from "./OrderContext";
 
@@ -25,6 +25,10 @@ export const addressesExistingOrder = (location, workflowPrefix) => {
  * Keying it on `isEditMode` left the previous order's lab number and patient on
  * the form whenever a user pressed Edit and then re-entered the step from the
  * side navigation, because edit mode outlives the step that set it.
+ *
+ * The reset runs as a layout effect, ahead of every section's mount effects:
+ * the step mounts after its sections, so a plain effect cleared what they put
+ * on the new order, such as the remembered site and requester (OGC-1239).
  */
 export const useNewOrderReset = (workflowPrefix) => {
   const location = useLocation();
@@ -35,7 +39,7 @@ export const useNewOrderReset = (workflowPrefix) => {
     () => !addressesExistingOrder(location, workflowPrefix),
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isNewOrder) {
       resetOrder();
     }

@@ -21,6 +21,8 @@ public class ReportQueueRowRecord {
     private boolean awaitingValidation;
     private String patientId;
     private String patientLastName;
+    private String noPatientReasonCode;
+    private String noPatientReason;
     private String patientFirstName;
     private String patientNationalId;
     private String facilityName;
@@ -185,5 +187,26 @@ public class ReportQueueRowRecord {
 
     public void setRequesterName(String requesterName) {
         this.requesterName = requesterName;
+    }
+
+    /**
+     * The reason code of the order's no-patient decision when it was taken without
+     * a patient (OGC-1239), else null.
+     */
+    public String getNoPatientReasonCode() {
+        return noPatientReasonCode;
+    }
+
+    public void setNoPatientReasonCode(String noPatientReasonCode) {
+        this.noPatientReasonCode = noPatientReasonCode;
+    }
+
+    /** The reason recorded with the order's no-patient decision, else null. */
+    public String getNoPatientReason() {
+        return noPatientReason;
+    }
+
+    public void setNoPatientReason(String noPatientReason) {
+        this.noPatientReason = noPatientReason;
     }
 }

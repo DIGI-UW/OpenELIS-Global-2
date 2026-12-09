@@ -730,3 +730,48 @@ describe("AddOrder — requester marking and next visit default (OGC-1375)", () 
     expect(initialised.sampleOrderItems.nextVisitDate || "").toBe("");
   });
 });
+
+// ---------------------------------------------------------------------------
+// OGC-1239 — Modify Order asked for a patient's signed consent on an EQA panel,
+// which has no person to give it; the order steps already leave it out.
+// ---------------------------------------------------------------------------
+describe("AddOrder — consent on an order with no person (OGC-1239)", () => {
+  beforeEach(() => {
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.postToOpenElisServerJsonResponse.mockReset();
+  });
+
+  const orderValues = (sampleOrderItems) => ({
+    ...baseOrderFormValues(),
+    accessionNumber: "DEV01260000000000478",
+    sampleOrderItems: {
+      ...baseOrderFormValues().sampleOrderItems,
+      ...sampleOrderItems,
+    },
+  });
+
+  test("asks for no consent on an EQA panel", () => {
+    renderAddOrder({
+      isModifyOrder: true,
+      orderFormValues: orderValues({
+        isEQASample: true,
+        noPatientOverride: true,
+      }),
+    });
+
+    expect(
+      screen.queryByLabelText(messages["label.informedConsent.consentGiven"]),
+    ).toBeNull();
+  });
+
+  test("still asks for consent on a patient's order", () => {
+    renderAddOrder({
+      isModifyOrder: true,
+      orderFormValues: orderValues({ isEQASample: false }),
+    });
+
+    expect(
+      screen.getByLabelText(messages["label.informedConsent.consentGiven"]),
+    ).toBeInTheDocument();
+  });
+});

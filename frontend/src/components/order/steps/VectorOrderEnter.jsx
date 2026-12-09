@@ -16,6 +16,7 @@ import SaveFailureNotice, { saveFailureMessage } from "../SaveFailureNotice";
 import InlineNceForm from "../../nonconform/common/InlineNceForm";
 import { useOrderContext } from "../OrderContext";
 import { useNewOrderReset } from "../useNewOrderReset";
+import { useExternalOrder } from "../useExternalOrder";
 import {
   describeUnmetRequirements,
   fieldOrderRequirements,
@@ -27,6 +28,7 @@ import {
   NotificationKinds,
 } from "../../common/CustomNotification";
 import LabNumberField from "./sections/LabNumberField";
+import ExternalOrderSection from "./sections/ExternalOrderSection";
 import OrderAttachmentsSection from "./sections/OrderAttachmentsSection";
 import VectorSection from "./sections/VectorSection";
 import RequesterSection from "./sections/RequesterSection";
@@ -60,6 +62,10 @@ const VectorOrderEnter = () => {
     useContext(NotificationContext);
 
   const isNewOrder = useNewOrderReset(WORKFLOW_PREFIX);
+  const externalOrder = useExternalOrder({
+    workflowType: WORKFLOW_TYPE,
+    isNewOrder,
+  });
 
   // Initialise empty — populated by the sync effect below after the mount
   // reset runs, preventing stale cross-domain lab numbers from bleeding in.
@@ -130,7 +136,7 @@ const VectorOrderEnter = () => {
     samples,
   });
   const canSave = saveRequirements.every((requirement) => requirement.met);
-  const canProceed = canSave;
+  const canProceed = canSave && externalOrder.awaitingSpecimen.length === 0;
 
   const handleSave = async () => {
     if (!canSave) {
@@ -217,6 +223,20 @@ const VectorOrderEnter = () => {
     }
   };
 
+  if (externalOrder.holdsForm) {
+    return (
+      <OrderWorkflowLayout
+        title="order.step.enter"
+        canProceed={false}
+        canSave={false}
+        onSave={handleSave}
+        onSaveAndNext={handleSaveAndNext}
+      >
+        <ExternalOrderSection externalOrder={externalOrder} />
+      </OrderWorkflowLayout>
+    );
+  }
+
   return (
     <OrderWorkflowLayout
       title="order.step.enter"
@@ -257,6 +277,10 @@ const VectorOrderEnter = () => {
       <SaveFailureNotice inlineFields={["sampleOrderItems.labNo"]} />
 
       <Stack gap={7}>
+        <ExternalOrderSection
+          externalOrder={externalOrder}
+          isReadOnly={isReadOnly && !isEditMode}
+        />
         {/* Lab Number */}
         <Tile className="order-section">
           <h4 className="section-title">
@@ -272,7 +296,7 @@ const VectorOrderEnter = () => {
                 value={localLabNumber}
                 onLabNumberChange={handleLabNumberChange}
                 disabled={isReadOnly && !isEditMode}
-                autoGenerate={isNewOrder}
+                autoGenerate={isNewOrder && !externalOrder.labNo}
                 invalid={Boolean(fieldErrors?.["sampleOrderItems.labNo"])}
                 invalidText={fieldErrors?.["sampleOrderItems.labNo"]}
               />
@@ -349,14 +373,17 @@ const VectorOrderEnter = () => {
         <RequesterSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
+          restoreRemembered={!externalOrder.loaded}
         />
 
         {/* Program Selection */}
         <ProgramSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           domain="VECTOR"
         />
