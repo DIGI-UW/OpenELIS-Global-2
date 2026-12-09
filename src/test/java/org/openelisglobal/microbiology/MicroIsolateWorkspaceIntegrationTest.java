@@ -7,6 +7,8 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.hibernate.Hibernate;
 import org.junit.*;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -769,7 +771,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(
                 Set.of("Specimen " + aliquot.getExternalId() + " referred to " + lab,
                         "Specimen " + source.getSample().getAccessionNumber() + " referred to " + lab),
-                notes.stream().map(MicroCaseActivity::getNote).collect(java.util.stream.Collectors.toSet()));
+                notes.stream().map(MicroCaseActivity::getNote).collect(Collectors.toSet()));
         for (String id : List.of(aliquot.getId(), source.getId())) {
             var referral = referrals.getWorkspaceReferrals(List.of(id)).getFirst();
             assertEquals(1,
@@ -891,7 +893,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         return id;
     }
 
-    private String republish(String panelId, java.util.function.Consumer<MicroAstPanelAdminForm> change) {
+    private String republish(String panelId, Consumer<MicroAstPanelAdminForm> change) {
         var form = referenceAdmin.getAstPanel(panelId);
         change.accept(form);
         return referenceAdmin.publishPanelVersion(panelId, form, writer).id;
@@ -901,7 +903,29 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         em.flush();
         em.clear();
         return panelAssignments.getAssignments(isolateId).stream().map(MicroAstPanelAssignment::getPanelId)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
+    }
+
+    private String defaultPanel(String organismId) {
+        em.flush();
+        em.clear();
+        return organisms.get(organismId).orElseThrow().getDefaultAstPanelId();
+    }
+
+    private record ClaimedTwice(String organism, String genusPanel, String speciesPanel) {
+    }
+
+    private ClaimedTwice claimedByGenusAndSpecies() {
+        var ref = fixtures.createReferenceData(method);
+        String genus = "Claimed" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String organism = fixtures.createOrganism(genus + " coli", "Enterobacterales", null).getId();
+        var byGenus = referenceAdmin.getAstPanel(ref.panel().getId());
+        byGenus.id = null;
+        byGenus.name = "Genus panel " + genus;
+        byGenus.defaultFor = List.of(genus);
+        String genusPanel = referenceAdmin.createPanel(byGenus, writer).id;
+        String bySpecies = republish(ref.panel().getId(), form -> form.defaultFor = List.of(genus + " coli"));
+        return new ClaimedTwice(organism, genusPanel, bySpecies);
     }
 
     @Test
@@ -922,21 +946,13 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
     @Test
     public void aRepublishThatTakesTheOrganismOutOfDefaultForAssignsThePanelThatStillClaimsIt() {
-        var ref = fixtures.createReferenceData(method);
-        String genus = "Republish" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        String organism = fixtures.createOrganism(genus + " coli", "Enterobacterales", null).getId();
-        var byGenus = referenceAdmin.getAstPanel(ref.panel().getId());
-        byGenus.id = null;
-        byGenus.name = "Genus panel " + genus;
-        byGenus.defaultFor = List.of(genus);
-        String genusPanel = referenceAdmin.createPanel(byGenus, writer).id;
-        String bySpecies = republish(ref.panel().getId(), form -> form.defaultFor = List.of(genus + " coli"));
-        String id = identified(organism);
-        assertEquals(Set.of(bySpecies), openPanels(id));
+        var claims = claimedByGenusAndSpecies();
+        String id = identified(claims.organism());
+        assertEquals(Set.of(claims.speciesPanel()), openPanels(id));
 
-        republish(bySpecies, form -> form.defaultFor = List.of());
+        republish(claims.speciesPanel(), form -> form.defaultFor = List.of());
 
-        assertEquals(Set.of(genusPanel), openPanels(id));
+        assertEquals(Set.of(claims.genusPanel()), openPanels(id));
     }
 
     @Test
@@ -984,12 +1000,6 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(Set.of(panel), openPanels(id));
     }
 
-    private String defaultPanel(String organismId) {
-        em.flush();
-        em.clear();
-        return organisms.get(organismId).orElseThrow().getDefaultAstPanelId();
-    }
-
     @Test
     public void aSwitchedOffPanelIsNoOrganismsDefaultAndNoLongerTheOrderedPanel() {
         var ref = fixtures.createReferenceData(method);
@@ -1013,22 +1023,14 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
     @Test
     public void aSwitchedOffPanelHandsItsOrganismToThePanelThatStillClaimsIt() {
-        var ref = fixtures.createReferenceData(method);
-        String genus = "Switchoff" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        String organism = fixtures.createOrganism(genus + " coli", "Enterobacterales", null).getId();
-        var byGenus = referenceAdmin.getAstPanel(ref.panel().getId());
-        byGenus.id = null;
-        byGenus.name = "Genus panel " + genus;
-        byGenus.defaultFor = List.of(genus);
-        String genusPanel = referenceAdmin.createPanel(byGenus, writer).id;
-        String bySpecies = republish(ref.panel().getId(), form -> form.defaultFor = List.of(genus + " coli"));
-        String id = identified(organism);
-        assertEquals(Set.of(bySpecies), openPanels(id));
+        var claims = claimedByGenusAndSpecies();
+        String id = identified(claims.organism());
+        assertEquals(Set.of(claims.speciesPanel()), openPanels(id));
 
-        republish(bySpecies, form -> form.active = false);
+        republish(claims.speciesPanel(), form -> form.active = false);
 
-        assertEquals(genusPanel, defaultPanel(organism));
-        assertEquals(Set.of(genusPanel), openPanels(id));
+        assertEquals(claims.genusPanel(), defaultPanel(claims.organism()));
+        assertEquals(Set.of(claims.genusPanel()), openPanels(id));
     }
 
     @Test
