@@ -144,6 +144,18 @@ public class PatientReportPatientlessTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void anOrderWithoutAPatientPrintsNoAddressFromThePatientPrintedBeforeIt() {
+        PatientReport report = reportOn(decided(OverrideReasonCode.EQA, "EQA"));
+        ReflectionTestUtils.setField(report, "patientDept", "Ouest");
+        ReflectionTestUtils.setField(report, "patientCommune", "Delmas");
+
+        ReflectionTestUtils.invokeMethod(report, "findPatientInfo");
+
+        assertEquals("", ReflectionTestUtils.getField(report, "patientDept"));
+        assertEquals("", ReflectionTestUtils.getField(report, "patientCommune"));
+    }
+
+    @Test
     public void findPatientFromSample_leavesNoCurrentPatient_forAPatientlessSample() {
         PatientReport report = new PatientClinicalReport();
         Sample patientless = sampleService.getSampleByAccessionNumber("DASH-0025");

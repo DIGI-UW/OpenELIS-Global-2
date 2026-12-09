@@ -263,6 +263,11 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
         Hibernate.initialize(boxSampleItem.getShippingBox());
     }
 
+    /**
+     * Puts a sample item in a box. A box packed here counts it; an inbound box
+     * keeps the count the sender shipped, since Reception linking a sample entered
+     * here is not one more specimen shipped (OGC-1239).
+     */
     @Override
     public BoxSampleItem addSampleItemToBox(Integer shippingBoxId, String sampleItemId, Integer systemUserId) {
         try {
@@ -312,7 +317,9 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
             // adds its samples concurrently, and a read-modify-write on this row loses
             // that race to its optimistic-lock version, refusing one of the samples the
             // operator staged. See ShippingBoxDAO.adjustSampleCount.
-            shippingBoxDAO.adjustSampleCount(shippingBoxId, 1);
+            if (!Boolean.TRUE.equals(box.getInbound())) {
+                shippingBoxDAO.adjustSampleCount(shippingBoxId, 1);
+            }
 
             // Assign all referrals for this sample item to this box
             List<Referral> referrals = referralDAO.getReferralsBySampleItemId(sampleItemId);
@@ -384,6 +391,10 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
         }
     }
 
+    /**
+     * Takes a sample item out of its box. As on the way in, only a box packed here
+     * counts it; an inbound box keeps the count the sender shipped.
+     */
     @Override
     public void removeSampleItemFromBox(Integer boxSampleItemId, Integer systemUserId) {
         try {
@@ -423,7 +434,7 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
             logger.info("Removed box sample item with ID: {} by user: {}", boxSampleItemId, systemUserId);
 
             // Adjusted in the database, for the same reason the add path does it there.
-            if (boxId != null) {
+            if (boxId != null && !Boolean.TRUE.equals(shippingBox.getInbound())) {
                 shippingBoxDAO.adjustSampleCount(boxId, -1);
             }
         } catch (IllegalArgumentException e) {

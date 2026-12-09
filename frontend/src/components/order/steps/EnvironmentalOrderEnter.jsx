@@ -454,7 +454,7 @@ const EnvironmentalOrderEnter = () => {
           seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
-          restoreRemembered={!externalOrder.loaded}
+          restoreRemembered={isNewOrder && !externalOrder.loaded}
         />
 
         {/* Applicable Compliance Standards (regulation-driven orders) */}

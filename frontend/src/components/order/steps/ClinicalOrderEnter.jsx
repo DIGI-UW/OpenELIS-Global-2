@@ -464,7 +464,7 @@ const ClinicalOrderEnter = () => {
           workflowType={WORKFLOW_TYPE}
           siteRequired={siteRequired}
           providerRequired={providerRequired}
-          restoreRemembered={!externalOrder.loaded}
+          restoreRemembered={isNewOrder && !externalOrder.loaded}
         />
 
         {/* 4. Request details: program, then clinical information */}

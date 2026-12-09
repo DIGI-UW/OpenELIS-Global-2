@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.apache.commons.validator.GenericValidator;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
@@ -30,7 +31,8 @@ import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
  * found"). The request is looked up by that identifier in any system, then by
  * id for senders that use the same value for both, then through the Task the
  * order was imported from. When several requests carry the number, the one that
- * Task is based on wins.
+ * Task is based on wins. The searches run in that order and stop at the first
+ * that finds a request: Incoming Orders looks every row up.
  */
 public class ElectronicOrderRequests {
 
@@ -40,13 +42,14 @@ public class ElectronicOrderRequests {
 
     public Optional<Found> find(IGenericClient localFhirClient, String orderNumber, ElectronicOrder order) {
         List<String> basedOn = requestIdsOfImportedTask(order);
-        List<Bundle> candidates = new ArrayList<>();
-        candidates.add(requestsWithIdentifier(localFhirClient, orderNumber));
-        candidates.add(requestsWithId(localFhirClient, orderNumber));
+        List<Supplier<Bundle>> searches = new ArrayList<>();
+        searches.add(() -> requestsWithIdentifier(localFhirClient, orderNumber));
+        searches.add(() -> requestsWithId(localFhirClient, orderNumber));
         for (String requestId : basedOn) {
-            candidates.add(requestsWithId(localFhirClient, requestId));
+            searches.add(() -> requestsWithId(localFhirClient, requestId));
         }
-        for (Bundle bundle : candidates) {
+        for (Supplier<Bundle> search : searches) {
+            Bundle bundle = search.get();
             List<ServiceRequest> requests = resourcesOf(bundle, ServiceRequest.class);
             if (requests.isEmpty()) {
                 continue;

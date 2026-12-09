@@ -52,7 +52,6 @@ import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.bean.SampleOrderItem;
 import org.openelisglobal.sample.controller.BaseSampleEntryController;
 import org.openelisglobal.sample.form.SamplePatientEntryForm;
-import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
 import org.openelisglobal.sample.service.OrderTestEdits;
 import org.openelisglobal.sample.service.PatientManagementUpdate;
 import org.openelisglobal.sample.service.SamplePatientEntryService;
@@ -202,8 +201,6 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
     @Autowired
     private SampleHumanService sampleHumanService;
 
-    @Autowired
-    private SampleOrderOverrideService sampleOrderOverrideService;
     @Autowired
     private org.openelisglobal.sample.service.TestCancelPermission testCancelPermission;
 

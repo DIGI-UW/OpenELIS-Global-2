@@ -450,13 +450,18 @@ public abstract class PatientReport extends Report {
         completionDate = date == null ? null : DateUtil.convertSqlDateToStringDate(date);
     }
 
+    /**
+     * The current order's patient department and commune. They are cleared first,
+     * so an order with no patient, printed after one with a patient in the same
+     * run, does not carry that patient's address (OGC-1239 review).
+     */
     private void findPatientInfo() {
+        patientDept = "";
+        patientCommune = "";
         if (patientService.getPerson(currentPatient) == null) {
             return;
         }
 
-        patientDept = "";
-        patientCommune = "";
         if (ADDRESS_DEPT_ID != null) {
             PersonAddress deptAddress = addressService
                     .getByPersonIdAndPartId(patientService.getPerson(currentPatient).getId(), ADDRESS_DEPT_ID);

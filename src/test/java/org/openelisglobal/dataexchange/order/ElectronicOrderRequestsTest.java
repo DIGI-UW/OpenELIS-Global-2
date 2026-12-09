@@ -14,6 +14,8 @@ import ca.uhn.fhir.rest.gclient.ICriterion;
 import ca.uhn.fhir.rest.gclient.ICriterionInternal;
 import ca.uhn.fhir.rest.gclient.IQuery;
 import ca.uhn.fhir.rest.gclient.IUntypedQuery;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.hl7.fhir.instance.model.api.IBaseBundle;
@@ -100,6 +102,28 @@ public class ElectronicOrderRequestsTest {
 
         assertEquals("from-this-sender", found.request().getIdElement().getIdPart());
         assertEquals("s-1", found.specimen().getIdElement().getIdPart());
+    }
+
+    @Test
+    public void theSearchStopsAtTheFirstThatFindsTheRequest() {
+        List<String> searched = new ArrayList<>();
+        ElectronicOrderRequests requests = new ElectronicOrderRequests() {
+            @Override
+            protected Bundle requestsWithIdentifier(IGenericClient client, String orderNumber) {
+                searched.add("identifier " + orderNumber);
+                return bundle(request("83b064f2", ORDER, null));
+            }
+
+            @Override
+            protected Bundle requestsWithId(IGenericClient client, String requestId) {
+                searched.add("id " + requestId);
+                return new Bundle();
+            }
+        };
+
+        requests.find(null, ORDER, importedFrom("83b064f2")).orElseThrow();
+
+        assertEquals(List.of("identifier " + ORDER), searched);
     }
 
     @Test

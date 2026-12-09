@@ -106,4 +106,6 @@
   <include relativeToChangelogFile="true" file="057-print-history-add-last-updated.xml"/>
   <!-- OGC-1239: the legacy Add Order menu entry is turned off; orders are entered in the domain flows -->
   <include relativeToChangelogFile="true" file="059-retire-legacy-add-order-menu.xml"/>
+  <!-- OGC-1239: an inbound box counts what the sender shipped, not the samples Reception linked to it -->
+  <include relativeToChangelogFile="true" file="060-inbound-box-shipped-count.xml"/>
 </databaseChangeLog>

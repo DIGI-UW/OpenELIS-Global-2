@@ -1634,4 +1634,40 @@ describe("RequesterSection remembered site and requester", () => {
 
     expect(setOrderData).not.toHaveBeenCalled();
   });
+
+  it("keeps the remembered site and requester as they were when an existing order is opened", () => {
+    function ExistingOrder() {
+      const [orderData, setOrderData] = useState({
+        sampleOrderItems: {
+          providerFirstName: "Grace",
+          providerLastName: "Okello",
+          providerWorkPhone: "0772000111",
+        },
+      });
+      return (
+        <RequesterSection
+          orderData={orderData}
+          setOrderData={setOrderData}
+          isReadOnly={false}
+          workflowType="clinical"
+          restoreRemembered={false}
+        />
+      );
+    }
+
+    render(
+      <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+        <IntlProvider locale="en" messages={messages}>
+          <ExistingOrder />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+
+    expect(
+      JSON.parse(
+        window.localStorage.getItem("openelis.order.rememberedRequester"),
+      ),
+    ).toEqual(remembered);
+    expect(screen.queryByDisplayValue("Remembered")).not.toBeInTheDocument();
+  });
 });

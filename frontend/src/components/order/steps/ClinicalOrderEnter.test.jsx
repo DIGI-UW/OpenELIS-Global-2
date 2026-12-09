@@ -822,3 +822,43 @@ describe("ClinicalOrderEnter opened from an electronic order", () => {
     );
   });
 });
+
+// OGC-1239 review: the step now mounts after an addressed order has loaded, so
+// the remembered site and requester went onto an existing order with no site,
+// and the next save stored them.
+describe("ClinicalOrderEnter and the remembered site and requester", () => {
+  const renderStep = () =>
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ClinicalOrderEnter />
+      </IntlProvider>,
+    );
+
+  beforeEach(() => {
+    configurationValue.configurationProperties = {
+      DEFAULT_DATE_LOCALE: "en-US",
+    };
+    requesterSectionProps.mockClear();
+  });
+
+  afterEach(() => {
+    currentLocation.search = "";
+  });
+
+  it("leaves an existing order's requester as it was saved", () => {
+    currentLocation.search = "?order=DEV01260000000000631";
+    renderStep();
+
+    expect(requesterSectionProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ restoreRemembered: false }),
+    );
+  });
+
+  it("offers the remembered site and requester to a new order", () => {
+    renderStep();
+
+    expect(requesterSectionProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ restoreRemembered: true }),
+    );
+  });
+});

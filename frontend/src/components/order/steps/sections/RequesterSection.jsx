@@ -50,10 +50,13 @@ import { RequiredMarker, requiredProps } from "../../../common/RequiredMarker";
  *   hides the organization search); Provider (Clinical) surfaces Fax/Email.
  *
  * A new order starts from the remembered site and requester unless
- * `restoreRemembered` is false: an order opened from an electronic order
- * carries its own. They are put on through `seedOrderData` when the step
- * passes it, since a default the form sets for itself leaves the order
- * untouched: no "Unsaved changes" and no prompt on leaving it.
+ * `restoreRemembered` is false: an existing order, and an order opened from an
+ * electronic order, carry their own. The step mounts after an existing order
+ * has loaded, so the section cannot tell it from a new one by itself. They
+ * are put on through `seedOrderData` when the step passes it, since a default
+ * the form sets for itself leaves the order untouched: no "Unsaved changes"
+ * and no prompt on leaving it. An existing order leaves the stored copy alone
+ * unless the user ticks "Remember" on it.
  */
 
 const RequesterSection = ({

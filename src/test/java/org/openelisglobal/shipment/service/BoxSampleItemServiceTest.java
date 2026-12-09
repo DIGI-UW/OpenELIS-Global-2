@@ -2,6 +2,7 @@ package org.openelisglobal.shipment.service;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.util.List;
 import javax.sql.DataSource;
 import org.junit.Assert;
@@ -165,6 +166,50 @@ public class BoxSampleItemServiceTest extends BaseWebContextSensitiveTest {
         // removal is the same referral lookup on the way out
         boxSampleItemService.removeSampleItemFromBox(added.getId(), 1);
         Assert.assertFalse(boxSampleItemService.isSampleItemInBox("3"));
+    }
+
+    /**
+     * An inbound box counts what the sender shipped. Reception links each sample
+     * entered here to the box, and that link is not one more specimen shipped:
+     * every link used to add one, so a received box of one specimen read 2 under
+     * Shipped (OGC-1239). A box packed here still counts what goes in and out.
+     */
+    @Test
+    public void linkingAReceivedSample_leavesTheShippedCountOfAnInboundBox_whilePackingCountsIt() throws Exception {
+        setBox(2, true, 3);
+        BoxSampleItem linked = boxSampleItemService.addSampleItemToBox(2, "3", 1);
+        Assert.assertEquals("linking a received sample", 3, sampleCountOf(2));
+        boxSampleItemService.removeSampleItemFromBox(linked.getId(), 1);
+        Assert.assertEquals("unlinking it", 3, sampleCountOf(2));
+
+        setBox(2, false, 0);
+        BoxSampleItem packed = boxSampleItemService.addSampleItemToBox(2, "3", 1);
+        Assert.assertEquals("packing a sample", 1, sampleCountOf(2));
+        boxSampleItemService.removeSampleItemFromBox(packed.getId(), 1);
+        Assert.assertEquals("taking it out", 0, sampleCountOf(2));
+    }
+
+    private void setBox(int id, boolean inbound, int sampleCount) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement update = connection.prepareStatement(
+                        "UPDATE clinlims.shipping_box SET inbound = ?, actual_sample_count = ? WHERE id = ?")) {
+            update.setBoolean(1, inbound);
+            update.setInt(2, sampleCount);
+            update.setInt(3, id);
+            update.executeUpdate();
+        }
+    }
+
+    private int sampleCountOf(int id) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement query = connection
+                        .prepareStatement("SELECT actual_sample_count FROM clinlims.shipping_box WHERE id = ?")) {
+            query.setInt(1, id);
+            try (ResultSet row = query.executeQuery()) {
+                row.next();
+                return row.getInt(1);
+            }
+        }
     }
 
     @Test
