@@ -378,9 +378,7 @@ const CriticalCommunicationPanel = ({
                       {intl.formatMessage(
                         { id: "microbiology.critical.closedBy" },
                         {
-                          user:
-                            communication.closedByDisplay ||
-                            communication.closedBy,
+                          user: communication.closedByDisplay,
                           at: labTimestamp(communication.closedAt),
                         },
                       )}
