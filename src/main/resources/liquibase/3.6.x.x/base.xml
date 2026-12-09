@@ -110,4 +110,8 @@
   <include relativeToChangelogFile="true" file="060-inbound-box-shipped-count.xml"/>
   <!-- OGC-1757: Table or List layout for the environmental test results report -->
   <include relativeToChangelogFile="true" file="061-env-report-results-layout.xml"/>
+  <!-- OGC-1753: a facility's optional supervising facility -->
+  <include relativeToChangelogFile="true" file="062-organization-supervising-facility.xml"/>
+  <!-- OGC-1753: areas the areas file loaded before it gave them a FHIR id -->
+  <include relativeToChangelogFile="true" file="063-backfill-area-fhir-uuid.xml"/>
 </databaseChangeLog>

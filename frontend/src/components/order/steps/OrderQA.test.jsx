@@ -5,29 +5,34 @@ import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 
-const { orderContextValue, postToOpenElisServerJsonResponse, layoutProps } =
-  vi.hoisted(() => ({
-    orderContextValue: {
-      orderId: "42",
-      orderData: {
-        patientProperties: { firstName: "Ada", lastName: "Lovelace" },
-        sampleOrderItems: {
-          labNo: "DEV01260000000000001",
-          environmentalFields: { workflowType: "clinical" },
-        },
+const {
+  orderContextValue,
+  postToOpenElisServerJsonResponse,
+  layoutProps,
+  historyPush,
+} = vi.hoisted(() => ({
+  orderContextValue: {
+    orderId: "42",
+    orderData: {
+      patientProperties: { firstName: "Ada", lastName: "Lovelace" },
+      sampleOrderItems: {
+        labNo: "DEV01260000000000001",
+        environmentalFields: { workflowType: "clinical" },
       },
-      samples: [],
-      resetOrder: vi.fn(),
-      labNumber: "DEV01260000000000001",
-      markStepComplete: vi.fn(),
-      adoptProgress: vi.fn(),
     },
-    postToOpenElisServerJsonResponse: vi.fn(),
-    layoutProps: vi.fn(),
-  }));
+    samples: [],
+    resetOrder: vi.fn(),
+    labNumber: "DEV01260000000000001",
+    markStepComplete: vi.fn(),
+    adoptProgress: vi.fn(),
+  },
+  postToOpenElisServerJsonResponse: vi.fn(),
+  layoutProps: vi.fn(),
+  historyPush: vi.fn(),
+}));
 
 vi.mock("react-router-dom", () => ({
-  useHistory: () => ({ push: vi.fn() }),
+  useHistory: () => ({ push: historyPush }),
 }));
 
 vi.mock("../OrderContext", () => ({
@@ -111,6 +116,8 @@ describe("OrderQA", () => {
   beforeEach(() => {
     postToOpenElisServerJsonResponse.mockReset();
     layoutProps.mockClear();
+    historyPush.mockClear();
+    orderContextValue.resetOrder.mockClear();
   });
 
   // OGC-1201 J: a second, entirely unguarded "QA Checklist" tile used to
@@ -124,6 +131,22 @@ describe("OrderQA", () => {
     expect(
       screen.queryByText("Verify all items before submitting the order"),
     ).not.toBeInTheDocument();
+  });
+
+  // Enter Order opens a new order itself when it is reached without one, so a
+  // reset here first made it reset again: two form loads and two lab numbers
+  // asked for one new order.
+  it("opens Enter Order for a new order after the release and leaves the reset to it", async () => {
+    postToOpenElisServerJsonResponse.mockImplementation(
+      (_url, _body, callback) => callback({ success: true }),
+    );
+    renderQa();
+    await screen.getByText("Submit Order").click();
+
+    (await screen.findByRole("button", { name: "Start New Order" })).click();
+
+    expect(historyPush).toHaveBeenCalledWith("/order/clinical/enter");
+    expect(orderContextValue.resetOrder).not.toHaveBeenCalled();
   });
 
   // OGC-1483: an EQA proficiency sample has no patient to show.

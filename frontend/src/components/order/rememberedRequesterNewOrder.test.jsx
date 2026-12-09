@@ -13,6 +13,7 @@ import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 
 vi.mock("react-router-dom", () => ({
   useLocation: () => ({ pathname: "/order/clinical/enter", search: "" }),
+  useHistory: () => ({ replace: vi.fn() }),
 }));
 
 vi.mock("../utils/Utils", async (importOriginal) => ({

@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ComboBox } from "@carbon/react";
+import React from "react";
 import { searchAreas } from "./locationsApi";
+import SearchComboBox from "./SearchComboBox";
 
 /**
  * FR-B4a / FR-C3: a typeahead over geographic areas. Each option shows the
@@ -28,83 +28,19 @@ const areaToItem = (area, byId) => {
   };
 };
 
-const LocationComboBox = ({
-  id,
-  titleText,
-  placeholder,
-  helperText,
-  invalid,
-  invalidText,
-  selected,
-  onChange,
-  disabled,
-}) => {
-  const [items, setItems] = useState(selected ? [selected] : []);
-  const timer = useRef(null);
+const searchActiveAreas = (text) =>
+  searchAreas(text, "active").then((areas) => {
+    const byId = {};
+    (areas || []).forEach((area) => {
+      byId[area.id] = area;
+    });
+    return (areas || [])
+      .filter((area) => area.matched)
+      .map((area) => areaToItem(area, byId));
+  });
 
-  useEffect(() => {
-    if (selected && !items.some((item) => item.id === selected.id)) {
-      setItems((current) => [selected, ...current]);
-    }
-  }, [selected]);
-
-  const search = (text) => {
-    if (timer.current) {
-      clearTimeout(timer.current);
-    }
-    if (!text || text.trim().length < 2) {
-      return;
-    }
-    timer.current = setTimeout(() => {
-      searchAreas(text, "active")
-        .then((areas) => {
-          const byId = {};
-          (areas || []).forEach((area) => {
-            byId[area.id] = area;
-          });
-          const options = (areas || [])
-            .filter((area) => area.matched)
-            .map((area) => areaToItem(area, byId));
-          setItems(
-            selected && !options.some((item) => item.id === selected.id)
-              ? [selected, ...options]
-              : options,
-          );
-        })
-        .catch(() => setItems(selected ? [selected] : []));
-    }, 300);
-  };
-
-  return (
-    <ComboBox
-      id={id}
-      titleText={titleText}
-      placeholder={placeholder}
-      helperText={helperText}
-      invalid={invalid}
-      invalidText={invalidText}
-      disabled={disabled}
-      items={items}
-      itemToString={(item) => (item ? item.text || item.name : "")}
-      itemToElement={(item) =>
-        item ? (
-          <span>
-            {item.text || item.name}
-            {item.sub ? (
-              <span className="cds--label"> · {item.sub}</span>
-            ) : null}
-          </span>
-        ) : null
-      }
-      selectedItem={
-        selected
-          ? items.find((item) => item.id === selected.id) || selected
-          : null
-      }
-      onInputChange={search}
-      onChange={({ selectedItem }) => onChange(selectedItem || null)}
-    />
-  );
-};
+const LocationComboBox = (props) => (
+  <SearchComboBox {...props} search={searchActiveAreas} />
+);
 
 export default LocationComboBox;

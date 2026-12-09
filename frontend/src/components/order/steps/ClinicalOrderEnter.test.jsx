@@ -48,6 +48,9 @@ const { orderContextValue, programSectionProps, configurationValue } =
       stagedAttachments: [],
       setStagedAttachments: vi.fn(),
       attachmentsVersion: 0,
+      orderSession: "session-1",
+      externalOrder: null,
+      keepExternalOrder: vi.fn(),
     },
     programSectionProps: vi.fn(),
   }));

@@ -376,7 +376,7 @@ const VectorOrderEnter = () => {
           seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
-          restoreRemembered={!externalOrder.loaded}
+          restoreRemembered={isNewOrder && !externalOrder.loaded}
         />
 
         {/* Program Selection */}
