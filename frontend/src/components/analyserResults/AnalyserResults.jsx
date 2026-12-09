@@ -52,6 +52,8 @@ const REVIEWABLE_HOLDS = ["awaiting_specimen", "awaiting_placement"];
 const LEFT_IN_REVIEW_GUIDANCE = {
   awaiting_placement: "analyzer.results.save.leftInReview.placement",
   awaiting_specimen: "analyzer.results.save.leftInReview.specimen",
+  unknown_analyzer_result_value:
+    "analyzer.results.save.leftInReview.unknownValue",
 };
 
 const readJson = async (response) => {
@@ -60,6 +62,31 @@ const readJson = async (response) => {
   } catch {
     return null;
   }
+};
+
+const DECISION_FIELDS = ["isAccepted", "isRejected", "isDeleted"];
+
+/**
+ * The edits a reread restores after a save. A read-only copy carries its
+ * test's decision only while it is a copy; the save can release it as a
+ * reading of its own (OGC-1667), which then loads undecided, as the server
+ * sent it.
+ */
+export const editsToRestoreAfterSave = (edits, savedRows) => {
+  const copies = new Set(
+    savedRows.filter((row) => row.readOnly).map((row) => String(row.id)),
+  );
+  return Object.fromEntries(
+    Object.entries(edits)
+      .map(([id, fields]) => {
+        const kept = { ...fields };
+        if (copies.has(id)) {
+          DECISION_FIELDS.forEach((field) => delete kept[field]);
+        }
+        return [id, kept];
+      })
+      .filter(([, fields]) => Object.keys(fields).length > 0),
+  );
 };
 
 export const buildAnalyzerResultsRedirectUrl = (analyzerId) => {
@@ -357,9 +384,13 @@ const AnalyserResults = (props) => {
         message = intl.formatMessage({ id: "validation.save.success" });
         kind = NotificationKinds.success;
       }
-      props.refreshResults?.(Number(props.results?.paging?.currentPage) || 1, {
-        ...draftEdits.current,
-      });
+      props.refreshResults?.(
+        Number(props.results?.paging?.currentPage) || 1,
+        editsToRestoreAfterSave(
+          draftEdits.current,
+          props.results?.resultList ?? [],
+        ),
+      );
     } else {
       const detail = await response.text().catch(() => "");
       if (detail) {

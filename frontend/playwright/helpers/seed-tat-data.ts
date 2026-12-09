@@ -299,7 +299,7 @@ export function serverOrderDates(configProps: {
   ) {
     throw new Error(
       `open-configuration-properties reported the date "${today}" and the ` +
-        `time "${time}"; createSampleOrder needs both, as DD/MM/YYYY or ` +
+        `time "${time}"; an order seed needs both, as DD/MM/YYYY or ` +
         "MM/DD/YYYY and HH:MM, to date the order the way the server does.",
     );
   }
@@ -334,10 +334,10 @@ export async function createSampleOrder(
   const providerPersonId = config.providerPersonId || "9000002";
   const referringSiteId = config.referringSiteId || "9000100";
 
-  // Navigate to Add Order page so the browser has the right session
-  // context. The fetch() below runs inside the browser, same as the
-  // React UI.
-  await page.goto("/SamplePatientEntry", {
+  // Open the app so the browser has the session the requests below use.
+  // The home page, not an order form: the order form generates a lab
+  // number as it opens.
+  await page.goto("/", {
     waitUntil: "domcontentloaded",
     timeout: 15_000,
   });

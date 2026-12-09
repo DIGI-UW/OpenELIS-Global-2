@@ -20,7 +20,13 @@ import {
   Select,
   SelectItem,
 } from "@carbon/react";
-import { Scan, Checkmark, CloudDownload, View } from "@carbon/icons-react";
+import {
+  ArrowRight,
+  Scan,
+  Checkmark,
+  CloudDownload,
+  View,
+} from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   getFromOpenElisServerV2,
@@ -34,6 +40,47 @@ import ShipmentNavigation from "./ShipmentNavigation";
 import "./ReceptionWorkflow.css";
 
 import useInAppNavigation from "../common/useInAppNavigation";
+import {
+  externalOrderEntryPath,
+  prepareSamplesPath,
+} from "../order/externalOrder";
+
+/**
+ * Where a specimen the box declares stands: no order here for it, an order
+ * awaiting acceptance, or an order already entered whose samples are not
+ * prepared yet, so nothing can go in the box. The lab number of that order is
+ * written under its tag, where a tag would cut it short.
+ */
+const ExpectedSpecimenStatus = ({ specimen }) => {
+  if (specimen.status === "UNRESOLVED") {
+    return (
+      <Tag type="red">
+        <FormattedMessage id="shipment.reception.unresolved" />
+      </Tag>
+    );
+  }
+  if (specimen.status === "ENTERED") {
+    return (
+      <>
+        <Tag type="purple">
+          <FormattedMessage id="shipment.reception.samplesNotPrepared" />
+        </Tag>
+        <div className="expected-specimen-lab-number">
+          <FormattedMessage
+            id="shipment.reception.enteredAs"
+            values={{ labNumber: specimen.labNumber }}
+          />
+        </div>
+      </>
+    );
+  }
+  return (
+    <Tag type="blue">
+      <FormattedMessage id="shipment.reception.awaitingAcceptance" />
+    </Tag>
+  );
+};
+
 const ReceptionWorkflow = () => {
   const intl = useIntl();
   const navigate = useInAppNavigation();
@@ -217,13 +264,20 @@ const ReceptionWorkflow = () => {
       );
     });
 
+  /**
+   * Opens the specimen's electronic order, filled in, on Enter Order. Once the
+   * order's samples are prepared, scanning the box again links them to it.
+   */
   const handleAcceptSpecimen = (specimen) => {
-    // Open the pre-filled sample-entry form; re-scanning after save links the sample to the box.
-    navigate(
-      `/SamplePatientEntry?ID=${encodeURIComponent(
-        specimen.externalOrderNumber,
-      )}`,
-    )();
+    navigate(externalOrderEntryPath(specimen.externalOrderNumber))();
+  };
+
+  /**
+   * Opens Prepare Samples for the order already entered for the specimen: its
+   * samples are made there, and only then can the box be linked to them.
+   */
+  const handlePrepareSpecimen = (specimen) => {
+    navigate(prepareSamplesPath(specimen.labNumber))();
   };
 
   const handleSampleStatusChange = (sampleKey, status) => {
@@ -814,15 +868,7 @@ const ReceptionWorkflow = () => {
                         </TableCell>
                         <TableCell>{specimen.externalOrderNumber}</TableCell>
                         <TableCell>
-                          {specimen.status === "UNRESOLVED" ? (
-                            <Tag type="red">
-                              <FormattedMessage id="shipment.reception.unresolved" />
-                            </Tag>
-                          ) : (
-                            <Tag type="blue">
-                              <FormattedMessage id="shipment.reception.awaitingAcceptance" />
-                            </Tag>
-                          )}
+                          <ExpectedSpecimenStatus specimen={specimen} />
                         </TableCell>
                         <TableCell>
                           {specimen.status === "PENDING" && (
@@ -833,6 +879,16 @@ const ReceptionWorkflow = () => {
                               onClick={() => handleAcceptSpecimen(specimen)}
                             >
                               <FormattedMessage id="shipment.reception.acceptSample" />
+                            </Button>
+                          )}
+                          {specimen.status === "ENTERED" && (
+                            <Button
+                              size="sm"
+                              kind="tertiary"
+                              renderIcon={ArrowRight}
+                              onClick={() => handlePrepareSpecimen(specimen)}
+                            >
+                              <FormattedMessage id="shipment.reception.prepareSamples" />
                             </Button>
                           )}
                         </TableCell>

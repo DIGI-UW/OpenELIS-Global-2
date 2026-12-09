@@ -1,7 +1,7 @@
 import ReagentLotPicker, { formatReagentLotConflict } from "./ReagentLotPicker";
 import ReagentUsageHistory from "./ReagentUsageHistory";
 import CaseAstRunQc from "./CaseAstRunQc";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
@@ -71,6 +71,7 @@ export default function CaseAstWorkspace({
   onEntryActionConsumed,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const canListAnalyzers = [
     Roles.ANALYSER_IMPORT,
@@ -185,7 +186,7 @@ export default function CaseAstWorkspace({
       analyzerInstrumentId: run?.analyzerInstrumentId,
       analyzerCardId: "",
       awaitAnalyzerResults: false,
-      interpretation: "RESISTANT",
+      interpretation: "",
       reason: "",
     });
   };
@@ -302,6 +303,8 @@ export default function CaseAstWorkspace({
     draft &&
     ((draft.adjustPanel && !draft.orderedAntibioticIds?.length) ||
       (needsReason && !draft.reason.trim()) ||
+      (["override", "resolve"].includes(draft.action) &&
+        !draft.interpretation) ||
       (draft.action === "reading" &&
         (draft.rawValue === "" ||
           !Number.isFinite(Number(draft.rawValue)) ||
@@ -367,7 +370,7 @@ export default function CaseAstWorkspace({
                 <AccordionItem
                   key={run.id}
                   data-testid={`ast-run-${run.id}`}
-                  title={`${t(`run.${run.status}`)} · ${t(`technique.${run.technique}`)} · ${labTimestamp(intl, run.startedAt)}`}
+                  title={`${t(`run.${run.status}`)} · ${t(`technique.${run.technique}`)} · ${labTimestamp(run.startedAt)}`}
                   open
                 >
                   <Stack gap={4}>
@@ -702,7 +705,7 @@ export default function CaseAstWorkspace({
                               : {reading.rawText ?? reading.rawValue}{" "}
                               {reading.units} ·{" "}
                               {t(`interpretation.${reading.interpretation}`)} ·{" "}
-                              {labTimestamp(intl, reading.createdAt)}
+                              {labTimestamp(reading.createdAt)}
                             </p>
                             {reading.overrideHistory.map((event) => (
                               <p key={event.id}>
@@ -777,7 +780,7 @@ export default function CaseAstWorkspace({
                       action: "resolve",
                       antibioticId: drug.antibioticId,
                       evidenceFingerprint: drug.evidenceFingerprint,
-                      interpretation: "RESISTANT",
+                      interpretation: "",
                       reason: "",
                     });
                   }}
@@ -908,7 +911,7 @@ export default function CaseAstWorkspace({
                   />
                   <SelectItem
                     value="NON_MENINGITIS"
-                    text={t("clinicalContext.neither")}
+                    text={t("clinicalContext.NON_MENINGITIS")}
                   />
                   <SelectItem
                     value="NOT_STATED"
@@ -1112,12 +1115,19 @@ export default function CaseAstWorkspace({
             {["override", "resolve"].includes(draft.action) && (
               <Select
                 id="ast-interpretation"
-                labelText={t("interpretation")}
+                {...requiredProps()}
+                labelText={
+                  <>
+                    {t("interpretation")}
+                    <RequiredMarker />
+                  </>
+                }
                 value={draft.interpretation}
                 onChange={(e) =>
                   setDraft({ ...draft, interpretation: e.target.value })
                 }
               >
+                <SelectItem value="" text={t("choose")} />
                 {(draft.action === "resolve"
                   ? ["SUSCEPTIBLE", "RESISTANT"]
                   : ["SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"]

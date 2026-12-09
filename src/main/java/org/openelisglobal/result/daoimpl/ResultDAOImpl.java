@@ -19,6 +19,7 @@ import jakarta.persistence.FlushModeType;
 import java.lang.reflect.InvocationTargetException;
 import java.sql.Date;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.apache.commons.beanutils.PropertyUtils;
@@ -114,6 +115,34 @@ public class ResultDAOImpl extends BaseDAOImpl<Result, String> implements Result
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in Result getResultByAnalysis()", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getReplaceableInstrumentResultIds(String analysisId, Collection<Long> exceptRunIds) {
+        try {
+            List<?> ids = entityManager.unwrap(Session.class).createNativeQuery("SELECT CAST(r.id AS VARCHAR)"
+                    + " FROM clinlims.result r JOIN clinlims.result_run run ON run.id = r.run_id"
+                    + " WHERE r.analysis_id = CAST(:analysisId AS NUMERIC) AND run.source = 'ANALYZER'"
+                    + " AND r.run_id NOT IN (:exceptRunIds)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.result child WHERE child.parent_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.analysis reflex WHERE reflex.parent_result_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.critical_callback c WHERE c.result_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.result_inventory i WHERE i.result_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.result_calculation c WHERE c.result_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.test_result_map m WHERE m.result_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.client_results_view v WHERE v.result_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.micro_case_analysis a"
+                    + " WHERE a.projected_result_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.micro_report_version_source s WHERE s.result_id = r.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM clinlims.vector_molecular_record v"
+                    + " WHERE v.linked_result_id = r.id) ORDER BY r.id").setParameter("analysisId", analysisId)
+                    .setParameterList("exceptRunIds", exceptRunIds).list();
+            return ids.stream().map(String::valueOf).toList();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in Result getReplaceableInstrumentResultIds()", e);
         }
     }
 

@@ -147,7 +147,8 @@ public class MicroPatientReportService {
                 rows.add(new MicroPatientReportForm.Susceptibility(antibiotic.getId(), antibiotic.getDisplayName(),
                         reading.getId(), run.getId(), reading.getRawText(), reading.getUnits(),
                         MicroAstReportChoiceService.interpretation(reading), standard.getAuthority(),
-                        run.getBreakpointVersion(), reading.getMatchedBy(), run.getClinicalContext()));
+                        run.getBreakpointVersion(), reading.getMatchedBy(), run.getClinicalContext(),
+                        reading.getOverrideInterpretation() != null && reading.getOverrideRuleId() == null));
                 agent.map(MicroAstRunAntibiotic::getReportRuleId).flatMap(reportingRules::get)
                         .map(rule -> rule.noteFor(MicroAstReportChoiceService.interpretation(reading)))
                         .ifPresent(text -> form.notes
@@ -157,7 +158,7 @@ public class MicroPatientReportService {
             form.validatedResults += rows.size();
             form.isolates.add(new MicroPatientReportForm.Isolate(isolate.getId(), isolate.getIsolateLabel(),
                     organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,
-                    selectedReadings.size()));
+                    choices.getValidatedAntibioticIds(isolate.getId()).size()));
         }
         form.classification = dst.evaluate(caseId).classification;
         form.notes.addAll(0,

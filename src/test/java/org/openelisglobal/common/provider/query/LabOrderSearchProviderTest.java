@@ -1,10 +1,17 @@
 package org.openelisglobal.common.provider.query;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.rest.client.api.IGenericClient;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.Identifier;
@@ -18,10 +25,14 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.services.StatusService.ExternalOrderStatus;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
+import org.openelisglobal.dataexchange.order.ElectronicOrderRequests;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
+import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 public class LabOrderSearchProviderTest extends BaseWebContextSensitiveTest {
@@ -240,6 +251,109 @@ public class LabOrderSearchProviderTest extends BaseWebContextSensitiveTest {
                 xmlStr.contains("<crosstest>"));
         assertFalse("sampleTypes must not be empty for a resolved order. XML was: " + xmlStr,
                 xmlStr.contains("<sampleTypes></sampleTypes>"));
+    }
+
+    private static final String EMR_ORDERS = "http://example-emr.org/lab-order";
+    private static final String ORDER = "QA1239-R88B";
+
+    private static ServiceRequest request(String id, String orderNumber, String specimenId) {
+        ServiceRequest request = new ServiceRequest();
+        request.setId(id);
+        request.addIdentifier(new Identifier().setSystem(EMR_ORDERS).setValue(orderNumber));
+        if (specimenId != null) {
+            request.addSpecimen(new Reference("Specimen/" + specimenId));
+        }
+        return request;
+    }
+
+    private static Specimen specimen(String id) {
+        Specimen specimen = new Specimen();
+        specimen.setId(id);
+        return specimen;
+    }
+
+    private static Bundle bundle(org.hl7.fhir.r4.model.Resource... resources) {
+        Bundle bundle = new Bundle();
+        for (org.hl7.fhir.r4.model.Resource resource : resources) {
+            bundle.addEntry().setResource(resource);
+        }
+        return bundle;
+    }
+
+    private static ElectronicOrder importedFrom(String... requestIds) {
+        Task task = new Task();
+        task.setId("d441d11f");
+        for (String requestId : requestIds) {
+            task.addBasedOn(new Reference("ServiceRequest/" + requestId));
+        }
+        ElectronicOrder order = new ElectronicOrder();
+        order.setExternalId(ORDER);
+        order.setType(ElectronicOrderType.FHIR);
+        order.setData(FhirContext.forR4Cached().newJsonParser().encodeResourceToString(task));
+        return order;
+    }
+
+    private LabOrderSearchProvider storeAnswering(Map<String, Bundle> byIdentifier, Map<String, Bundle> byId) {
+        LabOrderSearchProvider store = new LabOrderSearchProvider();
+        store.orderRequests = new ElectronicOrderRequests() {
+            @Override
+            protected Bundle requestsWithIdentifier(IGenericClient client, String orderNumber) {
+                return byIdentifier.getOrDefault(orderNumber, new Bundle());
+            }
+
+            @Override
+            protected Bundle requestsWithId(IGenericClient client, String requestId) {
+                return byId.getOrDefault(requestId, new Bundle());
+            }
+        };
+        return store;
+    }
+
+    private static String requestId(LabOrderSearchProvider provider) {
+        ServiceRequest found = (ServiceRequest) ReflectionTestUtils.getField(provider, "serviceRequest");
+        return found == null ? null : found.getIdElement().getIdPart();
+    }
+
+    private static String specimenId(LabOrderSearchProvider provider) {
+        Specimen found = (Specimen) ReflectionTestUtils.getField(provider, "specimen");
+        return found == null ? null : found.getIdElement().getIdPart();
+    }
+
+    @Test
+    public void anOrderNumberThatIsNotTheRequestIdOpensWithItsRequestAndSpecimen() {
+        LabOrderSearchProvider store = storeAnswering(
+                Map.of(ORDER, bundle(request("83b064f2", ORDER, "ca98d3e7"), specimen("ca98d3e7"))), Map.of());
+
+        store.resolveRequest(null, ORDER, importedFrom("83b064f2"));
+
+        assertEquals("83b064f2", requestId(store));
+        assertEquals("ca98d3e7", specimenId(store));
+    }
+
+    @Test
+    public void anOrderWhoseRequestCannotBeReadAnswersAMessageInsteadOfFailing() {
+        List<ElectronicOrder> eOrders = List.of(importedFrom("gone"));
+        LabOrderSearchProvider store = storeAnswering(Map.of(), Map.of());
+        store.resolveRequest(null, ORDER, eOrders.get(0));
+        assertNull(requestId(store));
+        ReflectionTestUtils.setField(store, "eOrders", eOrders);
+        ReflectionTestUtils.setField(store, "eOrder", eOrders.get(0));
+        ReflectionTestUtils.setField(store, "eOrderStatus", ExternalOrderStatus.Entered);
+
+        String result = ReflectionTestUtils.invokeMethod(store, "createSearchResultXML", ORDER, new StringBuilder());
+
+        assertEquals("Request Not Found", result);
+    }
+
+    @Test
+    public void anUnreadableRequestIsExplainedInTheReadersLanguage() {
+        LocaleContextHolder.setLocale(Locale.FRENCH);
+        try {
+            assertEquals("La demande de cette ordonnance n'a pas pu être lue depuis l'entrepôt FHIR.",
+                    MessageUtil.getMessage("electronic.order.message.requestNotFound"));
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     private Task buildMinimalTask() {

@@ -498,10 +498,10 @@ public class ResultUtil {
                 continue;
             }
             String testId = analysisService.getTest(analysis).getId();
-            Set<String> componentsWithResult = new HashSet<>();
+            Map<String, String> componentResults = new HashMap<>();
             for (Result stored : resultService.getResultsByAnalysis(analysis)) {
                 if (stored.getParentResult() == null && !GenericValidator.isBlankOrNull(stored.getValue())) {
-                    componentsWithResult.add(scope.componentIdOf(stored));
+                    componentResults.put(scope.componentIdOf(stored), stored.getValue());
                 }
             }
             for (TestResultItem item : actionDataSet.getModifiedItems()) {
@@ -512,12 +512,12 @@ public class ResultUtil {
                         ? scope.primaryComponentId(testId)
                         : item.getTestResultComponentId();
                 if (noResults(item.getShadowResultValue(), item.getMultiSelectResultValues(), item.getResultType())) {
-                    componentsWithResult.remove(componentId);
+                    componentResults.remove(componentId);
                 } else {
-                    componentsWithResult.add(componentId);
+                    componentResults.put(componentId, item.getShadowResultValue());
                 }
             }
-            if (!componentService.getRequiredComponentsWithoutResult(testId, componentsWithResult).isEmpty()) {
+            if (!componentService.getRequiredComponentsWithoutResult(testId, componentResults).isEmpty()) {
                 analysis.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
             }
         }

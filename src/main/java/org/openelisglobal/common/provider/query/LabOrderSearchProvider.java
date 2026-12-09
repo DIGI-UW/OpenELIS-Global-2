@@ -27,8 +27,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
-import org.hl7.fhir.r4.model.Bundle;
-import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.ContactPoint;
 import org.hl7.fhir.r4.model.ContactPoint.ContactPointSystem;
@@ -49,6 +47,7 @@ import org.openelisglobal.common.util.XMLUtil;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
+import org.openelisglobal.dataexchange.order.ElectronicOrderRequests;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -92,6 +91,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
     private TypeOfSampleService typeOfSampleService = SpringContext.getBean(TypeOfSampleService.class);
     private FhirPersistanceService fhirPersistanceService = SpringContext.getBean(FhirPersistanceService.class);
     private OrganizationService organizationService = SpringContext.getBean(OrganizationService.class);
+    ElectronicOrderRequests orderRequests = new ElectronicOrderRequests();
 
     private Map<TypeOfSample, PanelTestLists> typeOfSampleMap;
     private Map<Panel, List<TypeOfSample>> panelSampleTypesMap;
@@ -114,6 +114,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
     private static final String NOT_FOUND = "Not Found";
     private static final String CANCELED = "Canceled";
     private static final String REALIZED = "Realized";
+    private static final String REQUEST_NOT_FOUND = "Request Not Found";
     private static final String PROVIDER_ID = "id";
     private static final String PROVIDER_PERSON_ID = "personId";
     private static final String PROVIDER_FIRST_NAME = "firstName";
@@ -140,34 +141,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
 
             IGenericClient localFhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
 
-            for (String remotePath : fhirConfig.getRemoteStorePaths()) {
-                Bundle srBundle = (Bundle) localFhirClient.search().forResource(ServiceRequest.class)
-                        .where(ServiceRequest.RES_ID.exactly().code(orderNumber))
-                        .include(ServiceRequest.INCLUDE_SPECIMEN).execute();
-                for (BundleEntryComponent bundleComponent : srBundle.getEntry()) {
-                    if (bundleComponent.hasResource()
-                            && ResourceType.ServiceRequest.equals(bundleComponent.getResource().getResourceType())) {
-                        serviceRequest = (ServiceRequest) bundleComponent.getResource();
-                    }
-                    if (bundleComponent.hasResource()
-                            && ResourceType.Specimen.equals(bundleComponent.getResource().getResourceType())) {
-                        specimen = (Specimen) bundleComponent.getResource();
-                    }
-                }
-                srBundle = (Bundle) localFhirClient.search().forResource(ServiceRequest.class)
-                        .where(ServiceRequest.IDENTIFIER.exactly().systemAndIdentifier(remotePath, orderNumber))
-                        .include(ServiceRequest.INCLUDE_SPECIMEN).execute();
-                for (BundleEntryComponent bundleComponent : srBundle.getEntry()) {
-                    if (bundleComponent.hasResource()
-                            && ResourceType.ServiceRequest.equals(bundleComponent.getResource().getResourceType())) {
-                        serviceRequest = (ServiceRequest) bundleComponent.getResource();
-                    }
-                    if (bundleComponent.hasResource()
-                            && ResourceType.Specimen.equals(bundleComponent.getResource().getResourceType())) {
-                        specimen = (Specimen) bundleComponent.getResource();
-                    }
-                }
-            }
+            resolveRequest(localFhirClient, orderNumber, eOrder);
             if (serviceRequest != null) {
                 LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
                         "found matching serviceRequest " + serviceRequest.getIdElement().getIdPart());
@@ -196,7 +170,10 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             // .where(Task.BASED_ON.hasAnyOfIds(serviceRequest.getId()))//
             // .returnBundle(Bundle.class)//
             // .execute().getEntryFirstRep().getResource();
-            task = fhirPersistanceService.getTaskBasedOnServiceRequest(orderNumber).orElseThrow();
+            if (serviceRequest != null) {
+                task = fhirPersistanceService.getTaskBasedOnServiceRequest(serviceRequest.getIdElement().getIdPart())
+                        .or(() -> fhirPersistanceService.getTaskBasedOnServiceRequest(orderNumber)).orElse(null);
+            }
 
             if (task != null) {
                 LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
@@ -205,7 +182,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                 LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest", "no matching task");
             }
 
-            if (!GenericValidator
+            if (task != null && !GenericValidator
                     .isBlankOrNull(task.getRestriction().getRecipientFirstRep().getReferenceElement().getIdPart())) {
                 try {
                     referringOrganization = localFhirClient.read() //
@@ -219,7 +196,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                 }
             }
 
-            if (!GenericValidator
+            if (serviceRequest != null && !GenericValidator
                     .isBlankOrNull(serviceRequest.getLocationReferenceFirstRep().getReferenceElement().getIdPart())) {
                 try {
                     location = localFhirClient.read() //
@@ -233,7 +210,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                 }
             }
 
-            if (!GenericValidator.isBlankOrNull(task.getOwner().getReferenceElement().getIdPart())
+            if (task != null && !GenericValidator.isBlankOrNull(task.getOwner().getReferenceElement().getIdPart())
                     && task.getOwner().getReference().contains(ResourceType.Practitioner.toString())) {
                 try {
                     requesterPerson = localFhirClient.read() //
@@ -247,7 +224,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                 }
             }
 
-            if (requesterPerson == null) {
+            if (requesterPerson == null && serviceRequest != null) {
                 if (!GenericValidator.isBlankOrNull(serviceRequest.getRequester().getReferenceElement().getIdPart())
                         && serviceRequest.getRequester().getReference()
                                 .contains(ResourceType.Practitioner.toString())) {
@@ -273,7 +250,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                             .withId(specimen.getCollection().getCollector().getReferenceElement().getIdPart()) //
                             .execute();
                     LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                            "found matching collector " + requesterPerson.getIdElement().getIdPart());
+                            "found matching collector " + collector.getIdElement().getIdPart());
                 } catch (ResourceNotFoundException e) {
                     LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching collector");
                 }
@@ -291,11 +268,35 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                 result = MessageUtil.getMessage("electronic.order.message.canceled");
             } else if (result.equals(REALIZED)) {
                 result = MessageUtil.getMessage("electronic.order.message.realized");
+            } else if (result.equals(REQUEST_NOT_FOUND)) {
+                result = MessageUtil.getMessage("electronic.order.message.requestNotFound");
             }
             result += "\n\n" + MessageUtil.getMessage("electronic.order.message.suggestion");
             xml.append("empty");
         }
         ajaxServlet.sendData(xml.toString(), result, request, response);
+    }
+
+    /**
+     * Finds the ServiceRequest behind the electronic order, with its specimen,
+     * through {@link ElectronicOrderRequests}.
+     */
+    void resolveRequest(IGenericClient localFhirClient, String orderNumber, ElectronicOrder order) {
+        orderRequests.find(localFhirClient, orderNumber, order).ifPresent(found -> {
+            serviceRequest = found.request();
+            specimen = found.specimen();
+        });
+    }
+
+    private Provider providerForFhirId(String fhirId) {
+        if (GenericValidator.isBlankOrNull(fhirId)) {
+            return null;
+        }
+        try {
+            return providerService.getProviderByFhirId(UUID.fromString(fhirId));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private String createSearchResultXML(String orderNumber, StringBuilder xml) {
@@ -308,6 +309,8 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             return REALIZED;
         } else if (eOrders.isEmpty()) {
             return NOT_FOUND;
+        } else if (serviceRequest == null) {
+            return REQUEST_NOT_FOUND;
         }
 
         patientGuid = getPatientGuid(eOrder);
@@ -366,7 +369,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             organization = organizationService
                     .getOrganizationByFhirId(referringOrganization.getIdElement().getIdPart());
         }
-        if (organization == null && task.getLocation() != null) {
+        if (organization == null && task != null && task.getLocation() != null) {
             organization = organizationService
                     .getOrganizationByFhirId(task.getLocation().getReferenceElement().getIdPart());
         }
@@ -406,8 +409,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                     requesterValuesMap.put(PROVIDER_FAX, contact.getValue());
                 }
             }
-            Provider provider = providerService
-                    .getProviderByFhirId(UUID.fromString(requesterPerson.getIdElement().getIdPart()));
+            Provider provider = providerForFhirId(requesterPerson.getIdElement().getIdPart());
             if (provider != null) {
                 requesterValuesMap.put(PROVIDER_ID, provider.getId());
                 requesterValuesMap.put(PROVIDER_PERSON_ID, provider.getPerson().getId());
@@ -415,8 +417,8 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             requesterValuesMap.put(PROVIDER_LAST_NAME, requesterPerson.getNameFirstRep().getFamily());
             requesterValuesMap.put(PROVIDER_FIRST_NAME, requesterPerson.getNameFirstRep().getGivenAsSingleString());
         } else {
-            Provider provider = providerService
-                    .getProviderByFhirId(UUID.fromString(task.getOwner().getReferenceElement().getIdPart()));
+            Provider provider = task == null ? null
+                    : providerForFhirId(task.getOwner().getReferenceElement().getIdPart());
             if (provider != null) {
                 requesterValuesMap.put(PROVIDER_ID, provider.getId());
                 requesterValuesMap.put(PROVIDER_PERSON_ID, provider.getPerson().getId());

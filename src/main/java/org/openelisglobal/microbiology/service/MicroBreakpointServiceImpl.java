@@ -193,7 +193,7 @@ public class MicroBreakpointServiceImpl implements MicroBreakpointService {
                 && rule.getSiteOfInfection().toLowerCase(Locale.ROOT).contains("urinary tract");
     }
 
-    private static final int NO_LEVEL = 99;
+    static final int NO_LEVEL = 99;
 
     /** WHONET's site preference; a rule naming several sites takes its best one. */
     private static final List<String> SITE_ORDER = List.of("non-meningitis", "non-endocarditis", "parenteral", "",
@@ -215,15 +215,18 @@ public class MicroBreakpointServiceImpl implements MicroBreakpointService {
     /** Only the closest level counts; valueless rules there hide a wider one. */
     static boolean hasBreakpoint(List<MicroBreakpointRule> rules, MicroWhonetOrganism organism) {
         int closest = rules.stream().mapToInt(rule -> level(rule, organism)).min().orElse(NO_LEVEL);
-        return closest < NO_LEVEL && rules.stream().anyMatch(rule -> level(rule, organism) == closest
-                && rule.getSusceptibleValue() != null && rule.getResistantValue() != null);
+        return closest < NO_LEVEL && rules.stream()
+                .anyMatch(rule -> level(rule, organism) == closest && rule.getSusceptibleValue() != null);
     }
 
     /** Lower is more specific; NO_LEVEL when the rule is not for this organism. */
     private static int level(MicroBreakpointRule rule, MicroWhonetOrganism organism) {
-        String code = rule.getOrganismCode();
+        return level(rule.getOrganismCodeType(), rule.getOrganismCode(), organism);
+    }
+
+    static int level(String codeType, String code, MicroWhonetOrganism organism) {
         boolean anaerobe = organism.getAnaerobe() != null;
-        return switch (rule.getOrganismCodeType()) {
+        return switch (codeType) {
         case "SEROVAR_GROUP" -> same(code, organism.getSerovarGroup()) ? 1 : NO_LEVEL;
         case "WHONET_ORG_CODE" -> same(code, organism.getWhonetOrgCode()) ? 2 : NO_LEVEL;
         case "SPECIES_GROUP" -> same(code, organism.getSpeciesGroup()) ? 3 : NO_LEVEL;

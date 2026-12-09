@@ -2,6 +2,7 @@ package org.openelisglobal.analyzerresults.service;
 
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -35,17 +36,17 @@ public class AnalyzerHeldResultServiceTest {
 
         service.dismiss("9001", "17");
 
-        verify(analyzerResultsService).delete("9001", "17");
+        verify(analyzerResultsService).removeFromReview(List.of(held), "17");
     }
 
     @Test
     public void aResultHeldForPlacementIsDismissedToo() {
-        when(analyzerResultsService.get("9003"))
-                .thenReturn(row("9003", false, AnalyzerResults.IMPORT_ISSUE_AWAITING_PLACEMENT));
+        AnalyzerResults held = row("9003", false, AnalyzerResults.IMPORT_ISSUE_AWAITING_PLACEMENT);
+        when(analyzerResultsService.get("9003")).thenReturn(held);
 
         service.dismiss("9003", "17");
 
-        verify(analyzerResultsService).delete("9003", "17");
+        verify(analyzerResultsService).removeFromReview(List.of(held), "17");
     }
 
     @Test
@@ -54,7 +55,7 @@ public class AnalyzerHeldResultServiceTest {
 
         assertThrows(IllegalStateException.class, () -> service.dismiss("9002", "17"));
 
-        verify(analyzerResultsService, never()).delete(any(String.class), any(String.class));
+        verify(analyzerResultsService, never()).removeFromReview(anyList(), any(String.class));
     }
 
     /**
@@ -72,10 +73,7 @@ public class AnalyzerHeldResultServiceTest {
 
         service.dismiss("9101", "17");
 
-        verify(analyzerResultsService).delete("9101", "17");
-        verify(analyzerResultsService).delete("9102", "17");
-        verify(analyzerResultsService, never()).delete("9103", "17");
-        verify(analyzerResultsService, never()).delete("9104", "17");
+        verify(analyzerResultsService).removeFromReview(List.of(main, part), "17");
     }
 
     private static AnalyzerResults rowOfTest(String id, String tube, String reason) {

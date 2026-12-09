@@ -1,7 +1,16 @@
 package org.openelisglobal.dataexchange.fhir.service;
 
 import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.parser.DataFormatException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.apache.commons.validator.GenericValidator;
+import org.hl7.fhir.r4.model.CodeableConcept;
+import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.ServiceRequest;
 import org.hl7.fhir.r4.model.Task;
@@ -17,6 +26,7 @@ import org.openelisglobal.dataexchange.order.action.IOrderPersister;
 import org.openelisglobal.dataexchange.order.action.MessagePatient;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
+import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,8 +48,10 @@ public class TaskWorker {
     private IOrderExistanceChecker existanceChecker;
     private IOrderPersister persister;
     private IStatusService statusService;
+    private ElectronicOrderService electronicOrderService;
     private List<InterpreterResults> interpretResults;
     private CheckResult checkResult;
+    private String rejectionReason;
 
     public TaskWorker(Task incomingTask, String incomingMessage, ServiceRequest incomingServiceRequest,
             Patient incomingPatient) {
@@ -88,11 +100,109 @@ public class TaskWorker {
         return checkResult;
     }
 
+    /**
+     * Why the order was refused for its content: a patient name outside the site's
+     * name rule, a test this laboratory does not offer, or patient details the
+     * order leaves out. Null when it was not refused for its content.
+     */
+    public String getRejectionReason() {
+        return rejectionReason;
+    }
+
+    /**
+     * Takes in the Task's order. An order whose patient the lab's validation
+     * refuses (a name outside the site's name rule) fails the same way on every
+     * poll, so it is answered as a rejection with the reason instead of being
+     * raised; any other failure is raised and the next poll tries again (OGC-1239).
+     */
     public TaskResult handleOrderRequest() throws IllegalStateException {
         if (interpreter == null || persister == null || existanceChecker == null) {
             throw new IllegalStateException("Interpreter, existanceChecker or persister have not been set");
         }
+        try {
+            return takeInOrder();
+        } catch (RuntimeException e) {
+            ConstraintViolationException refusal = constraintViolation(e);
+            if (refusal == null) {
+                throw e;
+            }
+            rejectionReason = describe(refusal);
+            LogEvent.logWarn(this.getClass().getSimpleName(), "handleOrderRequest",
+                    "order " + interpreter.getReferringOrderNumber() + " from Task "
+                            + (task == null ? "" : task.getIdElement().getIdPart()) + " is rejected: "
+                            + rejectionReason);
+            return TaskResult.MESSAGE_ERROR;
+        }
+    }
 
+    private static ConstraintViolationException constraintViolation(Throwable failure) {
+        Throwable cause = failure;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation) {
+                return violation;
+            }
+            cause = cause.getCause() == cause ? null : cause.getCause();
+        }
+        return null;
+    }
+
+    private static String describe(ConstraintViolationException refusal) {
+        Set<ConstraintViolation<?>> violations = refusal.getConstraintViolations();
+        if (violations == null || violations.isEmpty()) {
+            return "The order was refused: " + refusal.getMessage();
+        }
+        return "The order was refused: "
+                + violations.stream().map(TaskWorker::describe).sorted().collect(Collectors.joining("; "));
+    }
+
+    private static String describe(ConstraintViolation<?> violation) {
+        String entity = violation.getRootBeanClass() == null ? "" : violation.getRootBeanClass().getSimpleName() + " ";
+        return entity + violation.getPropertyPath() + ": " + violation.getMessage();
+    }
+
+    /**
+     * The test the request asks for, as the sender names it: its text or display
+     * with the LOINC code, so the sender can tell which of its orders the lab does
+     * not offer (OGC-1239).
+     */
+    private String requestedTest() {
+        CodeableConcept code = serviceRequest == null ? null : serviceRequest.getCode();
+        if (code == null || code.isEmpty()) {
+            return "the test requested";
+        }
+        Coding loinc = code.getCoding().stream()
+                .filter(coding -> "http://loinc.org".equalsIgnoreCase(coding.getSystem())).findFirst().orElse(null);
+        String name = !GenericValidator.isBlankOrNull(code.getText()) ? code.getText()
+                : code.getCoding().stream().map(Coding::getDisplay)
+                        .filter(display -> !GenericValidator.isBlankOrNull(display)).findFirst().orElse(null);
+        if (loinc != null && !GenericValidator.isBlankOrNull(loinc.getCode())) {
+            return name == null ? "LOINC " + loinc.getCode() : name + " (LOINC " + loinc.getCode() + ")";
+        }
+        if (name != null) {
+            return name;
+        }
+        Coding first = code.getCodingFirstRep();
+        return GenericValidator.isBlankOrNull(first.getCode()) ? "the test requested"
+                : first.getSystem() + " " + first.getCode();
+    }
+
+    /** What the order leaves out about its patient, in the sender's terms. */
+    private static String missingPatientData(List<InterpreterResults> results) {
+        List<String> missing = new ArrayList<>();
+        for (InterpreterResults result : results) {
+            switch (result) {
+            case MISSING_PATIENT_GENDER -> missing.add("the patient's sex");
+            case MISSING_PATIENT_DOB -> missing.add("the patient's date of birth");
+            case MISSING_PATIENT_IDENTIFIER -> missing.add("an identifier for the patient");
+            case MISSING_PATIENT_GUID -> missing.add("the patient's id");
+            default -> {
+            }
+            }
+        }
+        return missing.isEmpty() ? "the patient's details" : String.join(", ", missing);
+    }
+
+    private TaskResult takeInOrder() {
         interpretResults = interpreter.interpret(task, serviceRequest, patient);
         String referringOrderNumber = interpreter.getReferringOrderNumber();
         OrderType orderType = interpreter.getOrderType();
@@ -115,6 +225,10 @@ public class TaskWorker {
                             "cancelling order: " + referringOrderNumber);
                     cancelOrder(referringOrderNumber);
                     return TaskResult.OK;
+                } else if (importedFromThisTask(referringOrderNumber)) {
+                    LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
+                            "order " + referringOrderNumber + " was already imported from this Task");
+                    return TaskResult.OK;
                 } else {
                     LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                             "duplicate order found: " + referringOrderNumber);
@@ -123,7 +237,10 @@ public class TaskWorker {
             case ORDER_FOUND_INPROGRESS:
                 LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                         "order: " + referringOrderNumber + " is duplicate or already in progress");
-                return orderType == OrderType.CANCEL ? TaskResult.NON_CANCELABLE_ORDER : TaskResult.DUPLICATE_ORDER;
+                if (orderType == OrderType.CANCEL) {
+                    return TaskResult.NON_CANCELABLE_ORDER;
+                }
+                return importedFromThisTask(referringOrderNumber) ? TaskResult.OK : TaskResult.DUPLICATE_ORDER;
             case NOT_FOUND:
                 if (orderType == OrderType.CANCEL) {
                     LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
@@ -171,6 +288,7 @@ public class TaskWorker {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                     "TaskWorker:unsupported tests: " + referringOrderNumber + orderType);
             insertNewOrder(referringOrderNumber, message, patient, priority, ExternalOrderStatus.NonConforming);
+            rejectionReason = "The order was refused: this laboratory offers no test for " + requestedTest();
             return TaskResult.MESSAGE_ERROR;
         } else if (interpretResults.get(0) == InterpreterResults.MISSING_PATIENT_GUID
                 || interpretResults.get(0) == InterpreterResults.MISSING_PATIENT_DOB
@@ -179,6 +297,7 @@ public class TaskWorker {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest", "missing patient info: "
                     + interpretResults.get(0).toString() + "for" + referringOrderNumber + " " + orderType + " ");
             insertNewOrder(referringOrderNumber, message, patient, priority, ExternalOrderStatus.NonConforming);
+            rejectionReason = "The order was refused: it does not give " + missingPatientData(interpretResults);
             return TaskResult.MESSAGE_ERROR;
         } else {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest", "undetermined issue: "
@@ -186,6 +305,49 @@ public class TaskWorker {
             insertNewOrder(referringOrderNumber, message, patient, priority, ExternalOrderStatus.NonConforming);
             return TaskResult.MESSAGE_ERROR;
         }
+    }
+
+    /**
+     * Whether an order with this number was imported from this very Task. A Task
+     * the lab imported but could not acknowledge (the sender's store refused the
+     * status update) is polled again; it is the same order, so it is acknowledged
+     * as accepted instead of being rejected as a duplicate of itself.
+     */
+    private boolean importedFromThisTask(String referringOrderNumber) {
+        String taskId = task == null ? null : task.getIdElement().getIdPart();
+        if (GenericValidator.isBlankOrNull(taskId) || GenericValidator.isBlankOrNull(referringOrderNumber)) {
+            return false;
+        }
+        for (ElectronicOrder existing : getElectronicOrderService()
+                .getElectronicOrdersByExternalId(referringOrderNumber)) {
+            if (taskId.equals(storedTaskId(existing))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String storedTaskId(ElectronicOrder existing) {
+        if (existing.getType() != ElectronicOrderType.FHIR || GenericValidator.isBlankOrNull(existing.getData())) {
+            return null;
+        }
+        try {
+            return FhirContext.forR4Cached().newJsonParser().parseResource(Task.class, existing.getData())
+                    .getIdElement().getIdPart();
+        } catch (DataFormatException | ClassCastException e) {
+            return null;
+        }
+    }
+
+    private ElectronicOrderService getElectronicOrderService() {
+        if (electronicOrderService == null) {
+            electronicOrderService = SpringContext.getBean(ElectronicOrderService.class);
+        }
+        return electronicOrderService;
+    }
+
+    public void setElectronicOrderService(ElectronicOrderService electronicOrderService) {
+        this.electronicOrderService = electronicOrderService;
     }
 
     private void cancelOrder(String referringOrderNumber) {

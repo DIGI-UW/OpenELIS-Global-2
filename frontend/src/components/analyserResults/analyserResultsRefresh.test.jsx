@@ -319,6 +319,37 @@ describe("Analyzer results worklist", () => {
     expect(document.getElementById("resultList5.isAccepted")).toBeChecked();
   });
 
+  // OGC-1667: a read-only copy carries its test's decision only while it is a
+  // copy. A save can release it as a reading of its own, which must load as the
+  // server sent it, not ticked by the decision on the reading that was saved.
+  it("shows a later reading a save released as the server sent it, unticked", async () => {
+    worklist = {
+      resultList: [
+        row(4),
+        { ...row(4), id: "9", result: "16", readOnly: true },
+      ],
+      type: "Demo Analyzer",
+    };
+    renderScreen();
+    await screen.findByText(/ACC4/);
+    expect(document.getElementById("resultList9.isAccepted")).toBeNull();
+    fireEvent.click(document.getElementById("resultList4.isAccepted"));
+    worklist = {
+      resultList: [{ ...row(4), id: "9", result: "16" }],
+      type: "Demo Analyzer",
+    };
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({ status: 200 }),
+    );
+
+    fireEvent.click(screen.getByTestId("Save-btn"));
+    await waitFor(() =>
+      expect(document.getElementById("resultList4.isAccepted")).toBeNull(),
+    );
+
+    expect(document.getElementById("resultList9.isAccepted")).not.toBeChecked();
+  });
+
   // The box showed the old value while the typed keys went into the save:
   // "7" typed into 1009.64 stored 17009.64.
   it("shows the value typed in the result box and saves that value", async () => {
@@ -380,6 +411,41 @@ describe("Analyzer results worklist", () => {
     );
     expect(addNotification).not.toHaveBeenCalledWith(
       expect.objectContaining({ kind: "success" }),
+    );
+  });
+
+  it("tells the reviewer to map a value that is not one of the test's answers", async () => {
+    worklist = { resultList: [row(2)], type: "Demo Analyzer" };
+    renderScreen();
+    await screen.findByText(/ACC2/);
+    fireEvent.click(document.getElementById("resultList2.isAccepted"));
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({
+        status: 200,
+        json: async () => ({
+          leftInReview: [
+            {
+              id: "2",
+              accessionNumber: "ACC2",
+              testName: "Test 2",
+              reason: "unknown_analyzer_result_value",
+            },
+          ],
+        }),
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("Save-btn"));
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "warning",
+          message: expect.stringMatching(
+            /ACC2 Test 2: its value is not one of the test's answers; map the value on the analyzer's mapping page/,
+          ),
+        }),
+      ),
     );
   });
 });

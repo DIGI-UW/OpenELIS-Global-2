@@ -52,9 +52,6 @@ import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.bean.SampleOrderItem;
 import org.openelisglobal.sample.controller.BaseSampleEntryController;
 import org.openelisglobal.sample.form.SamplePatientEntryForm;
-import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
-import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
-import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.OrderTestEdits;
 import org.openelisglobal.sample.service.PatientManagementUpdate;
 import org.openelisglobal.sample.service.SamplePatientEntryService;
@@ -205,8 +202,6 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
     private SampleHumanService sampleHumanService;
 
     @Autowired
-    private SampleOrderOverrideService sampleOrderOverrideService;
-    @Autowired
     private org.openelisglobal.sample.service.TestCancelPermission testCancelPermission;
 
     @Autowired
@@ -288,7 +283,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
      * — so existing consumers (OrderContext.js, any integration that reads form
      * fields) keep working unchanged. Only the status code is new.
      */
-    @PostMapping(value = "SamplePatientEntry", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "SamplePatientEntry", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseEntity<?> samplePatientEntrySave(HttpServletRequest request,
             @Validated(SamplePatientEntryForm.SamplePatientEntry.class) @RequestBody SamplePatientEntryForm form,
@@ -312,6 +307,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         }
 
         formValidator.validate(form, result);
+        SamplePatientUpdateData.rejectInvalidSamplingSiteFields(sampleOrder, result);
 
         // OGC-356: For environmental workflow, only check for non-patient validation
         // errors
@@ -321,7 +317,8 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         // validate. Declaring it is what replaces the sentinel patient the EQA
         // path used to fabricate to get past this gate.
         boolean ordersWithoutPatient = sampleOrder != null
-                && (sampleOrder.isNoPatientOverride() || sampleOrder.getIsEQASample());
+                && (sampleOrder.isNoPatientOverride() || sampleOrder.getIsEQASample())
+                && !namesAPatient(form.getPatientProperties());
         if (result.hasErrors()) {
             boolean hasNonPatientErrors = true;
             if (ordersWithoutPatient || "environmental".equals(workflowType) || "vector".equals(workflowType)) {
@@ -589,16 +586,6 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             }
             return ResponseEntity.status(status)
                     .body(buildErrorBody(result, "Failed to save order", workflowType, ordersWithoutPatient));
-        }
-
-        // OGC-1201 AL/AB: record the decision alongside the order it belongs
-        // to, in the same request that created it. Downstream consumers —
-        // results entry, validation, the report — read this to tell a
-        // deliberate patient-less order from one whose patient was forgotten,
-        // and an EQA proficiency sample from a clinical order that went
-        // without.
-        if (ordersWithoutPatient) {
-            recordNoPatientOverride(sampleOrder, request);
         }
 
         // Belt-and-suspenders: verify the row actually made it to the DB. Guards
@@ -1050,28 +1037,22 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
     // top-level error or any "patientProperties.*" field). Environmental/vector
     // orders carry no patient, so these are filtered from both the pass/fail
     // decision and the error body surfaced to the client.
-    private void recordNoPatientOverride(SampleOrderItem sampleOrder, HttpServletRequest request) {
-        try {
-            Sample saved = sampleService.getSampleByAccessionNumber(sampleOrder.getLabNo());
-            if (saved == null || saved.getId() == null) {
-                return;
-            }
-            OverrideReasonCode reasonCode = sampleOrder.getIsEQASample() ? OverrideReasonCode.EQA
-                    : OverrideReasonCode.MANUAL;
-            String reason = StringUtils.isNotBlank(sampleOrder.getNoPatientReason()) ? sampleOrder.getNoPatientReason()
-                    : reasonCode.name();
-            Long userId = null;
-            String sysUserId = getSysUserId(request);
-            if (StringUtils.isNotBlank(sysUserId)) {
-                userId = Long.valueOf(sysUserId);
-            }
-            sampleOrderOverrideService.record(Long.valueOf(saved.getId()), OverrideType.NO_PATIENT, reasonCode, reason,
-                    userId);
-        } catch (RuntimeException e) {
-            // The order itself is saved; failing to annotate it must not undo
-            // that, but it must be visible.
-            LogEvent.logError(this.getClass().getName(), "recordNoPatientOverride", e.toString());
+    /**
+     * Whether the order names a patient: one picked from the search, or a new one
+     * given a name or a national id. A patient on the order wins over a no-patient
+     * tick, as the order form tells the user, so that patient is validated, saved
+     * and linked, and no no-patient decision is recorded. The tick used to drop a
+     * new patient silently while linking a searched one (OGC-1239).
+     */
+    static boolean namesAPatient(PatientManagementInfo patient) {
+        if (patient == null) {
+            return false;
         }
+        if (StringUtils.isNotBlank(patient.getPatientPK())) {
+            return true;
+        }
+        return patient.getPatientUpdateStatus() != PatientUpdateStatus.NO_ACTION
+                && (StringUtils.isNotBlank(patient.getLastName()) || StringUtils.isNotBlank(patient.getNationalId()));
     }
 
     private static boolean isPatientFieldError(org.springframework.validation.FieldError fe) {

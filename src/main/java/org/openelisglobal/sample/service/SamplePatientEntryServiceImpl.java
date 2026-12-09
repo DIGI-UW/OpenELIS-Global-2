@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
+import org.hibernate.ObjectNotFoundException;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Task;
@@ -78,6 +79,7 @@ import org.openelisglobal.program.service.PathologySampleService;
 import org.openelisglobal.program.service.ProgramSampleService;
 import org.openelisglobal.program.service.ProgramService;
 import org.openelisglobal.program.valueholder.Program;
+import org.openelisglobal.program.valueholder.ProgramSample;
 import org.openelisglobal.program.valueholder.immunohistochemistry.ImmunohistochemistrySample;
 import org.openelisglobal.program.valueholder.pathology.PathologySample;
 import org.openelisglobal.provider.service.ProviderService;
@@ -88,6 +90,9 @@ import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.bean.SampleOrderItem;
 import org.openelisglobal.sample.form.SamplePatientEntryForm;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sample.valueholder.SampleAdditionalField;
 import org.openelisglobal.sample.valueholder.SampleComplianceStandard;
@@ -101,6 +106,7 @@ import org.openelisglobal.sampletyperequest.service.SampleTypeRequestService;
 import org.openelisglobal.sampletyperequest.valueholder.SampleTypeRequest;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.EffectiveTestStatusService;
+import org.openelisglobal.test.service.TestNotOrderableException;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
@@ -214,6 +220,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
     @Lazy
     @Autowired
     private org.openelisglobal.panel.service.PanelService panelService;
+    @Autowired
+    private SampleOrderOverrideService sampleOrderOverrideService;
 
     @Transactional(readOnly = true)
     @Override
@@ -288,6 +296,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         // Only persist requester data and observations if sample was successfully
         // created
         if (updateData.getSample() != null && updateData.getSample().getId() != null) {
+            recordNoPatientDecision(updateData, form.getSampleOrderItems());
             if (updateData.isEqaSample()) {
                 persistSampleEQAData(updateData);
             }
@@ -319,6 +328,28 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         // tx had already committed by the time listeners ran.
         eventPublisher.publishEvent(new org.openelisglobal.sample.event.SamplePatientUpdateDataCreatedEvent(this,
                 updateData, patientInfo, form));
+    }
+
+    /**
+     * An order saved without a patient records that decision and its reason (EQA,
+     * or the reason the user gave) with the order, in the same transaction, so a
+     * decision that cannot be recorded fails the save rather than leaving an order
+     * with no patient and no reason (OGC-1239 B8). An order that names a patient
+     * records none, as the order form tells the user.
+     */
+    private void recordNoPatientDecision(SamplePatientUpdateData updateData, SampleOrderItem sampleOrder) {
+        if (sampleOrder == null || !(sampleOrder.isNoPatientOverride() || sampleOrder.getIsEQASample())
+                || !GenericValidator.isBlankOrNull(updateData.getPatientId())) {
+            return;
+        }
+        OverrideReasonCode reasonCode = sampleOrder.getIsEQASample() ? OverrideReasonCode.EQA
+                : OverrideReasonCode.MANUAL;
+        String reason = StringUtils.isNotBlank(sampleOrder.getNoPatientReason()) ? sampleOrder.getNoPatientReason()
+                : reasonCode.name();
+        String sysUserId = updateData.getCurrentUserId();
+        Long userId = StringUtils.isNotBlank(sysUserId) ? Long.valueOf(sysUserId) : null;
+        sampleOrderOverrideService.record(Long.valueOf(updateData.getSample().getId()), OverrideType.NO_PATIENT,
+                reasonCode, reason, userId);
     }
 
     /**
@@ -545,29 +576,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             sampleService.saveSampleAdditionalField(field);
         }
 
-        if (updateData.getProgramSample() != null) {
-            // Only set new UUID if this is a new ProgramSample (no existing UUID)
-            if (updateData.getProgramQuestionnaireResponse() != null
-                    && updateData.getProgramSample().getQuestionnaireResponseUuid() == null) {
-                updateData.getProgramSample()
-                        .setQuestionnaireResponseUuid(resolveProgramQuestionnaireResponseUuid(updateData));
-            }
-            updateData.getProgramSample().setSample(updateData.getSample());
-
-            if (updateData.getProgramSample() instanceof PathologySample) {
-                pathologySampleService.save((PathologySample) updateData.getProgramSample());
-            } else if (updateData.getProgramSample() instanceof ImmunohistochemistrySample) {
-                immunohistochemistrySampleService.save((ImmunohistochemistrySample) updateData.getProgramSample());
-            } else {
-                programSampleService.save(updateData.getProgramSample());
-            }
-            if (updateData.getProgramQuestionnaireResponse() != null) {
-                updateData.getProgramQuestionnaireResponse()
-                        .setId(updateData.getProgramSample().getQuestionnaireResponseUuid().toString());
-                questionnaireStorageService
-                        .storeQuestionnaireResponseLocally(updateData.getProgramQuestionnaireResponse());
-            }
-        }
+        persistProgramSample(updateData);
 
         // Process sample items and tests (may be empty in decoupled workflow)
         Map<SampleItem, Integer> specimenLabelQuantities = new LinkedHashMap<>();
@@ -681,10 +690,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
                 // server is the authority (D1), not the UI. Existing analyses
                 // are handled above and never blocked (D3).
                 if (!effectiveTestStatusService.isEffectivelyActive(test)) {
-                    LogEvent.logWarn(this.getClass().getSimpleName(), "persistAnalyses",
-                            "Order skipped: no analysis created for test id " + test.getId()
-                                    + " because its lab unit is inactive (OGC-189).");
-                    continue;
+                    throw new TestNotOrderableException(effectiveTestStatusService.notOrderableReason(test));
                 }
 
                 Analysis analysis = populateAnalysis(analysisRevision, sampleTestCollection, test,
@@ -933,6 +939,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
                     : java.sql.Date.valueOf(java.time.LocalDate.parse(requested.getCollectionDate())));
             request.setCollectionTime(GenericValidator.isBlankOrNull(requested.getCollectionTime()) ? null
                     : java.time.LocalTime.parse(requested.getCollectionTime()).toString());
+            refuseNewlyRequestedTestsThatCannotBeOrdered(isNew ? null : request.getRequestedTests(),
+                    requested.getRequestedTests());
             request.setRequestedTests(requested.getRequestedTests());
             request.setRequestedPanels(requested.getRequestedPanels());
             request.setStatus(SampleTypeRequest.Status.REQUESTED);
@@ -955,6 +963,38 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         }
     }
 
+    /** The catalog test, or null for an id the catalog does not hold. */
+    private Test catalogTest(String testId) {
+        try {
+            return testService.get(testId);
+        } catch (ObjectNotFoundException e) {
+            return null;
+        }
+    }
+
+    /** The tests requested by themselves, not as members of a requested panel. */
+    private static Set<String> testsRequestedAlone(String requestedTests) {
+        return OrderTestEdits.requestedTests(requestedTests, null, panelId -> List.of());
+    }
+
+    /**
+     * A test added on Enter Order that can no longer be ordered is refused there,
+     * not at Prepare Samples (OGC-1415). Tests the specimen already requested keep
+     * their place; a panel's members are checked when they are ordered.
+     */
+    private void refuseNewlyRequestedTestsThatCannotBeOrdered(String storedTests, String requestedTests) {
+        Set<String> alreadyRequested = testsRequestedAlone(storedTests);
+        for (String testId : testsRequestedAlone(requestedTests)) {
+            if (alreadyRequested.contains(testId)) {
+                continue;
+            }
+            Test test = catalogTest(testId);
+            if (test != null && !effectiveTestStatusService.isEffectivelyActive(test)) {
+                throw new TestNotOrderableException(effectiveTestStatusService.notOrderableReason(test));
+            }
+        }
+    }
+
     /**
      * The Enter Order step lists a collected specimen's tests on its requested row
      * only. A test added there is ordered on the specimen; one taken off is
@@ -967,6 +1007,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         if (testIds.isEmpty()) {
             return;
         }
+        Set<String> requestedAlone = testsRequestedAlone(requested.getRequestedTests());
         request.setRequestedTests(requested.getRequestedTests());
         request.setRequestedPanels(requested.getRequestedPanels());
         request.setSysUserId(currentUserId);
@@ -979,9 +1020,14 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             if (activeAnalysisOf(onItem, testId) != null) {
                 continue;
             }
-            Test test = testService.get(testId);
-            if (test == null || (test.isOpensMicrobiologyCase() && "CASE".equals(test.getMicrobiologyCaseRole()))
-                    || !effectiveTestStatusService.isEffectivelyActive(test)) {
+            Test test = catalogTest(testId);
+            if (test == null || (test.isOpensMicrobiologyCase() && "CASE".equals(test.getMicrobiologyCaseRole()))) {
+                continue;
+            }
+            if (!effectiveTestStatusService.isEffectivelyActive(test)) {
+                if (requestedAlone.contains(testId)) {
+                    throw new TestNotOrderableException(effectiveTestStatusService.notOrderableReason(test));
+                }
                 continue;
             }
             Analysis analysis = new Analysis();
@@ -1780,6 +1826,32 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             }
         }
         return questionnaireStorageService.getQuestionnaireResponseForServiceRequest(serviceRequestId, null);
+    }
+
+    @Override
+    @Transactional
+    public void persistProgramSample(SamplePatientUpdateData updateData) {
+        ProgramSample programSample = updateData.getProgramSample();
+        if (programSample == null) {
+            return;
+        }
+        QuestionnaireResponse answers = updateData.getProgramQuestionnaireResponse();
+        if (answers != null && programSample.getQuestionnaireResponseUuid() == null) {
+            programSample.setQuestionnaireResponseUuid(resolveProgramQuestionnaireResponseUuid(updateData));
+        }
+        programSample.setSample(updateData.getSample());
+
+        if (programSample instanceof PathologySample) {
+            pathologySampleService.save((PathologySample) programSample);
+        } else if (programSample instanceof ImmunohistochemistrySample) {
+            immunohistochemistrySampleService.save((ImmunohistochemistrySample) programSample);
+        } else {
+            programSampleService.save(programSample);
+        }
+        if (answers != null) {
+            answers.setId(programSample.getQuestionnaireResponseUuid().toString());
+            questionnaireStorageService.storeQuestionnaireResponseLocally(answers);
+        }
     }
 
     public UUID resolveProgramQuestionnaireResponseUuid(SamplePatientUpdateData updateData) {

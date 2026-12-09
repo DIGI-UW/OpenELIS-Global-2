@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="061-add-analysis-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="analysis" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="analysis" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <comment>Add B-tree index concurrently on analysis.fhir_uuid without blocking writes</comment>
+        <sql dbms="postgresql" splitStatements="false">CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_analysis_fhir_uuid ON clinlims.analysis (fhir_uuid)</sql>
+        <rollback>
+            <sql dbms="postgresql" splitStatements="false">DROP INDEX CONCURRENTLY IF EXISTS clinlims.idx_analysis_fhir_uuid</sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="061-add-result-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="result" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="result" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <comment>Add B-tree index concurrently on result.fhir_uuid without blocking writes</comment>
+        <sql dbms="postgresql" splitStatements="false">CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_result_fhir_uuid ON clinlims.result (fhir_uuid)</sql>
+        <rollback>
+            <sql dbms="postgresql" splitStatements="false">DROP INDEX CONCURRENTLY IF EXISTS clinlims.idx_result_fhir_uuid</sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="061-add-sample-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="sample" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="sample" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <comment>Add B-tree index concurrently on sample.fhir_uuid without blocking writes</comment>
+        <sql dbms="postgresql" splitStatements="false">CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_sample_fhir_uuid ON clinlims.sample (fhir_uuid)</sql>
+        <rollback>
+            <sql dbms="postgresql" splitStatements="false">DROP INDEX CONCURRENTLY IF EXISTS clinlims.idx_sample_fhir_uuid</sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="061-add-sample-item-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="sample_item" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="sample_item" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <comment>Add B-tree index concurrently on sample_item.fhir_uuid without blocking writes</comment>
+        <sql dbms="postgresql" splitStatements="false">CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_sample_item_fhir_uuid ON clinlims.sample_item (fhir_uuid)</sql>
+        <rollback>
+            <sql dbms="postgresql" splitStatements="false">DROP INDEX CONCURRENTLY IF EXISTS clinlims.idx_sample_item_fhir_uuid</sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="061-add-patient-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="patient" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="patient" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <comment>Add B-tree index concurrently on patient.fhir_uuid without blocking writes</comment>
+        <sql dbms="postgresql" splitStatements="false">CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_patient_fhir_uuid ON clinlims.patient (fhir_uuid)</sql>
+        <rollback>
+            <sql dbms="postgresql" splitStatements="false">DROP INDEX CONCURRENTLY IF EXISTS clinlims.idx_patient_fhir_uuid</sql>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
