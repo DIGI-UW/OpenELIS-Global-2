@@ -35,17 +35,20 @@ const formatFileSize = (bytes) => {
  * The capability existed on the legacy screen and its REST API is unchanged;
  * only the new lanes had no way in. Attachments are keyed by accession number,
  * so the section appears once the order has a lab number, and files can be
- * listed and added once the order has been saved under that number.
+ * listed and added once the order has been saved under that number. Those
+ * calls use the number the order was saved or loaded under, which arrives with
+ * the order, rather than the step's field, which catches up a moment later.
  */
 const OrderAttachmentsSection = ({ labNumber, isReadOnly }) => {
   const intl = useIntl();
   const {
     orderId,
+    labNumber: savedLabNumber,
     stagedAttachments,
     setStagedAttachments,
     attachmentsVersion,
   } = useOrderContext();
-  const isSaved = Boolean(orderId);
+  const isSaved = Boolean(orderId && savedLabNumber);
   const componentMounted = useRef(true);
   const [attachments, setAttachments] = useState([]);
   const fileCount = isSaved ? attachments.length : stagedAttachments.length;
@@ -60,19 +63,19 @@ const OrderAttachmentsSection = ({ labNumber, isReadOnly }) => {
   }, []);
 
   const load = useCallback(() => {
-    if (!labNumber || !isSaved) {
+    if (!isSaved) {
       setAttachments([]);
       return;
     }
     getFromOpenElisServer(
-      `/rest/order/${encodeURIComponent(labNumber)}/attachments`,
+      `/rest/order/${encodeURIComponent(savedLabNumber)}/attachments`,
       (data) => {
         if (componentMounted.current && Array.isArray(data)) {
           setAttachments(data);
         }
       },
     );
-  }, [labNumber, isSaved, attachmentsVersion]);
+  }, [savedLabNumber, isSaved, attachmentsVersion]);
 
   useEffect(() => {
     load();
@@ -119,7 +122,7 @@ const OrderAttachmentsSection = ({ labNumber, isReadOnly }) => {
       setStagedAttachments((current) => [...current, ...addedFiles]);
       return;
     }
-    uploadOrderAttachments(labNumber, addedFiles, (status) => {
+    uploadOrderAttachments(savedLabNumber, addedFiles, (status) => {
       if (status >= 200 && status < 300) {
         load();
       } else {

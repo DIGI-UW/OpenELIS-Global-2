@@ -51,6 +51,7 @@ import {
   patchToOpenElisServerJsonResponse,
 } from "../../utils/Utils";
 import { orderSavedMessage } from "../orderSavedMessage";
+import { orderStepLocation } from "../useNewOrderReset";
 
 /**
  * OrderLabel - Step 3: Label & Store
@@ -82,6 +83,7 @@ const OrderLabel = () => {
     setStorageSkipped,
     isLoading,
     setIsSubmitting,
+    orderSession,
   } = useOrderContext();
   const labelSaveInFlight = useRef(false);
   const { notificationVisible, setNotificationVisible, addNotification } =
@@ -115,8 +117,10 @@ const OrderLabel = () => {
   useEffect(() => {
     if (orderId || labNumber || isLoading) return;
     if (urlLabNumber && !urlLoadSeen.current) return;
-    history.replace(`${workflowPrefix}/enter`);
-  }, [orderId, labNumber, isLoading, urlLabNumber, history]);
+    history.replace(
+      orderStepLocation(`${workflowPrefix}/enter`, null, orderSession),
+    );
+  }, [orderId, labNumber, isLoading, urlLabNumber, history, orderSession]);
 
   // Label printing state - order label + one entry per sample
   const [labelQuantities, setLabelQuantities] = useState(() => {

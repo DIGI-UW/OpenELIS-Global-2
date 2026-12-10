@@ -118,6 +118,12 @@ public class Organization extends EnumValueItemImpl implements SimpleBaseEntity<
     private LocalDate lastReviewDate;
     private LocalDate nextReviewDue;
     private String reviewNotes;
+    /**
+     * OGC-1753: the id of the facility this facility reports through (an aid post's
+     * health centre). Its location ({@link #getOrganization()}) stays a geographic
+     * area.
+     */
+    private String supervisingOrganizationId;
 
     public Organization() {
         super();
@@ -477,5 +483,13 @@ public class Organization extends EnumValueItemImpl implements SimpleBaseEntity<
 
     public void setReviewNotes(String reviewNotes) {
         this.reviewNotes = reviewNotes;
+    }
+
+    public String getSupervisingOrganizationId() {
+        return supervisingOrganizationId;
+    }
+
+    public void setSupervisingOrganizationId(String supervisingOrganizationId) {
+        this.supervisingOrganizationId = supervisingOrganizationId;
     }
 }

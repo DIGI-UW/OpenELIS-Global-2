@@ -23,8 +23,7 @@ const VectorOrderComplete = () => {
   const history = useHistory();
   const location = useLocation();
   const intl = useIntl();
-  const { orderData, samples, resetOrder, labNumber, loadOrder } =
-    useOrderContext();
+  const { orderData, samples, labNumber, loadOrder } = useOrderContext();
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
 
@@ -120,7 +119,6 @@ const VectorOrderComplete = () => {
   const quantityDisplay = summary.quantity > 0 ? summary.quantity : null;
 
   const handleNewOrder = () => {
-    resetOrder();
     history.push("/order/vector/enter");
   };
 

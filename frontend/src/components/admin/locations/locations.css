@@ -139,6 +139,19 @@
   overflow-wrap: anywhere;
 }
 
+/* OGC-1753: a value a row loads without, such as its supervising facility. */
+.locationsPage .locationsImport .locationsImportWarning {
+  display: flex;
+  gap: 0.25rem;
+  align-items: flex-start;
+  margin-top: 0.25rem;
+}
+
+.locationsPage .locationsImport .locationsImportWarning svg {
+  flex: none;
+  fill: var(--cds-support-warning, #f1c21b);
+}
+
 .locationsPage .locationsCollisions ul {
   margin: 0 0 1rem 1rem;
   list-style: disc;
@@ -169,4 +182,15 @@
 
 .locationsPage .locationsThisLabHelp {
   max-width: 48rem;
+}
+
+/* A picker option's second line runs on after the name, so its code stays in view. */
+.locationsPage .cds--list-box__menu-item .locationsSearchSub {
+  display: inline;
+  margin: 0;
+}
+
+/* A picker's "type more" line cannot be picked, but stays readable. */
+.locationsPage .cds--list-box__menu-item[disabled] .locationsSearchMore {
+  color: var(--cds-text-helper, #6f6f6f);
 }

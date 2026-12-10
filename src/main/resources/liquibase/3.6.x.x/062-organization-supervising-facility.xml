@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <changeSet author="openelis" id="062-organization-supervising-facility">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists schemaName="clinlims" tableName="organization" columnName="supervising_org_id"/>
+            </not>
+        </preConditions>
+        <comment>OGC-1753: a facility's optional supervising facility (the health centre an aid post reports through), beside its location, which stays a geographic area. Every existing row starts without one.</comment>
+        <addColumn schemaName="clinlims" tableName="organization">
+            <column name="supervising_org_id" type="numeric(10,0)"/>
+        </addColumn>
+        <addForeignKeyConstraint constraintName="fk_organization_supervising_org" baseTableSchemaName="clinlims"
+            baseTableName="organization" baseColumnNames="supervising_org_id" referencedTableSchemaName="clinlims"
+            referencedTableName="organization" referencedColumnNames="id" onDelete="SET NULL"/>
+        <sql>ALTER TABLE clinlims.organization ADD CONSTRAINT organization_supervising_not_self CHECK (supervising_org_id &lt;&gt; id)</sql>
+        <createIndex schemaName="clinlims" tableName="organization" indexName="idx_organization_supervising_org">
+            <column name="supervising_org_id"/>
+        </createIndex>
+        <rollback>
+            <dropIndex schemaName="clinlims" tableName="organization" indexName="idx_organization_supervising_org"/>
+            <sql>ALTER TABLE clinlims.organization DROP CONSTRAINT IF EXISTS organization_supervising_not_self</sql>
+            <dropForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="organization"
+                constraintName="fk_organization_supervising_org"/>
+            <dropColumn schemaName="clinlims" tableName="organization" columnName="supervising_org_id"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

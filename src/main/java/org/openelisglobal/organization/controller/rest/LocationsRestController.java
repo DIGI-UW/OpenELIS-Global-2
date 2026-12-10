@@ -122,11 +122,13 @@ public class LocationsRestController extends BaseRestController {
 
     @PostMapping(value = "/organizations", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SaveResult> create(@RequestBody SaveRequest body, HttpServletRequest request) {
-        SaveResult result = locationsService.save(new SaveRequest(null, body.kind(), body.name(), body.shortName(),
-                body.typeIds(), body.categoryId(), body.ownershipId(), body.description(), body.parentId(),
-                body.streetAddress(), body.city(), body.state(), body.zipCode(), body.gpsLatitude(),
-                body.gpsLongitude(), body.contactName(), body.phone(), body.fax(), body.email(), body.internetAddress(),
-                body.identifiers(), body.referral(), body.site(), body.serviceType(), null), getSysUserId(request));
+        SaveResult result = locationsService.save(
+                new SaveRequest(null, body.kind(), body.name(), body.shortName(), body.typeIds(), body.categoryId(),
+                        body.ownershipId(), body.description(), body.parentId(), body.streetAddress(), body.city(),
+                        body.state(), body.zipCode(), body.gpsLatitude(), body.gpsLongitude(), body.contactName(),
+                        body.phone(), body.fax(), body.email(), body.internetAddress(), body.identifiers(),
+                        body.referral(), body.site(), body.serviceType(), null, body.supervisingFacilityId()),
+                getSysUserId(request));
         publish(result.detail().row().id());
         refreshOrganizationLists();
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
@@ -138,8 +140,8 @@ public class LocationsRestController extends BaseRestController {
                 body.typeIds(), body.categoryId(), body.ownershipId(), body.description(), body.parentId(),
                 body.streetAddress(), body.city(), body.state(), body.zipCode(), body.gpsLatitude(),
                 body.gpsLongitude(), body.contactName(), body.phone(), body.fax(), body.email(), body.internetAddress(),
-                body.identifiers(), body.referral(), body.site(), body.serviceType(), body.lastupdated()),
-                getSysUserId(request));
+                body.identifiers(), body.referral(), body.site(), body.serviceType(), body.lastupdated(),
+                body.supervisingFacilityId()), getSysUserId(request));
         publish(result.detail().row().id());
         refreshOrganizationLists();
         return result;

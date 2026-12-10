@@ -38,7 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
  * imported, and the tests' lab units are matched against the user's Reception
  * lab units, since Reception is the role that works the incoming orders. An
  * order whose codes resolve to no test, or whose request cannot be read, is
- * kept: without a test there is no lab unit to judge it by.
+ * kept: without a test there is no lab unit to judge it by. An installation
+ * without a FHIR store (a light one) has no request to read, so it keeps every
+ * order.
  */
 @Service
 @Transactional(readOnly = true)
@@ -81,7 +83,7 @@ public class ElectronicOrderLabUnitScopeImpl implements ElectronicOrderLabUnitSc
         List<String> ids = orders.stream().map(ElectronicOrder::getExternalId)
                 .filter(id -> !GenericValidator.isBlankOrNull(id)).distinct().collect(Collectors.toList());
         Map<String, ServiceRequest> byId = new HashMap<>();
-        if (ids.isEmpty()) {
+        if (ids.isEmpty() || GenericValidator.isBlankOrNull(fhirConfig.getLocalFhirStorePath())) {
             return byId;
         }
         IGenericClient client = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());

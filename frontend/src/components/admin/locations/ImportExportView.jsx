@@ -28,11 +28,12 @@ import {
   UnorderedList,
   InlineLoading,
 } from "@carbon/react";
-import { Download } from "@carbon/icons-react";
+import { Download, WarningAltFilled } from "@carbon/icons-react";
 import { postToOpenElisServerFormDataJsonResponse } from "../../utils/Utils";
 import { requestFailed, serverMessage } from "../../utils/requestOutcome";
 import { LocationsContext } from "./LocationsPage";
 import { getJson } from "./locationsApi";
+import { fieldLabel, fieldValue } from "./fieldLabels";
 
 const AREAS = ["organizations", "levels", "values"];
 const AREA_LABEL = {
@@ -99,7 +100,7 @@ const send = (path, files, areas, mode, decisions, renames) =>
 const ImportExportView = () => {
   const intl = useIntl();
   const location = useLocation();
-  const { notify } = useContext(LocationsContext);
+  const { notify, lists } = useContext(LocationsContext);
   const presetArea = new URLSearchParams(location.search).get("area");
   const [files, setFiles] = useState([]);
   const [mode, setMode] = useState("merge");
@@ -210,6 +211,21 @@ const ImportExportView = () => {
     renameRows.filter((row) => !renames[row.line]).length;
   const counts = plan ? plan.counts || {} : {};
   const scopeText = plan && plan.scope ? plan.scope.text : null;
+  const supervisorSkipped = counts.supervisingFacilitySkipped || 0;
+  const supervisorNotice = (testId) =>
+    supervisorSkipped > 0 && (
+      <InlineNotification
+        kind="warning"
+        lowContrast
+        hideCloseButton
+        title=""
+        data-testid={testId}
+        subtitle={intl.formatMessage(
+          { id: "warning.locations.import.supervisingFacilitySkipped" },
+          { count: supervisorSkipped },
+        )}
+      />
+    );
 
   const outcomeLabel = (outcome) =>
     intl.formatMessage({ id: `label.locations.import.outcome.${outcome}` });
@@ -383,6 +399,7 @@ const ImportExportView = () => {
               )}
             />
           )}
+          {supervisorNotice("locations-import-supervising-skipped")}
           <InlineNotification
             kind="info"
             lowContrast
@@ -552,12 +569,22 @@ const ImportExportView = () => {
                       (row.diffs || [])
                         .map(
                           (diff) =>
-                            `${diff.field}: ${diff.oldValue || "(none)"} → ${diff.newValue || "(none)"}`,
+                            `${fieldLabel(intl, diff.field)}: ${fieldValue(intl, diff.field, diff.oldValue, lists)} → ${fieldValue(intl, diff.field, diff.newValue, lists)}`,
                         )
                         .join("; ")}
                     {row.registry
                       ? ` · ${intl.formatMessage({ id: "warning.locations.import.registryOverwrite" })}`
                       : ""}
+                    {(row.warnings || []).map((warning) => (
+                      <div
+                        key={warning}
+                        className="locationsImportWarning"
+                        data-testid="locations-import-row-warning"
+                      >
+                        <WarningAltFilled aria-hidden="true" />
+                        <span>{warning}</span>
+                      </div>
+                    ))}
                   </TableCell>
                 </TableRow>
               ))}
@@ -583,6 +610,7 @@ const ImportExportView = () => {
           <h4>
             <FormattedMessage id="label.locations.import.complete" />
           </h4>
+          {supervisorNotice("locations-import-supervising-skipped")}
           <p>
             {COUNT_KEYS.map(
               (key) => `${counts[key] || 0} ${outcomeLabel(key)}`,
@@ -702,6 +730,7 @@ const ImportExportView = () => {
             </ListItem>
           ))}
         </UnorderedList>
+        {supervisorNotice("locations-import-confirm-supervising-skipped")}
         {mode === "replace" && (
           <Checkbox
             id="import-acknowledge"

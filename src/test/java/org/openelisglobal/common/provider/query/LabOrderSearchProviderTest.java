@@ -4,9 +4,19 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,7 +34,9 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.services.StatusService.ExternalOrderStatus;
+import org.openelisglobal.common.servlet.validation.AjaxServlet;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
+import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.order.ElectronicOrderRequests;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
@@ -45,6 +57,9 @@ public class LabOrderSearchProviderTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private FhirConfig fhirConfig;
+
+    @Autowired
+    private FhirUtil fhirUtil;
 
     private LabOrderSearchProvider provider;
 
@@ -354,6 +369,29 @@ public class LabOrderSearchProviderTest extends BaseWebContextSensitiveTest {
         } finally {
             LocaleContextHolder.resetLocaleContext();
         }
+    }
+
+    /**
+     * The test installation, like a light one, has no FHIR store. Opening a listed
+     * electronic order there used to build a FHIR client from the empty store
+     * address and answer 500. It now answers that the order's request cannot be
+     * read, without asking for a client.
+     */
+    @Test
+    public void withoutAFhirStoreTheLookupSaysTheRequestCannotBeRead() throws Exception {
+        clearInvocations(fhirUtil);
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        when(request.getParameter("orderNumber")).thenReturn("ORD-SINGLE-SAMPLE");
+        AjaxServlet servlet = mock(AjaxServlet.class);
+        provider.setServlet(servlet);
+
+        provider.processRequest(request, response);
+
+        verify(servlet).sendData(eq("empty"),
+                startsWith(MessageUtil.getMessage("electronic.order.message.requestNotFound")), eq(request),
+                eq(response));
+        verify(fhirUtil, never()).getFhirClient(any());
     }
 
     private Task buildMinimalTask() {
