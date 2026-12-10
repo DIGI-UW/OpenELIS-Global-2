@@ -164,7 +164,9 @@ public class StatisticsReport extends IndicatorReport implements IReportCreator,
 
         Date lastDate = DateUtil.getLastDayOfTheYear(Integer.valueOf(form.getUpperYear()));
         List<Test> testList = testService.getAllActiveTests(false);
-        List<String> testSectionIds = form.getLabSections().stream().collect(Collectors.toList());
+        List<String> testSectionIds = form.getLabSections() != null
+                ? form.getLabSections().stream().collect(Collectors.toList())
+                : Collections.emptyList();
         reportItems = new ArrayList<>();
         testList.forEach(test -> {
             List<Analysis> yearAnalysis = new ArrayList();
@@ -185,7 +187,7 @@ public class StatisticsReport extends IndicatorReport implements IReportCreator,
                     .collect(Collectors.toList());
 
             // filter the analysis by priority
-            if (form.getPriority() != null || form.getPriority().size() > 0) {
+            if (form.getPriority() != null && !form.getPriority().isEmpty()) {
                 if (form.getPriority().size() < OrderPriority.values().length) {
                     yearAnalysis = yearAnalysis.stream().filter(
                             analysis -> form.getPriority().contains(analysis.getSampleItem().getSample().getPriority()))
@@ -384,13 +386,19 @@ public class StatisticsReport extends IndicatorReport implements IReportCreator,
                 .formatDateAsText(DateUtil.getFistDayOfTheYear(Integer.valueOf(form.getUpperYear())));
         String endDate = DateUtil.formatDateAsText(DateUtil.getLastDayOfTheYear(Integer.valueOf(form.getUpperYear())));
         year = startDate + " - " + endDate;
-        priority = form.getPriority().stream().map(priority -> getPriorityMap().get(priority.name()).toString())
-                .collect(Collectors.joining(" , "));
-        labUnits = form.getLabSections().stream()
-                .map(labunitId -> testSectionService.getTestSectionById(labunitId).getLocalizedName())
-                .collect(Collectors.joining(" , "));
-        receptionTime = form.getReceptionTime().stream().map(time -> getReceptionTimeMap().get(time.name()).toString())
-                .collect(Collectors.joining(" ,"));
+        priority = form.getPriority() != null
+                ? form.getPriority().stream().map(priority -> getPriorityMap().get(priority.name()).toString())
+                        .collect(Collectors.joining(" , "))
+                : "";
+        labUnits = form.getLabSections() != null
+                ? form.getLabSections().stream()
+                        .map(labunitId -> testSectionService.getTestSectionById(labunitId).getLocalizedName())
+                        .collect(Collectors.joining(" , "))
+                : "";
+        receptionTime = form.getReceptionTime() != null
+                ? form.getReceptionTime().stream().map(time -> getReceptionTimeMap().get(time.name()).toString())
+                        .collect(Collectors.joining(" ,"))
+                : "";
     }
 
     private Map getReceptionTimeMap() {
