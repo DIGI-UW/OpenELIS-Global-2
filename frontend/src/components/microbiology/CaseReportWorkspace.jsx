@@ -235,7 +235,10 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
             onClick={async () => {
               setBusy(true);
               try {
-                await service.downloadEnvironmentalCertificate(detail.orderId);
+                await service.downloadEnvironmentalCertificate(
+                  detail.orderId,
+                  detail.accessionNumber,
+                );
               } catch {
                 setError("saveError");
               } finally {

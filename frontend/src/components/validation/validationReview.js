@@ -4,7 +4,7 @@
  * note (FR-F1) and the per-row action payloads/errors (FR-D1, FR-D4).
  * Kept free of React so every rule is unit-testable.
  */
-import { triageRows } from "./validationTriage";
+import { lockedCaseMessageKey, triageRows } from "./validationTriage";
 
 export const NOTE_INTERNAL = "I";
 export const NOTE_EXTERNAL = "E";
@@ -163,6 +163,10 @@ export function actionPayload(
 
 /** i18n key for a failed per-row action; unknown codes fall back to generic */
 export function errorMessageKey(response) {
+  const locked = lockedCaseMessageKey(response);
+  if (locked) {
+    return locked;
+  }
   const code = response && response.error;
   const known = KNOWN_ERRORS.includes(code) ? code : "generic";
   return `label.validation.review.error.${MESSAGE_OF_ERROR[known] ?? known}`;

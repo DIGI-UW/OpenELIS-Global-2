@@ -61,6 +61,7 @@ const show = (
     }),
     getTests: vi.fn().mockResolvedValue([]),
     releaseReport: vi.fn(),
+    downloadEnvironmentalCertificate: vi.fn().mockResolvedValue(),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -69,6 +70,30 @@ const show = (
   );
   return service;
 };
+it("downloads a released environmental case's test results under its lab number", async () => {
+  const service = show({
+    canWrite: true,
+    canValidate: true,
+    domain: "ENVIRONMENTAL",
+    finalReleaseState: "FINAL_RELEASED",
+    orderId: "429",
+    accessionNumber: "UATMICRO9228642ABA",
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Download environmental test results",
+    }),
+  );
+
+  await waitFor(() =>
+    expect(service.downloadEnvironmentalCertificate).toHaveBeenCalledWith(
+      "429",
+      "UATMICRO9228642ABA",
+    ),
+  );
+});
+
 it("shows four ordered sections and the chosen raw drug reading with its standard", async () => {
   show();
   await screen.findByText("Microbiology unit");

@@ -95,6 +95,40 @@ public final class PdfText {
         }
     }
 
+    /**
+     * The left edge of the first line on a page that starts with the given text, in
+     * points; -1 when absent.
+     */
+    public static float leftOf(byte[] pdf, int page, String lineStart) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            float[] left = { -1 };
+            StringBuilder line = new StringBuilder();
+            float[] lineY = { Float.NaN };
+            float[] lineX = { 0 };
+            PDFTextStripper stripper = new PDFTextStripper() {
+                @Override
+                protected void processTextPosition(TextPosition text) {
+                    if (text.getUnicode().isBlank()) {
+                        return;
+                    }
+                    if (lineY[0] != text.getYDirAdj()) {
+                        line.setLength(0);
+                        lineY[0] = text.getYDirAdj();
+                        lineX[0] = text.getXDirAdj();
+                    }
+                    line.append(text.getUnicode());
+                    if (left[0] < 0 && line.toString().startsWith(lineStart.replace(" ", ""))) {
+                        left[0] = lineX[0];
+                    }
+                }
+            };
+            stripper.setStartPage(page);
+            stripper.setEndPage(page);
+            stripper.getText(document);
+            return left[0];
+        }
+    }
+
     /** The page's raw content stream, for checks on how something is drawn. */
     public static String content(byte[] pdf, int page) throws IOException {
         try (PDDocument document = Loader.loadPDF(pdf);

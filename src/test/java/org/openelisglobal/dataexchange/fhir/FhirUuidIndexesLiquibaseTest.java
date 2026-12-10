@@ -31,11 +31,11 @@ public class FhirUuidIndexesLiquibaseTest {
     }
 
     private static final List<ExpectedIndex> EXPECTED_INDEXES = List.of(
-            new ExpectedIndex("061-add-analysis-fhir-uuid-index", "analysis", "idx_analysis_fhir_uuid"),
-            new ExpectedIndex("061-add-result-fhir-uuid-index", "result", "idx_result_fhir_uuid"),
-            new ExpectedIndex("061-add-sample-fhir-uuid-index", "sample", "idx_sample_fhir_uuid"),
-            new ExpectedIndex("061-add-sample-item-fhir-uuid-index", "sample_item", "idx_sample_item_fhir_uuid"),
-            new ExpectedIndex("061-add-patient-fhir-uuid-index", "patient", "idx_patient_fhir_uuid"));
+            new ExpectedIndex("062-add-analysis-fhir-uuid-index", "analysis", "idx_analysis_fhir_uuid"),
+            new ExpectedIndex("062-add-result-fhir-uuid-index", "result", "idx_result_fhir_uuid"),
+            new ExpectedIndex("062-add-sample-fhir-uuid-index", "sample", "idx_sample_fhir_uuid"),
+            new ExpectedIndex("062-add-sample-item-fhir-uuid-index", "sample_item", "idx_sample_item_fhir_uuid"),
+            new ExpectedIndex("062-add-patient-fhir-uuid-index", "patient", "idx_patient_fhir_uuid"));
 
     @Test
     public void baseChangelogParsesAndIncludesAllConcurrentFhirUuidIndexes() throws Exception {
@@ -44,7 +44,7 @@ public class FhirUuidIndexesLiquibaseTest {
                 .parse(BASE_CHANGELOG, new ChangeLogParameters(), resourceAccessor);
 
         Map<String, ChangeSet> byId = changelog.getChangeSets().stream()
-                .filter(cs -> cs.getFilePath() != null && cs.getFilePath().endsWith("061-add-fhir-uuid-indexes.xml"))
+                .filter(cs -> cs.getFilePath() != null && cs.getFilePath().endsWith("062-add-fhir-uuid-indexes.xml"))
                 .collect(Collectors.toMap(ChangeSet::getId, Function.identity()));
 
         assertEquals(EXPECTED_INDEXES.size(), byId.size());

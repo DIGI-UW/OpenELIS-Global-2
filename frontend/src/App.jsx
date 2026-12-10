@@ -394,13 +394,10 @@ export default function App() {
     // the best bundle (exact, then base language, then English) so a
     // configured locale like fr_MG lands on its own translations.
     // The bundle downloads first, so the page never shows the old language's
-    // strings under the new locale while it is on its way; a switch overtaken
-    // by a later one applies nothing and stores nothing.
-    switchLocale(lang).then((loaded) => {
-      if (loaded) {
-        localStorage.setItem("locale", loaded.code);
-      }
-    });
+    // strings under the new locale while it is on its way; the hook stores
+    // the locale before the page renders in it, and a switch overtaken by a
+    // later one applies nothing and stores nothing.
+    switchLocale(lang);
   };
 
   const changeLanguageBackend = async (lang) => {
