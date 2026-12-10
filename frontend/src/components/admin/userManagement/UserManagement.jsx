@@ -291,7 +291,7 @@ function UserManagement() {
           id={cell.id}
           checked={selectedRowIds.includes(row.id)}
           name="selectRowCheckbox"
-          ariaLabel="selectRows"
+          ariaLabel={intl.formatMessage({ id: "label.table.selectRow" })}
           onSelect={() => {
             if (selectedRowIds.includes(row.id)) {
               setSelectedRowIds(selectedRowIds.filter((id) => id !== row.id));

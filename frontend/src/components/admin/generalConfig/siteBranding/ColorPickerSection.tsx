@@ -95,7 +95,10 @@ function ColorPickerSection({
                 border: "1px solid #ccc",
                 borderRadius: "4px",
               }}
-              aria-label={`Color preview: ${colorValue}`}
+              aria-label={intl.formatMessage(
+                { id: "site.branding.colorPreview" },
+                { color: colorValue },
+              )}
             />
 
             {/* HTML5 Color Picker */}

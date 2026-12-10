@@ -198,8 +198,16 @@ function LabNumberManagement() {
                   value={labNumberValues.labNumberType}
                   onChange={handleFieldChange}
                 >
-                  <SelectItem value="ALPHANUM" text="Alpha Numeric" />
-                  <SelectItem value="SITEYEARNUM" text="Legacy" />
+                  <SelectItem
+                    value="ALPHANUM"
+                    text={intl.formatMessage({
+                      id: "labNumber.type.alphaNumeric",
+                    })}
+                  />
+                  <SelectItem
+                    value="SITEYEARNUM"
+                    text={intl.formatMessage({ id: "labNumber.type.legacy" })}
+                  />
                 </Select>
               </Column>
               <Column lg={8} md={4} sm={2}></Column>

@@ -54,11 +54,8 @@ test.describe("Provider management", () => {
     await deactivateByName(page, "provider", created);
   });
 
-  for (const [choice, active] of [
-    ["No", false],
-    ["Yes", true],
-  ] as const) {
-    test(`a provider added with Active "${choice}" is listed as ${active}`, async ({
+  for (const choice of ["No", "Yes"] as const) {
+    test(`a provider added with Active "${choice}" is listed as ${choice}`, async ({
       page,
     }) => {
       const lastName = `PwAdd${choice}${letterSuffix()}`;
@@ -85,9 +82,7 @@ test.describe("Provider management", () => {
 
       await test.step("the saved provider is found after reload", async () => {
         await page.reload({ waitUntil: "domcontentloaded" });
-        await expect(await activeCell(page, lastName)).toHaveText(
-          String(active),
-        );
+        await expect(await activeCell(page, lastName)).toHaveText(choice);
         const row = await findProvider(page, lastName);
         await expect(
           await cellUnder(page.locator("table"), row, "Provider Firstname"),
@@ -103,7 +98,7 @@ test.describe("Provider management", () => {
     created.push(lastName);
     await createProvider(page, lastName, false);
     await openProviders(page);
-    await expect(await activeCell(page, lastName)).toHaveText("false");
+    await expect(await activeCell(page, lastName)).toHaveText("No");
 
     await test.step("set Active to Yes in the Update modal", async () => {
       await selectProvider(page, lastName);
@@ -123,7 +118,7 @@ test.describe("Provider management", () => {
     });
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(await activeCell(page, lastName)).toHaveText("true");
+    await expect(await activeCell(page, lastName)).toHaveText("Yes");
   });
 
   test("deactivating an active provider marks it inactive", async ({
@@ -133,7 +128,7 @@ test.describe("Provider management", () => {
     created.push(lastName);
     await createProvider(page, lastName, true);
     await openProviders(page);
-    await expect(await activeCell(page, lastName)).toHaveText("true");
+    await expect(await activeCell(page, lastName)).toHaveText("Yes");
 
     await selectProvider(page, lastName);
     await clickAndAwaitPost(page, /\/rest\/DeleteProvider/, () =>
@@ -141,6 +136,6 @@ test.describe("Provider management", () => {
     );
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(await activeCell(page, lastName)).toHaveText("false");
+    await expect(await activeCell(page, lastName)).toHaveText("No");
   });
 });

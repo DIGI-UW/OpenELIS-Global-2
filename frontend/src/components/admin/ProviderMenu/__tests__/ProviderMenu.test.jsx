@@ -103,6 +103,23 @@ describe("ProviderMenu", () => {
     });
   });
 
+  it("shows whether a provider is active as Yes or No, not true or false (OGC-556)", async () => {
+    onServer = providers(["Lovelace", "Hopper"]);
+    onServer.providers[1].active = false;
+    renderScreen();
+
+    const active = await screen.findByText("Lovelace");
+    expect(
+      within(active.closest("tr")).getByRole("cell", { name: "Yes" }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByText("Hopper").closest("tr")).getByRole("cell", {
+        name: "No",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: "true" })).toBeNull();
+  });
+
   it("reads the providers once, and only the browse endpoint", async () => {
     renderScreen();
 
@@ -135,7 +152,7 @@ describe("ProviderMenu", () => {
       },
     );
 
-    fireEvent.click(screen.getAllByLabelText("selectRows")[0]);
+    fireEvent.click(screen.getAllByLabelText("Select row")[0]);
     await userEvent.click(screen.getByRole("button", { name: "Deactivate" }));
 
     // The write is still in flight: the list stands and the page is not thrown
@@ -154,7 +171,7 @@ describe("ProviderMenu", () => {
       expect(screen.getByText("Lovelace")).toBeInTheDocument(),
     );
 
-    fireEvent.click(screen.getAllByLabelText("selectRows")[0]);
+    fireEvent.click(screen.getAllByLabelText("Select row")[0]);
     const modifyButton = screen.getByRole("button", { name: "Modify" });
     expect(modifyButton).toBeEnabled();
 
@@ -217,7 +234,7 @@ describe("ProviderMenu", () => {
         expect(screen.getByText("Lovelace")).toBeInTheDocument(),
       );
 
-      fireEvent.click(screen.getAllByLabelText("selectRows")[0]);
+      fireEvent.click(screen.getAllByLabelText("Select row")[0]);
       await userEvent.click(screen.getByRole("button", { name: "Modify" }));
 
       await waitFor(() => expect(titleOn("update")).toHaveValue("Prof"));
@@ -231,7 +248,7 @@ describe("ProviderMenu", () => {
         expect(screen.getByText("Lovelace")).toBeInTheDocument(),
       );
 
-      fireEvent.click(screen.getAllByLabelText("selectRows")[0]);
+      fireEvent.click(screen.getAllByLabelText("Select row")[0]);
       await userEvent.click(screen.getByRole("button", { name: "Modify" }));
       await waitFor(() => expect(titleOn("update")).toHaveValue("Prof"));
       await userEvent.click(

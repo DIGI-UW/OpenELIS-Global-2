@@ -645,7 +645,10 @@ const TranslationManagement = () => {
         {editingItem && (
           <>
             <p style={{ marginBottom: "1rem" }}>
-              <strong>ID:</strong> {editingItem.id}
+              <strong>
+                <FormattedMessage id="translation.management.messageId" />
+              </strong>{" "}
+              {editingItem.id}
             </p>
             <p style={{ marginBottom: "1rem" }}>
               <strong>

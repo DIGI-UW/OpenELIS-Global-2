@@ -195,7 +195,11 @@ function SampleTypeManagement({ intl }) {
               resolve(response);
             } else {
               reject(
-                new Error("Invalid response format from sample types endpoint"),
+                new Error(
+                  intl.formatMessage({
+                    id: "label.sampleType.error.invalidResponse",
+                  }),
+                ),
               );
             }
           });
@@ -203,7 +207,10 @@ function SampleTypeManagement({ intl }) {
           if (Array.isArray(sampleTypeList)) {
             const sampleTypeData = sampleTypeList.map((item, index) => ({
               id: item.id || index + 1,
-              name: item.name || item.description || "Unknown Sample Type",
+              name:
+                item.name ||
+                item.description ||
+                intl.formatMessage({ id: "label.sampleType.unknown" }),
               description: item.description || "",
               domain: item.domain || "CLINICAL",
               microbiologyIsolate: !!item.microbiologyIsolate,
@@ -217,13 +224,18 @@ function SampleTypeManagement({ intl }) {
             setSampleTypes(sampleTypeData);
           } else {
             throw new Error(
-              "Invalid response format from sample types endpoint",
+              intl.formatMessage({
+                id: "label.sampleType.error.invalidResponse",
+              }),
             );
           }
         });
       } catch (error) {
         setLoadError(
-          `Database connection failed: ${error.message}. Please ensure you are logged into OpenELIS with admin permissions and try refreshing the page.`,
+          intl.formatMessage(
+            { id: "label.sampleType.error.load" },
+            { reason: error.message },
+          ),
         );
         setSampleTypes([]);
       } finally {
@@ -450,9 +462,13 @@ function SampleTypeManagement({ intl }) {
 
       // Required field validations
       if (!formData.name?.trim()) {
-        errors.name = "Sample type name is required";
+        errors.name = intl.formatMessage({
+          id: "label.sampleType.error.nameRequired",
+        });
       } else if (formData.name.trim().length < 2) {
-        errors.name = "Name must be at least 2 characters long";
+        errors.name = intl.formatMessage({
+          id: "label.sampleType.error.nameTooShort",
+        });
       } else if (
         sampleTypes.some(
           (st) =>
@@ -461,20 +477,28 @@ function SampleTypeManagement({ intl }) {
             st.domain === (formData.domain || "CLINICAL"),
         )
       ) {
-        errors.name = "This sample type name already exists";
+        errors.name = intl.formatMessage({
+          id: "label.sampleType.error.nameDuplicate",
+        });
       }
 
       if (!formData.description?.trim()) {
-        errors.description = "Description is required";
+        errors.description = intl.formatMessage({
+          id: "label.sampleType.error.descriptionRequired",
+        });
       }
 
       if (!formData.domain) {
-        errors.domain = "Sample domain is required";
+        errors.domain = intl.formatMessage({
+          id: "label.sampleType.error.domainRequired",
+        });
       }
 
       // Optional field validations
       if (formData.abbreviation && formData.abbreviation.length > 10) {
-        errors.abbreviation = "Abbreviation must be 10 characters or less";
+        errors.abbreviation = intl.formatMessage({
+          id: "label.sampleType.error.abbreviationTooLong",
+        });
       }
 
       if (
@@ -509,7 +533,11 @@ function SampleTypeManagement({ intl }) {
           resolve(response);
         } else {
           reject(
-            new Error("Invalid response format from sample types endpoint"),
+            new Error(
+              intl.formatMessage({
+                id: "label.sampleType.error.invalidResponse",
+              }),
+            ),
           );
         }
       });
@@ -614,7 +642,14 @@ function SampleTypeManagement({ intl }) {
               } else if (result && result.error) {
                 reject(new Error(result.message || result.error));
               } else if (result && result.status && result.status !== 200) {
-                reject(new Error(result.message || "Save failed"));
+                reject(
+                  new Error(
+                    result.message ||
+                      intl.formatMessage({
+                        id: "label.sampleType.error.saveFailed",
+                      }),
+                  ),
+                );
               } else {
                 resolve(result);
               }
@@ -684,7 +719,10 @@ function SampleTypeManagement({ intl }) {
                 messageId && intl.messages[messageId]
                   ? intl.formatMessage({ id: messageId })
                   : body?.message ||
-                      `Update failed (HTTP ${response ? response.status : 0})`,
+                      intl.formatMessage(
+                        { id: "label.sampleType.error.updateHttp" },
+                        { status: response ? response.status : 0 },
+                      ),
               );
               refusal.fieldErrors = body?.field
                 ? { [body.field]: refusal.message }
@@ -730,10 +768,17 @@ function SampleTypeManagement({ intl }) {
         setStaleSave(true);
         return;
       }
-      const operation = view === "add" ? "create" : "update";
       setFormErrors({
         ...(error.fieldErrors || {}),
-        submit: `Failed to ${operation} sample type: ${error.message}`,
+        submit: intl.formatMessage(
+          {
+            id:
+              view === "add"
+                ? "label.sampleType.error.create"
+                : "label.sampleType.error.update",
+          },
+          { reason: error.message },
+        ),
       });
     } finally {
       setIsSubmitting(false);
@@ -767,7 +812,9 @@ function SampleTypeManagement({ intl }) {
               }}
             >
               <Loading />
-              <span>Loading sample types...</span>
+              <span>
+                <FormattedMessage id="label.sampleType.displayOrder.loading" />
+              </span>
             </div>
           )}
 
@@ -775,7 +822,9 @@ function SampleTypeManagement({ intl }) {
           {loadError && (
             <InlineNotification
               kind="error"
-              title="Error loading sample types"
+              title={intl.formatMessage({
+                id: "label.sampleType.error.loadTitle",
+              })}
               subtitle={loadError}
               lowContrast
               hideCloseButton={false}
@@ -787,8 +836,12 @@ function SampleTypeManagement({ intl }) {
           {showEditSuccess && (
             <InlineNotification
               kind="success"
-              title="Sample Type Updated"
-              subtitle="The sample type has been successfully updated and saved to the database."
+              title={intl.formatMessage({
+                id: "label.sampleType.updated.title",
+              })}
+              subtitle={intl.formatMessage({
+                id: "label.sampleType.updated.subtitle",
+              })}
               lowContrast
               hideCloseButton={false}
               onCloseButtonClick={() => setShowEditSuccess(false)}
