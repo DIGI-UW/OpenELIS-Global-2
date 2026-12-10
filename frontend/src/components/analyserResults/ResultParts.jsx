@@ -12,18 +12,41 @@ export const decisionKey = (row) =>
 // Held for a decision the reviewer can make on the page, not for a mapping fix.
 const reviewableHolds = ["awaiting_specimen", "awaiting_placement"];
 
+// A read-only row that is not held is a copy waiting on the reading staged
+// before it (OGC-1667); a decision on the test is that reading's, held or not.
 const reviewPriority = (row) =>
   !row.importIssueReason
-    ? 2
+    ? row.readOnly
+      ? 0
+      : 3
     : reviewableHolds.includes(row.importIssueReason)
-      ? 1
-      : 0;
+      ? 2
+      : 1;
+
+// The row a message's other rows of a test show beneath: its row without a
+// component, or, for a reading that carries only a call (not detected), its
+// first row.
+const mainRowsByMessage = (testRows) => {
+  const mainRows = new Map();
+  testRows.forEach((row) => {
+    if (!row.deliveryReceiptId) {
+      return;
+    }
+    const main = mainRows.get(row.deliveryReceiptId);
+    if (!main || (!row.componentId && main.componentId)) {
+      mainRows.set(row.deliveryReceiptId, row);
+    }
+  });
+  return mainRows;
+};
 
 /**
- * Splits a page of staged results into tests. A test is headed by its main
- * result, the one the reviewer can act on first, and that row carries its
- * decision; its rows on components are its parts, shown beneath it and decided
- * with it. A re-exported duplicate stays its own row.
+ * Splits a page of staged results into tests. Each reading of a test is a row
+ * of its own: a message's main row, with the components that message carried
+ * beneath it. The reading the reviewer can act on first heads the test and
+ * carries its decision, so a later reading waiting on it as a read-only copy
+ * never takes the decision away, whichever of the two carries a number. A
+ * component of no known message shows beneath the head.
  */
 export const groupTestParts = (rows) => {
   const rowsByTest = new Map();
@@ -35,17 +58,28 @@ export const groupTestParts = (rows) => {
   const partsByHeadId = new Map();
   const partIds = new Set();
   rowsByTest.forEach((testRows, key) => {
-    const head = testRows.reduce((best, row) =>
-      (!row.componentId && best.componentId) ||
-      (!row.componentId === !best.componentId &&
-        reviewPriority(row) > reviewPriority(best))
+    const mainRows = mainRowsByMessage(testRows);
+    const readings = testRows.filter(
+      (row) => !row.componentId || mainRows.get(row.deliveryReceiptId) === row,
+    );
+    const head = (readings.length ? readings : testRows).reduce((best, row) =>
+      reviewPriority(row) > reviewPriority(best) ||
+      (reviewPriority(row) === reviewPriority(best) &&
+        !row.componentId &&
+        best.componentId)
         ? row
         : best,
     );
-    const parts = testRows.filter((row) => row !== head && row.componentId);
+    const readingOf = (part) => mainRows.get(part.deliveryReceiptId) ?? head;
     headIdByKey.set(key, head.id);
-    partsByHeadId.set(head.id, parts);
-    parts.forEach((part) => partIds.add(part.id));
+    partsByHeadId.set(head.id, []);
+    testRows
+      .filter((row) => row !== head && !readings.includes(row))
+      .forEach((part) => {
+        const owner = readingOf(part).id;
+        partsByHeadId.set(owner, [...(partsByHeadId.get(owner) ?? []), part]);
+        partIds.add(part.id);
+      });
   });
   return {
     headIdByKey,

@@ -29,11 +29,13 @@ import { uploadOrderAttachments } from "./api/orderAttachmentsApi";
 import {
   buildLoadedOrderData,
   buildSubmissionSampleOrderItems,
+  withSavedProvider,
 } from "./orderDataUtils";
 import {
   currentLocalTime,
   formatIsoDateForBackend,
   normalizeDateForState,
+  stampSampleTimes,
   todayLocalIso,
 } from "./dateUtils";
 import { restoreRemovedTests } from "./cancelReasons";
@@ -92,6 +94,8 @@ export const OrderContext = createContext({
 
   // Loading and submission states
   isLoading: false,
+  awaitingAddressedOrder: "",
+  addressedOrderMissing: "",
   isSubmitting: false,
 
   // Save status for auto-save indicator
@@ -306,10 +310,14 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
   const [isEditMode, setIsEditMode] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  const [attemptedUrlOrder, setAttemptedUrlOrder] = useState("");
+  const [loadingUrlOrder, setLoadingUrlOrder] = useState("");
+  const [failedUrlOrder, setFailedUrlOrder] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saveStatus, setSaveStatus] = useState(SaveStatus.SAVED);
   const [isDirty, setIsDirty] = useState(false);
   const [error, setError] = useState(null);
+  const [errorValues, setErrorValues] = useState(undefined);
   const [fieldErrors, setFieldErrors] = useState({});
   const [rangeNotApplied, setRangeNotApplied] = useState({
     labNumber: null,
@@ -489,6 +497,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
             if (response && response.labNumber) {
               setOrderId(response.id);
               setLabNumber(response.labNumber);
+              setFailedUrlOrder("");
               setIsLoading(false);
 
               const loadedOrderData = buildLoadedOrderData(
@@ -779,7 +788,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
   /**
    * Reads a blocked save so the screen can show what to correct: the server's
-   * message plus one entry per rejected field.
+   * message plus one entry per rejected field. A refusal that names a message
+   * key (markup in a field, a label quantity out of bounds) is reported by its
+   * key and arguments, so the screen shows it in the user's language rather
+   * than the server's English (OGC-1239).
    */
   const readSaveFailure = async (response) => {
     let body;
@@ -801,8 +813,17 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
           : globalError?.defaultMessage || "",
       )
       .filter(Boolean);
+    const messageKey =
+      typeof body.messageKey === "string" && body.messageKey
+        ? body.messageKey
+        : null;
     return {
-      message: body.error || globalMessages[0] || "Failed to save order",
+      message:
+        messageKey || body.error || globalMessages[0] || "Failed to save order",
+      messageArgs:
+        messageKey && body.messageArgs && typeof body.messageArgs === "object"
+          ? body.messageArgs
+          : undefined,
       fieldErrors: byField,
     };
   };
@@ -1096,6 +1117,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                       // This prevents "stale state" errors when saving again (patient already exists)
                       setOrderDataState((prev) => ({
                         ...prev,
+                        sampleOrderItems: withSavedProvider(
+                          prev.sampleOrderItems,
+                          response.sampleOrderItems,
+                        ),
                         patientProperties: {
                           ...prev.patientProperties,
                           patientUpdateStatus: "NO_ACTION",
@@ -1155,7 +1180,12 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
               setSaveStatus(SaveStatus.ERROR);
               setFieldErrors(failure.fieldErrors);
               setError(failure.message);
-              reject(new Error(failure.message));
+              setErrorValues(failure.messageArgs);
+              reject(
+                Object.assign(new Error(failure.message), {
+                  messageArgs: failure.messageArgs,
+                }),
+              );
             }
           },
         );
@@ -1225,11 +1255,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
       const stampedSamples = keepClientKeys(samples).map((s) =>
         s.sampleTypeId
           ? {
-              ...s,
-              collectionDate: s.collectionDate || todayIso,
-              collectionTime: s.collectionTime || currentTime,
-              receivedDate: s.receivedDate || todayIso,
-              receivedTime: s.receivedTime || currentTime,
+              ...stampSampleTimes(s, todayIso, currentTime),
               quantity: s.vectorFields?.collectionVolume || s.quantity || "",
               collectorId: s.collectorId || providerName,
             }
@@ -1352,6 +1378,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                     setSaveStatus(SaveStatus.SAVED);
                     setOrderDataState((prev) => ({
                       ...prev,
+                      sampleOrderItems: withSavedProvider(
+                        prev.sampleOrderItems,
+                        response.sampleOrderItems,
+                      ),
                       patientProperties: {
                         ...prev.patientProperties,
                         patientUpdateStatus: "NO_ACTION",
@@ -1392,7 +1422,12 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
             setSaveStatus(SaveStatus.ERROR);
             setFieldErrors(failure.fieldErrors);
             setError(failure.message);
-            reject(new Error(failure.message));
+            setErrorValues(failure.messageArgs);
+            reject(
+              Object.assign(new Error(failure.message), {
+                messageArgs: failure.messageArgs,
+              }),
+            );
           }
         },
       );
@@ -1720,8 +1755,59 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     if (pathWorkflow !== workflowType) return;
 
     urlOrderAttempt.current = orderParam;
-    loadOrder(orderParam, false); // eslint-disable-line react-hooks/set-state-in-effect
+    setAttemptedUrlOrder(orderParam); // eslint-disable-line react-hooks/set-state-in-effect
+    setLoadingUrlOrder(orderParam);
+    loadOrder(orderParam, false)
+      .catch(() => setFailedUrlOrder(orderParam))
+      .finally(() =>
+        setLoadingUrlOrder((current) =>
+          current === orderParam ? "" : current,
+        ),
+      );
   }, [configurationReady, location.search, labNumber, isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const addressedOrder = (() => {
+    const params = new URLSearchParams(location.search);
+    const addressed = params.get("order") || params.get("labNumber") || "";
+    const path = location.pathname;
+    const addressedWorkflow = path.startsWith("/order/vector")
+      ? "vector"
+      : path.startsWith("/order/environmental")
+        ? "environmental"
+        : "clinical";
+    return addressedWorkflow === workflowType ? addressed : "";
+  })();
+
+  /**
+   * The lab number of the order the address names while this provider waits
+   * for it: from the first render (the load itself waits for the site's date
+   * locale) until the order and its samples are in place, or the address turned
+   * out to name no order. Empty otherwise. A step shows the order loading in
+   * the meantime rather than a blank form, which the order would replace along
+   * with anything typed into it (OGC-1239).
+   */
+  const awaitingAddressedOrder =
+    loadingUrlOrder ||
+    (addressedOrder &&
+    addressedOrder !== labNumber &&
+    !isDirty &&
+    attemptedUrlOrder !== addressedOrder
+      ? addressedOrder
+      : "");
+
+  /**
+   * The lab number the address names when its order could not be loaded (none
+   * has that number, or the server failed), until another order loads. Empty
+   * otherwise. A step says so rather than show a blank order as if it were the
+   * one asked for (OGC-1239).
+   */
+  const addressedOrderMissing =
+    !loadingUrlOrder &&
+    addressedOrder &&
+    addressedOrder === failedUrlOrder &&
+    addressedOrder !== labNumber
+      ? addressedOrder
+      : "";
 
   /**
    * Auto-save effect - saves every 30 seconds if form is dirty and has minimum required data.
@@ -1759,11 +1845,14 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     isEditMode,
     currentStep,
     isLoading,
+    awaitingAddressedOrder,
+    addressedOrderMissing,
     isSubmitting,
     setIsSubmitting,
     saveStatus,
     isDirty,
     error,
+    errorValues,
     fieldErrors,
     stepProgress,
     storageSkipped,

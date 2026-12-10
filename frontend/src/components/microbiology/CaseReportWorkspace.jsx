@@ -87,18 +87,19 @@ export function MicrobiologyReportBlock({ report }) {
         )}
         {report.isolates.map((isolate) => (
           <React.Fragment key={isolate.id}>
-            {isolate.tested > 0 && (
-              <p>
-                {intl.formatMessage(
+            <TableContainer
+              title={`${isolate.label}: ${isolate.organism}`}
+              description={
+                isolate.tested > 0 &&
+                intl.formatMessage(
                   { id: "microbiology.m6.reportedOfTested" },
                   {
                     reported: isolate.susceptibilities.length,
                     tested: isolate.tested,
                   },
-                )}
-              </p>
-            )}
-            <TableContainer title={`${isolate.label}: ${isolate.organism}`}>
+                )
+              }
+            >
               <Table tabIndex={0} aria-label={`${isolate.label} ${t("ast")}`}>
                 <TableHead>
                   <TableRow>
@@ -234,7 +235,10 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
             onClick={async () => {
               setBusy(true);
               try {
-                await service.downloadEnvironmentalCertificate(detail.orderId);
+                await service.downloadEnvironmentalCertificate(
+                  detail.orderId,
+                  detail.accessionNumber,
+                );
               } catch {
                 setError("saveError");
               } finally {

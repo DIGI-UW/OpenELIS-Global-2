@@ -15,13 +15,15 @@ import { UI_TIMEOUT, NAV_TIMEOUT } from "../helpers/timeouts";
 export type SettingsMenu =
   | "SiteInformationMenu"
   | "ResultConfigurationMenu"
-  | "SampleEntryConfigurationMenu";
+  | "SampleEntryConfigurationMenu"
+  | "PrintedReportsConfigurationMenu";
 
 const SETTINGS_MENU_HEADING: Record<SettingsMenu, RegExp> = {
   SiteInformationMenu: /site information/i,
   ResultConfigurationMenu:
     /result entry configuration|result & validation configuration/i,
   SampleEntryConfigurationMenu: /order entry configuration/i,
+  PrintedReportsConfigurationMenu: /printed reports? configuration/i,
 };
 
 export class SiteInformationPage {
@@ -162,6 +164,28 @@ export class SiteInformationPage {
     ).toBeVisible({ timeout: NAV_TIMEOUT });
   }
 
+  /**
+   * Set a setting whose value is picked from a list (a dictionary-valued
+   * site_information row): select its row, Modify, pick the value, Save.
+   */
+  async setDictionarySetting(settingName: string, value: string) {
+    const row = this.page.locator("tr", { hasText: settingName });
+    await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
+    await row.locator("label").first().click();
+    await this.page
+      .getByRole("button", { name: "Modify", exact: true })
+      .click();
+    const values = this.page.locator("#dictionaryDropdown");
+    await expect(values).toBeVisible({ timeout: UI_TIMEOUT });
+    await values.click();
+    await this.page.getByRole("option", { name: value, exact: true }).click();
+    await this.page.getByRole("button", { name: "Save", exact: true }).click();
+    await this.page.waitForLoadState("domcontentloaded");
+    await expect(
+      this.page.getByRole("button", { name: "Modify", exact: true }),
+    ).toBeVisible({ timeout: NAV_TIMEOUT });
+  }
+
   /** Read the current value of a setting from the table. */
   async getSettingValue(settingName: string): Promise<string> {
     const block = await this.groupedSetting(settingName);
@@ -182,12 +206,14 @@ export class SiteInformationPage {
 
 /**
  * Which admin menu each boolean setting is edited on: the e-signature flag
- * lives in site identity, the patient sex and age rules in sample entry.
+ * lives in site identity, the patient sex and age rules and whether
+ * electronic orders are accepted in sample entry.
  */
 const SETTING_MENU: Record<string, SettingsMenu> = {
   electronicSignatureEnabled: "SiteInformationMenu",
   "Patient sex required": "SampleEntryConfigurationMenu",
   "Patient age required": "SampleEntryConfigurationMenu",
+  "external orders": "SampleEntryConfigurationMenu",
 };
 
 /** Read a boolean site_information setting off its admin menu. */

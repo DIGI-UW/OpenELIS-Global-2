@@ -41,6 +41,29 @@ describe("samplesFromPendingRequests", () => {
     expect(sample.collectionDate).toBeUndefined();
   });
 
+  it("keeps the order's load when it already holds a collected sample (OGC-1239)", () => {
+    const amylaseCollected = {
+      sampleItemId: "265",
+      sampleTypeId: "2",
+      tests: [{ id: "5" }],
+    };
+    const creatinineRequested = {
+      sampleTypeRequestId: "68",
+      sampleTypeId: "2",
+      tests: [{ id: "4" }],
+    };
+    const atLoad = [{ sampleTypeId: "", tests: [] }];
+    const current = [amylaseCollected, creatinineRequested];
+
+    const samples = samplesFromPendingRequests(
+      [creatinineRequested],
+      atLoad,
+      current,
+    );
+
+    expect(samples).toEqual([amylaseCollected, creatinineRequested]);
+  });
+
   it("takes the request as it is when the sample type changed", () => {
     const atLoad = [{ sampleTypeId: "5", quantity: "1" }];
     const current = [{ sampleTypeId: "5", quantity: "9" }];

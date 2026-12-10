@@ -462,6 +462,74 @@ public class ComplianceEvaluationServiceImplTest {
         assertEquals(ComplianceStatus.NON_COMPLIANT, service.evaluate(sample).getOverallStatus());
     }
 
+    /**
+     * OGC-1757: the report names each sample's tests once, in order, whether or not
+     * they have a result yet; a test removed from the order is not named.
+     */
+    @Test
+    public void theRequestedTestsOfEachSampleAreItsLiveTestsNamedOnce() {
+        when(statusService.matches(anyString(), eq(AnalysisStatus.Canceled)))
+                .thenAnswer(invocation -> "14".equals(invocation.getArgument(0)));
+        Analysis ph = analysisOfTest("5", FINALIZED, "0");
+        ph.getTest().setDescription("pH");
+        Analysis phRepeat = analysisOfTest("5", FINALIZED, "0");
+        phRepeat.setTest(ph.getTest());
+        Analysis colour = analysisOfTest("6", "15", "0");
+        colour.getTest().setDescription("Colour");
+        Analysis removed = analysisOfTest("7", "14", "0");
+        removed.getTest().setDescription("Odour");
+        Analysis lead = analysisOfTest("8", "15", "0");
+        lead.getTest().setDescription("Lead");
+        sampleItem.setSortOrder("1");
+        SampleItem second = new SampleItem();
+        second.setId("101");
+        second.setSortOrder("2");
+        when(sampleItemService.getSampleItemsBySampleId("1")).thenReturn(List.of(second, sampleItem));
+        when(analysisService.getAnalysesBySampleItem(sampleItem)).thenReturn(List.of(ph, colour, phRepeat, removed));
+        when(analysisService.getAnalysesBySampleItem(second)).thenReturn(List.of(lead));
+
+        assertEquals(List.of(new EnvironmentalReportSample("1", null, List.of("pH", "Colour")),
+                new EnvironmentalReportSample("2", null, List.of("Lead"))), service.requestedSamples(sample));
+    }
+
+    @Test
+    public void theOrderIsReceivedWhenItsFirstSampleReachedTheLab() {
+        sample.setReceivedTimestamp(java.sql.Timestamp.valueOf("2026-06-10 11:04:00"));
+        sampleItem.setReceivedDate(java.sql.Timestamp.valueOf("2026-06-10 11:30:00"));
+        SampleItem second = new SampleItem();
+        second.setReceivedDate(java.sql.Timestamp.valueOf("2026-06-10 11:05:00"));
+        SampleItem notReceived = new SampleItem();
+        when(sampleItemService.getSampleItemsBySampleId("1")).thenReturn(List.of(sampleItem, notReceived, second));
+
+        assertEquals(java.sql.Timestamp.valueOf("2026-06-10 11:05:00"), service.receivedAt(sample));
+    }
+
+    @Test
+    public void withoutASampleReceivedTimeTheOrdersOwnTimeIsUsed() {
+        sample.setReceivedTimestamp(java.sql.Timestamp.valueOf("2026-06-10 11:04:00"));
+        when(sampleItemService.getSampleItemsBySampleId("1")).thenReturn(List.of(sampleItem));
+
+        assertEquals(java.sql.Timestamp.valueOf("2026-06-10 11:04:00"), service.receivedAt(sample));
+    }
+
+    @Test
+    public void aStoredConditionReadsAsItsEntrysLabel() {
+        org.openelisglobal.dictionary.valueholder.Dictionary cloudy = org.mockito.Mockito
+                .mock(org.openelisglobal.dictionary.valueholder.Dictionary.class);
+        when(cloudy.getDictEntry()).thenReturn("Partly Cloudy");
+        when(cloudy.getDisplayValue()).thenReturn("Partiellement nuageux");
+        org.openelisglobal.dictionary.valueholder.Dictionary sunny = org.mockito.Mockito
+                .mock(org.openelisglobal.dictionary.valueholder.Dictionary.class);
+        when(sunny.getDictEntry()).thenReturn("Sunny");
+        when(dictionaryService.getDictionaryEntrysByCategoryAbbreviation("categoryName", "Env Weather", true))
+                .thenReturn(List.of(sunny, cloudy));
+
+        assertEquals("Partiellement nuageux", service.dictionaryLabel("Env Weather", "Partly Cloudy"));
+        assertEquals("a value no entry matches prints as stored", "Hail",
+                service.dictionaryLabel("Env Weather", "Hail"));
+        assertNull(service.dictionaryLabel("Env Weather", null));
+    }
+
     private int nextTestId = 100;
 
     private Analysis analysisWithStatus(String statusId) {

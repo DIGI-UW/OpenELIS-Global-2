@@ -24,9 +24,7 @@ public class AnalyzerHeldResultServiceImpl implements AnalyzerHeldResultService 
         if (held.getImportIssueReason() == null) {
             throw new IllegalStateException("Only a held result can be dismissed");
         }
-        for (AnalyzerResults row : heldRowsOfItsTest(held)) {
-            analyzerResultsService.delete(row.getId(), actor);
-        }
+        analyzerResultsService.removeFromReview(heldRowsOfItsTest(held), actor);
     }
 
     /**

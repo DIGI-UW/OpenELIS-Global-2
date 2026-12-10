@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
+import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.formfields.FormFields;
@@ -42,13 +43,16 @@ import org.openelisglobal.panel.valueholder.Panel;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.provider.service.ProviderService;
+import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.openelisglobal.requester.service.SampleRequesterService;
 import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.bean.SampleEditItem;
+import org.openelisglobal.sample.bean.SampleOrderItem;
 import org.openelisglobal.sample.form.SampleEditForm;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -66,6 +70,7 @@ import org.openelisglobal.userrole.service.UserRoleService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -121,7 +126,35 @@ public class SampleEditServiceImpl implements SampleEditService {
     private SampleStorageService sampleStorageService;
     @Autowired
     private org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO microCaseAnalyses;
+    @Lazy
+    @Autowired
+    private SamplePatientEntryService samplePatientEntryService;
+    @Lazy
+    @Autowired
+    private QuestionnaireStorageService questionnaireStorageService;
     private List<String> analysisList = new ArrayList<>();
+
+    /**
+     * Stores the program answers Modify Order sends (OGC-1239). The page shows the
+     * order's program questions with their stored answers and lets the user change
+     * them, but the save never stored a change: it said "Successfully saved" and
+     * the order kept the answers Enter Order stored. They are now stored the way
+     * order entry stores them, under the order's program sample, and sent to the
+     * FHIR store once the save commits, since reads prefer that copy and Modify
+     * Order has no FHIR transform of its own. A form without a program or without
+     * answers leaves the program alone.
+     */
+    private void saveProgramAnswers(SampleOrderItem orderItems, Sample sample, String sysUserId) {
+        QuestionnaireResponse answers = orderItems == null ? null : orderItems.getAdditionalQuestions();
+        if (answers == null || GenericValidator.isBlankOrNull(orderItems.getProgramId())) {
+            return;
+        }
+        SamplePatientUpdateData updateData = new SamplePatientUpdateData(sysUserId);
+        updateData.setSample(sample);
+        updateData.initProgramQuestions(orderItems.getProgramId(), answers);
+        samplePatientEntryService.persistProgramSample(updateData);
+        questionnaireStorageService.sendQuestionnaireResponseToFhirStoreAfterCommit(answers);
+    }
 
     @Transactional
     @Override
@@ -288,6 +321,8 @@ public class SampleEditServiceImpl implements SampleEditService {
         if (sampleChanged) {
             sampleService.updateAgainst(updatedSample, storedSample);
         }
+
+        saveProgramAnswers(form.getSampleOrderItems(), updatedSample, sysUserId);
 
         // seems like this is unused
         /*

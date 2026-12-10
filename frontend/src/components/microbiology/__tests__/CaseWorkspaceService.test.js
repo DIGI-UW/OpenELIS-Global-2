@@ -1,11 +1,13 @@
 import { getCase, transferCase } from "../CaseWorkspaceService";
 import {
   getFromOpenElisServer,
+  postToOpenElisServerForBlob,
   postToOpenElisServerJsonResponse,
 } from "../../utils/Utils";
 
 vi.mock("../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
+  postToOpenElisServerForBlob: vi.fn(),
   postToOpenElisServerJsonResponse: vi.fn(),
 }));
 
@@ -71,4 +73,36 @@ test("submits component identifiers and preserves acknowledgement refusal detail
   await expect(saveResults("case/1", "a/1", body)).rejects.toMatchObject({
     response: refusal,
   });
+});
+
+test("names the downloaded environmental report after the order's lab number", async () => {
+  const { downloadEnvironmentalCertificate } =
+    await import("../CaseWorkspaceService");
+  postToOpenElisServerForBlob.mockImplementation((url, body, onBlob) =>
+    onBlob(new Blob(["%PDF"], { type: "application/pdf" })),
+  );
+  const link = { click: vi.fn() };
+  const createElement = vi
+    .spyOn(document, "createElement")
+    .mockReturnValue(link);
+  const createObjectURL = URL.createObjectURL;
+  const revokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = vi.fn(() => "blob:report");
+  URL.revokeObjectURL = vi.fn();
+  try {
+    await downloadEnvironmentalCertificate("429", "UATMICRO 9228/642ABA");
+  } finally {
+    createElement.mockRestore();
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+  }
+
+  expect(postToOpenElisServerForBlob).toHaveBeenCalledWith(
+    "/rest/complianceReport/exportPdf",
+    JSON.stringify({ sampleId: 429 }),
+    expect.any(Function),
+    expect.any(Function),
+  );
+  expect(link.download).toBe("LH-UATMICRO9228642ABA.pdf");
+  expect(link.click).toHaveBeenCalled();
 });

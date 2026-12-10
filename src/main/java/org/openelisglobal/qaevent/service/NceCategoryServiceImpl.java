@@ -2,6 +2,7 @@ package org.openelisglobal.qaevent.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.qaevent.dao.NceCategoryDAO;
@@ -45,10 +46,13 @@ public class NceCategoryServiceImpl extends AuditableBaseObjectServiceImpl<NceCa
 
     @Override
     @Transactional(readOnly = true)
-    public List<IdValuePair> getAllCategoriesAsIdValuePairs() {
+    public List<IdValuePair> getSelectableCategoriesAsIdValuePairs(Integer savedCategoryId) {
         List<IdValuePair> result = new ArrayList<>();
         for (NceCategory row : baseObjectDAO.getAllNceCategory()) {
-            result.add(new IdValuePair(String.valueOf(row.getId()), row.getLocalizedName()));
+            if (row.getActive() == null || Boolean.TRUE.equals(row.getActive())
+                    || Objects.equals(row.getId(), savedCategoryId)) {
+                result.add(new IdValuePair(String.valueOf(row.getId()), row.getLocalizedName()));
+            }
         }
         return result;
     }
