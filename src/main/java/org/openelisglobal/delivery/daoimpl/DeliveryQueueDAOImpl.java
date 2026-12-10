@@ -5,6 +5,7 @@ import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -92,15 +93,30 @@ public class DeliveryQueueDAOImpl implements DeliveryQueueDAO {
     }
 
     @Override
+    public Timestamp databaseNow() {
+        try {
+            long micros = ((Number) entityManager
+                    .createNativeQuery("SELECT CAST(floor(extract(epoch FROM now()) * 1000000) AS bigint)")
+                    .getSingleResult()).longValue();
+            return Timestamp.from(Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
+                    Math.floorMod(micros, 1_000_000L) * 1_000L));
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in DeliveryQueue databaseNow()", e);
+        }
+    }
+
+    @Override
     public void recordAttempt(Long logId, NotificationChannel channel, ChannelStatus status, int attempts, String error,
-            Timestamp nextAttemptAt, String gatewayMessageId) {
+            Integer retryInSeconds, String gatewayMessageId) {
         try {
             // A null parameter is sent as bytea, which no cast repairs, so each
             // optional value is either bound or written as NULL in the statement.
             String sql = "UPDATE clinlims.notification_log_channel SET status = :status, attempts = attempts + 1,"
                     + " error_message = " + (error == null ? "NULL" : ":error") + ", last_attempted_at = now(),"
-                    + " next_attempt_at = " + (nextAttemptAt == null ? "NULL" : ":next") + ", gateway_message_id = "
-                    + (gatewayMessageId == null ? "gateway_message_id" : ":gatewayId")
+                    + " next_attempt_at = "
+                    + (retryInSeconds == null ? "NULL" : "now() + make_interval(secs => :retryIn)")
+                    + ", gateway_message_id = " + (gatewayMessageId == null ? "gateway_message_id" : ":gatewayId")
                     + ", locked_by = NULL, locked_until = NULL"
                     + " WHERE notification_log_id = :logId AND channel = :channel";
             Query query = entityManager.createNativeQuery(sql).setParameter("status", status.name())
@@ -108,8 +124,8 @@ public class DeliveryQueueDAOImpl implements DeliveryQueueDAO {
             if (error != null) {
                 query.setParameter("error", error.substring(0, Math.min(error.length(), 2000)));
             }
-            if (nextAttemptAt != null) {
-                query.setParameter("next", nextAttemptAt);
+            if (retryInSeconds != null) {
+                query.setParameter("retryIn", retryInSeconds);
             }
             if (gatewayMessageId != null) {
                 query.setParameter("gatewayId", gatewayMessageId);
