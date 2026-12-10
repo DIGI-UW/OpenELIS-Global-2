@@ -1,5 +1,5 @@
 import { useLabTimestamp } from "./MicrobiologyTime";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Button,
@@ -19,6 +19,8 @@ import {
   Tile,
 } from "@carbon/react";
 import CaseReleaseActions from "./CaseReleaseActions";
+import UserSessionDetailsContext from "../../UserSessionDetailsContext";
+import { hasRole, Roles } from "../utils/Utils";
 
 export function MicrobiologyReportBlock({ report }) {
   const intl = useIntl(),
@@ -168,6 +170,8 @@ export function MicrobiologyReportBlock({ report }) {
 export default function CaseReportWorkspace({ detail, service, onChanged }) {
   const intl = useIntl(),
     t = (key) => intl.formatMessage({ id: `microbiology.m6.${key}` });
+  const { userSessionDetails } = useContext(UserSessionDetailsContext);
+  const admin = hasRole(userSessionDetails, Roles.GLOBAL_ADMIN);
   const labTimestamp = useLabTimestamp();
   const [state, setState] = useState(null),
     [versionId, setVersionId] = useState(""),
@@ -333,6 +337,11 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
                           >
                             {label}
                           </a>
+                        ) : admin &&
+                          ["PROGRAM_HIDDEN", "PROGRAM_UNAVAILABLE"].includes(
+                            code,
+                          ) ? (
+                          <a href="/MasterListsPage/program">{label}</a>
                         ) : (
                           label
                         )}

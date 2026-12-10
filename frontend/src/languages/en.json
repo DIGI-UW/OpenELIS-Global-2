@@ -13740,6 +13740,8 @@
   "microbiology.m6.blocker.fieldRequired": "{field} is required before final release.",
   "microbiology.m6.blocker.CLINICAL_FIELD_REQUIRED": "Complete required clinical information.",
   "microbiology.m6.blocker.PROGRAM_REQUIRED": "Select a Program for this order.",
+  "microbiology.m6.blocker.PROGRAM_HIDDEN": "An administrator must turn on 'Show on Microbiology case' in Admin > Program for the order's Program",
+  "microbiology.m6.blocker.PROGRAM_UNAVAILABLE": "No Program is available for microbiology cases. An administrator can turn on 'Show on Microbiology case' for a Program in Admin > Program.",
   "microbiology.m6.blocker.QUESTIONNAIRE_UNAVAILABLE": "The required questionnaire is unavailable.",
   "microbiology.m6.blocker.QUESTIONNAIRE_FIELD_REQUIRED": "Answer required questionnaire items.",
   "microbiology.m6.blocker.TB_DISCORDANCE_UNRESOLVED": "Resolve TB drug disagreements.",
