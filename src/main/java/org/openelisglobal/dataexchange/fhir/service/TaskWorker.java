@@ -284,6 +284,14 @@ public class TaskWorker {
                         "order: " + referringOrderNumber + " already entered");
                 return TaskResult.DUPLICATE_ORDER;
             }
+        } else if (orderType != OrderType.CANCEL && (checkResult == CheckResult.ORDER_FOUND_QUEUED
+                || checkResult == CheckResult.ORDER_FOUND_INPROGRESS)) {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
+                    "duplicate order (" + checkResult + ", " + interpretResults.get(0) + "): " + referringOrderNumber);
+            rejectionReason = "The order was refused: order " + referringOrderNumber
+                    + (checkResult == CheckResult.ORDER_FOUND_INPROGRESS ? " is already being processed"
+                            : " has already been received");
+            return TaskResult.DUPLICATE_ORDER;
         } else if (interpretResults.get(0) == InterpreterResults.UNSUPPORTED_TESTS) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                     "TaskWorker:unsupported tests: " + referringOrderNumber + orderType);
