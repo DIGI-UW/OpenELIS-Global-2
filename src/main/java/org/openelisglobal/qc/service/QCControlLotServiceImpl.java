@@ -132,6 +132,12 @@ public class QCControlLotServiceImpl extends AuditableBaseObjectServiceImpl<QCCo
 
     @Override
     @Transactional(readOnly = true)
+    public List<QCControlLot> getActiveBenchControlLotsByProductNames(java.util.Collection<String> lowerNames) {
+        return controlLotDAO.getActiveBenchByProductNames(lowerNames);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<QCControlLot> getActiveControlLotsByInstrument(String instrumentId) {
         return withTestNames(controlLotDAO.getActiveByInstrument(instrumentId));
     }

@@ -2,7 +2,9 @@ package org.openelisglobal.configuration.service;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.openelisglobal.common.log.LogEvent;
 
 /**
@@ -29,6 +31,7 @@ public final class CsvLoadSummary {
     private final String domain;
     private final String fileName;
     private final List<RowOutcome> rows = new ArrayList<>();
+    private final Map<String, Integer> skippedValues = new LinkedHashMap<>();
     private int created;
     private int updated;
     private int skipped;
@@ -74,6 +77,20 @@ public final class CsvLoadSummary {
                 "Line " + lineNumber + " in " + fileName + ": " + reason);
     }
 
+    /**
+     * OGC-1753: one value of {@code column} was left out while its row still
+     * loaded. The line warns, and the SUMMARY line counts the skipped values of
+     * each column as {@code <column>Skipped=<n>}.
+     */
+    public void valueSkipped(String column, String loggingClass, int lineNumber, String reason) {
+        skippedValues.merge(column, 1, Integer::sum);
+        warned(loggingClass, lineNumber, reason);
+    }
+
+    public Map<String, Integer> getSkippedValues() {
+        return Collections.unmodifiableMap(skippedValues);
+    }
+
     public String getDomain() {
         return domain;
     }
@@ -99,8 +116,10 @@ public final class CsvLoadSummary {
     }
 
     public String toLine() {
-        return "SUMMARY file=" + fileName + " domain=" + domain + " created=" + created + " updated=" + updated
-                + " skipped=" + skipped;
+        StringBuilder line = new StringBuilder("SUMMARY file=" + fileName + " domain=" + domain + " created=" + created
+                + " updated=" + updated + " skipped=" + skipped);
+        skippedValues.forEach((column, count) -> line.append(' ').append(column).append("Skipped=").append(count));
+        return line.toString();
     }
 
     public void log(String loggingClass) {
