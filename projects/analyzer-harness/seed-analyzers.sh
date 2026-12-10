@@ -363,24 +363,6 @@ print("  Verified: all M1 harness analyzers persist their exact Bridge profile p
 PY
 }
 
-echo "Resolving priority profiles from $TYPE_API..."
-fetch_json "$TYPE_API" "$CATALOG_FILE" "Analyzer Types catalog"
-GENEXPERT_REVISION="$(resolve_active_revision "$GENEXPERT_PROFILE_ID")"
-FLUOROCYCLER_REVISION="$(resolve_active_revision "$FLUOROCYCLER_PROFILE_ID")"
-QUANTSTUDIO_REVISION="$(resolve_active_revision "$QUANTSTUDIO_PROFILE_ID")"
-BC5380_REVISION="$(resolve_active_revision "$BC5380_PROFILE_ID")"
-echo "  $GENEXPERT_PROFILE_ID@$GENEXPERT_REVISION"
-echo "  $FLUOROCYCLER_PROFILE_ID@$FLUOROCYCLER_REVISION"
-echo "  $QUANTSTUDIO_PROFILE_ID@$QUANTSTUDIO_REVISION"
-echo "  $BC5380_PROFILE_ID@$BC5380_REVISION"
-
-echo "Resolving active lab units from $LAB_UNITS_API..."
-fetch_json "$LAB_UNITS_API" "$LAB_UNITS_FILE" "Active lab units"
-LAB_UNIT_ID="$(resolve_lab_unit_id "$HARNESS_LAB_UNIT_NAME")"
-BC5380_LAB_UNIT_ID="$(resolve_lab_unit_id "$BC5380_LAB_UNIT_NAME")"
-echo "  $HARNESS_LAB_UNIT_NAME: lab unit $LAB_UNIT_ID"
-echo "  $BC5380_LAB_UNIT_NAME: lab unit $BC5380_LAB_UNIT_ID"
-
 if [ "$MOCK_NETWORK" = true ]; then
   if [ "$ENSURE_CONNECTIONS" = false ]; then
     curl -sk --connect-timeout 3 --max-time 10 -X DELETE "$MOCK_URL/analyzers/genexpert" >/dev/null 2>&1 || true
@@ -399,6 +381,24 @@ if [ "$NETWORKS_ONLY" = true ]; then
   echo "Done. Mock transports only; no analyzer instances."
   exit 0
 fi
+
+echo "Resolving priority profiles from $TYPE_API..."
+fetch_json "$TYPE_API" "$CATALOG_FILE" "Analyzer Types catalog"
+GENEXPERT_REVISION="$(resolve_active_revision "$GENEXPERT_PROFILE_ID")"
+FLUOROCYCLER_REVISION="$(resolve_active_revision "$FLUOROCYCLER_PROFILE_ID")"
+QUANTSTUDIO_REVISION="$(resolve_active_revision "$QUANTSTUDIO_PROFILE_ID")"
+BC5380_REVISION="$(resolve_active_revision "$BC5380_PROFILE_ID")"
+echo "  $GENEXPERT_PROFILE_ID@$GENEXPERT_REVISION"
+echo "  $FLUOROCYCLER_PROFILE_ID@$FLUOROCYCLER_REVISION"
+echo "  $QUANTSTUDIO_PROFILE_ID@$QUANTSTUDIO_REVISION"
+echo "  $BC5380_PROFILE_ID@$BC5380_REVISION"
+
+echo "Resolving active lab units from $LAB_UNITS_API..."
+fetch_json "$LAB_UNITS_API" "$LAB_UNITS_FILE" "Active lab units"
+LAB_UNIT_ID="$(resolve_lab_unit_id "$HARNESS_LAB_UNIT_NAME")"
+BC5380_LAB_UNIT_ID="$(resolve_lab_unit_id "$BC5380_LAB_UNIT_NAME")"
+echo "  $HARNESS_LAB_UNIT_NAME: lab unit $LAB_UNIT_ID"
+echo "  $BC5380_LAB_UNIT_NAME: lab unit $BC5380_LAB_UNIT_ID"
 
 echo "Creating profile-pinned analyzer instances..."
 reconcile_profile_analyzer "Cepheid GeneXpert (ASTM Mode)" "$GENEXPERT_PROFILE_ID" "$GENEXPERT_REVISION" '{"senderId":"OE2-TEST-GENEXPERT"}'
