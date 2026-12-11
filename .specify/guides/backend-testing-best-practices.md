@@ -133,16 +133,15 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
   @Autowired
   private MockMvc mockMvc;
 
-  @MockBean // ✅ Mock service for HTTP-only tests
-  private StorageLocationService storageLocationService;
 }
 ```
 
 **Key Points**:
 
-- Use `@MockBean` for Spring context mocking
+- Do not mock beans here; `TestArchitectureRulesTest` rejects it
 - Focus on routing/validation/status codes/JSON shape
-- This test does NOT prove persistence (service is mocked)
+- To test the HTTP layer with a mocked service, write a standalone MockMvc test
+  with `@Mock`
 
 ### DAO Tests (Persistence layer)
 
@@ -179,17 +178,11 @@ public class StorageLocationServiceIntegrationTest extends BaseWebContextSensiti
 - Prefer DBUnit-managed datasets for setup/cleanup; otherwise do targeted
   cleanup
 
-### @MockBean vs @Mock
+### Mocking
 
-**@MockBean**: Use in Spring context tests (extends
-`BaseWebContextSensitiveTest`)
-
-```java
-@MockBean  // ✅ Spring context test
-private StorageLocationService storageLocationService;
-```
-
-**@Mock**: Use in isolated unit tests (`@RunWith(MockitoJUnitRunner.class)`)
+`BaseWebContextSensitiveTest` subclasses use real beans: no `@MockitoBean` or
+`@MockitoSpyBean` (`TestArchitectureRulesTest` enforces this). To mock a
+collaborator, write an isolated test with `@Mock`:
 
 ```java
 @Mock  // ✅ Isolated unit test
@@ -198,11 +191,6 @@ private StorageLocationDAO storageLocationDAO;
 @InjectMocks
 private StorageLocationServiceImpl storageLocationService;
 ```
-
-**Decision Tree**:
-
-1. Spring context test? → Use `@MockBean` ✅
-2. Isolated unit test? → Use `@Mock` ✅
 
 ---
 
@@ -422,8 +410,7 @@ public void tearDown() throws Exception {
 
 ## Anti-Patterns Checklist
 
-- [ ] ❌ Using `@Mock` in Spring context tests (use `@MockBean`)
-- [ ] ❌ Using `@MockBean` in isolated unit tests (use `@Mock`)
+- [ ] ❌ Mocking beans in `BaseWebContextSensitiveTest` subclasses
 - [ ] ❌ Introducing Spring Boot test slices (`@WebMvcTest`, `@DataJpaTest`,
       `@SpringBootTest`) in this repo
 - [ ] ❌ Hardcoded test data instead of builders/factories
@@ -441,10 +428,9 @@ public void tearDown() throws Exception {
 1. **Need Spring context?** → `BaseWebContextSensitiveTest` ✅
 2. **Isolated unit logic only?** → `@RunWith(MockitoJUnitRunner.class)` ✅
 
-### Which Mock Annotation to Use?
+### Need a Mock?
 
-1. **Spring context test?** (`BaseWebContextSensitiveTest`) → `@MockBean` ✅
-2. **Isolated unit test?** (`@RunWith(MockitoJUnitRunner.class)`) → `@Mock` ✅
+Use an isolated test (`@RunWith(MockitoJUnitRunner.class)`) with `@Mock` ✅
 
 ---
 
