@@ -24,6 +24,14 @@ export function text(
 }
 
 /**
+ * The name the admin settings menus show for a stored setting: its English
+ * under siteInformation.name.<setting>, or the stored name when it has none.
+ */
+export function settingLabel(setting: string) {
+  return MESSAGES[`siteInformation.name.${setting}`] ?? setting;
+}
+
+/**
  * One branch of a plural message for a count, with `#` filled in. Only the
  * `one` and `other` branches are read, which is all English has.
  */

@@ -186,6 +186,7 @@ import HelpViewer from "./components/help/HelpViewer";
 import {
   OrderProvider,
   OrderDashboard,
+  OrderEntryStep,
   ClinicalOrderEnter,
   EnvironmentalOrderEnter,
   VectorOrderEnter,
@@ -733,7 +734,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <ClinicalOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <ClinicalOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -786,7 +789,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <EnvironmentalOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <EnvironmentalOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -824,7 +829,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <VectorOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <VectorOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}

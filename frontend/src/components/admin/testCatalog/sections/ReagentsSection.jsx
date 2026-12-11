@@ -390,7 +390,12 @@ const ReagentsSection = ({ testId }) => {
             getTableProps,
           }) => (
             <TableContainer>
-              <Table {...getTableProps()} aria-label="reagents">
+              <Table
+                {...getTableProps()}
+                aria-label={intl.formatMessage({
+                  id: "label.testCatalog.section.reagents",
+                })}
+              >
                 <TableHead>
                   <TableRow>
                     {hdrs.map((header) => {
@@ -428,8 +433,18 @@ const ReagentsSection = ({ testId }) => {
                               setEdit(link.id, "usageType", ev.target.value)
                             }
                           >
-                            <SelectItem value="PRIMARY" text="PRIMARY" />
-                            <SelectItem value="SECONDARY" text="SECONDARY" />
+                            <SelectItem
+                              value="PRIMARY"
+                              text={intl.formatMessage({
+                                id: "label.testCatalog.reagents.usage.PRIMARY",
+                              })}
+                            />
+                            <SelectItem
+                              value="SECONDARY"
+                              text={intl.formatMessage({
+                                id: "label.testCatalog.reagents.usage.SECONDARY",
+                              })}
+                            />
                           </Select>
                         </TableCell>
                         <TableCell>

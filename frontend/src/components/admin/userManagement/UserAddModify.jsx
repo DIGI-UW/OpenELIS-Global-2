@@ -309,7 +309,12 @@ function UserAddModify() {
           };
         });
         const updatedTestSections = [
-          { id: "AllLabUnits", value: "All Lab Units" },
+          {
+            id: "AllLabUnits",
+            value: intl.formatMessage({
+              id: "label.testCatalog.list.filter.allLabUnits",
+            }),
+          },
           ...testSections,
         ];
         setUserDataShow((prevUserDataShow) => ({
@@ -788,7 +793,12 @@ function UserAddModify() {
     }
 
     if (Object.keys(selectedTestSectionLabUnits).includes(selectedValue)) {
-      alert(`Section ${selectedValue} is already selected.`);
+      alert(
+        intl.formatMessage(
+          { id: "unifiedSystemUser.labUnit.alreadySelected" },
+          { section: selectedValue },
+        ),
+      );
       const updatedSelections = { ...selectedTestSectionLabUnits };
       delete updatedSelections[selectedValue];
       setSelectedTestSectionLabUnits(updatedSelections);
@@ -1478,7 +1488,9 @@ function UserAddModify() {
                         <Checkbox
                           id={`all-permissions-${key}`}
                           data-testid={`all-permissions-${(userDataShow?.testSections?.find((s) => s.id === key)?.value || key).replace(/\s+/g, "-")}`}
-                          labelText={"All Permissions"}
+                          labelText={intl.formatMessage({
+                            id: "unifiedSystemUser.labUnit.allPermissions",
+                          })}
                           checked={hasEveryLabUnitRole(
                             selectedTestSectionLabUnits[key],
                             availableLabUnitRoleIds,

@@ -25,7 +25,7 @@ describe("General Configurations", function () {
         generalConfigurationsPage.validatePageTitle("Edit Record");
         generalConfigurationsPage.checkValue("False");
         generalConfigurationsPage.saveChanges();
-        generalConfigurationsPage.validateStatus("false");
+        generalConfigurationsPage.validateStatus("False");
 
         // Test True
         generalConfigurationsPage.validatePageTitle(title);
@@ -34,7 +34,7 @@ describe("General Configurations", function () {
         generalConfigurationsPage.validatePageTitle("Edit Record");
         generalConfigurationsPage.checkValue("True");
         generalConfigurationsPage.saveChanges();
-        generalConfigurationsPage.validateStatus("true");
+        generalConfigurationsPage.validateStatus("True");
       });
     });
   };

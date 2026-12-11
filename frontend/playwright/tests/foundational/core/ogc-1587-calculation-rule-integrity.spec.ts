@@ -302,7 +302,7 @@ test.describe("OGC-1587 calculated value rule integrity", () => {
           exact: false,
         }),
       ).toBeVisible({ timeout: UI_TIMEOUT });
-      await expect(panel.getByText("Active: false")).toBeVisible();
+      await expect(panel.getByText("Active: False")).toBeVisible();
     });
 
     await test.step("Results: a value typed for the rule's test before its input is kept", async () => {

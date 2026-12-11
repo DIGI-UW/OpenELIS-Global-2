@@ -3,9 +3,11 @@ package org.openelisglobal.organization.controller.rest;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +31,7 @@ public class OrganizationRestControllerTest extends BaseWebContextSensitiveTest 
 
     private static final String ORG_ID = "9981";
     private static final String SEEDED_LASTUPDATED = "2026-08-19 13:30:13.405194";
+    private static final long TYPE_ID = 99810L;
 
     @Autowired
     private DataSource dataSource;
@@ -67,6 +70,42 @@ public class OrganizationRestControllerTest extends BaseWebContextSensitiveTest 
     public void removeOrganization() {
         jdbc.update("DELETE FROM clinlims.organization_organization_type WHERE org_id = ?", Long.valueOf(ORG_ID));
         jdbc.update("DELETE FROM clinlims.organization WHERE id = ?", Long.valueOf(ORG_ID));
+        jdbc.update("DELETE FROM clinlims.organization_type WHERE id = ?", TYPE_ID);
+    }
+
+    /**
+     * An order's site is read again by its id when Enter Order opens again on the
+     * order. The read answers in the shape of a search result, so the site shows
+     * its city and type as it did when it was picked.
+     */
+    @Test
+    public void anOrganizationReadByItsIdCarriesItsCityAndType() throws Exception {
+        jdbc.update("UPDATE clinlims.organization SET city = 'Wewak' WHERE id = ?", Long.valueOf(ORG_ID));
+        jdbc.update("INSERT INTO clinlims.organization_type (id, short_name, description, lastupdated)"
+                + " VALUES (?, 'walk clinic', 'Walk clinic type', now())", TYPE_ID);
+        jdbc.update("INSERT INTO clinlims.organization_organization_type (org_id, org_type_id) VALUES (?, ?)",
+                Long.valueOf(ORG_ID), TYPE_ID);
+
+        String body = organizationMvc.perform(get("/rest/organization/" + ORG_ID + "/summary"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<?, ?> summary = new ObjectMapper().readValue(body, Map.class);
+
+        assertEquals(ORG_ID, summary.get("id"));
+        assertEquals("Seeded lab", summary.get("organizationName"));
+        assertEquals("Wewak", summary.get("city"));
+        assertEquals("walk clinic", summary.get("organizationType"));
+    }
+
+    @Test
+    public void anUnknownOrganizationHasNoSummary() throws Exception {
+        organizationMvc.perform(get("/rest/organization/99819/summary")).andExpect(status().isNotFound());
+        organizationMvc.perform(get("/rest/organization/not-an-id/summary")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void anUnknownOrganizationIsNotFound() throws Exception {
+        organizationMvc.perform(get("/rest/organization/99819")).andExpect(status().isNotFound());
+        organizationMvc.perform(get("/rest/organization/not-an-id")).andExpect(status().isNotFound());
     }
 
     @Test

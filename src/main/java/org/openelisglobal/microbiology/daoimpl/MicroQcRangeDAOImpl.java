@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.daoimpl;
 
+import java.util.List;
 import java.util.Optional;
 import org.hibernate.Session;
 import org.hibernate.query.Query;
@@ -35,5 +36,14 @@ public class MicroQcRangeDAOImpl extends BaseDAOImpl<MicroQcRange, String> imple
         }
         query.setMaxResults(1);
         return query.uniqueResultOptional();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getStrains(String method, String standardId) {
+        return entityManager.unwrap(Session.class).createQuery(
+                "select distinct r.qcStrain from MicroQcRange r where r.method = :method and r.standardId = :standardId"
+                        + " order by r.qcStrain",
+                String.class).setParameter("method", method).setParameter("standardId", standardId).list();
     }
 }

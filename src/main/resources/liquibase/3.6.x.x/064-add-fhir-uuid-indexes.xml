@@ -3,7 +3,7 @@
  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
 
-    <changeSet id="062-add-analysis-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+    <changeSet id="064-add-analysis-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
         <preConditions onFail="MARK_RAN">
             <columnExists schemaName="clinlims" tableName="analysis" columnName="fhir_uuid"/>
             <not>
@@ -17,7 +17,7 @@
         </rollback>
     </changeSet>
 
-    <changeSet id="062-add-result-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+    <changeSet id="064-add-result-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
         <preConditions onFail="MARK_RAN">
             <columnExists schemaName="clinlims" tableName="result" columnName="fhir_uuid"/>
             <not>
@@ -31,7 +31,7 @@
         </rollback>
     </changeSet>
 
-    <changeSet id="062-add-sample-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+    <changeSet id="064-add-sample-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
         <preConditions onFail="MARK_RAN">
             <columnExists schemaName="clinlims" tableName="sample" columnName="fhir_uuid"/>
             <not>
@@ -45,7 +45,7 @@
         </rollback>
     </changeSet>
 
-    <changeSet id="062-add-sample-item-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+    <changeSet id="064-add-sample-item-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
         <preConditions onFail="MARK_RAN">
             <columnExists schemaName="clinlims" tableName="sample_item" columnName="fhir_uuid"/>
             <not>
@@ -59,7 +59,7 @@
         </rollback>
     </changeSet>
 
-    <changeSet id="062-add-patient-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
+    <changeSet id="064-add-patient-fhir-uuid-index" author="openelisglobal" runInTransaction="false">
         <preConditions onFail="MARK_RAN">
             <columnExists schemaName="clinlims" tableName="patient" columnName="fhir_uuid"/>
             <not>

@@ -125,6 +125,7 @@ public class SiteInformationRestController extends BaseController {
 
             newForm.setParamName(siteInformation.getName());
             newForm.setDescription(getInstruction(siteInformation));
+            newForm.setDescriptionTranslated(SiteInformationInstructions.isTranslated(siteInformation));
             newForm.setValue(siteInformation.getValue());
             setLocalizationValues(newForm, siteInformation);
             newForm.setEncrypted(siteInformation.isEncrypted());

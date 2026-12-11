@@ -231,7 +231,12 @@ const AccreditationSection = ({ testId }) => {
         />
       ) : (
         <TableContainer>
-          <Table size="sm" aria-label="accreditation">
+          <Table
+            size="sm"
+            aria-label={intl.formatMessage({
+              id: "label.testCatalog.section.accreditation",
+            })}
+          >
             <TableHead>
               <TableRow>
                 <TableHeader>
