@@ -3,12 +3,18 @@
     <localization id="901" description="Hematology" />
     <localization id="902" description="Biochemistry" />
     <localization id="903" description="Blood" />
+    <localization id="904" description="Microbiology" />
+    <localization id="905" description="user" />
     <localization_value id="901" localization_id="901"
         locale="en" value="Hematology" />
     <localization_value id="902" localization_id="902"
         locale="en" value="Biochemistry" />
     <localization_value id="903" localization_id="903"
         locale="en" value="Blood" />
+    <localization_value id="904" localization_id="904"
+        locale="en" value="Microbiology" />
+    <localization_value id="905" localization_id="905"
+        locale="en" value="user" />
 
     <!-- names must match StatusService.addToOrderMap() / addToAnalysisMap() -->
     <status_of_sample id="1" description="Test Entered"
@@ -34,6 +40,14 @@
         description="Biochemistry" is_external="N" is_active="Y"
         lastupdated="2025-03-18 12:00:00" sort_order="2"
         name_localization_id="902" />
+    <test_section id="903" name="Microbiology"
+        description="Microbiology" is_external="N" is_active="N"
+        lastupdated="2025-03-18 12:00:00" sort_order="3"
+        name_localization_id="904" />
+    <test_section id="904" name="user"
+        description="user" is_external="N" is_active="Y"
+        lastupdated="2025-03-18 12:00:00" sort_order="4"
+        name_localization_id="905" />
 
     <test id="901" description="Hemoglobin" name="Hemoglobin"
         test_section_id="901" is_active="Y" name_localization_id="901"
@@ -55,5 +69,12 @@
         lastupdated="2026-10-01 09:00:00" />
     <analysis id="903" sampitem_id="901" test_sect_id="901"
         test_id="901" revision="1" status_id="5" analysis_type="MANUAL"
+        lastupdated="2026-10-01 09:00:00" />
+    <!-- awaiting validation in inactive section (903) and "user" section (904) -->
+    <analysis id="904" sampitem_id="901" test_sect_id="903"
+        test_id="901" revision="1" status_id="10" analysis_type="MANUAL"
+        lastupdated="2026-10-01 09:00:00" />
+    <analysis id="905" sampitem_id="901" test_sect_id="904"
+        test_id="901" revision="1" status_id="10" analysis_type="MANUAL"
         lastupdated="2026-10-01 09:00:00" />
 </dataset>

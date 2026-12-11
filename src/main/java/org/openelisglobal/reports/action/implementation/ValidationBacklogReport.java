@@ -143,8 +143,13 @@ public class ValidationBacklogReport extends Report {
         List<Analysis> analysisList = analysisService.getAnalysesForStatusId(TECH_ACCEPT_ID);
 
         for (Analysis analysis : analysisList) {
+            if (analysis.getTestSection() == null) {
+                continue;
+            }
             TestBucket bucket = sectionIdToBucketList.get(analysis.getTestSection().getId());
-            bucket.count++;
+            if (bucket != null) {
+                bucket.count++;
+            }
         }
     }
 
