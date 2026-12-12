@@ -1,5 +1,6 @@
 package org.openelisglobal.sample.service;
 
+import java.util.List;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
@@ -42,6 +43,8 @@ public class SampleItemRejectionServiceImpl implements SampleItemRejectionServic
             throw new IllegalArgumentException("Sample item not found");
         }
 
+        List<Analysis> analyses = analysisService.getAnalysesBySampleItem(item);
+        SampleItemRejectionService.requireUnreleased(analyses);
         SampleItem storedState = sampleItemService.getStoredCopy(item.getId());
         item.setRejected(true);
         item.setStatusId(statusService.getStatusID(SampleStatus.SampleRejected));
@@ -49,7 +52,7 @@ public class SampleItemRejectionServiceImpl implements SampleItemRejectionServic
         sampleItemService.updateAgainst(item, storedState);
 
         String rejectedStatus = statusService.getStatusID(AnalysisStatus.SampleRejected);
-        for (Analysis analysis : analysisService.getAnalysesBySampleItem(item)) {
+        for (Analysis analysis : analyses) {
             if (terminal(analysis)) {
                 continue;
             }
