@@ -62,7 +62,7 @@ async function openSettings(page: Page) {
     waitUntil: "domcontentloaded",
   });
   await expect(
-    page.getByRole("heading", { name: "Non-Conformity Menu Management" }),
+    page.getByRole("heading", { name: "Nonconformity Menu Management" }),
   ).toBeVisible({ timeout: NAV_TIMEOUT });
   // The checkbox renders once the stored settings have been read.
   await expect(page.locator("#menu_nonconformity_checkbox")).toHaveCount(1, {
