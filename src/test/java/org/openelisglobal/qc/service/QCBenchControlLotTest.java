@@ -21,11 +21,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.qc.builder.BenchQCCaptureFormBuilder;
 import org.openelisglobal.qc.form.BenchQCCaptureForm;
 import org.openelisglobal.qc.form.QCControlLotForm;
-import org.openelisglobal.qc.valueholder.QCControlLot;
-import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
-import org.openelisglobal.qc.valueholder.QCResult;
-import org.openelisglobal.qc.valueholder.QCSource;
-import org.openelisglobal.qc.valueholder.QCStatistics;
+import org.openelisglobal.qc.valueholder.*;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -75,7 +71,7 @@ public class QCBenchControlLotTest extends BaseWebContextSensitiveTest {
         assertEquals("MANUFACTURER_FIXED", created.getCalculationMethod());
         // MANUFACTURER_FIXED lots are activated on create once their stats are seeded,
         // which is what makes the lot visible to the bench lookup immediately.
-        assertEquals("ACTIVE", created.getStatus());
+        assertEquals(QCControlLotStatus.ACTIVE, created.getStatus());
 
         QCStatistics stats = statisticsService.getLatestStatistics(created.getId());
         assertEquals(created.getId(), stats.getControlLotId());
@@ -181,7 +177,7 @@ public class QCBenchControlLotTest extends BaseWebContextSensitiveTest {
         assertEquals("INITIAL_RUNS", created.getCalculationMethod());
         // Run-derived methods remain legal for an analyzer lot; it just starts
         // unestablished.
-        assertEquals("ESTABLISHMENT", created.getStatus());
+        assertEquals(QCControlLotStatus.ESTABLISHMENT, created.getStatus());
         assertNull(statisticsService.getLatestStatistics(created.getId()));
         assertEquals(List.of(), lotNumbers(controlLotService.getActiveBenchControlLots(TEST_ID)));
     }

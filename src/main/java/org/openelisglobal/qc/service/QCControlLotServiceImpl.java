@@ -10,6 +10,7 @@ import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.qc.dao.QCControlLotDAO;
 import org.openelisglobal.qc.dao.QCStatisticsDAO;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.openelisglobal.qc.valueholder.QCStatistics;
 import org.openelisglobal.qc.valueholder.WestgardRuleConfig;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,7 +54,7 @@ public class QCControlLotServiceImpl extends AuditableBaseObjectServiceImpl<QCCo
     @Transactional
     public QCControlLot createControlLot(QCControlLot controlLot) throws IllegalArgumentException {
         // All lots start as ESTABLISHMENT — validated before insert
-        controlLot.setStatus("ESTABLISHMENT");
+        controlLot.setStatus(QCControlLotStatus.ESTABLISHMENT);
         validator.validate(controlLot);
 
         String id = controlLotDAO.insert(controlLot);
@@ -62,7 +63,7 @@ public class QCControlLotServiceImpl extends AuditableBaseObjectServiceImpl<QCCo
         // MANUFACTURER_FIXED: seed stats, then activate (validator runs again)
         if (persisted != null && "MANUFACTURER_FIXED".equals(persisted.getCalculationMethod())) {
             seedManufacturerStatistics(persisted);
-            persisted.setStatus("ACTIVE");
+            persisted.setStatus(QCControlLotStatus.ACTIVE);
             validator.validate(persisted);
             controlLotDAO.update(persisted);
         }
@@ -101,7 +102,7 @@ public class QCControlLotServiceImpl extends AuditableBaseObjectServiceImpl<QCCo
             throw new IllegalArgumentException("Control lot not found: " + controlLotId);
         }
 
-        controlLot.setStatus("ACTIVE");
+        controlLot.setStatus(QCControlLotStatus.ACTIVE);
         validator.validate(controlLot);
         controlLotDAO.update(controlLot);
         return controlLot;
@@ -112,7 +113,7 @@ public class QCControlLotServiceImpl extends AuditableBaseObjectServiceImpl<QCCo
     public QCControlLot deactivateControlLot(String controlLotId) {
         QCControlLot controlLot = controlLotDAO.get(controlLotId).orElse(null);
         if (controlLot != null) {
-            controlLot.setStatus("EXPIRED");
+            controlLot.setStatus(QCControlLotStatus.EXPIRED);
             controlLotDAO.update(controlLot);
         }
         return controlLot;
@@ -169,7 +170,7 @@ public class QCControlLotServiceImpl extends AuditableBaseObjectServiceImpl<QCCo
 
         for (QCControlLot lot : activeLots) {
             if (lot.getExpirationDate() != null && lot.getExpirationDate().before(now)) {
-                lot.setStatus("EXPIRED");
+                lot.setStatus(QCControlLotStatus.EXPIRED);
                 controlLotDAO.update(lot);
             }
         }

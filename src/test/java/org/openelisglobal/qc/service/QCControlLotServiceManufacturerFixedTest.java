@@ -9,6 +9,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.openelisglobal.qc.valueholder.QCStatistics;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -270,7 +271,7 @@ public class QCControlLotServiceManufacturerFixedTest extends BaseWebContextSens
         lot.setSystemUserId(1);
 
         QCControlLot created = controlLotService.createControlLot(lot);
-        assertEquals("ESTABLISHMENT", created.getStatus());
+        assertEquals(QCControlLotStatus.ESTABLISHMENT, created.getStatus());
         assertNull("Should have no statistics", statisticsService.getLatestStatistics(created.getId()));
 
         // Act: attempt to activate without statistics — should throw
@@ -294,17 +295,17 @@ public class QCControlLotServiceManufacturerFixedTest extends BaseWebContextSens
         lot.setSystemUserId(1);
 
         QCControlLot created = controlLotService.createControlLot(lot);
-        assertEquals("ACTIVE", created.getStatus());
+        assertEquals(QCControlLotStatus.ACTIVE, created.getStatus());
         assertNotNull("Should have statistics", statisticsService.getLatestStatistics(created.getId()));
 
         // Deactivate first, then reactivate
         controlLotService.deactivateControlLot(created.getId());
         QCControlLot deactivated = controlLotService.get(created.getId());
-        assertEquals("EXPIRED", deactivated.getStatus());
+        assertEquals(QCControlLotStatus.EXPIRED, deactivated.getStatus());
 
         // Act: reactivate — should succeed because statistics exist
         QCControlLot reactivated = controlLotService.activateControlLot(created.getId());
-        assertEquals("ACTIVE", reactivated.getStatus());
+        assertEquals(QCControlLotStatus.ACTIVE, reactivated.getStatus());
     }
 
     @Test(expected = IllegalArgumentException.class)
@@ -323,7 +324,7 @@ public class QCControlLotServiceManufacturerFixedTest extends BaseWebContextSens
         lot.setSystemUserId(1);
 
         QCControlLot created = controlLotService.createControlLot(lot);
-        assertEquals("ESTABLISHMENT", created.getStatus());
+        assertEquals(QCControlLotStatus.ESTABLISHMENT, created.getStatus());
         assertNull("Should have no statistics", statisticsService.getLatestStatistics(created.getId()));
 
         // Act: set status to ACTIVE via update() — should throw
