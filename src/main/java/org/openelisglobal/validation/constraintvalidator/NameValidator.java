@@ -16,15 +16,28 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
         USERNAME, FIRST_NAME, LAST_NAME, FULL_NAME
     }
 
-    private static final SiteInformation DEFAULT_SITE_INFORATION = new SiteInformation();
-    private static final String DEFAULT_REGEX = "0-9a-z .'_@-";
+    /**
+     * What a name may hold when the site sets no charset: every Unicode letter,
+     * combining mark, number, punctuation, symbol and space separator. That covers
+     * Latin, Devanagari, Thai, Han, Arabic and Hebrew names without a new setting
+     * per script. Control, format, surrogate, private-use and unassigned characters
+     * stay out, which keeps line breaks, tabs and the bidirectional overrides used
+     * to disguise text out of a name. The value is a character class, because that
+     * is what a site's setting holds, and both the Java regex here and the
+     * browser's RegExp under the u flag read these properties.
+     */
+    public static final String DEFAULT_NAME_CHARSET = "\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Zs}";
+
+    /**
+     * A username is an account name, not a person's name, so it stays as it was.
+     */
+    private static final String DEFAULT_USERNAME_CHARSET = "0-9a-z .'_@-";
+
     private static String FIRST_NAME_REGEX;
     private static String LAST_NAME_REGEX;
     private static String USER_NAME_REGEX;
     private static String FULL_NAME_REGEX;
     private NameType nameType;
-
-    SiteInformationService siteInformationService = SpringContext.getBean(SiteInformationService.class);
 
     private String escapeRegexChars(String regex) {
         // TODO Auto-generated method stub
@@ -39,7 +52,6 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
     @Override
     public void initialize(ValidName constraint) {
         nameType = constraint.nameType();
-        DEFAULT_SITE_INFORATION.setValue(DEFAULT_REGEX);
     }
 
     private String getRegex(NameType nameType) {
@@ -79,24 +91,16 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
      * that tell the user what to type.
      */
     public static String allowedCharacters(NameType nameType) {
-        String setting;
         switch (nameType) {
         case FIRST_NAME:
-            setting = "firstNameCharset";
-            break;
+            return charset("firstNameCharset", DEFAULT_NAME_CHARSET);
         case LAST_NAME:
-            setting = "lastNameCharset";
-            break;
+            return charset("lastNameCharset", DEFAULT_NAME_CHARSET);
         case USERNAME:
-            setting = "userNameCharset";
-            break;
+            return charset("userNameCharset", DEFAULT_USERNAME_CHARSET);
         default:
-            return DEFAULT_REGEX;
+            return DEFAULT_NAME_CHARSET;
         }
-        return SpringContext.getBean(SiteInformationService.class).getMatch("name", setting)
-                .map(SiteInformation::getValue)
-                .filter(value -> !org.apache.commons.validator.GenericValidator.isBlankOrNull(value))
-                .orElse(DEFAULT_REGEX);
     }
 
     /** Whether the value uses only the characters the site allows for that name. */
@@ -105,23 +109,19 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
                 || value.matches("(?iu)^[" + allowedCharacters(nameType) + "]*$");
     }
 
+    /** The site's value for a charset setting, or the default when it is unset. */
+    private static String charset(String setting, String fallback) {
+        return SpringContext.getBean(SiteInformationService.class).getMatch("name", setting)
+                .map(SiteInformation::getValue)
+                .filter(value -> !org.apache.commons.validator.GenericValidator.isBlankOrNull(value)).orElse(fallback);
+    }
+
     @Override
     public void refreshConfiguration() {
-
-        FIRST_NAME_REGEX = "(?iu)^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "firstNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
-        LAST_NAME_REGEX = "(?iu)^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "lastNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
-        FULL_NAME_REGEX = "(?iu)^["
-                + escapeRegexChars(siteInformationService.getMatch("name", "firstNameCharset")
-                        .orElse(new SiteInformation()).getValue())
-                + "]*([ ]*[" + escapeRegexChars(siteInformationService.getMatch("name", "lastNameCharset")
-                        .orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "])?$";
-        USER_NAME_REGEX = "(?iu)^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "userNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
+        FIRST_NAME_REGEX = "(?iu)^[" + escapeRegexChars(charset("firstNameCharset", DEFAULT_NAME_CHARSET)) + "]*$";
+        LAST_NAME_REGEX = "(?iu)^[" + escapeRegexChars(charset("lastNameCharset", DEFAULT_NAME_CHARSET)) + "]*$";
+        FULL_NAME_REGEX = "(?iu)^[" + escapeRegexChars(charset("firstNameCharset", DEFAULT_NAME_CHARSET)) + "]*([ ]*["
+                + escapeRegexChars(charset("lastNameCharset", DEFAULT_NAME_CHARSET)) + "])?$";
+        USER_NAME_REGEX = "(?iu)^[" + escapeRegexChars(charset("userNameCharset", DEFAULT_USERNAME_CHARSET)) + "]*$";
     }
 }

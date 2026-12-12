@@ -65,6 +65,8 @@ import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
+import org.openelisglobal.validation.constraintvalidator.NameValidator;
+import org.openelisglobal.validation.constraintvalidator.NameValidator.NameType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ResolvableType;
@@ -340,15 +342,8 @@ public class DisplayListController extends BaseRestController {
     @GetMapping(value = "configuration-properties", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     private Map<String, Object> getConfigurationProperties() {
-        SiteInformation DEFAULT_SITE_INFORATION = new SiteInformation();
-        String DEFAULT_REGEX = "0-9a-z .'_@-";
-        DEFAULT_SITE_INFORATION.setValue(DEFAULT_REGEX);
-        String FIRST_NAME_REGEX = "^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "firstNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
-        String LAST_NAME_REGEX = "^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "lastNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
+        String FIRST_NAME_REGEX = "^[" + escapeRegexChars(NameValidator.allowedCharacters(NameType.FIRST_NAME)) + "]*$";
+        String LAST_NAME_REGEX = "^[" + escapeRegexChars(NameValidator.allowedCharacters(NameType.LAST_NAME)) + "]*$";
         Map<String, Object> configs = getOpenConfigurationProperties();
 
         configs.put(Property.allowResultRejection.toString(),
