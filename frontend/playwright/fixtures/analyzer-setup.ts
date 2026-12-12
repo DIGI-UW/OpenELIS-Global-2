@@ -9,6 +9,10 @@ export class AnalyzerSetupPage {
   readonly nameInput: Locator;
   readonly typePicker: Locator;
   readonly labUnitPicker: Locator;
+  readonly senderIdInput: Locator;
+  /** The heading of the step the setup is on. */
+  readonly currentStep: Locator;
+  readonly importDirectoryInput: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -16,6 +20,17 @@ export class AnalyzerSetupPage {
     this.nameInput = page.getByRole("textbox", { name: "Analyzer name" });
     this.typePicker = page.getByRole("combobox", { name: "Analyzer type" });
     this.labUnitPicker = page.getByRole("combobox", { name: /^Lab units/ });
+    this.currentStep = this.surface
+      .locator('[data-testid^="analyzer-setup-step-"]')
+      .getByRole("heading", { level: 2 });
+    this.senderIdInput = page.getByRole("textbox", {
+      name: "Analyzer system name",
+      exact: true,
+    });
+    this.importDirectoryInput = page.getByRole("textbox", {
+      name: "Directory",
+      exact: true,
+    });
   }
 
   async expectOpen() {
@@ -37,18 +52,21 @@ export class AnalyzerSetupPage {
   }
 
   /** With a pin, the option for exactly that revision; each revision is its own option. */
+  profileOption(profileName: string, pin?: { revision: number }) {
+    const option =
+      escapeRegExp(profileName) + (pin ? `.*revision ${pin.revision}$` : "");
+    return this.page
+      .getByRole("option", { name: new RegExp(option, "i") })
+      .first();
+  }
+
   async selectProfile(
     profileName: string,
     pin?: { profileId: string; revision: number },
   ) {
     await this.typePicker.click();
     await this.typePicker.fill(profileName);
-    const option =
-      escapeRegExp(profileName) + (pin ? `.*revision ${pin.revision}$` : "");
-    await this.page
-      .getByRole("option", { name: new RegExp(option, "i") })
-      .first()
-      .click();
+    await this.profileOption(profileName, pin).click();
     await expect(this.page).toHaveURL((url) =>
       pin
         ? url.searchParams.get("profile") === pin.profileId &&
@@ -71,13 +89,17 @@ export class AnalyzerSetupPage {
     await expect(option).not.toBeVisible();
   }
 
-  async selectLabUnit(name: string) {
-    await this.labUnitPicker.click();
-    await this.labUnitPicker.fill(name);
-    const option = this.page
+  labUnitOption(name: string) {
+    return this.page
       .locator('[role="option"]:visible')
       .filter({ hasText: name })
       .first();
+  }
+
+  async selectLabUnit(name: string) {
+    await this.labUnitPicker.click();
+    await this.labUnitPicker.fill(name);
+    const option = this.labUnitOption(name);
     await expect(option).toBeVisible();
     await option.click();
     await this.nameInput.click();
@@ -132,9 +154,7 @@ export class AnalyzerSetupPage {
   }
 
   async fillSenderId(senderId: string) {
-    await this.page
-      .getByRole("textbox", { name: "Analyzer system name", exact: true })
-      .fill(senderId);
+    await this.senderIdInput.fill(senderId);
   }
 
   async fillPort(port: string) {
@@ -149,9 +169,7 @@ export class AnalyzerSetupPage {
   }
 
   async fillImportDirectory(path: string) {
-    await this.page
-      .getByRole("textbox", { name: "Directory", exact: true })
-      .fill(path);
+    await this.importDirectoryInput.fill(path);
   }
 
   async testConnection() {
