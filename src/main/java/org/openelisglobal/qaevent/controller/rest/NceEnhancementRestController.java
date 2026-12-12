@@ -317,7 +317,7 @@ public class NceEnhancementRestController extends BaseRestController {
      */
     @GetMapping(value = "/attachments/{attachmentId}/download")
     public ResponseEntity<Resource> downloadAttachment(@PathVariable Integer attachmentId) {
-        NceAttachment attachment = nceAttachmentService.get(attachmentId);
+        NceAttachment attachment = orNull(() -> nceAttachmentService.get(attachmentId));
         if (attachment == null) {
             return ResponseEntity.notFound().build();
         }
@@ -370,7 +370,7 @@ public class NceEnhancementRestController extends BaseRestController {
         }
 
         // Validate NCE exists
-        NcEvent event = ncEventService.get(historyRequest.nceId);
+        NcEvent event = orNull(() -> ncEventService.get(historyRequest.nceId));
         if (event == null) {
             return ResponseEntity.status(404).body(Map.of("error", "NCE not found"));
         }
@@ -426,13 +426,13 @@ public class NceEnhancementRestController extends BaseRestController {
             return ResponseEntity.badRequest().body(Map.of("error", "assignedTo must be a valid numeric ID"));
         }
 
-        NcEvent event = ncEventService.get(assignRequest.nceId);
+        NcEvent event = orNull(() -> ncEventService.get(assignRequest.nceId));
         if (event == null) {
             return ResponseEntity.status(404).body(Map.of("error", "NCE not found"));
         }
 
         // Validate assignee exists
-        SystemUser assignee = systemUserService.get(assignRequest.assignedTo);
+        SystemUser assignee = orNull(() -> systemUserService.get(assignRequest.assignedTo));
         if (assignee == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "User not found"));
         }
@@ -497,6 +497,18 @@ public class NceEnhancementRestController extends BaseRestController {
         } catch (NumberFormatException e) {
             LogEvent.logWarn(this.getClass().getSimpleName(), "parseUserIdSafely",
                     "Non-numeric userId from security context: " + userId);
+            return null;
+        }
+    }
+
+    /**
+     * The services' get throws for an unknown id rather than returning null, which
+     * skipped the not-found answers below and surfaced as a 500.
+     */
+    private static <T> T orNull(java.util.function.Supplier<T> lookup) {
+        try {
+            return lookup.get();
+        } catch (org.hibernate.ObjectNotFoundException e) {
             return null;
         }
     }
