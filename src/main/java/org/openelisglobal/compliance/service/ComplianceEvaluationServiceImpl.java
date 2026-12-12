@@ -45,9 +45,10 @@ import org.springframework.transaction.annotation.Transactional;
  * Limit, High Limit, Exact). A result that misses a limit is Non-compliant,
  * unless a Borderline (Advisory) zone configured for the test covers it, which
  * makes it Borderline. There is no implicit margin around a limit. A
- * select-list result takes the status its option is mapped to; a qualitative
- * threshold or an unmapped option is left Borderline for the analyst to review.
- * The Compliance Dashboard counts results by the same rule.
+ * select-list result takes the status its option is mapped to, and a
+ * multi-select result the worst status of its options; a qualitative threshold
+ * or an unmapped option is left Borderline for the analyst to review. The
+ * Compliance Dashboard counts results by the same rule.
  */
 @Service
 @Transactional(readOnly = true)
@@ -131,7 +132,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
                     if (thresholds.isEmpty()) {
                         continue;
                     }
-                    ParameterResult judgement = buildParameterResult(thresholds, results.get(0).getValue(),
+                    ParameterResult judgement = buildParameterResult(thresholds, results,
                             nameStandards ? standardLabel(standard) : null);
                     rows.add(new EnvironmentalReportRow(item.getSortOrder(), sampleType, parameter, result,
                             unit != null ? unit : judgement.getUnits(), method, judgement.getThresholdDisplay(),
@@ -195,8 +196,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
         if (!ResultType.isDictionaryVariant(first.getResultType())) {
             return first.getValue();
         }
-        List<Result> shown = ResultType.isMultiSelectVariant(first.getResultType()) ? results : List.of(first);
-        return shown.stream().map(Result::getValue).filter(value -> value != null && !value.isBlank())
+        return chosen(results).stream().map(Result::getValue).filter(value -> value != null && !value.isBlank())
                 .map(value -> dictionaryText(value.trim())).collect(Collectors.joining(", "));
     }
 
@@ -261,7 +261,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
                     if (results.isEmpty()) {
                         break;
                     }
-                    ParameterResult judged = buildParameterResult(thresholds, results.get(0).getValue(),
+                    ParameterResult judged = buildParameterResult(thresholds, results,
                             nameStandards ? standardLabel(standard) : null);
                     judged.setAnalysisId(analysis.getId());
                     paramResults.add(judged);
@@ -275,11 +275,22 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
 
         ComplianceEvaluationResult evalResult = new ComplianceEvaluationResult();
         evalResult.setParameterResults(paramResults);
-        evalResult.setOverallStatus(rollUp(paramResults));
+        evalResult.setOverallStatus(worst(paramResults.stream().map(ParameterResult::getStatus)));
         return evalResult;
     }
 
-    private ParameterResult buildParameterResult(List<ComplianceThreshold> thresholds, String rawValue,
+    private static List<Result> chosen(List<Result> results) {
+        Result first = results.get(0);
+        if (!ResultType.isMultiSelectVariant(first.getResultType())) {
+            return List.of(first);
+        }
+        List<Result> selected = results.stream()
+                .filter(result -> ResultType.isMultiSelectVariant(result.getResultType()))
+                .filter(result -> result.getValue() != null && !result.getValue().isBlank()).toList();
+        return selected.isEmpty() ? List.of(first) : selected;
+    }
+
+    private ParameterResult buildParameterResult(List<ComplianceThreshold> thresholds, List<Result> results,
             String standardLabel) {
         ComplianceThreshold first = thresholds.get(0);
         String display = thresholds.stream().map(ComplianceThreshold::getThresholdRangeDisplay).map(String::trim)
@@ -287,10 +298,10 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
         ParameterResult pr = new ParameterResult();
         pr.setParameterCode(first.getParameterCode());
         pr.setDisplayName(first.getDisplayName());
-        pr.setResultValue(rawValue);
+        pr.setResultValue(displayValue(results));
         pr.setThresholdDisplay(standardLabel == null ? display : standardLabel + ": " + display);
         pr.setUnits(first.getUnits());
-        pr.setStatus(evaluateStatus(thresholds, rawValue));
+        pr.setStatus(worst(chosen(results).stream().map(result -> evaluateStatus(thresholds, result.getValue()))));
         return pr;
     }
 
@@ -374,20 +385,12 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
                 : standard.getName();
     }
 
-    private ComplianceStatus rollUp(List<ParameterResult> results) {
-        boolean anyNonCompliant = false;
-        boolean anyBorderline = false;
-        for (ParameterResult pr : results) {
-            if (pr.getStatus() == ComplianceStatus.NON_COMPLIANT) {
-                anyNonCompliant = true;
-            } else if (pr.getStatus() == ComplianceStatus.BORDERLINE) {
-                anyBorderline = true;
-            }
-        }
-        if (anyNonCompliant) {
+    private static ComplianceStatus worst(Stream<ComplianceStatus> statuses) {
+        Set<ComplianceStatus> seen = statuses.collect(Collectors.toSet());
+        if (seen.contains(ComplianceStatus.NON_COMPLIANT)) {
             return ComplianceStatus.NON_COMPLIANT;
         }
-        if (anyBorderline) {
+        if (seen.contains(ComplianceStatus.BORDERLINE)) {
             return ComplianceStatus.BORDERLINE;
         }
         return ComplianceStatus.COMPLIANT;
