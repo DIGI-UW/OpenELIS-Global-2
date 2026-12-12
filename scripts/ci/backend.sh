@@ -12,6 +12,14 @@ case "$1" in
     (cd dataexport && ../scripts/run-java21 mvn clean install)
     scripts/run-java21 mvn -f module-contracts/pom.xml clean install
     scripts/run-java21 mvn clean install -Dspotless.check.skip=true
+    if [[ -f target/site/jacoco/jacoco.csv ]]; then
+      coverage_args=(--csv target/site/jacoco/jacoco.csv)
+      if [[ -n "${OE_CI_JOB_ARTIFACT_DIR:-}" ]]; then
+        mkdir -p "$OE_CI_JOB_ARTIFACT_DIR"
+        coverage_args+=(--summary "$OE_CI_JOB_ARTIFACT_DIR/layer-coverage.md")
+      fi
+      python3 .github/scripts/backend_layer_coverage.py "${coverage_args[@]}"
+    fi
     scripts/run-java21 mvn -f module-test/pom.xml clean install
     ;;
   deployment-contract)
