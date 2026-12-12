@@ -1,5 +1,7 @@
 package org.openelisglobal.siteinformation.validator;
 
+import org.apache.commons.validator.GenericValidator;
+import org.apache.commons.validator.routines.UrlValidator;
 import org.openelisglobal.common.validator.ValidationHelper;
 import org.openelisglobal.siteinformation.form.SiteInformationForm;
 import org.springframework.stereotype.Component;
@@ -9,13 +11,21 @@ import org.springframework.validation.Validator;
 @Component
 public class SiteInformationFormValidator implements Validator {
 
+    private static final UrlValidator URL_VALIDATOR = new UrlValidator(new String[] { "http", "https" },
+            UrlValidator.ALLOW_LOCAL_URLS);
+
     @Override
     public boolean supports(Class<?> clazz) {
-        return SiteInformationForm.class.isAssignableFrom(clazz);
+        return clazz != null && SiteInformationForm.class.isAssignableFrom(clazz);
     }
 
     @Override
     public void validate(Object target, Errors errors) {
+        if (target == null || !supports(target.getClass())) {
+            errors.reject("error.formname.unrecognized", "The provided form name is unrecognized");
+            return;
+        }
+
         SiteInformationForm form = (SiteInformationForm) target;
 
         // check what encrypted means in this context (is it just masked from view
@@ -33,5 +43,27 @@ public class SiteInformationFormValidator implements Validator {
 
         ValidationHelper.validateOptionField(form.getTag(), "tag", errors,
                 new String[] { "enable", "url", "numericOnly", "programConfiguration", "localization", "", null });
+
+        validateValueConstraints(form, errors);
+    }
+
+    private void validateValueConstraints(SiteInformationForm form, Errors errors) {
+        String value = form.getValue();
+        if (GenericValidator.isBlankOrNull(value)) {
+            return;
+        }
+
+        if ("boolean".equals(form.getValueType())) {
+            ValidationHelper.validateOptionFieldIgnoreCase(value, "value", errors, new String[] { "true", "false" });
+        }
+
+        if ("numericOnly".equals(form.getTag())) {
+            ValidationHelper.validateFieldMatchRegex(value, "value", errors, ValidationHelper.ID_REGEX);
+        }
+
+        if ("url".equals(form.getTag()) && !URL_VALIDATOR.isValid(value)) {
+            errors.rejectValue("value", "error.field.format.invalid", new Object[] { "value" },
+                    "Field value is an invalid format");
+        }
     }
 }
