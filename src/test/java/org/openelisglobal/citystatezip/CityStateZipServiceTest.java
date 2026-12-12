@@ -121,4 +121,24 @@ public class CityStateZipServiceTest extends BaseWebContextSensitiveTest {
         Assert.assertEquals("QUEENS", city.getCounty());
         Assert.assertEquals("CALIFORNIA", city.getStateName());
     }
+
+    @Test
+    public void insert_ShouldKeepTheAssignedIdAndPersistMappedColumns() {
+        CityStateZip cityStateZip = new CityStateZip();
+        cityStateZip.setId("90001");
+        cityStateZip.setCity("SPOKANE");
+        cityStateZip.setState("WA");
+        cityStateZip.setZipCode("99201");
+        cityStateZip.setCountyFips("63");
+        cityStateZip.setCounty("SPOKANE");
+        cityStateZip.setSysUserId("1");
+
+        String id = cService.insert(cityStateZip);
+
+        Assert.assertEquals("90001", id);
+        CityStateZip reloaded = cService.get("90001");
+        Assert.assertEquals("SPOKANE", reloaded.getCity());
+        Assert.assertEquals("99201", reloaded.getZipCode());
+        Assert.assertEquals("63", reloaded.getCountyFips());
+    }
 }

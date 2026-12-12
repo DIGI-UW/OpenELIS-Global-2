@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -16,11 +17,15 @@ import org.openelisglobal.action.service.ActionService;
 import org.openelisglobal.action.valueholder.Action;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 public class ActionServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private ActionService actionService;
+
+    @Autowired
+    private DataSource dataSource;
 
     private List<Action> actionList;
     private static final String PROPERTY_NAME = "code";
@@ -224,5 +229,27 @@ public class ActionServiceTest extends BaseWebContextSensitiveTest {
         List<Action> delectedActions = actionService.getAll();
         assertNotNull(delectedActions);
         assertEquals(0, delectedActions.size());
+    }
+
+    @Test
+    public void insert_ShouldGenerateIdFromActionSequenceAndPersistMappedColumns() {
+        Action action = new Action();
+        action.setCode("NEWACT");
+        action.setDescription("Inserted through the annotation mapping");
+        action.setType("TST");
+        action.setSysUserId("1");
+
+        String id = actionService.insert(action);
+
+        assertNotNull(id);
+        assertTrue(Integer.parseInt(id) > 4);
+        Action reloaded = actionService.get(id);
+        assertEquals("NEWACT", reloaded.getCode());
+        assertEquals("Inserted through the annotation mapping", reloaded.getDescription());
+        assertEquals("TST", reloaded.getType());
+        Map<String, Object> row = new JdbcTemplate(dataSource)
+                .queryForMap("SELECT code, description, type FROM clinlims.action WHERE id = ?", Integer.parseInt(id));
+        assertEquals("NEWACT", row.get("code"));
+        assertEquals("TST", row.get("type"));
     }
 }
