@@ -117,7 +117,13 @@ public class AccreditationRestController extends BaseRestController {
     @GetMapping(value = "/logo/{imageId}")
     @PreAuthorize(QaPermissions.VIEW_QMS)
     public ResponseEntity<byte[]> logo(@PathVariable String imageId) {
-        Image image = imageService.get(imageId);
+        Image image;
+        try {
+            image = imageService.get(imageId);
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            // get() throws for an unknown id instead of returning null.
+            image = null;
+        }
         if (image == null || image.getImage() == null) {
             return ResponseEntity.notFound().build();
         }
