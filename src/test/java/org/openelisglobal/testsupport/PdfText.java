@@ -147,6 +147,8 @@ public final class PdfText {
             }
         };
         stripper.setSortByPosition(true);
+        stripper.setLineSeparator("\n");
+        stripper.setPageEnd("\n");
         stripper.setStartPage(startPage);
         stripper.setEndPage(endPage);
         return stripper;
