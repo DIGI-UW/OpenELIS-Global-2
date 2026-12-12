@@ -14,4 +14,7 @@ public interface MicroWhonetBreakpointDAO extends BaseDAO<MicroWhonetBreakpoint,
     String latestYear(Collection<String> guidelines);
 
     List<MicroWhonetBreakpoint> findHumanFromYear(Collection<String> guidelines, String fromYear);
+
+    /** Rows of guideline, year, WHONET test and potency. */
+    List<Object[]> humanDiskPotencies();
 }
