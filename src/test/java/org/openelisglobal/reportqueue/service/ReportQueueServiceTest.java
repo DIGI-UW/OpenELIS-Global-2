@@ -496,6 +496,62 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void anAmendedMicrobiologyReportIsTitledAsAnAmendedReport() throws Exception {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
+
+        String text = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf());
+        assertTrue(text, text.contains("Results: amended report"));
+        assertFalse(text, text.contains("Results: final report"));
+    }
+
+    @Test
+    public void anAmendedMicrobiologyReportPrintedOutsideTheQueueIsMarkedAmended() throws Exception {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        assertFalse(printedOutsideTheQueue().contains("Corrected report."));
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
+
+        String text = printedOutsideTheQueue();
+        assertTrue(text, text.contains("Corrected report."));
+        assertTrue(text, text.contains("Results: amended report"));
+    }
+
+    @Test
+    public void anAmendedMicrobiologyReportWithNoListedChangeSaysTheReportWasAmended() {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin"), ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        assertEquals("Microbiology report amended",
+                jdbcTemplate.queryForObject(
+                        "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2",
+                        String.class, SAMPLE));
+    }
+
+    private String printedOutsideTheQueue() throws Exception {
+        var report = new org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit();
+        report.setSystemUserId(ADMIN);
+        report.setRequestedReport(
+                org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit.REPORT_NAME);
+        var form = new org.openelisglobal.reports.form.ReportForm();
+        form.setAnalysisIds(analysisService.getAnalysesBySampleId(String.valueOf(SAMPLE)).stream()
+                .map(org.openelisglobal.analysis.valueholder.Analysis::getId).toList());
+        report.initializeReport(form);
+        return PdfText.of(report.runReport());
+    }
+
+    @Test
     public void anAmendedMicrobiologyReportListsWhatChangedInTheSummary() {
         MicroCase culture = openCase();
         microVersions.recordInitialFinal(culture.getId(),

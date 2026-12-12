@@ -6043,6 +6043,7 @@
   "report.label.site.onlyResults": "Only Reports with results",
   "report.patient.site.description": "Generate reports by result date or by order date. Result date will show only reports with results.If you select only resports with results, all reports where all tests are in progress will not be generated.",
   "report.patient.title.final": "Results: final report",
+  "report.patient.title.amended": "Results: amended report",
   "report.patient.title.partial": "Results: partial report",
   "report.patient.labDirector": "Lab director",
   "report.patient.block.order": "Order",
