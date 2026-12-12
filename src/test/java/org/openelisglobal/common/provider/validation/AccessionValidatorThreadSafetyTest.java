@@ -1,6 +1,8 @@
 package org.openelisglobal.common.provider.validation;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -120,6 +122,57 @@ public class AccessionValidatorThreadSafetyTest {
         Set<String> results = runConcurrentReservations(validator, 16, 50);
 
         assertEquals(16 * 50, results.size());
+    }
+
+    @Test
+    public void boundedReservationSet_evictsOldestWhenCapacityExceeded() {
+        Set<String> bounded = AccessionNumberReservationCache.newBoundedSet(3);
+        assertTrue(bounded.add("001"));
+        assertTrue(bounded.add("002"));
+        assertTrue(bounded.add("003"));
+        assertFalse(bounded.add("001")); // refreshes 001 as most recently used
+        assertTrue(bounded.add("004")); // evicts 002 (least recently used)
+
+        assertEquals(3, bounded.size());
+        assertFalse(bounded.contains("002"));
+        assertTrue(bounded.contains("001"));
+        assertTrue(bounded.contains("003"));
+        assertTrue(bounded.contains("004"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void yearNumValidator_requestedNumbersCacheRemainsBounded() {
+        String year = DateUtil.getTwoDigitYear();
+        int total = AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS + 50;
+        YearNumAccessionValidator validator = new YearNumAccessionValidator(6, null);
+
+        for (int i = 1; i <= total; i++) {
+            String prev = String.format("%s%06d", year, i);
+            when(sampleService.getLargestAccessionNumberWithPrefix(any())).thenReturn(prev);
+            validator.getNextAvailableAccessionNumber(null, true);
+        }
+
+        Set<String> requested = (Set<String>) ReflectionTestUtils.getField(YearNumAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS, requested.size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void digitValidator_requestedNumbersCacheRemainsBounded() {
+        int total = AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS + 50;
+        DigitAccessionValidator validator = new DigitAccessionValidator(7);
+
+        for (int i = 1; i <= total; i++) {
+            String prev = String.format("%07d", i);
+            when(sampleService.getLargestAccessionNumber()).thenReturn(prev);
+            validator.getNextAvailableAccessionNumber(null, true);
+        }
+
+        Set<String> requested = (Set<String>) ReflectionTestUtils.getField(DigitAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS, requested.size());
     }
 
     private static Set<String> runConcurrentReservations(IAccessionNumberGenerator validator, int threads,
