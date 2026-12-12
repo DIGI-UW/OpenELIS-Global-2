@@ -10,6 +10,7 @@ import CaseTestingWorkspace from "../CaseTestingWorkspace";
 import { ConfigurationContext } from "../../layout/Layout";
 import messages from "../../../languages/en.json";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
+import { getFromOpenElisServer } from "../../utils/Utils";
 import {
   expandedPhrase,
   offerOnePhrasePerContext,
@@ -1146,4 +1147,83 @@ test("prints the date a test was performed in the site's date format", async () 
     </ConfigurationContext.Provider>,
   );
   expect(await screen.findByText("05/10/2026")).toBeInTheDocument();
+});
+test("a note sent with the result leaves the next case note internal", async () => {
+  const api = service();
+  api.addNote
+    .mockResolvedValueOnce({ id: "n1" })
+    .mockResolvedValueOnce({ id: "n2" });
+  show(api);
+  await screen.findByText("Two-component assay");
+  const send = screen.getByLabelText("Send with Result");
+  fireEvent.change(screen.getByLabelText("New note"), {
+    target: { value: "Report this" },
+  });
+  fireEvent.click(send);
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("New note")).toHaveValue(""),
+  );
+  expect(api.addNote).toHaveBeenLastCalledWith("case-1", "Report this", true);
+  expect(send).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText("New note"), {
+    target: { value: "Internal only" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(api.addNote).toHaveBeenLastCalledWith(
+      "case-1",
+      "Internal only",
+      false,
+    ),
+  );
+});
+test("an external laboratory search asks for reference laboratories", async () => {
+  show(service());
+  await openEditor();
+  fireEvent.click(screen.getByLabelText("Tested elsewhere"));
+  fireEvent.change(
+    screen.getByLabelText(messages["microbiology.testing.performerType"]),
+    { target: { value: "lab" } },
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Performed by" }), {
+    target: { value: "Central" },
+  });
+  await waitFor(() =>
+    expect(getFromOpenElisServer).toHaveBeenLastCalledWith(
+      "/rest/organization/search?search=Central&type=referralLab",
+      expect.any(Function),
+    ),
+  );
+});
+test("an attached note sent with the result shows in its dialog and leaves the next one internal", async () => {
+  const api = service();
+  api.addNote.mockImplementation((caseId, text, external, type, id) =>
+    Promise.resolve({
+      id: `note-${text}`,
+      activityType: "MANUAL_NOTE",
+      note: text,
+      structuredData: external ? "SEND_RESULT" : null,
+      targetType: type,
+      targetId: id,
+    }),
+  );
+  show(api);
+  await screen.findByText("Two-component assay");
+  fireEvent.click(screen.getByRole("button", { name: "Notes (0)" }));
+  const dialog = screen.getByRole("dialog");
+  const send = within(dialog).getByLabelText("Send with Result");
+  fireEvent.change(within(dialog).getByLabelText("New note"), {
+    target: { value: "Plate checked" },
+  });
+  fireEvent.click(send);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save note" }));
+  expect(await within(dialog).findByText("Plate checked")).toBeInTheDocument();
+  expect(send).not.toBeChecked();
+  fireEvent.change(within(dialog).getByLabelText("New note"), {
+    target: { value: "Bench only" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save note" }));
+  expect(await within(dialog).findByText("Bench only")).toBeInTheDocument();
+  expect(api.addNote.mock.calls.map((call) => call[2])).toEqual([true, false]);
 });

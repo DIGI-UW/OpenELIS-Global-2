@@ -1,4 +1,8 @@
-import { useLabTimestamp } from "./MicrobiologyTime";
+import {
+  labDateTimeInput,
+  labInputInstant,
+  useLabTimestamp,
+} from "./MicrobiologyTime";
 import React, { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
@@ -130,12 +134,7 @@ export default function CultureWorklist({ service }) {
     setSelection(selectedRows);
     setAction(kind);
     setInput({
-      // This input represents an instant in the browser zone, converted back to UTC on save.
-      inoculatedAt: new Date(
-        Date.now() - new Date().getTimezoneOffset() * 60000,
-      )
-        .toISOString()
-        .slice(0, 16),
+      inoculatedAt: labDateTimeInput(),
       duration: "24",
       durationUnit: "HOURS",
     });
@@ -177,9 +176,7 @@ export default function CultureWorklist({ service }) {
           ...cultureInput,
           mediumItemId: input.mediumItemId ? Number(input.mediumItemId) : null,
           lotId: input.lotId ? Number(input.lotId) : null,
-          inoculatedAt: input.inoculatedAt
-            ? new Date(input.inoculatedAt).toISOString()
-            : null,
+          inoculatedAt: labInputInstant(input.inoculatedAt),
         },
       });
       setOutcome(result);
