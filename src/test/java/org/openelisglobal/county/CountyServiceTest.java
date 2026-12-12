@@ -9,18 +9,27 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.county.service.CountyService;
 import org.openelisglobal.county.valueholder.County;
+import org.openelisglobal.region.service.RegionService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 public class CountyServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private CountyService countyService;
+
+    @Autowired
+    private RegionService regionService;
+
+    @Autowired
+    private DataSource dataSource;
 
     private List<County> countyList;
     private static int NUMBER_OF_PAGES = 0;
@@ -203,5 +212,22 @@ public class CountyServiceTest extends BaseWebContextSensitiveTest {
         countyService.deleteAll(countyList);
         List<County> updateCountyList = countyService.getAll();
         assertTrue(updateCountyList.isEmpty());
+    }
+
+    @Test
+    public void insert_ShouldGenerateIdAndPersistCountyAndRegionJoinColumn() {
+        County county = new County();
+        county.setCounty("Inserted County");
+        county.setRegion(regionService.get("1"));
+        county.setSysUserId("1");
+
+        String id = countyService.insert(county);
+
+        assertNotNull(id);
+        assertEquals("Inserted County", countyService.get(id).getCounty());
+        Map<String, Object> row = new JdbcTemplate(dataSource)
+                .queryForMap("SELECT county, region_id FROM clinlims.county WHERE id = ?", Integer.parseInt(id));
+        assertEquals("Inserted County", row.get("county"));
+        assertEquals(1, ((Number) row.get("region_id")).intValue());
     }
 }
