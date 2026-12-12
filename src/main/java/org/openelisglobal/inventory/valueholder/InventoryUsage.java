@@ -12,7 +12,6 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import java.sql.Timestamp;
 import lombok.Getter;
 import lombok.Setter;
@@ -51,8 +50,19 @@ public class InventoryUsage extends BaseObject<Long> {
 
     @Column(name = "quantity_used", nullable = false)
     @NotNull
-    @Positive
     private Double quantityUsed;
+
+    @Column(name = "source_type", length = 30)
+    private String sourceType;
+
+    @Column(name = "source_test_id", length = 36)
+    private String sourceTestId;
+
+    @Column(name = "unit", length = 50)
+    private String unit;
+
+    @Column(name = "voided_event_ids", columnDefinition = "TEXT")
+    private String voidedEventIds;
 
     @Column(name = "usage_date", nullable = false)
     @NotNull

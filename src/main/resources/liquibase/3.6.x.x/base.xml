@@ -114,4 +114,6 @@
   <include relativeToChangelogFile="true" file="062-organization-supervising-facility.xml"/>
   <!-- OGC-1753: areas the areas file loaded before it gave them a FHIR id -->
   <include relativeToChangelogFile="true" file="063-backfill-area-fhir-uuid.xml"/>
+  <!-- #3530: reagent consumption/credit event provenance on inventory_usage and FIFO receipt_date index -->
+  <include relativeToChangelogFile="true" file="064-inventory-usage-reagent-events.xml"/>
 </databaseChangeLog>

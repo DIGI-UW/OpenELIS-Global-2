@@ -176,6 +176,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private org.openelisglobal.result.service.ResultService resultService;
     @Autowired
     private org.openelisglobal.inventory.service.InventoryItemService inventoryItemService;
+    @Autowired(required = false)
+    private org.openelisglobal.inventory.service.ReagentConsumptionService reagentConsumptionService;
     @Autowired
     private SampleEQAService sampleEQAService;
     @Autowired
@@ -510,6 +512,20 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
         for (IResultUpdate updater : updaters) {
             try {
                 updater.postTransactionalCommitUpdate(dataSet);
+            } catch (RuntimeException e) {
+                LogEvent.logError(e);
+            }
+        }
+
+        // #3530: voiding/rejecting an analysis issues compensating positive credit
+        // events
+        // so prior consumption is reversed without deleting any ledger rows.
+        if (item.isShadowRejected() && reagentConsumptionService != null) {
+            try {
+                Long persistedResultId = GenericValidator.isBlankOrNull(item.getResultId()) ? null
+                        : Long.valueOf(item.getResultId());
+                reagentConsumptionService.voidForAnalysis(Long.valueOf(analysisId), persistedResultId, item.getTestId(),
+                        getSysUserId(request));
             } catch (RuntimeException e) {
                 LogEvent.logError(e);
             }
