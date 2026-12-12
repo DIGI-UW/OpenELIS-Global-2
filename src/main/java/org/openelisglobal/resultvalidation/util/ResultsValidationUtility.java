@@ -28,6 +28,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
@@ -157,7 +158,6 @@ public class ResultsValidationUtility {
     @Autowired
     protected org.openelisglobal.unitofmeasure.service.UnitOfMeasureService unitOfMeasureService;
 
-    private Patient currentPatient;
     protected String SAMPLE_STATUS_OBSERVATION_HISTORY_TYPE_ID;
     protected String CD4_COUNT_SORT_NUMBER;
 
@@ -165,8 +165,7 @@ public class ResultsValidationUtility {
     protected String CONCLUSION_ID;
 
     protected List<String> notValidStatus = new ArrayList<>();
-    protected Map<String, String> testIdToUnits = new HashMap<>();
-    protected Map<String, Boolean> accessionToValidMap;
+    protected Map<String, String> testIdToUnits = new ConcurrentHashMap<>();
     protected String totalTestName = "";
     private static boolean depersonalize = FormFields.getInstance().useField(Field.DepersonalizedResults);
 
@@ -451,6 +450,7 @@ public class ResultsValidationUtility {
             boolean ignoreRecordStatus) throws LIMSRuntimeException {
 
         List<ResultValidationItem> selectedTestList = new ArrayList<>();
+        Map<String, Boolean> accessionToValid = new HashMap<>();
         Dictionary dictionary;
 
         // Cache patient info per sample to avoid repeated DB lookups (N+1 prevention)
@@ -464,7 +464,7 @@ public class ResultsValidationUtility {
                 continue;
             }
 
-            boolean ready = ignoreRecordStatus || sampleReadyForValidation(anchor.getSample());
+            boolean ready = ignoreRecordStatus || sampleReadyForValidation(anchor.getSample(), accessionToValid);
             if (ready) {
                 List<ResultValidationItem> testResultItemList = getResultItemFromAnalysis(analysis, anchor);
                 // NB. The resultValue is filled in during getResultItemFromAnalysis as a side
@@ -560,6 +560,7 @@ public class ResultsValidationUtility {
             boolean ignoreRecordStatus) throws LIMSRuntimeException {
 
         List<ResultValidationItem> selectedTestList = new ArrayList<>();
+        Map<String, Boolean> accessionToValid = new HashMap<>();
         Dictionary dictionary;
 
         for (Analysis analysis : filteredAnalysisList) {
@@ -568,7 +569,7 @@ public class ResultsValidationUtility {
                 continue;
             }
 
-            boolean countReady = ignoreRecordStatus || sampleReadyForValidation(anchor.getSample());
+            boolean countReady = ignoreRecordStatus || sampleReadyForValidation(anchor.getSample(), accessionToValid);
             if (countReady) {
                 List<ResultValidationItem> testResultItemList = getResultItemFromAnalysis(analysis, anchor);
                 // NB. The resultValue is filled in during getResultItemFromAnalysis as a side
@@ -604,15 +605,15 @@ public class ResultsValidationUtility {
     }
 
     protected final boolean sampleReadyForValidation(Sample sample) {
+        return getSampleRecordStatus(sample) != RecordStatus.NotRegistered;
+    }
 
-        Boolean valid = accessionToValidMap.get(sample.getAccessionNumber());
-
-        if (valid == null) {
-            valid = getSampleRecordStatus(sample) != RecordStatus.NotRegistered;
-            accessionToValidMap.put(sample.getAccessionNumber(), valid);
+    private boolean sampleReadyForValidation(Sample sample, Map<String, Boolean> accessionToValid) {
+        String accessionNumber = sample.getAccessionNumber();
+        if (accessionNumber == null) {
+            return sampleReadyForValidation(sample);
         }
-
-        return valid;
+        return accessionToValid.computeIfAbsent(accessionNumber, key -> sampleReadyForValidation(sample));
     }
 
     /**
@@ -759,14 +760,14 @@ public class ResultsValidationUtility {
         // Results Entry chooses the range for the sample's patient; this screen used to
         // leave the patient null, so an age- or sex-specific band never matched and the
         // row showed a different range from the one the technician entered against.
-        currentPatient = analysis.getSampleItem() == null || analysis.getSampleItem().getSample() == null ? null
+        Patient patient = analysis.getSampleItem() == null || analysis.getSampleItem().getSample() == null ? null
                 : sampleService.getPatient(analysis.getSampleItem().getSample());
 
         // The same range selection Results Entry uses: the component's own range on a
         // multi-component test, else the test-level one, both chosen for the patient
         // and scoped to this specimen.
         ResultLimitSelection rangeSelection = SpringContext.getBean(ResultLimitService.class)
-                .selectResultLimitForResult(analysis, result, currentPatient, null);
+                .selectResultLimitForResult(analysis, result, patient, null);
         ResultLimit resultLimit = rangeSelection.getResultLimit();
         ResultValidationItem testItem = new ResultValidationItem();
 
@@ -1337,11 +1338,12 @@ public class ResultsValidationUtility {
                 test.setId(testId);
                 test = testService.getTestById(test);
 
-                if (test.getUnitOfMeasure() != null) {
+                if (test != null && test.getUnitOfMeasure() != null && test.getUnitOfMeasure().getName() != null) {
                     uomName = test.getUnitOfMeasure().getName();
                     testIdToUnits.put(testId, uomName);
                 } else {
-                    testIdToUnits.put(testId, "");
+                    uomName = "";
+                    testIdToUnits.put(testId, uomName);
                 }
             }
         }
