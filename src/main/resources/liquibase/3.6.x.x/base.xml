@@ -114,4 +114,6 @@
   <include relativeToChangelogFile="true" file="062-organization-supervising-facility.xml"/>
   <!-- OGC-1753: areas the areas file loaded before it gave them a FHIR id -->
   <include relativeToChangelogFile="true" file="063-backfill-area-fhir-uuid.xml"/>
+  <!-- #5312: add B-tree indices on fhir_uuid for high-volume clinical tables -->
+  <include relativeToChangelogFile="true" file="064-add-fhir-uuid-indexes.xml"/>
 </databaseChangeLog>
