@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+  <!-- #5487: the seeded firstNameCharset/lastNameCharset held a French set with
+       no á í ó ú ã õ, so an unmodified install refused a FHIR order for a patient
+       named María or Ramón, and every script outside Latin would have needed its
+       own issue. An empty setting now means NameValidator's default, which is any
+       printable Unicode character. The seed writes it empty and this clears the
+       rows that still hold the old default; a site that already chose its own
+       charset keeps it, and a site can still narrow the default by setting a
+       character class such as a-z .'- . -->
+  <property name="now" value="now()" dbms="postgresql"/>
+
+  <changeSet author="openelis" id="064-blank-name-charset-defaults">
+    <update schemaName="clinlims" tableName="site_information">
+      <column name="value" value=""/>
+      <column name="lastupdated" valueComputed="${now}"/>
+      <where>name = 'firstNameCharset' and value = '.''a-zàâçéèêëîïôûùüÿñæœ -'</where>
+    </update>
+    <update schemaName="clinlims" tableName="site_information">
+      <column name="value" value=""/>
+      <column name="lastupdated" valueComputed="${now}"/>
+      <where>name = 'lastNameCharset' and value = '.''a-zàâçéèêëîïôûùüÿñæœ -'</where>
+    </update>
+    <rollback/>
+  </changeSet>
+</databaseChangeLog>
