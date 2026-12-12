@@ -85,20 +85,10 @@ public class UnitOfMeasureServiceImpl extends AuditableBaseObjectServiceImpl<Uni
     }
 
     private String buildUnitOfMeasureName(UnitOfMeasure unitOfMeasure) {
-        // Localization localization = unitOfMeasure.getLocalization();
-        //
-        // if( LANGUAGE_LOCALE.equals(
-        // ConfigurationProperties.LOCALE.FRENCH.getRepresentation()
-        // )){
-        // return localization.getFrench();
-        // }else{
-        // return localization.getEnglish();
-        // }
-        // }
-
-        // public static List<Test> getTestsInSection(String id) {
-        // return TestServiceImpl.getTestsInTestSectionById(id);
-        return ""; // just for compile
+        if (unitOfMeasure == null || unitOfMeasure.getUnitOfMeasureName() == null) {
+            return "";
+        }
+        return unitOfMeasure.getUnitOfMeasureName();
     }
 
     @Override
@@ -137,7 +127,9 @@ public class UnitOfMeasureServiceImpl extends AuditableBaseObjectServiceImpl<Uni
             throw new LIMSDuplicateRecordException(
                     "Duplicate record exists for " + unitOfMeasure.getUnitOfMeasureName());
         }
-        return super.insert(unitOfMeasure);
+        String id = super.insert(unitOfMeasure);
+        refreshNames();
+        return id;
     }
 
     @Override
@@ -146,7 +138,9 @@ public class UnitOfMeasureServiceImpl extends AuditableBaseObjectServiceImpl<Uni
             throw new LIMSDuplicateRecordException(
                     "Duplicate record exists for " + unitOfMeasure.getUnitOfMeasureName());
         }
-        return super.save(unitOfMeasure);
+        UnitOfMeasure saved = super.save(unitOfMeasure);
+        refreshNames();
+        return saved;
     }
 
     @Override
@@ -155,7 +149,9 @@ public class UnitOfMeasureServiceImpl extends AuditableBaseObjectServiceImpl<Uni
             throw new LIMSDuplicateRecordException(
                     "Duplicate record exists for " + unitOfMeasure.getUnitOfMeasureName());
         }
-        return super.update(unitOfMeasure);
+        UnitOfMeasure updated = super.update(unitOfMeasure);
+        refreshNames();
+        return updated;
     }
 
     @Override
