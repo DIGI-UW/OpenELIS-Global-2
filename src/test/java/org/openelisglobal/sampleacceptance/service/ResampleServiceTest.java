@@ -473,6 +473,25 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void releasedPoolAnalysisProtectsEveryMemberAndPendingAnalysis() throws Exception {
+        for (String action : List.of("pool/5001/reject", "sample-item/2010/resample")) {
+            performPost("/rest/sample-acceptance-checklist/" + action, Map.of("reason", REASON))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error")
+                            .value("This specimen has a released result and cannot be rejected or recollected."));
+            for (String id : List.of("2010", "2011", "2012")) {
+                assertFalse(sampleItemService.get(id).isRejected());
+            }
+            assertEquals(2, analysisService.getAnalysesByVectorPoolId("5001").size());
+            assertEquals(statusService.getStatusID(AnalysisStatus.NotStarted),
+                    analysisService.get("5010").getStatusId());
+            assertEquals(statusService.getStatusID(AnalysisStatus.Finalized),
+                    analysisService.get("5011").getStatusId());
+            assertEquals(Timestamp.valueOf("2026-01-02 10:00:00"), analysisService.get("5011").getReleasedDate());
+            assertNull(sampleService.get("1005").getResampledToSampleId());
+        }
+    }
+
+    @Test
     public void rejectPreservesSpecimenWithAReleasedResult() throws Exception {
         verifyReleasedSpecimenProtected("reject");
     }
@@ -510,8 +529,8 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
 
         assertFalse(sampleItemService.get(item.getId()).isRejected());
         assertEquals(pendingStatus, analysisService.get(pending.getId()).getStatusId());
-        assertEquals(releasedAt, analysisService.get(releasedId).getReleasedDate());
-        assertEquals(finalStatus, analysisService.get(releasedId).getStatusId());
+        assertEquals(Timestamp.valueOf("2026-01-02 10:00:00"), analysisService.get("5011").getReleasedDate());
+        assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), analysisService.get("5011").getStatusId());
         assertEquals("7.5", resultService.get(resultId).getValue());
         assertNull(sampleService.get(ORIGINAL_SAMPLE_ID).getResampledToSampleId());
     }
