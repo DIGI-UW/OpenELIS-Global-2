@@ -63,9 +63,9 @@ public class ViewNonConformEventsRestController extends BaseRestController {
             searchParameters.put("status", status);
         }
         List<NcEvent> searchResults = new ArrayList<>();
-        if (!"".equalsIgnoreCase(labNumber)) {
+        if (labNumber != null && !labNumber.isBlank()) {
             searchParameters.put("labOrderNumber", labNumber);
-        } else if (!"".equalsIgnoreCase(nceNumber)) {
+        } else if (nceNumber != null && !nceNumber.isBlank()) {
             searchParameters.put("nceNumber", nceNumber);
         }
 
