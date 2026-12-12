@@ -36,6 +36,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.apache.commons.beanutils.PropertyUtils;
@@ -618,7 +619,8 @@ public abstract class Accessioner implements IAccessioner {
         // have. The original test for aDifferentPatientRecord may still be needed, in
         // the two places force is set
         // to true
-        aDifferentPatientRecord = (force || patientInDB == null || statusSet.getPatientId() != patientInDB.getId());
+        aDifferentPatientRecord = (force || patientInDB == null
+                || !Objects.equals(statusSet.getPatientId(), patientInDB.getId()));
     }
 
     /**
