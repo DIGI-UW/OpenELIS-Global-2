@@ -1,5 +1,6 @@
 package org.openelisglobal.workplan.controller.rest;
 
+import static org.junit.Assert.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -14,6 +15,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.test.beanItems.TestResultItem;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,6 +43,7 @@ public class WorkplanByTestRestControllerTest extends BaseWebContextSensitiveTes
     private JdbcTemplate jdbc;
     private AnnotationConfigWebApplicationContext workplanContext;
     private Object statusListBefore;
+    private Object nfsTestIdsBefore;
     private long first;
     private long second;
 
@@ -52,12 +55,18 @@ public class WorkplanByTestRestControllerTest extends BaseWebContextSensitiveTes
         WorkplanByTestRestController workplanByTestRestController() {
             return new WorkplanByTestRestController();
         }
+
+        @Bean
+        WorkplanByTestSectionRestController workplanByTestSectionRestController() {
+            return new WorkplanByTestSectionRestController();
+        }
     }
 
     @Before
     public void setUp() throws Exception {
         super.setUp();
         statusListBefore = ReflectionTestUtils.getField(WorkplanRestController.class, "statusList");
+        nfsTestIdsBefore = ReflectionTestUtils.getField(WorkplanRestController.class, "nfsTestIdList");
         workplanContext = new AnnotationConfigWebApplicationContext();
         workplanContext.setParent(webApplicationContext);
         workplanContext.setServletContext(webApplicationContext.getServletContext());
@@ -84,21 +93,76 @@ public class WorkplanByTestRestControllerTest extends BaseWebContextSensitiveTes
     @After
     public void restoreStatusList() {
         ReflectionTestUtils.setField(WorkplanRestController.class, "statusList", statusListBefore);
+        ReflectionTestUtils.setField(WorkplanRestController.class, "nfsTestIdList", nfsTestIdsBefore);
         if (workplanContext != null) {
             workplanContext.close();
         }
     }
 
     private long analysisOnNewTube(long sample, int sortOrder) {
+        return analysisOnNewTube(sample, sortOrder, 4001, null, false);
+    }
+
+    private long analysisOnNewTube(long sample, int sortOrder, long testId, Long sectionId, boolean referredOut) {
         long tube = jdbc.queryForObject("SELECT nextval('sample_item_seq')", Long.class);
         jdbc.update("INSERT INTO clinlims.sample_item (id, samp_id, sort_order, status_id, lastupdated)"
                 + " VALUES (?, ?, ?, 7001, NOW())", tube, sample, sortOrder);
         long analysis = jdbc.queryForObject("SELECT nextval('analysis_seq')", Long.class);
         jdbc.update(
-                "INSERT INTO clinlims.analysis (id, sampitem_id, test_id, status_id, analysis_type, revision,"
-                        + " is_reportable, lastupdated) VALUES (?, ?, 4001, 9001, 'MANUAL', '0', 'Y', NOW())",
-                analysis, tube);
+                "INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, status_id, analysis_type,"
+                        + " revision, is_reportable, referred_out, lastupdated)"
+                        + " VALUES (?, ?, ?, ?, 9001, 'MANUAL', '0', 'Y', ?, NOW())",
+                analysis, tube, testId, sectionId, referredOut);
         return analysis;
+    }
+
+    private long newSample(String accessionNumber) {
+        long sample = jdbc.queryForObject("SELECT nextval('sample_seq')", Long.class);
+        jdbc.update(
+                "INSERT INTO clinlims.sample (id, accession_number, domain, entered_date, received_date,"
+                        + " status_id, lastupdated) VALUES (?, ?, 'H', CURRENT_DATE, CURRENT_DATE, 7001, NOW())",
+                sample, accessionNumber);
+        return sample;
+    }
+
+    @Test
+    public void aTestSectionWorkplanKeepsTheTestsThatFollowAnNfsTestInASample() throws Exception {
+        ReflectionTestUtils.setField(WorkplanRestController.class, "nfsTestIdList", List.of("4001", "4999"));
+        long section = jdbc.queryForObject("SELECT id FROM clinlims.test_section ORDER BY id LIMIT 1", Long.class);
+        long sample = newSample("WPNFS1");
+        long nfs = analysisOnNewTube(sample, 1, 4001, section, false);
+        long glucose = analysisOnNewTube(sample, 2, 4002, section, false);
+        long nextSample = newSample("WPNFS2");
+        long nextGlucose = analysisOnNewTube(nextSample, 1, 4002, section, false);
+        long nextNfs = analysisOnNewTube(nextSample, 2, 4001, section, false);
+
+        List<TestResultItem> rows = ReflectionTestUtils.invokeMethod(
+                workplanContext.getBean(WorkplanByTestSectionRestController.class), "getWorkplanByTestSection",
+                String.valueOf(section));
+
+        assertEquals(
+                List.of(String.valueOf(glucose), String.valueOf(nfs), String.valueOf(nextGlucose),
+                        String.valueOf(nextNfs)),
+                rows.stream().filter(row -> row.getAccessionNumber().startsWith("WPNFS"))
+                        .map(TestResultItem::getAnalysisId).toList());
+    }
+
+    @Test
+    public void theNfsWorkplanLeavesOutAPanelReferredToAReferenceLab() throws Exception {
+        ReflectionTestUtils.setField(WorkplanRestController.class, "nfsTestIdList", List.of("4001", "4002"));
+        long inHouse = newSample("WPNFS3");
+        analysisOnNewTube(inHouse, 1, 4001, null, false);
+        long inHouseLast = analysisOnNewTube(inHouse, 2, 4002, null, false);
+        long referred = newSample("WPNFS4");
+        analysisOnNewTube(referred, 1, 4001, null, true);
+        analysisOnNewTube(referred, 2, 4002, null, true);
+
+        List<TestResultItem> rows = ReflectionTestUtils.invokeMethod(
+                workplanContext.getBean(WorkplanByTestRestController.class), "getWorkplanForNFSTest", "NFS");
+
+        assertEquals(List.of(String.valueOf(inHouseLast)),
+                rows.stream().filter(row -> row.getAccessionNumber().startsWith("WPNFS"))
+                        .map(TestResultItem::getAnalysisId).toList());
     }
 
     @Test

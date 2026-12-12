@@ -140,7 +140,7 @@ public class WorkplanByTestRestController extends WorkplanRestController {
 
         if (!(GenericValidator.isBlankOrNull(testType) || testType.equals("0"))) {
 
-            testList = analysisService.getAllAnalysisByTestsAndStatus(nfsTestIdList, statusList);
+            testList = withoutReferredOut(analysisService.getAllAnalysisByTestsAndStatus(nfsTestIdList, statusList));
 
             if (testList.isEmpty()) {
                 return new ArrayList<>();
