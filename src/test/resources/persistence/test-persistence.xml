@@ -364,6 +364,10 @@
         <class>org.openelisglobal.accreditation.valueholder.AccreditingBody</class>
         <class>org.openelisglobal.accreditation.valueholder.TestAccreditation</class>
 
+        <!-- Referral -->
+        <class>org.openelisglobal.referral.valueholder.ReferralType</class>
+        <class>org.openelisglobal.referral.valueholder.ReferralReason</class>
+
         <properties>
             <property name="hibernate.ejb.cfgfile"
                 value="hibernate/test-hibernate.cfg.xml" />
