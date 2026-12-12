@@ -61,17 +61,29 @@ class E2ERevisionTest(unittest.TestCase):
                     "steps.download_context.outcome": "success",
                     "steps.download_transfer.outcome": "success",
                 }
-                def execute(script):
+                # Simulate GitHub's independent PR lookup for fork handoffs.
+                gh = root / "gh"
+                gh.write_text('#!/bin/sh\n[ "$1" = api ] && [ "$2" = repos/org/repo/pulls/42 ] && echo "$PR_TIP"\n')
+                gh.chmod(0o700)
+                def execute(script, tip=HEAD):
                     result = subprocess.run(
                         ["bash", "-eu", "-c", render(script, values).replace("/tmp/", str(root) + "/")],
-                        cwd=ROOT, env={**os.environ, "GITHUB_OUTPUT": str(root / "output")},
+                        cwd=ROOT, env={**os.environ, "GITHUB_OUTPUT": str(root / "output"),
+                                       "GITHUB_REPOSITORY": "org/repo", "PR_TIP": tip,
+                                       "PATH": str(root) + os.pathsep + os.environ["PATH"]},
                         capture_output=True, text=True,
                     )
-                    self.assertEqual(0, result.returncode, result.stderr)
+                    if tip == HEAD:
+                        self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+                    else:
+                        self.assertNotEqual(0, result.returncode)
+                        self.assertIn("is not at " + HEAD, result.stdout)
                 execute(step(build, "Prepare build context metadata (early)")["run"])
                 (root / "e2e-build-context-core").rename(root / "e2e-build-context")
                 (root / "e2e-transfer-state").mkdir()
                 (root / "e2e-transfer-state/image_transfer").write_text(transfer)
+                if transfer == "fork-handoff":
+                    execute(step(context, "Parse build context")["run"], tip=MERGE)
                 execute(step(context, "Parse build context")["run"])
                 outputs = dict(line.split("=", 1) for line in (root / "output").read_text().splitlines())
                 checkout = step(build, "Checkout code")["with"].get("ref", "${{ github.sha }}")
