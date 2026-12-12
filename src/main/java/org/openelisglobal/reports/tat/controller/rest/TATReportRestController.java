@@ -17,6 +17,7 @@ import org.openelisglobal.reports.tat.bean.TATSegment;
 import org.openelisglobal.reports.tat.bean.TATSummaryResponse;
 import org.openelisglobal.reports.tat.bean.TATTrendResponse;
 import org.openelisglobal.reports.tat.service.TATReportService;
+import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,28 +54,23 @@ public class TATReportRestController extends BaseRestController {
 
         requireAuthenticatedUser(request);
 
-        LocalDate from;
-        LocalDate to;
-        TATSegment seg;
-        TATCalculationMode mode;
+        ParsedQueryParams params;
         try {
-            from = LocalDate.parse(fromDate);
-            to = LocalDate.parse(toDate);
-            seg = TATSegment.valueOf(segment);
-            mode = TATCalculationMode.valueOf(calculationMode);
+            params = parseParams(fromDate, toDate, segment, calculationMode, priority);
         } catch (DateTimeParseException | IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid parameter: " + e.getMessage()));
         }
 
-        if (from.isAfter(to)) {
+        if (params.from().isAfter(params.to())) {
             return ResponseEntity.badRequest().body(Map.of("error", "fromDate must not be after toDate"));
         }
-        if (ChronoUnit.DAYS.between(from, to) > MAX_DATE_RANGE_DAYS) {
+        if (ChronoUnit.DAYS.between(params.from(), params.to()) > MAX_DATE_RANGE_DAYS) {
             return ResponseEntity.badRequest().body(Map.of("error", "Date range must not exceed 1 year"));
         }
 
-        TATSummaryResponse response = tatReportService.getSummary(from, to, seg, mode, labUnitIds, testIds, panelIds,
-                priority, sampleTypeId, orderingSiteId, includeCancelled, breakdownBy);
+        TATSummaryResponse response = tatReportService.getSummary(params.from(), params.to(), params.segment(),
+                params.mode(), labUnitIds, testIds, panelIds, params.priority(), sampleTypeId, orderingSiteId,
+                includeCancelled, breakdownBy);
 
         logger.info("TAT summary by user {} | range {}-{} segment {} mode {} | {} results", getSysUserId(request),
                 fromDate, toDate, segment, calculationMode, response.getTotalCount());
@@ -106,26 +102,20 @@ public class TATReportRestController extends BaseRestController {
             pageSize = MAX_PAGE_SIZE;
         }
 
-        LocalDate from;
-        LocalDate to;
-        TATSegment seg;
-        TATCalculationMode mode;
+        ParsedQueryParams params;
         try {
-            from = LocalDate.parse(fromDate);
-            to = LocalDate.parse(toDate);
-            seg = TATSegment.valueOf(segment);
-            mode = TATCalculationMode.valueOf(calculationMode);
+            params = parseParams(fromDate, toDate, segment, calculationMode, priority);
         } catch (DateTimeParseException | IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid parameter: " + e.getMessage()));
         }
 
-        if (from.isAfter(to)) {
+        if (params.from().isAfter(params.to())) {
             return ResponseEntity.badRequest().body(Map.of("error", "fromDate must not be after toDate"));
         }
 
-        TATDetailResponse response = tatReportService.getDetail(from, to, seg, mode, labUnitIds, testIds, panelIds,
-                priority, sampleTypeId, orderingSiteId, includeCancelled, page, pageSize, sortField, sortOrder,
-                breakdownFilter, breakdownDimension);
+        TATDetailResponse response = tatReportService.getDetail(params.from(), params.to(), params.segment(),
+                params.mode(), labUnitIds, testIds, panelIds, params.priority(), sampleTypeId, orderingSiteId,
+                includeCancelled, page, pageSize, sortField, sortOrder, breakdownFilter, breakdownDimension);
 
         logger.info("TAT detail by user {} | range {}-{} segment {} | page {} size {} | {} results",
                 getSysUserId(request), fromDate, toDate, segment, page, pageSize, response.getTotalCount());
@@ -146,25 +136,20 @@ public class TATReportRestController extends BaseRestController {
 
         requireAuthenticatedUser(request);
 
-        LocalDate from;
-        LocalDate to;
-        TATSegment seg;
-        TATCalculationMode mode;
+        ParsedQueryParams params;
         try {
-            from = LocalDate.parse(fromDate);
-            to = LocalDate.parse(toDate);
-            seg = TATSegment.valueOf(segment);
-            mode = TATCalculationMode.valueOf(calculationMode);
+            params = parseParams(fromDate, toDate, segment, calculationMode, priority);
         } catch (DateTimeParseException | IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid parameter: " + e.getMessage()));
         }
 
-        if (from.isAfter(to)) {
+        if (params.from().isAfter(params.to())) {
             return ResponseEntity.badRequest().body(Map.of("error", "fromDate must not be after toDate"));
         }
 
-        TATTrendResponse response = tatReportService.getTrend(from, to, seg, mode, labUnitIds, testIds, panelIds,
-                priority, sampleTypeId, orderingSiteId, includeCancelled, interval, compareBy);
+        TATTrendResponse response = tatReportService.getTrend(params.from(), params.to(), params.segment(),
+                params.mode(), labUnitIds, testIds, panelIds, params.priority(), sampleTypeId, orderingSiteId,
+                includeCancelled, interval, compareBy);
 
         logger.info("TAT trend by user {} | range {}-{} segment {} interval {}", getSysUserId(request), fromDate,
                 toDate, segment, interval);
@@ -198,27 +183,22 @@ public class TATReportRestController extends BaseRestController {
             String testIds, String panelIds, String priority, String sampleTypeId, String orderingSiteId,
             boolean includeCancelled, HttpServletRequest request, HttpServletResponse httpResponse) throws IOException {
 
-        LocalDate from;
-        LocalDate to;
-        TATSegment seg;
-        TATCalculationMode mode;
+        ParsedQueryParams params;
         try {
-            from = LocalDate.parse(fromDate);
-            to = LocalDate.parse(toDate);
-            seg = TATSegment.valueOf(segment);
-            mode = TATCalculationMode.valueOf(calculationMode);
+            params = parseParams(fromDate, toDate, segment, calculationMode, priority);
         } catch (DateTimeParseException | IllegalArgumentException e) {
             httpResponse.sendError(400, "Invalid parameter: " + e.getMessage());
             return;
         }
 
-        List<TATResult> results = tatReportService.getAllResults(from, to, seg, mode, labUnitIds, testIds, panelIds,
-                priority, sampleTypeId, orderingSiteId, includeCancelled);
+        List<TATResult> results = tatReportService.getAllResults(params.from(), params.to(), params.segment(),
+                params.mode(), labUnitIds, testIds, panelIds, params.priority(), sampleTypeId, orderingSiteId,
+                includeCancelled);
 
         // Use parsed dates for safe filename (no injection risk)
         httpResponse.setContentType("text/csv");
         httpResponse.setHeader("Content-Disposition",
-                "attachment; filename=\"tat-report-" + from.toString() + "-to-" + to.toString() + ".csv\"");
+                "attachment; filename=\"tat-report-" + params.from() + "-to-" + params.to() + ".csv\"");
 
         logger.info("TAT CSV export by user {} | range {}-{} segment {} | {} rows", getSysUserId(request), fromDate,
                 toDate, segment, results.size());
@@ -256,6 +236,20 @@ public class TATReportRestController extends BaseRestController {
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;
+    }
+
+    private ParsedQueryParams parseParams(String fromDate, String toDate, String segment, String calculationMode,
+            String priority) {
+        LocalDate from = LocalDate.parse(fromDate);
+        LocalDate to = LocalDate.parse(toDate);
+        TATSegment seg = TATSegment.valueOf(segment);
+        TATCalculationMode mode = TATCalculationMode.valueOf(calculationMode);
+        OrderPriority parsedPriority = TATReportService.parsePriority(priority);
+        return new ParsedQueryParams(from, to, seg, mode, parsedPriority == null ? null : parsedPriority.name());
+    }
+
+    private record ParsedQueryParams(LocalDate from, LocalDate to, TATSegment segment, TATCalculationMode mode,
+            String priority) {
     }
 
     /** Verify user is authenticated, throw 401 if not */
