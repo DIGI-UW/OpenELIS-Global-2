@@ -21,6 +21,7 @@ import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.compliance.service.ComplianceMessages;
 import org.openelisglobal.compliance.service.ComplianceStandardService;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard.ComplianceStandardStatus;
@@ -242,7 +243,8 @@ public class ComplianceStandardRestControllerIntegrationTest extends BaseWebCont
     @Test
     public void testGetStandard_withNonExistentId_shouldReturn404() throws Exception {
         mockMvc.perform(get("/rest/compliance/standards/{id}", "99999").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
@@ -252,33 +254,36 @@ public class ComplianceStandardRestControllerIntegrationTest extends BaseWebCont
 
         mockMvc.perform(put("/rest/compliance/standards/{id}", "99998").contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(standard)).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound()); // 404 is correct for non-existent resource
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
     public void testDeleteStandard_withNonExistentId_shouldReturn404() throws Exception {
         mockMvc.perform(delete("/rest/compliance/standards/{id}", "99997").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
-    // The service's get throws for an unknown id, so each of these used to answer
-    // 500 instead of reaching its not-found branch.
     @Test
     public void testArchiveStandard_withNonExistentId_shouldReturn404() throws Exception {
         mockMvc.perform(post("/rest/compliance/standards/{id}/archive", "99996").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
     public void testCopyStandard_withNonExistentId_shouldReturn404() throws Exception {
         mockMvc.perform(post("/rest/compliance/standards/{id}/copy", "99996").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
     public void testGetLinkedTests_withNonExistentId_shouldReturn404() throws Exception {
         mockMvc.perform(get("/rest/compliance/standards/{id}/linked-tests", "99996").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
@@ -286,7 +291,8 @@ public class ComplianceStandardRestControllerIntegrationTest extends BaseWebCont
         mockMvc.perform(post("/rest/compliance/standards/{id}/parameter-groups", "99996")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"Group\",\"sortOrder\":1,\"isMandatory\":false}")
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
