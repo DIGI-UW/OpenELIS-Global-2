@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+        http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <!-- OGC-272: Organizations Management Redesign — Region table -->
+    <changeSet id="ogc-272-001-create-org-region" author="agaba-derrick">
+
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="org_region"/>
+            </not>
+        </preConditions>
+
+        <createSequence sequenceName="org_region_seq" startValue="1" incrementBy="1"/>
+
+        <createTable tableName="org_region">
+            <column name="id" type="INTEGER">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="fhir_uuid" type="UUID">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="code" type="VARCHAR(20)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="name" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="description" type="VARCHAR(500)"/>
+            <column name="active" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <!-- LOCAL = entered in this OpenELIS instance; HUB = received from hub -->
+            <column name="source" type="VARCHAR(10)" defaultValue="LOCAL">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sys_user_id" type="VARCHAR(36)"/>
+            <column name="last_updated" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createIndex tableName="org_region" indexName="idx_org_region_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+
+        <createIndex tableName="org_region" indexName="idx_org_region_code">
+            <column name="code"/>
+        </createIndex>
+
+        <rollback>
+            <dropTable tableName="org_region"/>
+            <dropSequence sequenceName="org_region_seq"/>
+        </rollback>
+
+    </changeSet>
+
+    <!-- OGC-272: Organizations Management Redesign — District table -->
+    <changeSet id="ogc-272-002-create-org-district" author="agaba-derrick">
+
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="org_district"/>
+            </not>
+        </preConditions>
+
+        <createSequence sequenceName="org_district_seq" startValue="1" incrementBy="1"/>
+
+        <createTable tableName="org_district">
+            <column name="id" type="INTEGER">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="fhir_uuid" type="UUID">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="code" type="VARCHAR(20)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="name" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="region_id" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="description" type="VARCHAR(500)"/>
+            <column name="active" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source" type="VARCHAR(10)" defaultValue="LOCAL">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sys_user_id" type="VARCHAR(36)"/>
+            <column name="last_updated" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createIndex tableName="org_district" indexName="idx_org_district_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+
+        <createIndex tableName="org_district" indexName="idx_org_district_region">
+            <column name="region_id"/>
+        </createIndex>
+
+        <addForeignKeyConstraint
+            constraintName="fk_org_district_region"
+            baseTableName="org_district"
+            baseColumnNames="region_id"
+            referencedTableName="org_region"
+            referencedColumnNames="id"
+            onDelete="RESTRICT"/>
+
+        <rollback>
+            <dropForeignKeyConstraint baseTableName="org_district" constraintName="fk_org_district_region"/>
+            <dropTable tableName="org_district"/>
+            <dropSequence sequenceName="org_district_seq"/>
+        </rollback>
+
+    </changeSet>
+
+    <!-- OGC-272: Organizations Management Redesign — Facility table -->
+    <changeSet id="ogc-272-003-create-org-facility" author="agaba-derrick">
+
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="org_facility"/>
+            </not>
+        </preConditions>
+
+        <createSequence sequenceName="org_facility_seq" startValue="1" incrementBy="1"/>
+
+        <createTable tableName="org_facility">
+            <column name="id" type="INTEGER">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="fhir_uuid" type="UUID">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="code" type="VARCHAR(20)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="name" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="district_id" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="facility_type" type="VARCHAR(50)"/>
+            <column name="lab_type" type="VARCHAR(50)"/>
+            <column name="is_referral_lab" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="operational_partner" type="VARCHAR(255)"/>
+            <column name="address" type="VARCHAR(500)"/>
+            <column name="contact" type="VARCHAR(255)"/>
+            <column name="active" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source" type="VARCHAR(10)" defaultValue="LOCAL">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sys_user_id" type="VARCHAR(36)"/>
+            <column name="last_updated" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createIndex tableName="org_facility" indexName="idx_org_facility_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+
+        <createIndex tableName="org_facility" indexName="idx_org_facility_district">
+            <column name="district_id"/>
+        </createIndex>
+
+        <addForeignKeyConstraint
+            constraintName="fk_org_facility_district"
+            baseTableName="org_facility"
+            baseColumnNames="district_id"
+            referencedTableName="org_district"
+            referencedColumnNames="id"
+            onDelete="RESTRICT"/>
+
+        <rollback>
+            <dropForeignKeyConstraint baseTableName="org_facility" constraintName="fk_org_facility_district"/>
+            <dropTable tableName="org_facility"/>
+            <dropSequence sequenceName="org_facility_seq"/>
+        </rollback>
+
+    </changeSet>
+
+    <!-- OGC-272: Organizations Management Redesign — Ward/Unit table -->
+    <changeSet id="ogc-272-004-create-org-ward" author="agaba-derrick">
+
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="org_ward"/>
+            </not>
+        </preConditions>
+
+        <createSequence sequenceName="org_ward_seq" startValue="1" incrementBy="1"/>
+
+        <createTable tableName="org_ward">
+            <column name="id" type="INTEGER">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="fhir_uuid" type="UUID">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="code" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="facility_id" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="unit_type" type="VARCHAR(50)"/>
+            <column name="active" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source" type="VARCHAR(10)" defaultValue="LOCAL">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sys_user_id" type="VARCHAR(36)"/>
+            <column name="last_updated" type="TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createIndex tableName="org_ward" indexName="idx_org_ward_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+
+        <createIndex tableName="org_ward" indexName="idx_org_ward_facility">
+            <column name="facility_id"/>
+        </createIndex>
+
+        <!-- Ward code is unique within a facility -->
+        <addUniqueConstraint
+            tableName="org_ward"
+            columnNames="facility_id, code"
+            constraintName="uq_org_ward_facility_code"/>
+
+        <addForeignKeyConstraint
+            constraintName="fk_org_ward_facility"
+            baseTableName="org_ward"
+            baseColumnNames="facility_id"
+            referencedTableName="org_facility"
+            referencedColumnNames="id"
+            onDelete="RESTRICT"/>
+
+        <rollback>
+            <dropForeignKeyConstraint baseTableName="org_ward" constraintName="fk_org_ward_facility"/>
+            <dropUniqueConstraint tableName="org_ward" constraintName="uq_org_ward_facility_code"/>
+            <dropTable tableName="org_ward"/>
+            <dropSequence sequenceName="org_ward_seq"/>
+        </rollback>
+
+    </changeSet>
+
+</databaseChangeLog>
