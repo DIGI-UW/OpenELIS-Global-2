@@ -111,6 +111,16 @@ const ReferenceLabResults = () => {
     return VIEWS.includes(raw) ? raw : "outstanding";
   }, [location.search]);
 
+  // The Outstanding and Returned loads, and the refresh after an action, all
+  // fill the same rows: only the latest request may, so a slow answer for the
+  // view just left cannot land under the chip now selected.
+  const referralsRequest = useRef(0);
+  // An action's refresh can finish after the view changed: it reloads the
+  // view on screen, not the one the action started from.
+  const shownView = useRef(activeView);
+  useEffect(() => {
+    shownView.current = activeView;
+  }, [activeView]);
   const [referrals, setReferrals] = useState([]);
   const [metrics, setMetrics] = useState({
     outstanding: 0,
@@ -137,11 +147,14 @@ const ReferenceLabResults = () => {
   }, []);
 
   const refetchReferrals = useCallback(() => {
+    const requestId = ++referralsRequest.current;
     getFromOpenElisServer(
-      `/rest/reference-lab-results/referrals?view=${activeView}`,
+      `/rest/reference-lab-results/referrals?view=${shownView.current}`,
       (response) => {
         if (!componentMounted.current) return;
+        if (requestId !== referralsRequest.current) return;
         setReferrals(Array.isArray(response) ? response : []);
+        setLoading(false);
       },
     );
     getFromOpenElisServer("/rest/reference-lab-results/metrics", (response) => {
@@ -231,10 +244,12 @@ const ReferenceLabResults = () => {
   }, []);
 
   useEffect(() => {
+    const requestId = ++referralsRequest.current;
     getFromOpenElisServer(
       `/rest/reference-lab-results/referrals?view=${activeView}`,
       (response) => {
         if (!componentMounted.current) return;
+        if (requestId !== referralsRequest.current) return;
         setReferrals(Array.isArray(response) ? response : []);
         setLoading(false);
       },
