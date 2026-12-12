@@ -5,6 +5,8 @@ import static org.junit.Assert.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.Before;
@@ -274,6 +276,42 @@ public class NonConformanceExportMappingIntegrationTest extends BaseWebContextSe
         String rejections = write("SAMPLE_REJECTIONS", columns);
         assertTrue(rejections, rejections.contains("12345,Haemolysed,Recorded rejection\r\n"));
         assertFalse(rejections, rejections.contains("Non-conformance event"));
+    }
+
+    @Test
+    public void anEarlierOccurrenceDoesNotHideALaterOrderEntryRejection() throws Exception {
+        assertOrderEntryRejectionWithOccurrenceAt("2026-02-05T12:00:00Z");
+    }
+
+    @Test
+    public void anOccurrenceAtTheExclusiveEndDoesNotHideAnEarlierOrderEntryRejection() throws Exception {
+        assertOrderEntryRejectionWithOccurrenceAt("2026-05-06T00:00:00Z");
+    }
+
+    @Test
+    public void editingASpecimenWithoutAReasonNoteDoesNotRepeatItsRecordedRejection() throws Exception {
+        entityManager.createQuery("update SampleItem set rejected = true, lastupdated = :edited where id = '1'")
+                .setParameter("edited", Timestamp.from(Instant.parse("2026-05-06T12:00:00Z"))).executeUpdate();
+        var editDay = request("2026-05-06", "2026-05-06");
+        try (var rows = occurrences.specimenRejections(editDay)) {
+            assertEquals(List.of("1"), rows.map(NonConformanceExportDAO.SpecimenRejectionRow::specimenId).toList());
+        }
+        executeDataSetWithStateManagement("testdata/reporting-nonconformance.xml");
+        try (var rows = occurrences.specimenRejections(editDay)) {
+            assertEquals(0, rows.count());
+        }
+    }
+
+    private void assertOrderEntryRejectionWithOccurrenceAt(String occurrenceTime) throws Exception {
+        executeDataSetWithStateManagement("testdata/reporting-nonconformance.xml");
+        entityManager.createQuery("update SampleQaEvent set enteredDate = :entered where id = '90001'")
+                .setParameter("entered", Timestamp.from(Instant.parse(occurrenceTime))).executeUpdate();
+        rejectAtOrderEntry();
+
+        String csv = write("SAMPLE_REJECTIONS",
+                List.of("ncAccessionNumber", "rejectionReason", "rejectionDate", "ncRecordSource"));
+        assertEquals(csv, List.of("12345,Insufficient volume,2026-05-05,Rejected specimen"),
+                csv.lines().skip(1).toList());
     }
 
     private void rejectAtOrderEntry() {
