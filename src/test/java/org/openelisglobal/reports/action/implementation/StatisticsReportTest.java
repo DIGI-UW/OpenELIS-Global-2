@@ -62,6 +62,21 @@ public class StatisticsReportTest extends BaseWebContextSensitiveTest {
         assertLine(lines, "Total " + JANUARY_TO_DECEMBER);
     }
 
+    @Test
+    public void initializesAndRendersWhenOptionalFilterListsAreNull() throws Exception {
+        StatisticsReport report = new StatisticsReport();
+        ReportForm form = new ReportForm();
+        form.setUpperYear("2026");
+        report.initializeReport(form);
+
+        List<String> lines = Arrays.asList(PdfText.of(report.renderReport()).split("\n"));
+
+        assertLine(lines, "StatisticsReport");
+        assertLine(lines, "01/01/2026 - 31/12/2026 Site ID: DEV01");
+        assertLine(lines, "Test Section:");
+        assertLine(lines, "Priority:");
+    }
+
     private void assertLine(List<String> lines, String expected) {
         assertTrue(expected + " in " + lines, lines.contains(expected));
     }
