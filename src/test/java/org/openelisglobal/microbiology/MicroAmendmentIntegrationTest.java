@@ -296,6 +296,19 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void cancellingAnAmendmentKeepsTheCaseReleaseTimeAndReleaser() {
+        FinalCase fixture = createFinalCase();
+        MicroReportVersion release = reportVersionService.getVersions(fixture.caseId()).getLast();
+        amendmentService.openAmendment(fixture.caseId(), "Correct identification", fixture.userId());
+
+        amendmentService.cancelAmendment(fixture.caseId(), "Withdraw the correction", fixtures.defaultUserId());
+
+        MicroCase relocked = caseService.getCase(fixture.caseId());
+        assertEquals(release.getReleasedAt(), relocked.getClosedAt());
+        assertEquals(fixture.userId(), relocked.getClosedBy());
+    }
+
+    @Test
     public void cancellingAnAmendmentRestoresTheRetiredPanelNotTheCurrentDefault() {
         FinalCase fixture = createFinalCase();
         var currentDefault = new org.openelisglobal.microbiology.valueholder.MicroAstPanel();
