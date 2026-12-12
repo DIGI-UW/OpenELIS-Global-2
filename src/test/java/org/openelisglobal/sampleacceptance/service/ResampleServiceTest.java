@@ -529,8 +529,8 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
 
         assertFalse(sampleItemService.get(item.getId()).isRejected());
         assertEquals(pendingStatus, analysisService.get(pending.getId()).getStatusId());
-        assertEquals(Timestamp.valueOf("2026-01-02 10:00:00"), analysisService.get("5011").getReleasedDate());
-        assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), analysisService.get("5011").getStatusId());
+        assertEquals(releasedAt, analysisService.get(releasedId).getReleasedDate());
+        assertEquals(finalStatus, analysisService.get(releasedId).getStatusId());
         assertEquals("7.5", resultService.get(resultId).getValue());
         assertNull(sampleService.get(ORIGINAL_SAMPLE_ID).getResampledToSampleId());
     }
