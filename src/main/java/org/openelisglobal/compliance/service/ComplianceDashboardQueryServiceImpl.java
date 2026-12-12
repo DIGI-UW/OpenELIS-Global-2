@@ -325,7 +325,8 @@ public class ComplianceDashboardQueryServiceImpl implements ComplianceDashboardQ
                         + " END) AS avg_val, " + "MAX(CASE WHEN " + IS_NUMERIC + " THEN " + NUMERIC_CAST
                         + " END) AS max_val, " + "SUM(CASE WHEN " + IS_FAILING + " THEN 1 ELSE 0 END) AS exceedances, "
                         + "MIN(primary_ct.ct_max) AS threshold_max, " + "MIN(primary_ct.ct_min) AS threshold_min, "
-                        + "MIN(primary_ct.ct_type) AS threshold_type ");
+                        + "MIN(primary_ct.ct_type) AS threshold_type, "
+                        + "MIN(primary_ct.ct_target) AS threshold_target ");
         sql.append(coreFrom());
         sql.append("WHERE oh_site.value = :siteId "
                 + "AND CAST(si.collection_date AS date) BETWEEN :start AND :end AND s.domain = 'E' ");
@@ -354,7 +355,8 @@ public class ComplianceDashboardQueryServiceImpl implements ComplianceDashboardQ
                 p.setDisplayName(n);
                 String ttype = r[7] != null ? (String) r[7] : "MAXIMUM";
                 // Show the relevant bound as the threshold reference line
-                Number bound = "MINIMUM".equals(ttype) ? (Number) r[6] : (Number) r[5];
+                Number bound = "MINIMUM".equals(ttype) ? (Number) r[6]
+                        : "EXACT".equals(ttype) ? (Number) r[8] : (Number) r[5];
                 if (bound != null)
                     p.setThreshold(BigDecimal.valueOf(bound.doubleValue()).setScale(3, RoundingMode.HALF_UP));
                 p.setThresholdType(ttype);
