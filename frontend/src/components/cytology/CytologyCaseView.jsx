@@ -508,7 +508,11 @@ function CytologyCaseView() {
       </Grid>
       <Grid fullWidth={true} className="orderLegendBody case-view-order-band">
         {notificationVisible === true ? <AlertDialog /> : ""}
-        {loading && <Loading description="Loading Dasboard..." />}
+        {loading && (
+          <Loading
+            description={intl.formatMessage({ id: "dashboard.loading" })}
+          />
+        )}
         <ConfirmPopup
           isOpen={isConfirmOpen}
           onClose={() => setConfirmOpen(false)}
