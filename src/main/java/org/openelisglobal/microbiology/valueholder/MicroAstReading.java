@@ -227,6 +227,39 @@ public class MicroAstReading extends BaseObject<String> {
         entrySequence = value;
     }
 
+    @Column(name = "entered_in_error_at")
+    private Timestamp enteredInErrorAt;
+
+    @Column(name = "entered_in_error_by", length = 20)
+    private String enteredInErrorBy;
+
+    @Column(name = "entered_in_error_reason")
+    private String enteredInErrorReason;
+
+    public Timestamp getEnteredInErrorAt() {
+        return enteredInErrorAt;
+    }
+
+    public void setEnteredInErrorAt(Timestamp value) {
+        enteredInErrorAt = value;
+    }
+
+    public String getEnteredInErrorBy() {
+        return enteredInErrorBy;
+    }
+
+    public void setEnteredInErrorBy(String value) {
+        enteredInErrorBy = value;
+    }
+
+    public String getEnteredInErrorReason() {
+        return enteredInErrorReason;
+    }
+
+    public void setEnteredInErrorReason(String value) {
+        enteredInErrorReason = value;
+    }
+
     public boolean contradictsExpertRule() {
         return overrideRuleId != null
                 && ("SUSCEPTIBLE".equals(interpretation) || "INTERMEDIATE".equals(interpretation));

@@ -320,6 +320,7 @@ public class MicroAstServiceTest {
     public void overrideReadingRejectsARunThatIsAlreadyReviewed() {
         MicroAstReading reading = reading("reading-1", "run-1", MicroAstInterpretation.SUSCEPTIBLE);
         when(readingDAO.get("reading-1")).thenReturn(Optional.of(reading));
+        when(readingDAO.getByRunId("run-1")).thenReturn(List.of(reading));
         when(runDAO.get("run-1")).thenReturn(Optional.of(reviewedRun("run-1")));
 
         try {
@@ -724,6 +725,7 @@ public class MicroAstServiceTest {
         run.setId("run-1");
         run.setIsolateId("iso-1");
         when(readingDAO.get("reading-1")).thenReturn(Optional.of(reading));
+        when(readingDAO.getByRunId("run-1")).thenReturn(List.of(reading));
         when(runDAO.get("run-1")).thenReturn(Optional.of(run));
         when(isolateDAO.get("iso-1")).thenReturn(Optional.of(identifiedIsolate()));
         when(readingDAO.update(reading)).thenReturn(reading);
@@ -780,6 +782,7 @@ public class MicroAstServiceTest {
     public void revertRejectsReadingWithoutAnActiveOverride() {
         MicroAstReading reading = reading("reading-1", "run-1", MicroAstInterpretation.SUSCEPTIBLE);
         when(readingDAO.get("reading-1")).thenReturn(Optional.of(reading));
+        when(readingDAO.getByRunId("run-1")).thenReturn(List.of(reading));
 
         try {
             service.revertOverride("reading-1", "Not applicable", "84");

@@ -114,4 +114,6 @@
   <include relativeToChangelogFile="true" file="062-organization-supervising-facility.xml"/>
   <!-- OGC-1753: areas the areas file loaded before it gave them a FHIR id -->
   <include relativeToChangelogFile="true" file="063-backfill-area-fhir-uuid.xml"/>
+  <!-- OGC-1603: an AST reading can be marked entered in error -->
+  <include relativeToChangelogFile="true" file="060-microbiology-ast-reading-entered-in-error.xml"/>
 </databaseChangeLog>
