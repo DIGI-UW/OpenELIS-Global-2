@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.apache.commons.validator.GenericValidator;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
@@ -45,16 +46,24 @@ public class ProviderRestController {
     @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public ResponseEntity<Provider> getProvider(@PathVariable String id) {
-        Provider provider = providerService.get(id);
-        return ResponseEntity.ok(provider);
+        try {
+            Provider provider = providerService.get(id);
+            return provider == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(provider);
+        } catch (ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        }
     }
 
     @GetMapping(value = "/Provider/Person/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public ResponseEntity<Person> getPerson(@PathVariable String id) {
-        Person person = personService.get(id);
-        return ResponseEntity.ok(person);
+        try {
+            Person person = personService.get(id);
+            return person == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(person);
+        } catch (ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        }
     }
 
     @PostMapping(value = "/Provider/FhirUuid", produces = MediaType.APPLICATION_JSON_VALUE)
