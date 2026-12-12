@@ -7,8 +7,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.util.ArrayList;
-import java.util.List;
 import org.hl7.fhir.r4.model.Observation;
 import org.hl7.fhir.r4.model.Quantity;
 import org.junit.Before;
@@ -48,7 +46,7 @@ public class FhirReferralResultRangeTest {
         Result draft = new Result();
         draft.setResultType("N");
 
-        Result result = fromObservation(new ArrayList<>(List.of(draft)));
+        Result result = fromObservation(draft);
 
         assertSame(draft, result);
         assertEquals("900", result.getValue());
@@ -57,16 +55,16 @@ public class FhirReferralResultRangeTest {
 
     @Test
     public void aNewRowForTheReturnedValueGetsTheRangeToo() {
-        Result result = fromObservation(new ArrayList<>());
+        Result result = fromObservation(null);
 
         assertEquals("900", result.getValue());
         verify(resultLimitService).setNormalRangeWhereMissing(result);
     }
 
-    private Result fromObservation(List<Result> currentResults) {
+    private Result fromObservation(Result existingResult) {
         Observation observation = new Observation();
         observation.setValue(new Quantity(900));
-        return ReflectionTestUtils.invokeMethod(service, "getResultFromObservation", observation, currentResults,
+        return ReflectionTestUtils.invokeMethod(service, "getResultFromObservation", observation, existingResult,
                 new Analysis());
     }
 }

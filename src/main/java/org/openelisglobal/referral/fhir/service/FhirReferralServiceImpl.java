@@ -56,6 +56,7 @@ import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.dataexchange.orderresult.OrderResponseWorker.Event;
 import org.openelisglobal.dictionary.service.DictionaryService;
+import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl;
 import org.openelisglobal.note.valueholder.Note;
@@ -604,9 +605,17 @@ public class FhirReferralServiceImpl implements FhirReferralService {
 
         // createNeededNotes(analysisItem, analysis, noteUpdateList);
 
+        boolean reuseSingleResult = currentResults.size() == 1 && resultsImport.observations.size() == 1;
+        if (!reuseSingleResult && !currentResults.isEmpty()) {
+            for (Result existing : currentResults) {
+                resultService.delete(existing);
+            }
+        }
+
         List<Map.Entry<Result, Observation>> criticalResults = new ArrayList<>();
         for (Observation observation : resultsImport.observations) {
-            Result result = getResultFromObservation(observation, currentResults, analysis);
+            Result result = getResultFromObservation(observation, reuseSingleResult ? currentResults.get(0) : null,
+                    analysis);
             resultUpdateList.add(result);
             if (areListeners) {
                 addResultSets(analysis, result, resultSaveService);
@@ -705,14 +714,14 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
-    private Result getResultFromObservation(Observation observation, List<Result> currentResults, Analysis analysis) {
+    Result getResultFromObservation(Observation observation, Result existingResult, Analysis analysis) {
         Result result;
         LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
                 "creating result from observation");
-        if (currentResults.size() == 1) {
+        if (existingResult != null) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
                     "previous result found, writing new result to result");
-            result = currentResults.get(0);
+            result = existingResult;
         } else {
             LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
                     "creating new result from observation");
@@ -720,9 +729,6 @@ public class FhirReferralServiceImpl implements FhirReferralService {
             String testResultType = testService.getResultType(analysis.getTest());
             result.setResultType(testResultType);
             result.setAnalysis(analysis);
-            currentResults.stream().forEach(e -> {
-                resultService.delete(e);
-            });
         }
 
         if (TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(result.getResultType())
@@ -730,20 +736,23 @@ public class FhirReferralServiceImpl implements FhirReferralService {
             LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
                     "multi/dictionary result type");
 
-            String inferredValue = ((CodeableConcept) observation.getValue()).getCodingFirstRep().getCode();
+            String inferredValue = observationValueAsString(observation);
             List<TestResult> testResults = testResultService
                     .getAllActiveTestResultsPerTest(analysisService.getTest(analysis));
             String resultValue = null;
             LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
                     "matching result to dictionary entry");
-            for (TestResult testResult : testResults) {
-                if (StringUtils.equals(inferredValue, dictionaryService.get(testResult.getValue()).getDictEntry())) {
-                    LogEvent.logDebug(this.getClass().getSimpleName(), "setReferralResult",
-                            "found a matching dictionary value for: " + inferredValue + "");
-                    resultValue = dictionaryService.get(testResult.getValue()).getId();
-                    result.setValue(resultValue);
-                    LogEvent.logDebug(this.getClass().getSimpleName(), "setReferralResult",
-                            "value set as: " + resultValue + "");
+            if (inferredValue != null) {
+                for (TestResult testResult : testResults) {
+                    Dictionary dictionary = dictionaryService.get(testResult.getValue());
+                    if (dictionary != null && StringUtils.equals(inferredValue, dictionary.getDictEntry())) {
+                        LogEvent.logDebug(this.getClass().getSimpleName(), "setReferralResult",
+                                "found a matching dictionary value for: " + inferredValue + "");
+                        resultValue = dictionary.getId();
+                        result.setValue(resultValue);
+                        LogEvent.logDebug(this.getClass().getSimpleName(), "setReferralResult",
+                                "value set as: " + resultValue + "");
+                    }
                 }
             }
             if (resultValue == null) {
