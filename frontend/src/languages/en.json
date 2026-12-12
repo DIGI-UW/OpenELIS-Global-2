@@ -3473,6 +3473,7 @@
   "genericSample.field.from": "From",
   "genericSample.notebook.selection.title": "Notebook Selection (Optional)",
   "genericSample.order.error.labNoRequired": "Please generate a Lab Number before saving.",
+  "genericSample.order.error.quantityPositive": "Quantity must be greater than zero.",
   "genericSample.order.generateLabNo": "Generate Lab Number",
   "genericSample.order.labNo.placeholder": "Click 'Generate Lab Number' to create",
   "genericSample.order.success.details": "Sample Details",
