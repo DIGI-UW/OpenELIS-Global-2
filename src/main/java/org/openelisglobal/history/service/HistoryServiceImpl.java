@@ -110,4 +110,21 @@ public class HistoryServiceImpl extends AuditableBaseObjectServiceImpl<History, 
         return baseObjectDAO.getSystemEventHistoryCount(startDate, endDate, sysUserId, referenceTableIds, activity,
                 search, referenceId);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<History> getSystemEventHistory(Timestamp startDate, Timestamp endDate, String sysUserId,
+            Map<String, String> referenceTargets, String activity, String search, int page, int pageSize)
+            throws LIMSRuntimeException {
+        return baseObjectDAO.getSystemEventHistory(startDate, endDate, sysUserId, referenceTargets, activity, search,
+                page, pageSize);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long getSystemEventHistoryCount(Timestamp startDate, Timestamp endDate, String sysUserId,
+            Map<String, String> referenceTargets, String activity, String search) throws LIMSRuntimeException {
+        return baseObjectDAO.getSystemEventHistoryCount(startDate, endDate, sysUserId, referenceTargets, activity,
+                search);
+    }
 }
