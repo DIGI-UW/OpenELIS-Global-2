@@ -40,6 +40,7 @@ import {
 } from "./dateUtils";
 import { restoreRemovedTests } from "./cancelReasons";
 import { xmlAttribute } from "../utils/xmlAttribute";
+import { sentParentIndex } from "./qcSampleLinks";
 
 /**
  * OrderContext - Shared state for the decoupled sample collection workflow.
@@ -709,10 +710,14 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
           // QC metadata (OGC-554)
           const qcType = sampleItem.qcMetadata?.qcType || "";
+          // The server finds the parent among the samples sent, which skip
+          // the ones without a sample type.
+          const sentParent = sentParentIndex(
+            samplesArray,
+            sampleItem.qcMetadata?.parentSampleIndex,
+          );
           const qcParentSampleIndex =
-            sampleItem.qcMetadata?.parentSampleIndex != null
-              ? String(sampleItem.qcMetadata.parentSampleIndex)
-              : "";
+            sentParent != null ? String(sentParent) : "";
           const qcExpectedValue = sampleItem.qcMetadata?.expectedValue || "";
 
           // Vector collection site: stamp the order-level site onto the sample item so

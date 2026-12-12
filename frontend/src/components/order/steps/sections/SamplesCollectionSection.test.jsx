@@ -194,3 +194,45 @@ describe("SamplesCollectionSection help text (OGC-1443)", () => {
     missing.mockRestore();
   });
 });
+
+describe("SamplesCollectionSection removing a sample with QC samples after it", () => {
+  const typed = (sampleItemId, extra = {}) => ({
+    ...sample,
+    sampleItemId,
+    ...extra,
+  });
+  // A, B, C and D, a field duplicate of B
+  const samples = [
+    typed("A"),
+    typed("B"),
+    typed("C"),
+    typed("D", { qcMetadata: { qcType: "DUPLICATE", parentSampleIndex: 1 } }),
+  ];
+
+  test("a field duplicate keeps its parent when an earlier sample is removed", () => {
+    const setSamples = vi.fn();
+    renderSection({ samples, setSamples });
+
+    fireEvent.click(
+      screen.getAllByText(messages["collect.sample.remove"] || "Remove")[0],
+    );
+
+    const left = setSamples.mock.calls.at(-1)[0];
+    expect(left.map((s) => s.sampleItemId)).toEqual(["B", "C", "D"]);
+    expect(left[left[2].qcMetadata.parentSampleIndex].sampleItemId).toBe("B");
+  });
+
+  test("a field duplicate goes with its parent", () => {
+    const setSamples = vi.fn();
+    renderSection({ samples, setSamples });
+
+    fireEvent.click(
+      screen.getAllByText(messages["collect.sample.remove"] || "Remove")[1],
+    );
+
+    expect(setSamples.mock.calls.at(-1)[0].map((s) => s.sampleItemId)).toEqual([
+      "A",
+      "C",
+    ]);
+  });
+});
