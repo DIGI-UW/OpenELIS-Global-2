@@ -64,6 +64,8 @@ public class MicrobiologyReferenceAdminServiceTest {
     private MicroBreakpointRuleDAO breakpointRuleDAO;
     @Mock
     private MicroWhonetOrganismDAO whonetOrganismDAO;
+    @Mock
+    private MicroAstPanelAssignmentService panelAssignments;
 
     private MicrobiologyReferenceAdminService service;
 
@@ -71,7 +73,7 @@ public class MicrobiologyReferenceAdminServiceTest {
     public void setUp() {
         service = new MicrobiologyReferenceAdminServiceImpl(organismDAO, antibioticDAO, panelDAO, panelAntibioticDAO,
                 patientOriginDAO, methodService, typeOfSampleService, assignmentDAO, breakpointRuleDAO,
-                whonetOrganismDAO);
+                whonetOrganismDAO, panelAssignments);
     }
 
     @Test
