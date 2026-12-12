@@ -86,7 +86,7 @@ async function setUp(
   await click(story, labUnit);
   // The list of lab units stays open until a click away from it.
   await setup.surface
-    .getByRole("heading", { level: 2, name: "Set up a new analyzer" })
+    .getByRole("heading", { level: 1, name: "Set up a new analyzer" })
     .click();
   await expect(labUnit).not.toBeVisible();
   await demo.pause(1500);
@@ -122,7 +122,7 @@ async function setUp(
   } else {
     await demo.caption(`${verify} Confirm the mappings.`);
     const confirm = page.getByRole("button", {
-      name: "Confirm mappings",
+      name: "Confirm mapping",
       exact: true,
     });
     await expect(confirm).toBeEnabled();

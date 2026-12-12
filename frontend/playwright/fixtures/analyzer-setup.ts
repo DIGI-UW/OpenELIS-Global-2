@@ -21,8 +21,8 @@ export class AnalyzerSetupPage {
     this.typePicker = page.getByRole("combobox", { name: "Analyzer type" });
     this.labUnitPicker = page.getByRole("combobox", { name: /^Lab units/ });
     this.currentStep = this.surface
-      .locator('[aria-current="step"]')
-      .getByRole("heading", { level: 3 });
+      .locator('[data-testid^="analyzer-setup-step-"]')
+      .getByRole("heading", { level: 2 });
     this.senderIdInput = page.getByRole("textbox", {
       name: "Analyzer system name",
       exact: true,
