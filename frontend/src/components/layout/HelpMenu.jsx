@@ -14,6 +14,15 @@ function webUrl(value) {
   }
 }
 
+// The Manual button opens the in-app viewer only when a site sets
+// org.openelisglobal.help.manual.useInApp=true (any casing); otherwise it
+// keeps opening the configured manual URL, so a site upgraded before its help
+// content is generated never gets an empty help tab.
+const parseUseInAppManual = (raw) =>
+  String(raw ?? "")
+    .trim()
+    .toLowerCase() === "true";
+
 const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   const intl = useIntl();
   const [helpUrls, setHelpUrls] = useState({
@@ -21,6 +30,7 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
     tutorials: "",
     "release-notes": "",
   });
+  const [useInAppManual, setUseInAppManual] = useState(false);
   const [, setError] = useState(null);
   const panelRef = useRef(null);
   const buttonRef = useRef(null);
@@ -52,6 +62,11 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
           properties["org.openelisglobal.help.release-notes.url"],
         ),
       });
+      setUseInAppManual(
+        parseUseInAppManual(
+          properties["org.openelisglobal.help.manual.useInApp"],
+        ),
+      );
     });
 
     return () => {
@@ -83,8 +98,14 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
     };
   }, [helpOpen, handlePanelToggle]);
 
-  // Opens the help URL in a new window and then closes the help panel
+  // Opens the help URL in a new window and then closes the help panel.
+  // "manual" goes to the in-app viewer at /help when the site opted in.
   const openHelp = (type) => {
+    if (type === "manual" && useInAppManual) {
+      window.open("/help", "_blank");
+      handlePanelToggle("");
+      return;
+    }
     const url = helpUrls[type];
     if (url) {
       window.open(url, "_blank", "noopener,noreferrer");
@@ -128,7 +149,9 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
                   gap: "0.75rem",
                   color: "white",
                 }}
-                disabled={!helpUrls[type]}
+                disabled={
+                  !(helpUrls[type] || (type === "manual" && useInAppManual))
+                }
                 onClick={() => openHelp(type)}
                 onMouseEnter={(e) =>
                   (e.target.style.background = "rgba(255,255,255,0.15)")
