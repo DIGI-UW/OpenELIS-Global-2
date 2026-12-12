@@ -47,6 +47,8 @@ import "./NoteBook.css";
 import useInAppNavigation from "../common/useInAppNavigation";
 function NoteBookDashBoard() {
   const componentMounted = useRef(false);
+  const latestSearchId = useRef(0);
+  const [dateResetCount, setDateResetCount] = useState(0);
 
   const { notificationVisible } = useContext(NotificationContext);
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
@@ -119,8 +121,8 @@ function NoteBookDashBoard() {
     }
   };
 
-  const loadNoteBookEntries = (entries) => {
-    if (componentMounted.current) {
+  const loadNoteBookEntries = (entries, searchId) => {
+    if (componentMounted.current && searchId === latestSearchId.current) {
       if (entries && entries.length > 0) {
         setNoteBookEntries(entries);
       } else {
@@ -148,11 +150,11 @@ function NoteBookDashBoard() {
       "&types=" +
       filters.types.map((entry) => entry.id).join(",") +
       "&fromDate=" +
-      filters.fromdate +
+      encodeURIComponent(filters.fromdate) +
       "&toDate=" +
-      filters.todate +
+      encodeURIComponent(filters.todate) +
       "&tags=" +
-      filters.tags;
+      encodeURIComponent(filters.tags);
 
     if (selectedNoteBook) {
       params += "&noteBookId=" + filters.notebookid;
@@ -161,9 +163,10 @@ function NoteBookDashBoard() {
   };
 
   const refreshItems = () => {
+    const searchId = ++latestSearchId.current;
     getFromOpenElisServer(
       "/rest/notebook/dashboard/entries?" + filtersToParameters(),
-      loadNoteBookEntries,
+      (entries) => loadNoteBookEntries(entries, searchId),
     );
   };
 
@@ -329,6 +332,7 @@ function NoteBookDashBoard() {
                 notebookid: null,
               });
               setSelectedNoteBook(null);
+              setDateResetCount((count) => count + 1);
             }}
           >
             <List />
@@ -533,7 +537,7 @@ function NoteBookDashBoard() {
               </Column>
               <Column lg={3} md={8} sm={4}>
                 <CustomDatePicker
-                  key="startDate"
+                  key={`startDate-${dateResetCount}`}
                   id={"startDate"}
                   labelText={intl.formatMessage({
                     id: "eorder.date.start",
@@ -548,7 +552,7 @@ function NoteBookDashBoard() {
               </Column>
               <Column lg={3} md={8} sm={4}>
                 <CustomDatePicker
-                  key="endDate"
+                  key={`endDate-${dateResetCount}`}
                   id={"endDate"}
                   labelText={intl.formatMessage({
                     id: "eorder.date.end",
