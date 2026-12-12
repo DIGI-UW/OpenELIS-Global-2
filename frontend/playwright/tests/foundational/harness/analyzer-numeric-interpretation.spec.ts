@@ -14,6 +14,7 @@ import {
 import {
   applyMappings,
   confirmMapping,
+  mappingRow,
   saveMapping,
 } from "../../../helpers/analyzer-mapping-page";
 import { acceptAll, savedValue } from "../../../helpers/analyzer-review";
@@ -117,14 +118,7 @@ for (const decimal of [
       const original = (await rows())[0];
       expect(original.importIssueReason).toBeTruthy();
       await page.goto(`/analyzers/${analyzer.id}/mapping`);
-      const expand = async () => {
-        const button = page.getByRole("button", {
-          name: new RegExp(`^${code}\\b`),
-        });
-        if ((await button.getAttribute("aria-expanded")) === "false")
-          await button.click();
-      };
-      await expand();
+      await mappingRow(page, code);
       const received = page.getByRole("table", {
         name: `Received held results for ${code}`,
       });
@@ -164,7 +158,7 @@ for (const decimal of [
       expect(
         (await rows()).find((row) => row.id === original.id)?.importIssueReason,
       ).toBeTruthy();
-      await expand();
+      await mappingRow(page, code);
       await expect(received).toContainText("Text");
 
       await page.goto(`/AnalyzerResults?id=${analyzer.id}`);
@@ -268,11 +262,7 @@ for (const decimal of [
       await expect.poll(async () => (await extraRows()).length).toBe(1);
       expect((await extraRows())[0].importIssueReason).toBeTruthy();
       await page.goto(`/analyzers/${analyzer.id}/mapping`);
-      const extraButton = page.getByRole("button", {
-        name: new RegExp(`^${extraCode}\\b`),
-      });
-      if ((await extraButton.getAttribute("aria-expanded")) === "false")
-        await extraButton.click();
+      await mappingRow(page, extraCode);
       const numericReceived = page.getByRole("table", {
         name: `Received held results for ${extraCode}`,
       });
