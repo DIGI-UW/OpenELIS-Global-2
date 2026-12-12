@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { waitFor } from "@testing-library/dom";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
@@ -182,4 +184,15 @@ describe("session check while the server is unreachable (OGC-1442)", () => {
 
 test("keeps analyzer setup to global administrators", () => {
   expect(ANALYZER_SETUP_ROLES).toEqual([Roles.GLOBAL_ADMIN]);
+});
+
+test("does not pass inline arrow functions to route component props in App.jsx", () => {
+  const appSource = fs.readFileSync(
+    path.resolve(__dirname, "./App.jsx"),
+    "utf8",
+  );
+  const inlineComponentMatches = appSource.match(
+    /\bcomponent=\{\s*(?:\([^)]*\)|[A-Za-z0-9_$]+)\s*=>/g,
+  );
+  expect(inlineComponentMatches).toBeNull();
 });
