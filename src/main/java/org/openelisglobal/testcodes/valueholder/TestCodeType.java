@@ -13,28 +13,37 @@
  */
 package org.openelisglobal.testcodes.valueholder;
 
+import jakarta.persistence.AttributeOverride;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.GenericGenerator;
+import org.hibernate.annotations.Parameter;
+import org.hibernate.annotations.Type;
 import org.openelisglobal.common.valueholder.BaseObject;
 
+@Entity
+@Table(name = "test_code_type")
+@Getter
+@Setter
+@AttributeOverride(name = "lastupdated", column = @Column(name = "LASTUPDATED"))
+@DynamicUpdate
 public class TestCodeType extends BaseObject<String> {
 
     private static final long serialVersionUID = -6491155195722574015L;
 
+    @Id
+    @Column(name = "ID", precision = 10, scale = 0)
+    @GeneratedValue(generator = "hl7_encoding_type_seq_gen")
+    @GenericGenerator(name = "hl7_encoding_type_seq_gen", strategy = "org.openelisglobal.hibernate.resources.StringSequenceGenerator", parameters = @Parameter(name = "sequence_name", value = "hl7_encoding_type_seq"))
+    @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
     private String id;
+
+    @Column(name = "schema_name", length = 32)
     private String schemaName;
-
-    public String getId() {
-        return id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
-    }
-
-    public String getSchemaName() {
-        return schemaName;
-    }
-
-    public void setSchemaName(String schemaName) {
-        this.schemaName = schemaName;
-    }
 }
