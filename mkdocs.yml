@@ -23,7 +23,7 @@ nav:
        - Password Migration: password.md
        - Examples of FHIR messages used: messages.md
        - Deploy Consolidated Server: csbuild.md
-       - Setup High Availability Failover: failover.md
+       - High availability and failover: failover.md
        - Run on Other Ports or Behind a Reverse Proxy: reverse-proxy.md
     - Develop: 
        - Dev Environment Setup Instructions: dev_setup.md
