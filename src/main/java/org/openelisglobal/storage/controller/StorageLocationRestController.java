@@ -4,12 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.function.Predicate;
 import org.openelisglobal.coldstorage.service.FreezerService;
 import org.openelisglobal.coldstorage.valueholder.Freezer;
 import org.openelisglobal.common.constants.Constants;
@@ -1399,7 +1396,8 @@ public class StorageLocationRestController extends BaseRestController {
      * @return Unique code (max 10 characters)
      */
     private String generateUniqueRoomCode(String name) {
-        return generateUniqueCode(name, "room", code -> storageRoomService.findByCode(code) != null);
+        return codeGenerationService.generateUniqueCode(name, "room",
+                code -> storageRoomService.findByCode(code) != null);
     }
 
     /**
@@ -1412,21 +1410,8 @@ public class StorageLocationRestController extends BaseRestController {
      * @return Unique code (max 10 characters)
      */
     private String generateUniqueDeviceCode(String name, Integer roomId) {
-        return generateUniqueCode(name, "device",
+        return codeGenerationService.generateUniqueCode(name, "device",
                 code -> storageDeviceService.findByParentRoomIdAndCode(roomId, code) != null);
-    }
-
-    private String generateUniqueCode(String name, String context, Predicate<String> isTaken) {
-        // A name with no alphanumeric characters falls back to the level name
-        String source = name.matches(".*[A-Za-z0-9].*") ? name : context;
-        Set<String> taken = new HashSet<>();
-        String code = codeGenerationService.generateCodeFromName(source, context);
-        // Stops once a free code is found, or when the generator runs out of
-        // suffixes and repeats a taken one (save then reports the conflict)
-        while (isTaken.test(code) && taken.add(code)) {
-            code = codeGenerationService.generateCodeWithConflictResolution(source, context, taken);
-        }
-        return code;
     }
 
     private boolean shouldEnableMonitoring(StorageDevice device) {
