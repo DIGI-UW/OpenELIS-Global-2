@@ -181,7 +181,7 @@ describe("AddOrder — order-level label aggregation (OGC-285 M5b)", () => {
     });
   });
 
-  test("POSTs the aggregation with positional sample_id_local + deduped numeric test ids", () => {
+  test("POSTs the aggregation with positional sample_id_local + deduped numeric test ids, and each sample's own tests", () => {
     wireAggregationResponse(labelRequestFixture());
     renderAddOrder();
 
@@ -192,8 +192,10 @@ describe("AddOrder — order-level label aggregation (OGC-285 M5b)", () => {
     const body = JSON.parse(call[1]);
     expect(body.test_ids).toEqual([1, 2]);
     expect(body.samples).toEqual([
-      { sample_id_local: "0", sample_type: "3" },
-      { sample_id_local: "1", sample_type: "5" },
+      // Each sample's own tests, so a link on one sample's test does not set
+      // another sample's label quantity (FR-014).
+      { sample_id_local: "0", sample_type: "3", test_ids: [1] },
+      { sample_id_local: "1", sample_type: "5", test_ids: [2] },
     ]);
   });
 
