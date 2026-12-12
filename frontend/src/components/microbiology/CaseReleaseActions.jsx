@@ -74,7 +74,7 @@ export default function CaseReleaseActions({
     ])
       .then(([report, versions]) =>
         setSummary({
-          count: report.validatedResults,
+          count: report.validatedResults + (report.cultures || []).length,
           version: versions.length + 1,
         }),
       )

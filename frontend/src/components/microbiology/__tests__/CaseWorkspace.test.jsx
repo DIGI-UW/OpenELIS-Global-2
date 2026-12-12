@@ -676,6 +676,27 @@ describe("case bar", () => {
     ).toBeInTheDocument();
   });
 
+  test("the confirmation counts a culture outcome as a result", async () => {
+    const service = barService();
+    service.getReport.mockResolvedValue({
+      validatedResults: 0,
+      cultures: [{ id: "r1", outcome: "NO_GROWTH" }],
+    });
+    renderPage(<CaseViewShell service={service} caseId="case-1" />);
+    const bar = await screen.findByRole("region", { name: "Case summary" });
+    fireEvent.click(
+      await within(bar).findByRole("button", { name: "Release final report" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Release final report?",
+    });
+    expect(
+      await within(dialog).findByText(
+        "The case will be locked. 1 result will be released as report version 2. Any later change needs an amendment.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   test("says how many items keep final release blocked", async () => {
     renderPage(
       <CaseViewShell

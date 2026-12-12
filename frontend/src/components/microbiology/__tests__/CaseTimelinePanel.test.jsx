@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import CaseTimelinePanel from "../CaseTimelinePanel";
+import { ConfigurationContext } from "../../layout/contexts";
 import messages from "../../../languages/en.json";
 
 describe("CaseTimelinePanel", () => {
@@ -27,6 +28,30 @@ describe("CaseTimelinePanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Note form expanded");
     await user.keyboard("{Escape}");
     expect(trigger).toHaveFocus();
+  });
+
+  it("dates an event in the site's date format", () => {
+    render(
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <CaseTimelinePanel
+            timelineSectionId="timeline"
+            activities={[
+              {
+                id: "a1",
+                activityType: "INOCULATION_RECORDED",
+                occurredAt: "2026-09-07T10:00:00Z",
+              },
+            ]}
+            onAddNote={vi.fn()}
+          />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+
+    expect(screen.getByText(/^07\/09\/2026 \d\d:\d\d/)).toBeInTheDocument();
   });
 
   it("names the media, incubation and atmosphere a recorded inoculation used", () => {

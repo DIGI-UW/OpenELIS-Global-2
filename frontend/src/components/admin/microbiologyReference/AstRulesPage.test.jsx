@@ -35,6 +35,7 @@ import {
   previewReportingRules,
 } from "./api";
 import AstRulesPage from "./AstRulesPage";
+import { ConfigurationContext } from "../../layout/contexts";
 import { isKnownSection } from "./sectionConfig";
 
 const rule = {
@@ -348,6 +349,33 @@ it("names the drug, organism and sample types in a rule's history", async () => 
     await screen.findByText("Organism: → Acinetobacter baumannii"),
   ).toBeInTheDocument();
   expect(screen.getByText("Sample types: → Blood")).toBeInTheDocument();
+});
+
+it("dates a rule's history in the site's date format", async () => {
+  getReportingRuleHistory.mockResolvedValue([
+    {
+      revision: 1,
+      changedAt: "2026-10-26T10:00:00Z",
+      changedBy: "5",
+      changedByName: "Kila Lavu",
+      before: null,
+      after: '{"antibioticId":"amk"}',
+    },
+  ]);
+  render(
+    <ConfigurationContext.Provider
+      value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+    >
+      <IntlProvider locale="en" messages={messages}>
+        <AstRulesPage />
+      </IntlProvider>
+    </ConfigurationContext.Provider>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "History Ceftriaxone" }),
+  );
+  await screen.findByText("Kila Lavu");
+  expect(screen.getByText(/^26\/10\/2026 \d\d:\d\d/)).toBeInTheDocument();
 });
 
 const openHistory = async (before, after) => {

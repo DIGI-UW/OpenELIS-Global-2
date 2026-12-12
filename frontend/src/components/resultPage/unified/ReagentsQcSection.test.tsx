@@ -17,6 +17,7 @@ const getMock = getFromOpenElisServer as ReturnType<typeof vi.fn>;
 const postMock = postToOpenElisServerJsonResponse as ReturnType<typeof vi.fn>;
 
 import ReagentsQcSection from "./ReagentsQcSection";
+import { ConfigurationContext } from "../../layout/contexts";
 
 /**
  * OGC-1024 (R5) — reagent links (catalog) + FEFO lots (inventory) + record
@@ -109,6 +110,36 @@ describe("ReagentsQcSection (R5/R6)", () => {
     expect(
       screen.getByText("Recorded 1 mL — consumed FEFO across lots."),
     ).toBeInTheDocument();
+  });
+
+  it("dates a lot's expiry in the site's date format", () => {
+    respondWith({
+      "/rest/results-entry/test/6/reagents": LINKS,
+      "/rest/inventory/lots/item/1/available": [
+        { ...LOTS[0], expirationDate: "2027-12-31" },
+      ],
+    });
+    render(
+      <ConfigurationContext.Provider
+        value={
+          {
+            configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" },
+          } as React.ContextType<typeof ConfigurationContext>
+        }
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <ReagentsQcSection
+            testId="6"
+            analysisId="28"
+            editable
+            open
+            onToggle={() => {}}
+          />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+
+    expect(screen.getByText(/31\/12\/2027/)).toBeInTheDocument();
   });
 
   it("no linked reagents renders the R5 gray state", () => {

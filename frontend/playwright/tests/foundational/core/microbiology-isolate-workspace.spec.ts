@@ -247,7 +247,7 @@ test("received isolate preserves sender identification and requires validator ac
     })
     .click();
   await dialog
-    .getByLabel("Re-identification reason")
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Reviewed sending organization report");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(isolate.getByText(/Mismatch acknowledged by/)).toBeVisible({

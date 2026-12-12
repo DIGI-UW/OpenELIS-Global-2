@@ -927,6 +927,14 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void cultureOptionsCarryEachSourcesReceiptTime() {
+        var source = service.getOptions(microCase.getId()).sources.stream()
+                .filter(s -> s.sampleItemId().equals(specimen.getId())).findFirst().orElseThrow();
+
+        assertEquals(received.getTime(), source.receivedAt().getTime());
+    }
+
+    @Test
     public void timeAndRequiredEnvironmentBoundaries() {
         var r = request();
         r.inoculatedAt = new Timestamp(received.getTime() - 1);

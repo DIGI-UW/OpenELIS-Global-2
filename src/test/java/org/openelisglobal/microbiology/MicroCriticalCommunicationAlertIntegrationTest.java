@@ -57,6 +57,9 @@ public class MicroCriticalCommunicationAlertIntegrationTest extends BaseWebConte
     @Autowired
     private MicroCaseDAO caseDAO;
 
+    @Autowired
+    private org.openelisglobal.systemuser.service.SystemUserService systemUsers;
+
     private MicroCase microCase;
 
     @Before
@@ -179,6 +182,23 @@ public class MicroCriticalCommunicationAlertIntegrationTest extends BaseWebConte
                 communicationService.getByCaseId(microCase.getId()).get(0).getAcknowledgementStatus());
         communicationService.close(communication.getId(), "Read-back documented", fixtures.defaultUserId());
         assertEquals(AlertStatus.RESOLVED, alertService.get(alert.getId()).getStatus());
+    }
+
+    @Test
+    public void aClosedCallNamesWhoClosedItAndWhen() throws Exception {
+        MicroCriticalCommunication communication = log("UNABLE_TO_REACH");
+        communicationService.close(communication.getId(), "Reached the ward", fixtures.defaultUserId());
+        var closer = systemUsers.getUserById(fixtures.defaultUserId());
+        String name = (nullToEmpty(closer.getFirstName()) + " " + nullToEmpty(closer.getLastName())).trim();
+
+        mockMvc.perform(get("/rest/microbiology/cases/" + microCase.getId() + "/critical-communications")
+                .requestAttr(IActionConstants.USER_SESSION_DATA, session())).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].closedByDisplay").value(name.isEmpty() ? closer.getId() : name))
+                .andExpect(jsonPath("$[0].closedAt").isNotEmpty());
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private MicroCriticalCommunication log(String outcome) {
