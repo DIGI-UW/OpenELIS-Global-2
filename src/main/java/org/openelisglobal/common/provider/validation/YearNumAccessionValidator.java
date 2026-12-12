@@ -16,7 +16,6 @@
 package org.openelisglobal.common.provider.validation;
 
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
@@ -37,7 +36,8 @@ public class YearNumAccessionValidator implements IAccessionNumberGenerator {
     private static final int YEAR_END = 2;
     private int acccessionLength = 8;
     private static final boolean NEED_PROGRAM_CODE = false;
-    private static final Set<String> REQUESTED_NUMBERS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> REQUESTED_NUMBERS = AccessionValidatorCache
+            .newBoundedReservationSet(YearNumAccessionValidator::reservationNamespace);
     private final boolean useSeparator;
     private final String separator;
     private final int separatorLength;
@@ -129,19 +129,19 @@ public class YearNumAccessionValidator implements IAccessionNumberGenerator {
     public String getNextAvailableAccessionNumber(String prefix, boolean reserve) {
 
         String curLargestAccessionNumber = sampleService.getLargestAccessionNumberWithPrefix(prefix);
-        String nextAccessionNumber = curLargestAccessionNumber == null ? createFirstAccessionNumber(prefix)
+        String initialCandidate = curLargestAccessionNumber == null ? createFirstAccessionNumber(prefix)
                 : incrementAccessionNumber(curLargestAccessionNumber);
 
-        if (reserve) {
-            while (!REQUESTED_NUMBERS.add(nextAccessionNumber)) {
-                nextAccessionNumber = incrementAccessionNumber(nextAccessionNumber);
-            }
-        } else {
-            while (REQUESTED_NUMBERS.contains(nextAccessionNumber)) {
-                nextAccessionNumber = incrementAccessionNumber(nextAccessionNumber);
-            }
+        return AccessionValidatorCache.nextAvailable(REQUESTED_NUMBERS, initialCandidate,
+                this::incrementAccessionNumber, reserve);
+    }
+
+    private static String reservationNamespace(String accessionNumber) {
+        int digitStart = YEAR_END;
+        while (digitStart < accessionNumber.length() && !Character.isDigit(accessionNumber.charAt(digitStart))) {
+            digitStart++;
         }
-        return nextAccessionNumber;
+        return accessionNumber.substring(0, digitStart) + ":" + accessionNumber.length();
     }
 
     @Override
