@@ -757,6 +757,9 @@ public class MicroAstServiceImpl implements MicroAstService {
         requireOpenRun(run);
         MicroAstRunAntibiotic ordered = runAntibioticDAO.getByRunIdAndAntibioticId(runId, antibioticId)
                 .orElseThrow(() -> new MicroAstConflictException("AST_ANTIBIOTIC_NOT_ORDERED"));
+        if (reported && latestReadings(runId).stream().anyMatch(
+                reading -> antibioticId.equals(reading.getAntibioticId()) && needsBreakpointOverride(reading)))
+            throw new MicroAstConflictException("AST_NO_BREAKPOINT_UNRESOLVED");
         ordered.setReported(reported);
         ordered.setReportManual(true);
         MicroAstRunAntibiotic updated = runAntibioticDAO.update(ordered);
@@ -778,12 +781,12 @@ public class MicroAstServiceImpl implements MicroAstService {
                 org.openelisglobal.common.constants.Constants.ROLE_RESULTS,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         for (MicroAstRun run : runDAO.getByIsolateId(isolateId)) {
-            Map<String, String> interpretations = latestReadings(run.getId()).stream().collect(
-                    Collectors.toMap(MicroAstReading::getAntibioticId, MicroAstReportChoiceService::interpretation));
+            Map<String, MicroAstReading> latest = latestReadings(run.getId()).stream()
+                    .collect(Collectors.toMap(MicroAstReading::getAntibioticId, reading -> reading));
             for (MicroAstRunAntibiotic ordered : runAntibioticDAO.getByRunId(run.getId())) {
                 ordered.setReportManual(false);
                 ordered.setReported(
-                        defaultReported(ordered.getReportBehavior(), interpretations.get(ordered.getAntibioticId())));
+                        defaultReported(run, ordered.getReportBehavior(), latest.get(ordered.getAntibioticId())));
                 runAntibioticDAO.update(ordered);
             }
         }
@@ -864,10 +867,9 @@ public class MicroAstServiceImpl implements MicroAstService {
         ordered.setReportRuleId(rule.map(MicroReportingRule::getId).orElse(null));
         boolean changed = false;
         if (!ordered.isReportManual()) {
-            String interpretation = latestReadings(run.getId()).stream()
-                    .filter(reading -> antibioticId.equals(reading.getAntibioticId()))
-                    .map(MicroAstReportChoiceService::interpretation).findFirst().orElse(null);
-            boolean reported = defaultReported(reportBehavior, interpretation);
+            MicroAstReading reading = latestReadings(run.getId()).stream()
+                    .filter(latest -> antibioticId.equals(latest.getAntibioticId())).findFirst().orElse(null);
+            boolean reported = defaultReported(run, reportBehavior, reading);
             changed = reported != ordered.isReported();
             ordered.setReported(reported);
         }
@@ -935,9 +937,11 @@ public class MicroAstServiceImpl implements MicroAstService {
                 && run.getAnalyzerFlagsAcknowledgedAt() == null) {
             throw new MicroAstConflictException("AST_ANALYZER_FLAGS_UNRESOLVED");
         }
-        if (latestReadings.stream().anyMatch(reading -> ("NONE".equals(reading.getMatchedBy())
-                || MicroAstInterpretation.NO_BREAKPOINT.name().equals(reading.getInterpretation()))
-                && (reading.getOverrideInterpretation() == null || reading.getOverrideInterpretation().isBlank()))) {
+        Set<String> unreported = runAntibioticDAO.getByRunId(run.getId()).stream()
+                .filter(ordered -> !ordered.isReported()).map(MicroAstRunAntibiotic::getAntibioticId)
+                .collect(Collectors.toSet());
+        if (latestReadings.stream().filter(reading -> !unreported.contains(reading.getAntibioticId()))
+                .anyMatch(MicroAstServiceImpl::needsBreakpointOverride)) {
             throw new MicroAstConflictException("AST_NO_BREAKPOINT_UNRESOLVED");
         }
         if (latestReadings.stream().anyMatch(this::hasUnresolvedInstrumentMismatch)) {
@@ -947,6 +951,12 @@ public class MicroAstServiceImpl implements MicroAstService {
                 && latestReadings.stream().anyMatch(MicroAstReading::contradictsExpertRule)) {
             throw new MicroAstConflictException("AST_INTRINSIC_RESISTANCE_UNVERIFIED");
         }
+    }
+
+    private static boolean needsBreakpointOverride(MicroAstReading reading) {
+        return ("NONE".equals(reading.getMatchedBy())
+                || MicroAstInterpretation.NO_BREAKPOINT.name().equals(reading.getInterpretation()))
+                && (reading.getOverrideInterpretation() == null || reading.getOverrideInterpretation().isBlank());
     }
 
     private boolean hasUnresolvedInstrumentMismatch(MicroAstReading reading) {
@@ -1243,6 +1253,14 @@ public class MicroAstServiceImpl implements MicroAstService {
 
     private static String reportBehavior(java.util.Optional<MicroReportingRule> rule) {
         return rule.map(MicroReportingRule::getReportBehavior).orElse("ALWAYS");
+    }
+
+    private static boolean defaultReported(MicroAstRun run, String reportBehavior, MicroAstReading reading) {
+        if (reading == null) {
+            return defaultReported(reportBehavior, null);
+        }
+        return !(MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()) && needsBreakpointOverride(reading))
+                && defaultReported(reportBehavior, MicroAstReportChoiceService.interpretation(reading));
     }
 
     static boolean defaultReported(String reportBehavior, String interpretation) {
