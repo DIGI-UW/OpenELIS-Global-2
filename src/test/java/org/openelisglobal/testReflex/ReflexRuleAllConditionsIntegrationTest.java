@@ -104,6 +104,44 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         assertEquals(0, addedTests(order));
     }
 
+    @Test
+    public void twoConditionsOnTheSameTestMustBothHold() {
+        clearConditions();
+        condition(FIRST, FIRST, "GREATER_THAN", "10");
+        condition(SECOND, FIRST, "LESS_THAN", "20");
+
+        long below = newOrder();
+        save(result(below, FIRST, "5"));
+        assertEquals("5 is below 20 but not above 10", 0, addedTests(below));
+
+        long between = newOrder();
+        save(result(between, FIRST, "15"));
+        assertEquals(1, addedTests(between));
+    }
+
+    @Test
+    public void anEarlierResultThatIsNotANumberMeetsNoConditionAndDoesNotStopTheSave() {
+        long order = newOrder();
+        result(order, FIRST, "<5");
+        save(result(order, SECOND, "20"));
+
+        assertEquals(0, addedTests(order));
+    }
+
+    @Test
+    public void aRejectedResultDoesNotMeetACondition() {
+        for (AnalysisStatus rejected : new AnalysisStatus[] { AnalysisStatus.TechnicalRejected,
+                AnalysisStatus.BiologistRejected, AnalysisStatus.SampleRejected, AnalysisStatus.Canceled }) {
+            long order = newOrder();
+            String first = result(order, FIRST, "20");
+            jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = (SELECT analysis_id FROM"
+                    + " clinlims.result WHERE id = ?::numeric)", statusService.getStatusID(rejected), first);
+            save(result(order, SECOND, "20"));
+
+            assertEquals(rejected.name(), 0, addedTests(order));
+        }
+    }
+
     private void save(String... resultIds) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             List<TestReflexBean> beans = new ArrayList<>();
@@ -173,20 +211,28 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
                 + " NOW())", ANALYTE);
         jdbc.update("INSERT INTO clinlims.reflex_rule (id, rule_name, overall, toggled, active, analyte_id)"
                 + " VALUES (?, 'AllRuleIT', 'ALL', true, true, ?)", RULE, (int) ANALYTE);
-        for (long test : new long[] { FIRST, SECOND }) {
-            // The condition's test analyte and reflex rows share the test's id.
-            jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
-                    + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", test, test, ANALYTE);
-            jdbc.update(
-                    "INSERT INTO clinlims.reflex_rule_condition (id, sample_id, test_name, test_id, relation,"
-                            + " value, reflex_rule_id, test_analyte_id) VALUES (?, ?, 'AllRuleIT', ?, 'LESS_THAN',"
-                            + " '25', ?, ?)",
-                    (int) test, String.valueOf(SPECIMEN), String.valueOf(test), RULE, (int) test);
-            jdbc.update("INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
-                    + " non_dictionary_value, sample_type_id, add_sample_type_id, test_analyte_id, lastupdated)"
-                    + " SELECT ?, ?, tr.id, ?, 'LESS_THAN', '25.0', ?, ?, ?, NOW() FROM clinlims.test_result tr"
-                    + " WHERE tr.test_id = ?", test, test, ADDED, SPECIMEN, SPECIMEN, test, test);
-        }
+        condition(FIRST, FIRST, "LESS_THAN", "25");
+        condition(SECOND, SECOND, "LESS_THAN", "25");
+    }
+
+    /** The condition, its test analyte and its reflex row share one id. */
+    private void condition(long id, long test, String relation, String value) {
+        jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
+                + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", id, test, ANALYTE);
+        jdbc.update(
+                "INSERT INTO clinlims.reflex_rule_condition (id, sample_id, test_name, test_id, relation, value,"
+                        + " reflex_rule_id, test_analyte_id) VALUES (?, ?, 'AllRuleIT', ?, ?, ?, ?, ?)",
+                (int) id, String.valueOf(SPECIMEN), String.valueOf(test), relation, value, RULE, (int) id);
+        jdbc.update("INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
+                + " non_dictionary_value, sample_type_id, add_sample_type_id, test_analyte_id, lastupdated)"
+                + " SELECT ?, ?, tr.id, ?, ?, ?, ?, ?, ?, NOW() FROM clinlims.test_result tr WHERE tr.test_id = ?", id,
+                test, ADDED, relation, value, SPECIMEN, SPECIMEN, id, test);
+    }
+
+    private void clearConditions() {
+        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id IN (?, ?)", FIRST, SECOND);
+        jdbc.update("DELETE FROM clinlims.reflex_rule_condition WHERE reflex_rule_id = ?", RULE);
+        jdbc.update("DELETE FROM clinlims.test_analyte WHERE id IN (?, ?)", FIRST, SECOND);
     }
 
     private long localization(String value) {
@@ -200,7 +246,7 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
 
     private void ensureAnalysisStatuses() {
         for (String name : Arrays.asList("Not Tested", "Test Canceled", "Technical Acceptance", "Technical Rejected",
-                "Biologist Rejection", "Finalized")) {
+                "Biologist Rejection", "Sample Rejected", "Finalized")) {
             jdbc.update("INSERT INTO clinlims.status_of_sample (id, description, code, status_type, name, is_active,"
                     + " lastupdated) SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM clinlims.status_of_sample), ?, '1',"
                     + " 'ANALYSIS', ?, 'Y', NOW() WHERE NOT EXISTS (SELECT 1 FROM clinlims.status_of_sample WHERE"
@@ -224,10 +270,8 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         jdbc.update("DELETE FROM clinlims.analysis WHERE id IN " + analyses);
         jdbc.update("DELETE FROM clinlims.sample_item WHERE samp_id IN " + samples);
         jdbc.update("DELETE FROM clinlims.sample WHERE id IN " + samples);
-        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id IN (?, ?)", FIRST, SECOND);
-        jdbc.update("DELETE FROM clinlims.reflex_rule_condition WHERE reflex_rule_id = ?", RULE);
+        clearConditions();
         jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id = ?", RULE);
-        jdbc.update("DELETE FROM clinlims.test_analyte WHERE id IN (?, ?)", FIRST, SECOND);
         jdbc.update("DELETE FROM clinlims.analyte WHERE id = ?", ANALYTE);
         jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
         jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
