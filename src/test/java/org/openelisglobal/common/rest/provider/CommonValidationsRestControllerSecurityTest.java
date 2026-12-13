@@ -1,6 +1,5 @@
 package org.openelisglobal.common.rest.provider;
 
-import static org.junit.Assert.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -95,15 +94,13 @@ public class CommonValidationsRestControllerSecurityTest extends SecuritySliceMo
     @Test
     public void subjectNumberValidation_receptionPassesAuthorization() throws Exception {
         mockMvc.perform(get("/rest/subjectNumberValidationProvider").with(user("reception").roles("RECEPTION")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .andExpect(status().isOk());
     }
 
     @Test
     public void subjectNumberValidation_adminPassesAuthorization() throws Exception {
         mockMvc.perform(get("/rest/subjectNumberValidationProvider").with(user("admin").roles("ADMIN")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -121,9 +118,7 @@ public class CommonValidationsRestControllerSecurityTest extends SecuritySliceMo
     @Test
     public void phoneNumberValidation_receptionPassesAuthorization() throws Exception {
         mockMvc.perform(get("/rest/PhoneNumberValidationProvider").param("value", "555-1234")
-                .with(user("reception").roles("RECEPTION")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .with(user("reception").roles("RECEPTION"))).andExpect(status().isOk());
     }
 
     @Test
@@ -135,9 +130,7 @@ public class CommonValidationsRestControllerSecurityTest extends SecuritySliceMo
     @Test
     public void accessionNumberValidation_receptionPassesAuthorization() throws Exception {
         mockMvc.perform(get("/rest/SampleEntryAccessionNumberValidation").param("ignoreYear", "true")
-                .param("ignoreUsage", "true").with(user("reception").roles("RECEPTION")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .param("ignoreUsage", "true").with(user("reception").roles("RECEPTION"))).andExpect(status().isOk());
     }
 
     @Test
@@ -149,8 +142,7 @@ public class CommonValidationsRestControllerSecurityTest extends SecuritySliceMo
     @Test
     public void generateScanProvider_adminPassesAuthorization() throws Exception {
         mockMvc.perform(get("/rest/SampleEntryGenerateScanProvider").with(user("admin").roles("ADMIN")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .andExpect(status().isOk());
     }
 
     @Configuration

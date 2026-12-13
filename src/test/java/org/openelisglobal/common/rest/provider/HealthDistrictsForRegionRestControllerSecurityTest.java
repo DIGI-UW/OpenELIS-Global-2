@@ -1,6 +1,5 @@
 package org.openelisglobal.common.rest.provider;
 
-import static org.junit.Assert.assertNotEquals;
 import static org.mockito.Mockito.mock;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -53,17 +52,14 @@ public class HealthDistrictsForRegionRestControllerSecurityTest extends Security
     @Test
     public void getHealthDistricts_receptionPassesAuthorization() throws Exception {
         mockMvc.perform(get("/rest/health-districts-for-region").param("regionId", "")
-                .with(user("reception").roles("RECEPTION")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .with(user("reception").roles("RECEPTION"))).andExpect(status().isOk());
     }
 
     @Test
     public void getHealthDistricts_adminPassesAuthorization() throws Exception {
         mockMvc.perform(
                 get("/rest/health-districts-for-region").param("regionId", "").with(user("admin").roles("ADMIN")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .andExpect(status().isOk());
     }
 
     @Configuration

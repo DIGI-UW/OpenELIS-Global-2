@@ -1,6 +1,5 @@
 package org.openelisglobal.samplebatchentry.controller.rest;
 
-import static org.junit.Assert.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -129,15 +128,13 @@ public class SampleBatchEntrySetupRestControllerSecurityTest extends SecuritySli
     @Test
     public void getSampleBatchEntrySetup_receptionPassesAuthorization() throws Exception {
         mockMvc.perform(get("/rest/SampleBatchEntrySetup").with(user("reception").roles("RECEPTION")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .andExpect(status().isOk());
     }
 
     @Test
     public void getSampleBatchEntrySetup_adminPassesAuthorization() throws Exception {
         mockMvc.perform(get("/rest/SampleBatchEntrySetup").with(user("admin").roles("ADMIN")))
-                .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()))
-                .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()));
+                .andExpect(status().isOk());
     }
 
     @Configuration
