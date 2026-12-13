@@ -165,7 +165,8 @@ public class TaskWorkerRefusedOrderTest extends BaseWebContextSensitiveTest {
                 InterpreterResults.UNSUPPORTED_TESTS);
 
         assertEquals(TaskResult.DUPLICATE_ORDER, worker.handleOrderRequest());
-        assertNull(worker.getRejectionReason());
+        assertEquals("The order was refused: order " + ORDER_NUMBER + " has already been received",
+                worker.getRejectionReason());
     }
 
     @Test

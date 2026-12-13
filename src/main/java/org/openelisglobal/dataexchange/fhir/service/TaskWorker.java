@@ -232,6 +232,7 @@ public class TaskWorker {
                 } else {
                     LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                             "duplicate order found: " + referringOrderNumber);
+                    rejectionReason = duplicateReason(referringOrderNumber, checkResult);
                     return TaskResult.DUPLICATE_ORDER;
                 }
             case ORDER_FOUND_INPROGRESS:
@@ -240,7 +241,11 @@ public class TaskWorker {
                 if (orderType == OrderType.CANCEL) {
                     return TaskResult.NON_CANCELABLE_ORDER;
                 }
-                return importedFromThisTask(referringOrderNumber) ? TaskResult.OK : TaskResult.DUPLICATE_ORDER;
+                if (importedFromThisTask(referringOrderNumber)) {
+                    return TaskResult.OK;
+                }
+                rejectionReason = duplicateReason(referringOrderNumber, checkResult);
+                return TaskResult.DUPLICATE_ORDER;
             case NOT_FOUND:
                 if (orderType == OrderType.CANCEL) {
                     LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
@@ -282,15 +287,14 @@ public class TaskWorker {
             } else {
                 LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                         "order: " + referringOrderNumber + " already entered");
+                rejectionReason = duplicateReason(referringOrderNumber, checkResult);
                 return TaskResult.DUPLICATE_ORDER;
             }
         } else if (orderType != OrderType.CANCEL && (checkResult == CheckResult.ORDER_FOUND_QUEUED
                 || checkResult == CheckResult.ORDER_FOUND_INPROGRESS)) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                     "duplicate order (" + checkResult + ", " + interpretResults.get(0) + "): " + referringOrderNumber);
-            rejectionReason = "The order was refused: order " + referringOrderNumber
-                    + (checkResult == CheckResult.ORDER_FOUND_INPROGRESS ? " is already being processed"
-                            : " has already been received");
+            rejectionReason = duplicateReason(referringOrderNumber, checkResult);
             return TaskResult.DUPLICATE_ORDER;
         } else if (interpretResults.get(0) == InterpreterResults.UNSUPPORTED_TESTS) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
@@ -313,6 +317,12 @@ public class TaskWorker {
             insertNewOrder(referringOrderNumber, message, patient, priority, ExternalOrderStatus.NonConforming);
             return TaskResult.MESSAGE_ERROR;
         }
+    }
+
+    private static String duplicateReason(String orderNumber, CheckResult result) {
+        return "The order was refused: order " + orderNumber
+                + (result == CheckResult.ORDER_FOUND_INPROGRESS ? " is already being processed"
+                        : " has already been received");
     }
 
     /**

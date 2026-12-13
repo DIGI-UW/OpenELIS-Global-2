@@ -211,6 +211,7 @@ public class TaskWorkerDuplicateOrderTest extends BaseWebContextSensitiveTest {
 
         assertEquals(TaskResult.DUPLICATE_ORDER, runWorker(sr, completePatient()));
         assertEquals(1, rowCount(orderNumber));
+        assertDuplicateWithReason(orderNumber);
     }
 
     @Test
@@ -241,6 +242,7 @@ public class TaskWorkerDuplicateOrderTest extends BaseWebContextSensitiveTest {
 
         assertEquals(TaskResult.DUPLICATE_ORDER, runWorker(sr, completePatient()));
         assertEquals(1, rowCount(orderNumber));
+        assertDuplicateWithReason(orderNumber);
     }
 
     @Test
@@ -310,6 +312,35 @@ public class TaskWorkerDuplicateOrderTest extends BaseWebContextSensitiveTest {
         assertEquals(TaskResult.DUPLICATE_ORDER, runWorker(sameTask, null, sr, patientMissingGender()));
         assertEquals(1, rowCount(orderNumber));
         assertDuplicateWithReason(orderNumber);
+    }
+
+    @Test
+    public void correctedOrderAfterNonConformingIsStillDuplicate() {
+        String orderNumber = "EMR-5452-CORRECTED-001";
+        ServiceRequest sr = serviceRequest(orderNumber, ACTIVE_LOINC);
+
+        assertEquals(TaskResult.MESSAGE_ERROR, runWorker(sr, patientMissingGender()));
+        assertEquals(1, rowCount(orderNumber));
+        assertEquals(statusService.getStatusID(ExternalOrderStatus.NonConforming),
+                latestOrder(orderNumber).getStatusId());
+
+        assertEquals(TaskResult.DUPLICATE_ORDER, runWorker(sr, completePatient()));
+        assertEquals(1, rowCount(orderNumber));
+        assertDuplicateWithReason(orderNumber);
+        assertEquals(statusService.getStatusID(ExternalOrderStatus.NonConforming),
+                latestOrder(orderNumber).getStatusId());
+    }
+
+    @Test
+    public void validOrderRepeatedWhileInProgressIsRefusedWithReason() {
+        String orderNumber = "EMR-5452-VALID-INPROGRESS-001";
+        insertExistingOrder(orderNumber, ExternalOrderStatus.Realized);
+
+        ServiceRequest sr = serviceRequest(orderNumber, ACTIVE_LOINC);
+        assertEquals(TaskResult.DUPLICATE_ORDER, runWorker(sr, completePatient()));
+        assertEquals(1, rowCount(orderNumber));
+        assertDuplicateWithReason(orderNumber);
+        assertEquals(statusService.getStatusID(ExternalOrderStatus.Realized), latestOrder(orderNumber).getStatusId());
     }
 
     private static class InterpretErrorStub implements TaskInterpreter {
