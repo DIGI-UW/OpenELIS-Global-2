@@ -43,15 +43,38 @@ const newSample = (index) => ({ ...sampleObject, index });
  * Once the order is saved the address names it (`?order=`), so reloading the
  * page opens the saved order instead of a second order from the same
  * electronic order.
+ *
+ * The order provider keeps a filled-in electronic order for the order's
+ * session, so coming back to Enter Order from another step shows it again,
+ * with the tests still waiting for a sample type.
  */
 export const useExternalOrder = ({ workflowType, isNewOrder }) => {
   const location = useLocation();
   const history = useHistory();
   const { configurationProperties = {} } =
     useContext(ConfigurationContext) || {};
-  const { setOrderData, setSamples, orderId, labNumber } = useOrderContext();
+  const {
+    setOrderData,
+    setSamples,
+    orderId,
+    labNumber,
+    orderData,
+    orderSession,
+    externalOrder: kept,
+    keepExternalOrder,
+  } = useOrderContext();
+  const [resumed] = useState(() =>
+    !isNewOrder &&
+    Boolean(kept) &&
+    kept.orderSession === orderSession &&
+    kept.externalOrderId === orderData?.sampleOrderItems?.externalOrderNumber
+      ? kept
+      : null,
+  );
   const [{ externalOrderId, labNo }] = useState(() =>
-    externalOrderParams(location.search),
+    resumed
+      ? { externalOrderId: resumed.externalOrderId, labNo: resumed.labNo }
+      : externalOrderParams(location.search),
   );
   const requested = Boolean(externalOrderId) && isNewOrder;
   const accepting = configurationProperties.ACCEPT_EXTERNAL_ORDERS;
@@ -59,15 +82,19 @@ export const useExternalOrder = ({ workflowType, isNewOrder }) => {
   const settingKnown = accepting !== undefined && dateLocale !== undefined;
   const refused =
     requested && settingKnown && String(accepting).toLowerCase() !== "true";
-  const [state, setState] = useState({
-    status: requested
-      ? EXTERNAL_ORDER_STATUS.LOADING
-      : EXTERNAL_ORDER_STATUS.NONE,
-    message: "",
-    alert: "",
-    patientNotFound: false,
-    awaitingSpecimen: [],
-  });
+  const [state, setState] = useState(() =>
+    resumed
+      ? resumed.state
+      : {
+          status: requested
+            ? EXTERNAL_ORDER_STATUS.LOADING
+            : EXTERNAL_ORDER_STATUS.NONE,
+          message: "",
+          alert: "",
+          patientNotFound: false,
+          awaitingSpecimen: [],
+        },
+  );
   const started = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -170,7 +197,18 @@ export const useExternalOrder = ({ workflowType, isNewOrder }) => {
   const loaded = state.status === EXTERNAL_ORDER_STATUS.LOADED;
 
   useEffect(() => {
-    if (loaded && orderId && labNumber) {
+    if (loaded) {
+      keepExternalOrder({ orderSession, externalOrderId, labNo, state });
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (
+      loaded &&
+      orderId &&
+      labNumber &&
+      new URLSearchParams(location.search).get("order") !== labNumber
+    ) {
       history.replace(
         `${location.pathname}?order=${encodeURIComponent(labNumber)}`,
       );

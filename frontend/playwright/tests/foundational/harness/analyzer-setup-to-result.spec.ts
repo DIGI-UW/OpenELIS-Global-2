@@ -25,6 +25,7 @@ import { API } from "../../../helpers/analyzer-profile-api";
 import {
   acceptAll,
   savedValue,
+  showSample,
   type Order,
 } from "../../../helpers/analyzer-review";
 import {
@@ -548,6 +549,7 @@ test.describe("A catalog test deactivated after setup", () => {
       await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
         waitUntil: "domcontentloaded",
       });
+      await showSample(page, order.accession);
       const held = page.getByTestId(`held-analyzer-result-${fluBRow.id}`);
       await expect(held).toBeVisible();
       await demo.caption("The held Influenza B result stays on the screen.");
@@ -565,7 +567,7 @@ test.describe("A catalog test deactivated after setup", () => {
       deactivated = null;
       await held.getByRole("link", { name: "Review analyzer mapping" }).click();
       const apply = page.getByRole("button", {
-        name: "Apply mappings and retry held results",
+        name: "Apply and retry held results",
       });
       await expect(apply).toBeEnabled();
       await apply.click();
@@ -708,7 +710,7 @@ const REPORTED: Array<{ test: string; value: string; normal: boolean }> = [
   { test: "Platelet Distribution Width", value: "15.4", normal: true },
   { test: "Plateletcrit", value: "1.40", normal: true },
 ];
-/** The manual differential of the message's microscope exam, which this lab does not take from the analyzer. */
+/** The manual differential a technician's count adds to a CBC, which this lab does not take from the analyzer. */
 const MICROSCOPE_EXAM = [
   "747-6",
   "783-1",
@@ -916,6 +918,7 @@ test.describe("A Mindray BC-5380 from setup to a released CBC", () => {
       await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
         waitUntil: "domcontentloaded",
       });
+      await showSample(page, order.accession);
       const alarms = page.getByTestId("InstrumentSampleFlags");
       await expect(alarms).toHaveCount(1);
       await expect(alarms).toHaveText("Analyzer flags: Anemia, Hypochromia");

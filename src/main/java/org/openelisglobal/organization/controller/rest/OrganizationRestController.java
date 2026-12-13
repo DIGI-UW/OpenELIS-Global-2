@@ -333,13 +333,26 @@ public class OrganizationRestController extends BaseController {
 
     @GetMapping("/organization/{id}")
     public ResponseEntity<Organization> getOrganization(@PathVariable("id") String id) {
-        Organization organization = organizationService.get(id);
+        Organization organization = findOrganization(id);
         if (organization != null) {
             handleSelfReferencingParentOrg(organization);
             return ResponseEntity.ok(organization);
         } else {
             return ResponseEntity.notFound().build();
         }
+    }
+
+    /**
+     * One organization in the shape the search answers with, so an order's site
+     * read again by its id shows the same city and type as when it was picked.
+     */
+    @GetMapping(value = "/organization/{id}/summary", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, Object>> getOrganizationSummary(@PathVariable("id") String id) {
+        Organization organization = findOrganization(id);
+        if (organization == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(searchResult(organization));
     }
 
     @PostMapping(value = "/Organization")
@@ -658,38 +671,7 @@ public class OrganizationRestController extends BaseController {
 
             List<Map<String, Object>> results = new ArrayList<>();
             for (Organization org : organizations) {
-                Map<String, Object> orgData = new HashMap<>();
-                orgData.put("id", org.getId());
-                orgData.put("organizationName", org.getOrganizationName());
-                orgData.put("name", org.getOrganizationName());
-                orgData.put("shortName", org.getShortName());
-                orgData.put("code", org.getOrganizationLocalAbbreviation());
-                orgData.put("streetAddress", org.getStreetAddress());
-                orgData.put("city", org.getCity() != null ? org.getCity() : "");
-                orgData.put("state", org.getState());
-                orgData.put("phone", org.getPhone());
-                orgData.put("fax", org.getFax());
-                orgData.put("email", org.getEmail());
-                orgData.put("isActive", "Y".equals(org.getIsActive()));
-
-                List<String> typeIds = organizationService.getTypeIdsForOrganizationId(org.getId());
-                String orgTypeName = "";
-                if (!typeIds.isEmpty()) {
-                    OrganizationType orgType = organizationTypeService.get(typeIds.get(0));
-                    if (orgType != null && orgType.getName() != null) {
-                        orgTypeName = orgType.getName();
-                    }
-                }
-                orgData.put("organizationType", orgTypeName);
-
-                if (org.getOrganization() != null) {
-                    Map<String, Object> parentData = new HashMap<>();
-                    parentData.put("id", org.getOrganization().getId());
-                    parentData.put("name", org.getOrganization().getOrganizationName());
-                    orgData.put("parent", parentData);
-                }
-
-                results.add(orgData);
+                results.add(searchResult(org));
             }
 
             Map<String, Object> response = new HashMap<>();
@@ -705,6 +687,55 @@ public class OrganizationRestController extends BaseController {
                     "Error searching organizations: " + e.getMessage());
             return ResponseEntity.internalServerError().build();
         }
+    }
+
+    /**
+     * The organization with this id, or null when the id names none: organization
+     * ids are numbers, so any other value names none too.
+     */
+    private Organization findOrganization(String id) {
+        if (id == null || !id.matches(ValidationHelper.ID_REGEX)) {
+            return null;
+        }
+        return organizationService.getOrganizationById(id);
+    }
+
+    /**
+     * One organization as a search lists it: its name, code, address, contact,
+     * first type and parent.
+     */
+    private Map<String, Object> searchResult(Organization org) {
+        Map<String, Object> orgData = new HashMap<>();
+        orgData.put("id", org.getId());
+        orgData.put("organizationName", org.getOrganizationName());
+        orgData.put("name", org.getOrganizationName());
+        orgData.put("shortName", org.getShortName());
+        orgData.put("code", org.getOrganizationLocalAbbreviation());
+        orgData.put("streetAddress", org.getStreetAddress());
+        orgData.put("city", org.getCity() != null ? org.getCity() : "");
+        orgData.put("state", org.getState());
+        orgData.put("phone", org.getPhone());
+        orgData.put("fax", org.getFax());
+        orgData.put("email", org.getEmail());
+        orgData.put("isActive", "Y".equals(org.getIsActive()));
+
+        List<String> typeIds = organizationService.getTypeIdsForOrganizationId(org.getId());
+        String orgTypeName = "";
+        if (!typeIds.isEmpty()) {
+            OrganizationType orgType = organizationTypeService.get(typeIds.get(0));
+            if (orgType != null && orgType.getName() != null) {
+                orgTypeName = orgType.getName();
+            }
+        }
+        orgData.put("organizationType", orgTypeName);
+
+        if (org.getOrganization() != null) {
+            Map<String, Object> parentData = new HashMap<>();
+            parentData.put("id", org.getOrganization().getId());
+            parentData.put("name", org.getOrganization().getOrganizationName());
+            orgData.put("parent", parentData);
+        }
+        return orgData;
     }
 
     private List<Organization> filterByType(List<Organization> organizations, String typeName) {
