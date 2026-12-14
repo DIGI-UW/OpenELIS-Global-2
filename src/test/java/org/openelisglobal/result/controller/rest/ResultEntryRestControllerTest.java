@@ -41,6 +41,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
 import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
 import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultrun.service.RunQcService;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.test.service.TestSectionService;
@@ -170,6 +171,54 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
             String extraJsonFields) {
         String base = saveBody(analysisId, resultId, testId, value, token);
         return base.replace("\"note\":\"\"}}", extraJsonFields + "}}");
+    }
+
+    @Test
+    public void save_ofADuplicateQcSamplesFirstResult_isStoredAndComparedWithItsFieldSample() throws Exception {
+        orderDuplicateOfSpecimen601();
+
+        saveDuplicateResult("85.0");
+
+        List<Result> stored = resultService.getResultsByAnalysis(analysisService.get("9601"));
+        assertEquals(1, stored.size());
+        assertEquals("85.0", stored.get(0).getValue());
+        assertEquals("the duplicate matches its field sample's 85.0", "PASS",
+                String.valueOf(stored.get(0).getQcEvaluation()));
+    }
+
+    @Test
+    public void save_ofADuplicate_isComparedWithTheTestOrderedAgainOnItsFieldSample_notTheCancelledOne()
+            throws Exception {
+        orderDuplicateOfSpecimen601();
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = 1",
+                statusService.getStatusID(AnalysisStatus.Canceled));
+        jdbc.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision, status_id,"
+                + " analysis_type, is_reportable, lastupdated) VALUES (9602, 601, 1, 1, 0, ?::numeric,"
+                + " 'MANUAL', 'Y', NOW())", statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, result_type, value, is_reportable, lastupdated)"
+                + " VALUES (9602, 9602, 'N', '40.0', 'Y', NOW())");
+
+        saveDuplicateResult("40.0");
+
+        Result stored = resultService.getResultsByAnalysis(analysisService.get("9601")).get(0);
+        assertEquals("40.0 matches the re-order's 40.0, not the cancelled order's 85.0", "PASS",
+                String.valueOf(stored.getQcEvaluation()));
+    }
+
+    private void orderDuplicateOfSpecimen601() {
+        jdbc.update("INSERT INTO clinlims.sample_item (id, sort_order, status_id, samp_id, typeosamp_id, lastupdated)"
+                + " VALUES (9601, 2, 1, 1, 3, NOW())");
+        jdbc.update("INSERT INTO clinlims.sample_item_qc_profile (id, sample_item_id, qc_type, parent_sample_item_id,"
+                + " sys_user_id, last_updated) VALUES ('qc-dup-9601', 9601, 'DUPLICATE', 601, 1, NOW())");
+        jdbc.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision, status_id,"
+                + " analysis_type, is_reportable, lastupdated) VALUES (9601, 9601, 1, 1, 0, ?::numeric,"
+                + " 'MANUAL', 'Y', NOW())", statusService.getStatusID(AnalysisStatus.NotStarted));
+    }
+
+    private void saveDuplicateResult(String value) throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/9601/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("9601", "", "1", value, currentToken("9601")).replace("13333", "12345"))
+                .session(session)).andExpect(status().isOk());
     }
 
     @Test

@@ -6371,6 +6371,7 @@
   "sample.reject.reason.label": "Rejection reason",
   "sample.reject.reasonRequired": "Choose a rejection reason.",
   "sample.remove.action": "Remove Sample",
+  "sample.remove.savedSample": "This sample is saved on the order and cannot be removed here",
   "sample.requestDate": "Request Date",
   "sample.search.nosample": "No sample found for the provided lab number.",
   "sample.search.panel.legend.text": "Search through the available panels",
