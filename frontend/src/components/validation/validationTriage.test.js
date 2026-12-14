@@ -233,3 +233,37 @@ describe("validationTriage — range not applied (OGC-1362)", () => {
     ]);
   });
 });
+
+describe("validationTriage: an order taken without a patient (OGC-1239)", () => {
+  const noPatient = () =>
+    heldRow({
+      normalRange: "",
+      normal: false,
+      rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+    });
+
+  it("is reported apart from a missing sex or age, whose fix is the patient record", () => {
+    expect(
+      bulkUnavailableReasons(
+        triageRows([
+          noPatient(),
+          noPatient(),
+          heldRow({
+            normalRange: "",
+            normal: false,
+            rangeNotAppliedReason: "result.rangeNotApplied.sexMissing",
+          }),
+        ]),
+      ),
+    ).toEqual([
+      { key: "rangeNotApplied", count: 1 },
+      { key: "noPatient", count: 2 },
+    ]);
+  });
+
+  it("still carries the Range not applied chip and needs review", () => {
+    const [item] = triageRows([noPatient()]);
+    expect(item.chips).toEqual(["rangeNotApplied"]);
+    expect(item.lane).toBe(LANE_NEEDS_REVIEW);
+  });
+});
