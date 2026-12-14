@@ -502,6 +502,76 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
                 "SELECT accession_number FROM clinlims.sample " + "WHERE accession_number = ?", String.class, labNo));
     }
 
+    /**
+     * OGC-1239 B8: an order saved without a patient carries the recorded decision
+     * and its reason, written with the order rather than after it.
+     */
+    @Test
+    public void post_noPatientOrder_recordsTheDecisionWithTheOrder() throws Exception {
+        String labNo = nextAccessionNumber();
+
+        save(noPatientOrder(labNo), 200);
+
+        assertEquals("the order must carry one no-patient decision, with its reason", "NO_PATIENT|MANUAL|Water sample",
+                jdbc.queryForObject(
+                        "SELECT override_type || '|' || reason_code || '|' || reason "
+                                + "FROM clinlims.sample_order_override WHERE sample_id = ?::numeric",
+                        String.class, sampleIdFor(labNo)));
+    }
+
+    /**
+     * OGC-1239 B8: the decision used to be written after the order committed, and a
+     * failure was only logged, leaving an order with no patient and no reason. A
+     * decision that cannot be recorded now fails the save, visibly.
+     */
+    @Test
+    public void post_noPatientOrder_whoseDecisionCannotBeRecorded_isNotSaved() throws Exception {
+        String labNo = nextAccessionNumber();
+        jdbc.execute("CREATE OR REPLACE FUNCTION clinlims.ogc1239_refuse_override() RETURNS trigger AS $$ "
+                + "BEGIN RAISE EXCEPTION 'override refused by test'; END; $$ LANGUAGE plpgsql");
+        jdbc.execute("CREATE TRIGGER ogc1239_refuse_override BEFORE INSERT ON clinlims.sample_order_override "
+                + "FOR EACH ROW EXECUTE FUNCTION clinlims.ogc1239_refuse_override()");
+        try {
+            MvcResult result = save(noPatientOrder(labNo), 500).andReturn();
+
+            assertTrue("the failure must say why, not answer with a bare error",
+                    result.getResponse().getContentAsString().contains("override refused by test"));
+            assertEquals("the order must not be saved without its decision", Integer.valueOf(0), jdbc.queryForObject(
+                    "SELECT count(*) FROM clinlims.sample WHERE accession_number = ?", Integer.class, labNo));
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS ogc1239_refuse_override ON clinlims.sample_order_override");
+            jdbc.execute("DROP FUNCTION IF EXISTS clinlims.ogc1239_refuse_override()");
+        }
+    }
+
+    /**
+     * The order form says a patient on the order wins over a no-patient tick. The
+     * save used to drop a new patient typed in with the tick and mark the order
+     * patient-less; it now saves and links that patient and records no decision.
+     */
+    @Test
+    public void post_orderNamingANewPatient_withTheNoPatientTick_savesThePatient() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode form = clinicalOrder(labNo);
+        String nationalId = form.get("patientProperties").get("nationalId").asText();
+        ObjectNode items = (ObjectNode) form.get("sampleOrderItems");
+        items.put("noPatientOverride", true);
+        items.put("noPatientReasonCode", "MANUAL");
+        items.put("noPatientReason", "Ticked by mistake");
+
+        save(form, 200);
+
+        String sampleId = sampleIdFor(labNo);
+        assertEquals("the patient typed in must be saved and linked to the order", nationalId,
+                jdbc.queryForObject(
+                        "SELECT p.national_id FROM clinlims.sample_human sh "
+                                + "JOIN clinlims.patient p ON p.id = sh.patient_id WHERE sh.samp_id = ?::numeric",
+                        String.class, sampleId));
+        assertEquals("an order with a patient must not be marked patient-less", Integer.valueOf(0),
+                jdbc.queryForObject("SELECT count(*) FROM clinlims.sample_order_override WHERE sample_id = ?::numeric",
+                        Integer.class, sampleId));
+    }
+
     private ResultActions save(ObjectNode body, int expectedStatus) throws Exception {
         return save(JSON.writeValueAsString(body), expectedStatus);
     }
@@ -568,6 +638,26 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         ObjectNode items = (ObjectNode) form.get("sampleOrderItems");
 
         items.putObject("environmentalFields").put("workflowType", "environmental");
+
+        return form;
+    }
+
+    /** The clinical order with its patient left out and the decision declared. */
+    private ObjectNode noPatientOrder(String labNo) {
+        ObjectNode form = clinicalOrder(labNo);
+
+        ObjectNode patient = (ObjectNode) form.get("patientProperties");
+
+        patient.removeAll();
+        patient.put("currentDate", today);
+        patient.put("patientUpdateStatus", "NO_ACTION");
+        patient.put("gender", "");
+
+        ObjectNode items = (ObjectNode) form.get("sampleOrderItems");
+
+        items.put("noPatientOverride", true);
+        items.put("noPatientReasonCode", "MANUAL");
+        items.put("noPatientReason", "Water sample");
 
         return form;
     }
