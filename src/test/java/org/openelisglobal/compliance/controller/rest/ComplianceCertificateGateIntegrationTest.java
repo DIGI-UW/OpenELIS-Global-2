@@ -148,7 +148,7 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
 
         assertEquals(200, generated.getResponse().getStatus());
         String text = pdfText(generated);
-        assertTrue(text, text.contains("TEST RESULTS REPORT"));
+        assertTrue(text, text.contains("Environmental Test Results Report"));
         assertTrue(text, text.contains("not a statement of conformity"));
         assertTrue("every validated result is listed", text.contains("7.6"));
         assertFalse(text, text.contains("COMPLIANCE SUMMARY"));

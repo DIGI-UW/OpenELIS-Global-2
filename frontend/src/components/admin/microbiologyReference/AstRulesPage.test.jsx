@@ -322,8 +322,9 @@ it("lists only the fields a rule was created with", async () => {
     await screen.findByRole("button", { name: "History Ceftriaxone" }),
   );
   expect(await screen.findByText("Kila Lavu")).toBeInTheDocument();
-  expect(screen.getByText(/reportBehavior/)).toBeInTheDocument();
-  expect(screen.queryByText(/organismGroup/)).not.toBeInTheDocument();
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText(/Report default/)).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Organism group/)).not.toBeInTheDocument();
 });
 
 it("names the drug, organism and sample types in a rule's history", async () => {
@@ -342,11 +343,58 @@ it("names the drug, organism and sample types in a rule's history", async () => 
     await screen.findByRole("button", { name: "History Ceftriaxone" }),
   );
   await screen.findByText("Kila Lavu");
-  expect(screen.getByText("antibioticId: → Amikacin")).toBeInTheDocument();
+  expect(screen.getByText("Antibiotic: → Amikacin")).toBeInTheDocument();
   expect(
-    await screen.findByText("organismId: → Acinetobacter baumannii"),
+    await screen.findByText("Organism: → Acinetobacter baumannii"),
   ).toBeInTheDocument();
-  expect(screen.getByText("sampleTypeIds: → Blood")).toBeInTheDocument();
+  expect(screen.getByText("Sample types: → Blood")).toBeInTheDocument();
+});
+
+const openHistory = async (before, after) => {
+  getReportingRuleHistory.mockResolvedValue([
+    {
+      revision: 2,
+      changedAt: "2026-10-26T10:00:00Z",
+      changedBy: "5",
+      changedByName: "Kila Lavu",
+      before,
+      after,
+    },
+  ]);
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "History Ceftriaxone" }),
+  );
+  await screen.findByText("Kila Lavu");
+};
+
+it("words a rule's history with the labels of the rules table", async () => {
+  await openHistory(
+    '{"reportBehavior":"SUPPRESS_UNLESS_RESISTANT","noteWhen":"ALWAYS","clinicalContext":null,"addAutomatically":false,"active":true}',
+    '{"reportBehavior":"ALWAYS","noteWhen":"WHEN_R","clinicalContext":"MENINGITIS","addAutomatically":true,"active":false}',
+  );
+  expect(
+    screen.getByText("Report default: Report only if R → Report"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Note applies: Always → When R")).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      `Indication: → ${messages["microbiology.m6.clinicalContext.MENINGITIS"]}`,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Add automatically: No → Yes")).toBeInTheDocument();
+  expect(screen.getByText("Active: Active → Inactive")).toBeInTheDocument();
+});
+
+it("shows a field or value the page has no label for as recorded", async () => {
+  await openHistory(
+    '{"reportBehavior":"ALWAYS"}',
+    '{"reportBehavior":"NEW_BEHAVIOR","futureField":"x"}',
+  );
+  expect(
+    screen.getByText("Report default: Report → NEW_BEHAVIOR"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("futureField: → x")).toBeInTheDocument();
 });
 
 it("names a local standard the way the picker does", async () => {

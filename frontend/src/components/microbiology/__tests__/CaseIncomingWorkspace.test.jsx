@@ -174,3 +174,60 @@ it("turns Place off and says why when the network drops with the dialog open", a
     onLine.mockRestore();
   }
 });
+const placeError = messages["microbiology.incoming.error"];
+const review = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.incoming.review"],
+    }),
+  );
+  return screen.getByRole("dialog");
+};
+it("shows a refused placement inside the open dialog and clears it on cancel", async () => {
+  const { service } = show();
+  service.placeIncoming.mockReset().mockRejectedValue({ response: {} });
+  const dialog = await review();
+  fireEvent.click(
+    within(dialog).getByRole("button", {
+      name: messages["microbiology.incoming.place"],
+    }),
+  );
+  expect(await within(dialog).findByText(placeError)).toBeInTheDocument();
+  expect(screen.getAllByText(placeError)).toHaveLength(1);
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: messages["common.cancel"] }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByText(placeError)).not.toBeInTheDocument();
+});
+it("shows a refused acknowledged placement inside the reopened dialog and clears it on close", async () => {
+  const { service } = show();
+  service.placeIncoming
+    .mockReset()
+    .mockRejectedValueOnce(refusal)
+    .mockRejectedValue({ response: {} });
+  const dialog = await review();
+  fireEvent.click(
+    within(dialog).getByRole("button", {
+      name: messages["microbiology.incoming.place"],
+    }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Acknowledge and save/ }),
+  );
+  expect(
+    await within(screen.getByRole("dialog")).findByText(placeError),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText(placeError)).toHaveLength(1);
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: messages["button.close"],
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByText(placeError)).not.toBeInTheDocument();
+});

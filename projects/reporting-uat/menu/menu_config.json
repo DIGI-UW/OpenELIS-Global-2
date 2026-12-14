@@ -27,7 +27,7 @@
         {
           "elementId": "menu_sample_add",
           "displayKey": "sidenav.workflow.orderTest",
-          "actionURL": "/SamplePatientEntry",
+          "actionURL": "/order/clinical/enter",
           "isActive": true,
           "openInNewWindow": false,
           "hideInOldUI": false,

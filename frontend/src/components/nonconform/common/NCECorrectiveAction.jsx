@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from "react";
+import React, { useState, useEffect, useContext, useRef } from "react";
 import {
   Button,
   Column,
@@ -37,6 +37,7 @@ import {
 import { NotificationContext, ConfigurationContext } from "../../layout/Layout";
 
 const initialFormData = {
+  eventId: null,
   dateCompleted: null,
   discussionDate: null,
   actionLog: {
@@ -60,6 +61,9 @@ export const NCECorrectiveAction = () => {
   const [data, setData] = useState(null);
   const [formData, setFormData] = useState(initialFormData);
   const [submit, setSubmit] = useState(null);
+
+  // A discussion date picked but not added belongs to the event it was picked on.
+  const loadedEventId = useRef(null);
 
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
@@ -93,8 +97,18 @@ export const NCECorrectiveAction = () => {
               return;
             }
             setTData(null);
+            if (loadedEventId.current !== data.id) {
+              loadedEventId.current = data.id;
+              setTDiscussionDate(null);
+            }
             setFormData((prev) => ({
-              ...prev,
+              ...(prev.eventId === data.id
+                ? prev
+                : {
+                    ...initialFormData,
+                    actionLog: { ...initialFormData.actionLog },
+                  }),
+              eventId: data.id,
               discussionDate: data.discussionDate,
             }));
 
@@ -639,7 +653,7 @@ export const NCECorrectiveAction = () => {
                 </div>
 
                 <CustomDatePicker
-                  key="tdiscussionDate"
+                  key={`tdiscussionDate-${data.id}`}
                   id={"tdiscussionDate"}
                   data-testid="start-date"
                   labelText={
@@ -724,7 +738,7 @@ export const NCECorrectiveAction = () => {
 
               <Column lg={3} md={3} sm={3}>
                 <CustomDatePicker
-                  key="dateCompleted"
+                  key={`dateCompleted-${data.id}`}
                   id={"dateCompleted"}
                   labelText=""
                   autofillDate={true}
@@ -743,7 +757,7 @@ export const NCECorrectiveAction = () => {
                 {/* The picker shows the locale format; the due date is stored
                     ISO because that is what the backend parses. */}
                 <CustomDatePicker
-                  key="capa-due-date"
+                  key={`capa-due-date-${data.id}`}
                   id="capa-due-date"
                   labelText=""
                   onChange={(displayed) =>
@@ -933,7 +947,7 @@ export const NCECorrectiveAction = () => {
               </Column>
               <Column lg={8} md={4} sm={4}>
                 <CustomDatePicker
-                  key="dateCompleted-0"
+                  key={`resolution-dateCompleted-${data.id}`}
                   id="dateCompleted-0"
                   labelText={
                     <FormattedMessage id="nonconform.date.completed" />

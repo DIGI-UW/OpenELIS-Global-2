@@ -81,7 +81,26 @@ const EOrderSearch = ({
     );
   }
 
+  /**
+   * A failed request answers undefined. The search then ends its wait, clears
+   * the list rather than leave another search's orders under this one, and
+   * says the search failed instead of claiming it found nothing.
+   */
   const parseEOrders = (response) => {
+    if (!Array.isArray(response?.eOrders)) {
+      setSearchCompleted(false);
+      setHasEOrders(false);
+      setEOrders([]);
+      onPageReceived?.(undefined);
+      addNotification({
+        kind: NotificationKinds.error,
+        title: intl.formatMessage({ id: "notification.title" }),
+        message: intl.formatMessage({ id: "eorder.search.failed" }),
+      });
+      setNotificationVisible(true);
+      setLoading(false);
+      return;
+    }
     setSearchCompleted(true);
     onPageReceived?.(response);
     setHasEOrders(
@@ -258,7 +277,12 @@ const EOrderSearch = ({
         </Column>
       )}
       <Column lg={16} md={8} sm={4}>
-        {loading && <Loading description="Loading Orders..." small={true} />}
+        {loading && (
+          <Loading
+            description={intl.formatMessage({ id: "eorder.search.loading" })}
+            small={true}
+          />
+        )}
       </Column>
     </>
   );
