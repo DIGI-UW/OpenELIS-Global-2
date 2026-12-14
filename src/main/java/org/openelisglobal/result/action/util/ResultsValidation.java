@@ -176,7 +176,7 @@ public class ResultsValidation {
         }
     }
 
-    private void validateRequiredNote(TestResultItem item, Errors errors) {
+    void validateRequiredNote(TestResultItem item, Errors errors) {
         if (GenericValidator.isBlankOrNull(item.getNote()) && !GenericValidator.isBlankOrNull(item.getResultId())) {
 
             if (resultHasChanged(item)) {
@@ -185,7 +185,7 @@ public class ResultsValidation {
         }
     }
 
-    private boolean resultHasChanged(TestResultItem item) {
+    boolean resultHasChanged(TestResultItem item) {
 
         if (TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(item.getResultType())) {
 
@@ -193,26 +193,33 @@ public class ResultsValidation {
             List<Result> resultList = analysisService.getResults(analysis);
             ArrayList<String> dictionaryIds = new ArrayList<>(resultList.size());
             for (Result result : resultList) {
-                dictionaryIds.add(result.getValue());
+                if (!GenericValidator.isBlankOrNull(result.getValue())) {
+                    dictionaryIds.add(result.getValue().trim());
+                }
+            }
+            if (dictionaryIds.isEmpty()) {
+                return false;
             }
             if (!GenericValidator.isBlankOrNull(item.getMultiSelectResultValues())
                     && !"{}".equals(item.getMultiSelectResultValues())) {
                 JSONParser parser = new JSONParser();
                 try {
-                    int matchCount = 0;
                     JSONObject jsonResult = (JSONObject) parser.parse(item.getMultiSelectResultValues());
                     for (Object key : jsonResult.keySet()) {
-                        String[] ids = ((String) jsonResult.get(key)).trim().split(",");
+                        Object rawValue = jsonResult.get(key);
+                        if (rawValue == null) {
+                            continue;
+                        }
+                        String[] ids = rawValue.toString().trim().split(",");
 
                         for (String id : ids) {
-                            if (dictionaryIds.contains(id)) {
-                                matchCount++;
-                            } else {
-                                return false;
+                            String trimmedId = id.trim();
+                            if (!dictionaryIds.remove(trimmedId)) {
+                                return true;
                             }
                         }
                     }
-                    return matchCount != dictionaryIds.size();
+                    return !dictionaryIds.isEmpty();
                 } catch (ParseException e) {
                     LogEvent.logDebug(e);
                     return false;
