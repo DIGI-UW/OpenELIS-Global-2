@@ -33,7 +33,7 @@ class UserManagementPage {
       menuButton: "[data-cy='menuButton']",
       enterLoginName: "#loginName",
       enterPassword: "#password",
-      allPermissions: "[data-testid='all-permissions-All-Lab-Units']",
+      allPermissions: "#all-permissions-AllLabUnits",
       allBioPermissions: "[data-testid='all-permissions-Biochemistry']",
       allHemaPermissions: "[data-testid='all-permissions-Hematology']",
       allSeroPermissions: "[data-testid='all-permissions-Serology-Immunology']",
@@ -160,7 +160,7 @@ class UserManagementPage {
   removePermission() {
     cy.get(this.selectors.removePermission).click();
   }
-  // Adds a row for the first lab unit not yet selected; "All Lab Units" is
+  // Adds a row for the first lab unit not yet selected; "All lab units" is
   // never the default and must be picked with selectTestSection.
   addNewPermission() {
     cy.get(this.selectors.addNewPermission).click();

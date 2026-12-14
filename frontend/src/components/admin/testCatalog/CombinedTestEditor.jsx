@@ -279,7 +279,12 @@ const CombinedTestEditor = () => {
   ];
 
   if (loading) {
-    return <Loading description="Loading" withOverlay={false} />;
+    return (
+      <Loading
+        description={intl.formatMessage({ id: "loading.description" })}
+        withOverlay={false}
+      />
+    );
   }
   if (error) {
     return (
@@ -529,7 +534,9 @@ const CombinedTestEditor = () => {
                           {sampleTypeLabel(r.sampleTypeId)}
                         </TableCell>
                       )}
-                      <TableCell>{r.gender || "All"}</TableCell>
+                      <TableCell>
+                        {r.gender || intl.formatMessage({ id: "all.label" })}
+                      </TableCell>
                       <TableCell>
                         {(r.minAge ?? 0) +
                           " – " +
