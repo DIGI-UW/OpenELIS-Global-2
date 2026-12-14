@@ -82,11 +82,18 @@ const loadRawBundle = (code) => {
   return inFlight[code];
 };
 
+// en.json is written in US English, so en-US is the source itself. The
+// Transifex en_US bundle is a copy that lags every merge and would show the
+// previous wording of a changed label to most English browsers.
+const SOURCE_CODES = new Set(["en", "en-US"]);
+
 /** The codes whose bundles make up a locale's messages: its base, then itself. */
 const bundleCodesFor = (code) => {
   const base = code.split("-")[0];
   const codes = base !== code && base !== "en" ? [base, code] : [code];
-  return codes.filter((candidate) => candidate !== "en" && loaders[candidate]);
+  return codes.filter(
+    (candidate) => !SOURCE_CODES.has(candidate) && loaders[candidate],
+  );
 };
 
 /**
