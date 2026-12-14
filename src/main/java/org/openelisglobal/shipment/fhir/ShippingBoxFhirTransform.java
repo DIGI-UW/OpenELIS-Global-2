@@ -35,6 +35,7 @@ import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -83,6 +84,10 @@ public class ShippingBoxFhirTransform {
 
     @Autowired
     private SiteInformationService siteInformationService;
+
+    @Autowired
+    @Lazy
+    private FhirPersistanceService fhirPersistanceService;
 
     /**
      * Transform a ShippingBox to a FHIR SupplyDelivery resource, including
@@ -419,26 +424,48 @@ public class ShippingBoxFhirTransform {
      * Transform and persist ShippingBox to FHIR server. Called from service layer
      * on state changes. Runs within a read-only transaction to resolve lazy
      * associations for the database read portion.
+     *
+     * <p>
+     * A box received from another laboratory keeps the sender's SupplyDelivery as
+     * it was imported, with only its status following the box: its specimen
+     * references are the sender's Specimen ids, which Reception reconciles against.
+     * Rebuilding it from this laboratory's rows put the local sample item's own id
+     * in their place, so after Confirm Reception the box counted its specimen
+     * twice, once as "No matching order" (OGC-1239 review).
      */
     @Transactional(readOnly = true)
     public void syncToFhir(ShippingBox box, boolean isCreate) {
         try {
-            SupplyDelivery supplyDelivery = transformToSupplyDelivery(box);
-            persistSupplyDelivery(supplyDelivery);
+            SupplyDelivery supplyDelivery = Boolean.TRUE.equals(box.getInbound()) ? receivedDelivery(box)
+                    : transformToSupplyDelivery(box);
+            if (supplyDelivery != null) {
+                persistSupplyDelivery(supplyDelivery);
+            }
         } catch (Exception e) {
             LogEvent.logError("Error syncing ShippingBox to FHIR: " + e.getMessage(), e);
         }
     }
 
+    /**
+     * The sender's SupplyDelivery stored here for a received box, with the box's
+     * status; null when none is stored, since this laboratory has no copy of its
+     * own to write.
+     */
+    private SupplyDelivery receivedDelivery(ShippingBox box) {
+        if (box.getFhirUuid() == null) {
+            return null;
+        }
+        SupplyDelivery stored = fhirPersistanceService.getSupplyDeliveryByUuid(box.getFhirUuidAsString()).orElse(null);
+        if (stored == null) {
+            return null;
+        }
+        stored.setId(box.getFhirUuidAsString());
+        stored.setStatus(mapBoxStateToFhirStatus(box.getState()));
+        return stored;
+    }
+
     private void persistSupplyDelivery(SupplyDelivery supplyDelivery) throws FhirLocalPersistingException {
         try {
-            FhirPersistanceService fhirPersistanceService = SpringContext.getBean(FhirPersistanceService.class);
-            if (fhirPersistanceService == null) {
-                LogEvent.logWarn(this.getClass().getSimpleName(), "persistSupplyDelivery",
-                        "FhirPersistanceService not available, skipping FHIR sync");
-                return;
-            }
-
             Map<String, Resource> resourceMap = new HashMap<>();
             String resourceId = supplyDelivery.getIdElement().getValue();
             if (resourceId == null || resourceId.isEmpty()) {

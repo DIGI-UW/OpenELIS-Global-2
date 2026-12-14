@@ -1,6 +1,11 @@
 import { test, expect, Page } from "../../../helpers/test-base";
 import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
 import { csrfToken } from "../../../helpers/api-session";
+import { chooseCarbonOption } from "../../../helpers/carbon-select";
+import {
+  seedPatient,
+  type SeededPatient,
+} from "../../../helpers/seed-patient-order";
 
 /**
  * OGC-1217 — the site-wide pre-printed accession setting is visible and
@@ -10,7 +15,7 @@ import { csrfToken } from "../../../helpers/api-session";
  *
  * The walk saves the separate pre-printed series with a prefix, proves the
  * choice is site-wide by taking the next number of that series, printing it
- * and attaching it to a new order through Add Order, and checks that the same
+ * and attaching it to a new order through Enter Order, and checks that the same
  * format is refused once the setting is back on the order entry pool. The
  * stored setting is restored at the end.
  */
@@ -29,11 +34,6 @@ interface Settings {
 // A fresh 4-character prefix per run: the series starts at its first number
 // and never collides with a prefix a site may already use.
 const PREFIX = `P${Math.floor(Math.random() * 900 + 100)}`;
-
-const letters = (length: number) =>
-  Array.from({ length }, () =>
-    String.fromCharCode(65 + Math.floor(Math.random() * 26)),
-  ).join("");
 
 async function readSettings(page: Page): Promise<Settings> {
   const response = await page.request.get(SETTINGS);
@@ -85,27 +85,6 @@ async function labNumberAccepted(
   return (await response.json()).status === true;
 }
 
-async function seedPatient(page: Page): Promise<string> {
-  const lastName = `OSWB${letters(8)}`;
-  const response = await page.request.post(`${API}/rest/PatientManagement`, {
-    data: {
-      patientPK: "",
-      lastName,
-      firstName: "Preprinted",
-      gender: "F",
-      birthDateForDisplay: "01/02/1990",
-      nationalId: `S7${letters(8)}`,
-      patientUpdateStatus: "ADD",
-      patientContact: {
-        person: { firstName: "", lastName: "", primaryPhone: "", email: "" },
-      },
-    },
-    headers: { "X-CSRF-Token": await csrfToken(page) },
-  });
-  expect(response.status()).toBe(200);
-  return lastName;
-}
-
 /** A sample type with at least one test, and its first test. */
 async function sampleTypeWithTest(page: Page) {
   const types = await (
@@ -118,61 +97,50 @@ async function sampleTypeWithTest(page: Page) {
       )
     ).json();
     const found = (catalog.tests || []).find((t) => t.name);
-    if (found) return { typeId: String(type.id), test: found };
+    if (found) {
+      return { typeName: String(type.value), test: found };
+    }
   }
   throw new Error("No sample type with a test");
 }
 
-async function openSampleStep(page: Page, lastName: string) {
-  await page.goto("/SamplePatientEntry", { timeout: NAV_TIMEOUT });
-  await page.getByRole("textbox", { name: "Last Name" }).fill(lastName);
-  await page
-    .locator("main")
-    .getByRole("button", { name: "Search", exact: true })
-    .click();
-  const row = page.locator("main table tbody tr", { hasText: lastName });
-  await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
-  await row.locator("label.cds--radio-button__label").click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.locator("#sampleId_0")).toBeVisible({
-    timeout: UI_TIMEOUT,
-  });
-}
-
-async function chooseSampleType(page: Page, typeId: string) {
-  const loaded = page.waitForResponse((r) =>
-    r.url().includes(`sample-type-tests?sampleType=${typeId}`),
-  );
-  await page.locator("#sampleId_0").selectOption(typeId);
-  await loaded;
-}
-
-/** The order step with a lab number typed in, as a scanner would enter it. */
-async function fillOrderStepWithLabNumber(page: Page, labNumber: string) {
-  const siteListLoaded = page.waitForResponse(
-    (r) =>
-      /rest\/SamplePatientEntry(\?|$)/.test(r.url()) &&
-      r.request().method() === "GET",
-  );
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await siteListLoaded;
-  const labNo = page.getByRole("textbox", { name: "Lab Number", exact: true });
-  const validated = page.waitForResponse((r) =>
-    r.url().includes("SampleEntryAccessionNumberValidation"),
-  );
+/**
+ * Enter Order for a patient, with the lab number typed in as a scanner would
+ * enter it over the generated one, and one sample type with one test.
+ */
+async function enterOrderWithLabNumber(
+  page: Page,
+  patient: SeededPatient,
+  labNumber: string,
+) {
+  const { typeName, test: orderTest } = await sampleTypeWithTest(page);
+  await page.goto("/order/clinical/enter", { timeout: NAV_TIMEOUT });
+  const labNo = page.locator("#labNumber");
+  await expect(labNo).not.toHaveValue("", { timeout: NAV_TIMEOUT });
   await labNo.fill(labNumber);
-  await validated;
   await expect(labNo).toHaveValue(labNumber);
-  const site = page.getByRole("textbox", {
-    name: "Search Site Name",
-    exact: true,
-  });
-  await site.click();
-  await site.pressSequentially("a");
-  const suggestion = page.locator("ul.suggestions li").first();
-  await expect(suggestion).toBeVisible({ timeout: UI_TIMEOUT });
-  await suggestion.click();
+
+  const search = page.getByTestId("order-patient-search");
+  await search
+    .getByRole("textbox", { name: "Last Name" })
+    .fill(patient.lastName);
+  await search.getByRole("button", { name: "Search", exact: true }).click();
+  const row = search
+    .locator('[data-cy^="patient-result-row-"]')
+    .filter({ hasText: patient.nationalId });
+  await expect(row).toBeVisible({ timeout: NAV_TIMEOUT });
+  await row.locator("label").first().click();
+
+  const sampleSection = page.getByTestId("order-sample-test-section");
+  await chooseCarbonOption(
+    sampleSection.getByRole("combobox", { name: /^Sample Type/ }),
+    typeName,
+  );
+  const testLabel = sampleSection
+    .locator('label[for^="test-0-"]')
+    .filter({ hasText: orderTest.name });
+  await expect(testLabel.first()).toBeVisible({ timeout: UI_TIMEOUT });
+  await testLabel.first().click();
 }
 
 test.describe("Site-wide barcode settings on Label Presets (OGC-1217)", () => {
@@ -287,21 +255,22 @@ test.describe("Site-wide barcode settings on Label Presets (OGC-1217)", () => {
         ).toBe(true);
       });
 
-      await test.step("the pre-printed number is attached to a new order through Add Order", async () => {
-        const lastName = await seedPatient(page);
-        const { typeId, test: orderTest } = await sampleTypeWithTest(page);
-        await openSampleStep(page, lastName);
-        await chooseSampleType(page, typeId);
-        await page.locator(`label[for="test_0_${orderTest.id}"]`).click();
-        await fillOrderStepWithLabNumber(page, prePrinted);
+      await test.step("the pre-printed number is attached to a new order through Enter Order", async () => {
+        await enterOrderWithLabNumber(
+          page,
+          await seedPatient(page),
+          prePrinted,
+        );
         const saved = page.waitForResponse(
           (r) =>
             /rest\/SamplePatientEntry$/.test(r.url()) &&
             r.request().method() === "POST",
         );
-        await page.getByRole("button", { name: "Submit" }).click();
+        await page
+          .getByRole("button", { name: "Save and exit", exact: true })
+          .click();
         expect((await saved).status()).toBe(200);
-        await expect(page.getByText("Successfully saved")).toBeVisible({
+        await expect(page).toHaveURL(/\/order\/clinical\?highlight=/, {
           timeout: NAV_TIMEOUT,
         });
         const order = await (
