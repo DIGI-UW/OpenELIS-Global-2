@@ -29,6 +29,35 @@ public class VectorSamplingSiteServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void theShortNameFollowsTheCodeOnlyWhileItIsTheCode() {
+        VectorSamplingSite site = insertSite("VT-1498-A", "Kila river trap", true);
+        String organizationId = String.valueOf(site.getOrganizationId());
+        assertEquals("a new site's organization is named by its code", "VT-1498-A", shortName(organizationId));
+
+        vectorSamplingSiteService.patchUpdate(site.getId(), patch("VT-1498-B"), "1");
+        assertEquals("a short name that is the code follows it", "VT-1498-B", shortName(organizationId));
+
+        jdbcTemplate.update("UPDATE clinlims.organization SET short_name = 'Kila trap' WHERE id = ?::numeric",
+                organizationId);
+        vectorSamplingSiteService.patchUpdate(site.getId(), patch("VT-1498-C"), "1");
+        assertEquals("a short name typed for the site is kept", "Kila trap", shortName(organizationId));
+        assertEquals("VT-1498-C", jdbcTemplate.queryForObject(
+                "SELECT code FROM clinlims.organization WHERE id = ?::numeric", String.class, organizationId));
+    }
+
+    private VectorSamplingSite patch(String code) {
+        VectorSamplingSite patch = new VectorSamplingSite();
+        patch.setCode(code);
+        patch.setName("Kila river trap");
+        return patch;
+    }
+
+    private String shortName(String organizationId) {
+        return jdbcTemplate.queryForObject("SELECT short_name FROM clinlims.organization WHERE id = ?::numeric",
+                String.class, organizationId);
+    }
+
+    @Test
     public void search_matchesByNameOrCode_caseInsensitive_activeOnly() {
         insertSite("WS-100", "Riverside Well", true);
         insertSite("WS-101", "Lakeside Well", true);

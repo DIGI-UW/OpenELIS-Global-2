@@ -23,6 +23,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.QAService;
 import org.openelisglobal.common.services.QAService.QAObservationType;
+import org.openelisglobal.common.services.ResultSaveService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
@@ -30,8 +31,6 @@ import org.openelisglobal.common.services.StatusSet;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.StringUtil;
-import org.openelisglobal.dictionary.service.DictionaryService;
-import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl;
@@ -69,6 +68,7 @@ import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeofsample.service.TypeOfSampleTestService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSampleTest;
+import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl.ResultType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -80,7 +80,6 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
 
     private static final String REJECT_VALUE = "XXXX";
     private static final String RESULT_SUBJECT = "Analyzer Result Note";
-    private static final Set<String> DICTIONARY_OPTION_TYPES = Set.of("D", "M", "Q", "C");
 
     @Autowired
     private AnalyzerResultsService analyzerResultsService;
@@ -114,8 +113,6 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
     private TypeOfSampleTestService typeOfSampleTestService;
     @Autowired
     private NoteService noteService;
-    @Autowired
-    private DictionaryService dictionaryService;
     @Autowired
     private SampleQaEventService sampleQaEventService;
     @Autowired
@@ -156,6 +153,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             retainResolvableResults(actionableResults);
             applyRedirects(actionableResults, sysUserId);
             keepGroupingsOnOneOrder(actionableResults);
+            holdValuesThatFitNoOption(actionableResults, sysUserId);
 
             if (actionableResults.isEmpty()) {
                 return List.of();
@@ -208,6 +206,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
 
             List<Result> recorded = analyzerResultsService.persistAnalyzerResults(deletableAnalyzerResults,
                     sampleGroupList, sysUserId);
+            removePartsOfEarlierReadings(sampleGroupList, sysUserId);
             recordAcknowledgements(alerts, sampleGroupList, sysUserId);
             return recorded;
         } finally {
@@ -229,7 +228,10 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             AnalyzerResults row = item.getAnalyzerId() == null
                     ? analyzerResultsService.getMatch("id", item.getId()).orElse(null)
                     : staged.get(item.getId());
-            if (row != null && !row.isReadOnly()) {
+            boolean shownAsCopy = item.isReadOnly() && row != null && !GenericValidator.isBlankOrNull(row.getTestId())
+                    && GenericValidator.isBlankOrNull(row.getImportIssueReason());
+            if (row != null && !shownAsCopy && (!row.isReadOnly()
+                    || AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE.equals(row.getImportIssueReason()))) {
                 reasons.put(item.getId(), Objects.toString(row.getImportIssueReason(), ""));
             }
         }
@@ -266,6 +268,57 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
     }
 
     /**
+     * OGC-1667: a reading saved over a test an instrument already resulted replaces
+     * that reading whole. A part the earlier reading stored that this one does not
+     * carry is removed, as results entry removes a replaced value, so the test
+     * never holds two runs at once. A part stays when it has no instrument run (it
+     * was entered in results entry), when this reading still has it in review, and
+     * when another record refers to it (a critical callback, a calculation, a test
+     * kit). A part the earlier run stored and someone then corrected in results
+     * entry is still that run's, and is replaced with it.
+     */
+    private void removePartsOfEarlierReadings(List<SampleGrouping> sampleGroupList, String sysUserId) {
+        Map<String, Analysis> analyses = new LinkedHashMap<>();
+        Map<String, Set<String>> savedParts = new HashMap<>();
+        Map<String, Set<Long>> savedRuns = new HashMap<>();
+        for (SampleGrouping grouping : sampleGroupList) {
+            for (int i = 0; i < grouping.resultList.size(); i++) {
+                Analysis analysis = grouping.analysisList.get(i);
+                Result result = grouping.resultList.get(i);
+                if (analysis.getId() == null || result.getRunId() == null) {
+                    continue;
+                }
+                analyses.putIfAbsent(analysis.getId(), analysis);
+                savedParts.computeIfAbsent(analysis.getId(), id -> new HashSet<>()).add(partOf(result));
+                savedRuns.computeIfAbsent(analysis.getId(), id -> new HashSet<>()).add(result.getRunId());
+            }
+        }
+        analyses.forEach((analysisId, analysis) -> {
+            Set<Long> runs = savedRuns.get(analysisId);
+            Set<String> carried = savedParts.get(analysisId);
+            String testId = analysis.getTest() == null ? null : analysis.getTest().getId();
+            runs.forEach(runId -> analyzerResultsService.getAllMatching("runId", runId).stream()
+                    .filter(staged -> Objects.equals(staged.getTestId(), testId))
+                    .forEach(staged -> carried.add(partOf(staged.getComponentId()))));
+            Set<String> replaceable = new HashSet<>(resultService.getReplaceableInstrumentResultIds(analysisId, runs));
+            List<Result> earlierParts = resultService.getResultsByAnalysis(analysis).stream()
+                    .filter(stored -> replaceable.contains(stored.getId()) && !carried.contains(partOf(stored)))
+                    .toList();
+            if (!earlierParts.isEmpty()) {
+                ResultSaveService.removeDeletedResultsInTransaction(earlierParts, sysUserId);
+            }
+        });
+    }
+
+    private String partOf(Result result) {
+        return partOf(result.getTestResult() == null ? null : result.getTestResult().getComponentId());
+    }
+
+    private String partOf(String componentId) {
+        return onMainRecord(componentId) ? "" : componentId;
+    }
+
+    /**
      * Never use client-supplied review flags to remove a server-held observation.
      */
     private void retainResolvableResults(List<AnalyzerResultItem> actionableResults) {
@@ -292,8 +345,10 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                 item.setReadOnly(false);
                 return false;
             }
-            if (staged.isReadOnly() || !GenericValidator.isBlankOrNull(staged.getImportIssueReason())
-                    || GenericValidator.isBlankOrNull(staged.getTestId())) {
+            if (!GenericValidator.isBlankOrNull(staged.getImportIssueReason())
+                    || GenericValidator.isBlankOrNull(staged.getTestId())
+                    || analyzerResultsService.isCopyOfAStagedReading(staged)
+                    || (staged.isReadOnly() && staged.getIsControl())) {
                 return true;
             }
             if (item.getIsAccepted() && staged.getRunId() != null && heldTestsByRun
@@ -301,6 +356,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                 return true;
             }
             restoreStagedIdentity(item, staged);
+            item.setReadOnly(false);
             return false;
         });
     }
@@ -384,6 +440,29 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                             + ", not its grouping's order " + order + "; it stays staged.");
             return true;
         });
+    }
+
+    /**
+     * Removes each accepted result that none of its test's options can store: text
+     * that is none of its answers, or a number or text where the test takes the
+     * other. The staged row stays in review, held as an unknown result value, so
+     * the value is mapped on the analyzer's mapping instead of an option being
+     * chosen for it.
+     */
+    private void holdValuesThatFitNoOption(List<AnalyzerResultItem> actionableResults, String sysUserId) {
+        List<AnalyzerResultItem> held = actionableResults.stream()
+                .filter(item -> item.getIsAccepted() && !GenericValidator.isBlankOrNull(item.getTestId()))
+                .filter(this::fitsNoOption).toList();
+        actionableResults.removeAll(held);
+        for (AnalyzerResultItem item : held) {
+            AnalyzerResults stagedRow = analyzerResultsService.get(item.getId());
+            stagedRow.setReadOnly(true);
+            stagedRow.setImportIssueReason(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE);
+            stagedRow.setSysUserId(sysUserId);
+            analyzerResultsService.update(stagedRow);
+            LogEvent.logWarn(this.getClass().getSimpleName(), "holdValuesThatFitNoOption", "holding analyzer result "
+                    + item.getId() + " for test " + item.getTestId() + ": its value fits none of the test's options");
+        }
     }
 
     // ---------------------------------------------------------------
@@ -833,8 +912,8 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
 
         Patient patient = sampleHumanService.getPatientForSample(sample);
         createAndAddItems_Analysis_Results(groupedAnalyzerResultItems, analysisList, resultList,
-                resultToUserSelectionMap, noteList, sampleGrouping.skippedResultIds, patient, sysUserId);
-        recordResultsOnOrder(sample, resultList, false, sysUserId);
+                resultToUserSelectionMap, noteList, sampleGrouping, patient, sysUserId);
+        recordResultsOnOrder(sampleGrouping, sample, resultList, false, sysUserId);
 
         SampleItem sampleItem = getOrCreateSampleItem(groupedAnalyzerResultItems, sample, sysUserId);
 
@@ -909,8 +988,8 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
 
         Patient patient = sampleHumanService.getPatientForSample(sample);
         createAndAddItems_Analysis_Results(groupedAnalyzerResultItems, analysisList, resultList,
-                resultToUserSelectionMap, noteList, sampleGrouping.skippedResultIds, patient, sysUserId);
-        recordResultsOnOrder(sample, resultList, true, sysUserId);
+                resultToUserSelectionMap, noteList, sampleGrouping, patient, sysUserId);
+        recordResultsOnOrder(sampleGrouping, sample, resultList, true, sysUserId);
 
         sampleGrouping.sample = sample;
         sampleGrouping.sampleItem = sampleItem;
@@ -966,6 +1045,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                 }
                 analysis.setSampleItem(newAnalysisSampleItem);
             } else {
+                keepStoredState(sampleGrouping, analysis);
                 if (existingAnalysisSampleItem == null) {
                     existingAnalysisSampleItem = analysis.getSampleItem();
                     existingAnalysisSampleItem.setSysUserId(sysUserId);
@@ -976,14 +1056,14 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             analysis.setSysUserId(sysUserId);
             analysisList.add(analysis);
 
-            Result result = getResult(analysis, patient, resultItem, sysUserId);
+            Result result = getResult(analysis, patient, resultItem, sampleGrouping, sysUserId);
             resultToUserSelectionMap.put(result, resultItem.getReflexSelectionId());
 
             resultList.add(result);
 
             noteList.add(notesFor(analysis, resultItem, sysUserId));
         }
-        recordResultsOnOrder(sample, resultList, true, sysUserId);
+        recordResultsOnOrder(sampleGrouping, sample, resultList, true, sysUserId);
 
         SampleItem sampleItem = newAnalysisSampleItem != null ? newAnalysisSampleItem : existingAnalysisSampleItem;
         sampleGrouping.sample = sample;
@@ -1036,13 +1116,15 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
     /**
      * Marks an existing order as updated by a grouping that saves results on it.
      * The order is a managed entity, so any change to it is written at commit even
-     * when the grouping is then discarded because every result was skipped.
+     * when the grouping is then discarded because every result was skipped. The
+     * grouping keeps the order as stored before, so the save audits the change.
      */
-    private void recordResultsOnOrder(Sample sample, List<Result> resultList, boolean startEnteredOrder,
-            String sysUserId) {
+    private void recordResultsOnOrder(SampleGrouping grouping, Sample sample, List<Result> resultList,
+            boolean startEnteredOrder, String sysUserId) {
         if (resultList.isEmpty()) {
             return;
         }
+        grouping.storedSample = sampleService.getStoredCopy(sample.getId());
         if (startEnteredOrder && statusService.getStatusID(OrderStatus.Entered).equals(sample.getStatusId())) {
             sample.setStatusId(statusService.getStatusID(OrderStatus.Started));
         }
@@ -1077,7 +1159,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
 
         Patient patient = PatientUtil.getUnknownPatient();
         createAndAddItems_Analysis_Results(groupedAnalyzerResultItems, analysisList, resultList,
-                resultToUserSelectionMap, noteList, sampleGrouping.skippedResultIds, patient, sysUserId);
+                resultToUserSelectionMap, noteList, sampleGrouping, patient, sysUserId);
 
         addSampleTypeToSampleItem(sampleItem, analysisList, sample.getAccessionNumber(), groupedAnalyzerResultItems);
 
@@ -1103,7 +1185,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
 
     private void createAndAddItems_Analysis_Results(List<AnalyzerResultItem> groupedAnalyzerResultItems,
             List<Analysis> analysisList, List<Result> resultList, Map<Result, String> resultToUserSelectionMap,
-            List<List<Note>> noteList, List<String> skippedResultIds, Patient patient, String sysUserId) {
+            List<List<Note>> noteList, SampleGrouping grouping, Patient patient, String sysUserId) {
 
         for (AnalyzerResultItem resultItem : groupedAnalyzerResultItems) {
             Analysis analysis = getExistingAnalysis(resultItem);
@@ -1119,12 +1201,13 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                     LogEvent.logWarn(this.getClass().getSimpleName(), "persistAnalyzerResults",
                             "Analyzer result skipped: no analysis created for test id " + resultItem.getTestId()
                                     + " because its lab unit is inactive (OGC-189).");
-                    skippedResultIds.add(resultItem.getId());
+                    grouping.skippedResultIds.add(resultItem.getId());
                     continue;
                 }
                 analysis = new Analysis();
                 populateAnalysis(resultItem, analysis, test);
             } else {
+                keepStoredState(grouping, analysis);
                 String statusId = statusService
                         .getStatusID(resultItem.getIsAccepted() ? AnalysisStatus.TechnicalAcceptance
                                 : AnalysisStatus.TechnicalRejected);
@@ -1136,7 +1219,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             analysis.setSysUserId(sysUserId);
             analysisList.add(analysis);
 
-            Result result = getResult(analysis, patient, resultItem, sysUserId);
+            Result result = getResult(analysis, patient, resultItem, grouping, sysUserId);
             resultList.add(result);
             resultToUserSelectionMap.put(result, resultItem.getReflexSelectionId());
             noteList.add(notesFor(analysis, resultItem, sysUserId));
@@ -1144,16 +1227,19 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
     }
 
     /**
-     * The existing Result bound to the given component (null = PRIMARY), preferring
-     * the last match to preserve prior single-component behavior. Null when none of
-     * the analysis's results belongs to that component.
+     * The existing Result bound to the given component, preferring the last match
+     * to preserve prior single-component behavior. Null when none of the analysis's
+     * results belongs to that component. A main row (null) names no component; its
+     * result is stored on no component or on the test's primary one, the rows
+     * {@link #filterTestResultsByComponent} binds it to (OGC-1667: a later reading
+     * added a second main result instead of replacing the first).
      */
     private Result findResultForComponent(List<Result> resultList, String componentId) {
         Result match = null;
         for (Result candidate : resultList) {
             String candidateComponentId = candidate.getTestResult() == null ? null
                     : candidate.getTestResult().getComponentId();
-            if (componentId == null ? candidateComponentId == null : componentId.equals(candidateComponentId)) {
+            if (componentId == null ? onMainRecord(candidateComponentId) : componentId.equals(candidateComponentId)) {
                 match = candidate;
             }
         }
@@ -1176,7 +1262,17 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                 : null;
     }
 
-    private Result getResult(Analysis analysis, Patient patient, AnalyzerResultItem resultItem, String sysUserId) {
+    /**
+     * Keeps the analysis as stored before this save changes it, so its audit
+     * records the change. The first time only: by the next result of the test it
+     * already holds this save's changes.
+     */
+    private void keepStoredState(SampleGrouping grouping, Analysis analysis) {
+        grouping.storedAnalyses.computeIfAbsent(analysis.getId(), analysisService::getStoredCopy);
+    }
+
+    private Result getResult(Analysis analysis, Patient patient, AnalyzerResultItem resultItem, SampleGrouping grouping,
+            String sysUserId) {
         Result result = null;
 
         if (analysis.getId() != null) {
@@ -1186,6 +1282,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
             // one — otherwise multiplex components sharing an analysis clobber each other.
             result = findResultForComponent(resultList, resultItem.getComponentId());
             if (result != null) {
+                grouping.storedResults.computeIfAbsent(result.getId(), resultService::getStoredCopy);
                 String resultValue = resultItem.getIsRejected() ? REJECT_VALUE : resultItem.getResult();
                 TestResult resolvedTestResult = getTestResultForResult(resultItem);
                 result.setTestResult(resolvedTestResult);
@@ -1290,45 +1387,50 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
         }
     }
 
+    /**
+     * The option a result is stored on. A result staged as an answer takes the
+     * answer whose id it carries. Any other result takes an option of its own kind:
+     * text one that takes text, a number one that takes a number. A staged row is a
+     * number unless its type says text. Null when its test has no such option. A
+     * value is never read as an answer, by its text or by its digits; the
+     * analyzer's mapping names the answer.
+     */
     TestResult getTestResultForResult(AnalyzerResultItem resultItem) {
-        List<TestResult> all = testResultService.getActiveTestResultsByTest(resultItem.getTestId());
+        return optionFor(resultItem, testResultService.getActiveTestResultsByTest(resultItem.getTestId()));
+    }
+
+    private TestResult optionFor(AnalyzerResultItem resultItem, List<TestResult> all) {
         if (all == null || all.isEmpty()) {
             return null;
         }
         // OGC-1129: bind to the test_result rows of the resolved component so the
         // created Result carries the component (null = PRIMARY, today's behavior).
         List<TestResult> candidates = filterTestResultsByComponent(all, resultItem.getComponentId());
-        boolean hasDictCandidates = candidates.stream().anyMatch(c -> "D".equals(c.getTestResultType()));
-        if (hasDictCandidates) {
-            // Another component of the test can offer the same answer, so the answer is
-            // matched among this record's own options, never test-wide.
-            TestResult testResult = null;
-            if (StringUtil.isInteger(resultItem.getResult())) {
-                String answer = resultItem.getResult().trim();
-                testResult = candidates.stream()
-                        .filter(candidate -> DICTIONARY_OPTION_TYPES.contains(candidate.getTestResultType())
-                                && answer.equals(candidate.getValue()))
-                        .findFirst().orElse(null);
-            }
-            if (testResult == null && !StringUtil.isInteger(resultItem.getResult())) {
-                String desired = resultItem.getResult().trim();
-                for (TestResult candidate : candidates) {
-                    if (!"D".equals(candidate.getTestResultType())) {
-                        continue;
-                    }
-                    Dictionary dict = dictionaryService.get(candidate.getValue());
-                    if (dict != null && dict.getDictEntry() != null
-                            && desired.equalsIgnoreCase(dict.getDictEntry().trim())) {
-                        testResult = candidate;
-                        break;
-                    }
-                }
-            }
-            if (testResult != null) {
-                return testResult;
-            }
+        if (resultItem.getIsRejected()) {
+            // A rejected result stores no value; its option only ties it to its component.
+            return candidates.get(0);
         }
-        return candidates.get(0);
+        if (!ResultType.isDictionaryVariant(resultItem.getTestResultType())) {
+            boolean text = ResultType.isTextOnlyVariant(resultItem.getTestResultType());
+            return candidates.stream().filter(
+                    candidate -> !isAnswer(candidate) && text != ResultType.isNumeric(candidate.getTestResultType()))
+                    .findFirst().orElse(null);
+        }
+        String answer = resultItem.getResult() == null ? "" : resultItem.getResult().trim();
+        // Another component of the test can offer the same answer, so the answer is
+        // matched among this record's own options, never test-wide.
+        return candidates.stream().filter(candidate -> isAnswer(candidate) && answer.equals(candidate.getValue()))
+                .findFirst().orElse(null);
+    }
+
+    private static boolean isAnswer(TestResult option) {
+        return ResultType.isDictionaryVariant(option.getTestResultType());
+    }
+
+    /** Whether the test has options and the result's value fits none of them. */
+    private boolean fitsNoOption(AnalyzerResultItem item) {
+        List<TestResult> options = testResultService.getActiveTestResultsByTest(item.getTestId());
+        return options != null && !options.isEmpty() && optionFor(item, options) == null;
     }
 
     /**

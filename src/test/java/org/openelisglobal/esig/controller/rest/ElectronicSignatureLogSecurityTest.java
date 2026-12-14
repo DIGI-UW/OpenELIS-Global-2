@@ -1,5 +1,6 @@
 package org.openelisglobal.esig.controller.rest;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -16,7 +17,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.Timestamp;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -28,6 +31,7 @@ import org.openelisglobal.esig.valueholder.SignatureMeaning;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.security.SecuritySliceMockMvcTest;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.testsupport.PdfText;
 import org.openelisglobal.testsupport.SliceSecurityConfig;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.context.MessageSource;
@@ -154,13 +158,25 @@ public class ElectronicSignatureLogSecurityTest extends SecuritySliceMockMvcTest
                 .andReturn().getResponse().getContentAsString();
 
         String[] lines = csv.strip().split("\\R");
-        assertTrue("Header row should lead the file", lines[0].equals("Signed At,Signer,Action,Subject,Reason"));
-        assertTrue("Should have exactly header + 2 data rows, got " + lines.length, lines.length == 3);
+        assertEquals("Signed At (" + ZoneId.systemDefault().getId() + "),Signer,Action,Subject,Reason", lines[0]);
+        assertEquals("header + 4 data rows", 5, lines.length);
         assertTrue("First row should carry the rejection with quoted comma reason",
                 lines[1].contains("Jane Supervisor") && lines[1].contains("Rejected")
-                        && lines[1].contains("QC_RESULT #42") && lines[1].contains("\"Hemolyzed, recollect\""));
+                        && lines[1].contains("QC result 42") && lines[1].contains("\"Hemolyzed, recollect\""));
         assertTrue("Second row should guard the formula-injection reason", lines[2].contains("John Tech")
                 && lines[2].contains("Validated & Released") && lines[2].contains("'=cmd"));
+        assertEquals("2026-06-13 08:00:00,John Tech,Modified,Result: Glucose on DEV0126000001,", lines[3]);
+        assertEquals("2026-06-12 07:00:00,Ama Kila,Reviewed,Validation batch: 3 results on DEV0126000001,", lines[4]);
+    }
+
+    @Test
+    public void theLogNamesEachSubjectAndAction() throws Exception {
+        stubSignatures();
+
+        mockMvc.perform(get(LOG_URL).with(user("qaofficer").authorities(new SimpleGrantedAuthority("qa.view.qms"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].subject").value("QC result 42"))
+                .andExpect(jsonPath("$.items[2].subject").value("Result: Glucose on DEV0126000001"))
+                .andExpect(jsonPath("$.items[3].signatureMeaning").value("REVIEWED"));
     }
 
     @Test
@@ -199,10 +215,15 @@ public class ElectronicSignatureLogSecurityTest extends SecuritySliceMockMvcTest
 
         assertTrue("PDF body should not be empty", pdf.length > 0);
         assertTrue("Body should start with the PDF magic bytes", new String(pdf, 0, 5).equals("%PDF-"));
+        String text = PdfText.of(pdf).replaceAll("\\s", "");
+        assertTrue(text, text.contains("SignedAt") && text.contains("(" + ZoneId.systemDefault().getId() + ")"));
+        assertTrue(text, text.contains("Validationbatch:3resultsonDEV0126000001"));
+        assertTrue(text, text.contains("Reviewed"));
     }
 
     private void stubSignatures() {
         ElectronicSignature rejected = new ElectronicSignature();
+        rejected.setId(1L);
         rejected.setSignedAt(Timestamp.valueOf("2026-06-15 10:30:00"));
         rejected.setSignerNamePrinted("Jane Supervisor");
         rejected.setSignatureMeaning(SignatureMeaning.REJECTED);
@@ -211,6 +232,7 @@ public class ElectronicSignatureLogSecurityTest extends SecuritySliceMockMvcTest
         rejected.setRejectionReason("Hemolyzed, recollect");
 
         ElectronicSignature validated = new ElectronicSignature();
+        validated.setId(2L);
         validated.setSignedAt(Timestamp.valueOf("2026-06-14 09:00:00"));
         validated.setSignerNamePrinted("John Tech");
         validated.setSignatureMeaning(SignatureMeaning.VALIDATED_AND_RELEASED);
@@ -218,9 +240,29 @@ public class ElectronicSignatureLogSecurityTest extends SecuritySliceMockMvcTest
         validated.setRecordId(Long.valueOf(7L));
         validated.setRejectionReason("=cmd");
 
+        ElectronicSignature modified = new ElectronicSignature();
+        modified.setId(3L);
+        modified.setSignedAt(Timestamp.valueOf("2026-06-13 08:00:00"));
+        modified.setSignerNamePrinted("John Tech");
+        modified.setSignatureMeaning(SignatureMeaning.MODIFIED);
+        modified.setRecordType("RESULT");
+        modified.setRecordId(Long.valueOf(9L));
+
+        ElectronicSignature reviewed = new ElectronicSignature();
+        reviewed.setId(4L);
+        reviewed.setSignedAt(Timestamp.valueOf("2026-06-12 07:00:00"));
+        reviewed.setSignerNamePrinted("Ama Kila");
+        reviewed.setSignatureMeaning(SignatureMeaning.REVIEWED);
+        reviewed.setRecordType("VALIDATION_BATCH");
+        reviewed.setRecordId(Long.valueOf(9L));
+
+        List<ElectronicSignature> signatures = List.of(rejected, validated, modified, reviewed);
         ElectronicSignatureService service = webApplicationContext.getBean(ElectronicSignatureService.class);
         when(service.searchSignatures(any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
-                .thenReturn(List.of(rejected, validated));
+                .thenReturn(signatures);
+        when(service.describeSubjects(signatures))
+                .thenReturn(Map.of(1L, "QC result 42", 2L, "Validation batch: Lead on DEV0126000001", 3L,
+                        "Result: Glucose on DEV0126000001", 4L, "Validation batch: 3 results on DEV0126000001"));
     }
 
     @Configuration

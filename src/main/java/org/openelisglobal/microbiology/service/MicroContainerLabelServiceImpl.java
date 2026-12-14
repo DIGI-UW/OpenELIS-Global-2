@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology.service;
 import java.io.ByteArrayOutputStream;
 import java.util.regex.Pattern;
 import org.openelisglobal.labelpreset.service.LabelPresetService;
+import org.openelisglobal.labelpreset.valueholder.BarcodeType;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.form.MicroContainerLabelForm;
 import org.openpdf.text.*;
@@ -102,20 +103,10 @@ public class MicroContainerLabelServiceImpl implements MicroContainerLabelServic
             for (int n = 0; n < request.quantity; n++) {
                 if (n > 0)
                     doc.newPage();
-                var format = switch (preset.getBarcodeType()) {
-                case CODE_128 -> com.google.zxing.BarcodeFormat.CODE_128;
-                case QR -> com.google.zxing.BarcodeFormat.QR_CODE;
-                case DATAMATRIX -> com.google.zxing.BarcodeFormat.DATA_MATRIX;
-                };
-                boolean linear = format == com.google.zxing.BarcodeFormat.CODE_128;
-                var matrix = new com.google.zxing.MultiFormatWriter().encode(code, format, 600, linear ? 200 : 600);
-                var imageBytes = new ByteArrayOutputStream();
-                com.google.zxing.client.j2se.MatrixToImageWriter.writeToStream(matrix, "PNG", imageBytes);
-                var image = Image.getInstance(imageBytes.toByteArray());
-                float symbolSize = Math.min(height - 6, width * .45f);
-                image.scaleToFit(linear ? width - 6 : symbolSize, linear ? height / 2 : symbolSize);
-                image.setAbsolutePosition(3, 3);
-                writer.getDirectContent().addImage(image);
+                boolean linear = preset.getBarcodeType() == BarcodeType.CODE_128;
+                writer.getDirectContent().addImage(
+                        MicroContainerLabelSymbol.of(code, preset.getBarcodeType(), width, height).getImage());
+                float symbolSize = MicroContainerLabelSymbol.squareSize(width, height);
                 var text = new StringBuilder(c.accessionNumber).append("\n").append(request.kind);
                 for (var field : preset.getFields()) {
                     var key = org.openelisglobal.labelpreset.valueholder.LabelFieldKey.fromKey(field.getFieldKey());

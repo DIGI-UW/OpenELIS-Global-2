@@ -73,6 +73,15 @@ public class MicrobiologyQualificationDataService {
         return new WorklistDataset(normalizedRunKey, List.copyOf(scenarioKeys), List.copyOf(caseIds));
     }
 
+    public MicroIsolate identifiedIsolate(String caseId, String label, String organismId, String performedBy) {
+        MicroIsolate isolate = isolateService.createIsolate(caseId, label, "Gram negative rods",
+                "Qualification colonies " + label, MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, performedBy);
+        isolateService.updateIdentification(isolate.getId(), organismId, "Qualification organism " + label,
+                MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                "MALDI_TOF", new BigDecimal("99.5"), performedBy);
+        return isolate;
+    }
+
     public DenseCaseDataset buildDenseCase(String runKey, String performedBy) {
         requireEnabled();
         String normalizedRunKey = requireRunKey(runKey);
@@ -86,12 +95,8 @@ public class MicrobiologyQualificationDataService {
         List<String> isolateIds = new ArrayList<>(DENSE_ISOLATE_COUNT);
         int readingCount = 0;
         for (int isolateIndex = 1; isolateIndex <= DENSE_ISOLATE_COUNT; isolateIndex++) {
-            MicroIsolate isolate = isolateService.createIsolate(scenario.caseId, "QISO-" + isolateIndex,
-                    "Gram negative rods", "Qualification colonies " + isolateIndex,
-                    MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, performedBy);
-            isolateService.updateIdentification(isolate.getId(), scenario.organismId,
-                    "Qualification organism " + isolateIndex, MicroIsolateSignificance.CLINICALLY_SIGNIFICANT,
-                    MicroIsolateIdentificationStatus.CONFIRMED, "MALDI_TOF", new BigDecimal("99.5"), performedBy);
+            MicroIsolate isolate = identifiedIsolate(scenario.caseId, "QISO-" + isolateIndex, scenario.organismId,
+                    performedBy);
             isolateIds.add(isolate.getId());
             MicroAstRun run = astService.startRun(isolate.getId(), panel.getId(), standard.getId(), performedBy);
             for (int readingIndex = 0; readingIndex < READINGS_PER_ISOLATE; readingIndex++) {

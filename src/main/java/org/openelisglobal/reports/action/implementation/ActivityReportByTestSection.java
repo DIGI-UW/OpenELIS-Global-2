@@ -61,18 +61,8 @@ public class ActivityReportByTestSection extends ActivityReport implements IRepo
 
         List<Result> resultList = ResultServiceImpl.getResultsInTimePeriodInTestSection(dateRange.getLowDate(),
                 dateRange.getHighDate(), unitSelection.getSelection());
-        ArrayList<ActivityReportBean> rawResults = new ArrayList<>(resultList.size());
+        List<ActivityReportBean> rawResults = new ArrayList<>(createActivityReportBeans(resultList, true));
         testsResults = new ArrayList<>();
-
-        String currentAnalysisId = "-1";
-        for (Result result : resultList) {
-            if (result.getAnalysis() != null && result.getAnalysis().getId() != null) {
-                if (!currentAnalysisId.equals(result.getAnalysis().getId())) {
-                    rawResults.add(createActivityReportBean(result, true));
-                    currentAnalysisId = result.getAnalysis().getId();
-                }
-            }
-        }
 
         Collections.sort(rawResults, new Comparator<ActivityReportBean>() {
             @Override

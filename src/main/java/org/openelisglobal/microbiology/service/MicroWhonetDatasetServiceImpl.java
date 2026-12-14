@@ -49,6 +49,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService {
+    private static final Comparator<String> LENGTH_THEN_TEXT = Comparator.comparingInt(String::length)
+            .thenComparing(Comparator.naturalOrder());
 
     private static final String ALL = "ALL";
     private static final String NONE = "NONE";
@@ -408,6 +410,8 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         if (cases.isEmpty()) {
             return new Population(List.of(), Map.of(), List.of(), Map.of(), Map.of());
         }
+        Set<String> eqa = Set.copyOf(surveillance.eqaCaseIds(cases.stream().map(MicroCase::getId).toList()));
+        cases = cases.stream().filter(c -> !eqa.contains(c.getId())).toList();
         var metadata = surveillance.contexts(cases.stream().map(MicroCase::getId).toList()).stream()
                 .collect(Collectors.toMap(v -> (String) v[0], Function.identity()));
         Set<String> tracks = java.util.Arrays.stream(reportingTracks.split(",")).map(String::trim)
@@ -568,10 +572,13 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     private List<Candidate> deduplicate(List<Candidate> candidates, NormalizedQuery query, AstData astData,
             int windowDays) {
         String basis = NONE.equals(query.dedup) ? COLLECTION_DATE : query.dedupBasis;
-        List<Candidate> sorted = candidates.stream()
-                .sorted(Comparator.comparing((Candidate value) -> dedupTimestamp(value, basis))
-                        .thenComparing(value -> value.microCase.getId()).thenComparing(value -> value.isolate.getId()))
-                .toList();
+        List<Candidate> sorted = candidates.stream().sorted(Comparator
+                .comparing((Candidate value) -> dedupTimestamp(value, basis))
+                .thenComparing(value -> hasText(value.context.accessionNumber) ? value.context.accessionNumber : null,
+                        Comparator.nullsLast(LENGTH_THEN_TEXT))
+                .thenComparing(value -> value.context.specimenNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(value -> value.microCase.getCreatedAt(), Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(value -> value.isolate.getIsolateLabel(), LENGTH_THEN_TEXT)).toList();
         if (NONE.equals(query.dedup)) {
             return sorted;
         }
@@ -661,6 +668,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         context.collectionDate = source == null || source.collectionDate() == null ? ""
                 : source.collectionDate().toLocalDateTime().toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE);
         context.collectionTimestamp = source == null ? null : source.collectionDate();
+        context.specimenNumber = source == null ? null : specimenNumber(source.sortOrder());
         context.specimenTypeId = source == null ? "" : safe(source.specimenTypeId());
         context.specimenTypeLabel = source == null ? "" : safe(source.specimenTypeLabel());
         context.specimenType = source == null ? "" : safe(source.specimenTypeCode());
@@ -776,6 +784,14 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         return values.getOrDefault(key, List.of());
     }
 
+    private static Integer specimenNumber(String sortOrder) {
+        try {
+            return sortOrder == null ? null : Integer.valueOf(sortOrder.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private boolean hasText(String value) {
         return value != null && !value.trim().isEmpty();
     }
@@ -827,6 +843,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         private String enteredDate;
         private String collectionDate;
         private Timestamp collectionTimestamp;
+        private Integer specimenNumber;
         private String specimenTypeId;
         private String specimenTypeLabel;
         private String specimenType;

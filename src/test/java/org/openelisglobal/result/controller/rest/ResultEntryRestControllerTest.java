@@ -1331,6 +1331,21 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void save_sameInterpretationTwice_keepsOneNote() throws Exception {
+        String extras = "\"note\":\"\",\"interpretation\":\"Fasting glucose within the reference range.\"";
+        for (String value : new String[] { "90.0", "91.0" }) {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBodyWithExtras("1", "3", "1", value, currentToken("1"), extras)).session(session))
+                    .andExpect(status().isOk());
+        }
+
+        Integer notes = jdbc.queryForObject("SELECT count(*) FROM clinlims.note WHERE reference_id = 1"
+                + " AND note_type = 'E' AND subject = 'Interpretation'"
+                + " AND text = 'Fasting glucose within the reference range.'", Integer.class);
+        assertEquals(Integer.valueOf(1), notes);
+    }
+
+    @Test
     public void labUnitDomain_mapsFromTestSectionColumn() {
         // FR-M1 foundation: the OGC-1020 test_section.domain column round-trips
         // through the hbm mapping; unset rows default CLINICAL.

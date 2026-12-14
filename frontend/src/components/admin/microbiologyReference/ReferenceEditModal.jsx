@@ -198,7 +198,10 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
         secondaryButtonText={intl.formatMessage({ id: "button.cancel" })}
         onRequestSubmit={save}
         onRequestClose={onClose}
-        primaryButtonDisabled={saving}
+        primaryButtonDisabled={
+          saving ||
+          fields.some((f) => f.required && !String(draft[f.key] ?? "").trim())
+        }
       />
     </>
   );

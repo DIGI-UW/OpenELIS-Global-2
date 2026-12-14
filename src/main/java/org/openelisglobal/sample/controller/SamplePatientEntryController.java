@@ -304,6 +304,11 @@ public class SamplePatientEntryController extends BaseSampleEntryController {
             setupForm(form, request, "");
             request.setAttribute(ALLOW_EDITS_KEY, "false");
             return findForward(FWD_FAIL_INSERT, form);
+        } catch (IllegalArgumentException e) {
+            result.reject("order.save.refused", e.getMessage());
+            saveErrors(result);
+            setupForm(form, request, "");
+            return findForward(FWD_FAIL_INSERT, form);
         }
 
         redirectAttributes.addFlashAttribute(FWD_SUCCESS, true);

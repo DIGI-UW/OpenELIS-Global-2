@@ -8,10 +8,12 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
@@ -609,16 +611,17 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
                 // original value did not.
                 List<ResultSet> alertable = new ArrayList<>(actionDataSet.getNewResults());
                 alertable.addAll(actionDataSet.getModifiedResults());
+                Set<String> raised = new HashSet<>();
                 alertable.forEach(rs -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }
                 });
                 actionDataSet.getCalculatedResults().forEach(calculated -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }

@@ -3,6 +3,7 @@ package org.openelisglobal.compliance.service;
 import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.service.BaseObjectService;
+import org.openelisglobal.compliance.form.ComplianceStandardListQuery;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard.ComplianceStandardStatus;
 
@@ -27,8 +28,14 @@ public interface ComplianceStandardService extends BaseObjectService<ComplianceS
      */
     ComplianceStandard getByRegulationNumberAndName(String regulationNumber, String name);
 
-    /** Get paginated list of standards. */
-    List<ComplianceStandard> getPageOfStandards(int startingRecNo);
+    /**
+     * One page of the standards list: the standards that match the query's search
+     * and filters, in its sort order.
+     */
+    List<ComplianceStandard> getPageOfStandards(ComplianceStandardListQuery query);
+
+    /** Each sample type a standard declares, once, in alphabetical order. */
+    List<String> getDistinctSampleTypes();
 
     /** Search standards by multiple criteria. */
     List<ComplianceStandard> searchStandards(String name, String issuingBody, String regulationNumber,

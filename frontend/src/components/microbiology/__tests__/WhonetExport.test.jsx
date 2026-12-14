@@ -341,6 +341,33 @@ describe("WhonetExport", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps Generate off and says why while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      renderExport(createService());
+      const generate = await screen.findByRole("button", {
+        name: "Generate CSV",
+      });
+      expect(generate).toBeDisabled();
+      expect(
+        screen.getByText("Working offline; refresh when network returns."),
+      ).toBeInTheDocument();
+
+      onLine.mockReturnValue(true);
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(generate).toBeEnabled();
+      expect(
+        screen.queryByText("Working offline; refresh when network returns."),
+      ).not.toBeInTheDocument();
+    } finally {
+      onLine.mockRestore();
+    }
+  });
+
   it("downloads the generated CSV through an intentional user action", async () => {
     const user = userEvent.setup();
     const service = createService({

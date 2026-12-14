@@ -39,9 +39,9 @@ export default function SlideOverNotifications(props) {
   const intialSubscriptionState = async () => {
     try {
       const res = await getFromOpenElisServerV2("/rest/notification/pnconfig");
-      const reg = await navigator.serviceWorker.ready;
-      const subscription = await reg.pushManager.getSubscription();
-      if (!subscription && !res?.pf_endpoint) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const subscription = reg ? await reg.pushManager.getSubscription() : null;
+      if (!subscription && !res?.pfEndpoint) {
         setSubscriptionState("NotSubscribed");
         console.log("NotSubscribed");
       } else if (subscription?.endpoint === res?.pfEndpoint) {

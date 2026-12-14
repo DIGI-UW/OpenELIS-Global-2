@@ -3,6 +3,7 @@ import { useHistory, useLocation } from "react-router-dom";
 import { ProgressIndicator, ProgressStep } from "@carbon/react";
 import { useIntl } from "react-intl";
 import { useOrderContext } from "./OrderContext";
+import { orderStepLocation } from "./useNewOrderReset";
 
 /**
  * OrderStepper - Progress indicator for the order workflow (FR-A12).
@@ -112,6 +113,8 @@ const OrderStepper = ({
     stepProgress,
     progress,
     sampleCheckEnabled,
+    orderSession,
+    isDirty,
   } = useOrderContext();
 
   const resolvedSteps =
@@ -171,9 +174,19 @@ const OrderStepper = ({
     return null;
   };
 
+  /**
+   * Enter Order behind the open step on an order not saved yet. Carbon draws
+   * every step before the open one as done, so this one is flagged instead.
+   */
+  const leftUnsaved = (step, index) =>
+    step.key === "enter" && index < activeStep && !isStepComplete(step.key);
+
   const secondaryLabel = (step, index) => {
     if (progress?.status === "CANCELLED") {
       return intl.formatMessage({ id: "order.status.cancelled" });
+    }
+    if (leftUnsaved(step, index) && isDirty) {
+      return intl.formatMessage({ id: "order.saveStatus.unsaved" });
     }
     if (isStepComplete(step.key)) {
       const time = completedAt(step.key);
@@ -191,9 +204,12 @@ const OrderStepper = ({
     if (onStepClick) {
       onStepClick(stepIndex);
     } else {
-      const path = resolvedSteps[stepIndex].path;
       history.push(
-        labNumber ? `${path}?order=${encodeURIComponent(labNumber)}` : path,
+        orderStepLocation(
+          resolvedSteps[stepIndex].path,
+          labNumber,
+          orderSession,
+        ),
       );
     }
   };
@@ -210,6 +226,7 @@ const OrderStepper = ({
           key={step.path}
           data-testid={`order-step-${step.key}`}
           complete={isStepComplete(step.key)}
+          invalid={leftUnsaved(step, index)}
           label={intl.formatMessage({ id: step.label })}
           secondaryLabel={secondaryLabel(step, index)}
         />

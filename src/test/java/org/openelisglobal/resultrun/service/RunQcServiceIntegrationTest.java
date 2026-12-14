@@ -190,6 +190,18 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void anUnjudgedControlDoesNotPassOrHold() {
+        QCResult control = analyzerControl(OTHER_TEST, "50");
+
+        assertNull(control.getRunVerdict());
+        assertTrue(runQcService.heldTestIds(run.getId()).isEmpty());
+        assertEquals(RunTestVerdict.NOT_EVALUATED, runQcService.testVerdicts(run.getId()).get(OTHER_TEST));
+        assertEquals("NOT_EVALUATED", runQcService.qcBlock(run.getId()).overall());
+        assertEquals(ResultRunState.OPEN, resultRunService.get(run.getId()).getState());
+        assertEquals(List.of(ResultRunEvent.CONTROL_RECORDED), events());
+    }
+
+    @Test
     public void aLaterPassingControlDoesNotClearTheHold() {
         analyzerControl(TEST, "120");
         analyzerControl(TEST, "101");
@@ -948,6 +960,30 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
                 decision.getNceId());
         assertTrue(description, description.contains("Failing blank: Result = 0.9 (threshold 0.5)."));
         assertFalse(description, description.contains("Failing control"));
+    }
+
+    /**
+     * FR-G3 (OGC-1735): Validation reads the reagent lot recorded on the run a
+     * result came from, and names none for a run that has no lot.
+     */
+    @Test
+    public void validationReadsTheReagentLotOfTheRunAResultCameFrom() {
+        Analysis stored = storedResultOf(TEST);
+        analyzerControl(TEST, "100");
+        assertNull(runQcService.qcOfAnalyses(List.of(stored.getId())).get(stored.getId()).reagentLot());
+
+        jdbc.update("INSERT INTO clinlims.inventory_item (id, code, fhir_uuid, name, units, is_active)"
+                + " VALUES (97794, 'RUNQC_GLU', gen_random_uuid(), 'Run QC glucose reagent', 'units', 'Y')");
+        jdbc.update("INSERT INTO clinlims.inventory_lot (id, fhir_uuid, inventory_item_id, lot_number,"
+                + " expiration_date, receipt_date, initial_quantity, current_quantity, qc_status, status, version,"
+                + " last_updated) VALUES (97795, gen_random_uuid(), 97794, 'GL26114', CURRENT_DATE + 30, NOW(), 10,"
+                + " 10, 'PASSED', 'ACTIVE', 0, NOW())");
+        jdbc.update("UPDATE clinlims.result_run SET reagent_lot_id = 97795 WHERE id = ?", run.getId());
+        entityManager.clear();
+
+        RunQcFact fact = runQcService.qcOfAnalyses(List.of(stored.getId())).get(stored.getId());
+        assertEquals("GL26114", fact.reagentLot());
+        assertEquals(run.getId(), fact.runId());
     }
 
     /**

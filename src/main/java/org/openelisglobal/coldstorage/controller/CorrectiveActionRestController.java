@@ -141,6 +141,15 @@ public class CorrectiveActionRestController extends BaseRestController {
                 return ResponseEntity.notFound().build();
             }
 
+            CorrectiveActionStatus newStatus = null;
+            if (request.getStatus() != null && !request.getStatus().isEmpty()) {
+                newStatus = CorrectiveActionStatus.valueOf(request.getStatus());
+                if (newStatus == CorrectiveActionStatus.COMPLETED || newStatus == CorrectiveActionStatus.RETRACTED) {
+                    throw new IllegalArgumentException(
+                            "Use the /complete or /retract endpoint to set status to " + newStatus);
+                }
+            }
+
             Integer actingUserId = resolveActingUserId(httpRequest);
 
             if (request.getDescription() != null && !request.getDescription().isEmpty()) {
@@ -148,14 +157,13 @@ public class CorrectiveActionRestController extends BaseRestController {
                         actingUserId);
             }
 
-            if (request.getStatus() != null && !request.getStatus().isEmpty()) {
-                CorrectiveActionStatus newStatus = CorrectiveActionStatus.valueOf(request.getStatus());
+            if (newStatus != null) {
                 action = correctiveActionService.updateCorrectiveActionStatus(id, newStatus, actingUserId);
             }
 
             return ResponseEntity.ok(convertToDTO(action));
         } catch (IllegalArgumentException e) {
-            logger.error("Invalid status: {}", request.getStatus(), e);
+            logger.error("Invalid corrective action update for {}: {}", id, e.getMessage());
             return ResponseEntity.badRequest().build();
         } catch (Exception e) {
             logger.error("Error updating corrective action {}", id, e);

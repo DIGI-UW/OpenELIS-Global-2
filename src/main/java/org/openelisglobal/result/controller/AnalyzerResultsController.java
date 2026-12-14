@@ -391,8 +391,11 @@ public class AnalyzerResultsController extends BaseController {
         }
         resultItem.setCompleteDate(result.getCompleteDateForDisplay());
         resultItem.setLastUpdated(result.getLastupdated());
-        resultItem.setReadOnly((held && !awaitingReview) || result.isReadOnly() || result.getTestId() == null);
-        resultItem.setResult(held && !awaitingReview ? result.getRawResultValue() : getResultForItem(result));
+        boolean readOnlyRow = result.isReadOnly() && (!GenericValidator.isBlankOrNull(result.getImportIssueReason())
+                || result.getIsControl() || analyzerResultsService.isCopyOfAStagedReading(result));
+        resultItem.setReadOnly((held && !awaitingReview) || readOnlyRow || result.getTestId() == null);
+        resultItem.setResult(
+                held && !awaitingReview ? result.getRawResultValue() : getResultForItem(result, readOnlyRow));
         resultItem.setReportingDecimalPlaces(acceptService.reportingDecimalPlacesFor(result));
         resultItem.setTestResultType(result.getResultType());
         resultItem
@@ -669,7 +672,7 @@ public class AnalyzerResultsController extends BaseController {
         }
     }
 
-    private String getResultForItem(AnalyzerResults result) {
+    private String getResultForItem(AnalyzerResults result, boolean readOnlyRow) {
         if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(result.getResultType())) {
             // The review value is submitted for persistence; reporting precision must
             // never change the measurement a reviewer accepts or edits.
@@ -685,7 +688,7 @@ public class AnalyzerResultsController extends BaseController {
 
         // If it's readonly or the selectlist can not be gotten then we want the result
         // otherwise we want the id so the correct selection will be choosen
-        if (result.isReadOnly() || result.getTestId() == null || result.getIsControl()) {
+        if (readOnlyRow || result.getTestId() == null || result.getIsControl()) {
             return dictionaryService.get(result.getResult()).getDictEntry();
         } else {
             return result.getResult();
@@ -868,9 +871,10 @@ public class AnalyzerResultsController extends BaseController {
     // After the accept commits, as Results Entry does: an alert never fails the
     // accept.
     private void evaluateAlerts(List<Result> recorded, String sysUserId) {
+        Set<String> raised = new HashSet<>();
         for (Result result : recorded) {
             try {
-                testAlertEvaluationService.evaluateAndDispatch(result, sysUserId);
+                testAlertEvaluationService.evaluateAndDispatch(result, sysUserId, raised);
             } catch (RuntimeException e) {
                 LogEvent.logError(e);
             }

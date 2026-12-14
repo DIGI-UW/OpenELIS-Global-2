@@ -7,9 +7,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
@@ -473,18 +475,19 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             }
             if (testAlertEvaluationService != null) {
                 String currentUser = getSysUserId(request);
+                Set<String> raised = new HashSet<>();
                 // corrections matter as much as first entries — a modified value
                 // can cross a critical bound (OGC-1022 R3)
                 Stream.concat(dataSet.getNewResults().stream(), dataSet.getModifiedResults().stream()).forEach(rs -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }
                 });
                 dataSet.getCalculatedResults().forEach(calculated -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }

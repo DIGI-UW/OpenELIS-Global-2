@@ -95,10 +95,10 @@ public class SurveillanceDAOImpl implements SurveillanceDAO {
 
     @Override
     public List<Object[]> getActiveOrganisms() {
-        return entityManager
-                .createNativeQuery(
-                        "SELECT id, whonet_code, organism_group FROM clinlims.micro_organism WHERE is_active = 'Y'")
-                .getResultList();
+        return entityManager.createNativeQuery("SELECT o.id, o.whonet_code, o.organism_group,"
+                + " (SELECT max(w.family_code) FROM clinlims.micro_whonet_organism w"
+                + " WHERE w.taxonomic_status = 'C' AND lower(w.whonet_org_code) = lower(o.whonet_code))"
+                + " FROM clinlims.micro_organism o WHERE o.is_active = 'Y'").getResultList();
     }
 
     @Override

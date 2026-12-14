@@ -30,6 +30,20 @@ export const formatMicrobiologyActivityNote = (activity, intl) => {
       // Historical malformed JSON falls back to the stored legacy note.
     }
   }
+  if (
+    ["REQUEST_OWNED", "REQUEST_FULFILLED"].includes(activity?.activityType) &&
+    activity.structuredData
+  ) {
+    try {
+      const { testName, specimen } = JSON.parse(activity.structuredData);
+      if (testName && specimen) {
+        return intl.formatMessage(
+          { id: "microbiology.case.timeline.testOnSpecimen" },
+          { test: testName, specimen },
+        );
+      }
+    } catch {}
+  }
   return activity?.note || "";
 };
 

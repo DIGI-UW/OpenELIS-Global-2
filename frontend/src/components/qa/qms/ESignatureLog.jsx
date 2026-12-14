@@ -22,6 +22,7 @@ import SearchableSelect from "../../common/SearchableSelect";
 import QASimpleTable from "../common/QASimpleTable";
 import QAEmptyState from "../common/QAEmptyState";
 import { lastDays } from "../common/qaDates";
+import { labTimeZone, labWallClock } from "../../utils/labClock";
 import "../common/QAStyles.css";
 
 /**
@@ -38,14 +39,20 @@ const breadcrumbs = [
 ];
 
 const HEADERS = [
-  { key: "signedAt", labelKey: "qc.signature.signedAt" },
+  { key: "signedAt", labelKey: "qa.qms.esigLog.column.signedAtInZone" },
   { key: "signer", labelKey: "qa.qms.esigLog.column.signer" },
   { key: "action", labelKey: "common.action" },
   { key: "subject", labelKey: "qa.qms.esigLog.column.subject" },
   { key: "reason", labelKey: "storage.audit.reason" },
 ];
 
-const MEANINGS = ["AUTHORED", "VALIDATED_AND_RELEASED", "REJECTED"];
+const MEANINGS = [
+  "AUTHORED",
+  "MODIFIED",
+  "REVIEWED",
+  "VALIDATED_AND_RELEASED",
+  "REJECTED",
+];
 
 const SEARCH_DELAY_MS = 300;
 
@@ -176,18 +183,31 @@ const ESignatureLog = () => {
     { id: "", label: allLabel },
     ...MEANINGS.map((m) => ({ id: m, label: meaningLabel(m) })),
   ];
+  const recordTypeLabel = (type) =>
+    intl.formatMessage({ id: `qa.qms.esigLog.recordType.${type}` });
   const recordTypeItems = [
     { id: "", label: allLabel },
-    ...RECORD_TYPES.map((t) => ({ id: t, label: t })),
+    ...RECORD_TYPES.map((t) => ({ id: t, label: recordTypeLabel(t) })),
   ];
   const userOptions = users.map((u) => ({ id: String(u.id), value: u.value }));
 
+  const headers = HEADERS.map((header) =>
+    header.key === "signedAt"
+      ? { ...header, labelValues: { zone: labTimeZone() } }
+      : header,
+  );
   const rows = (data?.items || []).map((item) => ({
     id: String(item.signatureId),
-    signedAt: toLocalIsoDateTime(item.signedAt),
+    signedAt: item.signedAt
+      ? toLocalIsoDateTime(labWallClock(item.signedAt))
+      : "—",
     signer: item.signerNamePrinted || "—",
     action: item.signatureMeaning ? meaningLabel(item.signatureMeaning) : "—",
-    subject: item.recordType ? `${item.recordType} #${item.recordId}` : "—",
+    subject:
+      item.subject ||
+      (item.recordType
+        ? `${recordTypeLabel(item.recordType)} ${item.recordId}`
+        : "—"),
     reason: item.rejectionReason || "—",
   }));
 
@@ -331,7 +351,7 @@ const ESignatureLog = () => {
         />
       ) : (
         <>
-          <QASimpleTable rows={rows} headers={HEADERS} />
+          <QASimpleTable rows={rows} headers={headers} />
           <Pagination
             page={page + 1}
             pageSize={pageSize}

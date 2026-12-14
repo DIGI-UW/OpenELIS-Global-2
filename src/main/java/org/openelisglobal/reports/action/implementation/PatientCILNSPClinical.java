@@ -23,8 +23,6 @@ import net.sf.jasperreports.engine.JRDataSource;
 import net.sf.jasperreports.engine.data.JRBeanCollectionDataSource;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.valueholder.Analysis;
-import org.openelisglobal.common.services.IStatusService;
-import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -43,25 +41,7 @@ import org.openelisglobal.test.valueholder.Test;
 
 public class PatientCILNSPClinical extends PatientReport implements IReportCreator, IReportParameterSetter {
 
-    private static Set<String> analysisStatusIds;
     protected List<ClinicalPatientData> clinicalReportItems;
-
-    static {
-        analysisStatusIds = new HashSet<>();
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.BiologistRejected));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NonConforming_depricated));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalRejected));
-    }
-
-    static final String configName = ConfigurationProperties.getInstance().getPropertyValue(Property.configurationName);
 
     public PatientCILNSPClinical() {
         super();
@@ -79,15 +59,7 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         reportParameters.put("billingNumberLabel",
                 SpringContext.getBean(LocalizationService.class).getLocalizedValueById(ConfigurationProperties
                         .getInstance().getPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL)));
-        reportParameters.put("footerName", getFooterName());
-    }
-
-    private Object getFooterName() {
-        if (configName.equals("CI IPCI") || configName.equals("CI LNSP")) {
-            return "CILNSPFooter.jasper";
-        } else {
-            return "";
-        }
+        reportParameters.put("footerName", cilnspFooterName());
     }
 
     @Override
@@ -100,8 +72,8 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         Set<SampleItem> sampleSet = new HashSet<>();
 
         boolean isConfirmationSample = sampleService.isConfirmationSample(currentSample);
-        List<Analysis> analysisList = analysisService
-                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), analysisStatusIds);
+        List<Analysis> analysisList = analysisService.getAnalysesBySampleIdAndStatusId(
+                sampleService.getId(currentSample), PatientClinicalReport.reportedAnalysisStatusIds());
         analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>(filteredAnalysisList.size());
@@ -236,24 +208,6 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
             }
         }
         return currentSampleReportItems;
-    }
-
-    private void copyParentData(ClinicalPatientData data, ClinicalPatientData parentData) {
-        data.setContactInfo(parentData.getContactInfo());
-        data.setSiteInfo(parentData.getSiteInfo());
-        data.setReceivedDate(parentData.getReceivedDate());
-        data.setDob(parentData.getDob());
-        data.setAge(parentData.getAge());
-        data.setGender(parentData.getGender());
-        data.setNationalId(parentData.getNationalId());
-        data.setPatientName(parentData.getPatientName());
-        data.setFirstName(parentData.getFirstName());
-        data.setLastName(parentData.getLastName());
-        data.setDept(parentData.getDept());
-        data.setCommune(parentData.getCommune());
-        data.setStNumber(parentData.getStNumber());
-        data.setAccessionNumber(parentData.getAccessionNumber());
-        data.setLabOrderType(parentData.getLabOrderType());
     }
 
     @Override

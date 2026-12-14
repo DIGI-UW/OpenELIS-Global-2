@@ -49,6 +49,9 @@ import org.openelisglobal.reportqueue.dto.ReportQueueRequest;
 import org.openelisglobal.reportqueue.dto.ReportQueueRowDTO;
 import org.openelisglobal.reportqueue.dto.ReportQueueRowDetailDTO;
 import org.openelisglobal.reportqueue.service.ReportQueueService.PrintOutcome;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.testsupport.PdfText;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,6 +102,9 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroReportProjectionService microProjections;
 
+    @Autowired
+    private SampleOrderOverrideService overrideService;
+
     private String originalBillingLabel;
 
     @Before
@@ -147,6 +153,65 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         jdbcTemplate.update("DELETE FROM clinlims.report_version_item WHERE report_version_id IN"
                 + " (SELECT id FROM clinlims.report_version WHERE sample_id = 9301)");
         jdbcTemplate.update("DELETE FROM clinlims.report_version WHERE sample_id = 9301");
+    }
+
+    /**
+     * The order's patient link and any no-patient decision a test gave it are put
+     * back, so the next test and the report tests sharing the fixture see the order
+     * as loaded.
+     */
+    @After
+    public void restorePatientLink() {
+        jdbcTemplate.update("DELETE FROM clinlims.sample_order_override WHERE sample_id = ?", SAMPLE);
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET patient_id = 9301 WHERE samp_id = ?", SAMPLE);
+    }
+
+    /**
+     * Order entry links every order it saves, an order taken without a patient
+     * included, with the patient left empty; the decision says why.
+     */
+    private void takeWithoutPatient(OverrideReasonCode code, String reason) {
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET patient_id = NULL WHERE samp_id = ?", SAMPLE);
+        overrideService.record(SAMPLE, OverrideType.NO_PATIENT, code, reason, Long.valueOf(ADMIN));
+    }
+
+    /**
+     * An order taken without a patient whose results go to a clinician is listed
+     * and printed like any other, named by its no-patient decision (OGC-1239).
+     */
+    @Test
+    public void anOrderTakenWithoutAPatientIsListedWithItsDecisionAndPrints() {
+        takeWithoutPatient(OverrideReasonCode.MANUAL, "Unconscious, unidentified");
+
+        ReportQueueRowDTO row = row(list("all"));
+        assertNull(row.getPatientName());
+        assertEquals("MANUAL", row.getNoPatientReasonCode());
+        assertEquals("Unconscious, unidentified", row.getNoPatientReason());
+
+        PrintOutcome print = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        assertEquals(1, print.getVersion());
+        assertTrue(print.getPdf().length > 1000);
+        assertEquals("PRINTED", row(list("all")).getPrintStatus());
+    }
+
+    /**
+     * An EQA panel stays on the queue it was on when a placeholder patient stood in
+     * for it, now named as an EQA panel.
+     */
+    @Test
+    public void anEqaPanelIsListedAsOne() {
+        takeWithoutPatient(OverrideReasonCode.EQA, "EQA");
+
+        ReportQueueRowDTO row = row(list("all"));
+        assertNull(row.getPatientName());
+        assertEquals("EQA", row.getNoPatientReasonCode());
+    }
+
+    @Test
+    public void anOrderWithAPatientCarriesNoDecision() {
+        ReportQueueRowDTO row = row(list("all"));
+        assertEquals("Kila, Mary", row.getPatientName());
+        assertNull(row.getNoPatientReasonCode());
     }
 
     @Test
@@ -408,6 +473,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         setReleaseState(culture, "FINAL_RELEASED");
         PrintOutcome first = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
         assertFalse(PdfText.of(first.getPdf()).contains("Ceftriaxone"));
+        assertFalse(PdfText.of(first.getPdf()).contains("Corrected report."));
 
         microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
 
@@ -423,9 +489,54 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
                         Boolean.class, SAMPLE));
         String text = PdfText.of(amended.getPdf());
         assertTrue(text, text.contains("Ceftriaxone"));
+        assertTrue(text, text.contains("Corrected report."));
         row = row(list("all"));
         assertEquals("AMENDED", row.getState());
         assertEquals("PRINTED", row.getPrintStatus());
+    }
+
+    @Test
+    public void anAmendedMicrobiologyReportListsWhatChangedInTheSummary() {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(),
+                microReport(isolate("ISO-1", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Gentamicin"),
+                        isolate("ISO-2", "Proteus mirabilis", "SUSCEPTIBLE", "Ampicillin")),
+                ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture),
+                microReport(isolate("ISO-1", "Escherichia coli", "RESISTANT", "Ampicillin", "Ceftriaxone"),
+                        isolate("ISO-3", "Klebsiella pneumoniae", "RESISTANT", "Ampicillin")),
+                ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        assertEquals(
+                "ISO-1 Escherichia coli, Ampicillin Susceptible → Resistant; Removed: ISO-1 Escherichia coli,"
+                        + " Gentamicin, ISO-2 Proteus mirabilis; Added: ISO-1 Escherichia coli, Ceftriaxone,"
+                        + " ISO-3 Klebsiella pneumoniae",
+                jdbcTemplate.queryForObject(
+                        "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2",
+                        String.class, SAMPLE));
+    }
+
+    @Test
+    public void aReidentifiedIsolateIsListedAsTheOldOrganismRemovedAndTheNewOneAdded() {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport(
+                isolateWithId("isolate", "ISO-1", "Klebsiella pneumoniae", "SUSCEPTIBLE", "Ampicillin", "Gentamicin")),
+                ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture),
+                microReport(isolateWithId("isolate", "ISO-1", "Escherichia coli", "RESISTANT", "Ampicillin")), ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        String summary = jdbcTemplate.queryForObject(
+                "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2", String.class,
+                SAMPLE);
+        assertEquals("Removed: ISO-1 Klebsiella pneumoniae; Added: ISO-1 Escherichia coli", summary);
     }
 
     @Test
@@ -927,18 +1038,54 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         setReleaseState(microCase, "FINAL_RELEASED");
     }
 
+    @Test
+    public void aDrugDroppedFromOneOfTwoIsolatesOfTheSameOrganismNamesThatIsolate() {
+        MicroCase culture = openCase();
+        microVersions
+                .recordInitialFinal(culture.getId(),
+                        microReport(isolate("ISO-1", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Nitrofurantoin"),
+                                isolate("ISO-2", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Nitrofurantoin")),
+                        ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture),
+                microReport(isolate("ISO-1", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Nitrofurantoin"),
+                        isolate("ISO-2", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin")),
+                ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        assertEquals("Removed: ISO-2 Escherichia coli, Nitrofurantoin",
+                jdbcTemplate.queryForObject(
+                        "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2",
+                        String.class, SAMPLE));
+    }
+
     private MicroReportProjectionResult microReport(String... agents) {
+        return microReport(isolate("ISO-1", "Escherichia coli", "RESISTANT", agents));
+    }
+
+    private MicroPatientReportForm.Isolate isolate(String label, String organism, String interpretation,
+            String... agents) {
+        return isolateWithId(label, label, organism, interpretation, agents);
+    }
+
+    private MicroPatientReportForm.Isolate isolateWithId(String id, String label, String organism,
+            String interpretation, String... agents) {
+        List<MicroPatientReportForm.Susceptibility> rows = new ArrayList<>();
+        for (String agent : agents) {
+            rows.add(new MicroPatientReportForm.Susceptibility(agent, agent, agent, "run", "1", "mg/L", interpretation,
+                    "EUCAST", "2026", "EXACT"));
+        }
+        return new MicroPatientReportForm.Isolate(id, label, organism, rows, rows.size());
+    }
+
+    private MicroReportProjectionResult microReport(MicroPatientReportForm.Isolate... isolates) {
         MicroPatientReportForm report = new MicroPatientReportForm();
         report.labUnitId = "9301";
         report.labUnitName = "Chemistry";
         report.classification = "NOT_APPLICABLE";
-        List<MicroPatientReportForm.Susceptibility> rows = new ArrayList<>();
-        for (String agent : agents) {
-            rows.add(new MicroPatientReportForm.Susceptibility(agent, agent, agent, "run", "1", "mg/L", "RESISTANT",
-                    "EUCAST", "2026", "EXACT"));
-        }
-        report.isolates
-                .add(new MicroPatientReportForm.Isolate("isolate", "ISO-1", "Escherichia coli", rows, rows.size()));
+        report.isolates.addAll(List.of(isolates));
         MicroReportProjectionResult projection = new MicroReportProjectionResult("ISO-1: Escherichia coli", true,
                 List.of());
         projection.structuredContent = microPatientReports.encode(report);

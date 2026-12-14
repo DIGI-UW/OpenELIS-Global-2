@@ -741,10 +741,10 @@ public class AccessionValidationRestController extends BaseResultValidationContr
             return false;
         }
         List<Result> stored = resultService.getResultsByAnalysis(analysis);
-        Set<String> componentsWithResult = new HashSet<>();
+        Map<String, String> componentResults = new HashMap<>();
         for (Result other : stored) {
             if (other.getParentResult() == null && !isBlankOrNull(other.getValue())) {
-                componentsWithResult.add(scope.componentIdOf(other));
+                componentResults.put(scope.componentIdOf(other), other.getValue());
             }
             if (other.getParentResult() != null || other.getId().equals(acceptedResult.getId())
                     || isBlankOrNull(other.getValue()) || other.getValidatedDate() != null
@@ -758,7 +758,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
             }
         }
         return !SpringContext.getBean(TestResultComponentService.class)
-                .getRequiredComponentsWithoutResult(analysisService.getTest(analysis).getId(), componentsWithResult)
+                .getRequiredComponentsWithoutResult(analysisService.getTest(analysis).getId(), componentResults)
                 .isEmpty();
     }
 
@@ -855,13 +855,14 @@ public class AccessionValidationRestController extends BaseResultValidationContr
 
         List<IResultUpdate> registered = ValidationUpdateRegister.getRegisteredUpdaters();
         List<IResultUpdate> updaters = new ArrayList<>(registered);
+        IResultUpdate finalLevel = null;
         if (analysisReviewService.isEnabled()) {
             try {
                 if (!analysisReviewService.stateOf(analysis, getSysUserId(request)).finalLevel()) {
                     return signEarlierLevel(analysis, item);
                 }
-                updaters.add(analysisReviewService.finalLevelRecorder(analysis, getSysUserId(request),
-                        item.getSignatureId()));
+                finalLevel = analysisReviewService.finalLevelRecorder(analysis, getSysUserId(request),
+                        item.getSignatureId());
             } catch (org.openelisglobal.validationpolicy.service.ReviewSignRefusedException e) {
                 return reviewRefusal(e);
             }
@@ -876,6 +877,11 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         if (!createUpdateList(items, analysisUpdateList, resultUpdateList, noteUpdateList, deletableList,
                 resultSaveService, !registered.isEmpty()).isEmpty()) {
             return errorResponse(409, "qcHold");
+        }
+        // Accepting one part of the test leaves it awaiting validation, so the last
+        // level is signed only when the test is released.
+        if (finalLevel != null && !analysisUpdateList.isEmpty()) {
+            updaters.add(finalLevel);
         }
         return persistSingleAnalysis(analysisId, items, analysisUpdateList, resultUpdateList, noteUpdateList,
                 deletableList, resultSaveService, updaters, analysisUpdateList.isEmpty() ? "accepted" : "released");

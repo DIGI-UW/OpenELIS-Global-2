@@ -12,7 +12,7 @@ export function useMicroOrderPreview({
   samplingSiteName,
 }) {
   const [result, setResult] = useState(null);
-  const [failedPayload, setFailedPayload] = useState(null);
+  const [failure, setFailure] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const payload = JSON.stringify({
     ...(domain ? { domain, samplingSiteId, samplingSiteName } : {}),
@@ -43,14 +43,19 @@ export function useMicroOrderPreview({
   useEffect(() => {
     let current = true;
     setResult(null);
-    setFailedPayload(null);
+    setFailure(null);
     if (!existing && hasTests) {
       previewMicrobiologyOrder(JSON.parse(payload)).then(
         (response) => {
           if (current) setResult({ payload, response });
         },
-        () => {
-          if (current) setFailedPayload(payload);
+        (error) => {
+          if (current)
+            setFailure({
+              payload,
+              reason:
+                error?.code === "TEST_NOT_ORDERABLE" ? error.message : null,
+            });
         },
       );
     }
@@ -96,8 +101,9 @@ export function useMicroOrderPreview({
 
   return {
     hidden,
-    loading: !hidden && !preview && failedPayload !== payload,
-    failed: failedPayload === payload,
+    loading: !hidden && !preview && failure?.payload !== payload,
+    failed: failure?.payload === payload,
+    failureReason: failure?.payload === payload ? failure.reason : null,
     retry: () => setAttempt((value) => value + 1),
     preview,
     caseIndexesBySample,
@@ -253,12 +259,14 @@ export default function MicroOrderPreview({ preview }) {
           <InlineNotification
             kind="error"
             title={text("failed")}
-            subtitle={text("failedDetail")}
+            subtitle={preview.failureReason || text("failedDetail")}
             hideCloseButton
           />
-          <Button kind="ghost" onClick={preview.retry}>
-            {intl.formatMessage({ id: "common.retry" })}
-          </Button>
+          {!preview.failureReason && (
+            <Button kind="ghost" onClick={preview.retry}>
+              {intl.formatMessage({ id: "common.retry" })}
+            </Button>
+          )}
         </>
       ) : (
         <>

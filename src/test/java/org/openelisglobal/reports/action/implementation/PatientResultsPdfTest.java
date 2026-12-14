@@ -33,6 +33,7 @@ import org.openelisglobal.reports.form.ReportForm;
 import org.openelisglobal.testsupport.PdfImages;
 import org.openelisglobal.testsupport.PdfRegression;
 import org.openelisglobal.testsupport.PdfText;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 /**
  * The patient report's layout (FRS OGC-1111 Part A, V1) from report rows: what
@@ -64,6 +65,7 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
         ConfigurationProperties.getInstance().setPropertyValue(Property.REPORT_PAPER_SIZE, originalPaperSize);
         ConfigurationProperties.getInstance().setPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL,
                 originalBillingLabel);
+        LocaleContextHolder.resetLocaleContext();
     }
 
     @Test
@@ -111,8 +113,7 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
 
         assertTrue(text, text.contains("Penicillin G 1 mg/L Resistant EUCAST 2026 - Meningitis"));
         assertTrue(text, text.contains("Ampicillin 1 mg/L Resistant EUCAST 2026 - Endocarditis"));
-        assertTrue(text,
-                text.contains("Ceftriaxone 1 mg/L Resistant EUCAST 2026 - Neither meningitis nor endocarditis"));
+        assertTrue(text, text.contains("Ceftriaxone 1 mg/L Resistant EUCAST 2026 - General breakpoints"));
         assertTrue(text, text.matches(".*Vancomycin 1 mg/L Resistant EUCAST 2026(?! -).*"));
     }
 
@@ -556,6 +557,9 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void theRoutinePatientReportDrawsItsRowsWithThisLayout() throws Exception {
+        // The report prints in the current user's language. With none set it takes
+        // the machine's, and en_US words this header "Reference Range".
+        LocaleContextHolder.setLocale(Locale.ENGLISH);
         PatientCILNSPClinical_vreduit report = new PatientCILNSPClinical_vreduit();
         report.initializeReport(new ReportForm());
         report.reportItems = new ArrayList<>(rows(ORDER));
