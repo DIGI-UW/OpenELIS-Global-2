@@ -24,9 +24,11 @@ export default function CaseReleaseActions({
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState(null);
   const [confirmIncoming, setConfirmIncoming] = useState(false);
+  const [confirmUnselected, setConfirmUnselected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pendingIncomingIds = readiness?.pendingIncomingIds || [];
+  const unselected = readiness?.astResultsNotSelected || 0;
   const blocked = !readiness || !readiness.finalReleaseReady;
   const finalLabel = detail.amendmentOpen
     ? intl.formatMessage({ id: "microbiology.m6.amendedRelease" })
@@ -64,6 +66,7 @@ export default function CaseReleaseActions({
     setOpen(true);
     setSummary(null);
     setConfirmIncoming(false);
+    setConfirmUnselected(false);
     setError(null);
     Promise.all([
       service.getReport(detail.id),
@@ -151,7 +154,8 @@ export default function CaseReleaseActions({
               busy ||
               !online ||
               !summary ||
-              (pendingIncomingIds.length > 0 && !confirmIncoming)
+              (pendingIncomingIds.length > 0 && !confirmIncoming) ||
+              (unselected > 0 && !confirmUnselected)
             }
             onRequestClose={() => setOpen(false)}
             onSecondarySubmit={() => setOpen(false)}
@@ -180,6 +184,17 @@ export default function CaseReleaseActions({
                 })}
                 checked={confirmIncoming}
                 onChange={(_, { checked }) => setConfirmIncoming(checked)}
+              />
+            )}
+            {unselected > 0 && (
+              <Checkbox
+                id="confirm-unselected-ast-release"
+                labelText={intl.formatMessage(
+                  { id: "microbiology.release.astNotSelected" },
+                  { count: unselected },
+                )}
+                checked={confirmUnselected}
+                onChange={(_, { checked }) => setConfirmUnselected(checked)}
               />
             )}
             {error && (
