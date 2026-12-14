@@ -309,9 +309,25 @@ public class TaskWorkerDuplicateOrderTest extends BaseWebContextSensitiveTest {
         assertEquals(TaskResult.MESSAGE_ERROR, runWorker(sameTask, null, sr, patientMissingGender()));
         assertEquals(1, rowCount(orderNumber));
 
-        assertEquals(TaskResult.DUPLICATE_ORDER, runWorker(sameTask, null, sr, patientMissingGender()));
+        assertEquals(TaskResult.MESSAGE_ERROR, runWorker(sameTask, null, sr, patientMissingGender()));
         assertEquals(1, rowCount(orderNumber));
-        assertDuplicateWithReason(orderNumber);
+        assertEquals("The order was refused: it does not give the patient's sex", lastRejectionReason);
+    }
+
+    @Test
+    public void unsupportedTestSameTaskPolledTwiceKeepsItsReason() {
+        String orderNumber = "EMR-5452-SAMETASK-UNSUP-001";
+        ServiceRequest sr = serviceRequest(orderNumber, UNSUPPORTED_LOINC);
+        Task sameTask = newTask();
+
+        assertEquals(TaskResult.MESSAGE_ERROR, runWorker(sameTask, null, sr, completePatient()));
+        String firstReason = lastRejectionReason;
+        assertNotNull(firstReason);
+        assertTrue(firstReason, firstReason.contains(UNSUPPORTED_LOINC));
+
+        assertEquals(TaskResult.MESSAGE_ERROR, runWorker(sameTask, null, sr, completePatient()));
+        assertEquals(1, rowCount(orderNumber));
+        assertEquals(firstReason, lastRejectionReason);
     }
 
     @Test

@@ -284,12 +284,23 @@ public class TaskWorker {
                         "cancelling order: " + referringOrderNumber + " despite wrong test specified");
                 cancelOrder(referringOrderNumber);
                 return TaskResult.OK;
+            } else if (importedFromThisTask(referringOrderNumber)) {
+                LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
+                        "order " + referringOrderNumber + " was already refused from this Task");
+                rejectionReason = nonConformingReason();
+                return TaskResult.MESSAGE_ERROR;
             } else {
                 LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                         "order: " + referringOrderNumber + " already entered");
                 rejectionReason = duplicateReason(referringOrderNumber, checkResult);
                 return TaskResult.DUPLICATE_ORDER;
             }
+        } else if (orderType != OrderType.CANCEL && checkResult == CheckResult.ORDER_FOUND_QUEUED
+                && importedFromThisTask(referringOrderNumber)) {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
+                    "order " + referringOrderNumber + " was already refused from this Task");
+            rejectionReason = nonConformingReason();
+            return TaskResult.MESSAGE_ERROR;
         } else if (orderType != OrderType.CANCEL && (checkResult == CheckResult.ORDER_FOUND_QUEUED
                 || checkResult == CheckResult.ORDER_FOUND_INPROGRESS)) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
@@ -300,7 +311,7 @@ public class TaskWorker {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest",
                     "TaskWorker:unsupported tests: " + referringOrderNumber + orderType);
             insertNewOrder(referringOrderNumber, message, patient, priority, ExternalOrderStatus.NonConforming);
-            rejectionReason = "The order was refused: this laboratory offers no test for " + requestedTest();
+            rejectionReason = nonConformingReason();
             return TaskResult.MESSAGE_ERROR;
         } else if (interpretResults.get(0) == InterpreterResults.MISSING_PATIENT_GUID
                 || interpretResults.get(0) == InterpreterResults.MISSING_PATIENT_DOB
@@ -309,7 +320,7 @@ public class TaskWorker {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest", "missing patient info: "
                     + interpretResults.get(0).toString() + "for" + referringOrderNumber + " " + orderType + " ");
             insertNewOrder(referringOrderNumber, message, patient, priority, ExternalOrderStatus.NonConforming);
-            rejectionReason = "The order was refused: it does not give " + missingPatientData(interpretResults);
+            rejectionReason = nonConformingReason();
             return TaskResult.MESSAGE_ERROR;
         } else {
             LogEvent.logDebug(this.getClass().getSimpleName(), "handleOrderRequest", "undetermined issue: "
@@ -317,6 +328,25 @@ public class TaskWorker {
             insertNewOrder(referringOrderNumber, message, patient, priority, ExternalOrderStatus.NonConforming);
             return TaskResult.MESSAGE_ERROR;
         }
+    }
+
+    /**
+     * Why an order that does not conform was refused, or null when the interpreter
+     * gave no reason the sender can act on. A Task polled again while its refused
+     * order is still queued gets the same reason back, so the sender still learns
+     * what to fix when the first status update never reached it.
+     */
+    private String nonConformingReason() {
+        InterpreterResults first = interpretResults.get(0);
+        if (first == InterpreterResults.UNSUPPORTED_TESTS) {
+            return "The order was refused: this laboratory offers no test for " + requestedTest();
+        }
+        if (first == InterpreterResults.MISSING_PATIENT_GUID || first == InterpreterResults.MISSING_PATIENT_DOB
+                || first == InterpreterResults.MISSING_PATIENT_GENDER
+                || first == InterpreterResults.MISSING_PATIENT_IDENTIFIER) {
+            return "The order was refused: it does not give " + missingPatientData(interpretResults);
+        }
+        return null;
     }
 
     private static String duplicateReason(String orderNumber, CheckResult result) {
