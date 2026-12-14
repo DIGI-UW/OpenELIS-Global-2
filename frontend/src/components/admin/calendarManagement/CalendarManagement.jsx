@@ -346,7 +346,9 @@ function CalendarManagement() {
                                 id: "calendar.management.date",
                               })}
                               hideLabel
-                              placeholder="yyyy-mm-dd"
+                              placeholder={intl.formatMessage({
+                                id: "label.dateMask.isoDate",
+                              })}
                               size="sm"
                               autoFocus
                             />
@@ -444,7 +446,9 @@ function CalendarManagement() {
                                     id: "calendar.management.date",
                                   })}
                                   hideLabel
-                                  placeholder="yyyy-mm-dd"
+                                  placeholder={intl.formatMessage({
+                                    id: "label.dateMask.isoDate",
+                                  })}
                                   size="sm"
                                 />
                               </DatePicker>
