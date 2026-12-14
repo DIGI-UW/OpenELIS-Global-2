@@ -456,7 +456,7 @@ function ProviderMenu() {
           id={cell.id}
           checked={selectedRowIds.includes(row.id)}
           name="selectRowCheckbox"
-          ariaLabel="selectRows"
+          ariaLabel={intl.formatMessage({ id: "label.table.selectRow" })}
           onSelect={(e) => {
             e.stopPropagation();
             if (selectedRowIds.includes(row.id)) {
@@ -468,7 +468,11 @@ function ProviderMenu() {
         />
       );
     } else if (cell.info.header === "active") {
-      return <TableCell key={cell.id}>{cell.value!.toString()}</TableCell>;
+      return (
+        <TableCell key={cell.id}>
+          {intl.formatMessage({ id: cell.value ? "label.yes" : "label.no" })}
+        </TableCell>
+      );
     } else {
       return <TableCell key={cell.id}>{cell.value}</TableCell>;
     }
@@ -618,7 +622,13 @@ function ProviderMenu() {
             titleText={intl.formatMessage({ id: "label.active" })}
             label={intl.formatMessage({ id: "provider.select" })}
             items={yesOrNo}
-            itemToString={(item) => (item ? item.value : "")}
+            itemToString={(item) =>
+              item
+                ? intl.formatMessage({
+                    id: item.id === "yes" ? "label.yes" : "label.no",
+                  })
+                : ""
+            }
             selectedItem={isActive}
             onChange={({ selectedItem }) =>
               setIsActive(selectedItem as YesNoOption)
@@ -714,7 +724,13 @@ function ProviderMenu() {
             titleText={intl.formatMessage({ id: "label.active" })}
             label={intl.formatMessage({ id: "provider.select" })}
             items={yesOrNo}
-            itemToString={(item) => (item ? item.value : "")}
+            itemToString={(item) =>
+              item
+                ? intl.formatMessage({
+                    id: item.id === "yes" ? "label.yes" : "label.no",
+                  })
+                : ""
+            }
             selectedItem={isActive}
             onChange={({ selectedItem }) =>
               setIsActive(selectedItem as YesNoOption)
