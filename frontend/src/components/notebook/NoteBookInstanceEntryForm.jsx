@@ -52,7 +52,7 @@ import {
 } from "../utils/Utils";
 import { Add } from "@carbon/icons-react";
 import AddSample from "../addOrder/AddSample";
-import { sampleObject } from "../addOrder/Index";
+import { sampleObject } from "../addOrder/sampleObject";
 import {
   missingTestsTitle,
   samplesMissingTests,
@@ -1664,7 +1664,6 @@ const NoteBookInstanceEntryForm = () => {
                                   error={elementError}
                                   setSamples={setSamples}
                                   samples={samples}
-                                  allowReferral={false}
                                 />
                               </Column>
                               <Column lg={16} md={8} sm={4}>
