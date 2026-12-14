@@ -15,6 +15,7 @@ import {
   Button,
   TableHead,
   Loading,
+  InlineNotification,
 } from "@carbon/react";
 import "../../Style.css";
 
@@ -28,6 +29,7 @@ import config from "../../../config.json";
 const AuditTrailReport = ({ id }) => {
   const [labNo, setLabNo] = useState("");
   const [isLabNoError, setIsLabNoError] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [showNotification, setShowNotification] = useState(false);
   const [auditTrailItems, setAuditTrailItems] = useState([]);
@@ -43,11 +45,19 @@ const AuditTrailReport = ({ id }) => {
       return;
     }
     setIsLabNoError(null);
+    setLoadFailed(false);
     setIsLoading(true);
 
     getFromOpenElisServer(
       "/rest/AuditTrailReport?accessionNumber=" + labNo,
       (data) => {
+        if (data === undefined) {
+          setLoadFailed(true);
+          setData(null);
+          setAuditTrailItems([]);
+          setIsLoading(false);
+          return;
+        }
         if (!data?.log) {
           setIsLabNoError("label.audittrail.labNo.invalidaccessionnumber");
           setData(null);
@@ -138,6 +148,14 @@ const AuditTrailReport = ({ id }) => {
           </Column>
         </Grid>
       </Form>
+      {loadFailed && (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: "label.audittrail.loadFailed" })}
+        />
+      )}
       <br />
       {auditTrailItems.length > 0 && data && (
         <Grid fullWidth={true}>

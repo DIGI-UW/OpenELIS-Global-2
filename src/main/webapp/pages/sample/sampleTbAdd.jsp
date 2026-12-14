@@ -287,40 +287,9 @@ function /*void*/setSaveButton() {
 
 
 <div id="tb_container">
-	<%=MessageUtil.getContextualMessage("referring.order.number")%>:
-	<form:input id="externalOrderNumber" path="externalOrderNumber"
-		onchange="checkOrderReferral();makeDirty();" />
-	<input type="button" name="searchExternalButton"
-		value='<%=MessageUtil.getMessage("label.button.search")%>'
-		onclick="checkOrderReferral();makeDirty();">
-	<%=MessageUtil.getContextualMessage("referring.order.not.found")%>
-	<hr style="width: 100%; height: 1px" />
-	<br />
 	<form:hidden path="modified" id="orderModified"/>
     <form:hidden path="sampleId" id="sampleId"/>
-    
-    <!--  -->
-    <div id=orderSearchSection>
-		<input type="button" name="showHide" value='-'
-			onclick="showHideSection(this, 'orderSearch');" id="orderSearchId">
-		<%=MessageUtil.getContextualMessage("sample.entry.search.label") %>
-		<table id="orderSearchshowHide" style="display:none">
-			<tr>
-				<td style="width: 35%"><%=MessageUtil.getContextualMessage("quick.entry.accession.number")%>:</td>
-				<td style="width: 65%"><form:input path="labnoForSearch"
-						maxlength='<%=Integer.toString(AccessionNumberUtil.getMaxAccessionLength())%>'
-						onchange="" cssClass="text" id="searchByLabNo" />
-					<input type="button" name="searchButton" class="patientSearch" value="<%= MessageUtil.getMessage("label.patient.search")%>"
-           			id="searchButton" onclick="searchOrder()">
-				</td>
-			</tr>
-		</table>
-	</div>
-    
-    <hr style="width: 100%; height: 1px" />
-	<br />
-    
-   
+
 	<div id=orderEntrySection>
 		<input type="button" name="showHide" value='-'
 			onclick="showHideSection(this, 'orderDisplay');" id="orderSectionId">
@@ -555,6 +524,7 @@ function /*void*/setSaveButton() {
 			</table>
 			<br />
 			<div id="testSelections" class="testSelections">
+				<div id="panelTestError" role="alert" style="display: none; color: #da1e28; margin-left: 1%;"></div>
 				<table style="margin-left: 1%; width: 60%;" id="addTables">
 					<tr>
 						<td style="width: 30%; vertical-align: top;"><span
@@ -639,22 +609,30 @@ function /*void*/setSaveButton() {
 		});
 		
 		showPanelAndTests($('tbDiagnosticMethods'));
-		
-		hideSection(document.getElementById('orderSearchId') ,'orderSearch');
-		
+
 		setSaveButton();
 	}
 	
-	function showPanelAndTests(input){	
+	function showPanelTestError(xhr){
+		jQuery("#addPanelTable").html('');
+		jQuery("#addTestTable").html('');
+		let message = xhr && xhr.responseJSON && xhr.responseJSON.error
+			? xhr.responseJSON.error
+			: '<spring:message code="sample.tb.panelTest.unavailable" javaScriptEscape="true"/>';
+		jQuery("#panelTestError").text(message).show();
+	}
+
+	function showPanelAndTests(input){
 		if(!input){
 			return;
 		}
+		jQuery("#panelTestError").text('').hide();
 		if(input.value){
 			selectedMethod = input.value;
 			let testHtml='';
 			let panelHtml='';
-			jQuery.get( "MicrobiologyTb/panel_test?method="+selectedMethod, function(data) {
-				if(data){
+			jQuery.get( "MicrobiologyTb/panel_test?method="+encodeURIComponent(selectedMethod), function(data) {
+				if(data && data.tests && data.panels){
 					jQuery("#addPanelTable").html('');
 					jQuery("#addTestTable").html('');
 					 for (const [key, value] of Object.entries(data.tests)) { 
@@ -680,7 +658,7 @@ function /*void*/setSaveButton() {
 					jQuery("#addPanelTable").html('');
 					jQuery("#addTestTable").html('');
 				}
-				});
+				}).fail(showPanelTestError);
 		}
 		else{
 			jQuery("#addPanelTable").html('');

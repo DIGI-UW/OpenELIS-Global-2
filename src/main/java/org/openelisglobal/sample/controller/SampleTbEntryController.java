@@ -8,6 +8,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.ObjectUtils;
 import org.openelisglobal.common.action.IActionConstants;
@@ -80,6 +81,8 @@ public class SampleTbEntryController extends BaseSampleEntryController {
 
     private static final String[] ALLOWED_FIELDS = new String[] {};
 
+    private static final Pattern METHOD_IDS = Pattern.compile("\\d+(,\\d+)*");
+
     @InitBinder
     public void initBinder(WebDataBinder binder) {
         binder.setAllowedFields(ALLOWED_FIELDS);
@@ -148,9 +151,19 @@ public class SampleTbEntryController extends BaseSampleEntryController {
         form.setTbFollowupPeriodsLine2(DisplayListService.getInstance().getList(ListType.TB_FOLLOWUP_LINE2));
     }
 
+    /**
+     * Lists the TB tests and panels of the analysis methods named by {@code method}
+     * (comma-separated method ids). A value that is not a list of ids is refused
+     * with 400, and a lookup that fails answers 500, each with an {@code error}
+     * message the page shows instead of an empty test list.
+     */
     @GetMapping(value = "MicrobiologyTb/panel_test")
     public ResponseEntity<Map<String, Object>> getPanelTestsElement(@RequestParam("method") String method) {
         Map<String, Object> response = new HashMap<String, Object>();
+        if (method == null || !METHOD_IDS.matcher(method).matches()) {
+            response.put("error", MessageUtil.getMessage("sample.tb.panelTest.invalidMethod"));
+            return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+        }
         try {
             List<Test> tests = testService.getTbTestByMethod(method);
             List<Panel> panels = testService.getTbPanelsByMethod(method);
@@ -194,8 +207,11 @@ public class SampleTbEntryController extends BaseSampleEntryController {
 
             response.put("tests", testsList);
             response.put("panels", newPanelsList);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LogEvent.logError(e.getMessage(), e);
+            response.clear();
+            response.put("error", MessageUtil.getMessage("sample.tb.panelTest.unavailable"));
+            return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
         }
         return new ResponseEntity<>(response, HttpStatus.OK);
     }

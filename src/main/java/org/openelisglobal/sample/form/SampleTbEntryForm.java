@@ -23,8 +23,6 @@ public class SampleTbEntryForm extends BaseForm {
 
     private Boolean rememberSiteAndRequester;
 
-    private String labnoForSearch;
-
     private String sysUserId;
 
     @ValidDate(relative = DateRelation.TODAY)
@@ -88,9 +86,6 @@ public class SampleTbEntryForm extends BaseForm {
 
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE)
     private String requesterName;
-
-    @SafeHtml(level = SafeHtml.SafeListLevel.NONE)
-    private String externalOrderNumber;
 
     @NotBlank()
     @ValidAccessionNumber()
@@ -223,14 +218,6 @@ public class SampleTbEntryForm extends BaseForm {
 
     public void setGuid(String guid) {
         this.guid = guid;
-    }
-
-    public String getExternalOrderNumber() {
-        return externalOrderNumber;
-    }
-
-    public void setExternalOrderNumber(String externalOrderNumber) {
-        this.externalOrderNumber = externalOrderNumber;
     }
 
     public String getLabNo() {
@@ -599,13 +586,5 @@ public class SampleTbEntryForm extends BaseForm {
 
     public void setSelectedMethodToRemove(String selectedMethodToRemove) {
         this.selectedMethodToRemove = selectedMethodToRemove;
-    }
-
-    public String getLabnoForSearch() {
-        return labnoForSearch;
-    }
-
-    public void setLabnoForSearch(String labnoForSearch) {
-        this.labnoForSearch = labnoForSearch;
     }
 }

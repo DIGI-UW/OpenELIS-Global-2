@@ -116,4 +116,6 @@
   <include relativeToChangelogFile="true" file="063-backfill-area-fhir-uuid.xml"/>
   <!-- OGC-1603: an AST reading can be marked entered in error -->
   <include relativeToChangelogFile="true" file="060-microbiology-ast-reading-entered-in-error.xml"/>
+  <!-- OGC-1738: on TB sites, the Classic Bacteriology report entry says why it has no page -->
+  <include relativeToChangelogFile="true" file="064-tb-classic-report-menu-hint.xml"/>
 </databaseChangeLog>

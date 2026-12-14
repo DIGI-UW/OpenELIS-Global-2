@@ -32,11 +32,11 @@ import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
 
 /**
- * The order audit trail's sample item rows: each item's status, remaining
- * quantity and rejection changes, the old value read from the history row and
- * the new one from the next row, or from the item as it is now for the latest
- * change. A remaining quantity never set before reads as the item's quantity,
- * the amount the first use was taken from.
+ * The order audit trail's sample item rows: each item's status, sample type,
+ * remaining quantity and rejection changes, the old value read from the history
+ * row and the new one from the next row, or from the item as it is now for the
+ * latest change. A remaining quantity never set before reads as the item's
+ * quantity, the amount the first use was taken from.
  */
 public class SampleHistoryService extends AbstractHistoryService {
 
@@ -49,6 +49,7 @@ public class SampleHistoryService extends AbstractHistoryService {
     private final String statusLabel = MessageUtil.getMessage("auditTrail.sampleItem.status");
     private final String remainingQuantityLabel = MessageUtil.getMessage("auditTrail.sampleItem.remainingQuantity");
     private final String rejectedLabel = MessageUtil.getMessage("auditTrail.sampleItem.rejected");
+    private final String sampleTypeLabel = MessageUtil.getMessage("sample.entry.sample.type");
     private String quantityBeforeFirstUse;
 
     public SampleHistoryService(Sample sample) {
@@ -72,6 +73,8 @@ public class SampleHistoryService extends AbstractHistoryService {
             newValueMap.put(remainingQuantityLabel,
                     item.getRemainingQuantity() == null ? "" : item.getRemainingQuantity().toPlainString());
             newValueMap.put(rejectedLabel, yesNo(String.valueOf(item.isRejected())));
+            newValueMap.put(sampleTypeLabel,
+                    item.getTypeOfSample() == null ? "" : item.getTypeOfSample().getDescription());
             items.addAll(super.getAuditTrailItems());
         }
         return items;
@@ -96,6 +99,10 @@ public class SampleHistoryService extends AbstractHistoryService {
         String rejected = extractSimple(changes, "rejected");
         if (rejected != null) {
             changeMap.put(rejectedLabel, yesNo(rejected));
+        }
+        String sampleType = extractSimple(changes, "typeOfSample");
+        if (sampleType != null) {
+            changeMap.put(sampleTypeLabel, sampleType);
         }
     }
 
