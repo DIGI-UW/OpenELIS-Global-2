@@ -15,15 +15,22 @@ import org.openelisglobal.notification.valueholder.NotificationLogChannel.Channe
  */
 public interface DeliveryQueueDAO {
 
-    /** One claimed channel row of a message. */
     /**
      * Renews this worker's lease on one row right before the send; false when the
      * lease has lapsed and another worker may hold the row, so no send happens.
      */
     boolean extendLease(Long logId, NotificationChannel channel, String worker, int leaseSeconds);
 
+    /** One claimed channel row of a message. */
     record Claim(Long logId, NotificationChannel channel, int attempts) {
     }
+
+    /**
+     * The database's current time. Every due time on the queue is kept by this
+     * clock, the one {@link #claimDue} compares with, so a gap between the
+     * application's clock and the database's never delays or hastens a send.
+     */
+    Timestamp databaseNow();
 
     /** Claims up to {@code limit} due QUEUED rows for {@code worker}. */
     List<Claim> claimDue(String worker, int limit, int leaseSeconds);
@@ -33,11 +40,12 @@ public interface DeliveryQueueDAO {
 
     /**
      * Records an attempt's outcome on the channel row: the new status, the attempt
-     * count, the error, when the next attempt is due (null when final) and the
-     * gateway's message id when it gave one.
+     * count, the error, in how many seconds the next attempt is due by the
+     * database's clock (null when final) and the gateway's message id when it gave
+     * one.
      */
     void recordAttempt(Long logId, NotificationChannel channel, ChannelStatus status, int attempts, String error,
-            Timestamp nextAttemptAt, String gatewayMessageId);
+            Integer retryInSeconds, String gatewayMessageId);
 
     /** Recomputes the parent's overall status from its channel rows. */
     void refreshOverallStatus(Long logId);

@@ -111,7 +111,7 @@ public class TestResultConfigurationHandlerSignificanceTest {
         // Lower-case in the file to prove the handler normalizes to canonical form.
         String body = "testName,resultType,resultValue,significance\n" + "Plasmodium CSP-ELISA,A,reactive,positive\n";
         // No pre-existing result -> create path.
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(Collections.emptyList());
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(Collections.emptyList());
 
         handler.processConfiguration(csv(body), "test-results.csv");
 
@@ -128,10 +128,11 @@ public class TestResultConfigurationHandlerSignificanceTest {
         String body = "testName,resultType,resultValue,significance\n" + "Plasmodium CSP-ELISA,A,reactive,NEGATIVE\n";
 
         TestResult existing = new TestResult();
+        existing.setIsActive(true);
         existing.setId("777");
         existing.setTestResultType("A");
         existing.setValue("reactive");
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(List.of(existing));
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(List.of(existing));
         when(testResultService.update(any(TestResult.class))).thenReturn(existing);
 
         handler.processConfiguration(csv(body), "test-results.csv");
@@ -151,11 +152,12 @@ public class TestResultConfigurationHandlerSignificanceTest {
         String body = "testName,resultType,resultValue,significance\n" + "Plasmodium CSP-ELISA,A,reactive,\n";
 
         TestResult existing = new TestResult();
+        existing.setIsActive(true);
         existing.setId("777");
         existing.setTestResultType("A");
         existing.setValue("reactive");
         existing.setSignificance("POSITIVE");
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(List.of(existing));
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(List.of(existing));
         when(testResultService.update(any(TestResult.class))).thenReturn(existing);
 
         handler.processConfiguration(csv(body), "test-results.csv");
@@ -172,7 +174,7 @@ public class TestResultConfigurationHandlerSignificanceTest {
     @Test
     public void create_noSignificanceColumn_leavesSignificanceNull_andStillLoads() throws Exception {
         String body = "testName,resultType,resultValue\n" + "Plasmodium CSP-ELISA,A,reactive\n";
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(Collections.emptyList());
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(Collections.emptyList());
 
         handler.processConfiguration(csv(body), "test-results.csv");
 
@@ -187,7 +189,7 @@ public class TestResultConfigurationHandlerSignificanceTest {
     @Test
     public void create_emptySignificanceCell_leavesNull() throws Exception {
         String body = "testName,resultType,resultValue,significance\n" + "Plasmodium CSP-ELISA,A,reactive,\n";
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(Collections.emptyList());
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(Collections.emptyList());
 
         handler.processConfiguration(csv(body), "test-results.csv");
 
@@ -204,7 +206,7 @@ public class TestResultConfigurationHandlerSignificanceTest {
     @Test
     public void create_unrecognizedSignificance_isRejectedToNull() throws Exception {
         String body = "testName,resultType,resultValue,significance\n" + "Plasmodium CSP-ELISA,A,reactive,POSITIF\n";
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(Collections.emptyList());
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(Collections.emptyList());
 
         handler.processConfiguration(csv(body), "test-results.csv");
 
@@ -219,11 +221,12 @@ public class TestResultConfigurationHandlerSignificanceTest {
         String body = "testName,resultType,resultValue,significance\n" + "Plasmodium CSP-ELISA,A,reactive,PRESENT\n";
 
         TestResult existing = new TestResult();
+        existing.setIsActive(true);
         existing.setId("777");
         existing.setTestResultType("A");
         existing.setValue("reactive");
         existing.setSignificance("POSITIVE");
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(List.of(existing));
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(List.of(existing));
         when(testResultService.update(any(TestResult.class))).thenReturn(existing);
 
         handler.processConfiguration(csv(body), "test-results.csv");
@@ -235,7 +238,7 @@ public class TestResultConfigurationHandlerSignificanceTest {
 
     @Test
     public void create_withoutDecimalPlaces_leavesReportingUnconfigured() throws Exception {
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(Collections.emptyList());
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(Collections.emptyList());
         handler.processConfiguration(csv("testName,resultType\nPlasmodium CSP-ELISA,N\n"), "numeric.csv");
         ArgumentCaptor<TestResult> captured = insertCaptor();
         verify(testResultService).insert(captured.capture());
@@ -244,7 +247,7 @@ public class TestResultConfigurationHandlerSignificanceTest {
 
     @Test
     public void legacyReportingColumnRemainsAnImportAlias() throws Exception {
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(Collections.emptyList());
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(Collections.emptyList());
         handler.processConfiguration(csv("testName,resultType,significantDigits\nPlasmodium CSP-ELISA,N,0\n"),
                 "legacy.csv");
         ArgumentCaptor<TestResult> captured = insertCaptor();
@@ -262,10 +265,11 @@ public class TestResultConfigurationHandlerSignificanceTest {
     @Test
     public void update_blankAndOmittedDecimalPlacesPreserveAuthoredPolicyForEveryAlias() throws Exception {
         TestResult existing = new TestResult();
+        existing.setIsActive(true);
         existing.setId("777");
         existing.setTestResultType("N");
         existing.setReportingDecimalPlaces("0");
-        when(testResultService.getActiveTestResultsByTest("42")).thenReturn(List.of(existing));
+        when(testResultService.getAllMatchingOrdered("test.id", "42", "id", false)).thenReturn(List.of(existing));
         when(testResultService.update(any(TestResult.class))).thenReturn(existing);
         handler.processConfiguration(csv("testName,resultType\nPlasmodium CSP-ELISA,N\n"), "omitted.csv");
         assertEquals("0", existing.getReportingDecimalPlaces());
