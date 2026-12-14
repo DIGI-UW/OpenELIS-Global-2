@@ -66,7 +66,8 @@ public class FhirClientFactoryTest {
     private final String facilityToken = java.util.UUID.randomUUID().toString();
     private final String explicitPassword = java.util.UUID.randomUUID().toString();
 
-    record Received(String path, List<String> authorization, boolean clientCertificate, List<String> cookies) {
+    record Received(String path, String query, List<String> authorization, boolean clientCertificate,
+            List<String> cookies) {
     }
 
     @Before
@@ -122,7 +123,7 @@ public class FhirClientFactoryTest {
                 clientCertificate = false;
             }
             String path = exchange.getRequestURI().getPath();
-            received.add(new Received(path,
+            received.add(new Received(path, exchange.getRequestURI().getRawQuery(),
                     new ArrayList<>(exchange.getRequestHeaders().getOrDefault("Authorization", List.of())),
                     clientCertificate,
                     new ArrayList<>(exchange.getRequestHeaders().getOrDefault("Cookie", List.of()))));
@@ -264,6 +265,25 @@ public class FhirClientFactoryTest {
             assertThrows(RuntimeException.class, () -> client.loadPage().next(first).execute());
             assertEquals("Escaped destination must never be contacted", before, received.size());
         }
+        assertIdentity("/partner", basic("partner", partnerPassword), false);
+    }
+
+    @Test
+    public void aServerPageLinkedAtAnotherAddressIsAskedOfTheConfiguredDestination() {
+        configureBasic();
+        IGenericClient client = factory().create(origin + "/partner");
+        for (String advertised : List.of(origin.replace("localhost", "127.0.0.1") + "/partner",
+                origin.replace("https:", "http:") + "/fhir/", origin + "/other")) {
+            next = advertised + "?_getpages=4f1c&_getpagesoffset=20&_count=20&_bundletype=searchset";
+            Bundle first = search(client);
+            next = null;
+
+            assertEquals(1, client.loadPage().next(first).execute().getEntry().size());
+            assertTrue("the page was asked of the configured store: " + advertised,
+                    received.stream().anyMatch(r -> r.path.equals("/partner")
+                            && "_getpages=4f1c&_getpagesoffset=20&_count=20&_bundletype=searchset".equals(r.query)));
+        }
+        assertFalse(received.stream().anyMatch(r -> r.path.startsWith("/other") || r.path.startsWith("/fhir")));
         assertIdentity("/partner", basic("partner", partnerPassword), false);
     }
 
