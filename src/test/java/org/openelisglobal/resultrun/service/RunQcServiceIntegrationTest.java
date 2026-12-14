@@ -963,6 +963,30 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     /**
+     * FR-G3 (OGC-1735): Validation reads the reagent lot recorded on the run a
+     * result came from, and names none for a run that has no lot.
+     */
+    @Test
+    public void validationReadsTheReagentLotOfTheRunAResultCameFrom() {
+        Analysis stored = storedResultOf(TEST);
+        analyzerControl(TEST, "100");
+        assertNull(runQcService.qcOfAnalyses(List.of(stored.getId())).get(stored.getId()).reagentLot());
+
+        jdbc.update("INSERT INTO clinlims.inventory_item (id, code, fhir_uuid, name, units, is_active)"
+                + " VALUES (97794, 'RUNQC_GLU', gen_random_uuid(), 'Run QC glucose reagent', 'units', 'Y')");
+        jdbc.update("INSERT INTO clinlims.inventory_lot (id, fhir_uuid, inventory_item_id, lot_number,"
+                + " expiration_date, receipt_date, initial_quantity, current_quantity, qc_status, status, version,"
+                + " last_updated) VALUES (97795, gen_random_uuid(), 97794, 'GL26114', CURRENT_DATE + 30, NOW(), 10,"
+                + " 10, 'PASSED', 'ACTIVE', 0, NOW())");
+        jdbc.update("UPDATE clinlims.result_run SET reagent_lot_id = 97795 WHERE id = ?", run.getId());
+        entityManager.clear();
+
+        RunQcFact fact = runQcService.qcOfAnalyses(List.of(stored.getId())).get(stored.getId());
+        assertEquals("GL26114", fact.reagentLot());
+        assertEquals(run.getId(), fact.runId());
+    }
+
+    /**
      * FR-C11: a duplicate follows its sample's result. A result corrected after the
      * duplicate was judged, from the run, Results Entry or Validation, judges it
      * again, and the run holds or releases its test with it.

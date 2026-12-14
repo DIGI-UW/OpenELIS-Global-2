@@ -41,6 +41,7 @@ import "../resultPage/unified/unified-results.scss";
 import InlineNceForm from "../nonconform/common/InlineNceForm";
 import { reviewStateOf, triageRows } from "./validationTriage";
 import { displayRange } from "../common/rangeNotApplied";
+import NoPatientTag from "../common/NoPatientTag";
 import {
   NOTE_CONTEXT_MODIFICATION,
   NOTE_CONTEXT_VALIDATION,
@@ -391,6 +392,13 @@ const ValidationReviewPanel = ({
         <span className="unifiedContextPrimary">{accession}</span>
         {row.patientName && <span>{row.patientName}</span>}
         {row.patientInfo && <span>{row.patientInfo}</span>}
+        {row.noPatientReasonCode && (
+          <NoPatientTag
+            size="sm"
+            reasonCode={row.noPatientReasonCode}
+            reason={row.noPatientReason}
+          />
+        )}
         {row.sampleType && <span>{row.sampleType}</span>}
         {row.collectionDate && (
           <span>

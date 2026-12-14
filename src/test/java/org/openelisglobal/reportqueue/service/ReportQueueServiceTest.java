@@ -49,6 +49,9 @@ import org.openelisglobal.reportqueue.dto.ReportQueueRequest;
 import org.openelisglobal.reportqueue.dto.ReportQueueRowDTO;
 import org.openelisglobal.reportqueue.dto.ReportQueueRowDetailDTO;
 import org.openelisglobal.reportqueue.service.ReportQueueService.PrintOutcome;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.testsupport.PdfText;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,6 +102,9 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroReportProjectionService microProjections;
 
+    @Autowired
+    private SampleOrderOverrideService overrideService;
+
     private String originalBillingLabel;
 
     @Before
@@ -147,6 +153,65 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         jdbcTemplate.update("DELETE FROM clinlims.report_version_item WHERE report_version_id IN"
                 + " (SELECT id FROM clinlims.report_version WHERE sample_id = 9301)");
         jdbcTemplate.update("DELETE FROM clinlims.report_version WHERE sample_id = 9301");
+    }
+
+    /**
+     * The order's patient link and any no-patient decision a test gave it are put
+     * back, so the next test and the report tests sharing the fixture see the order
+     * as loaded.
+     */
+    @After
+    public void restorePatientLink() {
+        jdbcTemplate.update("DELETE FROM clinlims.sample_order_override WHERE sample_id = ?", SAMPLE);
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET patient_id = 9301 WHERE samp_id = ?", SAMPLE);
+    }
+
+    /**
+     * Order entry links every order it saves, an order taken without a patient
+     * included, with the patient left empty; the decision says why.
+     */
+    private void takeWithoutPatient(OverrideReasonCode code, String reason) {
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET patient_id = NULL WHERE samp_id = ?", SAMPLE);
+        overrideService.record(SAMPLE, OverrideType.NO_PATIENT, code, reason, Long.valueOf(ADMIN));
+    }
+
+    /**
+     * An order taken without a patient whose results go to a clinician is listed
+     * and printed like any other, named by its no-patient decision (OGC-1239).
+     */
+    @Test
+    public void anOrderTakenWithoutAPatientIsListedWithItsDecisionAndPrints() {
+        takeWithoutPatient(OverrideReasonCode.MANUAL, "Unconscious, unidentified");
+
+        ReportQueueRowDTO row = row(list("all"));
+        assertNull(row.getPatientName());
+        assertEquals("MANUAL", row.getNoPatientReasonCode());
+        assertEquals("Unconscious, unidentified", row.getNoPatientReason());
+
+        PrintOutcome print = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        assertEquals(1, print.getVersion());
+        assertTrue(print.getPdf().length > 1000);
+        assertEquals("PRINTED", row(list("all")).getPrintStatus());
+    }
+
+    /**
+     * An EQA panel stays on the queue it was on when a placeholder patient stood in
+     * for it, now named as an EQA panel.
+     */
+    @Test
+    public void anEqaPanelIsListedAsOne() {
+        takeWithoutPatient(OverrideReasonCode.EQA, "EQA");
+
+        ReportQueueRowDTO row = row(list("all"));
+        assertNull(row.getPatientName());
+        assertEquals("EQA", row.getNoPatientReasonCode());
+    }
+
+    @Test
+    public void anOrderWithAPatientCarriesNoDecision() {
+        ReportQueueRowDTO row = row(list("all"));
+        assertEquals("Kila, Mary", row.getPatientName());
+        assertNull(row.getNoPatientReasonCode());
     }
 
     @Test
