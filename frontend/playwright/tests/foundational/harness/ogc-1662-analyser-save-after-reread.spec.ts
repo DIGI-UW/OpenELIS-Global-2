@@ -11,7 +11,12 @@ import { createClinicalOrder } from "../../../helpers/analyzer-clinical-order";
 import { sendGeneXpertFixture } from "../../../helpers/analyzer-native-traffic";
 import { activateShippedGeneXpert } from "../../../helpers/analyzer-setup-flow";
 import { withAuthedPage } from "../../../helpers/api-session";
-import { savedValue } from "../../../helpers/analyzer-review";
+import {
+  clearDecisions,
+  openDetails,
+  savedValue,
+  showSample,
+} from "../../../helpers/analyzer-review";
 
 /**
  * OGC-1662 — after a save the worklist is reread with the server's defaults:
@@ -92,25 +97,31 @@ test.describe("Saving analyser results twice from one screen", () => {
     await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
       waitUntil: "domcontentloaded",
     });
-    await expect(box(leftOutRow)).toBeChecked();
+    await showSample(page, mismatch.accession);
+    await openDetails(page, mismatchRow.id);
     await note(mismatchRow).fill(
       "Instrument keyed a different patient ID; the tube is correct",
     );
-    await page
-      .locator(`label[for="resultList${leftOutRow.id}.isAccepted"]`)
-      .click();
+    await showSample(page, leftOut.accession);
+    await expect(box(leftOutRow)).toBeChecked();
+    await clearDecisions(page);
     await expect(box(leftOutRow)).not.toBeChecked();
+    await openDetails(page, leftOutRow.id);
     await note(leftOutRow).fill("Hold for the ward");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
-      page.getByRole("row", { name: new RegExp(saved.accession) }),
+      page.locator("[data-testid^='sample-tab-']", {
+        hasText: saved.accession,
+      }),
     ).toHaveCount(0);
 
+    await showSample(page, leftOut.accession);
+    await expect(box(leftOutRow)).not.toBeChecked();
+    await expect(note(leftOutRow)).toHaveValue("Hold for the ward");
+    await showSample(page, mismatch.accession);
     await expect(note(mismatchRow)).toHaveValue(
       "Instrument keyed a different patient ID; the tube is correct",
     );
-    await expect(box(leftOutRow)).not.toBeChecked();
-    await expect(note(leftOutRow)).toHaveValue("Hold for the ward");
 
     await page
       .locator(`label[for="resultList${mismatchRow.id}.isAccepted"]`)
@@ -122,6 +133,7 @@ test.describe("Saving analyser results twice from one screen", () => {
       .poll(() => savedValue(page, mismatch, testId, VIRAL_LOAD))
       .toBe("1010");
     expect(await mainRow(page, leftOut.accession)).toBeDefined();
+    await showSample(page, leftOut.accession);
     await expect(box(leftOutRow)).not.toBeChecked();
   });
 
@@ -146,6 +158,7 @@ test.describe("Saving analyser results twice from one screen", () => {
     await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
       waitUntil: "domcontentloaded",
     });
+    await showSample(page, mismatch.accession);
     await page.locator(`label[for="resultList${row.id}.isAccepted"]`).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
 

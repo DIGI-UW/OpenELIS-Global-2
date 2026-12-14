@@ -83,7 +83,12 @@ export const CommonProperties = () => {
             </Section>
           </Column>
         </Grid>
-        {loading && <Loading />} {error && <p>Error: {error}</p>}{" "}
+        {loading && <Loading />}{" "}
+        {error && (
+          <p>
+            <FormattedMessage id="common.properties.error" values={{ error }} />
+          </p>
+        )}{" "}
         <div className="orderLegendBody">
           <Grid fullWidth={true}>
             <Column lg={8} md={8} sm={4}>
