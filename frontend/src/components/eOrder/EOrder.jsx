@@ -27,6 +27,7 @@ import ServerPageArrows from "../common/ServerPageArrows";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
 import { NotificationContext } from "../layout/Layout";
 import { NotificationKinds } from "../common/CustomNotification";
+import { externalOrderEntryPath } from "../order/externalOrder";
 
 const EOrder = ({
   eOrders,
@@ -43,24 +44,8 @@ const EOrder = ({
 
   useEffect(() => {}, []);
 
-  function saveEntry(externalOrderId, labNumber) {
-    window.open(
-      "SamplePatientEntry?ID=" +
-        (externalOrderId || "") +
-        "&labNumber=" +
-        (labNumber || "") +
-        "&attemptAutoSave=true",
-      "_blank",
-    );
-  }
-
-  function editOrder(externalOrderId, labNumber) {
-    window.open(
-      "SamplePatientEntry?ID=" +
-        externalOrderId +
-        "&labNumber=" +
-        (labNumber || ""),
-    );
+  function openOrderEntry(externalOrderId, labNumber) {
+    window.open(externalOrderEntryPath(externalOrderId, labNumber), "_blank");
   }
 
   const handleLabNoGeneration = (e, index) => {
@@ -176,7 +161,7 @@ const EOrder = ({
                 id: "eorder.button.editOrder",
               })}
               onClick={() => {
-                editOrder(electronicOrderUUID, eOrders[index].labNo);
+                openOrderEntry(electronicOrderUUID, eOrders[index].labNo);
               }}
             />
             <Button
@@ -190,7 +175,7 @@ const EOrder = ({
                 id: "eorder.button.enterOrder",
               })}
               onClick={() => {
-                saveEntry(electronicOrderUUID, eOrders[index].labNo);
+                openOrderEntry(electronicOrderUUID, eOrders[index].labNo);
               }}
             />
           </span>

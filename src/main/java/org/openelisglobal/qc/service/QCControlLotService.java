@@ -55,6 +55,8 @@ public interface QCControlLotService extends BaseObjectService<QCControlLot, Str
      */
     List<QCControlLot> getActiveBenchControlLots(String testId);
 
+    List<QCControlLot> getActiveBenchControlLotsByProductNames(java.util.Collection<String> lowerNames);
+
     /**
      * Get all ACTIVE control lots for an instrument across every test it's mapped
      * to. Used by bridge registration so the bridge can disambiguate lots embedded

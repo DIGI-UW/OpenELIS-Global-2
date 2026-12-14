@@ -32,6 +32,7 @@ import "../order-workflow.scss";
 import {
   prepareSamplesToContinue,
   consentApplies,
+  hasPersonToConsent,
 } from "./prepareSamplesChecklist";
 import { samplesFromPendingRequests } from "./pendingRequestSamples";
 import { sampleTimesValid } from "../dateUtils";
@@ -424,7 +425,9 @@ const OrderCollect = () => {
           removeTestFromSample={removeTestFromSample}
           sampleTypes={sampleTypes}
           isReadOnly={isReadOnly && !isEditMode}
-          labNumber={orderData?.sampleOrderItems?.labNo || labNumber || ""}
+          labNumber={
+            orderId ? orderData?.sampleOrderItems?.labNo || labNumber || "" : ""
+          }
           referringSite={
             orderData?.sampleOrderItems?.referringSiteId
               ? {
@@ -443,13 +446,15 @@ const OrderCollect = () => {
         />
 
         {/* Section 2: Informed Consent */}
-        <div id="consent-section">
-          <ConsentAccordionSection
-            consentData={consentData}
-            onConsentChange={handleConsentChange}
-            isReadOnly={isReadOnly && !isEditMode}
-          />
-        </div>
+        {hasPersonToConsent(orderData) && (
+          <div id="consent-section">
+            <ConsentAccordionSection
+              consentData={consentData}
+              onConsentChange={handleConsentChange}
+              isReadOnly={isReadOnly && !isEditMode}
+            />
+          </div>
+        )}
 
         {/* A collector holding a hemolyzed specimen could log an NCE here but
             had to walk to QA Review to reject or resample it. The same
