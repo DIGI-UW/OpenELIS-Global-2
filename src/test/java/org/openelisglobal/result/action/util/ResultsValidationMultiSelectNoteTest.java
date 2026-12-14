@@ -19,6 +19,7 @@ import org.openelisglobal.common.validator.BaseErrors;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.test.beanItems.TestResultItem;
+import org.openelisglobal.testresult.valueholder.TestResult;
 import org.springframework.validation.Errors;
 
 @RunWith(MockitoJUnitRunner.class)
@@ -138,11 +139,48 @@ public class ResultsValidationMultiSelectNoteTest {
         assertFalse(resultsValidation.resultHasChanged(item));
     }
 
+    @Test
+    public void validateRequiredNote_allowsAnUnchangedComponentNextToAnotherComponentsValue() {
+        existingComponentResults(new String[] { "542", "antigen" }, new String[] { "1361", "grade" });
+        TestResultItem item = multiSelectItem("M", "{\"0\":\"1361\"}", null);
+        item.setTestResultComponentId("grade");
+
+        Errors errors = new BaseErrors();
+        resultsValidation.validateRequiredNote(item, errors);
+
+        assertFalse(hasRequiredNoteError(errors));
+    }
+
+    @Test
+    public void validateRequiredNote_rejectsAnOptionAddedToOneComponentWithoutNote() {
+        existingComponentResults(new String[] { "542", "antigen" }, new String[] { "1361", "grade" });
+        TestResultItem item = multiSelectItem("M", "{\"0\":\"1361,1360\"}", null);
+        item.setTestResultComponentId("grade");
+
+        Errors errors = new BaseErrors();
+        resultsValidation.validateRequiredNote(item, errors);
+
+        assertTrue(hasRequiredNoteError(errors));
+    }
+
     private void existingResults(String... values) {
         when(analysisService.get("42")).thenReturn(analysis);
         List<Result> results = Arrays.stream(values).map(value -> {
             Result result = new Result();
             result.setValue(value);
+            return result;
+        }).toList();
+        when(analysisService.getResults(analysis)).thenReturn(results);
+    }
+
+    private void existingComponentResults(String[]... valueAndComponent) {
+        when(analysisService.get("42")).thenReturn(analysis);
+        List<Result> results = Arrays.stream(valueAndComponent).map(pair -> {
+            TestResult option = new TestResult();
+            option.setComponentId(pair[1]);
+            Result result = new Result();
+            result.setValue(pair[0]);
+            result.setTestResult(option);
             return result;
         }).toList();
         when(analysisService.getResults(analysis)).thenReturn(results);

@@ -193,7 +193,8 @@ public class ResultsValidation {
             List<Result> resultList = analysisService.getResults(analysis);
             ArrayList<String> dictionaryIds = new ArrayList<>(resultList.size());
             for (Result result : resultList) {
-                if (!GenericValidator.isBlankOrNull(result.getValue())) {
+                if (!GenericValidator.isBlankOrNull(result.getValue())
+                        && belongsToComponent(result, item.getTestResultComponentId())) {
                     dictionaryIds.add(result.getValue().trim());
                 }
             }
@@ -238,6 +239,16 @@ public class ResultsValidation {
         }
 
         return false;
+    }
+
+    /**
+     * A multi-component test submits one component at a time, so the stored values
+     * of its other components are not part of the comparison. Without a component
+     * id every stored value of the analysis is compared.
+     */
+    private static boolean belongsToComponent(Result result, String componentId) {
+        return GenericValidator.isBlankOrNull(componentId)
+                || (result.getTestResult() != null && componentId.equals(result.getTestResult().getComponentId()));
     }
 
     private void validateTesterSignature(TestResultItem item, Errors errors) {
