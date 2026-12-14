@@ -141,7 +141,7 @@ describe.each(SCREENS)("$name", ({ Screen, browse, search, rows }) => {
       callback(200);
     });
 
-    fireEvent.click(screen.getAllByLabelText("selectRows")[0]);
+    fireEvent.click(screen.getAllByLabelText("Select row")[0]);
     await userEvent.click(screen.getByRole("button", { name: "Deactivate" }));
 
     await waitFor(() =>
@@ -161,7 +161,7 @@ describe.each(SCREENS)("$name", ({ Screen, browse, search, rows }) => {
       callback(500),
     );
 
-    fireEvent.click(screen.getAllByLabelText("selectRows")[0]);
+    fireEvent.click(screen.getAllByLabelText("Select row")[0]);
     await userEvent.click(screen.getByRole("button", { name: "Deactivate" }));
 
     expect(screen.getByRole("button", { name: "Modify" })).toBeEnabled();

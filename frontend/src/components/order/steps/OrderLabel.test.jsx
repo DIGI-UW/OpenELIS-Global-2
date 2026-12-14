@@ -292,9 +292,12 @@ describe("OrderLabel sample label date", () => {
 describe("OrderLabel without a loaded order", () => {
   const saved = {};
   beforeEach(() => {
-    ["orderId", "labNumber", "isLoading", "orderData"].forEach((key) => {
-      saved[key] = orderContextValue[key];
-    });
+    ["orderId", "labNumber", "isLoading", "orderData", "orderSession"].forEach(
+      (key) => {
+        saved[key] = orderContextValue[key];
+      },
+    );
+    orderContextValue.orderSession = "order-in-progress";
     orderContextValue.orderId = null;
     orderContextValue.labNumber = null;
     orderContextValue.isLoading = false;
@@ -309,10 +312,16 @@ describe("OrderLabel without a loaded order", () => {
     locationMock.search = "";
   });
 
-  test("returns to Enter Order when the address names no order", () => {
+  // Opening Label & Store before the order was saved sent the user back to
+  // Enter Order, which took the bare address for a new order and emptied it.
+  test("returns to Enter Order with the unsaved order it holds", () => {
     renderWithIntl(<OrderLabel />);
 
-    expect(historyMock.replace).toHaveBeenCalledWith("/order/clinical/enter");
+    expect(historyMock.replace).toHaveBeenCalledWith({
+      pathname: "/order/clinical/enter",
+      search: "",
+      state: { orderSession: "order-in-progress" },
+    });
   });
 
   test.each(["?order=DEV-1", "?labNumber=DEV-1"])(
@@ -359,6 +368,10 @@ describe("OrderLabel without a loaded order", () => {
       </IntlProvider>,
     );
 
-    expect(historyMock.replace).toHaveBeenCalledWith("/order/clinical/enter");
+    expect(historyMock.replace).toHaveBeenCalledWith({
+      pathname: "/order/clinical/enter",
+      search: "",
+      state: { orderSession: "order-in-progress" },
+    });
   });
 });

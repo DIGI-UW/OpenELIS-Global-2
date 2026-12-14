@@ -2,6 +2,7 @@ package org.openelisglobal.organization.controller.rest;
 
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -20,6 +21,7 @@ import javax.sql.DataSource;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.fhir.service.OrganizationTransformService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.service.ThisLaboratoryService;
 import org.openelisglobal.organization.valueholder.Organization;
@@ -61,6 +63,9 @@ public class LocationsImportRestControllerTest extends BaseWebContextSensitiveTe
 
     @Autowired
     private SiteInformationService siteInformationService;
+
+    @Autowired
+    private OrganizationTransformService transformService;
 
     private JdbcTemplate jdbc;
 
@@ -586,5 +591,184 @@ public class LocationsImportRestControllerTest extends BaseWebContextSensitiveTe
         assertEquals("apply", runs.get(0).get("action").asText());
         assertEquals("organizations-preview-only.csv", runs.get(1).get("files").get(0).asText());
         assertEquals("preview", runs.get(1).get("action").asText());
+    }
+
+    /**
+     * OGC-1753 walk: the apply loads the area files before the organizations file,
+     * so a facility may sit in an area the same import adds. The preview finds that
+     * area too instead of rejecting the row, shows a known facility's move into it,
+     * and still saves nothing.
+     */
+    @Test
+    public void aParentAreaTheSameImportAdds_isFoundInThePreview_asTheApplyFindsIt() throws Exception {
+        String levels = "level,typeName\n1,Province\n2,District\n";
+        String values = "Province,District\nMorobe Province%P-MOR,Bulolo%MOR-BUL\n";
+        String organizations = HEADER + "referingClinic,MOR-WAU,Wau Health Centre,,MOR-BUL,,,Y,,,,,,\n"
+                + "referingClinic,HSI002,Health Services Inc,,,Bulolo,,Y,,,,,,\n";
+        JsonNode plan = json(mockMvc
+                .perform(multipart("/rest/locations/import/preview").file(csv("geography-levels.csv", levels))
+                        .file(csv("geography-values.csv", values)).file(csv("organizations-bulolo.csv", organizations))
+                        .param("areas", "levels").param("areas", "values").param("areas", "organizations")
+                        .param("mode", "merge"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.counts.rejected").value(0)).andReturn());
+
+        JsonNode wau = null;
+        JsonNode moved = null;
+        for (JsonNode row : plan.get("rows")) {
+            if ("MOR-WAU".equals(row.path("code").asText())) {
+                wau = row;
+            } else if ("HSI002".equals(row.path("code").asText())) {
+                moved = row;
+            }
+        }
+        assertEquals("new", wau.get("outcome").asText());
+        assertEquals("updated", moved.get("outcome").asText());
+        boolean locationDiff = false;
+        for (JsonNode diff : moved.get("diffs")) {
+            if ("location".equals(diff.get("field").asText())) {
+                locationDiff = true;
+                assertEquals("Lae", diff.get("oldValue").asText());
+                assertEquals("Bulolo", diff.get("newValue").asText());
+            }
+        }
+        assertTrue("the preview shows the move into the new area", locationDiff);
+        assertEquals("nothing is saved by a preview", Integer.valueOf(0),
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM clinlims.organization WHERE name IN ('Bulolo', 'Wau Health Centre')",
+                        Integer.class));
+    }
+
+    /**
+     * A new ward / dept is saved only with a service type, so the preview rejects
+     * one without it rather than promising a row the apply then rejects. A known
+     * ward with a blank cell keeps the service type it has.
+     */
+    @Test
+    public void aNewWardWithoutAServiceType_isRejectedInThePreview_asTheApplyWould_andAKnownWardKeepsItsOwn()
+            throws Exception {
+        String file = HEADER + "dept,HSI-EYE,Eye Clinic,,HSI002,,,Y,,,,,,\n"
+                + "dept,HSI-OPD,Outpatient Department,,HSI002,,,Y,,,,,,\n";
+        mockMvc.perform(multipart("/rest/locations/import/preview").file(csv("organizations-wards.csv", file))
+                .param("areas", "organizations").param("mode", "merge")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.rejected").value(1))
+                .andExpect(jsonPath("$.rows[0].outcome").value("rejected"))
+                .andExpect(jsonPath("$.rows[0].reason").value("a new ward / dept needs its serviceType"))
+                .andExpect(jsonPath("$.rows[1].outcome").value("unchanged"));
+
+        mockMvc.perform(multipart("/rest/locations/import/apply").file(csv("organizations-wards.csv", file))
+                .param("areas", "organizations").param("mode", "merge")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.rejected").value(1))
+                .andExpect(jsonPath("$.rows[0].reason").value("a new ward / dept needs its serviceType"));
+        assertEquals(Integer.valueOf(0), jdbc
+                .queryForObject("SELECT count(*) FROM clinlims.organization WHERE name = 'Eye Clinic'", Integer.class));
+        assertEquals("OUTPATIENT",
+                jdbc.queryForObject("SELECT service_type FROM clinlims.organization WHERE id = 9102", String.class));
+    }
+
+    /**
+     * A row the save would refuse is rejected in the preview with the save's own
+     * reason, a new or a known record, a facility or a ward, rather than listed as
+     * new or updated and then rejected by the apply.
+     */
+    @Test
+    public void aRowTheSaveWouldRefuse_isRejectedInThePreview_withTheSavesReason() throws Exception {
+        String file = "type,code,name,parentCode,city,email,serviceType\n"
+                + "referingClinic,QA1753IP1796794690868,Long Code Clinic,,,,\n"
+                + "referingClinic,LCC-CITY,Long City Clinic,,Port Moresby National Capital District,,\n"
+                + "referingClinic,LCC-MAIL,Bad Mail Clinic,,,not-an-email,\n"
+                + "dept,HSI-WARD-WITH-A-LONG-CODE,Long Code Ward,HSI002,,,Outpatient\n"
+                + "referingClinic,HSI002,Health Services Inc,,Port Moresby National Capital District,,\n"
+                + "referingClinic,LCC-OK,Fine Clinic,,Lae,,\n";
+        int organizationsBefore = jdbc.queryForObject("SELECT count(*) FROM clinlims.organization", Integer.class);
+        String[] reasons = { "The reporting code can be at most 20 characters", "City can be at most 30 characters",
+                "Enter a valid email address", "Code can be at most 20 characters",
+                "City can be at most 30 characters" };
+        for (String step : List.of("preview", "apply")) {
+            JsonNode plan = json(mockMvc
+                    .perform(multipart("/rest/locations/import/" + step).file(csv("organizations-refused.csv", file))
+                            .param("areas", "organizations").param("mode", "merge"))
+                    .andExpect(status().isOk()).andReturn());
+            JsonNode rows = plan.get("rows");
+            for (int i = 0; i < reasons.length; i++) {
+                assertEquals(step + " line " + (i + 2), "rejected", rows.get(i).get("outcome").asText());
+                assertEquals(step + " line " + (i + 2), reasons[i], rows.get(i).get("reason").asText());
+            }
+            assertEquals(step, "new", rows.get(5).get("outcome").asText());
+            assertEquals(step, 5, plan.get("counts").get("rejected").asInt());
+            if ("preview".equals(step)) {
+                assertEquals("nothing is saved by a preview", organizationsBefore,
+                        jdbc.queryForObject("SELECT count(*) FROM clinlims.organization", Integer.class).intValue());
+            }
+        }
+        assertEquals(Integer.valueOf(1),
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM clinlims.organization WHERE name IN ('Fine Clinic', 'Long Code Clinic',"
+                                + " 'Long City Clinic', 'Bad Mail Clinic', 'Long Code Ward')",
+                        Integer.class));
+        assertEquals(Integer.valueOf(0),
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM clinlims.organization WHERE id = 4 AND city LIKE 'Port Moresby%'",
+                        Integer.class));
+    }
+
+    /**
+     * A blank type keeps the stored record's types, as any blank cell keeps what is
+     * stored, so an export re-imports a record without a type (this laboratory's
+     * own, a legacy one) as unchanged. A new row still needs its type.
+     */
+    @Test
+    public void aBlankType_keepsTheStoredTypes_andANewRowStillNeedsOne() throws Exception {
+        organization(9140, "Typeless Facility", "TYP-001", null);
+        organization(9141, "Nameonly Facility", null, null);
+        String file = "type,code,name,city\n" + ",TYP-001,Typeless Facility,\n" + ",,Nameonly Facility,\n"
+                + ",HSI002,Health Services Inc,Lae City\n" + ",NEW-001,Brand New Clinic,\n" + "Healthcare,NEW-002,,\n";
+        for (String step : List.of("preview", "apply")) {
+            JsonNode rows = json(mockMvc
+                    .perform(multipart("/rest/locations/import/" + step).file(csv("organizations-typeless.csv", file))
+                            .param("areas", "organizations").param("mode", "merge"))
+                    .andExpect(status().isOk()).andReturn()).get("rows");
+            assertEquals(step, "unchanged", rows.get(0).get("outcome").asText());
+            assertEquals(step, "9140", rows.get(0).get("targetId").asText());
+            assertEquals(step, "unchanged", rows.get(1).get("outcome").asText());
+            assertEquals(step, "9141", rows.get(1).get("targetId").asText());
+            assertEquals(step, "updated", rows.get(2).get("outcome").asText());
+            if ("preview".equals(step)) {
+                assertEquals("only the city changes", 1, rows.get(2).get("diffs").size());
+                assertEquals("city", rows.get(2).get("diffs").get(0).get("field").asText());
+            }
+            assertEquals(step, "rejected", rows.get(3).get("outcome").asText());
+            assertEquals(step, "missing type, which a new record needs", rows.get(3).get("reason").asText());
+            assertEquals(step, "rejected", rows.get(4).get("outcome").asText());
+            assertEquals(step, "missing name", rows.get(4).get("reason").asText());
+        }
+        assertEquals("Lae City",
+                jdbc.queryForObject("SELECT city FROM clinlims.organization WHERE id = 4", String.class));
+        assertEquals(List.of(1), jdbc.queryForList(
+                "SELECT org_type_id FROM clinlims.organization_organization_type WHERE org_id = 4", Integer.class));
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.organization WHERE name = 'Brand New Clinic'", Integer.class));
+    }
+
+    /**
+     * An area the areas file loads gets a FHIR id like any other organization, so a
+     * facility in it names it as its {@code Organization.partOf}.
+     */
+    @Test
+    public void anAreaTheAreasFileLoads_hasAFhirId_andAFacilityInItIsPartOfIt() throws Exception {
+        String levels = "level,typeName\n1,Province\n2,District\n";
+        String values = "Province,District\nMorobe Province%P-MOR,Menyamya%MOR-MEN\n";
+        String organizations = HEADER + "referingClinic,MOR-KOM,Kome Health Centre,,MOR-MEN,,,Y,,,,,,\n";
+        mockMvc.perform(multipart("/rest/locations/import/apply").file(csv("geography-levels.csv", levels))
+                .file(csv("geography-values.csv", values)).file(csv("organizations-menyamya.csv", organizations))
+                .param("areas", "levels").param("areas", "values").param("areas", "organizations")
+                .param("mode", "merge")).andExpect(status().isOk()).andExpect(jsonPath("$.counts.rejected").value(0));
+        String area = jdbc.queryForObject(
+                "SELECT CAST(fhir_uuid AS VARCHAR) FROM clinlims.organization WHERE name = 'Menyamya'", String.class);
+        assertNotNull("the loaded area has a FHIR id", area);
+        String facility = jdbc.queryForObject(
+                "SELECT CAST(id AS VARCHAR) FROM clinlims.organization WHERE name = 'Kome Health Centre'",
+                String.class);
+        assertEquals("Organization/" + area, transformService
+                .transformToFhirOrganization(organizationService.get(facility)).getPartOf().getReference());
     }
 }
