@@ -1667,6 +1667,19 @@ public abstract class PatientReport extends Report {
         }
     }
 
+    protected static int compareParentResults(Result first, Result second) {
+        if (first == null && second == null) {
+            return 0;
+        }
+        if (first == null) {
+            return -1;
+        }
+        if (second == null) {
+            return 1;
+        }
+        return Integer.compare(Integer.parseInt(first.getId()), Integer.parseInt(second.getId()));
+    }
+
     @Override
     public List<String> getReportedOrders() {
         return handledOrders;
