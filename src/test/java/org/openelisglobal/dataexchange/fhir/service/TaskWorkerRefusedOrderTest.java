@@ -160,7 +160,7 @@ public class TaskWorkerRefusedOrderTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void anOrderAlreadyHeldForATestNotOfferedIsNotRefusedAgain() {
+    public void anOrderAlreadyHeldForATestNotOfferedIsRefusedAsADuplicate() {
         TaskWorker worker = worker(serumGlucose(), CheckResult.ORDER_FOUND_QUEUED,
                 InterpreterResults.UNSUPPORTED_TESTS);
 
