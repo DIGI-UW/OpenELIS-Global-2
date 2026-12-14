@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+  <!-- OGC-1753: the areas file loader persisted its areas without the FHIR id
+       every other insert gives (OGC-1266), so a facility in a loaded area had no
+       Organization.partOf. The loader now assigns one; this gives the areas
+       loaded before theirs. -->
+  <changeSet author="openelis" id="063-backfill-area-fhir-uuid">
+    <sql>update clinlims.organization set fhir_uuid = gen_random_uuid() where fhir_uuid is null;</sql>
+    <rollback/>
+  </changeSet>
+</databaseChangeLog>

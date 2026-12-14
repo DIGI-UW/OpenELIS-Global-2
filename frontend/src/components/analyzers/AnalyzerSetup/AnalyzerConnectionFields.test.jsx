@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import messages from "../../../languages/en.json";
 import AnalyzerConnectionFields, {
   initializeConnectionValues,
+  invalidConnectionFields,
   isConnectionFieldVisible,
   serializeConnectionValues,
 } from "./AnalyzerConnectionFields";
@@ -45,21 +46,27 @@ const field = {
   choices,
 };
 
-function SetupFields({ fields, onSave, suggestions }) {
+function SetupFields({ fields, onSave, suggestions, submitAttempted = false }) {
   const [values, setValues] = useState(() =>
     initializeConnectionValues(fields),
   );
+  const [changedSecrets, setChangedSecrets] = useState(() => new Set());
   return (
     <>
       <AnalyzerConnectionFields
         fields={fields}
         values={values}
-        changedSecrets={new Set()}
-        submitAttempted={false}
+        changedSecrets={changedSecrets}
+        submitAttempted={submitAttempted}
         suggestions={suggestions}
-        onChange={(changedField, value) =>
-          setValues((previous) => ({ ...previous, [changedField.key]: value }))
-        }
+        onChange={(changedField, value) => {
+          setValues((previous) => ({ ...previous, [changedField.key]: value }));
+          if (changedField.inputKind === "SECRET") {
+            setChangedSecrets((previous) =>
+              new Set(previous).add(changedField.key),
+            );
+          }
+        }}
       />
       <button onClick={() => onSave(serializeConnectionValues(fields, values))}>
         Save settings
@@ -74,6 +81,181 @@ const renderFields = (fields, onSave = vi.fn(), suggestions) =>
       <SetupFields fields={fields} onSave={onSave} suggestions={suggestions} />
     </IntlProvider>,
   );
+
+describe("what the Bridge says about the saved value of a field", () => {
+  // The Bridge reports a required field as missing whenever the saved
+  // connection has no value for it, which is every field of a new draft.
+  const directory = {
+    key: "directory",
+    labelKey: "analyzer.connection.field.directory",
+    inputKind: "TEXT",
+    required: true,
+    validationErrors: ["analyzer.connection.validation.required"],
+  };
+  const renderDraft = (fields, submitAttempted = false) =>
+    render(
+      <IntlProvider locale="en" messages={{ ...messages, ...labels }}>
+        <SetupFields
+          fields={fields}
+          onSave={vi.fn()}
+          submitAttempted={submitAttempted}
+        />
+      </IntlProvider>,
+    );
+  const directoryInput = () =>
+    screen.getByRole("textbox", { name: "Directory" });
+
+  it("leaves an empty required field unmarked until the user tries to continue", () => {
+    renderDraft([directory]);
+
+    expect(directoryInput()).toBeValid();
+    expect(
+      screen.queryByText("This field is required."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("marks an empty required field once the user tries to continue", () => {
+    renderDraft([directory], true);
+
+    expect(directoryInput()).toBeInvalid();
+    expect(screen.getByText("This field is required.")).toBeVisible();
+  });
+
+  it("stops calling a field required once it holds a value", async () => {
+    renderDraft([directory], true);
+
+    await userEvent.type(directoryInput(), "/data/analyzer-imports/qs5");
+
+    expect(directoryInput()).toBeValid();
+    expect(
+      screen.queryByText("This field is required."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a verdict on the saved value only while the field still holds it", async () => {
+    renderDraft([
+      {
+        ...directory,
+        currentValue: "imports/qs5",
+        validationErrors: ["analyzer.connection.validation.invalid"],
+      },
+    ]);
+    expect(directoryInput()).toBeInvalid();
+    expect(screen.getByText("Check this value.")).toBeVisible();
+
+    await userEvent.type(directoryInput(), "-incoming");
+
+    expect(directoryInput()).toBeValid();
+    expect(screen.queryByText("Check this value.")).not.toBeInTheDocument();
+  });
+
+  it("drops the verdict on a saved secret once it is edited, even back to empty", async () => {
+    renderDraft([
+      {
+        key: "apiToken",
+        labelKey: "analyzer.connection.field.apiToken",
+        inputKind: "SECRET",
+        required: false,
+        isSet: true,
+        maskedValue: "********",
+        validationErrors: ["analyzer.connection.validation.invalid"],
+      },
+    ]);
+    const token = screen.getByLabelText("API token");
+    expect(screen.getByText("Check this value.")).toBeVisible();
+
+    await userEvent.type(token, "x");
+    await userEvent.clear(token);
+
+    expect(screen.queryByText("Check this value.")).not.toBeInTheDocument();
+  });
+});
+
+describe("a directory the Bridge accepts only under its import folders", () => {
+  const directory = {
+    key: "directory",
+    labelKey: "analyzer.connection.field.directory",
+    inputKind: "FILE_PATH",
+    required: true,
+    allowedRoots: ["/data/analyzer-imports", "/data/analyzer-drops"],
+    validationErrors: [],
+  };
+  const renderDirectory = (submitAttempted = false) =>
+    render(
+      <IntlProvider locale="en" messages={{ ...messages, ...labels }}>
+        <SetupFields
+          fields={[directory]}
+          onSave={vi.fn()}
+          submitAttempted={submitAttempted}
+        />
+      </IntlProvider>,
+    );
+  const directoryInput = () =>
+    screen.getByRole("textbox", { name: "Directory" });
+  const outsideMessage =
+    "Use a folder inside /data/analyzer-imports or /data/analyzer-drops.";
+
+  it("names the folders the Bridge accepts under the field", () => {
+    renderDirectory();
+
+    expect(
+      screen.getByText(
+        "A folder inside /data/analyzer-imports or /data/analyzer-drops on the Analyzer Bridge host.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("says which folders to use when the path is outside them", async () => {
+    renderDirectory(true);
+
+    await userEvent.type(directoryInput(), "/tmp/quantstudio");
+
+    expect(directoryInput()).toBeInvalid();
+    expect(screen.getByText(outsideMessage)).toBeVisible();
+  });
+
+  it("accepts a folder inside one of them", async () => {
+    renderDirectory(true);
+
+    await userEvent.type(
+      directoryInput(),
+      "/data/analyzer-drops/quantstudio/incoming/",
+    );
+
+    expect(directoryInput()).toBeValid();
+    expect(screen.queryByText(outsideMessage)).not.toBeInTheDocument();
+  });
+
+  it("holds the step for a path outside them, including one that climbs out", () => {
+    const outside = (value) =>
+      invalidConnectionFields([directory], { directory: value }).length > 0;
+
+    expect(outside("/data/analyzer-imports/qs5")).toBe(false);
+    expect(outside("/data/analyzer-imports")).toBe(false);
+    expect(outside("/data/analyzer-imports-old/qs5")).toBe(true);
+    expect(outside("/data/analyzer-imports/../secrets")).toBe(true);
+    expect(outside("data/analyzer-imports/qs5")).toBe(true);
+  });
+
+  it("accepts any absolute folder when the Bridge accepts the whole filesystem", () => {
+    const anywhere = { ...directory, allowedRoots: ["/"] };
+
+    expect(
+      invalidConnectionFields([anywhere], { directory: "/data/incoming" }),
+    ).toHaveLength(0);
+    expect(
+      invalidConnectionFields([anywhere], { directory: "data/incoming" }),
+    ).toHaveLength(1);
+  });
+
+  it("checks nothing when the Bridge names no folders", () => {
+    const anyFolder = { ...directory, allowedRoots: undefined };
+
+    expect(
+      invalidConnectionFields([anyFolder], { directory: "/tmp/qs5" }),
+    ).toHaveLength(0);
+  });
+});
 
 describe("sender fields received from instruments", () => {
   it("fills the sender ID from a sender field the Bridge received", async () => {

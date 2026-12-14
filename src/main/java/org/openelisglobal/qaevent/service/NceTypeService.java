@@ -19,6 +19,12 @@ public interface NceTypeService extends BaseObjectService<NceType, Integer> {
 
     List<IdValuePair> getActiveTypesAsIdValuePairs();
 
-    /** All catalog labels for historical views, including inactive rows. */
-    List<IdValuePair> getAllTypesAsIdValuePairs();
+    /**
+     * The types an existing event may be set to: the active ones, plus the event's
+     * own when it has since been deactivated, so the event still shows and keeps
+     * it.
+     *
+     * @param savedTypeId the event's type, or null
+     */
+    List<IdValuePair> getSelectableTypesAsIdValuePairs(Integer savedTypeId);
 }

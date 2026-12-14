@@ -112,7 +112,7 @@ describe("MyCyclesPage", () => {
     expect(within(row).queryByText("2026-05-02")).toBeNull();
   });
 
-  test("Receive panel deep-links to Add Order with the cycle in the query string", () => {
+  test("Receive panel opens a new EQA order with the cycle in the query string", () => {
     const planned = {
       ...MOCK_CYCLES[0],
       id: 9,
@@ -134,8 +134,8 @@ describe("MyCyclesPage", () => {
     );
     fireEvent.click(screen.getByTestId("cycle-row-9"));
     fireEvent.click(screen.getByRole("button", { name: /Receive panel/i }));
-    expect(history.location.pathname).toBe("/SamplePatientEntry");
-    expect(history.location.search).toBe("?isEQA=true&cycleId=9");
+    expect(history.location.pathname).toBe("/order/clinical/enter");
+    expect(history.location.search).toBe("?eqa=true&cycleId=9");
   });
 
   test("New cycle posts the enrolled programme, name and deadline, then confirms", async () => {
