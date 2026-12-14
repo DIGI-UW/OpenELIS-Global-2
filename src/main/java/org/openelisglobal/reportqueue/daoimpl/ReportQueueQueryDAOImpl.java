@@ -29,7 +29,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Partial/Final/Amended (FRS BR-3), so filters, paging and tile counts all
  * agree because they read the same rows. A printed result that is back awaiting
  * validation holds the order as it was printed: nothing counts as changed until
- * the correction is validated (OGC-1529).
+ * the correction is validated (OGC-1529). An order taken without a patient is
+ * linked like any other, with the patient left empty, and its row carries the
+ * no-patient decision that names it (OGC-1239).
  */
 @Component
 @Transactional(readOnly = true)
@@ -133,10 +135,12 @@ public class ReportQueueQueryDAOImpl implements ReportQueueQueryDAO {
                       FROM clinlims.sample_requester sr2
                       JOIN clinlims.person rp ON rp.id = sr2.requester_id
                       WHERE sr2.sample_id = r.sample_id AND sr2.requester_type_id = :providerType) AS requester_name,
-                   r.awaiting_validation
+                   r.awaiting_validation, npd.reason_code AS no_patient_reason_code, npd.reason AS no_patient_reason
             FROM rows r
             LEFT JOIN clinlims.patient p ON p.id = r.patient_id
             LEFT JOIN clinlims.person pp ON pp.id = p.person_id
+            LEFT JOIN clinlims.sample_order_override npd
+                   ON npd.sample_id = r.sample_id AND npd.override_type = 'NO_PATIENT' AND r.patient_id IS NULL
             """;
 
     @Override
@@ -510,6 +514,8 @@ public class ReportQueueQueryDAOImpl implements ReportQueueQueryDAO {
         row.setWardName((String) c[16]);
         row.setRequesterName((String) c[17]);
         row.setAwaitingValidation(Boolean.TRUE.equals(c[18]));
+        row.setNoPatientReasonCode((String) c[19]);
+        row.setNoPatientReason((String) c[20]);
         return row;
     }
 

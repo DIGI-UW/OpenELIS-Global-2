@@ -513,7 +513,7 @@ function OrganizationAddModify() {
           id={cell.id}
           checked={selectedRowIds.includes(row.id)}
           name="selectRowCheckbox"
-          ariaLabel="selectRows"
+          ariaLabel={intl.formatMessage({ id: "label.table.selectRow" })}
           onSelect={() => {
             setSaveButton(false);
             if (selectedRowIds.includes(row.id)) {
