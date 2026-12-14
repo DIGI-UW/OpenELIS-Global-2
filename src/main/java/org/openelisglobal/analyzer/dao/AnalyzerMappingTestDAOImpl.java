@@ -3,6 +3,7 @@ package org.openelisglobal.analyzer.dao;
 import java.util.List;
 import org.hibernate.Session;
 import org.hibernate.query.Query;
+import org.openelisglobal.analyzer.valueholder.AnalyzerMappingState;
 import org.openelisglobal.analyzer.valueholder.AnalyzerMappingTest;
 import org.openelisglobal.analyzer.valueholder.AnalyzerMappingTestPK;
 import org.openelisglobal.common.daoimpl.BaseDAOImpl;
@@ -26,5 +27,14 @@ public class AnalyzerMappingTestDAOImpl extends BaseDAOImpl<AnalyzerMappingTest,
                 AnalyzerMappingTest.class);
         query.setParameter("mappingId", mappingId);
         return query.getResultList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AnalyzerMappingTest> findNumberWithCallRecordsInForce(String testId) {
+        String hql = "SELECT t FROM AnalyzerMappingTest t, Analyzer a WHERE a.mapping = t.mapping"
+                + " AND t.testId = :testId AND t.callComponentId IS NOT NULL AND t.mappingState = :bound";
+        return entityManager.unwrap(Session.class).createQuery(hql, AnalyzerMappingTest.class)
+                .setParameter("testId", testId).setParameter("bound", AnalyzerMappingState.BOUND).getResultList();
     }
 }
