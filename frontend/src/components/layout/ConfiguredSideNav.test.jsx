@@ -44,7 +44,7 @@ test("the reporting instance follows the mock sections with one Results Entry li
   ).toEqual(["Main Menu", "Patient & Orders", "Reports", "Administration"]);
   expect(
     screen.getByRole("link", { name: "Order Test", exact: true }),
-  ).toHaveAttribute("href", "/SamplePatientEntry");
+  ).toHaveAttribute("href", "/order/clinical/enter");
   expect(
     screen.getByRole("link", { name: "Results Entry", exact: true }),
   ).toHaveAttribute("href", "/Results");

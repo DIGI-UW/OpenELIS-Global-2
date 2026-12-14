@@ -409,8 +409,8 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     }
 
     private Comparator<MicroWorklistRowForm> comparatorFor(String sort) {
-        Comparator<MicroWorklistRowForm> priority = Comparator.comparingInt(this::urgencyRank)
-                .thenComparingInt(this::actionRank)
+        Comparator<MicroWorklistRowForm> priority = Comparator.comparingInt(this::priorityRank)
+                .thenComparingInt(this::urgencyRank).thenComparingInt(this::actionRank)
                 .thenComparing(row -> row.createdAt, Comparator.nullsLast(Comparator.naturalOrder()));
         if ("newest".equals(sort)) {
             return Comparator.comparing((MicroWorklistRowForm row) -> row.createdAt,
@@ -697,6 +697,10 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
             return "HIGH";
         }
         return "ROUTINE";
+    }
+
+    private int priorityRank(MicroWorklistRowForm row) {
+        return "STAT".equals(row.priority) ? 0 : "URGENT".equals(row.priority) ? 1 : 2;
     }
 
     private int urgencyRank(MicroWorklistRowForm row) {
