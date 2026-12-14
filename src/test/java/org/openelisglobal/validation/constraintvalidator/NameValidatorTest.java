@@ -56,6 +56,16 @@ public class NameValidatorTest {
     }
 
     @Test
+    public void rejectsMarkup() {
+        assertFalse(accepts("<b>Jane"));
+    }
+
+    @Test
+    public void acceptsApostropheHyphenAndPeriod() {
+        assertTrue(accepts("O'Brien-Smith Jr."));
+    }
+
+    @Test
     public void asciiOnlyDefaultWouldHaveRejectedVietnameseName() {
         assertFalse("Nguy\u1EC5n".matches("(?iu)^[0-9a-z .'_@-]*$"));
     }

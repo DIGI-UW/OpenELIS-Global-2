@@ -6,10 +6,10 @@
        no á í ó ú ã õ, so an unmodified install refused a FHIR order for a patient
        named María or Ramón, and every script outside Latin would have needed its
        own issue. An empty setting now means NameValidator's default, which is any
-       printable Unicode character. The seed writes it empty and this clears the
-       rows that still hold the old default; a site that already chose its own
-       charset keeps it, and a site can still narrow the default by setting a
-       character class such as a-z .'- . -->
+       printable Unicode character except math symbols such as < and >. The seed
+       writes it empty and this clears the rows that still hold the old default;
+       a site that already chose its own charset keeps it, and a site can still
+       narrow the default by setting a character class such as a-z .'- . -->
   <property name="now" value="now()" dbms="postgresql"/>
 
   <changeSet author="openelis" id="065-blank-name-charset-defaults">

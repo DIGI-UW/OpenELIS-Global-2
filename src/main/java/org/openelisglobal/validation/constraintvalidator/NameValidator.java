@@ -18,15 +18,17 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
 
     /**
      * What a name may hold when the site sets no charset: every Unicode letter,
-     * combining mark, number, punctuation, symbol and space separator. That covers
-     * Latin, Devanagari, Thai, Han, Arabic and Hebrew names without a new setting
-     * per script. Control, format, surrogate, private-use and unassigned characters
-     * stay out, which keeps line breaks, tabs and the bidirectional overrides used
-     * to disguise text out of a name. The value is a character class, because that
-     * is what a site's setting holds, and both the Java regex here and the
-     * browser's RegExp under the u flag read these properties.
+     * combining mark, number, punctuation, space separator and every symbol except
+     * the math symbols. That covers Latin, Devanagari, Thai, Han, Arabic and Hebrew
+     * names without a new setting per script. Math symbols ({@code < > = + | ~})
+     * stay out so a name cannot carry markup such as {@code <b>}, and so do
+     * control, format, surrogate, private-use and unassigned characters, which
+     * keeps line breaks, tabs and the bidirectional overrides used to disguise text
+     * out of a name. The value is a character class, because that is what a site's
+     * setting holds, and both the Java regex here and the browser's RegExp under
+     * the u flag read these properties.
      */
-    public static final String DEFAULT_NAME_CHARSET = "\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Zs}";
+    public static final String DEFAULT_NAME_CHARSET = "\\p{L}\\p{M}\\p{N}\\p{P}\\p{Sc}\\p{Sk}\\p{So}\\p{Zs}";
 
     /**
      * A username is an account name, not a person's name, so it stays as it was.
