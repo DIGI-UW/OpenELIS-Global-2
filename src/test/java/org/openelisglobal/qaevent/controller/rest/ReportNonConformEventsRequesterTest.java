@@ -3,7 +3,6 @@ package org.openelisglobal.qaevent.controller.rest;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,78 +11,38 @@ import static org.mockito.Mockito.when;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import org.junit.After;
-import org.junit.Before;
 import org.junit.Test;
+import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
-import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.RequesterService;
-import org.openelisglobal.common.util.ConfigurationProperties;
-import org.openelisglobal.common.util.DefaultConfigurationProperties;
-import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
-import org.openelisglobal.organization.service.OrganizationTypeService;
 import org.openelisglobal.organization.valueholder.Organization;
-import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.qaevent.form.NonConformingEventForm;
 import org.openelisglobal.qaevent.service.NceAttachmentService;
 import org.openelisglobal.qaevent.service.NceCategoryService;
 import org.openelisglobal.qaevent.service.NceNumberGeneratorService;
 import org.openelisglobal.qaevent.service.NceReportService;
-import org.openelisglobal.requester.service.RequesterTypeService;
-import org.openelisglobal.requester.service.SampleRequesterService;
 import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.search.service.SearchResultsService;
-import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
-import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
-import org.springframework.context.support.ReloadableResourceBundleMessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 
-public class ReportNonConformEventsRequesterTest {
-
-    private Object originalFactory;
-    private Object originalDisplayListService;
-
-    @Before
-    public void setUp() {
-        originalFactory = ReflectionTestUtils.getField(SpringContext.class, "factory");
-        originalDisplayListService = ReflectionTestUtils.getField(DisplayListService.class, "instance");
-
-        AutowireCapableBeanFactory factory = mock(AutowireCapableBeanFactory.class);
-        DefaultConfigurationProperties configProps = mock(DefaultConfigurationProperties.class);
-        when(configProps.getPropertyValue(any(ConfigurationProperties.Property.class))).thenReturn("en");
-        doReturn(configProps).when(factory).getBean(DefaultConfigurationProperties.class);
-        doReturn(mock(SampleRequesterService.class)).when(factory).getBean(SampleRequesterService.class);
-        doReturn(mock(SampleService.class)).when(factory).getBean(SampleService.class);
-        doReturn(mock(PersonService.class)).when(factory).getBean(PersonService.class);
-        doReturn(mock(OrganizationTypeService.class)).when(factory).getBean(OrganizationTypeService.class);
-        doReturn(mock(RequesterTypeService.class)).when(factory).getBean(RequesterTypeService.class);
-        ReflectionTestUtils.setField(SpringContext.class, "factory", factory);
-
-        DisplayListService displayListService = mock(DisplayListService.class);
-        when(displayListService.getList(any())).thenReturn(Collections.emptyList());
-        ReflectionTestUtils.setField(DisplayListService.class, "instance", displayListService);
-
-        ReloadableResourceBundleMessageSource messageSource = new ReloadableResourceBundleMessageSource();
-        messageSource.setBasename("classpath:languages/message");
-        messageSource.setUseCodeAsDefaultMessage(true);
-        MessageUtil.setMessageSource(messageSource);
-    }
-
-    @After
-    public void tearDown() {
-        ReflectionTestUtils.setField(SpringContext.class, "factory", originalFactory);
-        ReflectionTestUtils.setField(DisplayListService.class, "instance", originalDisplayListService);
-    }
+/**
+ * Runs on the real Spring context: {@link RequesterService} resolves its
+ * services and requester type ids in a static block the first time the class is
+ * loaded, so creating one (or a Mockito mock of it) under a mocked
+ * {@link org.openelisglobal.spring.util.SpringContext} would leave mocks in
+ * those statics for every later test in the fork.
+ */
+public class ReportNonConformEventsRequesterTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void requesterService_setSampleId_clearsCachedRequesterState() {
