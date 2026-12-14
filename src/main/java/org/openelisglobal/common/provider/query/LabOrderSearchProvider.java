@@ -139,121 +139,11 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             eOrderStatus = SpringContext.getBean(IStatusService.class)
                     .getExternalOrderStatusForID(eOrder.getStatusId());
 
-            IGenericClient localFhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
-
-            resolveRequest(localFhirClient, orderNumber, eOrder);
-            if (serviceRequest != null) {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                        "found matching serviceRequest " + serviceRequest.getIdElement().getIdPart());
+            if (GenericValidator.isBlankOrNull(fhirConfig.getLocalFhirStorePath())) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest",
+                        "no FHIR store is configured, so the request of an electronic order cannot be read");
             } else {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest", "no matching serviceRequest");
-            }
-
-            if (serviceRequest != null && FhirUtil.refersToPatient(serviceRequest.getSubject())) {
-                patient = localFhirClient.read() //
-                        .resource(Patient.class) //
-                        .withId(serviceRequest.getSubject().getReferenceElement().getIdPart()) //
-                        .execute();
-            }
-
-            if (patient != null) {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                        "found matching patient " + patient.getIdElement().getIdPart());
-            } else {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest", "no matching patient");
-            }
-
-            // task = fhirUtil.getFhirParser().parseResource(Task.class, eOrder.getData());
-
-            // task = (Task) localFhirClient.search()//
-            // .forResource(Task.class)//
-            // .where(Task.BASED_ON.hasAnyOfIds(serviceRequest.getId()))//
-            // .returnBundle(Bundle.class)//
-            // .execute().getEntryFirstRep().getResource();
-            if (serviceRequest != null) {
-                task = fhirPersistanceService.getTaskBasedOnServiceRequest(serviceRequest.getIdElement().getIdPart())
-                        .or(() -> fhirPersistanceService.getTaskBasedOnServiceRequest(orderNumber)).orElse(null);
-            }
-
-            if (task != null) {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                        "found matching task " + task.getIdElement().getIdPart());
-            } else {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest", "no matching task");
-            }
-
-            if (task != null && !GenericValidator
-                    .isBlankOrNull(task.getRestriction().getRecipientFirstRep().getReferenceElement().getIdPart())) {
-                try {
-                    referringOrganization = localFhirClient.read() //
-                            .resource(Organization.class) //
-                            .withId(task.getRestriction().getRecipientFirstRep().getReferenceElement().getIdPart()) //
-                            .execute();
-                    LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                            "found matching organization " + referringOrganization.getIdElement().getIdPart());
-                } catch (ResourceNotFoundException e) {
-                    LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching organization");
-                }
-            }
-
-            if (serviceRequest != null && !GenericValidator
-                    .isBlankOrNull(serviceRequest.getLocationReferenceFirstRep().getReferenceElement().getIdPart())) {
-                try {
-                    location = localFhirClient.read() //
-                            .resource(Location.class) //
-                            .withId(serviceRequest.getLocationReferenceFirstRep().getReferenceElement().getIdPart()) //
-                            .execute();
-                    LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                            "found matching location " + location.getIdElement().getIdPart());
-                } catch (ResourceNotFoundException e) {
-                    LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching location");
-                }
-            }
-
-            if (task != null && !GenericValidator.isBlankOrNull(task.getOwner().getReferenceElement().getIdPart())
-                    && task.getOwner().getReference().contains(ResourceType.Practitioner.toString())) {
-                try {
-                    requesterPerson = localFhirClient.read() //
-                            .resource(Practitioner.class) //
-                            .withId(task.getOwner().getReferenceElement().getIdPart()) //
-                            .execute();
-                    LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                            "found matching requester " + requesterPerson.getIdElement().getIdPart());
-                } catch (ResourceNotFoundException e) {
-                    LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching requester");
-                }
-            }
-
-            if (requesterPerson == null && serviceRequest != null) {
-                if (!GenericValidator.isBlankOrNull(serviceRequest.getRequester().getReferenceElement().getIdPart())
-                        && serviceRequest.getRequester().getReference()
-                                .contains(ResourceType.Practitioner.toString())) {
-                    try {
-                        requesterPerson = localFhirClient.read() //
-                                .resource(Practitioner.class) //
-                                .withId(serviceRequest.getRequester().getReferenceElement().getIdPart()) //
-                                .execute();
-                        LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                                "found matching requester " + requesterPerson.getIdElement().getIdPart());
-                    } catch (ResourceNotFoundException e) {
-                        LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching requester");
-                    }
-                }
-
-            }
-
-            if (specimen != null && !GenericValidator
-                    .isBlankOrNull(specimen.getCollection().getCollector().getReferenceElement().getIdPart())) {
-                try {
-                    collector = localFhirClient.read() //
-                            .resource(Practitioner.class) //
-                            .withId(specimen.getCollection().getCollector().getReferenceElement().getIdPart()) //
-                            .execute();
-                    LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
-                            "found matching collector " + collector.getIdElement().getIdPart());
-                } catch (ResourceNotFoundException e) {
-                    LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching collector");
-                }
+                readOrderFromFhirStore(orderNumber);
             }
         }
 
@@ -275,6 +165,131 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             xml.append("empty");
         }
         ajaxServlet.sendData(xml.toString(), result, request, response);
+    }
+
+    /**
+     * Reads the electronic order's request, specimen, patient, task, referring
+     * organization, location, requester and collector from the local FHIR store.
+     * Only called when a store is configured: an installation without one (a light
+     * one leaves {@code org.openelisglobal.fhirstore.uri} empty) has no request to
+     * read, and the lookup answers that it cannot be read.
+     */
+    private void readOrderFromFhirStore(String orderNumber) {
+        IGenericClient localFhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
+
+        resolveRequest(localFhirClient, orderNumber, eOrder);
+        if (serviceRequest != null) {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
+                    "found matching serviceRequest " + serviceRequest.getIdElement().getIdPart());
+        } else {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest", "no matching serviceRequest");
+        }
+
+        if (serviceRequest != null && FhirUtil.refersToPatient(serviceRequest.getSubject())) {
+            patient = localFhirClient.read() //
+                    .resource(Patient.class) //
+                    .withId(serviceRequest.getSubject().getReferenceElement().getIdPart()) //
+                    .execute();
+        }
+
+        if (patient != null) {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
+                    "found matching patient " + patient.getIdElement().getIdPart());
+        } else {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest", "no matching patient");
+        }
+
+        // task = fhirUtil.getFhirParser().parseResource(Task.class, eOrder.getData());
+
+        // task = (Task) localFhirClient.search()//
+        // .forResource(Task.class)//
+        // .where(Task.BASED_ON.hasAnyOfIds(serviceRequest.getId()))//
+        // .returnBundle(Bundle.class)//
+        // .execute().getEntryFirstRep().getResource();
+        if (serviceRequest != null) {
+            task = fhirPersistanceService.getTaskBasedOnServiceRequest(serviceRequest.getIdElement().getIdPart())
+                    .or(() -> fhirPersistanceService.getTaskBasedOnServiceRequest(orderNumber)).orElse(null);
+        }
+
+        if (task != null) {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
+                    "found matching task " + task.getIdElement().getIdPart());
+        } else {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest", "no matching task");
+        }
+
+        if (task != null && !GenericValidator
+                .isBlankOrNull(task.getRestriction().getRecipientFirstRep().getReferenceElement().getIdPart())) {
+            try {
+                referringOrganization = localFhirClient.read() //
+                        .resource(Organization.class) //
+                        .withId(task.getRestriction().getRecipientFirstRep().getReferenceElement().getIdPart()) //
+                        .execute();
+                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
+                        "found matching organization " + referringOrganization.getIdElement().getIdPart());
+            } catch (ResourceNotFoundException e) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching organization");
+            }
+        }
+
+        if (serviceRequest != null && !GenericValidator
+                .isBlankOrNull(serviceRequest.getLocationReferenceFirstRep().getReferenceElement().getIdPart())) {
+            try {
+                location = localFhirClient.read() //
+                        .resource(Location.class) //
+                        .withId(serviceRequest.getLocationReferenceFirstRep().getReferenceElement().getIdPart()) //
+                        .execute();
+                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
+                        "found matching location " + location.getIdElement().getIdPart());
+            } catch (ResourceNotFoundException e) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching location");
+            }
+        }
+
+        if (task != null && !GenericValidator.isBlankOrNull(task.getOwner().getReferenceElement().getIdPart())
+                && task.getOwner().getReference().contains(ResourceType.Practitioner.toString())) {
+            try {
+                requesterPerson = localFhirClient.read() //
+                        .resource(Practitioner.class) //
+                        .withId(task.getOwner().getReferenceElement().getIdPart()) //
+                        .execute();
+                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
+                        "found matching requester " + requesterPerson.getIdElement().getIdPart());
+            } catch (ResourceNotFoundException e) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching requester");
+            }
+        }
+
+        if (requesterPerson == null && serviceRequest != null) {
+            if (!GenericValidator.isBlankOrNull(serviceRequest.getRequester().getReferenceElement().getIdPart())
+                    && serviceRequest.getRequester().getReference().contains(ResourceType.Practitioner.toString())) {
+                try {
+                    requesterPerson = localFhirClient.read() //
+                            .resource(Practitioner.class) //
+                            .withId(serviceRequest.getRequester().getReferenceElement().getIdPart()) //
+                            .execute();
+                    LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
+                            "found matching requester " + requesterPerson.getIdElement().getIdPart());
+                } catch (ResourceNotFoundException e) {
+                    LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching requester");
+                }
+            }
+
+        }
+
+        if (specimen != null && !GenericValidator
+                .isBlankOrNull(specimen.getCollection().getCollector().getReferenceElement().getIdPart())) {
+            try {
+                collector = localFhirClient.read() //
+                        .resource(Practitioner.class) //
+                        .withId(specimen.getCollection().getCollector().getReferenceElement().getIdPart()) //
+                        .execute();
+                LogEvent.logDebug(this.getClass().getSimpleName(), "processRequest",
+                        "found matching collector " + collector.getIdElement().getIdPart());
+            } catch (ResourceNotFoundException e) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "processRequest", "no matching collector");
+            }
+        }
     }
 
     /**

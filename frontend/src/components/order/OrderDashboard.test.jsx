@@ -12,6 +12,7 @@ const {
   push,
   location,
   loadOrder,
+  resetOrder,
   addNotification,
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
@@ -19,6 +20,7 @@ const {
   push: vi.fn(),
   location: { pathname: "/order/clinical", search: "" },
   loadOrder: vi.fn().mockResolvedValue(),
+  resetOrder: vi.fn(),
   addNotification: vi.fn(),
   getFromOpenElisServer: vi.fn(),
   postToOpenElisServerJsonResponse: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock("react-router-dom", () => ({
 }));
 vi.mock("./OrderContext", () => ({
   useWorkflowPrefix: () => "/order/clinical",
-  useOrderContext: () => ({ loadOrder, resetOrder: vi.fn() }),
+  useOrderContext: () => ({ loadOrder, resetOrder }),
 }));
 vi.mock("../layout/Layout", () => ({
   ConfigurationContext: React.createContext({}),
@@ -136,6 +138,7 @@ const listed = (labNumber) => screen.findByText(labNumber, LAB_CELL);
 beforeEach(() => {
   push.mockClear();
   loadOrder.mockClear();
+  resetOrder.mockClear();
   addNotification.mockClear();
   postToOpenElisServerJsonResponse.mockReset();
   getFromOpenElisServer.mockReset();
@@ -192,6 +195,20 @@ describe("the order status column", () => {
     expect(
       cancelled.queryByRole("button", { name: /Cancel order$/ }),
     ).toBeNull();
+  });
+
+  // Enter Order opens a new order itself when it is reached without one; a
+  // reset here first made it reset again.
+  it("opens Enter Order for a new order and leaves the reset to it", async () => {
+    renderDashboard();
+    await listed("LAB-ENTERED");
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "New Order" }));
+
+    expect(push).toHaveBeenCalledWith("/order/clinical/enter");
+    expect(resetOrder).not.toHaveBeenCalled();
   });
 
   it("continues an entered order at Prepare Samples", async () => {
