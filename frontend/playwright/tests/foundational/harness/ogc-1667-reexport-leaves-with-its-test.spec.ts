@@ -28,7 +28,11 @@ import {
   type Draft,
 } from "../../../helpers/analyzer-profile-api";
 import { withAuthedPage } from "../../../helpers/api-session";
-import { savedValue } from "../../../helpers/analyzer-review";
+import {
+  openDetails,
+  savedValue,
+  showSample,
+} from "../../../helpers/analyzer-review";
 import { printedReport } from "../../../helpers/patient-report";
 import {
   openValidationQueue,
@@ -126,6 +130,18 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
   const stagedRows = (page: Page, accession: string) =>
     worklistFor<StagedRow>(page, analyzer.id, accession);
 
+  /** Reloads the worklist and waits until the page shows what the server holds. */
+  const reloadWorklist = async (page: Page) => {
+    const reread = page.waitForResponse(
+      (response) =>
+        response.url().includes("/rest/AnalyzerResults?") &&
+        response.request().method() === "GET",
+    );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await reread;
+    await expect(page.getByTitle("loading")).toHaveCount(0);
+  };
+
   const resultAndItsReExport = async (
     page: Page,
     patient?: { id: string; name: string },
@@ -188,6 +204,7 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
       await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
         waitUntil: "domcontentloaded",
       });
+      await showSample(page, order.accession);
       await expect(
         page.locator(`[id="resultList${result.id}.isAccepted"]`),
       ).toBeChecked();
@@ -198,10 +215,11 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
       await decide(page, result, decision);
 
       await expect(
-        page.getByRole("row", { name: new RegExp(order.accession) }),
+        page.locator("[data-testid^='sample-tab-']", {
+          hasText: order.accession,
+        }),
       ).toHaveCount(0);
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await expect(page.getByText("Enter Lab Number")).toBeVisible();
+      await reloadWorklist(page);
       await expect(page.getByText(order.accession)).toHaveCount(0);
       expect(await stagedRows(page, order.accession)).toEqual([]);
       if (decision === "isAccepted") {
@@ -276,11 +294,14 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
       waitUntil: "domcontentloaded",
     });
+    await showSample(page, order.accession);
     const firstBox = page.locator(`[id="resultList${first.id}.isAccepted"]`);
     await expect(firstBox).toBeChecked();
     await expect(
       page.locator(`[id="resultList${later.id}.isAccepted"]`),
     ).toHaveCount(0);
+    await openDetails(page, first.id);
+    await openDetails(page, later.id);
     await expect(page.getByTestId(`result-parts-${first.id}`)).toContainText(
       "Negative",
     );
@@ -302,6 +323,7 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     ).toEqual(laterIds.map((id) => [id, false]));
 
     await page.reload({ waitUntil: "domcontentloaded" });
+    await showSample(page, order.accession);
     const laterBox = page.locator(`[id="resultList${later.id}.isAccepted"]`);
     await expect(laterBox).not.toBeChecked();
     await page.locator(`label[for="resultList${later.id}.isAccepted"]`).click();
@@ -329,8 +351,11 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
       waitUntil: "domcontentloaded",
     });
+    await showSample(page, order.accession);
     const firstBox = page.locator(`[id="resultList${first.id}.isAccepted"]`);
     await expect(firstBox).toBeChecked();
+    await openDetails(page, first.id);
+    await openDetails(page, later.id);
     await expect(page.getByTestId(`result-parts-${later.id}`)).toContainText(
       "Negative",
     );
@@ -352,6 +377,7 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     ).toEqual(laterIds.map((id) => [id, false]));
 
     await page.reload({ waitUntil: "domcontentloaded" });
+    await showSample(page, order.accession);
     const laterBox = page.locator(`[id="resultList${later.id}.isAccepted"]`);
     await expect(laterBox).not.toBeChecked();
     await page.locator(`label[for="resultList${later.id}.isAccepted"]`).click();
@@ -391,6 +417,7 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
       waitUntil: "domcontentloaded",
     });
+    await showSample(page, order.accession);
     const box = page.locator(`[id="resultList${reading.id}.isAccepted"]`);
     await expect(box).toBeChecked();
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -420,6 +447,7 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
       waitUntil: "domcontentloaded",
     });
+    await showSample(page, order.accession);
     const box = page.locator(`[id="resultList${result.id}.isAccepted"]`);
     await expect(box).not.toBeChecked();
     await page
@@ -431,13 +459,13 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
       page.getByText(/explain the patient mismatch in the note/).first(),
     ).toBeVisible();
     await page.reload({ waitUntil: "domcontentloaded" });
+    await showSample(page, order.accession);
     await expect(box).toBeAttached();
     await expect(
       page.locator(`[id="resultList${copy.id}.isAccepted"]`),
     ).toHaveCount(0);
     await page
-      .getByRole("row")
-      .filter({ has: box })
+      .getByTestId(`result-row-${result.id}`)
       .getByRole("button", { name: "Remove from review" })
       .click();
     await page
@@ -446,8 +474,7 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
       .click();
 
     await expect.poll(() => stagedRows(page, order.accession)).toEqual([]);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Enter Lab Number")).toBeVisible();
+    await reloadWorklist(page);
     await expect(page.getByText(order.accession)).toHaveCount(0);
   });
 
@@ -525,11 +552,13 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     await page.goto(`/AnalyzerResults?id=${reader.id}`, {
       waitUntil: "domcontentloaded",
     });
+    await showSample(page, order.accession);
     const firstBox = page.locator(`[id="resultList${first.id}.isAccepted"]`);
     await expect(firstBox).toBeAttached();
     await expect(
       page.locator(`[id="resultList${later.id}.isAccepted"]`),
     ).toHaveCount(0);
+    await openDetails(page, first.id);
     await page
       .locator(`[id="resultList${first.id}.note"]`)
       .fill("The mock instrument reports another patient; order checked.");
@@ -546,14 +575,18 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
       [again.id, true],
     ]);
     await page.reload({ waitUntil: "domcontentloaded" });
+    await showSample(page, order.accession);
     await expect(
-      page.locator(`[id="resultList${later.id}.result"]`),
-    ).toHaveValue("1.2");
+      page
+        .getByTestId(`result-row-${later.id}`)
+        .getByText("1.2", { exact: true }),
+    ).toBeVisible();
     await expect(laterBox).not.toBeChecked();
     await expect(
       page.getByText(/already holds a result\. Saving replaces it/).first(),
     ).toBeVisible();
 
+    await openDetails(page, later.id);
     await page
       .locator(`[id="resultList${later.id}.note"]`)
       .fill("The later reading replaces the first.");
@@ -565,8 +598,11 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
       [again.id, false],
     ]);
     await page.reload({ waitUntil: "domcontentloaded" });
+    await showSample(page, order.accession);
     await expect(
-      page.locator(`[id="resultList${again.id}.result"]`),
-    ).toHaveValue("1.1");
+      page
+        .getByTestId(`result-row-${again.id}`)
+        .getByText("1.1", { exact: true }),
+    ).toBeVisible();
   });
 });

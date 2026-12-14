@@ -33,9 +33,7 @@ public class MicroCaseStateServiceImpl implements MicroCaseStateService {
         ALLOWED_TRANSITIONS.put(MicroCaseStage.IDENTIFICATION, EnumSet.of(MicroCaseStage.AST_READY));
         ALLOWED_TRANSITIONS.put(MicroCaseStage.AST_READY, EnumSet.of(MicroCaseStage.AST_IN_PROGRESS));
         ALLOWED_TRANSITIONS.put(MicroCaseStage.AST_IN_PROGRESS, EnumSet.of(MicroCaseStage.REVIEW_READY));
-        ALLOWED_TRANSITIONS.put(MicroCaseStage.REVIEW_READY,
-                EnumSet.of(MicroCaseStage.PRELIM_RELEASED, MicroCaseStage.FINAL_RELEASED));
-        ALLOWED_TRANSITIONS.put(MicroCaseStage.PRELIM_RELEASED, EnumSet.of(MicroCaseStage.FINAL_RELEASED));
+        ALLOWED_TRANSITIONS.put(MicroCaseStage.REVIEW_READY, EnumSet.of(MicroCaseStage.PRELIM_RELEASED));
         ALLOWED_TRANSITIONS.put(MicroCaseStage.FINAL_RELEASED, EnumSet.noneOf(MicroCaseStage.class));
     }
 
