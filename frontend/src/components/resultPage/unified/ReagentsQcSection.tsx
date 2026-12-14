@@ -91,6 +91,7 @@ interface ReagentsQcSectionProps {
     entries: ReagentUsageEntryDraft[],
     validationError: string | null,
     isUserEdit?: boolean,
+    hasSavedUsage?: boolean,
   ) => void;
   reagentSyncFailures?: ReagentSyncFailure[];
   reagentReloadVersion?: number;
@@ -418,6 +419,18 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
     ? intl.formatMessage({ id: "label.results.reagents.summary.analyzer" })
     : intl.formatMessage({ id: "label.results.reagents.summary.manual" });
 
+  const fallbackPicker =
+    !fromAnalyzer && links !== null && links.length === 0 ? (
+      <ReagentFallbackPicker
+        analysisId={analysisId}
+        editable={editable}
+        entries={reagentEntries}
+        onEntriesChange={onReagentEntriesChange}
+        syncFailures={reagentSyncFailures}
+        reloadVersion={reagentReloadVersion}
+      />
+    ) : null;
+
   return (
     <ReferenceSection
       sectionId="combo"
@@ -450,6 +463,7 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
               {qcMessage.text}
             </div>
           )}
+          {fallbackPicker}
         </>
       ) : (
         <>
@@ -481,16 +495,7 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
               <div className="unifiedHistoryFootnote">
                 <FormattedMessage id="label.results.reagents.noneLinked" />
               </div>
-              {!fromAnalyzer && (
-                <ReagentFallbackPicker
-                  analysisId={analysisId}
-                  editable={editable}
-                  entries={reagentEntries}
-                  onEntriesChange={onReagentEntriesChange}
-                  syncFailures={reagentSyncFailures}
-                  reloadVersion={reagentReloadVersion}
-                />
-              )}
+              {fallbackPicker}
             </>
           )}
           {(links || []).map((link) => {

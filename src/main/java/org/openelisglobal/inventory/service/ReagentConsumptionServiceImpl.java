@@ -1,5 +1,7 @@
 package org.openelisglobal.inventory.service;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,6 +15,7 @@ import org.openelisglobal.inventory.valueholder.InventoryLot;
 import org.openelisglobal.inventory.valueholder.InventoryUsage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ReagentConsumptionServiceImpl implements ReagentConsumptionService {
@@ -28,6 +31,9 @@ public class ReagentConsumptionServiceImpl implements ReagentConsumptionService 
     @Autowired
     private InventoryLotService inventoryLotService;
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
     @Override
     public InventoryUsage recordConsumptionEvent(ConsumptionEventRequest request, String sysUserId) {
         if (request == null) {
@@ -38,10 +44,12 @@ public class ReagentConsumptionServiceImpl implements ReagentConsumptionService 
     }
 
     @Override
+    @Transactional(noRollbackFor = { InventoryLotUnavailableException.class, IllegalArgumentException.class })
     public ReconcileResult reconcileAnalysisUsage(ReconcileRequest request, String sysUserId) {
         if (request == null || request.analysisId() == null) {
             throw new IllegalArgumentException("analysisId is required");
         }
+        acquireAnalysisLock(request.analysisId());
         List<ReagentEntryInput> rawEntries = request.entries() == null ? List.of() : request.entries();
         if (rawEntries.size() > MAX_ENTRIES_PER_RESULT) {
             throw new IllegalArgumentException(
@@ -113,11 +121,13 @@ public class ReagentConsumptionServiceImpl implements ReagentConsumptionService 
     }
 
     @Override
+    @Transactional
     public List<UsageEventSummary> voidForAnalysis(Long analysisId, Long testResultId, String sourceTestId,
             String sysUserId) {
         if (analysisId == null) {
             return List.of();
         }
+        acquireAnalysisLock(analysisId);
         UsageSnapshot snapshot = buildSnapshot(analysisId);
         List<UsageEventSummary> credits = new ArrayList<>();
         for (Map.Entry<Long, Double> prior : snapshot.netByLot().entrySet()) {
@@ -132,6 +142,14 @@ public class ReagentConsumptionServiceImpl implements ReagentConsumptionService 
             credits.add(toSummary(creditUsage));
         }
         return credits;
+    }
+
+    private void acquireAnalysisLock(Long analysisId) {
+        if (analysisId == null || entityManager == null) {
+            return;
+        }
+        entityManager.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:analysisId)) AS analysis_lock")
+                .setParameter("analysisId", analysisId).getSingleResult();
     }
 
     @Override

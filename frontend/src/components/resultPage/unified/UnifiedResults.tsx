@@ -418,6 +418,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const [reagentDrafts, setReagentDrafts] = useState<
     Record<string, ReagentUsageEntryDraft[]>
   >({});
+  const [reagentHadSavedUsage, setReagentHadSavedUsage] = useState<
+    Record<string, boolean>
+  >({});
   const [reagentValidationErrors, setReagentValidationErrors] = useState<
     Record<string, string | null>
   >({});
@@ -1524,9 +1527,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                   quantityUsed: Number(entry.quantityUsed),
                   unit: entry.unit || null,
                 }));
-              const hadPriorUsage = pendingReagents.some(
-                (entry) => (entry.savedQuantity ?? 0) > 0,
-              );
+              const hadPriorUsage =
+                Boolean(reagentHadSavedUsage[key]) ||
+                pendingReagents.some((entry) => (entry.savedQuantity ?? 0) > 0);
               if (resolvedEntries.length > 0 || hadPriorUsage) {
                 const persistedResultId =
                   (response as { resultId?: string | number } | undefined)
@@ -1541,10 +1544,20 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                     testId: row.testId || null,
                     entries: resolvedEntries,
                   }),
-                  (reconcileResp?: { errors?: ReagentSyncFailure[] }) => {
+                  (reconcileResp?: {
+                    errors?: ReagentSyncFailure[];
+                    error?: string;
+                    message?: string;
+                    status?: number;
+                  }) => {
                     const failures = Array.isArray(reconcileResp?.errors)
                       ? reconcileResp.errors
                       : [];
+                    const transportOrServerError =
+                      !reconcileResp ||
+                      Boolean(reconcileResp.error) ||
+                      (typeof reconcileResp.status === "number" &&
+                        reconcileResp.status >= 400);
                     if (failures.length > 0) {
                       setReagentSyncFailures((current) => ({
                         ...current,
@@ -1562,6 +1575,28 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               String(failures[0].lotId || ""),
                             1: failures[0].message || failures[0].code || "",
                           },
+                        ),
+                        kind: NotificationKinds.error,
+                      });
+                      setNotificationVisible(true);
+                    } else if (transportOrServerError) {
+                      const errorMessage =
+                        reconcileResp?.error ||
+                        reconcileResp?.message ||
+                        String(reconcileResp?.status ?? "error");
+                      setReagentSyncFailures((current) => ({
+                        ...current,
+                        [key]: [{ message: errorMessage }],
+                      }));
+                      addNotification({
+                        title: intl.formatMessage({
+                          id: "label.results.reagents.reconcileTitle",
+                        }),
+                        message: intl.formatMessage(
+                          {
+                            id: "label.results.reagents.reconcileGenericError",
+                          },
+                          { 0: errorMessage },
                         ),
                         kind: NotificationKinds.error,
                       });
@@ -1600,6 +1635,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       rejectDrafts,
       interpretationDrafts,
       reagentDrafts,
+      reagentHadSavedUsage,
       rowStates,
       addNotification,
       setNotificationVisible,
@@ -2519,6 +2555,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                                 entries,
                                 validationError,
                                 isUserEdit,
+                                hasSavedUsage,
                               ) => {
                                 setReagentDrafts((current) => ({
                                   ...current,
@@ -2528,6 +2565,12 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                                   ...current,
                                   [key]: validationError,
                                 }));
+                                if (typeof hasSavedUsage === "boolean") {
+                                  setReagentHadSavedUsage((current) => ({
+                                    ...current,
+                                    [key]: hasSavedUsage,
+                                  }));
+                                }
                                 if (isUserEdit) {
                                   markRowDirty(row);
                                 }

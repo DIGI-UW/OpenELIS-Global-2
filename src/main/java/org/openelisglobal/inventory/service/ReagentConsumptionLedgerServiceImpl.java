@@ -24,7 +24,7 @@ public class ReagentConsumptionLedgerServiceImpl implements ReagentConsumptionLe
     private InventoryUsageService usageService;
 
     @Override
-    @Transactional(noRollbackFor = InventoryLotUnavailableException.class)
+    @Transactional(noRollbackFor = { InventoryLotUnavailableException.class, IllegalArgumentException.class })
     public InventoryUsage applyConsumption(Long lotId, Double quantity, Long testResultId, Long analysisId,
             String sourceType, String sourceTestId, String unit, String sysUserId) {
         if (lotId == null) {

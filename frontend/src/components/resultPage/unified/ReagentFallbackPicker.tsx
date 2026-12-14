@@ -82,6 +82,7 @@ interface ReagentFallbackPickerProps {
     entries: ReagentUsageEntryDraft[],
     validationError: string | null,
     isUserEdit?: boolean,
+    hasSavedUsage?: boolean,
   ) => void;
   syncFailures?: ReagentSyncFailure[];
   reloadVersion?: number;
@@ -101,9 +102,13 @@ const formatExpiry = (value?: string | number | null): string => {
     return "";
   }
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? String(value)
-    : parsed.toLocaleDateString();
+  if (Number.isNaN(parsed.getTime())) {
+    return String(value);
+  }
+  const day = String(parsed.getDate()).padStart(2, "0");
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  const year = parsed.getFullYear();
+  return `${day}/${month}/${year}`;
 };
 
 const stepForUnit = (unit?: string): number => {
@@ -175,6 +180,7 @@ const ReagentFallbackPicker: React.FC<ReagentFallbackPickerProps> = ({
     {},
   );
   const loadedAnalysisRef = useRef<string | null>(null);
+  const hasSavedUsageRef = useRef<boolean>(false);
 
   const commitEntries = (next: ReagentUsageEntryDraft[], isUserEdit = true) => {
     const safeNext =
@@ -186,6 +192,7 @@ const ReagentFallbackPicker: React.FC<ReagentFallbackPickerProps> = ({
       safeNext,
       validateReagentEntries(safeNext, intl),
       isUserEdit,
+      hasSavedUsageRef.current,
     );
   };
 
@@ -224,11 +231,13 @@ const ReagentFallbackPicker: React.FC<ReagentFallbackPickerProps> = ({
           ? body.activeEntries
           : [];
         if (active.length === 0) {
+          hasSavedUsageRef.current = false;
           if (reloadVersion > 0) {
             commitEntries([createEmptyReagentEntry("cleared")], false);
           }
           return;
         }
+        hasSavedUsageRef.current = true;
         const hydrated: ReagentUsageEntryDraft[] = active.map((item, idx) => ({
           key: `saved-${analysisId}-${item.lotId}-${idx}`,
           state: "resolved",

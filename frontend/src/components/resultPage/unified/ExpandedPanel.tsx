@@ -201,6 +201,7 @@ interface ExpandedPanelProps {
     entries: ReagentUsageEntryDraft[],
     validationError: string | null,
     isUserEdit?: boolean,
+    hasSavedUsage?: boolean,
   ) => void;
   reagentSyncFailures?: ReagentSyncFailure[];
   reagentReloadVersion?: number;

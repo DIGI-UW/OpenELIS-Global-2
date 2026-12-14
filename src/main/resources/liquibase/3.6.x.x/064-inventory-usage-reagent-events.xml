@@ -44,7 +44,7 @@
         <rollback>
             <sql>
                 ALTER TABLE clinlims.inventory_usage DROP CONSTRAINT IF EXISTS chk_usage_quantity;
-                ALTER TABLE clinlims.inventory_usage ADD CONSTRAINT chk_usage_quantity CHECK (quantity_used &gt; 0);
+                ALTER TABLE clinlims.inventory_usage ADD CONSTRAINT chk_usage_quantity CHECK (quantity_used &gt; 0) NOT VALID;
             </sql>
         </rollback>
     </changeSet>

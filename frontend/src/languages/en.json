@@ -4218,6 +4218,7 @@
   "label.results.reagents.reconcile": "Reconcile",
   "label.results.reagents.reconcileTitle": "Inventory reconciliation needed",
   "label.results.reagents.reconcileDetail": "Result was saved, but decrementing {0} failed ({1}).",
+  "label.results.reagents.reconcileGenericError": "Result was saved, but updating reagent inventory failed ({0}).",
   "label.results.control.title": "Control result",
   "label.results.control.noneConfigured": "No control lots configured for this test and analyzer.",
   "label.results.control.viewResults": "View control results",

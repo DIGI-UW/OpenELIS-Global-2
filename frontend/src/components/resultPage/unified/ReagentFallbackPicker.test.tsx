@@ -126,6 +126,7 @@ describe("ReagentFallbackPicker (#3530)", () => {
             unit: "mL",
             reorderThreshold: 5,
             remainingQuantity: 6,
+            expirationDate: "2027-02-12T12:00:00Z",
             expired: false,
             expiringSoon: true,
             selectable: true,
@@ -148,6 +149,7 @@ describe("ReagentFallbackPicker (#3530)", () => {
     fireEvent.click(screen.getByText(/2 lots/));
 
     expect(screen.getByTestId("fifo-picker-0")).toBeInTheDocument();
+    expect(screen.getByText(/Exp 12\/02\/2027/)).toBeInTheDocument();
     expect(screen.getByText("FIFO Suggested")).toBeInTheDocument();
     expect(screen.getByText("Expiring")).toBeInTheDocument();
     expect(screen.getByTestId("fifo-lot-LOT-OLD-EXP")).toBeDisabled();
@@ -214,6 +216,7 @@ describe("ReagentFallbackPicker (#3530)", () => {
       expect.arrayContaining([expect.objectContaining({ state: "empty" })]),
       null,
       true,
+      false,
     );
   });
 
@@ -246,6 +249,49 @@ describe("ReagentFallbackPicker (#3530)", () => {
     fireEvent.click(button);
     expect(assignMock).toHaveBeenCalledWith(
       "/inventory?lotId=11&lotNumber=LOT-2026-0892",
+    );
+  });
+
+  it("preserves hasSavedUsage when removing the last hydrated entry", () => {
+    (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, cb: (data: unknown) => void) => {
+        if (url.includes("/reagent-consumption-events/analysis/28")) {
+          cb({
+            activeEntries: [
+              {
+                lotId: 11,
+                lotNumber: "LOT-2026-0892",
+                reagentId: 1,
+                reagentName: "Glucose HK Gen.3",
+                quantityUsed: 2,
+                unit: "mL",
+                remainingQuantity: 3,
+                expirationDate: "2027-02-12T12:00:00Z",
+              },
+            ],
+            events: [],
+          });
+        }
+      },
+    );
+
+    const onChange = vi.fn();
+    wrap(
+      <ReagentFallbackPicker
+        analysisId="28"
+        editable
+        onEntriesChange={onChange}
+      />,
+    );
+
+    expect(screen.getByTestId("resolved-chip-0")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("remove-reagent-0"));
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.arrayContaining([expect.objectContaining({ state: "empty" })]),
+      null,
+      true,
+      true,
     );
   });
 });

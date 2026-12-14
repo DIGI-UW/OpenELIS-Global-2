@@ -7,13 +7,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import javax.sql.DataSource;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.inventory.service.ReagentConsumptionService;
+import org.openelisglobal.inventory.service.ReagentConsumptionService.ReagentEntryInput;
+import org.openelisglobal.inventory.service.ReagentConsumptionService.ReconcileRequest;
+import org.openelisglobal.inventory.service.ReagentConsumptionService.UsageEventSummary;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -35,6 +45,9 @@ public class ReagentConsumptionRestControllerIntegrationTest extends BaseWebCont
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private ReagentConsumptionService reagentConsumptionService;
 
     private JdbcTemplate jdbcTemplate;
     private MockHttpSession session;
@@ -187,5 +200,81 @@ public class ReagentConsumptionRestControllerIntegrationTest extends BaseWebCont
         Double dbRemaining = jdbcTemplate.queryForObject(
                 "SELECT current_quantity FROM clinlims.inventory_lot WHERE id = ?", Double.class, LOT_OLDER_ID);
         assertEquals(Double.valueOf(10.0), dbRemaining);
+    }
+
+    @Test
+    public void reconcileWithEmptyEntries_creditsAllPriorUsageAndRestoresLot() throws Exception {
+        String initialReconcile = String.format(
+                "{\"analysisId\":%d,\"testResultId\":901,\"testId\":\"101\",\"entries\":[{\"reagentLotId\":%d,\"quantityUsed\":2.5,\"unit\":\"mL\"}]}",
+                ANALYSIS_ID, LOT_OLDER_ID);
+
+        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/reconcile-result").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(initialReconcile)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeEntries.length()").value(1));
+
+        String removeAllEntries = String
+                .format("{\"analysisId\":%d,\"testResultId\":901,\"testId\":\"101\",\"entries\":[]}", ANALYSIS_ID);
+
+        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/reconcile-result").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(removeAllEntries)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.errors.length()").value(0))
+                .andExpect(jsonPath("$.recordedEvents.length()").value(1))
+                .andExpect(jsonPath("$.recordedEvents[0].sourceType").value("RESULT_EDIT"))
+                .andExpect(jsonPath("$.recordedEvents[0].quantityUsed").value(-2.5))
+                .andExpect(jsonPath("$.activeEntries.length()").value(0));
+
+        Double dbRemaining = jdbcTemplate.queryForObject(
+                "SELECT current_quantity FROM clinlims.inventory_lot WHERE id = ?", Double.class, LOT_OLDER_ID);
+        assertEquals(Double.valueOf(10.0), dbRemaining);
+    }
+
+    @Test
+    public void concurrentReconcileAndConcurrentVoid_serializePerAnalysisWithoutDoubleBookingOrOverCredit()
+            throws Exception {
+        reagentConsumptionService.reconcileAnalysisUsage(
+                new ReconcileRequest(ANALYSIS_ID, 901L, "101", List.of(new ReagentEntryInput(LOT_OLDER_ID, 2.0, "mL"))),
+                TEST_SYS_USER_ID);
+
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        try {
+            CountDownLatch startReconcile = new CountDownLatch(1);
+            List<Future<?>> reconcileFutures = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                reconcileFutures.add(pool.submit(() -> {
+                    startReconcile.await();
+                    return reagentConsumptionService.reconcileAnalysisUsage(new ReconcileRequest(ANALYSIS_ID, 901L,
+                            "101", List.of(new ReagentEntryInput(LOT_OLDER_ID, 3.0, "mL"))), TEST_SYS_USER_ID);
+                }));
+            }
+            startReconcile.countDown();
+            for (Future<?> f : reconcileFutures) {
+                f.get();
+            }
+
+            Double afterReconcile = jdbcTemplate.queryForObject(
+                    "SELECT current_quantity FROM clinlims.inventory_lot WHERE id = ?", Double.class, LOT_OLDER_ID);
+            assertEquals(Double.valueOf(7.0), afterReconcile);
+
+            CountDownLatch startVoid = new CountDownLatch(1);
+            List<Future<List<UsageEventSummary>>> voidFutures = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                voidFutures.add(pool.submit(() -> {
+                    startVoid.await();
+                    return reagentConsumptionService.voidForAnalysis(ANALYSIS_ID, 901L, "101", TEST_SYS_USER_ID);
+                }));
+            }
+            startVoid.countDown();
+            int totalVoidCredits = 0;
+            for (Future<List<UsageEventSummary>> f : voidFutures) {
+                totalVoidCredits += f.get().size();
+            }
+            assertEquals(1, totalVoidCredits);
+
+            Double afterVoid = jdbcTemplate.queryForObject(
+                    "SELECT current_quantity FROM clinlims.inventory_lot WHERE id = ?", Double.class, LOT_OLDER_ID);
+            assertEquals(Double.valueOf(10.0), afterVoid);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

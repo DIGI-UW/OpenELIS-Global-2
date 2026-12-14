@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyZeroInteractions;
 import static org.mockito.Mockito.when;
 
 import java.sql.Timestamp;
@@ -135,10 +136,60 @@ public class ReagentConsumptionServiceImplTest {
 
         List<UsageEventSummary> credits = service.voidForAnalysis(28L, 50L, "6", "9");
 
+        verify(ledgerService).applyCredit(11L, 2.5, 50L, 28L, "RESULT_VOID", "6", "mL", "201", "9");
         assertEquals(1, credits.size());
         assertEquals("RESULT_VOID", credits.get(0).sourceType());
         assertEquals("201", credits.get(0).voidedEventIds());
         assertEquals(Double.valueOf(-2.5), credits.get(0).quantityUsed());
+    }
+
+    @Test
+    public void voidForAnalysis_skipsEventsAlreadyVoided() {
+        InventoryItem item = new InventoryItem();
+        item.setId(1L);
+        item.setName("Glucose HK");
+        item.setUnits("mL");
+
+        InventoryLot lot = new InventoryLot();
+        lot.setId(11L);
+        lot.setLotNumber("LOT-2026");
+        lot.setInventoryItem(item);
+
+        InventoryUsage prior = usage(201L, item, lot, 2.5, "RESULT_ENTRY", null);
+        InventoryUsage alreadyVoided = usage(202L, item, lot, -2.5, "RESULT_VOID", "201");
+
+        when(usageService.getByAnalysisIdChronological(28L)).thenReturn(List.of(prior, alreadyVoided));
+
+        List<UsageEventSummary> credits = service.voidForAnalysis(28L, 50L, "6", "9");
+
+        assertTrue(credits.isEmpty());
+        verifyZeroInteractions(ledgerService);
+    }
+
+    @Test
+    public void reconcileAnalysisUsage_emptyEntriesCreditsAllPriorUsage() {
+        InventoryItem item = new InventoryItem();
+        item.setId(1L);
+        item.setName("Glucose HK");
+        item.setUnits("mL");
+
+        InventoryLot lot = new InventoryLot();
+        lot.setId(11L);
+        lot.setLotNumber("LOT-2026");
+        lot.setInventoryItem(item);
+
+        InventoryUsage prior = usage(201L, item, lot, 2.5, "RESULT_ENTRY", null);
+        InventoryUsage editCredit = usage(202L, item, lot, -2.5, "RESULT_EDIT", "201");
+
+        when(usageService.getByAnalysisIdChronological(28L)).thenReturn(List.of(prior), List.of(prior, editCredit));
+        when(ledgerService.applyCredit(11L, 2.5, 50L, 28L, "RESULT_EDIT", "6", "mL", "201", "9"))
+                .thenReturn(editCredit);
+
+        ReconcileResult result = service.reconcileAnalysisUsage(new ReconcileRequest(28L, 50L, "6", List.of()), "9");
+
+        verify(ledgerService).applyCredit(11L, 2.5, 50L, 28L, "RESULT_EDIT", "6", "mL", "201", "9");
+        assertEquals(1, result.recordedEvents().size());
+        assertTrue(result.activeEntries().isEmpty());
     }
 
     @Test(expected = IllegalArgumentException.class)
