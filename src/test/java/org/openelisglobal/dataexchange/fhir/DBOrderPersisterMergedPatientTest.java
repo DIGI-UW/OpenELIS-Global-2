@@ -3,6 +3,7 @@ package org.openelisglobal.dataexchange.fhir;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -14,6 +15,7 @@ import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
 import org.openelisglobal.patient.merge.dto.PatientMergeRequestDTO;
 import org.openelisglobal.patient.merge.service.PatientMergeService;
 import org.openelisglobal.patient.service.PatientService;
+import org.openelisglobal.patient.service.PatientServiceImpl;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.patientidentity.service.PatientIdentityService;
 import org.openelisglobal.patientidentity.valueholder.PatientIdentity;
@@ -22,6 +24,7 @@ import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * A merged patient keeps its GUID, and an EMR that still knows the patient by
@@ -32,6 +35,7 @@ public class DBOrderPersisterMergedPatientTest extends BaseWebContextSensitiveTe
 
     private static final String KEPT_GUID = "guid-kept";
     private static final String MERGED_GUID = "guid-merged";
+    private static final String SERVICE_GUID_FIELD = "PATIENT_GUID_IDENTITY";
 
     @Autowired
     private ApplicationContext context;
@@ -52,12 +56,15 @@ public class DBOrderPersisterMergedPatientTest extends BaseWebContextSensitiveTe
     private String enteredStatusId;
     private String keptId;
     private String mergedId;
+    private Object serviceGuidTypeId;
+    private boolean serviceGuidTypeSaved;
 
     @Before
     public void setUp() throws Exception {
         executeDataSetWithStateManagement("testdata/system-user.xml");
         ensureReferenceTables("PERSON", "PATIENT", "PATIENT_IDENTITY");
         cleanRowsInCurrentConnection(new String[] { "electronic_order", "patient_identity", "patient", "person" });
+        alignServiceGuidType();
         jdbcTemplate.update(
                 "INSERT INTO clinlims.status_of_sample (id, code, status_type, name, description, is_active, lastupdated)"
                         + " SELECT 9001, 1, 'EXTERNAL_ORDER', 'Entered', 'test seed', 'Y', NOW()"
@@ -70,6 +77,30 @@ public class DBOrderPersisterMergedPatientTest extends BaseWebContextSensitiveTe
         keptId = insertPatient("EXT-KEPT", KEPT_GUID);
         mergedId = insertPatient("EXT-MERGED", MERGED_GUID);
         persister = context.getBean(IOrderPersister.class);
+    }
+
+    @After
+    public void restoreServiceGuidType() {
+        if (serviceGuidTypeSaved) {
+            ReflectionTestUtils.setField(PatientServiceImpl.class, SERVICE_GUID_FIELD, serviceGuidTypeId);
+        }
+    }
+
+    /**
+     * Fixtures that reload {@code patient_identity_type} without a GUID row let
+     * {@code PatientIdentityTypeMap} add one under a new id, while
+     * {@link PatientServiceImpl} keeps the GUID type id it read at startup in a
+     * static field. Its GUID lookups then find nothing. This makes sure a GUID type
+     * exists and points that field at it for this class; the old value goes back in
+     * {@link #restoreServiceGuidType()} so later classes see what they expect.
+     */
+    private void alignServiceGuidType() {
+        jdbcTemplate.update("INSERT INTO clinlims.patient_identity_type (id, identity_type, description, lastupdated)"
+                + " SELECT nextval('clinlims.patient_identity_type_seq'), 'GUID', 'test seed', NOW()"
+                + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.patient_identity_type WHERE identity_type = 'GUID')");
+        serviceGuidTypeId = ReflectionTestUtils.getField(PatientServiceImpl.class, SERVICE_GUID_FIELD);
+        serviceGuidTypeSaved = true;
+        ReflectionTestUtils.setField(PatientServiceImpl.class, SERVICE_GUID_FIELD, guidTypeId());
     }
 
     @Test
