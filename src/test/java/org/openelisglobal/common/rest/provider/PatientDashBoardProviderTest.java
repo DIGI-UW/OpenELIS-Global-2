@@ -91,7 +91,7 @@ public class PatientDashBoardProviderTest {
         previousMessages = ReflectionTestUtils.getField(MessageUtil.class, "instance");
         DefaultConfigurationProperties properties = mock(DefaultConfigurationProperties.class);
         // DateUtil reads this setting only on class initialization.
-        lenient().when(properties.getPropertyValue(Property.AmbiguousDateHolder)).thenReturn("x");
+        lenient().when(properties.getPropertyValue(Property.AmbiguousDateHolder)).thenReturn("X");
         when(properties.getPropertyValue(Property.DEFAULT_DATE_LOCALE)).thenReturn("en-US");
         AutowireCapableBeanFactory factory = mock(AutowireCapableBeanFactory.class);
         when(factory.getBean(DefaultConfigurationProperties.class)).thenReturn(properties);
