@@ -133,7 +133,7 @@ public class UnifiedSystemUserSaveRefusalTest extends BaseWebContextSensitiveTes
     @Test
     public void aNameOutsideTheAllowedCharactersIsRefusedWith400() throws Exception {
         mockMvc.perform(post("/rest/UnifiedSystemUser").session(session).contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(newUser("jroe", "<b>Jane", "Roe"))))
+                .content(objectMapper.writeValueAsString(newUser("jroe", "Jane\tRoe", "Roe"))))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorKey").value("errors.userName.charset"));
 
         assertEquals(Integer.valueOf(0), jdbcTemplate
