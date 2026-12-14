@@ -138,11 +138,16 @@ const BoxDetails = () => {
     setShowRemoveModal(true);
   };
 
+  /**
+   * Removal names the sample's row in the box (boxSampleItemId), which is what
+   * the endpoint looks up; the sample item's own id found nothing, so every
+   * removal failed with a 404 (OGC-1239). A refusal shows the server's reason.
+   */
   const handleRemoveSample = () => {
     if (!sampleToRemove) return;
 
     postToOpenElisServerJsonResponse(
-      `/rest/box-sample/items/${sampleToRemove.sampleItemId || sampleToRemove.id}/remove`,
+      `/rest/box-sample/items/${sampleToRemove.boxSampleItemId ?? sampleToRemove.id}/remove`,
       JSON.stringify({}),
       (response) => {
         if (response.error) {
@@ -152,6 +157,7 @@ const BoxDetails = () => {
             title: intl.formatMessage({ id: "notification.error" }),
             message:
               response.message ||
+              (typeof response.error === "string" ? response.error : null) ||
               intl.formatMessage({ id: "shipment.error.removeSample" }),
           });
         } else {
