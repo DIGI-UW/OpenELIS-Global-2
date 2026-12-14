@@ -6,6 +6,7 @@
  */
 import { Locator, Page, expect } from "@playwright/test";
 import { UI_TIMEOUT, NAV_TIMEOUT } from "../helpers/timeouts";
+import { settingLabel } from "../helpers/app-messages";
 
 /**
  * The admin settings menus that share the same table + Modify + Save screen.
@@ -45,6 +46,19 @@ export class SiteInformationPage {
   }
 
   /**
+   * A setting's row on a table menu, found by the name cell alone: the
+   * descriptions of other settings can mention the same words.
+   */
+  settingRow(settingName: string) {
+    return this.page.locator("tr").filter({
+      has: this.page.getByRole("cell", {
+        name: settingLabel(settingName),
+        exact: true,
+      }),
+    });
+  }
+
+  /**
    * Toggle a boolean site_information setting via the admin UI.
    *
    * 1. Find the row by name
@@ -70,7 +84,9 @@ export class SiteInformationPage {
       return null;
     }
     const block = grouped
-      .locator('[data-testid^="setting-"]', { hasText: settingName })
+      .locator('[data-testid^="setting-"]', {
+        hasText: settingLabel(settingName),
+      })
       .first();
     await expect(block).toBeVisible({ timeout: UI_TIMEOUT });
     return block;
@@ -99,7 +115,7 @@ export class SiteInformationPage {
       return;
     }
     // Find the row containing the setting name and click its radio label
-    const row = this.page.locator("tr", { hasText: settingName });
+    const row = this.settingRow(settingName);
     await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
     // Carbon TableSelectRow renders radio inside a label — click the label
     await row.locator("label").first().click();
@@ -146,7 +162,7 @@ export class SiteInformationPage {
       await this.saveGroupOf(block);
       return;
     }
-    const row = this.page.locator("tr", { hasText: settingName });
+    const row = this.settingRow(settingName);
     await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
     await row.locator("label").first().click();
     await this.page
@@ -169,7 +185,7 @@ export class SiteInformationPage {
    * site_information row): select its row, Modify, pick the value, Save.
    */
   async setDictionarySetting(settingName: string, value: string) {
-    const row = this.page.locator("tr", { hasText: settingName });
+    const row = this.settingRow(settingName);
     await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
     await row.locator("label").first().click();
     await this.page
@@ -195,7 +211,7 @@ export class SiteInformationPage {
         ? (await toggle.getAttribute("aria-checked")) || ""
         : await block.getByRole("textbox").inputValue();
     }
-    const row = this.page.locator("tr", { hasText: settingName });
+    const row = this.settingRow(settingName);
     await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
     // Value is in the third cell (after select radio and name)
     const cells = row.locator("td");

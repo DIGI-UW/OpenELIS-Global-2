@@ -5,6 +5,7 @@ import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import CaseReportWorkspace from "../CaseReportWorkspace";
+import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 const t = (key) => messages[`microbiology.m6.${key}`];
 const report = () => ({
   labUnitName: "Microbiology unit",
@@ -50,6 +51,7 @@ const show = (
   rights = { canWrite: true, canValidate: true },
   readiness = {},
   data = report(),
+  roles = [],
 ) => {
   const service = {
     getReport: vi.fn().mockResolvedValue(data),
@@ -64,9 +66,16 @@ const show = (
     downloadEnvironmentalCertificate: vi.fn().mockResolvedValue(),
   };
   render(
-    <IntlProvider locale="en" messages={messages}>
-      <CaseReportWorkspace detail={{ id: "c1", ...rights }} service={service} />
-    </IntlProvider>,
+    <UserSessionDetailsContext.Provider
+      value={{ userSessionDetails: { roles } }}
+    >
+      <IntlProvider locale="en" messages={messages}>
+        <CaseReportWorkspace
+          detail={{ id: "c1", ...rights }}
+          service={service}
+        />
+      </IntlProvider>
+    </UserSessionDetailsContext.Provider>,
   );
   return service;
 };
@@ -198,6 +207,34 @@ it("identifies the program and missing question when final release is blocked", 
   ).toBeDisabled();
 });
 
+const unavailable =
+  "No Program is available for microbiology cases. An administrator can turn on 'Show on Microbiology case' for a Program in Admin > Program.";
+it("links an administrator to Admin > Program when no Program is available", async () => {
+  show(undefined, { blockers: ["PROGRAM_UNAVAILABLE"] }, undefined, [
+    "Global Administrator",
+  ]);
+  expect(
+    await screen.findByRole("link", { name: unavailable }),
+  ).toHaveAttribute("href", "/MasterListsPage/program");
+});
+it("tells a user without admin rights that no Program is available, without a link", async () => {
+  show(undefined, { blockers: ["PROGRAM_UNAVAILABLE"] });
+  expect(await screen.findByText(unavailable)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: unavailable }),
+  ).not.toBeInTheDocument();
+});
+it("names the order's Program that is hidden from microbiology cases", async () => {
+  show(undefined, {
+    blockers: ["PROGRAM_HIDDEN"],
+    blockerLabels: { PROGRAM_HIDDEN: "Water Quality Testing" },
+  });
+  expect(
+    await screen.findByText(
+      "An administrator must turn on 'Show on Microbiology case' in Admin > Program for the order's Program: Water Quality Testing",
+    ),
+  ).toBeInTheDocument();
+});
 it("asks to confirm the exact waiting incoming results in the final release dialog", async () => {
   const service = show(
     { canWrite: true, canValidate: true },
