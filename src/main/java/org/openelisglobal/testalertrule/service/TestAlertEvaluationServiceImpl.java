@@ -11,7 +11,9 @@ import java.util.Map;
 import java.util.Set;
 import org.apache.commons.text.StringEscapeUtils;
 import org.openelisglobal.alert.service.AlertService;
+import org.openelisglobal.alert.valueholder.Alert;
 import org.openelisglobal.alert.valueholder.AlertSeverity;
+import org.openelisglobal.alert.valueholder.AlertStatus;
 import org.openelisglobal.alert.valueholder.AlertType;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -301,8 +303,11 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
     /**
      * Posts the critical value to the Alerts dashboard (FR-A4/L: acknowledgment is
      * a follow-up there and never gates Save). AlertService dedupes an already-open
-     * alert for the same analysis into a duplicate-count bump. Failure to record
-     * the alert must never fail the save that triggered it.
+     * alert for the same analysis into a duplicate-count bump; while nobody has
+     * acknowledged it, the alert then shows the latest critical value, so the
+     * dashboard never names a value the analysis no longer holds. An acknowledged
+     * alert keeps the value that was acknowledged. Failure to record the alert must
+     * never fail the save that triggered it.
      */
     private void recordCriticalResultAlert(Result result, Test test, String value) {
         try {
@@ -315,8 +320,14 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             context.put("testName", testName);
             context.put("value", value);
             context.put("analysisId", analysis.getId());
-            alertService.createAlert(AlertType.CRITICAL_RESULT, "ANALYSIS", Long.valueOf(analysis.getId()),
-                    AlertSeverity.CRITICAL, message, CONTEXT_MAPPER.writeValueAsString(context));
+            String contextJson = CONTEXT_MAPPER.writeValueAsString(context);
+            Alert alert = alertService.createAlert(AlertType.CRITICAL_RESULT, "ANALYSIS",
+                    Long.valueOf(analysis.getId()), AlertSeverity.CRITICAL, message, contextJson);
+            if (alert != null && alert.getStatus() == AlertStatus.OPEN && !message.equals(alert.getMessage())) {
+                alert.setMessage(message);
+                alert.setContextData(contextJson);
+                alertService.update(alert);
+            }
         } catch (JsonProcessingException | RuntimeException e) {
             LogEvent.logError(e);
         }
