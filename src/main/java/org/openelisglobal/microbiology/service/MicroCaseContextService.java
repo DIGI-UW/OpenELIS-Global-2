@@ -58,8 +58,7 @@ public class MicroCaseContextService {
         form.domain = environmental ? "ENVIRONMENTAL" : "CLINICAL";
         form.orderId = c.getSampleId();
         form.programId = c.getProgramId();
-        form.programs = programs.getAll().stream().filter(p -> p.isShowOnMicroCase() && "Y".equals(p.getIsActive()))
-                .filter(p -> Domain.normalize(p.getDomain()).equals(form.domain))
+        form.programs = MicroCaseFinalRequirementsService.programChoices(programs.getAll(), form.domain).stream()
                 .map(p -> new org.openelisglobal.common.util.IdValuePair(p.getId(), p.getProgramName())).toList();
         if (c.getProgramId() != null) {
             var program = programs.get(c.getProgramId());

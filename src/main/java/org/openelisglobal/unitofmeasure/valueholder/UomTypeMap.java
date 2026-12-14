@@ -1,5 +1,6 @@
 package org.openelisglobal.unitofmeasure.valueholder;
 
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -11,8 +12,14 @@ import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import org.openelisglobal.common.valueholder.BaseObject;
 
+/**
+ * A use a unit of measure is offered for, such as {@code SAMPLE_COLLECTION}.
+ * The table's timestamp column is {@code lastupdated} (Liquibase 3.4.x.x/018),
+ * not the {@code last_updated} {@link BaseObject} maps.
+ */
 @Entity
 @Table(name = "uom_type_map")
+@AttributeOverride(name = "lastupdated", column = @Column(name = "lastupdated"))
 public class UomTypeMap extends BaseObject<Integer> {
 
     @Id

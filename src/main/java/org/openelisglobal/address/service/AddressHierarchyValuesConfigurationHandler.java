@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.util.CsvParsingUtil;
@@ -450,6 +451,7 @@ public class AddressHierarchyValuesConfigurationHandler implements DomainConfigu
             newOrg.setShortName(name.length() > 15 ? name.substring(0, 15) : name);
             newOrg.setIsActive("Y");
             newOrg.setMlsSentinelLabFlag("N");
+            newOrg.setFhirUuid(UUID.randomUUID());
             // Set parent using lightweight reference when possible
             if (parentId != null) {
                 // Parent has been flushed - use getReference for lightweight proxy
