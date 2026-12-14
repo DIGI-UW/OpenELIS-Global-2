@@ -37,6 +37,7 @@ public class TaskInterpreterImplFixTest {
         AutowireCapableBeanFactory factory = mock(AutowireCapableBeanFactory.class);
         DefaultConfigurationProperties configProps = mock(DefaultConfigurationProperties.class);
         when(configProps.getPropertyValue(any(ConfigurationProperties.Property.class))).thenReturn("en");
+        when(configProps.getPropertyValue(ConfigurationProperties.Property.AmbiguousDateHolder)).thenReturn("X");
         doReturn(configProps).when(factory).getBean(DefaultConfigurationProperties.class);
         ReflectionTestUtils.setField(SpringContext.class, "factory", factory);
 
