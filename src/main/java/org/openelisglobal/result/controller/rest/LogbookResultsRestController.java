@@ -503,7 +503,7 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             Errors errors = actionDataSet.validateModifiedItems();
             saveErrors(errors);
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("error", "Result has been saved by another user."));
+                    .body(Map.of("error", MessageUtil.getMessage("error.results.staleSave")));
         }
 
         List<IResultUpdate> updaters = ResultUpdateRegister.getRegisteredUpdaters();
@@ -670,16 +670,16 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
     private Map<String, Object> validationErrorBody(Errors errors) {
         List<String> messages = new ArrayList<>();
         for (ObjectError err : errors.getAllErrors()) {
-            String msg = err.getDefaultMessage();
-            if (GenericValidator.isBlankOrNull(msg) && err.getCode() != null) {
-                msg = MessageUtil.getMessage(err.getCode(), err.getArguments());
+            String msg = err.getCode() == null ? null : MessageUtil.getMessage(err.getCode(), err.getArguments());
+            if (GenericValidator.isBlankOrNull(msg) || msg.equals(err.getCode())) {
+                msg = err.getDefaultMessage();
             }
             if (!GenericValidator.isBlankOrNull(msg)) {
-                messages.add(msg);
+                messages.add(msg.trim());
             }
         }
         Map<String, Object> body = new HashMap<>();
-        body.put("error", messages.isEmpty() ? "Validation failed" : messages.get(0));
+        body.put("error", messages.isEmpty() ? "Validation failed" : String.join(" ", messages));
         body.put("errors", messages);
         return body;
     }

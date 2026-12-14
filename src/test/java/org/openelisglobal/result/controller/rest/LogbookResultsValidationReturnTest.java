@@ -12,6 +12,7 @@ import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.junit.After;
 import org.junit.Before;
@@ -31,6 +32,7 @@ import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +44,7 @@ public class LogbookResultsValidationReturnTest {
 
     private Object originalFactory;
     private Object originalFormFields;
+    private Object originalMessages;
     private LogbookResultsRestController controller;
     private LogbookResultsPersistService persistService;
 
@@ -49,6 +52,7 @@ public class LogbookResultsValidationReturnTest {
     public void setUp() throws Exception {
         originalFactory = ReflectionTestUtils.getField(SpringContext.class, "factory");
         originalFormFields = ReflectionTestUtils.getField(FormFields.class, "instance");
+        originalMessages = ReflectionTestUtils.getField(MessageUtil.class, "instance");
 
         AutowireCapableBeanFactory factory = mock(AutowireCapableBeanFactory.class);
         DefaultConfigurationProperties configProps = mock(DefaultConfigurationProperties.class);
@@ -62,6 +66,8 @@ public class LogbookResultsValidationReturnTest {
             BeanPropertyBindingResult errors = new BeanPropertyBindingResult(items, "items");
             for (TestResultItem item : items) {
                 if (item.isFailedValidation() || "INVALID".equals(item.getResultValue())) {
+                    errors.reject("errors.followingAccession", new String[] { item.getAccessionNumber() },
+                            "errors.followingAccession");
                     errors.reject("result.invalid", "Validation failed for " + item.getTestName());
                 }
             }
@@ -74,6 +80,10 @@ public class LogbookResultsValidationReturnTest {
         ReflectionTestUtils.setField(FormFields.class, "instance", formFields);
 
         StaticMessageSource messageSource = new StaticMessageSource();
+        Locale locale = LocaleContextHolder.getLocale();
+        messageSource.addMessage("errors.followingAccession", locale, "Errors for accession number {0} :");
+        messageSource.addMessage("error.results.staleSave", locale,
+                "This result was updated by another user since you loaded it.");
         MessageUtil.setMessageSource(messageSource);
 
         Constructor<LogbookResultsRestController> ctor = LogbookResultsRestController.class
@@ -89,6 +99,7 @@ public class LogbookResultsValidationReturnTest {
     public void tearDown() {
         ReflectionTestUtils.setField(SpringContext.class, "factory", originalFactory);
         ReflectionTestUtils.setField(FormFields.class, "instance", originalFormFields);
+        ReflectionTestUtils.setField(MessageUtil.class, "instance", originalMessages);
     }
 
     @Test
@@ -134,7 +145,7 @@ public class LogbookResultsValidationReturnTest {
                 bindingResult);
 
         assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
-        assertEquals("Result has been saved by another user.", response.getBody().get("error"));
+        assertEquals("This result was updated by another user since you loaded it.", response.getBody().get("error"));
         verify(persistService, never()).persistDataSet(any(), any(), any());
     }
 
@@ -172,6 +183,8 @@ public class LogbookResultsValidationReturnTest {
                 bindingResult);
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("Errors for accession number ACC-900 : Validation failed for Glucose",
+                response.getBody().get("error"));
         verify(persistService, never()).persistDataSet(any(), any(), any());
     }
 
