@@ -119,6 +119,10 @@
             type="java.time.LocalDate" />
         <property name="reviewNotes" column="review_notes"
             type="java.lang.String" length="1000" />
+        <property name="supervisingOrganizationId"
+            type="org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType">
+            <column name="supervising_org_id" precision="10" scale="0" />
+        </property>
 
         <set name="organizationTypes"
             table="organization_organization_type" cascade="all" lazy="true"
