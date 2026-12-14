@@ -555,7 +555,7 @@ public class ResultsValidationRetroCIUtility {
             values = new ArrayList<>();
             values.add(new IdValuePair("0", ""));
 
-            for (TestResult testResult : testResults) {
+            for (TestResult testResult : StoredDictionaryResult.inConfiguredOrder(testResults)) {
                 // Note: result group use to be a criteria but was removed, if
                 // results are not as expected investigate
                 if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(testResult.getTestResultType())) {
