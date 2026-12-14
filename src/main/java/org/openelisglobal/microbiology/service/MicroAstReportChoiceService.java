@@ -42,6 +42,14 @@ public class MicroAstReportChoiceService {
         return choices.getByIsolateId(isolateId);
     }
 
+    public Set<String> getValidatedAntibioticIds(String isolateId) {
+        Set<String> ids = new HashSet<>();
+        for (var run : runs.getByIsolateId(isolateId))
+            if (MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()))
+                latest(run.getId()).forEach(r -> ids.add(r.getAntibioticId()));
+        return ids;
+    }
+
     public List<MicroAstReading> getSelectedReadings(String isolateId) {
         return choices.getByIsolateId(isolateId).stream().map(c -> eligible(isolateId, c.getReadingId())).toList();
     }
@@ -85,8 +93,6 @@ public class MicroAstReportChoiceService {
 
     @Transactional
     public void defaultFromReviewedRun(MicroAstRun run, String actor) {
-        if (!"ORGANISM_DEFAULT".equals(run.getPanelProvenance()))
-            return;
         var chosen = getChoices(run.getIsolateId());
         for (var reading : latest(run.getId())) {
             if (chosen.stream().anyMatch(c -> c.getAntibioticId().equals(reading.getAntibioticId())))

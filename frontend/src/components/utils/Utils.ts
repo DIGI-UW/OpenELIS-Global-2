@@ -262,7 +262,9 @@ export const getFromOpenElisServer = <T = LegacyApiResponse>(
  * them interpret an application error body as part of their existing flow.
  * Cached reads need a different contract. A non-success HTTP response must
  * reject so TanStack Query can put the screen in its error state instead of
- * treating an error payload as usable data.
+ * treating an error payload as usable data. The rejection carries the HTTP
+ * `status`, so a caller can treat an answer such as 404 "none on file" as
+ * empty without logging it.
  */
 export const fetchFromOpenElisServer = async <T>(
   endPoint: string,
@@ -278,7 +280,10 @@ export const fetchFromOpenElisServer = async <T>(
   });
 
   if (!response.ok) {
-    throw new Error(`Request failed (${response.status}): ${endPoint}`);
+    throw Object.assign(
+      new Error(`Request failed (${response.status}): ${endPoint}`),
+      { status: response.status },
+    );
   }
 
   const contentType = response.headers.get("content-type");
