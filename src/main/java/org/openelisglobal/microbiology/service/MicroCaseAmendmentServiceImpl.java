@@ -100,7 +100,7 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
         MicroCaseAmendment amendment = requireOpenAmendment(caseId);
         reportVersionService.recordAmendedFinal(amendment, projection, performedBy);
         close(amendment, MicroCaseAmendmentStatus.RELEASED, null, performedBy);
-        relock(microCase, performedBy);
+        relock(microCase, MicroCaseServiceImpl.now(), performedBy);
         recordActivity(caseId, MicroCaseActivityType.AMENDMENT_RELEASED, performedBy,
                 "Amendment " + amendment.getSequenceNumber() + " released", amendment.getId());
         return amendment;
@@ -140,7 +140,7 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
             }
         }
         close(amendment, MicroCaseAmendmentStatus.CANCELLED, reason.trim(), performedBy);
-        relock(microCase, performedBy);
+        relock(microCase, baseline.getReleasedAt(), baseline.getReleasedBy());
         recordActivity(caseId, MicroCaseActivityType.AMENDMENT_CANCELLED, performedBy,
                 "Amendment " + amendment.getSequenceNumber() + " cancelled", amendment.getId());
         return amendment;
@@ -225,11 +225,11 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
         amendmentDAO.update(amendment);
     }
 
-    private void relock(MicroCase microCase, String performedBy) {
+    private void relock(MicroCase microCase, Timestamp releasedAt, String releasedBy) {
         microCase.setStage(MicroCaseStage.FINAL_RELEASED.name());
         microCase.setFinalReleaseState(MicroCaseFinalReleaseState.FINAL_RELEASED.name());
-        microCase.setClosedAt(MicroCaseServiceImpl.now());
-        microCase.setClosedBy(performedBy);
+        microCase.setClosedAt(releasedAt);
+        microCase.setClosedBy(releasedBy);
         caseDAO.update(microCase);
     }
 
