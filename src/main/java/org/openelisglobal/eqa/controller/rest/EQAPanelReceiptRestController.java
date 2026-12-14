@@ -92,14 +92,16 @@ public class EQAPanelReceiptRestController extends BaseRestController {
 
     /**
      * The already-recorded receipt for this cycle and enrollment, so order entry
-     * can render it read-only instead of re-offering the fields. 404 when none.
+     * can render it read-only instead of re-offering the fields. An empty object
+     * when none: having no receipt yet is the usual state of the Receive panel, not
+     * an error (OGC-1239 review: each opening logged a 404).
      */
     @GetMapping(value = "/cycles/{cycleId}/receipt", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> getReceipt(@PathVariable Long cycleId,
             @RequestParam Long labEnrollmentId) {
         return receiptService.getAllMatching(Map.of("cycle.id", cycleId, "labEnrollmentId", labEnrollmentId)).stream()
                 .findFirst().map(receipt -> ResponseEntity.ok(toDto(cycleId, receipt)))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+                .orElseGet(() -> ResponseEntity.ok(Map.of()));
     }
 
     private Map<String, Object> toDto(Long cycleId, EQAPanelReceipt receipt) {

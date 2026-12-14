@@ -165,8 +165,8 @@ describe("MicrobiologyWorklist", () => {
     expect(worklistRow).toHaveTextContent("Blood");
     expect(worklistRow).toHaveTextContent("Morgan Lee");
     expect(worklistRow).toHaveTextContent("AST Review");
-    expect(worklistRow).toHaveTextContent("High");
-    expect(worklistRow).not.toHaveTextContent("Stat");
+    expect(worklistRow).toHaveTextContent("STAT");
+    expect(worklistRow).not.toHaveTextContent("High");
     expect(worklistRow).toHaveTextContent("Critical communication");
     expect(
       screen.getByTestId("microbiology-worklist-summary-growth"),
@@ -185,6 +185,59 @@ describe("MicrobiologyWorklist", () => {
       .click(screen.getByRole("button", { name: /Recent activity/ }));
     expect(screen.getByText("AST run reviewed")).toBeVisible();
     expect(screen.getAllByText("Morgan Lee")).toHaveLength(2);
+  });
+
+  it("shows a STAT or URGENT case's priority and the urgency of any other row", async () => {
+    const service = {
+      getWorklistRows: vi.fn().mockResolvedValue({
+        rows: [
+          {
+            caseId: "case-stat",
+            sampleItemId: "1001",
+            stage: "RECEIVED",
+            dueAction: "SETUP",
+            urgency: "HIGH",
+            priority: "STAT",
+          },
+          {
+            caseId: "case-urgent",
+            sampleItemId: "1002",
+            stage: "RECEIVED",
+            dueAction: "SETUP",
+            urgency: "HIGH",
+            priority: "URGENT",
+          },
+          {
+            caseId: "case-review",
+            sampleItemId: "1003",
+            stage: "AST_IN_PROGRESS",
+            dueAction: "AST_REVIEW",
+            urgency: "HIGH",
+            priority: "ROUTINE",
+          },
+        ],
+        total: 3,
+        page: 1,
+        pageSize: 20,
+      }),
+    };
+
+    renderWorklist(service);
+
+    const stat = await screen.findByTestId(
+      "microbiology-worklist-row-case-stat",
+    );
+    expect(within(stat).getByText("STAT")).toBeVisible();
+    expect(
+      within(
+        screen.getByTestId("microbiology-worklist-row-case-urgent"),
+      ).getByText("URGENT"),
+    ).toBeVisible();
+    expect(
+      within(
+        screen.getByTestId("microbiology-worklist-row-case-review"),
+      ).getByText("High"),
+    ).toBeVisible();
   });
 
   it("shows day-aware incubation detail and the accurate no-timing fallback", async () => {

@@ -15,6 +15,7 @@ import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.testresult.valueholder.TestResult;
 
 /**
  * OGC-1234: a result entered before its option was removed keeps showing by
@@ -63,6 +64,45 @@ public class StoredDictionaryResultTest {
 
         assertEquals(2, options.size());
         verify(service, never()).getDataForId(anyString());
+    }
+
+    /**
+     * OGC-1239: a test configured with the same answer twice (two test_result rows
+     * naming one dictionary entry) listed that answer twice on Results and
+     * Validation, under one key, before any result was entered and after.
+     */
+    @Test
+    public void anAnswerConfiguredTwiceIsOfferedOnce() {
+        DictionaryService service = dictionaryWith("1103", "Negative");
+        List<IdValuePair> configured = activeOptions();
+        configured.add(new IdValuePair("1100", "Positive +"));
+        configured.add(new IdValuePair("821", "Negative"));
+
+        List<IdValuePair> beforeEntry = StoredDictionaryResult.withStoredValue(new ArrayList<>(configured), null,
+                service);
+        List<IdValuePair> afterEntry = StoredDictionaryResult.withStoredValue(new ArrayList<>(configured),
+                result("1100", "D"), service);
+
+        for (List<IdValuePair> options : List.of(beforeEntry, afterEntry)) {
+            assertEquals(List.of("0", "821", "1100"), options.stream().map(IdValuePair::getId).toList());
+        }
+    }
+
+    @Test
+    public void answerRowsFollowTheirSortOrderAndRowsWithoutOneGoLast() {
+        List<TestResult> newestFirst = List.of(answerRow("138", "50"), answerRow("139", null), answerRow("137", "40"),
+                answerRow("140", "x"), answerRow("135", "20"), answerRow("134", "10"));
+
+        assertEquals(List.of("134", "135", "137", "138", "139", "140"),
+                StoredDictionaryResult.inConfiguredOrder(newestFirst).stream().map(TestResult::getId).toList());
+        assertNull(StoredDictionaryResult.inConfiguredOrder(null));
+    }
+
+    private static TestResult answerRow(String id, String sortOrder) {
+        TestResult row = new TestResult();
+        row.setId(id);
+        row.setSortOrder(sortOrder);
+        return row;
     }
 
     @Test
