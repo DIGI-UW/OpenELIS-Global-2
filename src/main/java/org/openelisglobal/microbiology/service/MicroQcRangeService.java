@@ -1,6 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import org.openelisglobal.microbiology.dao.MicroQcRangeDAO;
 import org.openelisglobal.microbiology.valueholder.MicroAstMethod;
@@ -20,6 +21,10 @@ public class MicroQcRangeService {
     public Optional<MicroQcRange> find(String qcStrain, String antibioticId, MicroAstMethod method, String diskContent,
             String standardId) {
         return ranges.find(trimToNull(qcStrain), antibioticId, method.name(), trimToNull(diskContent), standardId);
+    }
+
+    public List<String> strains(MicroAstMethod method, String standardId) {
+        return ranges.getStrains(method.name(), standardId);
     }
 
     @Transactional

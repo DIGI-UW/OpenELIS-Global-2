@@ -11,6 +11,7 @@ export { default as BarcodeScannerBar } from "./BarcodeScannerBar";
 export { default as SaveNavigationButtons } from "./SaveNavigationButtons";
 export { default as OrderWorkflowLayout } from "./OrderWorkflowLayout";
 export { default as OrderDashboard } from "./OrderDashboard";
+export { default as OrderEntryStep } from "./OrderEntryStep";
 export {
   ClinicalOrderEnter,
   EnvironmentalOrderEnter,
