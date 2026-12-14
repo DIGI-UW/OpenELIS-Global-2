@@ -134,9 +134,21 @@ public class CommonValidationsRestControllerSecurityTest extends SecuritySliceMo
     }
 
     @Test
-    public void generateScanProvider_resultsReturns403() throws Exception {
-        mockMvc.perform(get("/rest/SampleEntryGenerateScanProvider").with(user("results").roles("RESULTS")))
+    public void generateScanProvider_reportsReturns403() throws Exception {
+        mockMvc.perform(get("/rest/SampleEntryGenerateScanProvider").with(user("reports").roles("REPORTS")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void generateScanProvider_resultsPassesAuthorization() throws Exception {
+        mockMvc.perform(get("/rest/SampleEntryGenerateScanProvider").with(user("results").roles("RESULTS")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    public void generateScanProvider_receptionPassesAuthorization() throws Exception {
+        mockMvc.perform(get("/rest/SampleEntryGenerateScanProvider").with(user("reception").roles("RECEPTION")))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -113,6 +113,8 @@ public class CommonValidationsRestController {
         return responseObject;
     }
 
+    // Notebook sample entry embeds GenericSampleOrder under the RESULTS role.
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
     @GetMapping(value = "SampleEntryGenerateScanProvider", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseObject accessionNumberGenerator(@RequestParam(required = false) String programCode,
