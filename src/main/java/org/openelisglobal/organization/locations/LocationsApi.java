@@ -96,18 +96,31 @@ public final class LocationsApi {
             boolean active, Long lastupdated) {
     }
 
+    /**
+     * OGC-1753: the facility a facility reports through, with its code and the area
+     * path it sits in, so the picker tells two health centres of one name apart.
+     */
+    public record FacilityRef(String id, String name, String code, LocationRef location, boolean active) {
+    }
+
     public record Detail(Row row, String parentId, String streetAddress, String city, String state, String zipCode,
             String phone, String fax, String email, String internetAddress, String contactName, String description,
             BigDecimal gpsLatitude, BigDecimal gpsLongitude, String serviceType, String source,
             List<Identifier> identifiers, List<Ward> wards, Referral referral, Site site, Long lastupdated,
-            int historyCount, boolean positionManaged, String fhirId) {
+            int historyCount, boolean positionManaged, String fhirId, FacilityRef supervisingFacility) {
     }
 
+    /**
+     * {@code supervisingFacilityId} (OGC-1753): null keeps the stored supervising
+     * facility, so a caller that does not know the field never clears it; blank
+     * clears it.
+     */
     public record SaveRequest(String id, String kind, String name, String shortName, List<String> typeIds,
             String categoryId, String ownershipId, String description, String parentId, String streetAddress,
             String city, String state, String zipCode, BigDecimal gpsLatitude, BigDecimal gpsLongitude,
             String contactName, String phone, String fax, String email, String internetAddress,
-            List<Identifier> identifiers, Referral referral, Site site, String serviceType, Long lastupdated) {
+            List<Identifier> identifiers, Referral referral, Site site, String serviceType, Long lastupdated,
+            String supervisingFacilityId) {
     }
 
     public record SaveResult(Detail detail, List<String> warnings) {

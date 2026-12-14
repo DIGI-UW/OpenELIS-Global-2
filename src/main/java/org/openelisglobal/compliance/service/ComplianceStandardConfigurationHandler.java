@@ -5,20 +5,21 @@ import java.io.InputStream;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.CsvParsingUtil;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.service.LocalizationValueService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Domain configuration handler for compliance <em>standards</em>.
@@ -70,6 +71,11 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
     @Autowired
     private LocalizationValueService localizationValueService;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private volatile CsvLoadSummary lastSummary;
+
     @Override
     public String getDomainName() {
         return "compliance-standards";
@@ -96,7 +102,16 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
     }
 
     @Override
-    @Transactional
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    /**
+     * Loads each row in its own transaction, so a row the service or the database
+     * refuses is skipped with its reason and the other rows of the file are kept
+     * (FR-6-006); the file closes with a SUMMARY line (OGC-1751).
+     */
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
         BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
@@ -113,55 +128,30 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
         Map<String, Integer> columnIndices = ComplianceCsvUtil.createColumnMap(headers);
         Map<String, Integer> localizationColumns = detectLocalizationColumns(headers);
 
-        List<ComplianceStandard> processedStandards = new ArrayList<>();
-        int created = 0;
-        int updated = 0;
-        int skipped = 0;
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         String line;
         int lineNumber = header.lineNumber;
 
-        while ((line = reader.readLine()) != null) {
-            lineNumber++;
-            if (ComplianceCsvUtil.isSkippableLine(line)) {
-                continue;
-            }
-
-            try {
-                String[] values = ComplianceCsvUtil.parseCsvLine(line);
-                CsvLineResult lineResult = processCsvLine(values, columnIndices, localizationColumns);
-                if (lineResult == null || lineResult.standard == null) {
-                    skipped++;
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (ComplianceCsvUtil.isSkippableLine(line)) {
                     continue;
                 }
-                if (lineResult.created) {
-                    created++;
-                } else {
-                    updated++;
+
+                String[] values = ComplianceCsvUtil.parseCsvLine(line);
+                LoadedRow<ComplianceStandard> result;
+                try {
+                    result = rowTransaction.run(() -> processCsvLine(values, columnIndices, localizationColumns));
+                } catch (RuntimeException e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
                 }
-                processedStandards.add(lineResult.standard);
-            } catch (Exception e) {
-                // FR-6-006: log at WARN and continue - partial loads are
-                // acceptable; a single bad row must not poison the whole file.
-                skipped++;
-                LogEvent.logWarn(this.getClass().getSimpleName(), "processConfiguration",
-                        "Skipped row " + lineNumber + " in " + fileName + ": " + e.getMessage());
+                summary.record(result, getClass().getSimpleName(), lineNumber);
             }
         }
 
-        LogEvent.logInfo(this.getClass().getSimpleName(), "processConfiguration",
-                "Loaded " + processedStandards.size() + " compliance standards from " + fileName + " (created="
-                        + created + ", updated=" + updated + ", skipped=" + skipped + ")");
-    }
-
-    /** Tuple returned by processCsvLine to surface created vs updated counts. */
-    private static final class CsvLineResult {
-        final ComplianceStandard standard;
-        final boolean created;
-
-        CsvLineResult(ComplianceStandard standard, boolean created) {
-            this.standard = standard;
-            this.created = created;
-        }
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
     /**
@@ -204,21 +194,18 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
         }
     }
 
-    private CsvLineResult processCsvLine(String[] values, Map<String, Integer> columnIndices,
+    private LoadedRow<ComplianceStandard> processCsvLine(String[] values, Map<String, Integer> columnIndices,
             Map<String, Integer> localizationColumns) {
 
         String name = ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("name"));
         String regulationNumber = ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("regulationnumber"));
 
         if (name.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine", "Skipping row with missing name");
-            return null;
+            return LoadedRow.skipped("missing name");
         }
 
         if (regulationNumber.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processCsvLine",
-                    "Skipping row with missing regulationNumber");
-            return null;
+            return LoadedRow.skipped("missing regulationNumber");
         }
 
         // FR-6-005 idempotent loading: skip-or-update if already in the DB
@@ -229,7 +216,7 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
         if (existing != null) {
             updateStandardFromCsv(existing, values, columnIndices, localizationColumns);
             complianceStandardService.update(existing);
-            return new CsvLineResult(existing, false);
+            return LoadedRow.updated(existing);
         } else {
             ComplianceStandard newStandard = new ComplianceStandard();
             updateStandardFromCsv(newStandard, values, columnIndices, localizationColumns);
@@ -239,7 +226,7 @@ public class ComplianceStandardConfigurationHandler implements DomainConfigurati
             newStandard.setIsPreSeeded(true);
             String standardId = complianceStandardService.insert(newStandard);
             newStandard.setId(standardId);
-            return new CsvLineResult(newStandard, true);
+            return LoadedRow.created(newStandard);
         }
     }
 

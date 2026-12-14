@@ -39,12 +39,24 @@ public final class LocationsImportApi {
 
     public static final String ALIAS_TYPE = "ORGANIZATION";
 
+    /** OGC-1753: the column naming a facility's supervising facility. */
+    public static final String COLUMN_SUPERVISING_FACILITY = "supervisingFacility";
+
+    /**
+     * OGC-1753: the plan count of rows loaded without their supervising facility.
+     */
+    public static final String COUNT_SUPERVISING_FACILITY_SKIPPED = COLUMN_SUPERVISING_FACILITY + "Skipped";
+
     public record Candidate(String id, String name, String code, String parent, boolean active, int inUse) {
     }
 
+    /**
+     * {@code warnings} (OGC-1753) name the values a row loads without, such as a
+     * supervising facility that was not found; the row itself still loads.
+     */
     public record PlanRow(String file, int line, String outcome, String type, String code, String name, String parent,
             String reason, List<FieldChange> diffs, List<Candidate> candidates, Candidate pair, boolean registry,
-            String targetId) {
+            String targetId, List<String> warnings) {
     }
 
     public record Deactivation(String id, String name, String code, String location, Usage inUse) {
