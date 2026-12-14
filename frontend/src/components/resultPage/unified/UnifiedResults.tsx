@@ -94,6 +94,7 @@ import Avatar from "./Avatar";
 // @ts-ignore
 import PageBreadCrumb from "../../common/PageBreadCrumb";
 import EQABadge from "../../eqa/EQABadge";
+import NoPatientTag from "../../common/NoPatientTag";
 import config from "../../../config.json";
 import SearchPatientForm from "../../patient/SearchPatientForm";
 import SearchableSelect from "../../common/SearchableSelect";
@@ -148,6 +149,8 @@ interface WorklistRow extends ResultCellRow, PanelRow {
   sampleType?: string;
   normalRange?: string;
   rangeNotAppliedReason?: string | null;
+  noPatientReasonCode?: string | null;
+  noPatientReason?: string | null;
   analysisStatusId?: string;
   analysisLastupdated?: string;
   testResultComponentId?: string;
@@ -1679,6 +1682,15 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             {Boolean(row.eqaSample) && <EQABadge priority={row.eqaPriority} />}
           </div>
           {subline && <div className="unifiedSubjectSub">{subline}</div>}
+          {row.noPatientReasonCode && (
+            <div className="unifiedSubjectSub">
+              <NoPatientTag
+                size="sm"
+                reasonCode={row.noPatientReasonCode}
+                reason={row.noPatientReason}
+              />
+            </div>
+          )}
           {/* the old Results page's non-conformity indicator, reproduced
               under the sample/patient identity — analysis-level, shared by
               every component row */}

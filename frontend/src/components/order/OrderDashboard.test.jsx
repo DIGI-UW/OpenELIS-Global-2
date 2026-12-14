@@ -12,6 +12,7 @@ const {
   push,
   location,
   loadOrder,
+  resetOrder,
   addNotification,
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
@@ -19,6 +20,7 @@ const {
   push: vi.fn(),
   location: { pathname: "/order/clinical", search: "" },
   loadOrder: vi.fn().mockResolvedValue(),
+  resetOrder: vi.fn(),
   addNotification: vi.fn(),
   getFromOpenElisServer: vi.fn(),
   postToOpenElisServerJsonResponse: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock("react-router-dom", () => ({
 }));
 vi.mock("./OrderContext", () => ({
   useWorkflowPrefix: () => "/order/clinical",
-  useOrderContext: () => ({ loadOrder, resetOrder: vi.fn() }),
+  useOrderContext: () => ({ loadOrder, resetOrder }),
 }));
 vi.mock("../layout/Layout", () => ({
   ConfigurationContext: React.createContext({}),
@@ -136,6 +138,7 @@ const listed = (labNumber) => screen.findByText(labNumber, LAB_CELL);
 beforeEach(() => {
   push.mockClear();
   loadOrder.mockClear();
+  resetOrder.mockClear();
   addNotification.mockClear();
   postToOpenElisServerJsonResponse.mockReset();
   getFromOpenElisServer.mockReset();
@@ -192,6 +195,20 @@ describe("the order status column", () => {
     expect(
       cancelled.queryByRole("button", { name: /Cancel order$/ }),
     ).toBeNull();
+  });
+
+  // Enter Order opens a new order itself when it is reached without one; a
+  // reset here first made it reset again.
+  it("opens Enter Order for a new order and leaves the reset to it", async () => {
+    renderDashboard();
+    await listed("LAB-ENTERED");
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "New Order" }));
+
+    expect(push).toHaveBeenCalledWith("/order/clinical/enter");
+    expect(resetOrder).not.toHaveBeenCalled();
   });
 
   it("continues an entered order at Prepare Samples", async () => {
@@ -469,5 +486,47 @@ describe("the Last Updated column", () => {
     expect(
       within(rowOf("LAB-ENTERED")).getByText("05/03/2026 13:38"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("the patient column of an order taken without a patient (OGC-1239)", () => {
+  const withoutPatient = {
+    id: "9",
+    labNumber: "LAB-NOPATIENT",
+    patientName: null,
+    noPatientReasonCode: "MANUAL",
+    noPatientReason: "Unconscious, unidentified",
+    priority: "routine",
+    workflowType: "clinical",
+    progressStatus: "ENTERED",
+    complete: false,
+    stepProgress: { enter: true },
+    sampleCheckEnabled: true,
+  };
+
+  beforeEach(() => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/order/dashboard")) {
+        callback({
+          orders: [withoutPatient, ORDERS[0]],
+          paging: { currentPage: 1, totalPages: 1 },
+        });
+      }
+    });
+  });
+
+  it("says the order has no patient and why, and names the others", async () => {
+    renderDashboard();
+    await listed("LAB-NOPATIENT");
+
+    expect(
+      within(rowOf("LAB-NOPATIENT")).getByTestId("no-patient-tag"),
+    ).toHaveTextContent("No patient: Unconscious, unidentified");
+    expect(
+      within(rowOf("LAB-ENTERED")).getByText("Ada Lovelace"),
+    ).toBeInTheDocument();
+    expect(
+      within(rowOf("LAB-ENTERED")).queryByTestId("no-patient-tag"),
+    ).not.toBeInTheDocument();
   });
 });

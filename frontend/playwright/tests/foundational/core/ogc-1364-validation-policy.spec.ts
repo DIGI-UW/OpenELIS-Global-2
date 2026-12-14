@@ -406,7 +406,7 @@ test.describe("OGC-1364 validation policy", () => {
           exact: true,
         }),
       ).toBeVisible({ timeout: UI_TIMEOUT });
-      await expect(page.getByText(/^validate all results$/)).toHaveCount(0);
+      await expect(page.getByText(/^validate all results$/i)).toHaveCount(0);
     });
 
     await test.step("No review takes the reviews to 0 and is kept", async () => {

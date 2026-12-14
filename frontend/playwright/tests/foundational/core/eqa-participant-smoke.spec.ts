@@ -1,4 +1,4 @@
-import { test, expect } from "../../../helpers/test-base";
+import { test, expect, type Page } from "../../../helpers/test-base";
 import {
   SHORT_TIMEOUT,
   UI_TIMEOUT,
@@ -10,6 +10,11 @@ import {
   ParticipantCycleSeed,
 } from "../../../helpers/seed-eqa-data";
 import { enterResults, validateResults } from "../../../helpers/seed-tat-data";
+import { chooseCarbonOption } from "../../../helpers/carbon-select";
+import {
+  acceptanceMode,
+  prepareAndRelease,
+} from "../../../helpers/prepare-and-release";
 
 /**
  * EQA participant lane smoke (OGC-613).
@@ -17,10 +22,12 @@ import { enterResults, validateResults } from "../../../helpers/seed-tat-data";
  * The lab is enrolled in a scheme with a PLANNED cycle (seeded). The spec
  * drives the participant-facing surfaces end to end:
  *
- *   My Cycles (Planned) → Add Order with the EQA box (programme, cycle,
- *   panel receipt — flips the cycle to Panel received in the same
- *   transaction) → results entered + validated (REST, mirroring the UI save;
- *   the result-entry UI itself is covered by other foundational specs) →
+ *   My Cycles (Planned) → a new order with the EQA box (scheme, cycle,
+ *   panel receipt, which flips the cycle to Panel received in the same
+ *   transaction) → Prepare Samples and release (OGC-1239: the retired Add
+ *   Order created the sample at once) → results entered + validated (REST,
+ *   mirroring the UI save; the result-entry UI itself is covered by other
+ *   foundational specs) →
  *   live progress 1 / 1 → the scheduler's sweep readies the cycle →
  *   "Review & submit" in the UI → Submitted.
  *
@@ -33,6 +40,32 @@ import { enterResults, validateResults } from "../../../helpers/seed-tat-data";
  */
 
 const RUN = Date.now().toString(36);
+
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Picks the first sample type, among the common ones, that offers an orderable
+ * test on Enter Order, and ticks its first test. Not every type has tests on
+ * every deployment (Skin has none).
+ */
+async function chooseFirstOrderableTest(page: Page) {
+  const section = page.getByTestId("order-sample-test-section");
+  const sampleType = section.getByRole("combobox", { name: /^Sample Type/ });
+  const firstTest = section.locator('label[for^="test-0-"]').first();
+  for (const typeName of ["Serum", "Plasma", "Whole Blood", "Urine"]) {
+    await chooseCarbonOption(sampleType, typeName);
+    try {
+      await expect(firstTest).toBeVisible({ timeout: SHORT_TIMEOUT });
+      await firstTest.click();
+      return;
+    } catch {
+      // this type offers no tests on this deployment: try the next
+    }
+  }
+  throw new Error("No probed sample type offers an orderable test");
+}
+
 /** Two sweeps plus the reloads between them, at the E2E stack's cadence. */
 const SWEEP_TIMEOUT = 2 * LONG_TIMEOUT;
 
@@ -59,10 +92,15 @@ test.describe.serial("EQA participant lane", () => {
     // hide any permission it actually lacks.
     test.use({ storageState: "playwright/.auth/participant.json" });
 
-    test("a planned cycle is received via Add Order, tested and reported", async ({
+    test("a planned cycle is received through a new order, tested and reported", async ({
       page,
     }) => {
-      test.setTimeout(180_000);
+      test.setTimeout(240_000);
+      const mode = await acceptanceMode(page);
+      test.skip(
+        mode === "MANDATORY",
+        "a mandatory acceptance checklist needs answers this walk does not give",
+      );
       const row = () => page.getByTestId(`cycle-row-${seed.cycleId}`);
 
       await test.step("My Cycles shows the planned cycle", async () => {
@@ -83,84 +121,73 @@ test.describe.serial("EQA participant lane", () => {
 
         await row().click();
         const expanded = page.getByTestId(`cycle-expanded-${seed.cycleId}`);
-        await expect(
-          expanded.getByRole("button", {
-            name: "Receive panel — open Add Order",
-          }),
-        ).toBeVisible();
-        await expanded
-          .getByRole("button", { name: "Receive panel — open Add Order" })
-          .click();
+        const receive = expanded.getByRole("button", {
+          name: "Receive panel: open a new order",
+        });
+        await expect(receive).toBeVisible();
+        await receive.click();
       });
 
-      await test.step("Add Order records the panel receipt", async () => {
-        await expect(page).toHaveURL(/SamplePatientEntry\?isEQA=true/, {
+      await test.step("a new order records the panel receipt", async () => {
+        await expect(page).toHaveURL(
+          new RegExp(
+            `/order/clinical/enter\\?eqa=true&cycleId=${seed.cycleId}$`,
+          ),
+          { timeout: UI_TIMEOUT },
+        );
+        // The link arms the EQA box and picks the cycle and the enrollment
+        // whose scheme runs it, so a user arriving from "Receive panel" fills
+        // in only the receipt itself. The cycle id and this run's own scheme
+        // name are asserted, not just that the controls are filled: any other
+        // cycle or enrollment landing here would pass a weaker check.
+        await expect(page.locator("#isEQASample")).toBeChecked({
           timeout: UI_TIMEOUT,
         });
-        // The deep link arms the EQA box and loads the placeholder patient,
-        // so the patient step needs no input.
-        await expect(page.locator("#eqa-sample-checkbox")).toBeChecked({
-          timeout: UI_TIMEOUT,
-        });
-        await page.getByRole("button", { name: "Next", exact: true }).click();
-
-        await expect(
-          page.getByRole("heading", { name: "EQA Sample Information" }),
-        ).toBeVisible({ timeout: UI_TIMEOUT });
-        // The link names the cycle, and the form preselects it together with
-        // the enrollment whose scheme name matches, so a user arriving from
-        // "Receive panel" fills in only the receipt itself. The cycle id and
-        // this run's own scheme name are asserted, not just that the controls
-        // are filled: any other cycle or enrollment landing here would pass a
-        // weaker check.
-        await expect(page.locator("select#eqa-cycle")).toHaveValue(
+        await expect(page.locator("select#eqaCycleId")).toHaveValue(
           seed.cycleId,
+          { timeout: UI_TIMEOUT },
         );
-        await expect(page.locator("#eqa-program")).toHaveValue(
-          seed.programName,
+        await expect(page.locator("#eqaProgramId")).toHaveValue(
+          new RegExp(`^${escapeRegExp(seed.programName)}`),
         );
-        await page.locator("#eqa-provider-sample-id").fill(`PS-${RUN}`);
-        // Both being chosen is what reveals the Panel Receipt block.
+        await page.locator("#eqaProviderSampleId").fill(`PS-${RUN}`);
+        // A scheme and a cycle being chosen is what reveals the receipt.
         await expect(
-          page.getByRole("heading", { name: "Panel Receipt" }),
+          page
+            .getByTestId("eqa-receipt")
+            .getByRole("heading", { name: "Panel Receipt" }),
         ).toBeVisible();
-        await page.locator("#eqa-received-temp").fill("22");
-        await page.getByRole("button", { name: "Next", exact: true }).click();
+        await page.locator("#eqaReceivedTempC").fill("22");
 
-        // Sample step: a sample type that offers tests, first test on offer —
-        // which test it is does not matter, only that the order carries one
-        // analysis. Not every fixture type has tests (Skin has none), so probe
-        // the common ones until checkboxes render.
-        const sampleType = page.locator("select#sampleId_0");
-        await expect(sampleType).toBeVisible({ timeout: UI_TIMEOUT });
-        const firstTest = page.locator('label[for^="test_0_"]').first();
-        let testsOffered = false;
-        for (const label of ["Serum", "Plasma", "Whole Blood", "Urine"]) {
-          await sampleType.selectOption({ label });
-          try {
-            await expect(firstTest).toBeVisible({ timeout: SHORT_TIMEOUT });
-            testsOffered = true;
-            break;
-          } catch {
-            // this type offers no tests on this deployment — try the next
-          }
-        }
-        if (!testsOffered) {
-          throw new Error("No probed sample type offers an orderable test");
-        }
-        await firstTest.click();
-        await page.getByRole("button", { name: "Next", exact: true }).click();
+        // A sample type that offers tests, first test on offer: which test it
+        // is does not matter, only that the order carries one analysis.
+        await chooseFirstOrderableTest(page);
 
-        const labNo = page.locator("input#labNo");
-        await expect(labNo).toBeVisible({ timeout: UI_TIMEOUT });
-        await page.locator("[data-cy='generate-labNumber']").click();
-        await expect(labNo).not.toHaveValue("", { timeout: UI_TIMEOUT });
-        accession = (await labNo.inputValue()).trim();
+        const labNumber = page.locator("#labNumber");
+        await expect(labNumber).not.toHaveValue("", { timeout: UI_TIMEOUT });
+        accession = (await labNumber.inputValue()).trim();
+        const saved = page.waitForResponse(
+          (response) =>
+            response.url().includes("/rest/SamplePatientEntry") &&
+            response.request().method() === "POST",
+          { timeout: LONG_TIMEOUT },
+        );
+        await page
+          .getByRole("button", { name: "Save and exit", exact: true })
+          .click();
+        expect((await saved).status()).toBe(200);
+        await expect(page.locator("tr.order-highlighted")).toContainText(
+          accession,
+          { timeout: LONG_TIMEOUT },
+        );
+      });
 
-        await page.getByRole("button", { name: "Submit", exact: true }).click();
-        await expect(page.locator(".orderEntrySuccessMsg")).toBeVisible({
-          timeout: LONG_TIMEOUT,
-        });
+      await test.step("the panel sample is prepared and released for testing", async () => {
+        await page
+          .locator("tr.order-highlighted")
+          .getByRole("button", { name: "Continue" })
+          .click();
+        await prepareAndRelease(page, mode);
       });
 
       await test.step("receipt flipped the cycle to Panel received", async () => {
@@ -201,6 +228,7 @@ test.describe.serial("EQA participant lane", () => {
       page,
     }) => {
       test.setTimeout(180_000);
+      test.skip(!accession, "the laboratory phase did not create an order");
       const row = () => page.getByTestId(`cycle-row-${seed.cycleId}`);
 
       await test.step("validated results show as validated", async () => {
