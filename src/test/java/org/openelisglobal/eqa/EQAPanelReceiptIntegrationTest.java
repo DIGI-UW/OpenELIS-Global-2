@@ -6,16 +6,24 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import org.junit.Test;
+import org.openelisglobal.eqa.controller.rest.EQAPanelReceiptRestController;
 import org.openelisglobal.eqa.service.EQAPanelReceiptService;
 import org.openelisglobal.eqa.valueholder.EQACycleStatus;
 import org.openelisglobal.eqa.valueholder.EQAPanelReceipt;
 import org.openelisglobal.eqa.valueholder.EQAProgram;
 import org.openelisglobal.eqa.valueholder.EQASchemeType;
+import org.openelisglobal.shipment.service.ShippingBoxService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
  * OGC-609 [EQA V2.1] — receipt intake side-effects are one transaction :
@@ -28,6 +36,9 @@ public class EQAPanelReceiptIntegrationTest extends EQASpineTestBase {
 
     @Autowired
     private EQAPanelReceiptService receiptService;
+
+    @Autowired
+    private ShippingBoxService shippingBoxService;
 
     @Override
     protected void cleanEqaTables() {
@@ -67,6 +78,24 @@ public class EQAPanelReceiptIntegrationTest extends EQASpineTestBase {
                         + " VALUES (?, 'BOX-' || ?, gen_random_uuid(), 9950, ?, now(), false, ?, now())",
                 id, id, state, Integer.parseInt(USER));
         return id;
+    }
+
+    @Test
+    public void aCycleWithNoReceiptYet_answersAnEmptyReceipt_andTheReceiptOnceRecorded() throws Exception {
+        seedEnrollment(ENROLLMENT, "Not yet received program");
+        EQAProgram scheme = insertScheme("Not yet received scheme", EQASchemeType.INTERNATIONAL_PT, "NHLS");
+        Long cycleId = insertCycle(scheme, 1);
+        MockMvc rest = MockMvcBuilders
+                .standaloneSetup(new EQAPanelReceiptRestController(receiptService, shippingBoxService)).build();
+
+        rest.perform(
+                get("/rest/eqa/cycles/" + cycleId + "/receipt").param("labEnrollmentId", String.valueOf(ENROLLMENT)))
+                .andExpect(status().isOk()).andExpect(content().string("{}"));
+
+        Long receiptId = insertReceipt(readBack(cycleId), ENROLLMENT);
+        rest.perform(
+                get("/rest/eqa/cycles/" + cycleId + "/receipt").param("labEnrollmentId", String.valueOf(ENROLLMENT)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(receiptId.intValue()));
     }
 
     @Test

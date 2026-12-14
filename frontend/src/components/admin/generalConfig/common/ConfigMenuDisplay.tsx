@@ -32,7 +32,7 @@ import GenericConfigEdit from "../../generalConfig/common/GenericConfigEdit";
 import ValidationPolicySection, {
   VALIDATION_POLICY_API,
 } from "./ValidationPolicySection";
-import { settingDescription, settingName } from "./settingLabels";
+import { settingDescription, settingName, settingValue } from "./settingLabels";
 import ResultValidationSettings from "./ResultValidationSettings";
 import { matchesSearch } from "../../../common/searchText";
 import FacilityLocationSection from "../facilityLocation/FacilityLocationSection";
@@ -222,6 +222,7 @@ function ConfigMenuDisplayContent(props: ConfigMenuDisplayProps) {
       ...item,
       name: settingName(intl, item.name),
       description: settingDescription(intl, item.name, item.description),
+      value: settingValue(intl, item.valueType, item.value),
     }))
     .filter((item) =>
       [
@@ -248,7 +249,9 @@ function ConfigMenuDisplayContent(props: ConfigMenuDisplayProps) {
           id={cell.id}
           checked={selectedRowId === row.id}
           name="selectRowRadio"
-          aria-label="selectRow"
+          aria-label={intl.formatMessage({
+            id: "admin.page.configuration.formEntryConfigMenu.selectRow",
+          })}
           onSelect={() => {
             setModifyButton(false);
             setSelectedRowId(row.id);
@@ -264,7 +267,7 @@ function ConfigMenuDisplayContent(props: ConfigMenuDisplayProps) {
         <TableCell key={cell.id}>
           <img
             src={cell.value}
-            alt="Config Image"
+            alt={intl.formatMessage({ id: "admin.config.image.current" })}
             style={{ maxWidth: "50px" }}
           />
         </TableCell>

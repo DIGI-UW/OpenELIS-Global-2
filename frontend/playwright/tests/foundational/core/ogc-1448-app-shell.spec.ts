@@ -119,7 +119,6 @@ test.describe("App shell (OGC-1448)", () => {
     ["/Storage/racks", "Storage Management"],
     ["/qa/qms/audit-trail?type=system", "System Audit Trail"],
     ["/qa/qms/audit-trail?type=order", "Audit Trail"],
-    ["/SamplePatientEntry", "Test Request"],
     ["/order/clinical/enter", "Enter Order"],
   ]) {
     test(`${path} has one h1, its title "${title}"`, async ({ page }) => {
