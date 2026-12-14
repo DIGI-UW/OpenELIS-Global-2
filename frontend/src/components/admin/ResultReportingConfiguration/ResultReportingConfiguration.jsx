@@ -191,14 +191,14 @@ function ResultReportingConfiguration() {
                 <div style={{ display: "flex", alignItems: "center" }}>
                   <RadioButton
                     id={`enabled-${index}-yes`}
-                    labelText="Enabled"
+                    labelText={intl.formatMessage({ id: "label.enabled" })}
                     value="enable"
                     checked={report.enabled === "enable"}
                     onChange={() => handleRadioChange(index, "enable")}
                   />
                   <RadioButton
                     id={`enabled-${index}-no`}
-                    labelText="Disabled"
+                    labelText={intl.formatMessage({ id: "label.disabled" })}
                     value="disable"
                     checked={report.enabled === "disable"}
                     onChange={() => handleRadioChange(index, "disable")}

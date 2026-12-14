@@ -283,6 +283,7 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
         properties.setPropertyValue(Property.PATIENT_DATA_ON_RESULTS_BY_ROLE, "false");
         properties.setPropertyValue(Property.USE_PAGE_NUMBERS_ON_REPORTS, "true");
         properties.setPropertyValue(Property.REPORT_PAPER_SIZE, "A4");
+        properties.setPropertyValue(Property.ENV_REPORT_RESULTS_LAYOUT, "Table");
         properties.setPropertyValue(Property.QA_SORT_EVENT_LIST, "true");
         properties.setPropertyValue(Property.ALWAYS_VALIDATE_RESULTS, "true");
         properties.setPropertyValue(Property.ADDITIONAL_SITE_INFO, "");
