@@ -9,7 +9,10 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.common.services.RequesterService;
+import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.PdfExportSupport;
 import org.openelisglobal.compliance.service.ComplianceEvaluationResult;
 import org.openelisglobal.compliance.service.ComplianceEvaluationService;
 import org.openelisglobal.compliance.service.ComplianceReportGenerationService;
@@ -18,9 +21,13 @@ import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.esig.service.ElectronicSignatureService;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
 import org.openelisglobal.esig.valueholder.SignatureMeaning;
+import org.openelisglobal.image.service.ImageService;
+import org.openelisglobal.image.valueholder.Image;
 import org.openelisglobal.microbiology.form.MicroPatientReportForm;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
+import org.openelisglobal.organization.valueholder.Organization;
+import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.sample.dao.SampleComplianceStandardDAO;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -81,6 +88,9 @@ public class ComplianceReportRestController {
 
     @Autowired
     private ObservationHistoryService observationHistoryService;
+
+    @Autowired
+    private ImageService imageService;
 
     @Autowired
     private org.openelisglobal.vector.service.VectorSamplingSiteService vectorSamplingSiteService;
@@ -293,6 +303,7 @@ public class ComplianceReportRestController {
         ComplianceEvaluationResult eval = complianceEvaluationService.evaluate(sample);
         ComplianceReportOrderDTO dto = buildOrderDTO(sample, links, eval,
                 reportGenerationService.getLastGenerated(sampleId).isPresent());
+        addPrintDetails(dto, sample);
 
         dto.setMicrobiology(releasedMicrobiology);
         String safeFilename = sample.getAccessionNumber().replaceAll("[^a-zA-Z0-9\\-]", "");
@@ -325,7 +336,57 @@ public class ComplianceReportRestController {
     }
 
     private byte[] buildOriginalPdfBytes(ComplianceReportOrderDTO dto) throws DocumentException, IOException {
-        return EnvironmentalReportPdf.build(dto, null);
+        return EnvironmentalReportPdf.build(dto, null, reportSettings());
+    }
+
+    /** The site's lab name, logos and results layout, read at each print. */
+    private EnvironmentalReportPdf.Settings reportSettings() {
+        ConfigurationProperties properties = ConfigurationProperties.getInstance();
+        return new EnvironmentalReportPdf.Settings(PdfExportSupport.labName(properties), siteImage("headerLeftImage"),
+                siteImage("headerRightImage"), EnvironmentalReportPdf.Layout
+                        .of(properties.getPropertyValue(ConfigurationProperties.Property.ENV_REPORT_RESULTS_LAYOUT)));
+    }
+
+    private byte[] siteImage(String siteInfoName) {
+        return imageService.getImageBySiteInfoName(siteInfoName).map(Image::getImage).orElse(null);
+    }
+
+    /**
+     * What only the printed report shows (OGC-1757): the submitting organisation
+     * and its department, the requester (the order's requestor contact, else its
+     * provider), when its samples were received, the tests requested on each sample
+     * and the field notes. The report list does not look these up.
+     */
+    private void addPrintDetails(ComplianceReportOrderDTO dto, Sample sample) {
+        RequesterService requesters = new RequesterService(sample.getId());
+        Organization organization = requesters.getOrganization();
+        Organization department = requesters.getOrganizationDepartment();
+        if (organization == null) {
+            organization = department;
+            department = null;
+        }
+        dto.setSubmitter(joinNames(", ", organization == null ? null : organization.getOrganizationName(),
+                department == null ? null : department.getOrganizationName()));
+        Person requester = requesters.getRequestorPerson();
+        if (requester == null) {
+            requester = requesters.getPerson();
+        }
+        if (requester != null) {
+            dto.setRequester(joinNames(" ", requester.getFirstName(), requester.getLastName()));
+        }
+        java.sql.Timestamp received = complianceEvaluationService.receivedAt(sample);
+        if (received != null) {
+            dto.setReceivedDate(new SimpleDateFormat("yyyy-MM-dd HH:mm").format(received));
+        }
+        dto.setRequestedSamples(complianceEvaluationService.requestedSamples(sample));
+        dto.setFieldNotes(
+                observationHistoryService.getRawValueForSample(ObservationType.ENV_FIELD_NOTES, sample.getId()));
+    }
+
+    private static String joinNames(String separator, String... names) {
+        String joined = java.util.Arrays.stream(names).filter(name -> name != null && !name.isBlank()).map(String::trim)
+                .collect(Collectors.joining(separator));
+        return joined.isEmpty() ? null : joined;
     }
 
     public static class ReissueRequest {
@@ -393,6 +454,7 @@ public class ComplianceReportRestController {
                 List<SampleComplianceStandard> origLinks = sampleComplianceStandardDAO.getAllForSample(sample.getId());
                 ComplianceEvaluationResult origEval = complianceEvaluationService.evaluate(sample);
                 ComplianceReportOrderDTO origDto = buildOrderDTO(sample, origLinks, origEval, true);
+                addPrintDetails(origDto, sample);
                 origDto.setMicrobiology(microbiologyReports.released(sample.getId(),
                         org.openelisglobal.common.util.ControllerUtills.getSysUserId(httpRequest)));
                 byte[] origPdfBytes = buildOriginalPdfBytes(origDto);
@@ -413,6 +475,7 @@ public class ComplianceReportRestController {
         ComplianceEvaluationResult eval = complianceEvaluationService.evaluate(sample);
         ComplianceReportOrderDTO dto = buildOrderDTO(sample, links, eval,
                 reportGenerationService.getLastGenerated(request.getSampleId()).isPresent());
+        addPrintDetails(dto, sample);
 
         dto.setMicrobiology(releasedMicrobiology);
         String safeFilename = sample.getAccessionNumber().replaceAll("[^a-zA-Z0-9\\-]", "");
@@ -444,7 +507,8 @@ public class ComplianceReportRestController {
         String certificateNumber = lhuAmendmentService.certificateNumberWithAmendmentSuffix(sample.getAccessionNumber(),
                 sample.getAmendmentNumber());
         return EnvironmentalReportPdf.build(dto, new EnvironmentalReportPdf.Amendment(certificateNumber,
-                sample.getAmendmentNumber(), sample.getAmendsLhuNumber(), sample.getAmendmentReason()));
+                sample.getAmendmentNumber(), sample.getAmendsLhuNumber(), sample.getAmendmentReason()),
+                reportSettings());
     }
 
     /**
@@ -478,7 +542,8 @@ public class ComplianceReportRestController {
 
     /**
      * The report row and certificate for an order. Every standard linked to the
-     * order is named, in link order, since each one is evaluated (FR-02).
+     * order is named, in link order, since each one is evaluated (FR-02). The
+     * collection method and weather read in the reader's language (OGC-1757).
      */
     private ComplianceReportOrderDTO buildOrderDTO(Sample sample, List<SampleComplianceStandard> links,
             ComplianceEvaluationResult eval, boolean hasBeenGenerated) {
@@ -538,11 +603,12 @@ public class ComplianceReportRestController {
             }
         }
 
-        dto.setCollectionMethod(
-                observationHistoryService.getRawValueForSample(ObservationType.ENV_COLLECTION_METHOD, sampleId));
+        dto.setCollectionMethod(complianceEvaluationService.dictionaryLabel("Env Collection Method",
+                observationHistoryService.getRawValueForSample(ObservationType.ENV_COLLECTION_METHOD, sampleId)));
         dto.setWaterTemp(observationHistoryService.getRawValueForSample(ObservationType.ENV_WATER_TEMP, sampleId));
         dto.setAmbientTemp(observationHistoryService.getRawValueForSample(ObservationType.ENV_AMBIENT_TEMP, sampleId));
-        dto.setWeather(observationHistoryService.getRawValueForSample(ObservationType.ENV_WEATHER, sampleId));
+        dto.setWeather(complianceEvaluationService.dictionaryLabel("Env Weather",
+                observationHistoryService.getRawValueForSample(ObservationType.ENV_WEATHER, sampleId)));
         dto.setPreservation(
                 observationHistoryService.getRawValueForSample(ObservationType.ENV_PRESERVATION_METHOD, sampleId));
 

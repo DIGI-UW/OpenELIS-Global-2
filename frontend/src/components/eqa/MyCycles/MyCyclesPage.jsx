@@ -597,8 +597,8 @@ const MyCyclesPage = () => {
             <>
               <p style={{ margin: "0 0 0.5rem" }}>
                 {t(
-                  "eqa.cycle.plannedCopy",
-                  "Panel has not yet been received at this lab. Open Add Order with the EQA box checked to record the receipt.",
+                  "eqa.cycle.receive.plannedCopy",
+                  "Panel has not yet been received at this lab. Open a new order for it to record the receipt.",
                 )}
               </p>
               <Button
@@ -606,11 +606,14 @@ const MyCyclesPage = () => {
                 kind="tertiary"
                 onClick={() =>
                   history.push(
-                    `/SamplePatientEntry?isEQA=true&cycleId=${cycle.id}`,
+                    `/order/clinical/enter?eqa=true&cycleId=${encodeURIComponent(cycle.id)}`,
                   )
                 }
               >
-                {t("eqa.btn.receivePanel", "Receive panel — open Add Order")}
+                {t(
+                  "eqa.cycle.receive.button",
+                  "Receive panel: open a new order",
+                )}
               </Button>
             </>
           )}
