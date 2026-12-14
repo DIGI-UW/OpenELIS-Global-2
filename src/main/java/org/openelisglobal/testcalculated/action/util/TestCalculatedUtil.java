@@ -18,6 +18,7 @@ import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -74,6 +75,8 @@ public class TestCalculatedUtil {
     }
 
     private String CALCULATION_SUBJECT = "Calculated Result Note";
+
+    private static final String CORRECTED_RESULT_SUBJECT = "Result Note";
 
     public List<Analysis> addNewTestsToDBForCalculatedTests(List<ResultSet> resultSetList, String sysUserId)
             throws IllegalStateException {
@@ -817,6 +820,11 @@ public class TestCalculatedUtil {
                     .getStatusID(resultCalculated ? AnalysisStatus.TechnicalAcceptance : AnalysisStatus.NotStarted));
             if (analysisService.releasedResultHasBeenReported(target)) {
                 target.setCorrectedSincePatientReport(true);
+                Note corrected = noteService.createSavableNote(target, NoteType.EXTERNAL,
+                        MessageUtil.getMessage("note.corrected.result"), CORRECTED_RESULT_SUBJECT, systemUserId);
+                if (!noteService.duplicateNoteExists(corrected)) {
+                    noteService.save(corrected);
+                }
             }
         }
         if (target.getStartedDate() == null) {

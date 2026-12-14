@@ -19,6 +19,7 @@ import org.openelisglobal.common.services.IReportTrackingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
@@ -548,12 +549,20 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
         runCalculations();
         assertFalse("no report showed the old value", isCorrected(glucoseAnalysis));
+        assertEquals("no amendment note before a report", 0, correctedNotes(glucoseAnalysis));
 
         release(glucoseAnalysis);
         printPatientReport();
         jdbc.update("UPDATE clinlims.result SET value = '20' WHERE id = ?", operandResult);
         runCalculations();
         assertTrue("a report showed the old value", isCorrected(glucoseAnalysis));
+        assertEquals("the Amendment Rate report counts the corrected-result note", 1, correctedNotes(glucoseAnalysis));
+    }
+
+    private int correctedNotes(long analysisId) {
+        return jdbc.queryForObject(
+                "SELECT COUNT(*) FROM clinlims.note WHERE reference_id = ? AND note_type = 'E' AND text = ?",
+                Integer.class, analysisId, MessageUtil.getMessage("note.corrected.result"));
     }
 
     private boolean isCorrected(long analysisId) {
