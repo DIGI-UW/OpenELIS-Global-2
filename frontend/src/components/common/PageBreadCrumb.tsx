@@ -33,9 +33,14 @@ export interface BreadcrumbEntry {
 
 interface PageBreadCrumbProps {
   breadcrumbs: BreadcrumbEntry[];
+  /** Leave out the slash Carbon draws after the last crumb. */
+  noTrailingSlash?: boolean;
 }
 
-const PageBreadCrumb = ({ breadcrumbs }: PageBreadCrumbProps) => {
+const PageBreadCrumb = ({
+  breadcrumbs,
+  noTrailingSlash = false,
+}: PageBreadCrumbProps) => {
   const intl = useIntl();
   const anyExplicitCurrent = breadcrumbs.some((b) => b.isCurrentPage === true);
   const lastIndex = breadcrumbs.length - 1;
@@ -44,7 +49,7 @@ const PageBreadCrumb = ({ breadcrumbs }: PageBreadCrumbProps) => {
   return (
     <Grid fullWidth={true}>
       <Column lg={16} md={8} sm={4}>
-        <Breadcrumb>
+        <Breadcrumb noTrailingSlash={noTrailingSlash}>
           {breadcrumbs.map((breadcrumb, index) => {
             const label =
               breadcrumb.text ??
