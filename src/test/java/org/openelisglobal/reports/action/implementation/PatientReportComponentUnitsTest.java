@@ -15,6 +15,7 @@ import org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPati
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportComponentLine;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.testresultcomponent.NumberWithCallMapping;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -102,6 +103,40 @@ public class PatientReportComponentUnitsTest extends BaseWebContextSensitiveTest
 
         assertEquals(List.of("Viral load"), row.getComponents().stream().map(ReportComponentLine::label).toList());
         assertEquals(1, row.getResult().split("\n").length);
+    }
+
+    /**
+     * Before release, a required number that the instrument does not send with a
+     * not-detected call is not waited for, so it is not printed as in progress.
+     */
+    @Test
+    public void anUnreleasedTestLeavesANumberAnsweredByANotDetectedCallOff() {
+        callAloneOnARequiredNumber(NumberWithCallMapping.NOT_DETECTED);
+        ClinicalPatientData row = rowFor(validated(ctOnly()), true);
+
+        assertEquals(List.of("Ct"), row.getComponents().stream().map(ReportComponentLine::label).toList());
+    }
+
+    @Test
+    public void anUnreleasedTestPrintsTheNumberOfADetectedCallAsInProgress() {
+        callAloneOnARequiredNumber(NumberWithCallMapping.DETECTED);
+        ClinicalPatientData row = rowFor(validated(ctOnly()), true);
+
+        assertEquals(List.of("Viral load", "Ct"),
+                row.getComponents().stream().map(ReportComponentLine::label).toList());
+        assertEquals("In Progress", row.getComponents().get(0).value());
+    }
+
+    private void callAloneOnARequiredNumber(String answer) {
+        jdbcTemplate.update(
+                "UPDATE clinlims.test_result_component SET is_required = true, is_primary = true WHERE id = 'vcu-load'");
+        NumberWithCallMapping.add(jdbcTemplate, "1", "vcu-ct", true);
+        NumberWithCallMapping.storeCall(jdbcTemplate, "101", answer);
+    }
+
+    private List<Result> ctOnly() {
+        return resultService.getResultsByAnalysis(analysisService.get("100")).stream()
+                .filter(result -> "vcu-ct".equals(result.getTestResult().getComponentId())).toList();
     }
 
     private List<Result> loadOnly() {

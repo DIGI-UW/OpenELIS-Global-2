@@ -286,14 +286,18 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
      * missing only a range that does not depend on the missing value is used, never
      * a range borrowed from one sex or one age band. When nothing applies and a
      * range would have applied had the value been recorded, the selection carries
-     * that reason so it can be shown on the result.
+     * that reason so it can be shown on the result. Without a patient only a range
+     * scoped to neither sex nor age applies; when every range is scoped, the result
+     * is not evaluated and says there is no patient (OGC-1239).
      */
     private ResultLimitSelection selectForPatientWithReason(List<ResultLimit> resultLimits, Patient patient) {
         if (resultLimits.isEmpty()) {
             return ResultLimitSelection.of(null);
         }
         if (patient == null) {
-            return ResultLimitSelection.of(defaultResultLimit(resultLimits));
+            ResultLimit universal = neutralResultLimit(resultLimits);
+            return universal != null ? ResultLimitSelection.of(universal)
+                    : new ResultLimitSelection(new ResultLimit(), RangeNotAppliedReason.NO_PATIENT);
         }
         boolean sexMissing = GenericValidator.isBlankOrNull(patient.getGender());
         boolean ageMissing = patient.getBirthDate() == null;
