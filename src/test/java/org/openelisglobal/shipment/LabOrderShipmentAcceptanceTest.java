@@ -4,7 +4,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
@@ -12,15 +15,20 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.hl7.fhir.r4.model.Extension;
 import org.hl7.fhir.r4.model.Reference;
+import org.hl7.fhir.r4.model.Resource;
 import org.hl7.fhir.r4.model.ServiceRequest;
 import org.hl7.fhir.r4.model.SupplyDelivery;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.IStatusService;
@@ -32,9 +40,13 @@ import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
+import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.shipment.dao.ShippingBoxDAO;
 import org.openelisglobal.shipment.dto.ExpectedSpecimenDTO;
+import org.openelisglobal.shipment.fhir.ShippingBoxFhirTransform;
 import org.openelisglobal.shipment.service.ShipmentReceptionService;
+import org.openelisglobal.shipment.service.ShippingBoxService;
 import org.openelisglobal.shipment.valueholder.BoxState;
 import org.openelisglobal.shipment.valueholder.ShippingBox;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
@@ -87,6 +99,21 @@ public class LabOrderShipmentAcceptanceTest extends BaseWebContextSensitiveTest 
     @Autowired
     private ShipmentReceptionService receptionService;
 
+    @Autowired
+    private SampleService sampleService;
+
+    @Autowired
+    private ShippingBoxService shippingBoxService;
+
+    @Autowired
+    private ShippingBoxFhirTransform shippingBoxFhirTransform;
+
+    private FhirPersistanceService fhirStub;
+
+    private Object receptionStore;
+
+    private Object transformStore;
+
     private ShippingBox testBox;
 
     @Before
@@ -135,8 +162,11 @@ public class LabOrderShipmentAcceptanceTest extends BaseWebContextSensitiveTest 
         when(fhirConfig.getOeFhirSystem()).thenReturn("http://openelis-global.org");
 
         // Override just the FHIR boundary on the Spring-managed service
-        FhirPersistanceService fhirStub = mock(FhirPersistanceService.class);
+        fhirStub = mock(FhirPersistanceService.class);
+        receptionStore = ReflectionTestUtils.getField(receptionService, "fhirPersistanceService");
+        transformStore = ReflectionTestUtils.getField(shippingBoxFhirTransform, "fhirPersistanceService");
         ReflectionTestUtils.setField(receptionService, "fhirPersistanceService", fhirStub);
+        ReflectionTestUtils.setField(shippingBoxFhirTransform, "fhirPersistanceService", fhirStub);
 
         // SupplyDelivery with EXT_SPECIMEN
         SupplyDelivery sd = new SupplyDelivery();
@@ -159,6 +189,12 @@ public class LabOrderShipmentAcceptanceTest extends BaseWebContextSensitiveTest 
                 .addCoding(new org.hl7.fhir.r4.model.Coding().setSystem(fhirConfig.getOeFhirSystem() + "/sampleType")
                         .setCode(SENDER_SAMPLE_TYPE_CODE).setDisplay(SENDER_SAMPLE_TYPE_DISPLAY));
         when(fhirStub.getSpecimenByUuid(SPECIMEN_UUID)).thenReturn(Optional.of(specimen));
+    }
+
+    @After
+    public void restoreTheFhirStore() {
+        ReflectionTestUtils.setField(receptionService, "fhirPersistanceService", receptionStore);
+        ReflectionTestUtils.setField(shippingBoxFhirTransform, "fhirPersistanceService", transformStore);
     }
 
     // Idempotently ensure the EXTERNAL_ORDER "Entered" status exists (sibling
@@ -246,5 +282,84 @@ public class LabOrderShipmentAcceptanceTest extends BaseWebContextSensitiveTest 
         assertEquals(SPECIMEN_UUID, dto.getSpecimenUuid());
         assertEquals(EXTERNAL_ORDER_ID, dto.getExternalOrderNumber());
         assertEquals(ExpectedSpecimenDTO.Status.PENDING, dto.getStatus());
+    }
+
+    /**
+     * An order the receptionist accepted and saved on Enter Order has its sample
+     * here, but the order flow makes its sample items at Prepare Samples, so there
+     * is nothing to put in the box yet. Reception says so and names the order's lab
+     * number, instead of offering Accept again, which only answers "already
+     * entered" (OGC-1239: the retired Add Order screen made the items in the same
+     * save, so a re-scan linked them).
+     */
+    @Test
+    public void reconcile_names_an_order_entered_here_whose_samples_are_not_prepared() {
+        Sample entered = new Sample();
+        entered.setAccessionNumber("QARECEPT" + (System.currentTimeMillis() % 100000000L));
+        entered.setReferringId(EXTERNAL_ORDER_ID);
+        entered.setEnteredDate(new java.sql.Date(System.currentTimeMillis()));
+        entered.setReceivedTimestamp(new Timestamp(System.currentTimeMillis()));
+        entered.setSysUserId("1");
+        String sampleId = sampleService.insert(entered);
+        try {
+            ExpectedSpecimenDTO dto = receptionService.reconcileAndGetExpectedSpecimens(testBox.getId(), 1).get(0);
+
+            assertEquals(ExpectedSpecimenDTO.Status.ENTERED, dto.getStatus());
+            assertEquals(entered.getAccessionNumber(), dto.getLabNumber());
+        } finally {
+            sampleService.delete(sampleService.get(sampleId));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private SupplyDelivery writtenDelivery() throws Exception {
+        ArgumentCaptor<Map<String, Resource>> written = ArgumentCaptor.forClass(Map.class);
+        verify(fhirStub).updateFhirResourcesInFhirStore(written.capture());
+        assertEquals(1, written.getValue().size());
+        return (SupplyDelivery) written.getValue().values().iterator().next();
+    }
+
+    private static List<String> specimenReferences(SupplyDelivery delivery) {
+        return delivery.getExtensionsByUrl("http://openelis.org/fhir/extension/shipment-specimen").stream()
+                .map(extension -> ((Reference) extension.getValue()).getReference()).collect(Collectors.toList());
+    }
+
+    /**
+     * Taking delivery of a box from another laboratory changes only the status of
+     * the sender's SupplyDelivery stored here. Its specimens stay the sender's, so
+     * Reception still finds them: rebuilt from this laboratory's rows, the box
+     * named its own sample items instead and counted one specimen more than it
+     * held, as "No matching order" (OGC-1239 review, box QA1239-BOX-RC02).
+     */
+    @Test
+    public void receivingABoxFromAnotherLab_keepsTheSendersSpecimens_andCompletesTheDelivery() throws Exception {
+        shippingBoxService.changeBoxState(testBox.getId(), BoxState.RECEIVED, 1);
+
+        SupplyDelivery written = writtenDelivery();
+        assertEquals(testBox.getFhirUuidAsString(), written.getIdElement().getIdPart());
+        assertEquals(SupplyDelivery.SupplyDeliveryStatus.COMPLETED, written.getStatus());
+        assertEquals(List.of("Specimen/" + SPECIMEN_UUID), specimenReferences(written));
+
+        List<ExpectedSpecimenDTO> expected = receptionService.reconcileAndGetExpectedSpecimens(testBox.getId(), 1);
+        assertEquals(1, expected.size());
+        assertEquals(SPECIMEN_UUID, expected.get(0).getSpecimenUuid());
+        assertEquals(ExpectedSpecimenDTO.Status.PENDING, expected.get(0).getStatus());
+    }
+
+    /**
+     * A box this laboratory packed is still described from its own rows: it is this
+     * laboratory's SupplyDelivery.
+     */
+    @Test
+    public void aBoxPackedHere_isStillDescribedFromItsOwnRows() throws Exception {
+        testBox.setInbound(false);
+        shippingBoxDAO.update(testBox);
+
+        shippingBoxService.changeBoxState(testBox.getId(), BoxState.RECEIVED, 1);
+
+        verify(fhirStub, never()).getSupplyDeliveryByUuid(anyString());
+        SupplyDelivery written = writtenDelivery();
+        assertEquals(testBox.getBoxId(), written.getIdentifierFirstRep().getValue());
+        assertTrue(specimenReferences(written).isEmpty());
     }
 }

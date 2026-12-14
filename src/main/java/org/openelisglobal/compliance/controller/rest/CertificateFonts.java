@@ -29,6 +29,10 @@ final class CertificateFonts {
         return font(REGULAR_FONT, size, Font.NORMAL, null);
     }
 
+    static Font regular(float size, Color color) {
+        return font(REGULAR_FONT, size, Font.NORMAL, color);
+    }
+
     static Font bold(float size) {
         return bold(size, null);
     }
