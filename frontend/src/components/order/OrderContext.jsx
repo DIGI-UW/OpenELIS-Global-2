@@ -35,6 +35,7 @@ import {
   currentLocalTime,
   formatIsoDateForBackend,
   normalizeDateForState,
+  stampSampleTimes,
   todayLocalIso,
 } from "./dateUtils";
 import { restoreRemovedTests } from "./cancelReasons";
@@ -106,6 +107,14 @@ export const OrderContext = createContext({
   // Error state
   error: null,
 
+  // The order Enter Order started in this form, kept while the user moves
+  // between its steps; null until Enter Order starts one
+  orderSession: null,
+
+  // The electronic order this order was filled in from, kept for the order's
+  // session so Enter Order shows it again after another step
+  externalOrder: null,
+
   // Step progress tracking
   stepProgress: {
     enter: false,
@@ -129,6 +138,7 @@ export const OrderContext = createContext({
   seedSamples: () => {},
   setSamples: () => {},
   resetOrder: () => {},
+  keepExternalOrder: () => {},
   enableEditMode: () => {},
   markStepComplete: () => {},
   // Test assignment actions (Step 2)
@@ -412,6 +422,8 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
   const lastSavedDataRef = useRef(null);
   const orderKeyRef = useRef(newClientKey());
+  const [orderSession, setOrderSession] = useState(null);
+  const [externalOrder, keepExternalOrder] = useState(null);
   const inFlightSaveRef = useRef(null);
   const cancelReasonRef = useRef(null);
   const cancelReasonAnswerRef = useRef(null);
@@ -494,8 +506,8 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
           `/rest/order/search?labNumber=${encodeURIComponent(searchLabNumber)}`,
           (response) => {
             if (response && response.labNumber) {
-              setOrderId(response.id);
               setLabNumber(response.labNumber);
+              setOrderId(response.id);
               setFailedUrlOrder("");
               setIsLoading(false);
 
@@ -1254,11 +1266,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
       const stampedSamples = keepClientKeys(samples).map((s) =>
         s.sampleTypeId
           ? {
-              ...s,
-              collectionDate: s.collectionDate || todayIso,
-              collectionTime: s.collectionTime || currentTime,
-              receivedDate: s.receivedDate || todayIso,
-              receivedTime: s.receivedTime || currentTime,
+              ...stampSampleTimes(s, todayIso, currentTime),
               quantity: s.vectorFields?.collectionVolume || s.quantity || "",
               collectorId: s.collectorId || providerName,
             }
@@ -1594,7 +1602,8 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
   /**
    * Reset the order context to initial state.
-   * Used when starting a new order.
+   * Used when starting a new order. The new order gets its own session, which
+   * the steps carry when they move between each other (see useNewOrderReset).
    */
   const resetOrder = useCallback(() => {
     setOrderId(null);
@@ -1619,6 +1628,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     setRangeNotApplied({ labNumber: null, tests: [] });
     lastSavedDataRef.current = null;
     orderKeyRef.current = newClientKey();
+    setOrderSession(newClientKey());
 
     // Re-fetch form defaults from API to get correct date format
     getFromOpenElisServer("/rest/SamplePatientEntry", (response) => {
@@ -1740,11 +1750,11 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
       urlOrderAttempt.current = null;
       return;
     }
-    if (
-      orderParam === labNumber ||
-      isDirty ||
-      urlOrderAttempt.current === orderParam
-    ) {
+    if (orderParam === labNumber) {
+      urlOrderAttempt.current = orderParam;
+      return;
+    }
+    if (isDirty || urlOrderAttempt.current === orderParam) {
       return;
     }
 
@@ -1854,6 +1864,8 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     setIsSubmitting,
     saveStatus,
     isDirty,
+    orderSession,
+    externalOrder,
     error,
     errorValues,
     fieldErrors,
@@ -1881,6 +1893,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     hydrateOrderData,
     hydrateSamples,
     resetOrder,
+    keepExternalOrder,
     enableEditMode,
     markStepComplete,
     setStorageSkipped,

@@ -425,7 +425,9 @@ const OrderCollect = () => {
           removeTestFromSample={removeTestFromSample}
           sampleTypes={sampleTypes}
           isReadOnly={isReadOnly && !isEditMode}
-          labNumber={orderData?.sampleOrderItems?.labNo || labNumber || ""}
+          labNumber={
+            orderId ? orderData?.sampleOrderItems?.labNo || labNumber || "" : ""
+          }
           referringSite={
             orderData?.sampleOrderItems?.referringSiteId
               ? {

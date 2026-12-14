@@ -154,7 +154,7 @@ const OrderDashboardContent = () => {
   const workflowPrefix = useWorkflowPrefix();
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
-  const { loadOrder, resetOrder } = useOrderContext();
+  const { loadOrder } = useOrderContext();
 
   // State
   const [orders, setOrders] = useState([]);
@@ -262,7 +262,6 @@ const OrderDashboardContent = () => {
 
   // Handlers
   const handleNewOrder = () => {
-    resetOrder();
     history.push(`${workflowPrefix}/enter`);
   };
 
