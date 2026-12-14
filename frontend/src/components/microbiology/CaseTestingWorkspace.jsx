@@ -782,10 +782,13 @@ export default function CaseTestingWorkspace({
                     caseId={detail.id}
                     sampleItemId={detail.samples?.[0]?.sampleItemId}
                     isolates={auxiliaryIsolates}
-                    projectedResultIds={tests.flatMap((test) =>
+                    projectedResults={tests.flatMap((test) =>
                       test.components
-                        .map((component) => component.resultId)
-                        .filter(Boolean),
+                        .filter((component) => component.resultId)
+                        .map((component) => ({
+                          id: component.resultId,
+                          label: component.testName,
+                        })),
                     )}
                     entryTargetType={
                       scanParams.get("action") === "log-critical"

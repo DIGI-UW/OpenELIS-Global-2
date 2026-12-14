@@ -1135,7 +1135,9 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
             >
               {!isEmbedded && (
                 <nav
-                  aria-label="Test editor sections"
+                  aria-label={intl.formatMessage({
+                    id: "compliance.testEditor.sectionsNav",
+                  })}
                   style={{
                     width: "14rem",
                     minWidth: "14rem",
@@ -1152,10 +1154,10 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
                         defaultMessage: "Configuration",
                       }),
                       tabs: [
-                        "Basic Info",
-                        "Sample & Results",
-                        "Ranges",
-                        "Sample Storage",
+                        "label.testCatalog.section.basic-info",
+                        "label.testCatalog.section.sample-results",
+                        "label.testCatalog.section.ranges",
+                        "label.testCatalog.section.storage",
                       ],
                     },
                     {
@@ -1163,21 +1165,33 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
                         id: "compliance.testEditor.section.organization",
                         defaultMessage: "Organization",
                       }),
-                      tabs: ["Display Order", "Panels", "Labels"],
+                      tabs: [
+                        "label.testCatalog.section.display-order",
+                        "label.testCatalog.section.panels",
+                        "label.testCatalog.section.labels",
+                      ],
                     },
                     {
                       label: intl.formatMessage({
                         id: "compliance.testEditor.section.resources",
                         defaultMessage: "Resources",
                       }),
-                      tabs: ["Terminology", "Reagents"],
+                      tabs: [
+                        "label.testCatalog.section.terminology",
+                        "label.testCatalog.section.reagents",
+                      ],
                     },
                     {
                       label: intl.formatMessage({
                         id: "compliance.testEditor.section.automation",
                         defaultMessage: "Automation",
                       }),
-                      tabs: ["Analyzers", "Methods", "Alerts", "Reflex & Calc"],
+                      tabs: [
+                        "label.testCatalog.section.analyzers",
+                        "label.testCatalog.section.methods",
+                        "label.testCatalog.section.alerts",
+                        "label.testCatalog.section.reflex-calc",
+                      ],
                     },
                   ].map((section) => (
                     <div key={section.label} style={{ marginBottom: "0.5rem" }}>
@@ -1219,7 +1233,7 @@ function TestComplianceThresholds({ embeddedTestId, onCountChange } = {}) {
                             marginBottom: "2px",
                           }}
                         >
-                          {t}
+                          {intl.formatMessage({ id: t })}
                         </button>
                       ))}
                     </div>

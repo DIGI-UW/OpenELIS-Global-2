@@ -51,9 +51,10 @@ public class MicroOrganismDAOImpl extends BaseDAOImpl<MicroOrganism, String> imp
 
     private static final String OLDER_NAME = " from MicroWhonetOrganism w where w.taxonomicStatus = 'O'"
             + " and (lower(w.whonetOrgCode) = lower(o.whonetCode) or lower(w.replacedBy) = lower(o.whonetCode))"
-            + " and (lower(w.organism) like :fragment escape '!' or lower(w.whonetOrgCode) like :prefix escape '!')";
+            + " and (lower(w.organism) like :fragment escape '!' or concat(' ', lower(w.organism)) like :words escape '!'"
+            + " or lower(w.whonetOrgCode) like :prefix escape '!')";
     private static final String OWN_NAME_OR_CODE = "lower(o.displayName) like :fragment escape '!'"
-            + " or lower(o.whonetCode) like :prefix escape '!'";
+            + " or concat(' ', lower(o.displayName)) like :words escape '!' or lower(o.whonetCode) like :prefix escape '!'";
 
     // An exact WHONET code first, then the organisms WHONET marks common, then
     // names that start with the text.
@@ -70,13 +71,19 @@ public class MicroOrganismDAOImpl extends BaseDAOImpl<MicroOrganism, String> imp
     @Transactional(readOnly = true)
     public List<MicroOrganismMatch> searchActive(String text, int limit) {
         String q = text == null ? "" : text.trim().toLowerCase(java.util.Locale.ROOT);
-        String pattern = q.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        String pattern = escapeLike(q);
+        String words = java.util.Arrays.stream(q.split("\\s+")).map(word -> escapeLike(word.replaceAll("\\.$", "")))
+                .collect(java.util.stream.Collectors.joining("% ", "% ", "%"));
         List<Object[]> found = entityManager.unwrap(Session.class).createQuery(SEARCH, Object[].class)
                 .setParameter("q", q).setParameter("fragment", "%" + pattern + "%")
-                .setParameter("prefix", pattern + "%").setMaxResults(limit).list();
+                .setParameter("prefix", pattern + "%").setParameter("words", words).setMaxResults(limit).list();
         // An organism found by its own name or code shows no older name.
         return found.stream().map(row -> new MicroOrganismMatch((MicroOrganism) row[0],
                 ((Number) row[1]).intValue() == 1 ? null : (String) row[2])).toList();
+    }
+
+    private static String escapeLike(String text) {
+        return text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     @Override

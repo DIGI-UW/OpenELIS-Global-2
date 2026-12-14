@@ -5,7 +5,9 @@ import java.io.ByteArrayOutputStream;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
+import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.microbiology.dao.MicroPatientOriginDAO;
 import org.openelisglobal.microbiology.form.*;
 import org.openelisglobal.workplan.dao.WorkplanPrintRecordDAO;
 import org.openelisglobal.workplan.valueholder.WorkplanPrintRecord;
@@ -21,20 +23,15 @@ public class MicroBenchPrintServiceImpl implements MicroBenchPrintService {
     private final MicroBenchService bench;
     private final WorkplanPrintRecordDAO records;
     private final MicrobiologyCaseAccessService access;
-    private final ObjectMapper json;
-
-    @org.springframework.beans.factory.annotation.Autowired
-    public MicroBenchPrintServiceImpl(MicroBenchService bench, WorkplanPrintRecordDAO records,
-            MicrobiologyCaseAccessService access) {
-        this(bench, records, access, new ObjectMapper());
-    }
+    private final MicroPatientOriginDAO patientOrigins;
+    private final ObjectMapper json = new ObjectMapper();
 
     public MicroBenchPrintServiceImpl(MicroBenchService bench, WorkplanPrintRecordDAO records,
-            MicrobiologyCaseAccessService access, ObjectMapper json) {
+            MicrobiologyCaseAccessService access, MicroPatientOriginDAO patientOrigins) {
         this.bench = bench;
         this.records = records;
         this.access = access;
-        this.json = json;
+        this.patientOrigins = patientOrigins;
     }
 
     @Transactional
@@ -91,22 +88,34 @@ public class MicroBenchPrintServiceImpl implements MicroBenchPrintService {
         var doc = new Document(PageSize.A4.rotate());
         PdfWriter.getInstance(doc, out);
         doc.open();
-        doc.add(new Paragraph(MessageUtil.getMessage("microbiology.bench.sheet") + " " + record.getId()));
-        doc.add(new Paragraph(rows.get(0).labUnit + " | " + record.getPrintedAt()));
+        doc.add(new Paragraph(MessageUtil.getMessage("microbiology.bench.sheet")));
+        var header = new Paragraph(
+                rows.get(0).labUnit + " | " + DateUtil.convertTimestampToStringDateAndTime(record.getPrintedAt()));
+        header.setSpacingAfter(8f);
+        doc.add(header);
         var table = new PdfPTable(5);
         table.setWidthPercentage(100);
         for (String key : java.util.List.of("microbiology.bench.accession", "microbiology.bench.patient",
                 "microbiology.bench.specimen", "microbiology.bench.medium", "microbiology.bench.incubation"))
             table.addCell(MessageUtil.getMessage(key));
+        Map<String, String> origins = new HashMap<>();
+        patientOrigins.getByCodes(rows.stream().map(r -> r.origin).filter(Objects::nonNull).distinct().toList())
+                .forEach(o -> origins.put(o.getCode(), o.getDisplayName()));
         for (var row : rows) {
-            table.addCell(safe(row.accessionNumber) + "\n" + safe(row.caseId));
-            table.addCell(safe(row.patientName) + "\n" + safe(row.origin));
+            table.addCell(safe(row.accessionNumber));
+            table.addCell(safe(row.patientName) + "\n"
+                    + (row.origin == null ? "" : Objects.requireNonNullElse(origins.get(row.origin), row.origin)));
             table.addCell(safe(row.specimenType) + "\n" + row.cultureTests.stream().map(t -> t.getValue())
                     .collect(java.util.stream.Collectors.joining(", ")));
-            table.addCell(
-                    row.culture == null ? "" : safe(row.culture.mediumName) + " / " + safe(row.culture.lotNumber));
             table.addCell(row.culture == null ? ""
-                    : String.valueOf(row.culture.inoculatedAt) + "\n" + String.valueOf(row.culture.checkIntervalHours));
+                    : safe(row.culture.mediumName)
+                            + (row.culture.lotNumber == null || row.culture.lotNumber.isBlank() ? ""
+                                    : " / " + row.culture.lotNumber));
+            table.addCell(row.culture == null ? ""
+                    : safe(DateUtil.convertTimestampToStringDateAndTime(row.culture.inoculatedAt)) + "\n"
+                            + (row.culture.checkIntervalHours == null ? ""
+                                    : row.culture.checkIntervalHours.stripTrailingZeros().toPlainString() + " "
+                                            + MessageUtil.getMessage("microbiology.m6.hours")));
         }
         doc.add(table);
         doc.close();
