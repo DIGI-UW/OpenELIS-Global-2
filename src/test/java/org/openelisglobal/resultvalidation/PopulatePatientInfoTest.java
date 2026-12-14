@@ -2,10 +2,18 @@ package org.openelisglobal.resultvalidation;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.InjectMocks;
@@ -21,6 +29,10 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultvalidation.action.util.ResultValidationItem;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.util.ResultsValidationUtility;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
@@ -58,6 +70,9 @@ public class PopulatePatientInfoTest {
     @Mock
     private ResultService resultService;
 
+    @Mock
+    private SampleOrderOverrideService sampleOrderOverrideService;
+
     private Patient patient;
     private Sample sample;
     private Analysis analysis;
@@ -68,6 +83,7 @@ public class PopulatePatientInfoTest {
 
         // Wire the FQN-declared sampleHumanService field
         ReflectionTestUtils.setField(utility, "sampleHumanService", sampleHumanService);
+        ReflectionTestUtils.setField(utility, "sampleOrderOverrideService", sampleOrderOverrideService);
 
         patient = mock(Patient.class);
         sample = mock(Sample.class);
@@ -194,7 +210,83 @@ public class PopulatePatientInfoTest {
         assertEquals("Doe John", condensed.getPatientName());
     }
 
+    // ── An order taken without a patient (OGC-1239) ────────────────────
+
+    @Test
+    public void populatePatientInfo_noPatient_carriesTheNoPatientDecision() {
+        when(sampleHumanService.getPatientForSample(sample)).thenReturn(null);
+        when(sampleOrderOverrideService.findBySampleIdAndType(42L, OverrideType.NO_PATIENT))
+                .thenReturn(Optional.of(decision(OverrideReasonCode.MANUAL, "Unconscious, unidentified")));
+
+        ResultValidationItem item = invokePopulatePatientInfo();
+
+        assertEquals("", item.getPatientName());
+        assertEquals("MANUAL", item.getNoPatientReasonCode());
+        assertEquals("Unconscious, unidentified", item.getNoPatientReason());
+    }
+
+    @Test
+    public void populatePatientInfo_noPatientAndNoDecision_carriesNoReason() {
+        when(sampleHumanService.getPatientForSample(sample)).thenReturn(null);
+        when(sampleOrderOverrideService.findBySampleIdAndType(42L, OverrideType.NO_PATIENT))
+                .thenReturn(Optional.empty());
+
+        ResultValidationItem item = invokePopulatePatientInfo();
+
+        assertNull(item.getNoPatientReasonCode());
+        assertNull(item.getNoPatientReason());
+    }
+
+    @Test
+    public void populatePatientInfo_withAPatient_neverLooksForADecision() {
+        setDepersonalize(false);
+        when(patientService.getLastFirstName(patient)).thenReturn("Doe John");
+
+        ResultValidationItem item = invokePopulatePatientInfo();
+
+        assertNull(item.getNoPatientReasonCode());
+        verify(sampleOrderOverrideService, never()).findBySampleIdAndType(any(), any());
+    }
+
+    @Test
+    public void populatePatientInfo_looksUpTheDecisionOncePerSample() {
+        when(sampleHumanService.getPatientForSample(sample)).thenReturn(null);
+        when(sampleOrderOverrideService.findBySampleIdAndType(42L, OverrideType.NO_PATIENT))
+                .thenReturn(Optional.of(decision(OverrideReasonCode.EQA, "EQA")));
+        Map<String, String[]> cache = new HashMap<>();
+
+        ResultValidationItem first = new ResultValidationItem();
+        ResultValidationItem second = new ResultValidationItem();
+        ReflectionTestUtils.invokeMethod(utility, "populatePatientInfo", first, analysis, cache);
+        ReflectionTestUtils.invokeMethod(utility, "populatePatientInfo", second, analysis, cache);
+
+        assertEquals("EQA", second.getNoPatientReasonCode());
+        verify(sampleOrderOverrideService, times(1)).findBySampleIdAndType(42L, OverrideType.NO_PATIENT);
+    }
+
+    @Test
+    public void testResultItemToAnalysisItem_propagatesTheNoPatientDecision() {
+        ResultValidationItem validationItem = new ResultValidationItem();
+        validationItem.setTestName("Glucose");
+        validationItem.setNoPatientReasonCode("MANUAL");
+        validationItem.setNoPatientReason("Unconscious, unidentified");
+        validationItem.setAnalysis(analysis);
+        validationItem.setResult(new Result());
+
+        AnalysisItem analysisItem = utility.testResultItemToAnalysisItem(validationItem, Collections.emptyMap());
+
+        assertEquals("MANUAL", analysisItem.getNoPatientReasonCode());
+        assertEquals("Unconscious, unidentified", analysisItem.getNoPatientReason());
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
+
+    private static SampleOrderOverride decision(OverrideReasonCode code, String reason) {
+        SampleOrderOverride decision = new SampleOrderOverride();
+        decision.setReasonCode(code);
+        decision.setReason(reason);
+        return decision;
+    }
 
     private void setDepersonalize(boolean value) {
         ReflectionTestUtils.setField(ResultsValidationUtility.class, "depersonalize", value);
