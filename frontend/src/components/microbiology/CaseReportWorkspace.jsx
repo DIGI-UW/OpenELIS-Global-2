@@ -1,5 +1,5 @@
 import { useLabTimestamp } from "./MicrobiologyTime";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Button,
@@ -19,6 +19,8 @@ import {
   Tile,
 } from "@carbon/react";
 import CaseReleaseActions from "./CaseReleaseActions";
+import UserSessionDetailsContext from "../../UserSessionDetailsContext";
+import { hasRole, Roles } from "../utils/Utils";
 
 export function MicrobiologyReportBlock({ report }) {
   const intl = useIntl(),
@@ -87,18 +89,19 @@ export function MicrobiologyReportBlock({ report }) {
         )}
         {report.isolates.map((isolate) => (
           <React.Fragment key={isolate.id}>
-            {isolate.tested > 0 && (
-              <p>
-                {intl.formatMessage(
+            <TableContainer
+              title={`${isolate.label}: ${isolate.organism}`}
+              description={
+                isolate.tested > 0 &&
+                intl.formatMessage(
                   { id: "microbiology.m6.reportedOfTested" },
                   {
                     reported: isolate.susceptibilities.length,
                     tested: isolate.tested,
                   },
-                )}
-              </p>
-            )}
-            <TableContainer title={`${isolate.label}: ${isolate.organism}`}>
+                )
+              }
+            >
               <Table tabIndex={0} aria-label={`${isolate.label} ${t("ast")}`}>
                 <TableHead>
                   <TableRow>
@@ -167,6 +170,8 @@ export function MicrobiologyReportBlock({ report }) {
 export default function CaseReportWorkspace({ detail, service, onChanged }) {
   const intl = useIntl(),
     t = (key) => intl.formatMessage({ id: `microbiology.m6.${key}` });
+  const { userSessionDetails } = useContext(UserSessionDetailsContext);
+  const admin = hasRole(userSessionDetails, Roles.GLOBAL_ADMIN);
   const labTimestamp = useLabTimestamp();
   const [state, setState] = useState(null),
     [versionId, setVersionId] = useState(""),
@@ -234,7 +239,10 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
             onClick={async () => {
               setBusy(true);
               try {
-                await service.downloadEnvironmentalCertificate(detail.orderId);
+                await service.downloadEnvironmentalCertificate(
+                  detail.orderId,
+                  detail.accessionNumber,
+                );
               } catch {
                 setError("saveError");
               } finally {
@@ -329,6 +337,11 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
                           >
                             {label}
                           </a>
+                        ) : admin &&
+                          ["PROGRAM_HIDDEN", "PROGRAM_UNAVAILABLE"].includes(
+                            code,
+                          ) ? (
+                          <a href="/MasterListsPage/program">{label}</a>
                         ) : (
                           label
                         )}

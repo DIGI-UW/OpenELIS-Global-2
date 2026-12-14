@@ -185,6 +185,125 @@ describe("ImportExportView (OGC-1363)", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the rows that load without their supervising facility, with the reason and the count (OGC-1753)", async () => {
+    utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+      (path, data, cb) =>
+        cb({
+          ...PLAN,
+          mode: "merge",
+          counts: { new: 1, supervisingFacilitySkipped: 1 },
+          rows: [
+            {
+              file: "organizations-png.csv",
+              line: 2,
+              outcome: "new",
+              type: "referring clinic",
+              code: "LAE-BAP",
+              name: "Butibam Aid Post",
+              diffs: [],
+              candidates: [],
+              pair: null,
+              registry: false,
+              warnings: [
+                "supervising facility 'Nowhere Health Centre' not found, so the facility loads without it",
+              ],
+            },
+          ],
+          deactivations: [],
+        }),
+    );
+    wrap();
+    const input = document.querySelector('input[type="file"]');
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File(["type,name\n"], "organizations-png.csv", {
+            type: "text/csv",
+          }),
+        ],
+      },
+    });
+    await screen.findByTestId("locations-import-file");
+    fireEvent.click(screen.getByTestId("locations-import-preview"));
+    expect(
+      await screen.findByTestId("locations-import-row-warning"),
+    ).toHaveTextContent(
+      "supervising facility 'Nowhere Health Centre' not found, so the facility loads without it",
+    );
+    expect(
+      screen.getByTestId("locations-import-supervising-skipped"),
+    ).toHaveTextContent(
+      "Rows that load without their supervising facility: 1. Each says why.",
+    );
+    expect(screen.getByTestId("locations-import-count-new")).toHaveTextContent(
+      "1",
+    );
+    fireEvent.click(screen.getByTestId("locations-import-apply"));
+    expect(await screen.findByText("Apply this import?")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("locations-import-confirm-supervising-skipped"),
+    ).toHaveTextContent(
+      "Rows that load without their supervising facility: 1. Each says why.",
+    );
+  });
+
+  it("names an updated row's changes by the form's labels (OGC-1753)", async () => {
+    utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+      (path, data, cb) =>
+        cb({
+          ...PLAN,
+          mode: "merge",
+          counts: { updated: 1 },
+          rows: [
+            {
+              file: "organizations-png.csv",
+              line: 2,
+              outcome: "updated",
+              type: "referring clinic",
+              code: "LAE-BAP",
+              name: "Butibam Aid Post",
+              diffs: [
+                {
+                  field: "supervisingFacility",
+                  oldValue: null,
+                  newValue: "Walk Health Centre",
+                },
+                {
+                  field: "category",
+                  oldValue: "Health centre",
+                  newValue: "District hospital",
+                },
+                { field: "identifier:MFL", oldValue: "", newValue: "18" },
+                { field: "active", oldValue: "N", newValue: "Y" },
+              ],
+              candidates: [],
+              pair: null,
+              registry: false,
+            },
+          ],
+          deactivations: [],
+        }),
+    );
+    wrap();
+    const input = document.querySelector('input[type="file"]');
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File(["type,name\n"], "organizations-png.csv", {
+            type: "text/csv",
+          }),
+        ],
+      },
+    });
+    await screen.findByTestId("locations-import-file");
+    fireEvent.click(screen.getByTestId("locations-import-preview"));
+    expect(
+      await screen.findByText(
+        "Supervising facility: (empty) → Walk Health Centre; Category: Health centre → District hospital; MFL: (empty) → 18; Active: No → Yes",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("reports a preview the server refused", async () => {
     utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
       (path, data, cb) =>

@@ -38,6 +38,11 @@ export default function useLocaleMessages(initialCode) {
   /**
    * Switches to a locale in any spelling. Resolves with the applied state, or
    * null when a later switch or an unmount overtook this one.
+   *
+   * The canonical code is stored as the user's locale before the page renders
+   * in it: requests read their Accept-Language from that store, so a screen
+   * that fetches its labels again when the locale changes gets them in the
+   * new language. An overtaken switch stores nothing.
    */
   const switchLocale = (code) => {
     requests.current += 1;
@@ -46,6 +51,7 @@ export default function useLocaleMessages(initialCode) {
       if (request !== requests.current) {
         return null;
       }
+      localStorage.setItem("locale", loaded.code);
       setState(loaded);
       return loaded;
     });
