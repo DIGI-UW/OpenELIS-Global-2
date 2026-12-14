@@ -4,8 +4,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import java.util.List;
+import javax.sql.DataSource;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -13,9 +16,13 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.result.action.util.ResultsLoadUtility;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * A worklist that contains a sample with no patient must still load.
@@ -48,9 +55,47 @@ public class PatientlessSampleWorklistIntegrationTest extends BaseWebContextSens
     @Autowired
     private PatientService patientService;
 
+    @Autowired
+    private SampleOrderOverrideService overrideService;
+
+    @Autowired
+    private DataSource dataSource;
+
     @Before
     public void init() throws Exception {
         executeDataSetWithStateManagement("testdata/analysis.xml");
+        removeNoPatientDecisions();
+    }
+
+    @After
+    public void removeNoPatientDecisions() {
+        new JdbcTemplate(dataSource).update("DELETE FROM clinlims.sample_order_override WHERE sample_id IN (1, 2)");
+    }
+
+    /**
+     * An order taken without a patient says so on its rows, with the reason, so
+     * Results Entry can mark it; a sample merely lacking a patient row carries no
+     * reason (OGC-1239).
+     */
+    @Test
+    public void aRowOfAnOrderTakenWithoutAPatientCarriesTheDecision() {
+        overrideService.record(1L, OverrideType.NO_PATIENT, OverrideReasonCode.MANUAL, "Unconscious, unidentified", 1L);
+
+        List<TestResultItem> items = resultsLoadUtility.getGroupedTestsForAnalysisList(analysisService.getAll(), true);
+
+        assertFalse(items.isEmpty());
+        boolean sawDecided = false;
+        for (TestResultItem item : items) {
+            if ("12345".equals(item.getAccessionNumber())) {
+                sawDecided = true;
+                assertEquals("MANUAL", item.getNoPatientReasonCode());
+                assertEquals("Unconscious, unidentified", item.getNoPatientReason());
+            } else {
+                assertNull(item.getAccessionNumber(), item.getNoPatientReasonCode());
+                assertNull(item.getAccessionNumber(), item.getNoPatientReason());
+            }
+        }
+        assertTrue("the decided order is on the worklist", sawDecided);
     }
 
     @Test

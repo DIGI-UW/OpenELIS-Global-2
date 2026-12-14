@@ -45,6 +45,30 @@ public interface LocationsService {
      */
     SaveResult save(SaveRequest request, String sysUserId, String actor);
 
+    /**
+     * Runs the checks of {@link #save(SaveRequest, String)} and saves nothing.
+     * Returns the field errors the save would refuse the request with, empty when
+     * it would save, so an import preview rejects a row the apply would reject,
+     * with the same reason.
+     */
+    Map<String, String> check(SaveRequest request);
+
+    /**
+     * As {@link #check(SaveRequest)}, for
+     * {@link #saveWard(String, WardRequest, String)}. A null {@code organizationId}
+     * (a facility the same import adds) skips the checks on the parent.
+     */
+    Map<String, String> checkWard(String organizationId, WardRequest request);
+
+    /**
+     * OGC-1753: links a facility to the facility it reports through, or unlinks it
+     * when {@code supervisingFacilityId} is blank. Refuses what a save refuses
+     * (another kind than a facility, the facility itself, a cycle) with a
+     * {@link LocationsValidationException} on {@code supervisingFacility}, and
+     * records the change under {@code actor}.
+     */
+    void setSupervisingFacility(String id, String supervisingFacilityId, String sysUserId, String actor);
+
     UsageDetail usage(String id);
 
     ActiveResult setActive(ActiveRequest request, String sysUserId);

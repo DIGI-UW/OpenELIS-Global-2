@@ -2,6 +2,7 @@ package org.openelisglobal.microbiology.service;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -102,6 +103,20 @@ public class MicroCaseStateServiceTest {
             verify(caseDAO, never()).update(any(MicroCase.class));
             verify(activityDAO, never()).insert(any(MicroCaseActivity.class));
         }
+    }
+
+    @Test
+    public void ordinaryStageChangesCannotFinalizeAReviewedOrPreliminaryCase() {
+        for (MicroCaseStage stage : new MicroCaseStage[] { MicroCaseStage.REVIEW_READY,
+                MicroCaseStage.PRELIM_RELEASED }) {
+            microCase.setStage(stage.name());
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.advanceStage("case-1", MicroCaseStage.FINAL_RELEASED, "42", null));
+            assertEquals(stage.name(), microCase.getStage());
+        }
+        verify(caseDAO, never()).update(any(MicroCase.class));
+        verify(activityDAO, never()).insert(any(MicroCaseActivity.class));
     }
 
     @Test(expected = IllegalStateException.class)
