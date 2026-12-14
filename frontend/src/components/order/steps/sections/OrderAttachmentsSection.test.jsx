@@ -88,7 +88,11 @@ describe("OrderAttachmentsSection", () => {
   });
 
   it("lists and accepts attachments once the order is saved", () => {
-    orderContext.current = { orderId: "41", stagedAttachments: [] };
+    orderContext.current = {
+      orderId: "41",
+      labNumber: "DEV01260000000000099",
+      stagedAttachments: [],
+    };
 
     renderSection();
 
@@ -101,8 +105,58 @@ describe("OrderAttachmentsSection", () => {
     expect(screen.queryByText("Uploads when you save the order")).toBeNull();
   });
 
+  it("asks only for the saved order's attachments while the step still shows the previous lab number", () => {
+    orderContext.current = {
+      orderId: "57",
+      labNumber: "DEV01260000000000120",
+      stagedAttachments: [],
+    };
+
+    renderSection();
+
+    expect(getFromOpenElisServer).toHaveBeenCalledTimes(1);
+    expect(getFromOpenElisServer).toHaveBeenCalledWith(
+      "/rest/order/DEV01260000000000120/attachments",
+      expect.any(Function),
+    );
+  });
+
+  it("asks nothing while the saved order's number has not arrived", () => {
+    orderContext.current = {
+      orderId: "57",
+      labNumber: null,
+      stagedAttachments: [],
+    };
+
+    renderSection();
+
+    expect(getFromOpenElisServer).not.toHaveBeenCalled();
+  });
+
+  it("uploads to the saved order, not the lab number the step still shows", () => {
+    orderContext.current = {
+      orderId: "57",
+      labNumber: "DEV01260000000000120",
+      stagedAttachments: [],
+    };
+    const { container } = renderSection();
+
+    fireEvent.change(container.querySelector('input[type="file"]'), {
+      target: { files: [referral] },
+    });
+
+    expect(postToOpenElisServerFormData).toHaveBeenCalledTimes(1);
+    expect(postToOpenElisServerFormData.mock.calls[0][0]).toBe(
+      "/rest/order/DEV01260000000000120/attachments",
+    );
+  });
+
   it("deletes an attachment only after the user confirms", () => {
-    orderContext.current = { orderId: "41", stagedAttachments: [] };
+    orderContext.current = {
+      orderId: "41",
+      labNumber: "DEV01260000000000099",
+      stagedAttachments: [],
+    };
     renderSection();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete attachment" }));
