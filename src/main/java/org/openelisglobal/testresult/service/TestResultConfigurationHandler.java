@@ -476,33 +476,45 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
 
     /**
      * The answer this row updates: same type and value on the same component, where
-     * no component means the primary result.
+     * no component means the primary result. An active link wins; otherwise the
+     * oldest switched-off link is reused, so a row that switches an answer off, or
+     * back on, never adds a second link for it.
      */
     private TestResult findExistingTestResult(String testId, String resultType, String resultValue,
             String componentId) {
-        List<TestResult> existingResults = testResultService.getActiveTestResultsByTest(testId);
+        List<TestResult> existingResults = testResultService.getAllMatchingOrdered("test.id", testId, "id", false);
         String primaryId = componentId == null ? primaryComponentId(testId) : null;
 
+        TestResult switchedOff = null;
         for (TestResult result : existingResults) {
-            boolean sameComponent = componentId != null ? componentId.equals(result.getComponentId())
-                    : result.getComponentId() == null || result.getComponentId().equals(primaryId);
-            // Match by type and value
-            if (sameComponent && resultType.equals(result.getTestResultType())) {
-                // For dictionary types and titer, match by value
-                // D, M, C store dictionary IDs; T stores titer values like "1:10"
-                if ("D".equals(resultType) || "M".equals(resultType) || "C".equals(resultType)
-                        || "T".equals(resultType)) {
-                    if (resultValue != null && resultValue.equals(result.getValue())) {
-                        return result;
-                    }
-                } else {
-                    // For N, A, R types, there's typically one result per type
+            if (isSameAnswer(result, resultType, resultValue, componentId, primaryId)) {
+                if (Boolean.TRUE.equals(result.getIsActive())) {
                     return result;
+                }
+                if (switchedOff == null) {
+                    switchedOff = result;
                 }
             }
         }
 
-        return null;
+        return switchedOff;
+    }
+
+    /**
+     * D, M, C and T links match by value (a dictionary id or a titer such as
+     * "1:10"); a test has one N, A or R link per type.
+     */
+    private boolean isSameAnswer(TestResult result, String resultType, String resultValue, String componentId,
+            String primaryId) {
+        boolean sameComponent = componentId != null ? componentId.equals(result.getComponentId())
+                : result.getComponentId() == null || result.getComponentId().equals(primaryId);
+        if (!sameComponent || !resultType.equals(result.getTestResultType())) {
+            return false;
+        }
+        if ("D".equals(resultType) || "M".equals(resultType) || "C".equals(resultType) || "T".equals(resultType)) {
+            return resultValue != null && resultValue.equals(result.getValue());
+        }
+        return true;
     }
 
     private String primaryComponentId(String testId) {
@@ -531,6 +543,8 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
         String isActive = getValueOrEmpty(values, isActiveIndex);
         if (!isActive.isEmpty()) {
             testResult.setIsActive("Y".equalsIgnoreCase(isActive) || "true".equalsIgnoreCase(isActive));
+        } else if (!Boolean.TRUE.equals(testResult.getIsActive())) {
+            testResult.setIsActive(true);
         }
 
         // Update isNormal
