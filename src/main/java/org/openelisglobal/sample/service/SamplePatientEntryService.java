@@ -17,6 +17,15 @@ public interface SamplePatientEntryService {
             PatientManagementInfo patientInfo, SamplePatientEntryForm form, HttpServletRequest request);
 
     /**
+     * Stores the program an order is under and its answers: the order's program
+     * sample, and the answers under that program sample's QuestionnaireResponse id,
+     * given on its first save. Does nothing when {@code updateData} carries no
+     * program sample. Order entry and Modify Order (OGC-1239) both store program
+     * answers through this.
+     */
+    void persistProgramSample(SamplePatientUpdateData updateData);
+
+    /**
      * OGC-285 M5b — persist the Order Entry label requests for a just-saved order
      * (FRS §7.3). Builds the correlation maps the persistence service needs by
      * <em>list position</em> over {@code updateData.getSampleItemsTests()} — the
