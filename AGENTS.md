@@ -1360,7 +1360,7 @@ import static org.mockito.Mockito.when;
 
 @RunWith(MockitoJUnitRunner.class)
 public class SampleServiceTest {
-    @Mock  // ✅ Use @Mock for isolated unit tests (NOT @MockBean)
+    @Mock  // ✅ Use @Mock for isolated unit tests
     private SampleDAO sampleDAO;
 
     @InjectMocks
@@ -1387,8 +1387,8 @@ public class SampleServiceTest {
 **Key Points:**
 
 - Use JUnit 4 imports (`org.junit.Test`, NOT `org.junit.jupiter.api.Test`)
-- Use `@Mock` for isolated unit tests (NOT `@MockBean` - that's for Spring
-  context tests)
+- Use `@Mock` for isolated unit tests (never `@MockBean`/`@MockitoBean`;
+  Spring context tests use real beans)
 - Assertion order: `assertEquals(expected, actual)`
 - Mock DAO layer, test service logic only
 - Use builders/factories for test data (NOT hardcoded values)
@@ -1413,17 +1413,14 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean  // ✅ Use @MockBean for Spring context tests (NOT @Mock)
-    private StorageLocationService storageLocationService;
+    @Before
+    public void loadRooms() throws Exception {
+        // ROOM-001 comes from the fixture; the real service reads it.
+        executeDataSetWithStateManagement("testdata/sample-storage-integration-test-data.xml");
+    }
 
     @Test
     public void testGetLocation_WithValidId_ReturnsLocation() throws Exception {
-        StorageRoom room = StorageRoomBuilder.create()
-            .withId("ROOM-001")
-            .withName("Main Laboratory")
-            .build();
-        when(storageLocationService.getLocationById("ROOM-001")).thenReturn(room);
-
         mockMvc.perform(get("/rest/storage/rooms/ROOM-001")
                 .contentType(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk())
@@ -1435,10 +1432,12 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
 **Key Points:**
 
 - Extends `BaseWebContextSensitiveTest` (provides MockMvc)
-- Use `@MockBean` (NOT `@Mock`) for Spring context mocking
+- Uses real beans and a DBUnit fixture; `TestArchitectureRulesTest` rejects
+  `@MockitoBean`/`@MockitoSpyBean` in these tests
+- To test the HTTP layer with a mocked service, write a standalone MockMvc test
+  with `@Mock`
 - Use `MockMvc` for HTTP request/response testing
 - Use JSONPath for response assertions
-- Mock service layer, test HTTP layer only
 
 **Template:** `.specify/templates/testing/WebMvcTestController.java.template`
 

@@ -427,8 +427,7 @@ tests and use DBUnit Flat XML datasets for DB-backed tests via
 1. **Testing REST controller HTTP layer only?** → Use
    `BaseWebContextSensitiveTest` ✅
 
-   - Full Spring context loaded
-   - Mock services with `@MockBean`
+   - Full Spring context loaded, real beans (no `@MockitoBean`; see Mocking)
    - Focus on request/response mapping, status codes, JSON serialization
 
 2. **Testing DAO/repository persistence layer only?** → Use
@@ -459,7 +458,8 @@ tests and use DBUnit Flat XML datasets for DB-backed tests via
 #### @WebMvcTest (Controller Layer) (not used in OpenELIS Global 2)
 
 OpenELIS Global 2 controller tests should extend `BaseWebContextSensitiveTest`
-and use `MockMvc` with `@MockBean` for service layer mocking.
+and use `MockMvc` with real beans. To mock the service layer, write a
+standalone MockMvc test with `@Mock`.
 
 #### @DataJpaTest (DAO/Repository Layer) (not used in OpenELIS Global 2)
 
@@ -1026,27 +1026,13 @@ mockMvc.perform(get("/rest/storage/rooms")
     .andExpect(status().isUnauthorized());
 ```
 
-### @MockBean vs @Mock
+### Mocking
 
-**CRITICAL**: Understanding when to use `@MockBean` vs `@Mock` is essential for
-proper test isolation.
-
-#### @MockBean (Spring Context Tests)
-
-**Use in**: Tests with Spring application context.
-
-**When to Use**:
-
-- Any test that uses Spring application context (`BaseWebContextSensitiveTest`)
-- Mocking service/DAO collaborators that are normally injected with `@Autowired`
-
-**Pattern**: Use `@MockBean` when the test starts a Spring context (for example
-when extending `BaseWebContextSensitiveTest`).
-
-**Key Points**:
-
-- Replaces a bean in the Spring context
-- Works with `@Autowired` injection
+**CRITICAL**: `BaseWebContextSensitiveTest` subclasses use real beans: no
+`@MockitoBean` or `@MockitoSpyBean` (`TestArchitectureRulesTest` enforces
+this). A mocked bean in the shared Spring context leaks into every later test
+that reuses the context. To mock a collaborator, write an isolated test with
+`@Mock`.
 
 #### @Mock (Isolated Unit Tests)
 
@@ -1086,7 +1072,8 @@ public class StorageLocationServiceTest {
 
 **Decision Tree**:
 
-1. **Spring context test** (`BaseWebContextSensitiveTest`) → Use `@MockBean` ✅
+1. **Spring context test** (`BaseWebContextSensitiveTest`) → real beans and
+   fixtures, no mocks ✅
 2. **Isolated unit test** (`@RunWith(MockitoJUnitRunner.class)`) → Use `@Mock`
    ✅
 
