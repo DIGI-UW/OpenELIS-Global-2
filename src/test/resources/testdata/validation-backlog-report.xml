@@ -77,4 +77,8 @@
     <analysis id="905" sampitem_id="901" test_sect_id="904"
         test_id="901" revision="1" status_id="10" analysis_type="MANUAL"
         lastupdated="2026-10-01 09:00:00" />
+    <!-- awaiting validation with no test section at all -->
+    <analysis id="906" sampitem_id="901"
+        test_id="901" revision="1" status_id="10" analysis_type="MANUAL"
+        lastupdated="2026-10-01 09:00:00" />
 </dataset>
