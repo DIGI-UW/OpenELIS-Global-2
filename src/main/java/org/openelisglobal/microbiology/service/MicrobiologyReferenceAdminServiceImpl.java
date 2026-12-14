@@ -109,10 +109,15 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
             throw new IllegalArgumentException("Organism is required");
         }
         String name = maxLength(requireText(request.displayName, "Name"), 255, "Name");
-        String code = normalizeOrganismCode(request.whonetCode);
+        String code = id != null && trimToNull(request.whonetCode) == null
+                && organismDAO.get(id).map(MicroOrganism::getWhonetCode).filter(stored -> !stored.isBlank()).isEmpty()
+                        ? null
+                        : normalizeOrganismCode(request.whonetCode);
         String protocol = requireProtocol(request.susceptibilityProtocol);
         assertAvailable(organismDAO.findByDisplayNameIgnoreCase(name), id, "Organism name is already in use");
-        assertAvailable(organismDAO.findByWhonetCodeIgnoreCase(code), id, "WHONET code is already in use");
+        if (code != null) {
+            assertAvailable(organismDAO.findByWhonetCodeIgnoreCase(code), id, "WHONET code is already in use");
+        }
 
         MicroOrganism organism = id == null ? new MicroOrganism()
                 : organismDAO.get(id).orElseThrow(() -> new IllegalArgumentException("Organism not found: " + id));

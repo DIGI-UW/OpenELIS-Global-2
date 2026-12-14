@@ -116,4 +116,6 @@
   <include relativeToChangelogFile="true" file="063-backfill-area-fhir-uuid.xml"/>
   <!-- #5487: names are no longer limited to a French character set; an empty setting means any printable character -->
   <include relativeToChangelogFile="true" file="065-blank-name-charset-defaults.xml"/>
+  <!-- OGC-1603: an AST reading can be marked entered in error -->
+  <include relativeToChangelogFile="true" file="060-microbiology-ast-reading-entered-in-error.xml"/>
 </databaseChangeLog>
