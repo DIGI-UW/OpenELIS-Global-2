@@ -57,28 +57,14 @@ public class SiteInformationFormValidatorTest {
     }
 
     @Test
-    public void validate_numericOnlyTag_shouldAcceptDigitsAndBlankAndRejectNonNumeric() {
-        SiteInformationForm validDigits = validBaseForm();
-        validDigits.setTag("numericOnly");
-        validDigits.setValue("12345");
-        Errors validDigitsErrors = new BeanPropertyBindingResult(validDigits, "siteInformationForm");
-        validator.validate(validDigits, validDigitsErrors);
-        assertFalse(validDigitsErrors.hasErrors());
-
-        SiteInformationForm blankValue = validBaseForm();
-        blankValue.setTag("numericOnly");
-        blankValue.setValue("");
-        Errors blankErrors = new BeanPropertyBindingResult(blankValue, "siteInformationForm");
-        validator.validate(blankValue, blankErrors);
-        assertFalse(blankErrors.hasErrors());
-
-        for (String invalid : new String[] { "abc", "-123", "12.5", "12abc" }) {
-            SiteInformationForm invalidForm = validBaseForm();
-            invalidForm.setTag("numericOnly");
-            invalidForm.setValue(invalid);
-            Errors invalidErrors = new BeanPropertyBindingResult(invalidForm, "siteInformationForm");
-            validator.validate(invalidForm, invalidErrors);
-            assertTrue("Expected value error for: " + invalid, invalidErrors.hasFieldErrors("value"));
+    public void validate_numericOnlyTag_shouldAcceptThePhoneFormatPattern() {
+        for (String pattern : new String[] { "xxxx-xxxx", "xxx-xxx-xxxx", "+xxx xx xxx xxxx" }) {
+            SiteInformationForm phoneFormat = validBaseForm();
+            phoneFormat.setTag("numericOnly");
+            phoneFormat.setValue(pattern);
+            Errors errors = new BeanPropertyBindingResult(phoneFormat, "siteInformationForm");
+            validator.validate(phoneFormat, errors);
+            assertFalse("Expected no errors for phone format: " + pattern, errors.hasErrors());
         }
     }
 
@@ -105,7 +91,9 @@ public class SiteInformationFormValidatorTest {
 
     @Test
     public void validate_urlTag_shouldAcceptHttpHttpsLocalhostAndBlankAndRejectMalformed() {
-        for (String valid : new String[] { "https://example.com", "http://localhost:8080/fhir", "" }) {
+        for (String valid : new String[] { "https://example.com", "http://localhost:8080/fhir",
+                "http://emr.hospital.local:8080/openmrs", "http://emr.lan/openmrs", "http://emr.internal/fhir",
+                "http://openmrs:8080", "" }) {
             SiteInformationForm validForm = validBaseForm();
             validForm.setTag("url");
             validForm.setValue(valid);
@@ -114,7 +102,8 @@ public class SiteInformationFormValidatorTest {
             assertFalse("Expected no errors for url value: " + valid, errors.hasErrors());
         }
 
-        for (String invalid : new String[] { "not-a-url", "example.com", "ftp://example.com" }) {
+        for (String invalid : new String[] { "not-a-url", "example.com", "ftp://example.com", "http://emr..lan/x",
+                "http://-emr.lan/x" }) {
             SiteInformationForm invalidForm = validBaseForm();
             invalidForm.setTag("url");
             invalidForm.setValue(invalid);

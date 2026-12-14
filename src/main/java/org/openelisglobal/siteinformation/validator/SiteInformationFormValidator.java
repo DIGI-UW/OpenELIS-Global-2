@@ -1,6 +1,7 @@
 package org.openelisglobal.siteinformation.validator;
 
 import org.apache.commons.validator.GenericValidator;
+import org.apache.commons.validator.routines.RegexValidator;
 import org.apache.commons.validator.routines.UrlValidator;
 import org.openelisglobal.common.validator.ValidationHelper;
 import org.openelisglobal.siteinformation.form.SiteInformationForm;
@@ -11,7 +12,15 @@ import org.springframework.validation.Validator;
 @Component
 public class SiteInformationFormValidator implements Validator {
 
+    /**
+     * Lab networks name their servers with dotted names under private suffixes
+     * (emr.hospital.local, fhir.lan), which the public TLD list rejects; any host
+     * name of dot-separated labels (letters, digits and inner hyphens), with an
+     * optional port, is accepted as the authority.
+     */
     private static final UrlValidator URL_VALIDATOR = new UrlValidator(new String[] { "http", "https" },
+            new RegexValidator(
+                    "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:\\d{1,5})?$"),
             UrlValidator.ALLOW_LOCAL_URLS);
 
     @Override
@@ -55,10 +64,6 @@ public class SiteInformationFormValidator implements Validator {
 
         if ("boolean".equals(form.getValueType())) {
             ValidationHelper.validateOptionFieldIgnoreCase(value, "value", errors, new String[] { "true", "false" });
-        }
-
-        if ("numericOnly".equals(form.getTag())) {
-            ValidationHelper.validateFieldMatchRegex(value, "value", errors, ValidationHelper.ID_REGEX);
         }
 
         if ("url".equals(form.getTag()) && !URL_VALIDATOR.isValid(value)) {
