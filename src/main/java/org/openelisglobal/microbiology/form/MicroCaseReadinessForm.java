@@ -14,4 +14,5 @@ public class MicroCaseReadinessForm {
     public int astRunsTotal;
     public int significantIsolatesAwaitingAstSetup;
     public int isolatesPendingIdentification;
+    public int astResultsNotSelected;
 }

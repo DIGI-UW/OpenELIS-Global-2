@@ -53,7 +53,9 @@ public class Rule10_xEvaluator extends AbstractWestgardRuleEvaluator {
 
         // Get z-scores for current and last 9 results
         BigDecimal currentZScore = getZScore(currentResult, statistics);
-        boolean currentPositive = isPositiveSide(currentZScore);
+        if (currentZScore.compareTo(BigDecimal.ZERO) == 0) {
+            return RuleEvaluationResult.noViolation(RULE_CODE);
+        }
 
         // Check last 9 historical results
         int historySize = historicalResults.size();
@@ -63,9 +65,8 @@ public class Rule10_xEvaluator extends AbstractWestgardRuleEvaluator {
         for (int i = historySize - 9; i < historySize; i++) {
             QCResult result = historicalResults.get(i);
             BigDecimal zScore = getZScore(result, statistics);
-            boolean positive = isPositiveSide(zScore);
 
-            if (positive != currentPositive) {
+            if (!sameSide(zScore, currentZScore)) {
                 allSameSide = false;
                 break;
             }
@@ -74,7 +75,7 @@ public class Rule10_xEvaluator extends AbstractWestgardRuleEvaluator {
 
         if (allSameSide) {
             affectedIds.add(currentResult.getId());
-            String direction = currentPositive ? "above" : "below";
+            String direction = isPositiveSide(currentZScore) ? "above" : "below";
             String message = String.format("Ten consecutive results on %s side of mean", direction);
 
             return RuleEvaluationResult.violation(RULE_CODE, SEVERITY, affectedIds, message);

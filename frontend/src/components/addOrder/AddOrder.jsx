@@ -45,6 +45,14 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { ConfigurationContext } from "../layout/Layout";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 import SearchableSelect from "../common/SearchableSelect";
+import { hasPersonToConsent } from "../order/steps/prepareSamplesChecklist";
+
+/**
+ * The order's details. The referring site is asked for where the deployment
+ * requires one, as on Enter Order, and never of an EQA panel, whose sender is
+ * its scheme. Consent is asked only of an order with a person to give it, as on
+ * the order steps (OGC-1239).
+ */
 const AddOrder = (props) => {
   const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
@@ -65,6 +73,10 @@ const AddOrder = (props) => {
     stagedAttachments,
     setStagedAttachments,
   } = props;
+  const siteRequired =
+    configurationProperties?.SampleEntryReferralSiteNameRequired === "true" &&
+    !orderFormValues?.sampleOrderItems?.isEQASample;
+  const askConsent = hasPersonToConsent(orderFormValues);
   const [otherTestLocationCodeId, setOtherTestLocationCodeId] = useState("");
   const [providers, setProviders] = useState([]);
   const [paymentOptions, setPaymentOptions] = useState([]);
@@ -1162,12 +1174,12 @@ const AddOrder = (props) => {
                 label={
                   <>
                     <FormattedMessage id="order.search.site.name" />
-                    <RequiredMarker />
+                    <RequiredMarker required={siteRequired} />
                   </>
                 }
                 style={{ width: "!important 100%" }}
                 suggestions={siteNames.length > 0 ? siteNames : []}
-                required
+                required={siteRequired}
               />
               {/* )} */}
             </Column>
@@ -1477,18 +1489,20 @@ const AddOrder = (props) => {
               />
             </Column>
             <Column lg={8} md={4} sm={4}>
-              <Checkbox
-                labelText={
-                  <FormattedMessage id="label.informedConsent.consentGiven" />
-                }
-                id="consentGiven"
-                checked={orderFormValues.sampleOrderItems.consentGiven}
-                onChange={handleConsentCheckBox}
-              />
+              {askConsent && (
+                <Checkbox
+                  labelText={
+                    <FormattedMessage id="label.informedConsent.consentGiven" />
+                  }
+                  id="consentGiven"
+                  checked={orderFormValues.sampleOrderItems.consentGiven}
+                  onChange={handleConsentCheckBox}
+                />
+              )}
             </Column>
 
             {/* Conditional Consent Reference Number Field */}
-            {orderFormValues.sampleOrderItems.consentGiven && (
+            {askConsent && orderFormValues.sampleOrderItems.consentGiven && (
               <>
                 <Column lg={16} md={8} sm={3}>
                   {" "}
