@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.ObjectUtils;
-import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
@@ -91,7 +90,6 @@ public class SampleTbEntryController extends BaseSampleEntryController {
     @RequestMapping(value = "/MicrobiologyTb", method = RequestMethod.GET)
     public ModelAndView showSampleEntryByProject(HttpServletRequest request) {
         SampleTbEntryForm form = new SampleTbEntryForm();
-        request.setAttribute(IActionConstants.PAGE_SUBTITLE_KEY, MessageUtil.getMessage("add.tb.sample.title"));
 
         Date today = Calendar.getInstance().getTime();
         String dateAsText = DateUtil.formatDateAsText(today);
@@ -119,7 +117,7 @@ public class SampleTbEntryController extends BaseSampleEntryController {
             return findForward(FWD_SUCCESS_INSERT, form);
         }
         logAndAddMessage(request, "postTbSampleEntryByProject", "errors.UpdateException");
-
+        setDisplayLists(form);
         return findForward(FWD_FAIL_INSERT, form);
     }
 
@@ -223,7 +221,7 @@ public class SampleTbEntryController extends BaseSampleEntryController {
         } else if (FWD_SUCCESS_INSERT.equals(forward)) {
             return "redirect:/MicrobiologyTb";
         } else if (FWD_FAIL_INSERT.equals(forward)) {
-            return "homePageDefinition";
+            return "sampleTbEntryDefinition";
         } else {
             return "PageNotFound";
         }
@@ -236,6 +234,6 @@ public class SampleTbEntryController extends BaseSampleEntryController {
 
     @Override
     protected String getPageSubtitleKey() {
-        return null;
+        return "add.tb.sample.title";
     }
 }

@@ -525,6 +525,9 @@ function /*void*/setSaveButton() {
 			<br />
 			<div id="testSelections" class="testSelections">
 				<div id="panelTestError" role="alert" style="display: none; color: #da1e28; margin-left: 1%;"></div>
+				<c:forEach items="${form.newSelectedTests}" var="enteredTest">
+					<input type="hidden" class="enteredTest" value="<c:out value='${enteredTest}'/>" />
+				</c:forEach>
 				<table style="margin-left: 1%; width: 60%;" id="addTables">
 					<tr>
 						<td style="width: 30%; vertical-align: top;"><span
@@ -613,13 +616,30 @@ function /*void*/setSaveButton() {
 		setSaveButton();
 	}
 	
+	function panelTestErrorText(xhr){
+		try {
+			let body = xhr && xhr.responseText ? JSON.parse(xhr.responseText) : null;
+			return body && typeof body.error === 'string' ? body.error : null;
+		} catch (e) {
+			return null;
+		}
+	}
+
 	function showPanelTestError(xhr){
 		jQuery("#addPanelTable").html('');
 		jQuery("#addTestTable").html('');
-		let message = xhr && xhr.responseJSON && xhr.responseJSON.error
-			? xhr.responseJSON.error
-			: '<spring:message code="sample.tb.panelTest.unavailable" javaScriptEscape="true"/>';
+		let message = panelTestErrorText(xhr)
+			|| '<spring:message code="sample.tb.panelTest.unavailable" javaScriptEscape="true"/>';
 		jQuery("#panelTestError").text(message).show();
+	}
+
+	function tickEnteredTests(){
+		jQuery(".enteredTest").each(function(){
+			let box = document.getElementById("test_" + this.value);
+			if (box) {
+				box.checked = true;
+			}
+		}).remove();
 	}
 
 	function showPanelAndTests(input){
@@ -643,6 +663,7 @@ function /*void*/setSaveButton() {
 							testHtml+=d;
 				         } 
 					 jQuery("#addTestTable").append(testHtml);
+					 tickEnteredTests();
 					 
 					 for (const [key, value] of Object.entries(data.panels)) { 
 							let d = '<tr>';

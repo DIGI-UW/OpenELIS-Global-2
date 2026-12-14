@@ -117,4 +117,20 @@ describe("AuditTrailReport", () => {
     expect(screen.queryByText("Invalid Lab Number")).not.toBeInTheDocument();
     expect(intlErrors).toEqual([]);
   });
+
+  it("calls a lab number the server would refuse invalid without asking the server (OGC-1738)", () => {
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(undefined),
+    );
+    renderReport();
+
+    viewReport("DEV 0126");
+
+    expect(screen.getByText("Invalid Lab Number")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/The audit trail could not be loaded/),
+    ).not.toBeInTheDocument();
+    expect(getFromOpenElisServer).not.toHaveBeenCalled();
+    expect(intlErrors).toEqual([]);
+  });
 });

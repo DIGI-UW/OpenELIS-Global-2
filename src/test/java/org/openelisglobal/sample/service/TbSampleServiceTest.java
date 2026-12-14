@@ -730,8 +730,12 @@ public class TbSampleServiceTest extends BaseWebContextSensitiveTest {
         Sample existingSample = sampleService.getSampleByAccessionNumber(EXISTING_SAMPLE_ACCESSION_NUMBER);
         jdbcTemplate.update("INSERT INTO clinlims.organization (id, name, mls_sentinel_lab_flag, lastupdated)"
                 + " VALUES (101, 'Referring Site B', 'Y', now())");
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.localization (id, description, lastupdated) VALUES (103, 'sampleType name', now())");
+        jdbcTemplate.update("INSERT INTO clinlims.localization_value (id, localization_id, locale, value)"
+                + " VALUES (103, 103, 'en', 'Gastric aspirate')");
         jdbcTemplate.update("INSERT INTO clinlims.type_of_sample (id, description, domain, name_localization_id,"
-                + " lastupdated) VALUES (101, 'Gastric aspirate', 'H', 101, now())");
+                + " lastupdated) VALUES (101, 'Gastric aspirate', 'H', 103, now())");
         typeAsReferringClinic(REFERRING_SITE_CODE);
         typeAsReferringClinic("101");
         ensureReferenceTables("SAMPLE", "SAMPLE_ITEM", "SAMPLE_REQUESTER", "SAMPLE_ORGANIZATION", "SAMPLE_HUMAN");
@@ -764,6 +768,8 @@ public class TbSampleServiceTest extends BaseWebContextSensitiveTest {
             jdbcTemplate.update("UPDATE clinlims.sample_item SET typeosamp_id = 100 WHERE id = 900");
             untypeOrganizations();
             jdbcTemplate.update("DELETE FROM clinlims.type_of_sample WHERE id = 101");
+            jdbcTemplate.update("DELETE FROM clinlims.localization_value WHERE id = 103");
+            jdbcTemplate.update("DELETE FROM clinlims.localization WHERE id = 103");
             jdbcTemplate.update("DELETE FROM clinlims.organization WHERE id = 101");
         }
     }

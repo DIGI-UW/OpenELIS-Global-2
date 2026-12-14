@@ -17,15 +17,21 @@
         tb_schema_compat_close.xml moves what they wrote to the current columns
         and drops the old ones. A fresh install still has the old columns here, so
         this changeset is marked ran and the 3.5.x.x migrations carry the TB setup
-        as before.
+        as before. 3.5.x.x drops the two columns in separate changesets, so a boot
+        that stopped between them has only french: either column missing opens.
     -->
     <changeSet author="openelisglobal" id="OGC-1738-tb-schema-compat-open" context="ci_TB">
         <preConditions onFail="MARK_RAN">
             <and>
                 <tableExists tableName="localization_value" schemaName="clinlims"/>
-                <not>
-                    <columnExists tableName="localization" schemaName="clinlims" columnName="french"/>
-                </not>
+                <or>
+                    <not>
+                        <columnExists tableName="localization" schemaName="clinlims" columnName="english"/>
+                    </not>
+                    <not>
+                        <columnExists tableName="localization" schemaName="clinlims" columnName="french"/>
+                    </not>
+                </or>
             </and>
         </preConditions>
         <sql>
