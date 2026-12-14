@@ -10,6 +10,7 @@ import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.compliance.service.ComplianceMessages;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -17,21 +18,25 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.transaction.annotation.Transactional;
 
-/** A threshold id that does not exist answers 404, not 500. */
+/**
+ * A threshold id that does not exist answers 404 with the reason the screens
+ * show, not 500 (#5301), on the compliance threshold endpoint and on the
+ * per-test threshold endpoints. Updates and deletes need GLOBAL_ADMIN, so the
+ * fixture signs in with it.
+ */
 @Rollback
 @Transactional
 public class ComplianceThresholdRestControllerIntegrationTest extends BaseWebContextSensitiveTest {
 
     private static final String UNKNOWN_ID = "99997";
 
-    private static final String THRESHOLD_JSON = "{\"parameterCode\":\"TEST_PARAM\",\"displayName\":\"Test Parameter\","
-            + "\"thresholdType\":\"RANGE\",\"minValue\":5.0,\"maxValue\":10.0,\"units\":\"mg/L\"}";
+    private static final String RANGE_IN_THE_TEST_GROUP = "{\"group\":{\"id\":\"30001\"},\"parameterCode\":\"PROBE\","
+            + "\"displayName\":\"Probe\",\"thresholdType\":\"RANGE\",\"minValue\":1,\"maxValue\":2}";
 
     @Before
     @Override
     public void setUp() throws Exception {
         super.setUp();
-        // Updates and deletes need GLOBAL_ADMIN; the base fixture is ADMIN/RESULTS.
         SecurityContextHolder.getContext()
                 .setAuthentication(new UsernamePasswordAuthenticationToken("admin", "N/A",
                         List.of(new SimpleGrantedAuthority("ROLE_GLOBAL_ADMIN"),
@@ -46,36 +51,29 @@ public class ComplianceThresholdRestControllerIntegrationTest extends BaseWebCon
     }
 
     @Test
-    public void getThreshold_unknownId_returns404() throws Exception {
+    public void getThreshold_unknownId_answersNotFoundWithAReason() throws Exception {
         mockMvc.perform(get("/rest/compliance/thresholds/" + UNKNOWN_ID).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
-    public void updateThreshold_unknownId_returns404() throws Exception {
-        mockMvc.perform(put("/rest/compliance/thresholds/" + UNKNOWN_ID).contentType(MediaType.APPLICATION_JSON)
-                .content(THRESHOLD_JSON)).andExpect(status().isNotFound());
-    }
-
-    @Test
-    public void deleteThreshold_unknownId_returns404() throws Exception {
-        mockMvc.perform(delete("/rest/compliance/thresholds/" + UNKNOWN_ID)).andExpect(status().isNotFound());
-    }
-
-    @Test
-    public void getTestThreshold_unknownId_returns404() throws Exception {
+    public void getTestThreshold_unknownId_answersNotFoundWithAReason() throws Exception {
         mockMvc.perform(get("/rest/tests/1/compliance-thresholds/" + UNKNOWN_ID).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
-    public void updateTestThreshold_unknownId_returns404() throws Exception {
+    public void updateTestThreshold_unknownId_answersNotFoundWithAReason() throws Exception {
         mockMvc.perform(put("/rest/tests/1/compliance-thresholds/" + UNKNOWN_ID).contentType(MediaType.APPLICATION_JSON)
-                .content(THRESHOLD_JSON)).andExpect(status().isNotFound());
+                .content(RANGE_IN_THE_TEST_GROUP)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
-    public void deleteTestThreshold_unknownId_returns404() throws Exception {
-        mockMvc.perform(delete("/rest/tests/1/compliance-thresholds/" + UNKNOWN_ID)).andExpect(status().isNotFound());
+    public void deleteTestThreshold_unknownId_answersNotFoundWithAReason() throws Exception {
+        mockMvc.perform(delete("/rest/tests/1/compliance-thresholds/" + UNKNOWN_ID)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 }

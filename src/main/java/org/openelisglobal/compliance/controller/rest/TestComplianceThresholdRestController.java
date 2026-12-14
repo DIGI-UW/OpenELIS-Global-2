@@ -128,8 +128,6 @@ public class TestComplianceThresholdRestController extends BaseRestController {
             }
             complianceThresholdService.delete(threshold);
             return ResponseEntity.noContent().build();
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
         }

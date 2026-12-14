@@ -184,8 +184,7 @@ public class ComplianceThresholdServiceImpl extends AuditableBaseObjectServiceIm
     @Override
     @Transactional(readOnly = true)
     public ComplianceThresholdListItem getThresholdItem(String thresholdId) {
-        // get() throws for an unknown id; this method promises null instead.
-        ComplianceThreshold t = getBaseObjectDAO().get(thresholdId).orElse(null);
+        ComplianceThreshold t = get(thresholdId);
         return t == null ? null : new ComplianceThresholdListItem(t);
     }
 
@@ -221,7 +220,7 @@ public class ComplianceThresholdServiceImpl extends AuditableBaseObjectServiceIm
     @Override
     @Transactional
     public ComplianceThresholdListItem updateThresholdItem(String id, ComplianceThreshold threshold, String sysUserId) {
-        ComplianceThreshold existing = getBaseObjectDAO().get(id).orElse(null);
+        ComplianceThreshold existing = get(id);
         if (existing == null) {
             return null;
         }
