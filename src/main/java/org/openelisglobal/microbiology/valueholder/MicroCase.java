@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.sql.Timestamp;
 import java.util.UUID;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.Type;
 import org.openelisglobal.common.valueholder.BaseObject;
 
@@ -28,7 +29,9 @@ public class MicroCase extends BaseObject<String> {
     @Column(name = "stage", nullable = false, length = 40)
     private String stage = MicroCaseStage.RECEIVED.name();
 
-    @Column(name = "priority", nullable = false, length = 40)
+    @Formula("coalesce((select case when o.order_priority = 'STAT' then 'STAT' end from clinlims.sample o"
+            + " where o.id = coalesce(sample_id, (select si.samp_id from clinlims.sample_item si"
+            + " where si.id = sample_item_id))), 'ROUTINE')")
     private String priority = "ROUTINE";
 
     @Column(name = "culture_method_id", precision = 10, scale = 0)
