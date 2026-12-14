@@ -83,6 +83,16 @@ public class TbContextLiquibaseTest {
             TB_DICTIONARY, "localization", TB_LOCALIZATIONS, "observation_history_type", TB_OBSERVATION_TYPES);
 
     /**
+     * The TB rows of each table a foreign key can point at, for the columns whose
+     * name does not say what they point at (test_reflex.add_test_id,
+     * sample_item.typeosamp_id).
+     */
+    private static final Map<String, String> TB_ROWS_BY_TABLE = Map.of("test", TB_TESTS, "type_of_sample",
+            TB_SAMPLE_TYPES, "panel", TB_PANELS, "test_section", TB_SECTION, "dictionary_category", TB_CATEGORIES,
+            "dictionary", TB_DICTIONARY, "localization", TB_LOCALIZATIONS, "observation_history_type",
+            TB_OBSERVATION_TYPES, "test_result_component", TB_COMPONENTS);
+
+    /**
      * 3.6.x.x/022 seeds the TB observation types, with descriptions of its own, on
      * a database without ci_TB, and the TB setup then leaves them; nothing reads
      * the description, type_name is the key.
@@ -227,11 +237,12 @@ public class TbContextLiquibaseTest {
     }
 
     /**
-     * For every table with a column pointing at a TB test, sample type, panel or
-     * the TB section, and for those TB rows themselves: how many rows there are,
-     * how many leave each column empty and, keys and times aside, the values of
-     * each column. A later migration that filled a table or a column for the rows
-     * it found shows up here when ci_TB came after it.
+     * For every table with a column pointing at a TB test, sample type, panel,
+     * section, dictionary entry, result component or localization, found by the
+     * column's name or by its foreign key, and for those TB rows themselves: how
+     * many rows there are, how many leave each column empty and, keys and times
+     * aside, the values of each column. A later migration that filled a table or a
+     * column for the rows it found shows up here when ci_TB came after it.
      */
     private static Map<String, String> tbFootprint(Connection connection) throws Exception {
         Map<String, Map<String, String>> columns = new TreeMap<>();
@@ -245,10 +256,15 @@ public class TbContextLiquibaseTest {
                         result.getString(3));
             }
         }
+        Map<String, String> foreignKeyTargets = foreignKeyTargets(connection);
         Map<String, String> footprint = new TreeMap<>();
         for (Map.Entry<String, Map<String, String>> table : columns.entrySet()) {
             for (String reference : table.getValue().keySet()) {
                 String tbRows = TB_REFERENCES.get(reference);
+                if (tbRows == null) {
+                    String target = foreignKeyTargets.get(table.getKey() + "." + reference);
+                    tbRows = target == null ? null : TB_ROWS_BY_TABLE.get(target);
+                }
                 if (tbRows != null) {
                     count(connection, table.getKey(), reference, tbRows, table.getValue(), footprint);
                 }
@@ -259,6 +275,22 @@ public class TbContextLiquibaseTest {
             }
         }
         return footprint;
+    }
+
+    /** The table each single-column foreign key points at, by "table.column". */
+    private static Map<String, String> foreignKeyTargets(Connection connection) throws Exception {
+        Map<String, String> targets = new TreeMap<>();
+        try (PreparedStatement statement = connection.prepareStatement("SELECT source.relname, a.attname,"
+                + " target.relname FROM pg_constraint fk JOIN pg_class source ON source.oid = fk.conrelid"
+                + " JOIN pg_namespace n ON n.oid = source.relnamespace JOIN pg_class target"
+                + " ON target.oid = fk.confrelid JOIN pg_attribute a ON a.attrelid = fk.conrelid"
+                + " AND a.attnum = fk.conkey[1] WHERE fk.contype = 'f' AND n.nspname = 'clinlims'"
+                + " AND cardinality(fk.conkey) = 1"); ResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                targets.put(result.getString(1) + "." + result.getString(2), result.getString(3));
+            }
+        }
+        return targets;
     }
 
     /**

@@ -674,6 +674,7 @@ function /*void*/setSaveButton() {
 							panelHtml+=d;
 				         } 
 					 jQuery("#addPanelTable").append(panelHtml);
+					 tickPanelsOfTickedTests(data.panels);
 				}
 				else{
 					jQuery("#addPanelTable").html('');
@@ -687,10 +688,31 @@ function /*void*/setSaveButton() {
 		}
 	}
 	
+	function panelTestBoxes(testIds){
+		let boxes = [];
+		for (const id of String(testIds).split(',')){
+			let box = document.getElementById("test_" + id);
+			if (box) {
+				boxes.push(box);
+			}
+		}
+		return boxes;
+	}
+
+	function tickPanelsOfTickedTests(panels){
+		for (const [key, panel] of Object.entries(panels)){
+			let boxes = panelTestBoxes(panel.test_ids);
+			let allTicked = boxes.length > 0;
+			for (const box of boxes){
+				allTicked = allTicked && box.checked;
+			}
+			document.getElementById("panel_" + panel.id).checked = allTicked;
+		}
+	}
+
 	function togglePanelSelected(panel,testIds){
-		var testList = testIds.split(',');
-			for (test of testList){
-				document.getElementById("test_"+test).click();
+		for (const box of panelTestBoxes(testIds)){
+			box.checked = panel.checked;
 		}
 	}
 	

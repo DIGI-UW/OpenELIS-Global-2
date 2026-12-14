@@ -111,14 +111,28 @@ public class SampleTbEntryController extends BaseSampleEntryController {
             return findForward(FWD_FAIL_INSERT, form);
         }
         form.setSysUserId(this.getSysUserId(request));
-        if (tbSampleService.persistTbData(form, request)) {
+        if (saved(form, request)) {
             redirectAttributes.addFlashAttribute(FWD_SUCCESS, true);
             setDisplayLists(form);
             return findForward(FWD_SUCCESS_INSERT, form);
         }
-        logAndAddMessage(request, "postTbSampleEntryByProject", "errors.UpdateException");
+        logAndAddMessage(request, "postTbSampleEntryByProject", "sample.tb.save.failed");
         setDisplayLists(form);
         return findForward(FWD_FAIL_INSERT, form);
+    }
+
+    /**
+     * Saves the order. A save the database refuses has been rolled back by the time
+     * it reaches here, so it counts as not saved and the order goes back to the
+     * user rather than to an error page.
+     */
+    private boolean saved(SampleTbEntryForm form, HttpServletRequest request) {
+        try {
+            return tbSampleService.persistTbData(form, request);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e.getMessage(), e);
+            return false;
+        }
     }
 
     private void setDisplayLists(SampleTbEntryForm form) {

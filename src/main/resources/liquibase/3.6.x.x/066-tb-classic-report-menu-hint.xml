@@ -9,7 +9,7 @@
   tooltip.bannner.menu.microbiology_classic, has no text in the frontend, so the
   key itself was shown. It now gives the reason other unconnected reports give.
  -->
- <changeSet id="064-tb-classic-report-menu-hint" author="openelis" context="ci_TB">
+ <changeSet id="066-tb-classic-report-menu-hint" author="openelis" context="ci_TB">
   <update schemaName="clinlims" tableName="menu">
    <column name="tool_tip_key" value="reporting.design.pending"/>
    <where>element_id = 'menu_report_microbiology_classic' AND tool_tip_key = 'tooltip.bannner.menu.microbiology_classic'</where>

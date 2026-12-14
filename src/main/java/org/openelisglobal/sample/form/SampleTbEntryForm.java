@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import org.openelisglobal.common.form.BaseForm;
 import org.openelisglobal.common.util.IdValuePair;
@@ -49,9 +50,11 @@ public class SampleTbEntryForm extends BaseForm {
     private List<IdValuePair> tbFollowupReasons;
 
     @SafeHtml(level = SafeListLevel.NONE)
+    @Size(max = 500)
     private String tbFollowupPeriodLine1;
 
     @SafeHtml(level = SafeListLevel.NONE)
+    @Size(max = 500)
     private String tbFollowupPeriodLine2;
 
     private List<IdValuePair> tbFollowupPeriodsLine1;
@@ -126,24 +129,31 @@ public class SampleTbEntryForm extends BaseForm {
     private String providerPersonId;
 
     @ValidName(nameType = NameType.FIRST_NAME)
+    @Size(max = 255)
     private String providerFirstName;
 
     @ValidName(nameType = NameType.LAST_NAME)
+    @Size(max = 255)
     private String providerLastName;
 
     @ValidName(nameType = NameType.FIRST_NAME)
+    @Size(max = 255)
     private String patientFirstName;
 
     @ValidName(nameType = NameType.LAST_NAME)
+    @Size(max = 255)
     private String patientLastName;
 
     @Pattern(regexp = ValidationHelper.PHONE_REGEX)
+    @Size(max = 255)
     private String patientPhone;
 
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE)
+    @Size(max = 255)
     private String patientAddress;
 
     @Pattern(regexp = ValidationHelper.PATIENT_ID_REGEX)
+    @Size(max = 255)
     private String tbSubjectNumber;
 
     @NotNull()
