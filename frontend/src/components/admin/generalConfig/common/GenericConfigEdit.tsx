@@ -32,7 +32,7 @@ import {
 } from "../../../layout/Layout";
 
 import { FormattedMessage, useIntl } from "react-intl";
-import { settingDescription, settingName } from "./settingLabels";
+import { settingInstruction, settingName } from "./settingLabels";
 
 interface GenericConfigEditProps {
   menuType: string;
@@ -50,6 +50,8 @@ interface ConfigLocalization {
 interface FormEntryConfig {
   paramName: string;
   description: string;
+  /** The description is in the reader's language, not the server's English fallback. */
+  descriptionTranslated?: boolean;
   value: string;
   valueType: "boolean" | "dictionary" | "logoUpload" | "text" | "freeText";
   tag?: string;
@@ -321,10 +323,11 @@ const GenericConfigEdit = ({
                   </h4>
                 </Column>
                 <Column lg={7} md={6} sm={4}>
-                  {settingDescription(
+                  {settingInstruction(
                     intl,
                     FormEntryConfig.paramName,
                     FormEntryConfig.description,
+                    !!FormEntryConfig.descriptionTranslated,
                   )}
                 </Column>
               </Grid>
@@ -394,14 +397,18 @@ const GenericConfigEdit = ({
                       {!removeImage && (
                         <>
                           <FileUploader
-                            buttonLabel="Choose file"
+                            buttonLabel={intl.formatMessage({
+                              id: "admin.config.logo.chooseFile",
+                            })}
                             buttonKind="primary"
                             size="sm"
                             filenameStatus="edit"
                             accept={[".jpg", ".png", ".gif"]}
                             multiple={false}
                             disabled={false}
-                            iconDescription="Delete file"
+                            iconDescription={intl.formatMessage({
+                              id: "admin.config.logo.deleteFile",
+                            })}
                             onChange={handleFileUpload}
                           />
                           <p
@@ -423,7 +430,9 @@ const GenericConfigEdit = ({
                       <Column lg={3}>
                         <img
                           src={img}
-                          alt="Logo"
+                          alt={intl.formatMessage({
+                            id: "admin.config.image.current",
+                          })}
                           style={{ maxWidth: "100px" }}
                         />
                       </Column>
@@ -434,7 +443,9 @@ const GenericConfigEdit = ({
                   <Grid>
                     <Column lg={3}>
                       <Checkbox
-                        labelText={`Remove Image`}
+                        labelText={intl.formatMessage({
+                          id: "admin.config.logo.remove",
+                        })}
                         id="checkbox-label-1"
                         checked={removeImage}
                         onChange={() => {

@@ -587,4 +587,86 @@ describe("OrderContext: the order the address names is awaited", () => {
       .getAllByTestId("awaiting")
       .forEach((node) => expect(node).toBeEmptyDOMElement());
   });
+
+  it("never holds the loaded order's id with another lab number, so nothing asks about the wrong order", async () => {
+    getFromOpenElisServerMock.mockImplementation((url, callback) => {
+      setTimeout(() => answerServer(url, callback), 0);
+    });
+    const seen = [];
+    const Recorder = () => {
+      const { orderId, labNumber } = useOrderContext();
+      seen.push([orderId, labNumber]);
+      return <span data-testid="held">{orderId || ""}</span>;
+    };
+
+    render(
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+      >
+        <MemoryRouter
+          initialEntries={["/order/environmental/enter?labNumber=DEV-6"]}
+        >
+          <OrderProvider workflowType="environmental">
+            <Recorder />
+          </OrderProvider>
+        </MemoryRouter>
+      </ConfigurationContext.Provider>,
+    );
+
+    expect(await screen.findByText("77")).toBeTruthy();
+    expect(seen.at(-1)).toEqual(["77", "DEV-6"]);
+    expect(seen.filter(([id, lab]) => id && lab !== "DEV-6")).toEqual([]);
+  });
+
+  it("loads a scanned order once, without going back to the order the address named before", async () => {
+    getFromOpenElisServerMock.mockImplementation((url, callback) => {
+      setTimeout(() => answerServer(url, callback), 0);
+    });
+    const Scanner = () => {
+      const { labNumber, loadOrder } = useOrderContext();
+      const history = useHistory();
+      const scan = (scanned) =>
+        loadOrder(scanned, false).then(() =>
+          history.replace({
+            pathname: "/order/environmental/enter",
+            search: `?labNumber=${scanned}`,
+          }),
+        );
+      return (
+        <div>
+          <span data-testid="lab">{labNumber || ""}</span>
+          <button type="button" onClick={() => scan("DEV-A")}>
+            Scan A
+          </button>
+          <button type="button" onClick={() => scan("DEV-B")}>
+            Scan B
+          </button>
+        </div>
+      );
+    };
+
+    render(
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+      >
+        <MemoryRouter initialEntries={["/order/environmental/enter"]}>
+          <OrderProvider workflowType="environmental">
+            <Scanner />
+          </OrderProvider>
+        </MemoryRouter>
+      </ConfigurationContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByText("Scan A"));
+    expect(await screen.findByText("DEV-A")).toBeTruthy();
+    fireEvent.click(screen.getByText("Scan B"));
+    expect(await screen.findByText("DEV-B")).toBeTruthy();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(screen.getByTestId("lab")).toHaveTextContent("DEV-B");
+    expect(searchCalls()).toEqual([
+      "/rest/order/search?labNumber=DEV-A",
+      "/rest/order/search?labNumber=DEV-B",
+    ]);
+  });
 });
