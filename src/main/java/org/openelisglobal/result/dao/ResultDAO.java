@@ -14,6 +14,7 @@
 package org.openelisglobal.result.dao;
 
 import java.sql.Date;
+import java.util.Collection;
 import java.util.List;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.dao.BaseDAO;
@@ -52,6 +53,13 @@ public interface ResultDAO extends BaseDAO<Result, String> {
     void getResultByTestResult(Result result, TestResult testResult) throws LIMSRuntimeException;
 
     List<Result> getResultsByAnalysis(Analysis analysis) throws LIMSRuntimeException;
+
+    /**
+     * The ids of the analysis's results an instrument stored from a run other than
+     * these, that no other record refers to beyond their signatures and referral
+     * results (OGC-1667).
+     */
+    List<String> getReplaceableInstrumentResultIds(String analysisId, Collection<Long> exceptRunIds);
 
     List<Result> getReportableResultsByAnalysis(Analysis analysis) throws LIMSRuntimeException;
 
