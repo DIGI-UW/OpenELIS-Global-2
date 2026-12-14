@@ -62,6 +62,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 public class FhirReferralServiceImplObservationImportTest {
 
     private Object originalFactory;
+    private Object originalMessageUtil;
     private FhirReferralServiceImpl service;
     private AnalysisService analysisService;
     private ResultService resultService;
@@ -78,6 +79,7 @@ public class FhirReferralServiceImplObservationImportTest {
     @Before
     public void setUp() {
         originalFactory = ReflectionTestUtils.getField(SpringContext.class, "factory");
+        originalMessageUtil = ReflectionTestUtils.getField(MessageUtil.class, "instance");
         AutowireCapableBeanFactory factory = mock(AutowireCapableBeanFactory.class);
         IStatusService statusService = mock(IStatusService.class);
         when(statusService.getStatusID(AnalysisStatus.Finalized)).thenReturn("6");
@@ -91,6 +93,7 @@ public class FhirReferralServiceImplObservationImportTest {
 
         ReloadableResourceBundleMessageSource messageSource = new ReloadableResourceBundleMessageSource();
         messageSource.setBasename("classpath:languages/message");
+        messageSource.setDefaultEncoding("UTF-8");
         messageSource.setUseCodeAsDefaultMessage(true);
         MessageUtil.setMessageSource(messageSource);
 
@@ -124,6 +127,7 @@ public class FhirReferralServiceImplObservationImportTest {
     @After
     public void tearDown() {
         ReflectionTestUtils.setField(SpringContext.class, "factory", originalFactory);
+        ReflectionTestUtils.setField(MessageUtil.class, "instance", originalMessageUtil);
     }
 
     @Test
