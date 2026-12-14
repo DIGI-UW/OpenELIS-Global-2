@@ -69,6 +69,9 @@ const AnalyzersPage = lazyWithRetry(() => import("./pages/AnalyzersPage"));
 const AnalyzerTypesPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypesPage"),
 );
+const AnalyzerTypeDraftPage = lazyWithRetry(
+  () => import("./pages/AnalyzerTypeDraftPage"),
+);
 const AnalyzerTypeMappingPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypeMappingPage"),
 );
@@ -116,7 +119,7 @@ import Aliquot from "./components/sample/Aliquot";
 import Workplan from "./components/workplan/Workplan";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
-import AddOrder from "./components/addOrder/Index";
+import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
 import ModifyOrder from "./components/modifyOrder/ModifyOrder";
 import RoutineReports from "./components/reports/Routine";
@@ -127,6 +130,7 @@ import ReportingRoute from "./components/reports/CustomDataExport/ReportingRoute
 import { REPORTING_ROUTE_PATHS } from "./components/reports/CustomDataExport/routes";
 import VectorSurveillanceReport from "./components/reports/vectorSurveillance/Index";
 import StudyValidation from "./components/validation/Index";
+import { LegacyAnalyzerResultsRedirect } from "./components/analyserResults/analyzerResultsRoutes.jsx";
 const AnalyserResultIndex = lazyWithRetry(
   () => import("./components/analyserResults/Index"),
 );
@@ -182,9 +186,11 @@ const GenericSampleResults = lazyWithRetry(
 
 import ShipmentSettings from "./components/shipment/ShipmentSettings";
 import RouteErrorBoundary from "./components/common/RouteErrorBoundary";
+import HelpViewer from "./components/help/HelpViewer";
 import {
   OrderProvider,
   OrderDashboard,
+  OrderEntryStep,
   ClinicalOrderEnter,
   EnvironmentalOrderEnter,
   VectorOrderEnter,
@@ -393,13 +399,10 @@ export default function App() {
     // the best bundle (exact, then base language, then English) so a
     // configured locale like fr_MG lands on its own translations.
     // The bundle downloads first, so the page never shows the old language's
-    // strings under the new locale while it is on its way; a switch overtaken
-    // by a later one applies nothing and stores nothing.
-    switchLocale(lang).then((loaded) => {
-      if (loaded) {
-        localStorage.setItem("locale", loaded.code);
-      }
-    });
+    // strings under the new locale while it is on its way; the hook stores
+    // the locale before the page renders in it, and a switch overtaken by a
+    // later one applies nothing and stores nothing.
+    switchLocale(lang);
   };
 
   const changeLanguageBackend = async (lang) => {
@@ -443,11 +446,6 @@ export default function App() {
   const routeErrorResultsSearch = {
     titleKey: "errorBoundary.route.resultsSearch.title",
     messageKey: "errorBoundary.route.resultsSearch.message",
-  };
-
-  const routeErrorSamplePatientEntry = {
-    titleKey: "errorBoundary.route.samplePatientEntry.title",
-    messageKey: "errorBoundary.route.samplePatientEntry.message",
   };
 
   const routeErrorModifyOrder = {
@@ -502,6 +500,11 @@ export default function App() {
                   render={() => <ChangePassword />}
                 />
                 <Route path="/landing" exact render={() => <LandingPage />} />
+                <SecureRoute
+                  path="/help/:slug?"
+                  render={() => <HelpViewer />}
+                  role=""
+                />
                 <SecureRoute path="/" exact render={() => <Home />} role="" />
                 <SecureRoute
                   path="/Dashboard"
@@ -713,15 +716,10 @@ export default function App() {
                   )}
                   role={[Roles.RECEPTION, Roles.GLOBAL_ADMIN]}
                 />
-                <SecureRoute
+                <Route
                   path="/SamplePatientEntry"
                   exact
-                  render={() => (
-                    <RouteErrorBoundary {...routeErrorSamplePatientEntry}>
-                      <AddOrder />
-                    </RouteErrorBoundary>
-                  )}
-                  role={Roles.RECEPTION}
+                  component={LegacyOrderEntryRedirect}
                 />
                 {/* Clinical Order Workflow */}
                 <Route
@@ -740,7 +738,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <ClinicalOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <ClinicalOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -793,7 +793,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <EnvironmentalOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <EnvironmentalOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -831,7 +833,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <VectorOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <VectorOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -1495,6 +1499,18 @@ export default function App() {
                   role={ANALYZER_SETUP_ROLES}
                 />
                 <SecureRoute
+                  path="/analyzers/types/drafts/:draftId"
+                  exact
+                  render={() => (
+                    <RouteErrorBoundary {...routeErrorAnalyzers}>
+                      <Suspense fallback={null}>
+                        <AnalyzerTypeDraftPage />
+                      </Suspense>
+                    </RouteErrorBoundary>
+                  )}
+                  role={ANALYZER_SETUP_ROLES}
+                />
+                <SecureRoute
                   path="/analyzers/types/:profileId/mapping"
                   exact
                   component={() => (
@@ -1826,7 +1842,10 @@ export default function App() {
                   role={Roles.VALIDATION}
                 />
                 <SecureRoute
-                  path="/AnalyzerResults"
+                  path={[
+                    "/analyzers/import-issues",
+                    "/analyzers/:analyzerId/results",
+                  ]}
                   exact
                   render={() => (
                     <RouteErrorBoundary {...routeErrorAnalyzerResults}>
@@ -1835,6 +1854,12 @@ export default function App() {
                       </Suspense>
                     </RouteErrorBoundary>
                   )}
+                  role={ANALYZER_RESULTS_ROLES}
+                />
+                <SecureRoute
+                  path="/AnalyzerResults"
+                  exact
+                  render={() => <LegacyAnalyzerResultsRedirect />}
                   role={ANALYZER_RESULTS_ROLES}
                 />
                 {/* Pages of installed modules, /m/<module id>/..., before the catch-all */}

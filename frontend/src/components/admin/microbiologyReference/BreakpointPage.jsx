@@ -800,7 +800,10 @@ const BreakpointPage = ({ standardId, basePath, query, setQuery }) => {
                         id: "microbiology.admin.breakpoints.method.all",
                       })}
                     />
-                    <SelectItem value="MIC" text="MIC" />
+                    <SelectItem
+                      value="MIC"
+                      text={intl.formatMessage({ id: "microbiology.enum.MIC" })}
+                    />
                     <SelectItem
                       value="ZONE"
                       text={intl.formatMessage({

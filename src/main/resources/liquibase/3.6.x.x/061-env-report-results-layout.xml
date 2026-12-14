@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <property name="now" value="now()" dbms="postgresql"/>
+
+    <changeSet author="openelis" id="061-env-report-results-layout">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.site_information WHERE name = 'envReportResultsLayout'</sqlCheck>
+        </preConditions>
+        <comment>OGC-1757: how the environmental test results report prints its results, Table (the default, as before) or List; set under Admin &gt; General Configuration &gt; Printed Reports Configuration.</comment>
+        <insert schemaName="clinlims" tableName="dictionary_category">
+            <column name="id" valueSequenceNext="dictionary_category_seq" />
+            <column name="description" value="Environmental Report Results Layout" />
+            <column name="lastupdated" valueComputed="${now}" />
+            <column name="local_abbrev" value="EnvLayout" />
+            <column name="name" value="EnvReportResultsLayout" />
+        </insert>
+        <insert schemaName="clinlims" tableName="dictionary">
+            <column name="id" valueSequenceNext="dictionary_seq" />
+            <column name="is_active" value="Y" />
+            <column name="lastupdated" valueComputed="${now}" />
+            <column name="dict_entry" value="Table" />
+            <column name="sort_order" valueNumeric="1" />
+            <column name="dictionary_category_id" valueComputed="(SELECT id FROM clinlims.dictionary_category WHERE name = 'EnvReportResultsLayout')" />
+        </insert>
+        <insert schemaName="clinlims" tableName="dictionary">
+            <column name="id" valueSequenceNext="dictionary_seq" />
+            <column name="is_active" value="Y" />
+            <column name="lastupdated" valueComputed="${now}" />
+            <column name="dict_entry" value="List" />
+            <column name="sort_order" valueNumeric="2" />
+            <column name="dictionary_category_id" valueComputed="(SELECT id FROM clinlims.dictionary_category WHERE name = 'EnvReportResultsLayout')" />
+        </insert>
+        <insert schemaName="clinlims" tableName="site_information">
+            <column name="id" valueSequenceNext="site_information_seq" />
+            <column name="name" value="envReportResultsLayout" />
+            <column name="lastupdated" valueComputed="${now}" />
+            <column name="description" value="Environmental report results layout" />
+            <column name="value" value="Table" />
+            <column name="encrypted" value="false" />
+            <column name="domain_id" valueComputed="(SELECT id FROM clinlims.site_information_domain WHERE name = 'printedReportsConfig')" />
+            <column name="value_type" value="dictionary" />
+            <column name="dictionary_category_id" valueComputed="(SELECT id FROM clinlims.dictionary_category WHERE name = 'EnvReportResultsLayout')" />
+            <column name="instruction_key" value="instructions.env.report.results.layout" />
+            <column name="description_key" value="siteInfo.envReportResultsLayout" />
+            <column name="group" value="0" />
+        </insert>
+        <rollback>
+            <delete schemaName="clinlims" tableName="site_information">
+                <where>name = 'envReportResultsLayout'</where>
+            </delete>
+            <delete schemaName="clinlims" tableName="dictionary">
+                <where>dictionary_category_id = (SELECT id FROM clinlims.dictionary_category WHERE name = 'EnvReportResultsLayout')</where>
+            </delete>
+            <delete schemaName="clinlims" tableName="dictionary_category">
+                <where>name = 'EnvReportResultsLayout'</where>
+            </delete>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

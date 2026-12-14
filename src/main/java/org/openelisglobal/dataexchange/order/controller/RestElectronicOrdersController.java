@@ -21,6 +21,7 @@ import org.openelisglobal.common.services.DisplayListService.ListType;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
+import org.openelisglobal.dataexchange.order.ElectronicOrderRequests;
 import org.openelisglobal.dataexchange.order.ElectronicOrderSortOrderCategoryConvertor;
 import org.openelisglobal.dataexchange.order.form.ElectronicOrderPaging;
 import org.openelisglobal.dataexchange.order.form.ElectronicOrderViewForm;
@@ -70,6 +71,7 @@ public class RestElectronicOrdersController extends BaseController {
     private FhirUtil fhirUtil;
     @Autowired
     private FhirConfig fhirConfig;
+    ElectronicOrderRequests orderRequests = new ElectronicOrderRequests();
 
     @InitBinder
     public void initBinder(final WebDataBinder webdataBinder) {
@@ -157,8 +159,10 @@ public class RestElectronicOrdersController extends BaseController {
             if (useAllInfo) {
                 IGenericClient fhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
 
-                ServiceRequest serviceRequest = fhirClient.read().resource(ServiceRequest.class)
-                        .withId(electronicOrder.getExternalId()).execute();
+                ServiceRequest serviceRequest = orderRequests
+                        .find(fhirClient, electronicOrder.getExternalId(), electronicOrder)
+                        .map(ElectronicOrderRequests.Found::request).orElseThrow(() -> new ResourceNotFoundException(
+                                "ServiceRequest for order " + electronicOrder.getExternalId()));
                 if (serviceRequest.getRequisition() != null) {
                     displayItem.setReferringLabNumber(serviceRequest.getRequisition().getValue());
                 }

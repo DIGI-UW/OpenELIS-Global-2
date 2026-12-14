@@ -4,6 +4,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
 import { useOrderContext } from "./OrderContext";
 import { stepsForPath } from "./OrderStepper";
+import { orderStepLocation } from "./useNewOrderReset";
 
 /**
  * SaveNavigationButtons - The footer of every order step.
@@ -47,6 +48,7 @@ const SaveNavigationButtons = ({
     sampleCheckEnabled,
     resetOrder,
     loadOrder,
+    orderSession,
   } = useOrderContext();
   const currentLabNumber = labNumber || orderData?.sampleOrderItems?.labNo;
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -60,10 +62,9 @@ const SaveNavigationButtons = ({
 
   // Always carry ?order= when an order is loaded, regardless of how we arrived.
   // Derived from context labNumber so it survives regardless of URL history.
+  /** Moves to a step of this order, carrying the order even when not saved yet. */
   const navigateTo = (path) => {
-    history.push(
-      labNumber ? `${path}?order=${encodeURIComponent(labNumber)}` : path,
-    );
+    history.push(orderStepLocation(path, labNumber, orderSession));
   };
 
   // A step's save handler reports its failures itself and answers false; a
