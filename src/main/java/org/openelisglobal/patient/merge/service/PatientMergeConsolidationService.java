@@ -177,13 +177,13 @@ public class PatientMergeConsolidationService {
     }
 
     /**
-     * FR-020: Bulk UPDATE for observation_history table using native SQL, like the
-     * other tables here.
+     * FR-020: Bulk UPDATE for observation_history table. Single statement - no
+     * loading of entities into memory.
      */
     private int bulkUpdateObservationHistory(String primaryPatientId, String mergedPatientId) {
-        String sql = "UPDATE observation_history SET patient_id = :primaryId WHERE patient_id = :mergedId";
-        return entityManager.createNativeQuery(sql).setParameter("primaryId", Long.parseLong(primaryPatientId))
-                .setParameter("mergedId", Long.parseLong(mergedPatientId)).executeUpdate();
+        String hql = "update ObservationHistory oh set oh.patientId = :primaryId where oh.patientId = :mergedId";
+        return entityManager.createQuery(hql).setParameter("primaryId", primaryPatientId)
+                .setParameter("mergedId", mergedPatientId).executeUpdate();
     }
 
     /**
