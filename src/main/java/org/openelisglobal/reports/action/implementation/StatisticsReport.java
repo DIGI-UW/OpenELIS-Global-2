@@ -386,19 +386,14 @@ public class StatisticsReport extends IndicatorReport implements IReportCreator,
                 .formatDateAsText(DateUtil.getFistDayOfTheYear(Integer.valueOf(form.getUpperYear())));
         String endDate = DateUtil.formatDateAsText(DateUtil.getLastDayOfTheYear(Integer.valueOf(form.getUpperYear())));
         year = startDate + " - " + endDate;
-        priority = form.getPriority() != null
-                ? form.getPriority().stream().map(priority -> getPriorityMap().get(priority.name()).toString())
-                        .collect(Collectors.joining(" , "))
+        priority = form.getPriority() != null ? form.getPriority().stream()
+                .map(priority -> getPriorityMap().get(priority.name()).toString()).collect(Collectors.joining(" , "))
                 : "";
-        labUnits = form.getLabSections() != null
-                ? form.getLabSections().stream()
-                        .map(labunitId -> testSectionService.getTestSectionById(labunitId).getLocalizedName())
-                        .collect(Collectors.joining(" , "))
-                : "";
-        receptionTime = form.getReceptionTime() != null
-                ? form.getReceptionTime().stream().map(time -> getReceptionTimeMap().get(time.name()).toString())
-                        .collect(Collectors.joining(" ,"))
-                : "";
+        labUnits = form.getLabSections() != null ? form.getLabSections().stream()
+                .map(labunitId -> testSectionService.getTestSectionById(labunitId).getLocalizedName())
+                .collect(Collectors.joining(" , ")) : "";
+        receptionTime = form.getReceptionTime() != null ? form.getReceptionTime().stream()
+                .map(time -> getReceptionTimeMap().get(time.name()).toString()).collect(Collectors.joining(" ,")) : "";
     }
 
     private Map getReceptionTimeMap() {
