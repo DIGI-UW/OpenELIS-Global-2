@@ -53,6 +53,7 @@ public class TaskWorkerDuplicateOrderTest extends BaseWebContextSensitiveTest {
 
     private static final String ACTIVE_LOINC = "94500-6";
     private static final String UNSUPPORTED_LOINC = "99999-9";
+    private static final int SEEDED_TEST_ID = 990001;
 
     @Autowired
     private DBOrderExistanceChecker existanceChecker;
@@ -68,14 +69,68 @@ public class TaskWorkerDuplicateOrderTest extends BaseWebContextSensitiveTest {
 
     private String lastRejectionReason;
 
+    private boolean seededActiveTest;
+
     @Before
     public void setUp() throws Exception {
         cleanOrdersAndPatients();
+        ensureExternalOrderStatuses();
+        ensureAddressPart(9101, "department");
+        ensureAddressPart(9102, "commune");
+        ensureAddressPart(9103, "village");
+        seededActiveTest = ensureActiveTest(ACTIVE_LOINC);
+    }
+
+    /**
+     * Other test classes truncate status_of_sample with their datasets, which
+     * leaves the external order statuses unresolved (id -1) and every order insert
+     * failing its foreign key, so the missing ones are added back by name.
+     */
+    private void ensureExternalOrderStatuses() {
+        for (ExternalOrderStatus status : ExternalOrderStatus.values()) {
+            jdbcTemplate.update("INSERT INTO clinlims.status_of_sample"
+                    + " (id, name, status_type, code, description, is_active, lastupdated)"
+                    + " SELECT nextval('clinlims.status_of_sample_seq'), ?, 'EXTERNAL_ORDER', '1', ?, 'Y', now()"
+                    + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.status_of_sample"
+                    + " WHERE name = ? AND status_type = 'EXTERNAL_ORDER')", status.name(), status.name(),
+                    status.name());
+        }
+        statusService.refreshCache();
+    }
+
+    /**
+     * The interpreter refuses an order whose LOINC has no active test, and other
+     * test classes truncate the test catalog with their datasets, so the class adds
+     * its own active test when none is left and removes it afterwards.
+     */
+    private boolean ensureActiveTest(String loinc) {
+        return jdbcTemplate.update(
+                "INSERT INTO clinlims.test (id, description, name, guid, loinc, is_active, is_reportable, lastupdated)"
+                        + " SELECT ?, 'Task worker order test', 'Task worker order test', ?, ?, 'Y', 'Y', now()"
+                        + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.test WHERE loinc = ? AND is_active = 'Y')"
+                        + " AND NOT EXISTS (SELECT 1 FROM clinlims.test WHERE id = ?)",
+                SEEDED_TEST_ID, "task-worker-duplicate-order-" + loinc, loinc, loinc, SEEDED_TEST_ID) > 0;
+    }
+
+    /**
+     * DBOrderPersister reads the department, commune and village address parts each
+     * time it is created, and other test classes replace address_part with datasets
+     * that lack them, which leaves the new patient's address part null.
+     */
+    private void ensureAddressPart(int id, String partName) {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.address_part (id, part_name, display_order) SELECT ?, ?, ?"
+                        + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.address_part WHERE part_name = ?)"
+                        + " AND NOT EXISTS (SELECT 1 FROM clinlims.address_part WHERE id = ?)",
+                id, partName, id - 9100, partName, id);
     }
 
     @After
     public void tearDown() throws Exception {
         cleanOrdersAndPatients();
+        if (seededActiveTest) {
+            jdbcTemplate.update("DELETE FROM clinlims.test WHERE id = ?", SEEDED_TEST_ID);
+        }
     }
 
     private void cleanOrdersAndPatients() throws Exception {
