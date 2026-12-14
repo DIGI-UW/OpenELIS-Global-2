@@ -174,6 +174,25 @@ public class ElectronicOrderLabUnitScopeImplTest {
         assertEquals(ids(hematologyOrder, biochemistryOrder), ids(visible));
     }
 
+    /**
+     * A light installation leaves {@code org.openelisglobal.fhirstore.uri} empty,
+     * and a client built from that address throws. With no store there is no
+     * request to read, so every order stays visible.
+     */
+    @Test
+    public void withoutAFhirStoreEveryOrderStaysVisibleAndNoClientIsBuilt() {
+        restrictTo(BIOCHEMISTRY_TEST);
+        when(fhirConfig.getLocalFhirStorePath()).thenReturn("");
+        lenient().doThrow(new IllegalArgumentException("FHIR base URL must be an absolute HTTP(S) URL")).when(fhirUtil)
+                .getFhirClient("");
+
+        List<ElectronicOrder> visible = scope.restrictToUserLabUnits(Arrays.asList(hematologyOrder, biochemistryOrder),
+                USER);
+
+        assertEquals(ids(hematologyOrder, biochemistryOrder), ids(visible));
+        verify(fhirUtil, never()).getFhirClient(anyString());
+    }
+
     private void restrictTo(String... testIds) {
         when(userService.hasAllLabUnits(USER, Constants.ROLE_RECEPTION)).thenReturn(false);
         Set<String> allowed = new LinkedHashSet<>(Arrays.asList(testIds));

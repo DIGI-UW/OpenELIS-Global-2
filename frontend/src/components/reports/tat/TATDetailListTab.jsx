@@ -154,7 +154,7 @@ function TATDetailListTab({ filters, buildQueryString }) {
                         <TableCell key={cell.id}>
                           {cell.info.header === "labNumber" ? (
                             <a
-                              href={`/SamplePatientEntry?accessionNumber=${cell.value}`}
+                              href={`/ModifyOrder?accessionNumber=${encodeURIComponent(cell.value)}`}
                               target="_blank"
                               rel="noopener noreferrer"
                             >

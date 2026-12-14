@@ -31,6 +31,8 @@ export interface AnalyzerConnectionField {
     operator: "EQUALS" | "NOT_EQUALS" | "IN" | "NOT_IN";
     value: unknown;
   };
+  /** Absolute folders the value must lie under, as the Bridge is configured. */
+  allowedRoots?: string[];
   validationErrors: string[];
 }
 
