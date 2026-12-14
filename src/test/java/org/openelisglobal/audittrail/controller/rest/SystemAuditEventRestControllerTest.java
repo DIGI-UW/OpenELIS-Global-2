@@ -186,12 +186,9 @@ public class SystemAuditEventRestControllerTest {
 
         mockMvc.perform(get("/rest/systemAuditEvents").param("patientId", "42").param("entityType", "PATIENT")
                 .param("page", "2").param("pageSize", "25").accept(MediaType.APPLICATION_JSON_VALUE))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.page").value(2))
-                .andExpect(jsonPath("$.pageSize").value(25))
-                .andExpect(jsonPath("$.totalItems").value(15000))
-                .andExpect(jsonPath("$.totalPages").value(600))
-                .andExpect(jsonPath("$.events.length()").value(2))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(2))
+                .andExpect(jsonPath("$.pageSize").value(25)).andExpect(jsonPath("$.totalItems").value(15000))
+                .andExpect(jsonPath("$.totalPages").value(600)).andExpect(jsonPath("$.events.length()").value(2))
                 .andExpect(jsonPath("$.events[0].id").value("502"))
                 .andExpect(jsonPath("$.events[0].entityType").value("PATIENT"))
                 .andExpect(jsonPath("$.events[0].entityId").value("42"))
@@ -256,10 +253,9 @@ public class SystemAuditEventRestControllerTest {
         when(historyService.getSystemEventHistoryCount(isNull(), isNull(), isNull(), eq(expectedTargets), isNull(),
                 isNull())).thenReturn(1L);
 
-        mockMvc.perform(get("/rest/systemAuditEvents").param("patientId", "88")
-                .accept(MediaType.APPLICATION_JSON_VALUE))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalItems").value(1))
+        mockMvc.perform(
+                get("/rest/systemAuditEvents").param("patientId", "88").accept(MediaType.APPLICATION_JSON_VALUE))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.events.length()").value(1))
                 .andExpect(jsonPath("$.events[0].changes.gender.new").value("F"));
 
@@ -269,12 +265,9 @@ public class SystemAuditEventRestControllerTest {
     @Test
     public void getSystemAuditEvents_invalidPatientId_shortCircuitsWithoutDbOrUnscopedFallback() throws Exception {
         mockMvc.perform(get("/rest/systemAuditEvents").param("patientId", "not-a-number")
-                .accept(MediaType.APPLICATION_JSON_VALUE))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.page").value(1))
-                .andExpect(jsonPath("$.pageSize").value(30))
-                .andExpect(jsonPath("$.totalItems").value(0))
-                .andExpect(jsonPath("$.totalPages").value(0))
+                .accept(MediaType.APPLICATION_JSON_VALUE)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.pageSize").value(30))
+                .andExpect(jsonPath("$.totalItems").value(0)).andExpect(jsonPath("$.totalPages").value(0))
                 .andExpect(jsonPath("$.events.length()").value(0));
 
         verify(patientService, never()).get(anyString());
@@ -290,12 +283,10 @@ public class SystemAuditEventRestControllerTest {
     public void getSystemAuditEvents_whitespaceOrOverflowPatientId_shortCircuitsWithoutDbOrUnscopedFallback()
             throws Exception {
         for (String badId : List.of("   ", "999999999999999")) {
-            mockMvc.perform(get("/rest/systemAuditEvents").param("patientId", badId)
-                    .accept(MediaType.APPLICATION_JSON_VALUE))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.totalItems").value(0))
-                    .andExpect(jsonPath("$.totalPages").value(0))
-                    .andExpect(jsonPath("$.events.length()").value(0));
+            mockMvc.perform(
+                    get("/rest/systemAuditEvents").param("patientId", badId).accept(MediaType.APPLICATION_JSON_VALUE))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(0))
+                    .andExpect(jsonPath("$.totalPages").value(0)).andExpect(jsonPath("$.events.length()").value(0));
         }
 
         verify(patientService, never()).get(anyString());
@@ -342,8 +333,9 @@ public class SystemAuditEventRestControllerTest {
                 .thenReturn(List.of(buildHistory("502", PATIENT_TABLE_ID, "42", "U", "gender", "M"),
                         buildHistory("501", PERSON_TABLE_ID, "108", "U", "firstName", "Grace")));
 
-        MockHttpServletResponse response = mockMvc.perform(get("/rest/systemAuditEvents/export").param("patientId", "42"))
-                .andExpect(status().isOk()).andReturn().getResponse();
+        MockHttpServletResponse response = mockMvc
+                .perform(get("/rest/systemAuditEvents/export").param("patientId", "42")).andExpect(status().isOk())
+                .andReturn().getResponse();
 
         assertEquals("text/csv", response.getContentType());
         String csv = response.getContentAsString();
@@ -362,8 +354,8 @@ public class SystemAuditEventRestControllerTest {
     public void exportCsv_invalidAndOverflowPatientId_writesHeaderOnlyWithoutUnscopedFallback() throws Exception {
         for (String badId : List.of("bad-id", "   ", "999999999999999")) {
             MockHttpServletResponse response = mockMvc
-                    .perform(get("/rest/systemAuditEvents/export").param("patientId", badId))
-                    .andExpect(status().isOk()).andReturn().getResponse();
+                    .perform(get("/rest/systemAuditEvents/export").param("patientId", badId)).andExpect(status().isOk())
+                    .andReturn().getResponse();
 
             assertEquals("text/csv", response.getContentType());
             String[] lines = response.getContentAsString().trim().split("\\R");

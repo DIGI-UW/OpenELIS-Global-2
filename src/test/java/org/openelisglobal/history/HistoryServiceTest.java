@@ -254,7 +254,8 @@ public class HistoryServiceTest extends BaseWebContextSensitiveTest {
                 "I", null, referenceId));
     }
 
-    private String insertHistoryRow(String refTableId, String refId, String refKey, Timestamp timestamp, String activity) {
+    private String insertHistoryRow(String refTableId, String refId, String refKey, Timestamp timestamp,
+            String activity) {
         History history = new History();
         history.setReferenceTable(refTableId);
         history.setReferenceId(refId);
@@ -353,8 +354,8 @@ public class HistoryServiceTest extends BaseWebContextSensitiveTest {
         invalidTargets.put("91001", "999999999999999");
         invalidTargets.put("91002", "");
 
-        Assert.assertTrue(historyService.getSystemEventHistory(null, null, null, (Map<String, String>) null, null, null,
-                1, 10).isEmpty());
+        Assert.assertTrue(historyService
+                .getSystemEventHistory(null, null, null, (Map<String, String>) null, null, null, 1, 10).isEmpty());
         Assert.assertEquals(0L,
                 historyService.getSystemEventHistoryCount(null, null, null, (Map<String, String>) null, null, null));
 
@@ -369,8 +370,8 @@ public class HistoryServiceTest extends BaseWebContextSensitiveTest {
                 historyService.getSystemEventHistoryCount(null, null, null, invalidTargets, null, null));
 
         Map<String, String> validTargets = Map.of("91001", "5001");
-        Assert.assertTrue(historyService
-                .getSystemEventHistory(null, null, "bad-user", validTargets, null, null, 1, 10).isEmpty());
+        Assert.assertTrue(historyService.getSystemEventHistory(null, null, "bad-user", validTargets, null, null, 1, 10)
+                .isEmpty());
         Assert.assertEquals(0L,
                 historyService.getSystemEventHistoryCount(null, null, "999999999999999", validTargets, null, null));
         Assert.assertTrue(historyService
