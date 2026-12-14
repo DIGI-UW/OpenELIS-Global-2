@@ -43,7 +43,9 @@ function CsvImportPreview({ year, onClose, onImportComplete }) {
             id: String(i),
             date: parts[0]?.trim(),
             name: parts[1]?.trim().replace(/^"|"$/g, ""),
-            recurring: parts[2]?.trim() === "true" ? "Yes" : "No",
+            recurring: intl.formatMessage({
+              id: parts[2]?.trim() === "true" ? "label.yes" : "label.no",
+            }),
           });
         }
       }
@@ -185,7 +187,10 @@ function CsvImportPreview({ year, onClose, onImportComplete }) {
             <InlineNotification
               key={i}
               kind="warning"
-              title={`Row ${err.row}: ${err.reason}`}
+              title={intl.formatMessage(
+                { id: "calendar.management.import.rowError" },
+                { row: err.row, reason: err.reason },
+              )}
               lowContrast
               hideCloseButton
             />

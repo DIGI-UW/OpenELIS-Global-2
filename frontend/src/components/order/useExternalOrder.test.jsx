@@ -13,6 +13,10 @@ const { routing, context, configuration, api } = vi.hoisted(() => ({
     setSamples: vi.fn(),
     orderId: null,
     labNumber: null,
+    orderData: { sampleOrderItems: {} },
+    orderSession: "session-1",
+    externalOrder: null,
+    keepExternalOrder: vi.fn(),
   },
   configuration: { configurationProperties: {} },
   api: {
@@ -94,6 +98,9 @@ describe("useExternalOrder", () => {
     configuration.configurationProperties = { ...ACCEPTING };
     context.orderId = null;
     context.labNumber = null;
+    context.orderData = { sampleOrderItems: {} };
+    context.orderSession = "session-1";
+    context.externalOrder = null;
     api.fetchPatientByGuid.mockResolvedValue(patient);
   });
 
@@ -346,5 +353,140 @@ describe("useExternalOrder", () => {
     expect(routing.replace).toHaveBeenCalledWith(
       "/order/clinical/enter?order=DEV01",
     );
+  });
+
+  describe("coming back to Enter Order from another step", () => {
+    const keptOrder = async () => {
+      api.fetchExternalOrder.mockResolvedValue(
+        lookup({
+          ...clinicalOrder,
+          sampleTypes: "",
+          crosspanels: {
+            crosspanel: {
+              id: 2,
+              name: "NFS",
+              crosssampletypes: {
+                crosssampletype: [
+                  { name: "Whole Blood", id: 4 },
+                  { name: "Serum", id: 2 },
+                ],
+              },
+            },
+          },
+        }),
+      );
+      const { result, unmount } = open("?externalOrder=ORD-1&labNo=DEV01");
+      await waitFor(() =>
+        expect(result.current.awaitingSpecimen).toHaveLength(1),
+      );
+      unmount();
+      return context.keepExternalOrder.mock.calls.at(-1)[0];
+    };
+
+    it("keeps the filled-in order with the order's session", async () => {
+      const kept = await keptOrder();
+
+      expect(kept).toEqual(
+        expect.objectContaining({
+          orderSession: "session-1",
+          externalOrderId: "ORD-1",
+          labNo: "DEV01",
+          state: expect.objectContaining({
+            status: EXTERNAL_ORDER_STATUS.LOADED,
+            awaitingSpecimen: [expect.objectContaining({ name: "NFS" })],
+          }),
+        }),
+      );
+    });
+
+    it("shows the kept order again, with the tests still waiting, without reading it again", async () => {
+      context.externalOrder = await keptOrder();
+      context.orderData = {
+        sampleOrderItems: { externalOrderNumber: "ORD-1" },
+      };
+      api.fetchExternalOrder.mockClear();
+
+      const { result } = open("", { isNewOrder: false });
+
+      expect(result.current.status).toBe(EXTERNAL_ORDER_STATUS.LOADED);
+      expect(result.current.externalOrderId).toBe("ORD-1");
+      expect(result.current.labNo).toBe("DEV01");
+      expect(result.current.awaitingSpecimen).toEqual([
+        expect.objectContaining({ name: "NFS" }),
+      ]);
+      expect(api.fetchExternalOrder).not.toHaveBeenCalled();
+    });
+
+    it("keeps a sample type chosen for a waiting test", async () => {
+      await keptOrder();
+      api.fetchSampleTypeTests.mockResolvedValue({
+        tests: [{ id: "387", name: "White Blood Cells" }],
+        panels: [{ id: "2", name: "NFS", testIds: "387" }],
+      });
+      context.externalOrder = context.keepExternalOrder.mock.calls.at(-1)[0];
+      context.orderData = {
+        sampleOrderItems: { externalOrderNumber: "ORD-1" },
+      };
+      const { result } = open("", { isNewOrder: false });
+
+      await act(() =>
+        result.current.chooseSampleType(
+          result.current.awaitingSpecimen[0],
+          "4",
+        ),
+      );
+
+      expect(
+        context.keepExternalOrder.mock.calls.at(-1)[0].state.awaitingSpecimen,
+      ).toEqual([]);
+    });
+
+    it("does not show it on a new order", async () => {
+      context.externalOrder = await keptOrder();
+      context.orderData = {
+        sampleOrderItems: { externalOrderNumber: "ORD-1" },
+      };
+
+      const { result } = open("");
+
+      expect(result.current.status).toBe(EXTERNAL_ORDER_STATUS.NONE);
+      expect(result.current.awaitingSpecimen).toEqual([]);
+    });
+
+    it("does not show it on an order of another session", async () => {
+      context.externalOrder = await keptOrder();
+      context.orderData = {
+        sampleOrderItems: { externalOrderNumber: "ORD-1" },
+      };
+      context.orderSession = "session-2";
+
+      const { result } = open("", { isNewOrder: false });
+
+      expect(result.current.status).toBe(EXTERNAL_ORDER_STATUS.NONE);
+    });
+
+    it("does not show it once the form holds another order", async () => {
+      context.externalOrder = await keptOrder();
+      context.orderData = { sampleOrderItems: { externalOrderNumber: "" } };
+
+      const { result } = open("", { isNewOrder: false });
+
+      expect(result.current.status).toBe(EXTERNAL_ORDER_STATUS.NONE);
+      expect(result.current.externalOrderId).toBeFalsy();
+    });
+
+    it("leaves an address that already names the saved order as it is", async () => {
+      context.externalOrder = await keptOrder();
+      context.orderData = {
+        sampleOrderItems: { externalOrderNumber: "ORD-1" },
+      };
+      context.orderId = "55";
+      context.labNumber = "DEV01";
+      routing.replace.mockClear();
+
+      open("?order=DEV01", { isNewOrder: false });
+
+      expect(routing.replace).not.toHaveBeenCalled();
+    });
   });
 });

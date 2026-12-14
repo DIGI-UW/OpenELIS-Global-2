@@ -172,7 +172,7 @@ describe("Dictionary category search", () => {
     renderScreen();
     await screen.findByText("Entry A");
 
-    await userEvent.click(screen.getByLabelText("selectRow"));
+    await userEvent.click(screen.getByLabelText("Select row"));
     await userEvent.click(document.querySelector('[data-cy="modifyButton"]'));
 
     const dialog = screen.getByRole("dialog");

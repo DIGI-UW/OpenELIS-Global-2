@@ -33,6 +33,7 @@ import org.openelisglobal.reports.form.ReportForm;
 import org.openelisglobal.testsupport.PdfImages;
 import org.openelisglobal.testsupport.PdfRegression;
 import org.openelisglobal.testsupport.PdfText;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 /**
  * The patient report's layout (FRS OGC-1111 Part A, V1) from report rows: what
@@ -64,6 +65,7 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
         ConfigurationProperties.getInstance().setPropertyValue(Property.REPORT_PAPER_SIZE, originalPaperSize);
         ConfigurationProperties.getInstance().setPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL,
                 originalBillingLabel);
+        LocaleContextHolder.resetLocaleContext();
     }
 
     @Test
@@ -420,6 +422,29 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCorrectedReportIsTitledAsAnAmendedReport() throws Exception {
+        PatientReportOrder order = order();
+        order.setCorrected(true);
+        String text = PdfText.of(render(rows(ORDER), Map.of(ORDER, order)));
+
+        assertTrue(text, text.contains("Results: amended report"));
+        assertFalse(text, text.contains("Results: final report"));
+        assertFalse(text, text.contains("Results: partial report"));
+    }
+
+    @Test
+    public void aCorrectedOrderWithTestsPendingKeepsItsPartialTitleUnderTheCorrectedBanner() throws Exception {
+        PatientReportOrder order = order();
+        order.setCorrected(true);
+        order.setComplete(false);
+        String text = PdfText.of(render(rows(ORDER), Map.of(ORDER, order)));
+
+        assertTrue(text, text.contains("Results: partial report"));
+        assertTrue(text, text.contains("Corrected report."));
+        assertFalse(text, text.contains("Results: amended report"));
+    }
+
+    @Test
     public void signOffNamesTheValidatorsThenTheReportEnds() throws Exception {
         PatientReportOrder order = order();
         order.setValidators(List.of("Sarah Chen, 01/10/26 10:15", "Ben Okello, 01/10/26 11:40"));
@@ -555,6 +580,9 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void theRoutinePatientReportDrawsItsRowsWithThisLayout() throws Exception {
+        // The report prints in the current user's language. With none set it takes
+        // the machine's, and en_US words this header "Reference Range".
+        LocaleContextHolder.setLocale(Locale.ENGLISH);
         PatientCILNSPClinical_vreduit report = new PatientCILNSPClinical_vreduit();
         report.initializeReport(new ReportForm());
         report.reportItems = new ArrayList<>(rows(ORDER));

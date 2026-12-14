@@ -318,6 +318,70 @@ test.describe("OGC-1239 electronic orders on Enter Order", () => {
     expect(saves, "nothing is saved without the user").toEqual([]);
   });
 
+  test("an electronic order keeps its banner and the tests waiting for a sample type through the next tab and back", async ({
+    page,
+  }) => {
+    await setSetting(page, EXTERNAL_ORDERS, true);
+    const offered = await catalogue(page);
+    const patient = await seedPatient(page);
+    const details = (await (
+      await page.request.get(
+        `${API}/patient-details?patientID=${patient.patientPK}`,
+      )
+    ).json()) as { guid: string };
+    const requesterLastName = `Okello${letters(5)}`;
+    const labNo = await generatedLabNumber(page);
+    await page.route(isOrderLookup, (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          orderLookupAnswer(details.guid, requesterLastName, offered),
+        ),
+      }),
+    );
+    const stepper = page.locator(".order-stepper");
+
+    await page.goto(
+      `/order/clinical/enter?externalOrder=QA1239-TRIP&labNo=${labNo}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(page.getByTestId("external-order-awaiting")).toContainText(
+      offered.shared.name,
+      { timeout: NAV_TIMEOUT },
+    );
+
+    await stepper
+      .getByRole("button", { name: /^Prepare Samples/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/order\/clinical\/collect/, {
+      timeout: NAV_TIMEOUT,
+    });
+    await stepper
+      .getByRole("button", { name: /^Enter Order/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/order\/clinical\/enter/, {
+      timeout: NAV_TIMEOUT,
+    });
+
+    await expect(page.getByTestId("external-order-loaded")).toBeVisible({
+      timeout: NAV_TIMEOUT,
+    });
+    await expect(page.getByTestId("external-order-awaiting")).toContainText(
+      offered.shared.name,
+    );
+    await expect(page.locator("#labNumber")).toHaveValue(labNo);
+    await expect(page.locator("#providerLastName")).toHaveValue(
+      requesterLastName,
+    );
+    await page.locator("#awaitingSpecimen-0").click();
+    await page.getByRole("option", { name: offered.typeB.name }).click();
+    await expect(page.locator(`#test-1-${offered.shared.id}`)).toBeChecked({
+      timeout: UI_TIMEOUT,
+    });
+  });
+
   test("Incoming Orders opens an order's Enter and Edit in the order flow", async ({
     page,
   }) => {
@@ -380,5 +444,31 @@ test.describe("OGC-1239 electronic orders on Enter Order", () => {
       });
       await opened.close();
     }
+  });
+
+  test("Incoming Orders ends its wait and says so when a search fails", async ({
+    page,
+  }) => {
+    await page.route(
+      (url) =>
+        url.pathname.endsWith("/rest/ElectronicOrders") &&
+        url.searchParams.get("searchType") === "IDENTIFIER",
+      (route) =>
+        route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ status: 500, error: "Internal Server Error" }),
+        }),
+    );
+
+    await page.goto("/ElectronicOrders", { waitUntil: "domcontentloaded" });
+    await page.locator("#searchValue").fill(`QA1239-FAIL${letters(4)}`);
+    await page.locator("#searchValue").press("Enter");
+
+    await expect(
+      page.getByText("The search could not be completed.", { exact: false }),
+    ).toBeVisible({ timeout: NAV_TIMEOUT });
+    await expect(page.getByTitle("Loading orders...")).toBeHidden();
+    await expect(page.getByText("No Electronic Orders")).toBeHidden();
   });
 });

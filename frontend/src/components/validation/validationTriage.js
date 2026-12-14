@@ -380,9 +380,21 @@ export function bulkSuccessMessages(response) {
   return messages;
 }
 
+export function lockedCaseMessageKey(response) {
+  // i18n-keys: label.validation.review.error.*
+  return response?.error === "MICROBIOLOGY_CASE_LOCKED" &&
+    ["FINAL_CASE_LOCKED", "TERMINAL_CASE_LOCKED"].includes(response.message)
+    ? `label.validation.review.error.${response.message}`
+    : null;
+}
+
 /** i18n key describing why a bulk release did nothing (or failed). */
 export function bulkOutcomeKey(response) {
   const code = response && response.error;
+  const locked = lockedCaseMessageKey(response);
+  if (locked) {
+    return locked;
+  }
   if (code === "bulkReleaseDisabled" || code === "qcAcknowledgmentRequired") {
     return `label.validation.bulk.error.${code}`;
   }
