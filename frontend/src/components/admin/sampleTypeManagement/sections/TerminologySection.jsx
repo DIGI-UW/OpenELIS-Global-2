@@ -209,7 +209,12 @@ const TerminologySection = ({ sampleTypeId }) => {
           })}
         />
       ) : (
-        <Table size="lg" aria-label="terminology">
+        <Table
+          size="lg"
+          aria-label={intl.formatMessage({
+            id: "label.sampleType.section.terminology",
+          })}
+        >
           <TableHead>
             <TableRow>
               <TableHeader>

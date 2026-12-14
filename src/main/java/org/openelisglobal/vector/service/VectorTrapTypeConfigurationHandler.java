@@ -7,13 +7,16 @@ import java.util.List;
 import java.util.Set;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.CsvParsingUtil;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.vector.valueholder.VectorTrapType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @Component
 public class VectorTrapTypeConfigurationHandler implements DomainConfigurationHandler {
@@ -23,6 +26,11 @@ public class VectorTrapTypeConfigurationHandler implements DomainConfigurationHa
 
     @Autowired
     private TypeOfSampleService typeOfSampleService;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private volatile CsvLoadSummary lastSummary;
 
     @Override
     public String getDomainName() {
@@ -40,7 +48,16 @@ public class VectorTrapTypeConfigurationHandler implements DomainConfigurationHa
     }
 
     @Override
-    @Transactional
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    /**
+     * Loads each row in its own transaction, so a row the database refuses is
+     * skipped with its reason and the other rows of the file are kept; the file
+     * closes with a SUMMARY line (OGC-1751).
+     */
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
         BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
@@ -69,43 +86,43 @@ public class VectorTrapTypeConfigurationHandler implements DomainConfigurationHa
 
         List<VectorTrapType> existing = vectorTrapTypeService.getAll();
 
-        int loaded = 0;
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         String line;
         int lineNum = 1;
-        while ((line = reader.readLine()) != null) {
-            lineNum++;
-            if (line.trim().isEmpty() || line.trim().startsWith("#")) {
-                continue;
-            }
-            try {
-                if (processRow(CsvParsingUtil.parseCsvLine(line), nameIdx, descIdx, activeIdx, abbrevIdx, existing)) {
-                    loaded++;
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+            while ((line = reader.readLine()) != null) {
+                lineNum++;
+                if (line.trim().isEmpty() || line.trim().startsWith("#")) {
+                    continue;
                 }
-            } catch (Exception e) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration",
-                        "Error on line " + lineNum + " of " + fileName + ": " + e.getMessage());
+                String[] values = CsvParsingUtil.parseCsvLine(line);
+                LoadedRow<VectorTrapType> result;
+                try {
+                    result = rowTransaction
+                            .run(() -> processRow(values, nameIdx, descIdx, activeIdx, abbrevIdx, existing));
+                } catch (RuntimeException e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                summary.record(result, getClass().getSimpleName(), lineNum);
             }
         }
 
-        LogEvent.logInfo(this.getClass().getSimpleName(), "processConfiguration",
-                "Loaded " + loaded + " vector trap types from " + fileName);
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
-    private boolean processRow(String[] values, int nameIdx, int descIdx, int activeIdx, int abbrevIdx,
-            List<VectorTrapType> existing) {
+    private LoadedRow<VectorTrapType> processRow(String[] values, int nameIdx, int descIdx, int activeIdx,
+            int abbrevIdx, List<VectorTrapType> existing) {
 
         String name = get(values, nameIdx);
         if (name.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processRow", "Skipping row with missing name");
-            return false;
+            return LoadedRow.skipped("missing name");
         }
 
         String abbrevField = get(values, abbrevIdx);
         Set<String> sampleTypeIds = resolveSampleTypeIds(abbrevField);
         if (sampleTypeIds.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processRow",
-                    "No valid sampleTypeAbbrevs for trap type '" + name + "' — skipping");
-            return false;
+            return LoadedRow.skipped("no known vector sampleTypeAbbrevs for trap type '" + name + "'");
         }
 
         boolean isActive = !"N".equalsIgnoreCase(get(values, activeIdx));
@@ -119,8 +136,9 @@ public class VectorTrapTypeConfigurationHandler implements DomainConfigurationHa
             patch.setName(name);
             patch.setDescription(description.isEmpty() ? match.getDescription() : description);
             patch.setActive(isActive);
-            vectorTrapTypeService.patchUpdate(match.getId(), patch, sampleTypeIds, "1");
+            VectorTrapType updated = vectorTrapTypeService.patchUpdate(match.getId(), patch, sampleTypeIds, "1");
             LogEvent.logInfo(this.getClass().getSimpleName(), "processRow", "Updated vector trap type: " + name);
+            return LoadedRow.updated(updated);
         } else {
             VectorTrapType trapType = new VectorTrapType();
             trapType.setName(name);
@@ -128,8 +146,8 @@ public class VectorTrapTypeConfigurationHandler implements DomainConfigurationHa
             trapType.setActive(isActive);
             vectorTrapTypeService.create(trapType, sampleTypeIds, "1");
             LogEvent.logInfo(this.getClass().getSimpleName(), "processRow", "Created vector trap type: " + name);
+            return LoadedRow.created(trapType);
         }
-        return true;
     }
 
     private Set<String> resolveSampleTypeIds(String abbrevField) {

@@ -1208,8 +1208,9 @@ function TestActivation() {
             <Column lg={16} md={8} sm={4}>
               <Section>
                 <Section>
-                  <Heading>Inactive Sample Types</Heading>
-                  {/* TODO : change this to formated message */}
+                  <Heading>
+                    <FormattedMessage id="configuration.test.activation.inactiveSampleTypes" />
+                  </Heading>
                 </Section>
               </Section>
             </Column>
