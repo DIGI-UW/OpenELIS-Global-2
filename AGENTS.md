@@ -1387,8 +1387,8 @@ public class SampleServiceTest {
 **Key Points:**
 
 - Use JUnit 4 imports (`org.junit.Test`, NOT `org.junit.jupiter.api.Test`)
-- Use `@Mock` for isolated unit tests (never `@MockBean`/`@MockitoBean`;
-  Spring context tests use real beans)
+- Use `@Mock` for isolated unit tests (never `@MockBean`/`@MockitoBean`; Spring
+  context tests use real beans)
 - Assertion order: `assertEquals(expected, actual)`
 - Mock DAO layer, test service logic only
 - Use builders/factories for test data (NOT hardcoded values)
