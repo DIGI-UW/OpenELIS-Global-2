@@ -643,19 +643,17 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
         return worker;
     }
 
-    private void applyStatusAndReason(Task task, TaskStatus status, String reason) {
-        task.setStatus(status);
-        if (reason != null && !reason.isBlank()) {
-            task.setStatusReason(new CodeableConcept().setText(reason));
-        }
-    }
-
+    /**
+     * Rejects the sender's Task when its data could not be stored before a local
+     * Task existed. The write goes through {@link #updateRemoteTaskStatus}, which
+     * reads the Task again first, so a Task the sender changed since the poll is
+     * not refused as a version conflict and a cancellation is left as it is.
+     */
     private void rejectRemoteTaskOnDataError(Task remoteTask, IGenericClient sourceFhirClient, Throwable e) {
         String rejectionReason = "Order data validation failed: " + FhirProviderUtils.describeDataError(e);
         if (remoteStoreUpdateStatus != null && remoteStoreUpdateStatus.isPresent() && remoteStoreUpdateStatus.get()) {
-            applyStatusAndReason(remoteTask, TaskStatus.REJECTED, rejectionReason);
             try {
-                sourceFhirClient.update().resource(remoteTask).execute();
+                updateRemoteTaskStatus(sourceFhirClient, remoteTask, TaskStatus.REJECTED, rejectionReason);
             } catch (RuntimeException updateEx) {
                 LogEvent.logError(updateEx);
             }

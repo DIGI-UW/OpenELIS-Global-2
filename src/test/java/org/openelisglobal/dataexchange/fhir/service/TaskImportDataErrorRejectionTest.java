@@ -201,9 +201,38 @@ public class TaskImportDataErrorRejectionTest {
         Task remoteTask = new Task();
         remoteTask.setId("Task/remote-task-4");
         remoteTask.setStatus(TaskStatus.REQUESTED);
+        stubRead(remoteClient, "remote-task-4", remoteTask);
+        Bundle searchBundle = pollReturns(remoteTask);
+        failLocalSaveWithInvalidFirstName(remoteTask, searchBundle);
+
+        service.beginTaskImportOrderPath(REMOTE_STORE);
+
+        assertEquals(TaskStatus.REJECTED, remoteTask.getStatus());
+        assertNotNull(remoteTask.getStatusReason());
+        assertTrue(remoteTask.getStatusReason().getText().contains("firstName"));
+        verify(remoteUpdateTyped).execute();
+    }
+
+    @Test
+    public void dataErrorBeforeLocalTaskCreationLeavesATaskTheSenderCancelledAlone() throws Exception {
+        Task polledTask = new Task();
+        polledTask.setId("Task/remote-task-5");
+        polledTask.setStatus(TaskStatus.REQUESTED);
+        Task cancelledSince = polledTask.copy();
+        cancelledSince.setStatus(TaskStatus.CANCELLED);
+        stubRead(remoteClient, "remote-task-5", cancelledSince);
+        Bundle searchBundle = pollReturns(polledTask);
+        failLocalSaveWithInvalidFirstName(polledTask, searchBundle);
+
+        service.beginTaskImportOrderPath(REMOTE_STORE);
+
+        assertEquals(TaskStatus.CANCELLED, cancelledSince.getStatus());
+        verify(remoteUpdateTyped, never()).execute();
+    }
+
+    private Bundle pollReturns(Task remoteTask) {
         Bundle searchBundle = new Bundle();
         searchBundle.addEntry().setResource(remoteTask);
-
         when(fhirConfig.getRemoteStoreIdentifier()).thenReturn(List.of("Organization/lab-1"));
         when(facilityService.getFacilityUuid()).thenReturn(null);
         @SuppressWarnings("unchecked")
@@ -217,7 +246,10 @@ public class TaskImportDataErrorRejectionTest {
         when(rawQuery.returnBundle(Bundle.class)).thenReturn(typedQuery);
         when(typedQuery.where(any(ICriterion.class))).thenReturn(typedQuery);
         when(typedQuery.execute()).thenReturn(searchBundle);
+        return searchBundle;
+    }
 
+    private void failLocalSaveWithInvalidFirstName(Task remoteTask, Bundle searchBundle) throws Exception {
         @SuppressWarnings("unchecked")
         ConstraintViolation<Object> violation = mock(ConstraintViolation.class);
         Path path = mock(Path.class);
@@ -227,13 +259,6 @@ public class TaskImportDataErrorRejectionTest {
         ConstraintViolationException cve = new ConstraintViolationException(Collections.singleton(violation));
         doThrow(new TransactionSystemException("Could not commit", cve)).when(service)
                 .saveRemoteTaskAsLocalTask(remoteClient, remoteTask, searchBundle, REMOTE_STORE);
-
-        service.beginTaskImportOrderPath(REMOTE_STORE);
-
-        assertEquals(TaskStatus.REJECTED, remoteTask.getStatus());
-        assertNotNull(remoteTask.getStatusReason());
-        assertTrue(remoteTask.getStatusReason().getText().contains("firstName"));
-        verify(remoteUpdateTyped).execute();
     }
 
     private OriginalReferralObjects localObjectsFor(Task remoteTask) {
