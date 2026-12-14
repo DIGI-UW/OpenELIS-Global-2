@@ -214,6 +214,9 @@ public class ResultsValidation {
 
                         for (String id : ids) {
                             String trimmedId = id.trim();
+                            if (trimmedId.isEmpty()) {
+                                continue;
+                            }
                             if (!dictionaryIds.remove(trimmedId)) {
                                 return true;
                             }

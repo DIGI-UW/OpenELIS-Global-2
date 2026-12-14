@@ -109,6 +109,17 @@ public class ResultsValidationMultiSelectNoteTest {
     }
 
     @Test
+    public void validateRequiredNote_allowsUnchangedCascadingSelectionWithAnEmptyGroup() {
+        existingResults("10", "20");
+        TestResultItem item = multiSelectItem("C", "{\"0\":\"10,20\",\"1\":\"\"}", null);
+
+        Errors errors = new BaseErrors();
+        resultsValidation.validateRequiredNote(item, errors);
+
+        assertFalse(hasRequiredNoteError(errors));
+    }
+
+    @Test
     public void validateRequiredNote_allowsChangedMultiSelectWhenNoteIsProvided() {
         TestResultItem item = multiSelectItem("M", "{\"0\":\"10,30\"}", "Corrected after repeat");
 
