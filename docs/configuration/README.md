@@ -46,6 +46,15 @@ District → Sub-District → Village).
 - **Features:** Configurable hierarchy levels, parent-child relationships,
   backward compatible with Health Region/District
 
+### [Units of Measure Configuration](units-of-measure-configuration.md)
+
+Configure the units tests and result components name, before those load.
+
+- **Location:** `configuration/backend/units-of-measure/`
+- **Format:** CSV
+- **Features:** name, description, code, UCUM code, result or sample collection
+  use; a tests row naming an unknown unit warns on its line
+
 ### [Microbiology Reference Configuration](microbiology-reference-packages.md)
 
 - **Locations:** `configuration/backend/microbiology-whonet-organisms/`,

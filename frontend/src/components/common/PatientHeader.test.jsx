@@ -177,3 +177,52 @@ describe("PatientHeader", () => {
     expect(screen.getByTestId("avatar")).toHaveTextContent("Lovelace Ada");
   });
 });
+
+// OGC-1239: an order taken without a patient read as one whose patient had
+// simply not been found; the band now says it has none, and why.
+describe("PatientHeader for an order without a patient", () => {
+  it("says an EQA panel has no patient because it is an EQA panel", () => {
+    renderHeader({ id: null, noPatient: { reasonCode: "EQA", reason: "EQA" } });
+
+    expect(
+      screen.getByText(messages["patient.label.nopatientid"]),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      /^No patient \(EQA\)$/,
+    );
+  });
+
+  it("gives the reason recorded for a manual decision", () => {
+    renderHeader({
+      id: null,
+      noPatient: {
+        reasonCode: "MANUAL",
+        reason: "Unconscious, unidentified at admission",
+      },
+    });
+
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      "No patient: Unconscious, unidentified at admission",
+    );
+  });
+
+  it("does not show a reason code as if someone had typed it", () => {
+    renderHeader({
+      id: null,
+      noPatient: { reasonCode: "MANUAL", reason: "MANUAL" },
+    });
+
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      /^No patient$/,
+    );
+  });
+
+  it("adds nothing for an order whose patient is simply unknown here", () => {
+    renderHeader({ id: null });
+
+    expect(
+      screen.getByText(messages["patient.label.nopatientid"]),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("no-patient-tag")).toBeNull();
+  });
+});

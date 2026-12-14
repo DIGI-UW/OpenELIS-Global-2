@@ -11,6 +11,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.propertyeditor.CaseInsensitiveEnumPropertyEditor;
 import org.openelisglobal.externalconnections.valueholder.ExternalConnection.AuthType;
 import org.openelisglobal.externalconnections.valueholder.ExternalConnection.ProgrammedConnection;
+import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.program.service.InvalidClinicalAttachmentException;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.beans.propertyeditors.URIEditor;
@@ -77,6 +78,12 @@ public class ControllerSetup extends ResponseEntityExceptionHandler {
         Map<String, Object> body = buildGenericErrorBody(HttpStatus.BAD_REQUEST);
         body.put("messageKey", "clinicalAttachment.uploadHint");
         return ResponseEntity.badRequest().body(body);
+    }
+
+    @ExceptionHandler(MicroCaseLockedException.class)
+    protected ResponseEntity<Map<String, Object>> handleLockedMicrobiologyCase(MicroCaseLockedException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
+                "MICROBIOLOGY_CASE_LOCKED", "message", ex.getMessage()));
     }
 
     @ExceptionHandler(value = { RuntimeException.class })

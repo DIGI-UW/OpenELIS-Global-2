@@ -6,11 +6,14 @@ package org.openelisglobal.shipment.dto;
  */
 public class ExpectedSpecimenDTO {
 
-    // PENDING: order exists, not yet accepted. LINKED: Sample accepted and linked
-    // to the box.
-    // UNRESOLVED: no matching electronic order found locally.
+    /**
+     * PENDING: the order exists here, not yet accepted. ENTERED: accepted and saved
+     * as an order (its lab number is given), but its samples are not prepared yet,
+     * so there is nothing to put in the box. LINKED: the sample is accepted and in
+     * the box. UNRESOLVED: no matching electronic order here.
+     */
     public enum Status {
-        PENDING, LINKED, UNRESOLVED
+        PENDING, ENTERED, LINKED, UNRESOLVED
     }
 
     private String specimenUuid;
@@ -18,6 +21,7 @@ public class ExpectedSpecimenDTO {
     private String externalOrderNumber;
     private Status status;
     private Integer boxSampleItemId;
+    private String labNumber;
 
     public String getSpecimenUuid() {
         return specimenUuid;
@@ -57,5 +61,14 @@ public class ExpectedSpecimenDTO {
 
     public void setBoxSampleItemId(Integer boxSampleItemId) {
         this.boxSampleItemId = boxSampleItemId;
+    }
+
+    /** The lab number of the order entered here for this specimen, if any. */
+    public String getLabNumber() {
+        return labNumber;
+    }
+
+    public void setLabNumber(String labNumber) {
+        this.labNumber = labNumber;
     }
 }
