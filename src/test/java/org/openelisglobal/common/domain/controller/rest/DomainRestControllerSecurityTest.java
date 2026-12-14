@@ -19,8 +19,9 @@ import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 /**
- * Security slice tests for {@link DomainRestController}. Only Admin catalog
- * pages read /rest/domains, so ADMIN role is required (issue #3966).
+ * Security slice tests for {@link DomainRestController}: any signed-in user may
+ * read /rest/domains, since modules call it through {@code useDomains} (issue
+ * #3966).
  */
 @WebAppConfiguration
 @ContextConfiguration(classes = { DomainRestControllerSecurityTest.TestConfig.class })
@@ -33,14 +34,13 @@ public class DomainRestControllerSecurityTest extends SecuritySliceMockMvcTest {
     }
 
     @Test
-    public void listDomains_resultsReturns403() throws Exception {
-        mockMvc.perform(get("/rest/domains").with(user("results").roles("RESULTS"))).andExpect(status().isForbidden());
+    public void listDomains_resultsPassesAuthorization() throws Exception {
+        mockMvc.perform(get("/rest/domains").with(user("results").roles("RESULTS"))).andExpect(status().isOk());
     }
 
     @Test
-    public void listDomains_receptionReturns403() throws Exception {
-        mockMvc.perform(get("/rest/domains").with(user("reception").roles("RECEPTION")))
-                .andExpect(status().isForbidden());
+    public void listDomains_receptionPassesAuthorization() throws Exception {
+        mockMvc.perform(get("/rest/domains").with(user("reception").roles("RECEPTION"))).andExpect(status().isOk());
     }
 
     @Test

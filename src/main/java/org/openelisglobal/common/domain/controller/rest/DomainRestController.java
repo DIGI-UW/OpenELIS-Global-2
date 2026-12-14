@@ -12,11 +12,13 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The single endpoint that serves the catalog domain list to the UI, so tests,
  * sample types, and results all render the same options without hard-coding
- * them. Backed by {@link Domain}, the one source of truth.
+ * them. Backed by {@link Domain}, the one source of truth. Any signed-in user
+ * may read it: the list holds no lab data, and modules reach it through the
+ * {@code useDomains} hook on pages any role can open.
  */
 @RestController
 @RequestMapping("/rest")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("isAuthenticated()")
 public class DomainRestController {
 
     public static class DomainDto {
