@@ -1,0 +1,21 @@
+name,description,code,ucumCode,type,active
+# Units the example tests files name that the default catalog does not have.
+# example-tests.csv
+10*3/uL,Thousands per microlitre,,10*3/uL,,
+10*6/uL,Millions per microlitre,,10*6/uL,,
+MPN/100mL,Most probable number per 100 millilitres,,{MPN}/100.mL,,
+pH,pH,,[pH],,
+# env-tests.csv
+/g,Per gram,,/g,,
+cfu/cm2,Colony-forming units per square centimetre,,{CFU}/cm2,,
+cfu/g,Colony-forming units per gram,,{CFU}/g,,
+cfu/mL,Colony-forming units per millilitre,,{CFU}/mL,,
+mg/kg,Milligrams per kilogram,,mg/kg,,
+serat/m,Fibres (serat) per metre,,,,
+{Ct value},Cycle threshold value,,,,
+{NTU},Nephelometric turbidity units,,,,
+{pH},pH,,[pH],,
+{ppm},Parts per million,,[ppm],,
+{titer},Titre,,,,
+µg/L,Micrograms per litre,,ug/L,,
+µg/kg,Micrograms per kilogram,,ug/kg,,
