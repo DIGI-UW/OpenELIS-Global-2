@@ -40,29 +40,33 @@ public class GeneralAccessionNumberValidator implements IAccessionNumberValidato
 
     @Override
     public String getInvalidMessage(ValidationResults results) {
-        StringBuilder totalMessage = new StringBuilder();
-        for (IAccessionNumberValidator activeValidator : activeValidators) {
-            String message = activeValidator.getInvalidMessage(results);
-            if (!GenericValidator.isBlankOrNull(message)) {
-                totalMessage.append(message);
-                totalMessage.append("\n  \n");
-            }
-        }
-
-        return totalMessage.toString();
+        return joinMessages(activeValidators.stream().map(validator -> validator.getInvalidMessage(results))
+                .collect(Collectors.toList()));
     }
 
     @Override
     public String getInvalidFormatMessage(ValidationResults results) {
+        return joinMessages(activeValidators.stream().map(validator -> validator.getInvalidFormatMessage(results))
+                .collect(Collectors.toList()));
+    }
+
+    /**
+     * The explanations of the active numbering series, each said once. A series
+     * whose explanation another series already gives in full (the generic "invalid
+     * or in use" beside the main series' "... the next valid number is X") adds
+     * nothing (OGC-1239).
+     */
+    static String joinMessages(List<String> messages) {
+        List<String> said = messages.stream().filter(message -> !GenericValidator.isBlankOrNull(message)).distinct()
+                .collect(Collectors.toList());
         StringBuilder totalMessage = new StringBuilder();
-        for (IAccessionNumberValidator activeValidator : activeValidators) {
-            String message = activeValidator.getInvalidFormatMessage(results);
-            if (!GenericValidator.isBlankOrNull(message)) {
+        for (String message : said) {
+            boolean saidByAnother = said.stream().anyMatch(other -> !other.equals(message) && other.contains(message));
+            if (!saidByAnother) {
                 totalMessage.append(message);
                 totalMessage.append("\n  \n");
             }
         }
-
         return totalMessage.toString();
     }
 

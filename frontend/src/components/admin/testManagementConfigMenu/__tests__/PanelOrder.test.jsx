@@ -52,14 +52,14 @@ const SCREENS = [
 
 const shownOrder = () =>
   screen
-    .getAllByLabelText("sample-type-list-draggable")
+    .getAllByLabelText("Drag to reorder")
     .map((icon) => icon.closest("[draggable]").textContent.trim());
 
 // A `dataTransfer` passed through fireEvent.drop's init does not reach React's
 // handler, so the event carries it as an own property instead.
 const dragFirstOntoSecond = () => {
   const rows = screen
-    .getAllByLabelText("sample-type-list-draggable")
+    .getAllByLabelText("Drag to reorder")
     .map((icon) => icon.closest("[draggable]"));
   const drop = new Event("drop", { bubbles: true, cancelable: true });
   Object.defineProperty(drop, "dataTransfer", {
