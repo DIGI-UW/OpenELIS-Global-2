@@ -26,7 +26,8 @@ public class PatientMergeConsolidationService {
     /**
      * FR-004: Reassigns all clinical data from merged patient to primary patient.
      * Uses batch UPDATE statements for performance (FR-020). Updates FKs in:
-     * sample_human, patient_contact, electronic_order
+     * sample_human, observation_history, patient_contact, electronic_order,
+     * patient_relations
      *
      * Note: Native SQL is used for bulk updates and is fully compliant with JPA's
      * 
@@ -46,6 +47,12 @@ public class PatientMergeConsolidationService {
         result.setSamplesReassigned(samplesUpdated);
         LogEvent.logInfo(this.getClass().getName(), "consolidateClinicalData", "Batch reassigned " + samplesUpdated
                 + " sample_human records from patient " + mergedPatientId + " to " + primaryPatientId);
+
+        // The answers recorded with those samples go with them
+        int observationsUpdated = bulkUpdateObservationHistory(primaryPatientId, mergedPatientId);
+        result.setObservationsReassigned(observationsUpdated);
+        LogEvent.logInfo(this.getClass().getName(), "consolidateClinicalData", "Batch reassigned " + observationsUpdated
+                + " observation_history records from patient " + mergedPatientId + " to " + primaryPatientId);
 
         // Note: Patient identities are NOT reassigned - merged patient keeps their own
         // IDs
@@ -170,6 +177,16 @@ public class PatientMergeConsolidationService {
     }
 
     /**
+     * FR-020: Bulk UPDATE for observation_history table using native SQL, like the
+     * other tables here.
+     */
+    private int bulkUpdateObservationHistory(String primaryPatientId, String mergedPatientId) {
+        String sql = "UPDATE observation_history SET patient_id = :primaryId WHERE patient_id = :mergedId";
+        return entityManager.createNativeQuery(sql).setParameter("primaryId", Long.parseLong(primaryPatientId))
+                .setParameter("mergedId", Long.parseLong(mergedPatientId)).executeUpdate();
+    }
+
+    /**
      * FR-020: Bulk UPDATE for patient_contact table using native SQL. Single
      * statement - no loading of entities into memory. Note: Using native SQL due to
      * Hibernate issues with UPDATE queries on String IDs. Schema name omitted -
@@ -223,6 +240,7 @@ public class PatientMergeConsolidationService {
      */
     public static class ConsolidationResult {
         private int samplesReassigned;
+        private int observationsReassigned;
         private int contactsReassigned;
         private int ordersReassigned;
         private int relationsReassigned;
@@ -233,6 +251,14 @@ public class PatientMergeConsolidationService {
 
         public void setSamplesReassigned(int samplesReassigned) {
             this.samplesReassigned = samplesReassigned;
+        }
+
+        public int getObservationsReassigned() {
+            return observationsReassigned;
+        }
+
+        public void setObservationsReassigned(int observationsReassigned) {
+            this.observationsReassigned = observationsReassigned;
         }
 
         public int getContactsReassigned() {
@@ -260,7 +286,8 @@ public class PatientMergeConsolidationService {
         }
 
         public int getTotalReassigned() {
-            return samplesReassigned + contactsReassigned + ordersReassigned + relationsReassigned;
+            return samplesReassigned + observationsReassigned + contactsReassigned + ordersReassigned
+                    + relationsReassigned;
         }
     }
 }
