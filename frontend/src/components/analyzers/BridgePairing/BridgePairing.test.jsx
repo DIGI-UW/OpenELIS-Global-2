@@ -4,7 +4,7 @@ vi.mock("../../../services/analyzerService", () => ({
 }));
 
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import userEvent from "@testing-library/user-event";
@@ -44,16 +44,27 @@ describe("BridgePairing", () => {
 
   it("asks for the code while the Bridge is unpaired, then shows the pairing", async () => {
     getBridgePairing.mockImplementation((callback) => callback(UNPAIRED));
-    pairBridge.mockImplementation((code, callback) => callback(PAIRED));
+    pairBridge.mockImplementation((code, fingerprint, callback) =>
+      callback(PAIRED),
+    );
     renderPairing();
 
     expect(
       screen.getByText("The Analyzer Bridge is not paired"),
     ).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Pairing code"), "ABCD-EFGH");
+    expect(screen.getByTestId("bridge-pairing-submit")).toBeDisabled();
+    await userEvent.type(
+      screen.getByLabelText("Bridge certificate fingerprint"),
+      "ab".repeat(32),
+    );
     await userEvent.click(screen.getByTestId("bridge-pairing-submit"));
 
-    expect(pairBridge).toHaveBeenCalledWith("ABCD-EFGH", expect.any(Function));
+    expect(pairBridge).toHaveBeenCalledWith(
+      "ABCD-EFGH",
+      "ab".repeat(32),
+      expect.any(Function),
+    );
     await waitFor(() =>
       expect(screen.getByTestId("bridge-pairing-paired")).toHaveTextContent(
         "Paired with the Analyzer Bridge",
@@ -79,9 +90,22 @@ describe("BridgePairing", () => {
     expect(screen.getByLabelText("Pairing code")).toBeInTheDocument();
   });
 
+  it("uses the installer certificate for a bundled Bridge", async () => {
+    getBridgePairing.mockImplementation((callback) =>
+      callback({ ...UNPAIRED, bundledCertificate: true }),
+    );
+    renderPairing();
+    expect(
+      screen.queryByLabelText("Bridge certificate fingerprint"),
+    ).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Pairing code"), "CODE");
+    await userEvent.click(screen.getByTestId("bridge-pairing-submit"));
+    expect(pairBridge).toHaveBeenCalledWith("CODE", "", expect.any(Function));
+  });
+
   it("names why the Bridge refused the code", async () => {
     getBridgePairing.mockImplementation((callback) => callback(UNPAIRED));
-    pairBridge.mockImplementation((code, callback) =>
+    pairBridge.mockImplementation((code, fingerprint, callback) =>
       callback({
         errorKey: "analyzer.bridgePairing.error.wrongCode",
         status: 422,
@@ -90,22 +114,78 @@ describe("BridgePairing", () => {
     renderPairing();
 
     await userEvent.type(screen.getByLabelText("Pairing code"), "WRONG");
+    expect(screen.getByTestId("bridge-pairing-submit")).toBeDisabled();
+    await userEvent.type(
+      screen.getByLabelText("Bridge certificate fingerprint"),
+      "ab".repeat(32),
+    );
     await userEvent.click(screen.getByTestId("bridge-pairing-submit"));
 
-    expect(await screen.findByTestId("bridge-pairing-error")).toHaveTextContent(
-      "The Bridge did not accept that code.",
-    );
+    // A problem with the code is said on the field itself.
+    expect(
+      await screen.findByText("The Bridge did not accept that code."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Pairing code")).toBeInvalid();
     expect(screen.queryByTestId("bridge-pairing-paired")).toBeNull();
   });
 
-  it("offers to pair again once paired", async () => {
-    getBridgePairing.mockImplementation((callback) => callback(PAIRED));
+  it("reports a Bridge it could not reach as a notification, not a field error", async () => {
+    getBridgePairing.mockImplementation((callback) =>
+      callback({ ...UNPAIRED, bundledCertificate: true }),
+    );
+    pairBridge.mockImplementation((code, fingerprint, callback) =>
+      callback({
+        errorKey: "analyzer.bridgePairing.error.unreachable",
+        status: 502,
+      }),
+    );
     renderPairing();
 
-    expect(screen.queryByTestId("bridge-pairing-form")).toBeNull();
-    await userEvent.click(screen.getByTestId("bridge-pairing-again"));
+    await userEvent.type(screen.getByLabelText("Pairing code"), "ABCD");
+    await userEvent.click(screen.getByTestId("bridge-pairing-submit"));
 
+    expect(await screen.findByTestId("bridge-pairing-error")).toHaveTextContent(
+      "OpenELIS could not reach the Analyzer Bridge.",
+    );
+    expect(screen.getByLabelText("Pairing code")).not.toBeInvalid();
+  });
+
+  it("shows the pairing as labelled facts and offers to pair again in a dialog", async () => {
+    getBridgePairing.mockImplementation((callback) => callback(PAIRED));
+    pairBridge.mockImplementation((code, fingerprint, callback) =>
+      callback({ ...PAIRED, pairedAt: "2026-10-13T09:00:00Z" }),
+    );
+    renderPairing();
+
+    const paired = screen.getByTestId("bridge-pairing-paired");
+    expect(paired).toHaveTextContent("Bridge");
+    expect(paired).toHaveTextContent("https://bridge.openelis.org:8443");
+    expect(paired).toHaveTextContent("Certificate");
+    expect(paired).toHaveTextContent("Paired on");
+    expect(screen.queryByTestId("bridge-pairing-form")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("bridge-pairing-again"));
+    const dialog = screen.getByRole("dialog", {
+      name: "Pair with the Analyzer Bridge",
+    });
     expect(screen.getByTestId("bridge-pairing-form")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Pairing code"), "NEW-CODE");
+    const pair = within(dialog).getByRole("button", { name: "Pair" });
+    expect(pair).toBeDisabled();
+    await userEvent.type(
+      within(dialog).getByLabelText("Bridge certificate fingerprint"),
+      "de".repeat(32),
+    );
+    await userEvent.click(pair);
+
+    expect(pairBridge).toHaveBeenCalledWith(
+      "NEW-CODE",
+      "de".repeat(32),
+      expect.any(Function),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 
   it("says when the Bridge presents a different certificate and asks for its code", () => {

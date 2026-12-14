@@ -1,5 +1,6 @@
 import { expect, test, Page, Locator } from "../../../helpers/test-base";
 import { UI_TIMEOUT, LONG_TIMEOUT } from "../../../helpers/timeouts";
+import { SiteInformationPage } from "../../../fixtures/esig-admin";
 
 /**
  * General Configurations — foundational verification
@@ -143,6 +144,6 @@ test("configuration stays usable when the browser reports no internet", async ({
   await page.goto("/MasterListsPage");
   await navigateToConfig(page, /Site Information$/i);
   await expect(
-    page.getByRole("row").filter({ hasText: "electronicSignatureEnabled" }),
+    new SiteInformationPage(page).settingRow("electronicSignatureEnabled"),
   ).toBeVisible({ timeout: UI_TIMEOUT });
 });

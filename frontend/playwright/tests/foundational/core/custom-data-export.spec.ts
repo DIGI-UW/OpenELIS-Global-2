@@ -1273,7 +1273,7 @@ test("the reporting instance sidebar follows the mock and preserves the draft ac
   ]);
   for (const [name, href] of [
     ["Home", "/Dashboard"],
-    ["Order Test", "/SamplePatientEntry"],
+    ["Order Test", "/order/clinical/enter"],
     ["Results Validation", "/ResultValidation?type=&test="],
     ["Patient Management", "/PatientManagement"],
     ["Admin", "/MasterListsPage"],
