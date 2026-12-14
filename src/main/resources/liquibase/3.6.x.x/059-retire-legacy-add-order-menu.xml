@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <!--
+    OGC-1239: the legacy Add Order screen (/SamplePatientEntry) is retired.
+    Add Clinical, Environmental and Vector Order cover every order, and an
+    electronic order opens in them, so the legacy entry under the Order menu
+    is turned off. The row is kept, so role permissions that name it stay
+    intact and a rollback brings it back.
+    -->
+    <changeSet id="OGC-1239-retire-legacy-add-order-menu" author="OGC">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM clinlims.menu
+                WHERE element_id = 'menu_sample_add' AND is_active = true
+            </sqlCheck>
+        </preConditions>
+        <update schemaName="clinlims" tableName="menu">
+            <column name="is_active" valueBoolean="false"/>
+            <where>element_id = 'menu_sample_add'</where>
+        </update>
+        <rollback>
+            <update schemaName="clinlims" tableName="menu">
+                <column name="is_active" valueBoolean="true"/>
+                <where>element_id = 'menu_sample_add'</where>
+            </update>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
