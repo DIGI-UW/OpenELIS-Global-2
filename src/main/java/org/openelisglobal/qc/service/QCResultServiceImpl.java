@@ -174,6 +174,17 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
     @Override
     @Transactional
     public QCResult createBenchQCResult(BenchQCCaptureForm capture, int sysUserId) throws IllegalArgumentException {
+        return createBenchQCResult(capture, sysUserId, true);
+    }
+
+    @Override
+    @Transactional
+    public QCResult createRangeJudgedBenchQCResult(BenchQCCaptureForm capture, int sysUserId)
+            throws IllegalArgumentException {
+        return createBenchQCResult(capture, sysUserId, false);
+    }
+
+    private QCResult createBenchQCResult(BenchQCCaptureForm capture, int sysUserId, boolean useLotStatistics) {
 
         QCSource source = capture.source();
         if (source == null || !source.isBenchEntered()) {
@@ -220,7 +231,7 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
         // statistics yet (establishment) or when there is no number at all (RDT);
         // a null z-score is what keeps RDT runs out of Westgard evaluation.
         BigDecimal zScore = null;
-        if (controlLot != null && resultValue != null) {
+        if (useLotStatistics && controlLot != null && resultValue != null) {
             QCStatistics statistics = statisticsDAO.findLatestByControlLot(controlLot.getId());
             if (statistics != null) {
                 zScore = computeZScore(resultValue, statistics);
