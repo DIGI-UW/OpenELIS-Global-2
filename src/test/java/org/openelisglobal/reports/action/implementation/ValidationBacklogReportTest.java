@@ -40,7 +40,7 @@ public class ValidationBacklogReportTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void ignoresPendingAnalysesInInactiveOrUserTestSections() throws Exception {
+    public void listsAnInactiveSectionWithPendingTestsAndSkipsTheUserSection() throws Exception {
         ValidationBacklogReport report = new ValidationBacklogReport();
         report.initializeReport(new ReportForm());
         report.setReportPath(getClass().getClassLoader().getResource("reports/").getPath());
@@ -48,7 +48,8 @@ public class ValidationBacklogReportTest extends BaseWebContextSensitiveTest {
         String text = PdfText.of(report.runReport());
 
         assertTrue("active section count should be unaffected: " + text, text.contains("Hematology 2"));
-        assertFalse("inactive section should not appear: " + text, text.contains("Microbiology"));
+        assertTrue("an inactive section with a test awaiting validation is listed: " + text,
+                text.contains("Microbiology 1"));
         assertFalse("user section should not appear: " + text, text.contains("user"));
     }
 }

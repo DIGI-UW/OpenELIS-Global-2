@@ -146,11 +146,23 @@ public class ValidationBacklogReport extends Report {
             if (analysis.getTestSection() == null) {
                 continue;
             }
-            TestBucket bucket = sectionIdToBucketList.get(analysis.getTestSection().getId());
-            if (bucket != null) {
-                bucket.count++;
+            String sectionId = analysis.getTestSection().getId();
+            if (sectionId.equals(USER_SELECT_SECTION_ID)) {
+                continue;
             }
+            sectionIdToBucketList.computeIfAbsent(sectionId, this::bucketForInactiveSection).count++;
         }
+    }
+
+    /**
+     * A section that was deactivated while results in it still wait for validation
+     * gets its own row, so the backlog never reads as clear while work is pending.
+     */
+    private TestBucket bucketForInactiveSection(String sectionId) {
+        TestBucket bucket = new TestBucket();
+        bucket.testSection = testSectionService.get(sectionId).getLocalizedName();
+        sectionBucketList.add(bucket);
+        return bucket;
     }
 
     private void bucketsToBeans() {
