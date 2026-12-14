@@ -44,10 +44,9 @@
         description="Microbiology" is_external="N" is_active="N"
         lastupdated="2025-03-18 12:00:00" sort_order="3"
         name_localization_id="904" />
-    <test_section id="904" name="user"
-        description="user" is_external="N" is_active="Y"
-        lastupdated="2025-03-18 12:00:00" sort_order="4"
-        name_localization_id="905" />
+    <test_section id="904" name="user" description="user"
+        is_external="N" is_active="Y" lastupdated="2025-03-18 12:00:00"
+        sort_order="4" name_localization_id="905" />
 
     <test id="901" description="Hemoglobin" name="Hemoglobin"
         test_section_id="901" is_active="Y" name_localization_id="901"
@@ -78,7 +77,7 @@
         test_id="901" revision="1" status_id="10" analysis_type="MANUAL"
         lastupdated="2026-10-01 09:00:00" />
     <!-- awaiting validation with no test section at all -->
-    <analysis id="906" sampitem_id="901"
-        test_id="901" revision="1" status_id="10" analysis_type="MANUAL"
+    <analysis id="906" sampitem_id="901" test_id="901"
+        revision="1" status_id="10" analysis_type="MANUAL"
         lastupdated="2026-10-01 09:00:00" />
 </dataset>
