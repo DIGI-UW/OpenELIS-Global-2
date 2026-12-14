@@ -145,7 +145,7 @@ export default function DeliverySettingsTab() {
           title={intl.formatMessage({ id: "delivery.sent.loadError" })}
           actions={
             <Button kind="ghost" size="sm" onClick={load}>
-              Retry
+              <FormattedMessage id="common.retry" />
             </Button>
           }
         />
