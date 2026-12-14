@@ -239,14 +239,14 @@ writing or reviewing tests.
 
 ### When to Use TDD
 
-**✅ Use TDD for:**
+**Use TDD for:**
 
 - Complex business logic (validation rules, calculations, state machines)
 - API endpoint design (contract-first development)
 - Service layer methods with multiple branches
 - Critical user workflows
 
-**⚠️ Consider TDD for:**
+**Consider TDD for:**
 
 - Simple CRUD operations (may write tests after implementation)
 - UI components (may write tests after component structure is clear)
@@ -425,27 +425,27 @@ tests and use DBUnit Flat XML datasets for DB-backed tests via
 **Decision Tree**:
 
 1. **Testing REST controller HTTP layer only?** → Use
-   `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
 
    - Full Spring context loaded, real beans (no `@MockitoBean`; see Mocking)
    - Focus on request/response mapping, status codes, JSON serialization
 
 2. **Testing DAO/repository persistence layer only?** → Use
-   `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
 
    - Full Spring context loaded
    - Use `JdbcTemplate` or `EntityManager` for test data setup
    - Focus on HQL queries, CRUD operations, relationships
 
 3. **Testing complete workflow with full application context?** → Use
-   `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
 
    - Full Spring context loaded
    - Use `@Transactional` for automatic rollback
    - Focus on end-to-end service workflows
 
 4. **Legacy integration tests with Testcontainers/DBUnit?** → Use
-   `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
 
 **When to Use Each**:
 
@@ -1050,7 +1050,7 @@ that reuses the context. To mock a collaborator, write an isolated test with
 @RunWith(MockitoJUnitRunner.class)
 public class StorageLocationServiceTest {
 
-    @Mock  // ✅ CORRECT: Isolated unit test
+    @Mock  // CORRECT: Isolated unit test
     private StorageLocationDAO storageLocationDAO;
 
     @InjectMocks
@@ -1073,9 +1073,8 @@ public class StorageLocationServiceTest {
 **Decision Tree**:
 
 1. **Spring context test** (`BaseWebContextSensitiveTest`) → real beans and
-   fixtures, no mocks ✅
+   fixtures, no mocks
 2. **Isolated unit test** (`@RunWith(MockitoJUnitRunner.class)`) → Use `@Mock`
-   ✅
 
 ### Unit Tests (JUnit 4 + Mockito)
 
@@ -1363,7 +1362,7 @@ const setupApiMocks = (overrides = {}) => {
 - Use `setTimeout` for async operations (use `waitFor` instead - no retry logic)
 
 ```javascript
-// ✅ CORRECT: Use waitFor with queryBy* for async operations
+// CORRECT: Use waitFor with queryBy* for async operations
 test("testAsyncOperation", async () => {
   renderWithIntl(<ComponentName />);
 
@@ -1373,7 +1372,7 @@ test("testAsyncOperation", async () => {
   });
 });
 
-// ✅ CORRECT: Use findBy* for async elements
+// CORRECT: Use findBy* for async elements
 test("testAsyncElement", async () => {
   renderWithIntl(<ComponentName />);
 
@@ -1381,12 +1380,12 @@ test("testAsyncElement", async () => {
   expect(element).toBeInTheDocument();
 });
 
-// ❌ WRONG: Using setTimeout (no retry logic)
+// WRONG: Using setTimeout (no retry logic)
 setTimeout(() => {
   expect(screen.getByText("Loaded Data")).toBeInTheDocument();
 }, 1000); // FAILS - no retry logic, brittle timing
 
-// ❌ WRONG: Using getBy* inside waitFor (throws during retries)
+// WRONG: Using getBy* inside waitFor (throws during retries)
 await waitFor(() => {
   expect(screen.getByText("Loaded Data")).toBeInTheDocument(); // Throws if not found immediately
 });
@@ -1414,12 +1413,12 @@ recommendations):
 
 **Decision Tree**:
 
-1. **User interaction** (click, type, keyboard) → Use `userEvent` ✅
-2. **userEvent doesn't work** → Use `fireEvent` ⚠️
-3. **Programmatic event** (not user-initiated) → Use `fireEvent` ⚠️
+1. **User interaction** (click, type, keyboard) → Use `userEvent`
+2. **userEvent doesn't work** → Use `fireEvent`
+3. **Programmatic event** (not user-initiated) → Use `fireEvent`
 
 ```javascript
-// ✅ CORRECT: Use userEvent for user interactions
+// CORRECT: Use userEvent for user interactions
 test("testUserInteraction", async () => {
   renderWithIntl(<ComponentName />);
 
@@ -1430,7 +1429,7 @@ test("testUserInteraction", async () => {
   await userEvent.type(input, "Test Name", { delay: 0 }); // Simulates typing
 });
 
-// ⚠️ ACCEPTABLE: Use fireEvent when userEvent doesn't work
+// ACCEPTABLE: Use fireEvent when userEvent doesn't work
 test("testFireEventFallback", () => {
   renderWithIntl(<ComponentName />);
 
@@ -1446,7 +1445,7 @@ test("testFireEventFallback", () => {
 **DO - Use waitFor**:
 
 ```javascript
-// ✅ CORRECT: waitFor with queryBy* (doesn't throw during retries)
+// CORRECT: waitFor with queryBy* (doesn't throw during retries)
 test("testAsyncOperation", async () => {
   renderWithIntl(<ComponentName />);
 
@@ -1463,7 +1462,7 @@ test("testAsyncOperation", async () => {
 **DO - Use findBy\***:
 
 ```javascript
-// ✅ CORRECT: findBy* automatically waits and retries
+// CORRECT: findBy* automatically waits and retries
 test("testAsyncElement", async () => {
   renderWithIntl(<ComponentName />);
 
@@ -1475,7 +1474,7 @@ test("testAsyncElement", async () => {
 **DO - Use act() for state updates**:
 
 ```javascript
-// ✅ CORRECT: act() for state updates in Carbon components
+// CORRECT: act() for state updates in Carbon components
 test("testStateUpdate", async () => {
   renderWithIntl(<ComponentName />);
 
@@ -1491,7 +1490,7 @@ test("testStateUpdate", async () => {
 **DON'T - Use setTimeout**:
 
 ```javascript
-// ❌ WRONG: setTimeout has no retry logic, brittle timing
+// WRONG: setTimeout has no retry logic, brittle timing
 test("testAsyncOperation", async () => {
   renderWithIntl(<ComponentName />);
 
@@ -1503,7 +1502,7 @@ test("testAsyncOperation", async () => {
 **DON'T - Use getBy\* in waitFor**:
 
 ```javascript
-// ❌ WRONG: getBy* throws immediately, breaks waitFor retry logic
+// WRONG: getBy* throws immediately, breaks waitFor retry logic
 await waitFor(() => {
   expect(screen.getByText("Loaded Data")).toBeInTheDocument(); // Throws if not found
 });
@@ -1626,7 +1625,7 @@ test("testModal", async () => {
 **Mock Data Builders/Factories** (per Medium article - use generic cases):
 
 ```javascript
-// ✅ CORRECT: Builder pattern for test data
+// CORRECT: Builder pattern for test data
 const createMockRoom = (overrides = {}) => ({
   id: "1",
   name: "Main Laboratory",
@@ -1676,22 +1675,22 @@ const edgeCaseData = {
 
 **DO - Test User-Visible Behavior**:
 
-- ✅ What user sees (text, buttons, forms)
-- ✅ User interactions (clicks, typing, navigation)
-- ✅ Inputs and outputs (form submission, API calls)
-- ✅ Edge cases (null, empty, boundary values)
-- ✅ Error states (validation errors, API errors)
+- What user sees (text, buttons, forms)
+- User interactions (clicks, typing, navigation)
+- Inputs and outputs (form submission, API calls)
+- Edge cases (null, empty, boundary values)
+- Error states (validation errors, API errors)
 
 **DON'T - Test Implementation Details**:
 
-- ❌ Internal component state (unless user-visible)
-- ❌ Function call counts
-- ❌ Prop values (unless they affect user-visible behavior)
-- ❌ Redux store state (unless user-visible)
-- ❌ Implementation-specific details
+- Internal component state (unless user-visible)
+- Function call counts
+- Prop values (unless they affect user-visible behavior)
+- Redux store state (unless user-visible)
+- Implementation-specific details
 
 ```javascript
-// ✅ CORRECT: Test user-visible behavior
+// CORRECT: Test user-visible behavior
 test("testFormSubmission", async () => {
   renderWithIntl(<ComponentName />);
 
@@ -1705,7 +1704,7 @@ test("testFormSubmission", async () => {
   expect(await screen.findByText("Success")).toBeInTheDocument();
 });
 
-// ❌ WRONG: Test implementation details
+// WRONG: Test implementation details
 test("testInternalState", () => {
   const component = renderWithIntl(<ComponentName />);
   // Don't test internal state
@@ -1787,16 +1786,16 @@ E2E tests. For quick reference, see
      anti-pattern)
 
 ```javascript
-// ✅ CORRECT: data-testid (PREFERRED)
+// CORRECT: data-testid (PREFERRED)
 cy.get('[data-testid="storage-location-selector"]').click();
 
-// ✅ CORRECT: ARIA role (SECOND CHOICE)
+// CORRECT: ARIA role (SECOND CHOICE)
 cy.get('[role="button"]').contains("Save Location").click();
 
-// ⚠️ ACCEPTABLE: Semantic selector with context
+// ACCEPTABLE: Semantic selector with context
 cy.get('[data-testid="table"]').contains("tr", "Sample-001").click();
 
-// ❌ AVOID: CSS selector (LAST RESORT)
+// AVOID: CSS selector (LAST RESORT)
 cy.get(".storage-selector-button").click();
 ```
 
@@ -1867,7 +1866,7 @@ before(() => {
 **DON'T**: Use slow UI interactions for setup (profy.dev anti-pattern).
 
 ```javascript
-// ❌ WRONG: Slow, brittle, unnecessary (10+ seconds)
+// WRONG: Slow, brittle, unnecessary (10+ seconds)
 beforeEach(() => {
   cy.visit("/storage");
   cy.get('[data-testid="add-room-button"]').click();
@@ -1959,14 +1958,14 @@ loading if fixtures already present, use environment variables for control
 
 **Anti-Patterns to Avoid** (from profy.dev and Cypress docs):
 
-- ❌ Deep CSS selector chains: `cy.get('.container > div > div > button')`
+- Deep CSS selector chains: `cy.get('.container > div > div > button')`
   (profy.dev)
-- ❌ Using `:nth-child()` selectors (brittle)
-- ❌ Querying by text without context (ambiguous - profy.dev)
-- ❌ Using `cy.wait(5000)` instead of `.should()` assertions (profy.dev)
-- ❌ Selecting table header rows when you want data rows (profy.dev debugging
+- Using `:nth-child()` selectors (brittle)
+- Querying by text without context (ambiguous - profy.dev)
+- Using `cy.wait(5000)` instead of `.should()` assertions (profy.dev)
+- Selecting table header rows when you want data rows (profy.dev debugging
   example)
-- ❌ Not setting viewport (mobile vs desktop differences - profy.dev)
+- Not setting viewport (mobile vs desktop differences - profy.dev)
 
 #### cy.intercept() Patterns
 
@@ -2055,11 +2054,11 @@ it("should assign sample to storage location", () => {
 
 **What NOT to Test** (profy.dev guidance):
 
-- ❌ Internal component state
-- ❌ Function call counts
-- ❌ Prop values
-- ❌ Redux store state (unless user-visible)
-- ❌ Multiple ways to do the same thing (test one happy path)
+- Internal component state
+- Function call counts
+- Prop values
+- Redux store state (unless user-visible)
+- Multiple ways to do the same thing (test one happy path)
 
 #### Carbon Design System Specific Patterns
 
@@ -2286,10 +2285,10 @@ export class Sidenav {
 **3. Use Auto-Retrying Assertions (NO waitForTimeout)**
 
 ```typescript
-// ❌ BAD
+// BAD
 await page.waitForTimeout(2000);
 
-// ✅ GOOD
+// GOOD
 await expect(element).toBeVisible(); // Auto-retries
 ```
 
@@ -2630,19 +2629,19 @@ npm run pw:test -- file.spec.ts  # Run specific file
 
 **Backend**:
 
-- ❌ Introducing Spring Boot test slices (`@WebMvcTest`, `@SpringBootTest`) in
+- Introducing Spring Boot test slices (`@WebMvcTest`, `@SpringBootTest`) in
   this repo
-- ❌ Hardcoded test data (use builders/factories)
-- ❌ Missing `@Transactional` in integration tests (causes data pollution)
-- ❌ Skipping ORM validation tests (catches mapping errors early)
+- Hardcoded test data (use builders/factories)
+- Missing `@Transactional` in integration tests (causes data pollution)
+- Skipping ORM validation tests (catches mapping errors early)
 
 **Frontend**:
 
-- ❌ Using CSS selectors in Cypress/Playwright (use data-testid or ARIA roles)
-- ❌ UI-based test data setup (use `cy.request()` / `page.request`)
-- ❌ Using `setTimeout` in Jest tests (use `waitFor`)
-- ❌ Using `waitForTimeout()` in Playwright (use auto-retrying assertions)
-- ❌ Running full E2E suite during development (run individual files)
+- Using CSS selectors in Cypress/Playwright (use data-testid or ARIA roles)
+- UI-based test data setup (use `cy.request()` / `page.request`)
+- Using `setTimeout` in Jest tests (use `waitFor`)
+- Using `waitForTimeout()` in Playwright (use auto-retrying assertions)
+- Running full E2E suite during development (run individual files)
 
 ---
 

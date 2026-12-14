@@ -105,11 +105,11 @@ Spring Boot). Spring Boot test slices (`@WebMvcTest`, `@DataJpaTest`,
 `BaseWebContextSensitiveTest` for Spring-context tests.
 
 1. **Testing REST controller HTTP layer only?** → Use
-   `BaseWebContextSensitiveTest` + MockMvc ✅
+   `BaseWebContextSensitiveTest` + MockMvc
 2. **Testing DAO/persistence layer only?** → Use `BaseWebContextSensitiveTest` +
-   real DAO beans ✅
+   real DAO beans
 3. **Testing complete workflow (service → DAO → DB)?** → Use
-   `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
 
 **When to Use Each**:
 
@@ -185,7 +185,7 @@ public class StorageLocationServiceIntegrationTest extends BaseWebContextSensiti
 collaborator, write an isolated test with `@Mock`:
 
 ```java
-@Mock  // ✅ Isolated unit test
+@Mock  // Isolated unit test
 private StorageLocationDAO storageLocationDAO;
 
 @InjectMocks
@@ -309,7 +309,7 @@ StorageRoom room = StorageRoomBuilder.create()
 **DON'T**: Use hardcoded values or direct entity construction.
 
 ```java
-// ❌ BAD
+// BAD
 StorageRoom room = new StorageRoom();
 room.setId("ROOM-001");
 room.setName("Main Laboratory");
@@ -410,14 +410,14 @@ public void tearDown() throws Exception {
 
 ## Anti-Patterns Checklist
 
-- [ ] ❌ Mocking beans in `BaseWebContextSensitiveTest` subclasses
-- [ ] ❌ Introducing Spring Boot test slices (`@WebMvcTest`, `@DataJpaTest`,
+- [ ] Mocking beans in `BaseWebContextSensitiveTest` subclasses
+- [ ] Introducing Spring Boot test slices (`@WebMvcTest`, `@DataJpaTest`,
       `@SpringBootTest`) in this repo
-- [ ] ❌ Hardcoded test data instead of builders/factories
-- [ ] ❌ Testing implementation details instead of behavior
-- [ ] ❌ Inconsistent test naming (use
+- [ ] Hardcoded test data instead of builders/factories
+- [ ] Testing implementation details instead of behavior
+- [ ] Inconsistent test naming (use
       `test{MethodName}_{Scenario}_{ExpectedResult}`)
-- [ ] ❌ Not using builders/factories for test data
+- [ ] Not using builders/factories for test data
 
 ---
 
@@ -425,12 +425,12 @@ public void tearDown() throws Exception {
 
 ### Which Test Base to Use?
 
-1. **Need Spring context?** → `BaseWebContextSensitiveTest` ✅
-2. **Isolated unit logic only?** → `@RunWith(MockitoJUnitRunner.class)` ✅
+1. **Need Spring context?** → `BaseWebContextSensitiveTest`
+2. **Isolated unit logic only?** → `@RunWith(MockitoJUnitRunner.class)`
 
 ### Need a Mock?
 
-Use an isolated test (`@RunWith(MockitoJUnitRunner.class)`) with `@Mock` ✅
+Use an isolated test (`@RunWith(MockitoJUnitRunner.class)`) with `@Mock`
 
 ---
 
