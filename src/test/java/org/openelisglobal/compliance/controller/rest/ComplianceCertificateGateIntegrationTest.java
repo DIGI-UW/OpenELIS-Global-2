@@ -81,6 +81,23 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
     }
 
     @Test
+    public void anOrderReleasedOneResultAtATimeCarriesTheValidatorAndCanBeAmended() throws Exception {
+        setStatus("9101, 9102, 9103, 9104, 9109", AnalysisStatus.Finalized);
+        jdbcTemplate.update("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
+                + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
+                + " VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'John Doe',"
+                + " 'VALIDATED_AND_RELEASED', NOW(), 'VALIDATION', 9102, 1, 'LOCAL')");
+
+        String body = mockMvc.perform(get("/rest/complianceReport").param("labNumber", "CD-9101")).andReturn()
+                .getResponse().getContentAsString();
+        assertEquals(List.of(true), JsonPath.read(body, "$.orders[*].hasBeenReleased"));
+        assertEquals(List.of("John Doe"), JsonPath.read(body, "$.orders[*].managerSignature.signerName"));
+
+        assertEquals(200, exportPdf().getResponse().getStatus());
+        assertEquals(200, reissue().getResponse().getStatus());
+    }
+
+    @Test
     public void theResultsReportFilterListsOrdersWithoutAStandard() throws Exception {
         setStatus("9101, 9102, 9103, 9104, 9109", AnalysisStatus.Finalized);
         assertEquals("an order with a standard is not a results report", List.of(),

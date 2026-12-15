@@ -69,6 +69,13 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
     }
 
     @Test
+    public void aValidationOfOneResultNamesTheTestAndLabNumber() {
+        ElectronicSignature signature = signature("VALIDATION", 100L);
+
+        assertEquals("Result validation: " + testName + " on " + ACCESSION, subjectOf(signature));
+    }
+
+    @Test
     public void aValidationWithoutSignOffsNamesOnlyTheOrderItReleasedFrom() {
         ElectronicSignature signature = signature("VALIDATION_BATCH", 102L);
 
@@ -80,11 +87,12 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
         ElectronicSignature result = signature("RESULT", 100L);
         ElectronicSignature batch = signature("VALIDATION_BATCH", 999_999L);
         signOff(102, batch.getId());
+        ElectronicSignature single = signature("VALIDATION", 102L);
         ElectronicSignature qcResult = signature("QC_RESULT", 42L);
         ElectronicSignature unknownResult = signature("RESULT", 999_998L);
 
         List<Long> byLabNumber = search(ACCESSION.substring(0, 6).toLowerCase());
-        assertTrue(byLabNumber.containsAll(List.of(result.getId(), batch.getId())));
+        assertTrue(byLabNumber.containsAll(List.of(result.getId(), batch.getId(), single.getId())));
         assertFalse(byLabNumber.contains(qcResult.getId()));
         assertFalse(byLabNumber.contains(unknownResult.getId()));
 

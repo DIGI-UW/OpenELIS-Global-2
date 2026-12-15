@@ -59,6 +59,16 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
     List<ElectronicSignature> getSignaturesForRecord(String recordType, Long recordId);
 
     /**
+     * The validator signatures on a result: signed for that result alone
+     * (VALIDATION), or for a batch released together whose record names it
+     * (VALIDATION_BATCH).
+     *
+     * @param analysisId ID of the result's analysis
+     * @return list of signatures ordered chronologically
+     */
+    List<ElectronicSignature> getValidationSignatures(Long analysisId);
+
+    /**
      * Get all signatures by a specific user.
      *
      * @param userId user ID

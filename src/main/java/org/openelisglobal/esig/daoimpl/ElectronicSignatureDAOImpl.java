@@ -51,6 +51,23 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
     }
 
     @Override
+    public List<ElectronicSignature> getSignaturesByRecord(Collection<String> recordTypes, Long recordId)
+            throws LIMSRuntimeException {
+        try {
+            String sql = "FROM ElectronicSignature e WHERE e.recordType IN (:recordTypes) "
+                    + "AND e.recordId = :recordId ORDER BY e.signedAt ASC";
+            Query<ElectronicSignature> query = entityManager.unwrap(Session.class).createQuery(sql,
+                    ElectronicSignature.class);
+            query.setParameterList("recordTypes", recordTypes);
+            query.setParameter("recordId", recordId);
+            return query.list();
+        } catch (HibernateException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in getSignaturesByRecord()", e);
+        }
+    }
+
+    @Override
 
     public List<ElectronicSignature> getSignaturesBySigner(Long signerId) throws LIMSRuntimeException {
         try {
@@ -134,7 +151,7 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
      * signed off under the signature (the rest of a batch).
      */
     private static final String COVERS_A_MATCHING_RESULT = "(e.recordType IN ('RESULT', 'ANALYSIS',"
-            + " 'VALIDATION_BATCH') AND (EXISTS (SELECT a.id FROM Analysis a WHERE a.id = e.recordId AND "
+            + " 'VALIDATION', 'VALIDATION_BATCH') AND (EXISTS (SELECT a.id FROM Analysis a WHERE a.id = e.recordId AND "
             + resultMatches("a") + ") OR e.id IN (SELECT so.electronicSignatureId FROM AnalysisReviewSignOff so,"
             + " Analysis sa WHERE sa.id = so.analysisId AND " + resultMatches("sa") + ")))";
 

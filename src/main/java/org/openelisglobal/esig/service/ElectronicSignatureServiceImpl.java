@@ -89,16 +89,23 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
     // ========================
 
     private static final java.util.Set<String> VALID_RECORD_TYPES = java.util.Set.of("RESULT", "RESULT_BATCH",
-            "ANALYSIS", "VALIDATION_BATCH", "QC_RESULT", "REPORT");
+            "ANALYSIS", "VALIDATION", "VALIDATION_BATCH", "QC_RESULT", "REPORT");
 
     /** Record types whose record id is an analysis id. */
-    private static final Set<String> ANALYSIS_RECORD_TYPES = Set.of("RESULT", "ANALYSIS", "VALIDATION_BATCH");
+    private static final Set<String> ANALYSIS_RECORD_TYPES = Set.of("RESULT", "ANALYSIS", "VALIDATION",
+            "VALIDATION_BATCH");
 
     /**
      * Signed once for every result released together; record_id holds only the
      * first, so without sign-offs the batch is named by its order alone.
      */
     private static final Set<String> BATCH_RECORD_TYPES = Set.of("VALIDATION_BATCH");
+
+    /**
+     * A validator's signature: on one result (OGC-1754), or on a batch whose record
+     * names its first.
+     */
+    private static final List<String> VALIDATION_RECORD_TYPES = List.of("VALIDATION", "VALIDATION_BATCH");
 
     private static final int IN_LIST_CHUNK = 1000;
 
@@ -189,6 +196,12 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
     @Transactional(readOnly = true)
     public List<ElectronicSignature> getSignaturesForRecord(String recordType, Long recordId) {
         return electronicSignatureDAO.getSignaturesByRecord(recordType, recordId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ElectronicSignature> getValidationSignatures(Long analysisId) {
+        return electronicSignatureDAO.getSignaturesByRecord(VALIDATION_RECORD_TYPES, analysisId);
     }
 
     @Override

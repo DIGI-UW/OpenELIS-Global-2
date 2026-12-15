@@ -28,6 +28,16 @@ public interface ElectronicSignatureDAO extends BaseDAO<ElectronicSignature, Lon
     List<ElectronicSignature> getSignaturesByRecord(String recordType, Long recordId) throws LIMSRuntimeException;
 
     /**
+     * Get the signatures given on a record under any of the record types.
+     *
+     * @param recordTypes the types the record may be signed under
+     * @param recordId    primary key of the record
+     * @return list of signatures ordered by signed_at ascending
+     */
+    List<ElectronicSignature> getSignaturesByRecord(Collection<String> recordTypes, Long recordId)
+            throws LIMSRuntimeException;
+
+    /**
      * Get all signatures by a specific user.
      *
      * @param signerId user ID
