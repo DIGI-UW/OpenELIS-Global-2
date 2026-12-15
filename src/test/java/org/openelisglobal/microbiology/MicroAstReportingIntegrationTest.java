@@ -481,6 +481,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     public void aReferenceLaboratoryReasonReleasesTheCaseAndRecordsWhoWhenAndWhy() throws Exception {
         significantReadiness(isolate);
         var lab = referenceLab();
+        var before = new Timestamp(System.currentTimeMillis());
         var released = releases.releaseFinal(c.getId(), validator, List.of(),
                 reason(isolate, "REFERENCE_LAB", lab.getId(), null));
         assertEquals("FINAL_RELEASED", released.getFinalReleaseState());
@@ -488,7 +489,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 .filter(a -> "AST_NOT_PERFORMED_RECORDED".equals(a.getActivityType())).toList();
         assertEquals(1, recorded.size());
         assertEquals(validator, recorded.get(0).getPerformedBy());
-        assertNotNull(recorded.get(0).getOccurredAt());
+        assertFalse(recorded.get(0).getOccurredAt().before(before));
         var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(recorded.get(0).getStructuredData());
         assertEquals(isolate, data.get("isolateId").asText());
         assertEquals("REFERENCE_LAB", data.get("reason").asText());
@@ -557,17 +558,31 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    public void anAmendmentWithStillNoSusceptibilityPrintsTheStatementWithoutATable() {
+    public void anAmendmentAsksForTheReasonAgainAndPrintsTheNewStatementWithoutATable() {
         significantReadiness(isolate);
         releases.releaseFinal(c.getId(), validator, List.of(), reason(isolate, "NOT_REQUESTED", null, null));
-        amendments.openAmendment(c.getId(), "Corrected the specimen source", validator);
-        releases.releaseAmended(c.getId(), validator);
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+        amendments.openAmendment(c.getId(), "The isolate was referred", validator);
+        em.flush();
+        em.clear();
+        var amending = readiness.getReadiness(c.getId());
+        assertEquals(List.of("AST_RESULTS_MISSING"), amending.blockers);
+        assertEquals(new AstNotPerformed(isolate, "NOT_REQUESTED", null, null),
+                amending.astMissingIsolates.get(0).previous());
+        assertThrows(MicroReleaseBlockedException.class,
+                () -> releases.releaseAmended(c.getId(), validator, List.of(), List.of()));
+        releases.releaseAmended(c.getId(), validator, List.of(), reason(isolate, "REFERRED", null, null));
         em.flush();
         em.clear();
         var rows = MicroPatientReportRows.of(reports.preview(c.getId()));
-        assertTrue(rows.stream().anyMatch(
-                r -> "Susceptibility testing not performed in this laboratory: not requested.".equals(r.getText())));
+        assertEquals(
+                List.of("Susceptibility testing not performed in this laboratory: isolate referred for"
+                        + " susceptibility testing."),
+                rows.stream().map(r -> r.getText())
+                        .filter(text -> text != null && text.startsWith("Susceptibility testing not performed"))
+                        .toList());
         assertEquals(0, rows.stream().filter(r -> r.isGrid()).count());
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
     }
 
     @Test

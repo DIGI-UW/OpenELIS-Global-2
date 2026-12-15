@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
+import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm;
 import org.openelisglobal.microbiology.valueholder.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,17 +54,21 @@ public class MicroAstReportChoiceService {
         return ids;
     }
 
-    public Map<String, String> getAstNotPerformedStatements(String caseId) {
-        Map<String, String> statements = new HashMap<>();
+    public record AstNotPerformedRecord(MicroReportReleaseRequestForm.AstNotPerformed reason, String statement) {
+    }
+
+    public Map<String, AstNotPerformedRecord> getAstNotPerformed(String caseId) {
+        Map<String, AstNotPerformedRecord> latest = new HashMap<>();
         for (var activity : activities.getByCaseId(caseId))
             if (MicroCaseActivityType.AST_NOT_PERFORMED_RECORDED.name().equals(activity.getActivityType()))
                 try {
-                    statements.put(JSON.readTree(activity.getStructuredData()).get("isolateId").asText(),
-                            activity.getNote());
+                    var reason = JSON.readValue(activity.getStructuredData(),
+                            MicroReportReleaseRequestForm.AstNotPerformed.class);
+                    latest.put(reason.isolateId(), new AstNotPerformedRecord(reason, activity.getNote()));
                 } catch (JsonProcessingException error) {
                     throw new IllegalStateException(error);
                 }
-        return statements;
+        return latest;
     }
 
     public List<MicroAstReading> getSelectedReadings(String isolateId) {

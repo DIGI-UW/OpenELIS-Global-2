@@ -46,11 +46,14 @@ it("asks to confirm release when validated AST results are not selected for repo
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() =>
-    expect(service.releaseReport).toHaveBeenCalledWith("c1", "final", []),
+    expect(service.releaseReport).toHaveBeenCalledWith("c1", "final", [], []),
   );
 });
 
-const reasonDialog = (releaseReport) => {
+const reasonDialog = (
+  releaseReport,
+  isolate = { id: "i1", label: "ISO-1" },
+) => {
   const service = {
     getReport: vi.fn().mockResolvedValue({ validatedResults: 0 }),
     getReportVersions: vi.fn().mockResolvedValue([]),
@@ -68,7 +71,7 @@ const reasonDialog = (releaseReport) => {
           finalReleaseReady: false,
           releasableWithReason: true,
           blockers: ["AST_RESULTS_MISSING"],
-          astMissingIsolates: [{ id: "i1", label: "ISO-1" }],
+          astMissingIsolates: [isolate],
         }}
       />
     </IntlProvider>,
@@ -78,6 +81,37 @@ const reasonDialog = (releaseReport) => {
   fireEvent.click(final);
   return service;
 };
+
+it("offers the reason recorded at the last release", async () => {
+  const previous = {
+    isolateId: "i1",
+    reason: "REFERRED",
+    organizationId: null,
+    note: null,
+  };
+  const service = reasonDialog(vi.fn().mockResolvedValue({}), {
+    id: "i1",
+    label: "ISO-1",
+    previous,
+  });
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByLabelText(/no susceptibility result for ISO-1/),
+  ).toHaveValue("REFERRED");
+  const confirm = await within(dialog).findByRole("button", {
+    name: messages["microbiology.release.final.confirm"],
+  });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "final",
+      [],
+      [previous],
+    ),
+  );
+});
 
 it("releases a significant isolate without AST once a complete reason is given", async () => {
   const service = reasonDialog(vi.fn().mockResolvedValue({}));

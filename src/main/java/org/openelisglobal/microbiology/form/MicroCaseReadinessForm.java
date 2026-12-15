@@ -18,6 +18,6 @@ public class MicroCaseReadinessForm {
     public boolean releasableWithReason;
     public List<MissingIsolate> astMissingIsolates = new ArrayList<>();
 
-    public record MissingIsolate(String id, String label) {
+    public record MissingIsolate(String id, String label, MicroReportReleaseRequestForm.AstNotPerformed previous) {
     }
 }

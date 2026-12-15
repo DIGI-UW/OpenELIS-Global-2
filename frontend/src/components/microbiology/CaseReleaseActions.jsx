@@ -79,7 +79,13 @@ export default function CaseReleaseActions({
     setSummary(null);
     setConfirmIncoming(false);
     setConfirmUnselected(false);
-    setAstReasons({});
+    setAstReasons(
+      Object.fromEntries(
+        astMissing
+          .filter((isolate) => isolate.previous)
+          .map((isolate) => [isolate.id, isolate.previous]),
+      ),
+    );
     setLabsFailed(false);
     setError(null);
     if (astMissing.length > 0)
@@ -109,9 +115,7 @@ export default function CaseReleaseActions({
         detail.id,
         type,
         type === "preliminary" ? [] : pendingIncomingIds,
-        ...(type !== "preliminary" && astMissing.length > 0
-          ? [astReasonPayload(astMissing, astReasons)]
-          : []),
+        type === "preliminary" ? [] : astReasonPayload(astMissing, astReasons),
       );
       await onReleased?.();
       return true;

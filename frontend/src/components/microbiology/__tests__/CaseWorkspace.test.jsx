@@ -734,7 +734,12 @@ describe("case bar", () => {
       await within(again).findByRole("button", { name: "Release final" }),
     );
     await waitFor(() =>
-      expect(service.releaseReport).toHaveBeenCalledWith("case-1", "final", []),
+      expect(service.releaseReport).toHaveBeenCalledWith(
+        "case-1",
+        "final",
+        [],
+        [],
+      ),
     );
     await waitFor(() => expect(service.getCase).toHaveBeenCalledTimes(2));
   });
@@ -752,6 +757,7 @@ describe("case bar", () => {
       expect(service.releaseReport).toHaveBeenCalledWith(
         "case-1",
         "preliminary",
+        [],
         [],
       ),
     );

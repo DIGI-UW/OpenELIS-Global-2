@@ -72,13 +72,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     @Override
     @Transactional
     public MicroCase releaseFinal(String caseId, String performedBy) {
-        return releaseFinal(caseId, performedBy, java.util.List.of());
-    }
-
-    @Override
-    @Transactional
-    public MicroCase releaseFinal(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds) {
-        return releaseFinal(caseId, performedBy, confirmedIncomingIds, java.util.List.of());
+        return releaseFinal(caseId, performedBy, java.util.List.of(), java.util.List.of());
     }
 
     @Override
@@ -116,13 +110,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     @Override
     @Transactional
     public MicroCase releaseAmended(String caseId, String performedBy) {
-        return releaseAmended(caseId, performedBy, java.util.List.of());
-    }
-
-    @Override
-    @Transactional
-    public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds) {
-        return releaseAmended(caseId, performedBy, confirmedIncomingIds, java.util.List.of());
+        return releaseAmended(caseId, performedBy, java.util.List.of(), java.util.List.of());
     }
 
     @Override
@@ -185,11 +173,9 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             };
             if (statement == null || !missing.remove(entry.isolateId()))
                 throw new IllegalArgumentException("MICROBIOLOGY_AST_NOT_PERFORMED_INVALID");
-            var data = new java.util.LinkedHashMap<String, String>();
-            data.put("isolateId", entry.isolateId());
-            data.put("reason", entry.reason());
-            lab.filter(o -> "REFERENCE_LAB".equals(entry.reason()))
-                    .ifPresent(o -> data.put("organizationId", o.getId()));
+            var data = new MicroReportReleaseRequestForm.AstNotPerformed(entry.isolateId(), entry.reason(),
+                    "REFERENCE_LAB".equals(entry.reason()) ? entry.organizationId() : null,
+                    "OTHER".equals(entry.reason()) ? note : null);
             MicroCaseActivity activity = new MicroCaseActivity();
             activity.setCaseId(caseId);
             activity.setActivityType(MicroCaseActivityType.AST_NOT_PERFORMED_RECORDED.name());
@@ -203,7 +189,9 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             }
             activityDAO.insert(activity);
         }
-        return readinessService.getReadiness(caseId);
+        if (missing.isEmpty() && readiness.releasableWithReason)
+            readiness.finalReleaseReady = true;
+        return readiness;
     }
 
     private boolean hasOpenCriticalFollowUp(String caseId) {

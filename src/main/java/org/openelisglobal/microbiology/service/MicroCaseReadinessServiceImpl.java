@@ -9,6 +9,7 @@ import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
 import org.openelisglobal.microbiology.valueholder.MicroAstRunStatus;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroCaseFinalReleaseState;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunication;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunicationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
@@ -116,7 +117,9 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
             readiness.finalReleaseReady = false;
             readiness.blockers.add("CRITICAL_FOLLOW_UP_REQUIRED");
         }
-        var astNotPerformed = choices.getAstNotPerformedStatements(caseId);
+        var astNotPerformed = choices.getAstNotPerformed(caseId);
+        boolean amending = MicroCaseFinalReleaseState.AMENDMENT_IN_PROGRESS.name()
+                .equals(microCase.getFinalReleaseState());
         for (MicroIsolate isolate : isolates) {
             if (isolateWorkspace.mismatch(isolate) && isolate.getMismatchAcknowledgedAt() == null) {
                 readiness.finalReleaseReady = false;
@@ -146,13 +149,17 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
             if (unreviewedWork)
                 addBlocker(readiness, "AST_REVIEW_REQUIRED");
             if (MicroIsolateSignificance.CLINICALLY_SIGNIFICANT.name().equals(isolate.getSignificance())
-                    && choices.getChoices(isolate.getId()).isEmpty() && !astNotPerformed.containsKey(isolate.getId())) {
+                    && choices.getChoices(isolate.getId()).isEmpty()
+                    && (amending || !astNotPerformed.containsKey(isolate.getId()))) {
                 readiness.finalReleaseReady = false;
                 if (identified && activeRuns.isEmpty()) {
                     readiness.significantIsolatesAwaitingAstSetup++;
                     addBlocker(readiness, "AST_RESULTS_MISSING");
                     readiness.astMissingIsolates
-                            .add(new MicroCaseReadinessForm.MissingIsolate(isolate.getId(), isolate.getIsolateLabel()));
+                            .add(new MicroCaseReadinessForm.MissingIsolate(isolate.getId(), isolate.getIsolateLabel(),
+                                    astNotPerformed.containsKey(isolate.getId())
+                                            ? astNotPerformed.get(isolate.getId()).reason()
+                                            : null));
                 } else {
                     addBlocker(readiness, "AST_REVIEW_REQUIRED");
                 }
