@@ -167,7 +167,7 @@ Nothing exists — no export, no import, no `FileUploader` in the surface.
 - [x] T210 [P] Drag-and-drop reordering — not implemented; display order works via the move endpoint only, no drag handlers exist. Backend `moveToSortOrderPosition` (1-based, dense renumber) already supports it, so this is frontend-only — `sections/DisplayOrderSection.jsx`
 - [x] T211 [P] Domain filter must be a Carbon **`MultiSelect`** combining with other filters via AND. Shipped as a single-value `Select` — [LabUnitManagement.jsx:741](../../frontend/src/components/admin/labUnitManagement/LabUnitManagement.jsx#L741), with `unit.domain === domainFilter` at [:251](../../frontend/src/components/admin/labUnitManagement/LabUnitManagement.jsx#L251)
 - [x] T212 [P] Quick summary panel showing assignment counts (AC: Epic, List View)
-- [x] T213 Confirm "display order affects system-wide dropdowns and menus" end-to-end, not just within the admin list
+- [x] T213 Confirm "display order affects system-wide dropdowns and menus" end-to-end, not just within the admin list — verified backend path (`LabUnitManagementRestController.updateDisplayOrder` -> `TestSectionServiceImpl.moveToSortOrderPosition` -> `refreshLabUnitLists()` -> `DisplayListService` -> `TestSectionDAOImpl` `order by t.sortOrderInt` -> Results/Workplan endpoints) and mocked-API Workplan picker order preservation in `DisplayOrderSection.test.jsx` (live running-server check not run locally)
 
 ---
 

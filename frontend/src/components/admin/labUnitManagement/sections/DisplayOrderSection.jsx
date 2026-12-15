@@ -68,8 +68,9 @@ function DisplayOrderSection({ labUnitId }) {
         (status) => {
           setSaving(false);
           if (status === 200) {
+            // Keep the optimistic order on success so the table stays mounted
+            // and keyboard focus is preserved across consecutive moves.
             setSaved(true);
-            load();
           } else {
             setError(
               intl.formatMessage({
@@ -83,10 +84,6 @@ function DisplayOrderSection({ labUnitId }) {
     },
     [load, intl],
   );
-
-  const save = useCallback(() => {
-    persistPosition(labUnitId, position);
-  }, [labUnitId, position, persistPosition]);
 
   const applyReorder = useCallback(
     (fromIndex, toIndex) => {
@@ -117,6 +114,21 @@ function DisplayOrderSection({ labUnitId }) {
     },
     [saving, labUnits, labUnitId, persistPosition],
   );
+
+  const save = useCallback(() => {
+    const fromIndex = labUnits.findIndex(
+      (item) => String(item.id) === String(labUnitId),
+    );
+    const toIndex = Math.max(
+      0,
+      Math.min(Number(position) - 1, Math.max(labUnits.length - 1, 0)),
+    );
+    if (fromIndex >= 0 && fromIndex !== toIndex) {
+      applyReorder(fromIndex, toIndex);
+      return;
+    }
+    persistPosition(labUnitId, position);
+  }, [labUnitId, position, labUnits, applyReorder, persistPosition]);
 
   const move = useCallback(
     (index, direction) => {

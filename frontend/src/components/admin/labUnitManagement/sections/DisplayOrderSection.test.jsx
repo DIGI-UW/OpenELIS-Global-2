@@ -139,10 +139,15 @@ describe("LabUnitManagement DisplayOrderSection (T210 & T213)", () => {
     expect(unchangedRows[3]).toHaveTextContent("Microbiology");
   });
 
-  test("reorders via accessible Move Up and Move Down buttons", async () => {
+  test("reorders via accessible Move Up and Move Down buttons without reloading or unmounting the table", async () => {
+    let resolveSave;
+    putToOpenElisServer.mockImplementation((_url, _body, callback) => {
+      resolveSave = () => callback(200);
+    });
     const user = userEvent.setup();
     renderSection("20");
     await screen.findByText("Hematology");
+    expect(getFromOpenElisServer).toHaveBeenCalledTimes(1);
 
     const moveUpButtons = screen.getAllByRole("button", {
       name: /Move up/i,
@@ -154,20 +159,38 @@ describe("LabUnitManagement DisplayOrderSection (T210 & T213)", () => {
     expect(moveUpButtons[0]).toBeDisabled();
     expect(moveDownButtons[2]).toBeDisabled();
 
-    // Move Biochemistry (row 1) up to position 1
-    await user.click(moveUpButtons[1]);
+    // Move Microbiology (row index 2) up to position 2 so Move Up stays enabled
+    const moveUpMicrobiology = moveUpButtons[2];
+    moveUpMicrobiology.focus();
+    await user.click(moveUpMicrobiology);
+
+    expect(
+      screen.queryByText(messages["label.labUnit.displayOrder.loading"]),
+    ).not.toBeInTheDocument();
+
+    resolveSave();
 
     await waitFor(() =>
       expect(putToOpenElisServer).toHaveBeenCalledWith(
-        "/rest/lab-units-management/20/display-order",
-        JSON.stringify({ position: 1 }),
+        "/rest/lab-units-management/30/display-order",
+        JSON.stringify({ position: 2 }),
         expect.any(Function),
       ),
     );
+    expect(
+      await screen.findByText(messages["label.labUnit.displayOrder.saved"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["label.labUnit.displayOrder.loading"]),
+    ).not.toBeInTheDocument();
+    // Should keep optimistic order on success without calling load() again
+    expect(getFromOpenElisServer).toHaveBeenCalledTimes(1);
+    expect(moveUpMicrobiology).toHaveFocus();
 
     const updatedRows = screen.getAllByRole("row");
-    expect(updatedRows[1]).toHaveTextContent("Biochemistry");
-    expect(updatedRows[2]).toHaveTextContent("Hematology");
+    expect(updatedRows[1]).toHaveTextContent("Hematology");
+    expect(updatedRows[2]).toHaveTextContent("Microbiology");
+    expect(updatedRows[3]).toHaveTextContent("Biochemistry");
   });
 
   test("reloads server order and displays error notification when save fails", async () => {
@@ -191,7 +214,7 @@ describe("LabUnitManagement DisplayOrderSection (T210 & T213)", () => {
     expect(rows[2]).toHaveTextContent("Biochemistry");
   });
 
-  test("supports direct position input save and propagates updated order to downstream workplan picker (T213)", async () => {
+  test("supports direct position input save and verifies downstream workplan picker preserves the returned order (mocked API, T213)", async () => {
     const user = userEvent.setup();
     renderSection("20");
     await screen.findByText("Hematology");
@@ -213,9 +236,13 @@ describe("LabUnitManagement DisplayOrderSection (T210 & T213)", () => {
         expect.any(Function),
       ),
     );
+    const updatedRows = screen.getAllByRole("row");
+    expect(updatedRows[1]).toHaveTextContent("Biochemistry");
+    expect(updatedRows[2]).toHaveTextContent("Hematology");
 
-    // Downstream Workplan lab unit selector reads /rest/user-test-sections/Results
-    // and presents the active lab units in the updated display order.
+    // Downstream Workplan lab unit selector reads /rest/user-test-sections/Results.
+    // Here getFromOpenElisServer reads the mocked updated list to verify client-side
+    // order preservation (real persistence & DisplayListService refresh happen on backend).
     render(
       <IntlProvider locale="en" messages={messages}>
         <TestSectionSelectForm value={vi.fn()} title="Workplan Unit" />
