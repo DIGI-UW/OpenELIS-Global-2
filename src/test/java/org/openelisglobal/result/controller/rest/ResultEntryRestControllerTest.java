@@ -3,6 +3,7 @@ package org.openelisglobal.result.controller.rest;
 import static org.hamcrest.CoreMatchers.everyItem;
 import static org.hamcrest.CoreMatchers.hasItem;
 import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -1674,18 +1675,98 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         assertEquals(valueBefore, resultService.get("3").getValue());
     }
 
+    private static final String RESULTED_IN_CASE_REFUSAL = "This test is resulted in its microbiology case."
+            + " Open the case to record it.";
+
+    @Test
+    public void save_ofTheCultureTestOfAnOpenMicrobiologyCase_isRefusedWithAMessage() throws Exception {
+        String valueBefore = resultService.get("3").getValue();
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.error").value(RESULTED_IN_CASE_REFUSAL));
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    @Test
+    public void bulkSave_ofTheCultureTestOfAnOpenMicrobiologyCase_isRefusedWithAMessage() throws Exception {
+        String valueBefore = resultService.get("3").getValue();
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        List<List<TestResultItem>> pages = new ArrayList<>();
+        pages.add(new ArrayList<>(List.of(new TestResultItem())));
+        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
+        String item = single.substring("{\"testResult\":".length(), single.length() - 1);
+        try {
+            mockMvc.perform(post("/rest/LogbookResults").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"testResult\":[" + item + "],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}")
+                    .session(session)).andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.error").value(RESULTED_IN_CASE_REFUSAL));
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    @Test
+    public void save_ofADirectTestOfAnOpenMicrobiologyCase_isStillAccepted() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.DIRECT, "NOT_READY");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                    .andExpect(status().isOk());
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    @Test
+    public void worklist_namesTheCaseThatResultsACultureTest() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        try {
+            loadWorklistFor12345().andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult[?(@.analysisId == '1')].microbiologyCaseId", hasItem(caseId)));
+        } finally {
+            reset(webApplicationContext.getBean(DisplayListService.class));
+            removeCase(caseId);
+        }
+    }
+
+    @Test
+    public void worklist_namesNoCaseForADirectTest() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.DIRECT, "NOT_READY");
+        try {
+            loadWorklistFor12345().andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult[?(@.analysisId == '1')].analysisId", hasItem("1"))).andExpect(
+                            jsonPath("$.testResult[?(@.analysisId == '1')].microbiologyCaseId", not(hasItem(caseId))));
+        } finally {
+            reset(webApplicationContext.getBean(DisplayListService.class));
+            removeCase(caseId);
+        }
+    }
+
     private String releasedCaseLinkedTo(String analysisId) {
+        return caseLinkedTo(analysisId, MicroCaseRole.DIRECT, "FINAL_RELEASED");
+    }
+
+    private String caseLinkedTo(String analysisId, MicroCaseRole role, String finalReleaseState) {
         MicroCase microCase = new MicroCase();
         microCase.setSampleId("1");
         microCase.setSampleItemId("601");
         microCase.setLabUnitId("1");
         microCase.setCreatedBy("1");
-        microCase.setFinalReleaseState("FINAL_RELEASED");
+        microCase.setFinalReleaseState(finalReleaseState);
         microCases.insert(microCase);
         MicroCaseAnalysis link = new MicroCaseAnalysis();
         link.setCaseId(microCase.getId());
         link.setAnalysisId(analysisId);
-        link.setCaseRole(MicroCaseRole.DIRECT);
+        link.setCaseRole(role);
         link.setPlacement("INITIAL");
         microCaseAnalyses.insert(link);
         return microCase.getId();
