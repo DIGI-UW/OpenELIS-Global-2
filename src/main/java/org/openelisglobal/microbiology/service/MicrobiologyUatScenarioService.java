@@ -21,6 +21,7 @@ import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.inventory.service.InventoryItemService;
 import org.openelisglobal.inventory.service.InventoryLotService;
 import org.openelisglobal.inventory.service.InventoryManagementService;
@@ -248,6 +249,8 @@ public class MicrobiologyUatScenarioService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.observationhistory.service.ObservationHistoryService environmentalObservations;
     @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
+    @org.springframework.beans.factory.annotation.Autowired
     private MicroOrderRoutingService environmentalRouting;
 
     @Transactional
@@ -301,8 +304,7 @@ public class MicrobiologyUatScenarioService {
             sampleItem.setLocationDetails("Outlet tap " + suffix);
             sampleItem = sampleItemService.update(sampleItem);
             var types = org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType.class;
-            for (var entry : java.util.Map.of("ENV_CONTACT_PERSON", "M8 requester", "ENV_CONTACT_PHONE",
-                    "+1-202-555-0100", "ENV_SAMPLING_SITE_ID", site.getId().toString()).entrySet()) {
+            for (var entry : java.util.Map.of("ENV_SAMPLING_SITE_ID", site.getId().toString()).entrySet()) {
                 var type = java.lang.Enum.valueOf(types, entry.getKey());
                 if (environmentalObservations.getObservationForSample(type, sample.getId()) != null)
                     continue;
@@ -313,6 +315,20 @@ public class MicrobiologyUatScenarioService {
                 observation.setValue(entry.getValue());
                 observation.setSysUserId(performedBy);
                 environmentalObservations.insert(observation);
+            }
+            long requestorType = TableIdService.getInstance().REQUESTOR_CONTACT_REQUESTER_TYPE_ID;
+            if (sampleService.getPersonRequester(sample, requestorType) == null) {
+                var requester = new Person();
+                requester.setFirstName("M8");
+                requester.setLastName("requester");
+                requester.setWorkPhone("+1-202-555-0100");
+                requester.setSysUserId(performedBy);
+                var link = new org.openelisglobal.requester.valueholder.SampleRequester();
+                link.setSampleId(Long.parseLong(sample.getId()));
+                link.setRequesterId(personService.insert(requester));
+                link.setRequesterTypeId(requestorType);
+                link.setSysUserId(performedBy);
+                sampleRequesters.insert(link);
             }
         }
         AstReferenceData astReferenceData = AST_REPORTING_SCENARIO.equals(scenario)
