@@ -323,6 +323,47 @@ describe("module menu entries", () => {
   });
 });
 
+describe("an entry without a page (OGC-1738)", () => {
+  const renderUnavailable = (toolTipKey) =>
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages} onError={() => {}}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_report_microbiology_classic",
+                    displayKey: "banner.menu.microbiology_classic",
+                    toolTipKey,
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+  it("says why it is unavailable when its hint has text", () => {
+    renderUnavailable("reporting.design.pending");
+    const entry = document.getElementById(
+      "menu_report_microbiology_classic_nav",
+    );
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    expect(entry).toHaveTextContent("Classic BacteriologyNot yet connected");
+  });
+
+  it("never shows a hint key that has no text", () => {
+    renderUnavailable("tooltip.bannner.menu.microbiology_classic");
+    const entry = document.getElementById(
+      "menu_report_microbiology_classic_nav",
+    );
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    expect(entry).toHaveTextContent(/^Classic Bacteriology$/);
+  });
+});
+
 describe("section boundary styling (#4817)", () => {
   it("renders a divider before a top-level menu item that immediately follows a section heading", () => {
     const { container } = render(
