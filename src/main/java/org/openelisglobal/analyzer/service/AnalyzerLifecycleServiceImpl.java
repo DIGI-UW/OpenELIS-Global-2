@@ -87,7 +87,8 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         }
         // A failed local save or compensation can leave Bridge reception running.
         // Refuse retirement/deletion unless the authoritative runtime confirms a stop.
-        var connection = bridgeClient.getConnection(analyzer.getBridgeConnectionId());
+        var connection = (analyzer.getBridgeId() == null ? bridgeClient : bridgeClient.remote(analyzer.getBridgeId()))
+                .getConnection(analyzer.getBridgeConnectionId());
         if (connection == null || !"INACTIVE".equals(connection.path("actualRuntimeState").asText())) {
             throw new AnalyzerRequestException("analyzer.lifecycle.error.running",
                     "Deactivate the analyzer before retiring it");

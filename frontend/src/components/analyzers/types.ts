@@ -78,6 +78,7 @@ export interface Analyzer {
   profileId?: string | null;
   profileRevision?: number | null;
   profileFingerprint?: string | null;
+  bridgeId?: string | null;
   bridgeConnectionId?: string | null;
   heldResultCount?: number;
   connected?: boolean;

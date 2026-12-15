@@ -243,11 +243,21 @@ const AnalyzerConnectionSetup = ({
     const controller = new AbortController();
     getAnalyzerDeliveryIssues((response) => {
       setSenders(
-        receivedSenders(response?.data?.rows, candidate?.bridgeConnectionId),
+        receivedSenders(
+          response?.data?.rows?.filter(
+            (row) => (row.bridgeId ?? null) === (candidate?.bridgeId ?? null),
+          ),
+          candidate?.bridgeConnectionId,
+        ),
       );
     }, controller.signal);
     return () => controller.abort();
-  }, [asksForSender, candidate?.bridgeConnectionId, onContinue]);
+  }, [
+    asksForSender,
+    candidate?.bridgeConnectionId,
+    candidate?.bridgeId,
+    onContinue,
+  ]);
 
   const submitting = action !== null;
   // A connection the Bridge could not restart is not running, so an analyzer
@@ -597,6 +607,7 @@ const AnalyzerConnectionSetup = ({
         settings.connectionRole === "SERVER" &&
         protocol && (
           <AnalyzerReceivedSources
+            bridgeId={candidate?.bridgeId}
             protocol={protocol}
             busy={submitting}
             onAdopt={startReception}

@@ -84,6 +84,7 @@ export interface AnalyzerLabUnit {
 }
 
 export interface AnalyzerInstancePayload extends JsonObject {
+  bridgeId?: string;
   name?: string;
   profileId?: string;
   profileRevision?: number;
@@ -416,6 +417,42 @@ export type BridgePairingResponse = BridgePairingStatus & {
   errorKey?: string;
   status?: number;
 };
+
+export interface RemoteBridge {
+  id: string;
+  name: string;
+  url: string;
+  fingerprint: string;
+}
+
+const remotesUrl = "/rest/analyzer/bridge-pairing/remotes";
+
+export const getRemoteBridges = (
+  callback: DataCallback<RemoteBridge[] | undefined>,
+  signal: AbortSignal,
+) => getFromOpenElisServer(remotesUrl, callback, signal);
+
+export const getRemoteBridgeStatus = (
+  id: string,
+  callback: DataCallback<BridgePairingStatus | undefined>,
+  signal: AbortSignal,
+) =>
+  getFromOpenElisServer(
+    remotesUrl + "/" + encodeURIComponent(id),
+    callback,
+    signal,
+  );
+
+type RemoteResponse = RemoteBridge & { errorKey?: string };
+export const pairRemoteBridge = (
+  request: Omit<RemoteBridge, "id"> & { id?: string; code: string },
+  callback: (response: RemoteResponse | undefined) => void,
+) =>
+  postToOpenElisServerJsonResponse<RemoteResponse>(
+    remotesUrl,
+    JSON.stringify(request),
+    callback,
+  );
 
 export const getBridgePairing = (
   callback: DataCallback<BridgePairingStatus | undefined>,
@@ -804,8 +841,10 @@ export const createField = (
 export const getAnalyzerTypeCatalog = (
   callback: DataCallback<AnalyzerTypeCatalog | undefined>,
   signal: AbortSignal | null = null,
+  bridgeId?: string,
 ) => {
-  getFromOpenElisServer("/rest/analyzer-types", callback, signal);
+  const suffix = bridgeId ? "?bridgeId=" + encodeURIComponent(bridgeId) : "";
+  getFromOpenElisServer("/rest/analyzer-types" + suffix, callback, signal);
 };
 
 export const getAnalyzerTypeRevision = (

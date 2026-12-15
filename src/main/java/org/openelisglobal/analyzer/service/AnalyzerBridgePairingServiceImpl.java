@@ -89,7 +89,7 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
         return new Status(bridgeUrl, paired, paired ? record.get().getBridgeCertificateSha256() : null,
                 clientFingerprint, paired ? record.get().getPairedAt().toInstant() : null,
                 !certificateFile.isEmpty() && !configuredCode.isEmpty() && !configuredCodeRefused && keyReadable,
-                paired && !bridgeUrl.isEmpty() ? checkPin(record.get()).orElse(null) : null, keyReadable,
+                paired && !bridgeUrl.isEmpty() ? checkPin(record.get(), bridgeUrl).orElse(null) : null, keyReadable,
                 !certificateFile.isEmpty());
     }
 
@@ -104,28 +104,122 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
         return pairVerified(code.trim(), expectedFingerprint(fingerprint), sysUserId);
     }
 
+    @Override
+    public java.util.List<Remote> remotes() {
+        return dao.findRemotes().stream().map(this::remote).toList();
+    }
+
+    private Remote remote(AnalyzerBridgePairing row) {
+        return new Remote(row.getId(), row.getBridgeName(), row.getBridgeUrl(), row.getBridgeCertificateSha256());
+    }
+
+    private AnalyzerBridgePairing requireRemote(String id) {
+        if (id == null || !id.matches("[1-9][0-9]{0,9}")) {
+            throw new BridgePairingException("analyzer.bridgePairing.error.notConfigured");
+        }
+        return dao.findRemote(id)
+                .orElseThrow(() -> new BridgePairingException("analyzer.bridgePairing.error.notConfigured"));
+    }
+
+    @Override
+    public Status remoteStatus(String id) {
+        AnalyzerBridgePairing row = requireRemote(id);
+        boolean readable = readableIdentity(row).isPresent();
+        return new Status(row.getBridgeUrl(), readable, row.getBridgeCertificateSha256(), clientFingerprint(row),
+                row.getPairedAt().toInstant(), false, readable ? checkPin(row, row.getBridgeUrl()).orElse(null) : null,
+                readable, false);
+    }
+
+    @Override
+    public Destination destination(String id) {
+        AnalyzerBridgePairing row = requireRemote(id);
+        return new Destination(row.getBridgeUrl(), credentials(Optional.of(row))
+                .orElseThrow(() -> new BridgePairingException("analyzer.bridgePairing.error.identity")));
+    }
+
+    @Override
+    public boolean ownsConnection(String bridgeId, String certificateSha256) {
+        if (certificateSha256 == null)
+            return false;
+        return (bridgeId == null ? dao.findCurrent() : dao.findRemote(bridgeId))
+                .map(AnalyzerBridgePairing::getBridgeCertificateSha256).filter(certificateSha256::equals).isPresent();
+    }
+
+    @Override
+    public synchronized Remote pairRemote(String id, String name, String url, String code, String fingerprint,
+            String actor) {
+        String label = name == null ? "" : name.trim();
+        String address = url == null ? "" : url.trim().replaceAll("/+$", "");
+        URI target;
+        try {
+            target = URI.create(address);
+        } catch (IllegalArgumentException badUrl) {
+            throw new BridgePairingException("analyzer.bridgePairing.error.invalidRemote");
+        }
+        if (label.isBlank() || label.length() > 100 || address.length() > 512
+                || !"https".equalsIgnoreCase(target.getScheme()) || target.getHost() == null
+                || target.getUserInfo() != null || !target.getPath().isEmpty() || target.getQuery() != null
+                || target.getFragment() != null || target.getPort() == 0 || target.getPort() > 65535) {
+            throw new BridgePairingException("analyzer.bridgePairing.error.invalidRemote");
+        }
+        if (code == null || code.isBlank())
+            throw new BridgePairingException("analyzer.bridgePairing.error.codeRequired");
+        String pin = parseFingerprint(fingerprint);
+        if (address.equalsIgnoreCase(bridgeUrl)
+                || dao.findCurrent().filter(p -> pin.equals(p.getBridgeCertificateSha256())).isPresent()
+                || remotes().stream().anyMatch(other -> !other.id().equals(id) && (label.equalsIgnoreCase(other.name())
+                        || address.equalsIgnoreCase(other.url()) || pin.equals(other.fingerprint())))) {
+            throw new BridgePairingException("analyzer.bridgePairing.error.duplicateRemote");
+        }
+        AnalyzerBridgePairing row = id == null ? new AnalyzerBridgePairing() : requireRemote(id);
+        BridgeTls.Identity client = id == null ? newIdentity() : readableIdentity(row).orElseGet(this::newIdentity);
+        X509Certificate served = requestPairing(client, code.trim(), pin, address);
+        store(row, client);
+        row.setBridgeName(label);
+        savePairing(row, served, address, pin, actor);
+        if (id == null) {
+            String inserted = dao.insert(row);
+            if (row.getId() == null)
+                row.setId(inserted);
+        } else {
+            dao.update(row);
+        }
+        pairedBridge = null;
+        LogEvent.logInfo(getClass().getSimpleName(), "pairRemote",
+                "Paired remote Bridge " + row.getId() + " by user " + actor);
+        return remote(row);
+    }
+
+    private void savePairing(AnalyzerBridgePairing row, X509Certificate served, String address, String fingerprint,
+            String actor) {
+        try {
+            row.setBridgeCertificate(BridgeTls.pem(served));
+        } catch (CertificateException e) {
+            throw new BridgePairingException("analyzer.bridgePairing.error.invalidAnswer", e);
+        }
+        row.setBridgeUrl(address);
+        row.setBridgeCertificateSha256(fingerprint);
+        row.setPairedAt(Timestamp.from(Instant.now()));
+        row.setPairedBy(actor);
+    }
+
     private Status pairVerified(String code, String expected, String sysUserId) {
         if (!"https".equalsIgnoreCase(URI.create(bridgeUrl).getScheme())) {
             throw new BridgePairingException("analyzer.bridgePairing.error.notConfigured");
         }
+        if (dao.findByFingerprint(expected).filter(p -> p.getBridgeName() != null).isPresent()) {
+            throw new BridgePairingException("analyzer.bridgePairing.error.duplicateRemote");
+        }
         AnalyzerBridgePairing record = identity();
         Optional<BridgeTls.Identity> readable = readableIdentity(record);
         BridgeTls.Identity client = readable.isPresent() ? readable.get() : newIdentity();
-        X509Certificate served = requestPairing(client, code, expected);
-        try {
-            record.setBridgeCertificate(BridgeTls.pem(served));
-        } catch (CertificateException e) {
-            throw new BridgePairingException("analyzer.bridgePairing.error.invalidAnswer", e);
-        }
+        X509Certificate served = requestPairing(client, code, expected, bridgeUrl);
         if (readable.isEmpty()) {
             store(record, client);
             LogEvent.logWarn(getClass().getSimpleName(), "pair",
                     "Replaced the Analyzer Bridge client key this installation could not read with a new one.");
         }
-        record.setBridgeUrl(bridgeUrl);
-        record.setBridgeCertificateSha256(expected);
-        record.setPairedAt(Timestamp.from(Instant.now()));
-        record.setPairedBy(sysUserId);
+        savePairing(record, served, bridgeUrl, expected, sysUserId);
         dao.update(record);
         pairedBridge = null;
         LogEvent.logInfo(getClass().getSimpleName(), "pair",
@@ -141,6 +235,10 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
                 throw new BridgePairingException("analyzer.bridgePairing.error.bundledCertificate", e);
             }
         }
+        return parseFingerprint(entered);
+    }
+
+    private static String parseFingerprint(String entered) {
         String value = entered == null ? "" : entered.trim();
         if (!value.matches("(?i)([0-9a-f]{64}|([0-9a-f]{2}:){31}[0-9a-f]{2})")) {
             throw new BridgePairingException("analyzer.bridgePairing.error.fingerprintRequired");
@@ -150,7 +248,10 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
 
     @Override
     public Optional<PairedBridge> getPairedBridge() {
-        Optional<AnalyzerBridgePairing> record = dao.findCurrent().filter(r -> r.getBridgeCertificateSha256() != null);
+        return credentials(dao.findCurrent().filter(r -> r.getBridgeCertificateSha256() != null));
+    }
+
+    private Optional<PairedBridge> credentials(Optional<AnalyzerBridgePairing> record) {
         if (record.isEmpty()) {
             pairedBridge = null;
             return Optional.empty();
@@ -186,11 +287,9 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
             return false;
         }
         String pinned = dao.findCurrent().map(AnalyzerBridgePairing::getBridgeCertificateSha256).orElse(null);
-        if (pinned == null) {
-            return false;
-        }
         try {
-            return pinned.equalsIgnoreCase(BridgeTls.sha256(certificate));
+            String fingerprint = BridgeTls.sha256(certificate);
+            return fingerprint.equalsIgnoreCase(pinned) || dao.findByFingerprint(fingerprint).isPresent();
         } catch (CertificateException e) {
             return false;
         }
@@ -205,7 +304,7 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
         }
         Optional<AnalyzerBridgePairing> pinned = dao.findCurrent().filter(r -> r.getBridgeCertificateSha256() != null);
         if (pinned.isPresent()) {
-            Optional<PinCheck> check = checkPin(pinned.get());
+            Optional<PinCheck> check = checkPin(pinned.get(), bridgeUrl);
             if (check.orElse(null) != PinCheck.BRIDGE_UNPAIRED) {
                 return;
             }
@@ -236,7 +335,7 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
      * address in time (refused, unknown host, or no answer before the timeout),
      * empty when the answer cannot be read.
      */
-    private Optional<PinCheck> checkPin(AnalyzerBridgePairing record) {
+    private Optional<PinCheck> checkPin(AnalyzerBridgePairing record, String bridgeUrl) {
         if (!"https".equalsIgnoreCase(URI.create(bridgeUrl).getScheme())) {
             return Optional.empty();
         }
@@ -269,7 +368,8 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
         }
     }
 
-    private X509Certificate requestPairing(BridgeTls.Identity identity, String code, String expected) {
+    private X509Certificate requestPairing(BridgeTls.Identity identity, String code, String expected,
+            String bridgeUrl) {
         HttpResponse<String> response;
         try {
             HttpClient client = HttpClient.newBuilder().connectTimeout(TIMEOUT)

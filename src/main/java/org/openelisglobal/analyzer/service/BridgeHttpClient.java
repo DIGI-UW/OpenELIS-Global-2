@@ -26,8 +26,28 @@ public class BridgeHttpClient {
     private HttpClient client;
     private String clientFingerprint;
 
+    private final AnalyzerBridgePairingService.Destination target;
+
+    @org.springframework.beans.factory.annotation.Autowired
     public BridgeHttpClient(AnalyzerBridgePairingService pairing) {
+        this(pairing, null);
+    }
+
+    private BridgeHttpClient(AnalyzerBridgePairingService pairing, AnalyzerBridgePairingService.Destination target) {
+        this.target = target;
         this.pairing = pairing;
+    }
+
+    public java.util.List<AnalyzerBridgePairingService.Remote> remotes() {
+        return pairing.remotes();
+    }
+
+    public BridgeHttpClient remote(String id) {
+        return new BridgeHttpClient(pairing, pairing.destination(id));
+    }
+
+    String remoteUrl() {
+        return target.url();
     }
 
     /** Status + body of a bridge call. Callers interpret the body themselves. */
@@ -96,6 +116,12 @@ public class BridgeHttpClient {
     }
 
     private synchronized HttpClient client() throws BridgeNotPairedException {
+        if (target != null) {
+            if (client == null)
+                client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT)
+                        .sslContext(target.credentials().sslContext()).build();
+            return client;
+        }
         Optional<AnalyzerBridgePairingService.PairedBridge> current = pairing.getPairedBridge();
         if (current.isEmpty()) {
             // Without this, the first calls after startup would race the scheduled pairing.

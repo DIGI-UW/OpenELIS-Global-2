@@ -68,7 +68,7 @@ public class AnalyzerTypeRestControllerTest {
                 new AnalyzerTypeCatalogView.CatalogSummary(0, 0, 0, 0), List.of(), List.of());
         when(catalogService.getCatalog()).thenReturn(expected);
 
-        assertSame(expected, controller.getAnalyzerTypes().getBody());
+        assertSame(expected, controller.getAnalyzerTypes(null).getBody());
     }
 
     @Test

@@ -36,10 +36,12 @@ public class AnalyzerDeliveryIssuesRestController extends BaseRestController {
     @GetMapping
     public ResponseEntity<Map<String, Object>> list() {
         try {
-            List<AnalyzerDeliveryIssue> rows = deliveryIssueService.getOpenIssues();
+            var inbox = deliveryIssueService.getOpenIssues();
+            List<AnalyzerDeliveryIssue> rows = inbox.rows();
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("count", rows.size());
             data.put("rows", rows);
+            data.put("unavailableBridgeIds", inbox.unavailableBridgeIds());
             return ResponseEntity.ok(Map.of("status", "success", "data", data));
         } catch (BridgeAnalyzerConnectionException exception) {
             if (BRIDGE_NOT_CONFIGURED.equals(exception.messageKey())) {

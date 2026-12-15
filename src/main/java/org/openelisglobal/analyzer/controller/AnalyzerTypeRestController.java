@@ -48,8 +48,8 @@ public class AnalyzerTypeRestController extends BaseRestController {
     }
 
     @GetMapping
-    public ResponseEntity<AnalyzerTypeCatalogView> getAnalyzerTypes() {
-        return ResponseEntity.ok(catalogService.getCatalog());
+    public ResponseEntity<AnalyzerTypeCatalogView> getAnalyzerTypes(@RequestParam(required = false) String bridgeId) {
+        return ResponseEntity.ok(bridgeId == null ? catalogService.getCatalog() : catalogService.getCatalog(bridgeId));
     }
 
     @GetMapping("/{profileId}")

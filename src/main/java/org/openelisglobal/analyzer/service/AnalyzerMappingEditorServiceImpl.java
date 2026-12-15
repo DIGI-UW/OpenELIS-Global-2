@@ -100,7 +100,8 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
     @Override
     public AnalyzerMappingView preview(String analyzerId, int profileRevision, AnalyzerMappingDraft decisions) {
         Analyzer analyzer = find(analyzerId);
-        BridgeProfileCatalog.ProfileRevision revision = bridgeProfileCatalogService
+        BridgeProfileCatalog.ProfileRevision revision = (analyzer.getBridgeId() == null ? bridgeProfileCatalogService
+                : bridgeProfileCatalogService.remote(analyzer.getBridgeId()))
                 .getProfile(latest(analyzer).mapping().getProfileId(), profileRevision);
         return compose(analyzer, revision,
                 AnalyzerMappingDefinition.from(BridgeAnalyzerProfile.from(revision.profile())),

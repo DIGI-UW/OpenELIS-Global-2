@@ -72,6 +72,21 @@ public class AnalyzerInstanceServiceTest {
     }
 
     @Test
+    public void remoteCreationFailureNeverCreatesAConnectionOnTheDefaultBridge() {
+        var remote = org.mockito.Mockito.mock(BridgeAnalyzerConnectionClient.class);
+        when(bridgeClient.remote("2")).thenReturn(remote);
+        request.setBridgeId("2");
+        when(localStateService.create(request, "17")).thenReturn(
+                new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"), "fixture.synthetic-connection", 3,
+                        PROFILE_FINGERPRINT, null, Analyzer.AnalyzerStatus.SETUP, 0L, "2"));
+        when(remote.createConnection(any(ObjectNode.class)))
+                .thenThrow(new BridgeAnalyzerConnectionException("unavailable"));
+        service.create(request, "17");
+        verify(remote).createConnection(any(ObjectNode.class));
+        verify(bridgeClient, org.mockito.Mockito.never()).createConnection(any(ObjectNode.class));
+    }
+
+    @Test
     public void createsTheLocalIdentityBeforeRequestingAProfileDefaultedBridgeConnection() {
         AnalyzerInstanceView result = service.create(request, "17");
 

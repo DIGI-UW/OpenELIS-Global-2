@@ -34,6 +34,7 @@ import {
   getAnalyzers,
   getAnalyzerLabUnits,
   getAnalyzerTypeCatalog,
+  type RemoteBridge,
   type AnalyzerFilters,
   type AnalyzersResponse,
   type AnalyzerTypeCatalog,
@@ -98,6 +99,7 @@ const isAnalyzerSetupStep = (
 // Setup's own address; the rest of the list's address survives it.
 const SETUP_PARAMS = [
   "setup",
+  "bridgeId",
   "analyzerId",
   "profile",
   "revision",
@@ -147,6 +149,34 @@ const AnalyzersList = () => {
 
   const [analyzers, setAnalyzers] = useState<Analyzer[]>([]);
   const [filteredAnalyzers, setFilteredAnalyzers] = useState<Analyzer[]>([]);
+  const [remotes, setRemotes] = useState<RemoteBridge[]>([]);
+  const [remoteCatalogs, setRemoteCatalogs] = useState<
+    Record<string, Record<string, string>>
+  >({});
+  useEffect(() => {
+    const controller = new AbortController();
+    setRemoteCatalogs({});
+    for (const bridge of remotes) {
+      getAnalyzerTypeCatalog(
+        (data) => {
+          if (controller.signal.aborted) return;
+          const names = Object.fromEntries(
+            (data?.types || []).map((type) => [
+              profileRevisionKey(type.profileId, type.revision),
+              type.displayName,
+            ]),
+          );
+          setRemoteCatalogs((previous) => ({
+            ...previous,
+            [bridge.id]: names,
+          }));
+        },
+        controller.signal,
+        bridge.id,
+      );
+    }
+    return () => controller.abort();
+  }, [remotes]);
   const [profileNames, setProfileNames] = useState<Record<
     string,
     string
@@ -504,9 +534,15 @@ const AnalyzersList = () => {
       });
 
       const unifiedStatus = analyzer.status || "SETUP";
+      const owner = analyzer.bridgeId
+        ? remotes.find((bridge) => bridge.id === analyzer.bridgeId)
+        : undefined;
+      const catalog = analyzer.bridgeId
+        ? remoteCatalogs[analyzer.bridgeId]
+        : profileNames;
       const profileName =
-        analyzer.profileId && analyzer.profileRevision && profileNames
-          ? profileNames[
+        analyzer.profileId && analyzer.profileRevision && catalog
+          ? catalog[
               profileRevisionKey(analyzer.profileId, analyzer.profileRevision)
             ]
           : undefined;
@@ -514,7 +550,7 @@ const AnalyzersList = () => {
       return {
         id: analyzer.id || "",
         name: analyzer.name || "-",
-        connection: connection,
+        connection: owner ? owner.name + " · " + connection : connection,
         labUnits:
           analyzer.testUnitIds && analyzer.testUnitIds.length > 0
             ? analyzer.testUnitIds
@@ -526,7 +562,7 @@ const AnalyzersList = () => {
           (analyzer.profileId
             ? intl.formatMessage({
                 id:
-                  profileNames === null
+                  catalog === null || (owner && !catalog)
                     ? "analyzer.table.type.loading"
                     : "analyzer.table.type.unavailable",
               })
@@ -597,7 +633,7 @@ const AnalyzersList = () => {
         </div>
       )}
 
-      <BridgePairing />
+      <BridgePairing onBridges={setRemotes} />
 
       {firstAttentionAnalyzer && (
         <Callout

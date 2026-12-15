@@ -9,6 +9,8 @@ import {
   Loading,
   ProgressIndicator,
   ProgressStep,
+  Select,
+  SelectItem,
   TextInput,
 } from "@carbon/react";
 import { ArrowRight, Close } from "@carbon/icons-react";
@@ -27,6 +29,7 @@ import {
   getAnalyzerLabUnits,
   applyAnalyzerMapping,
   getAnalyzerTypeCatalog,
+  getRemoteBridges,
   updateAnalyzer,
 } from "../../../services/analyzerService";
 import { analyzerErrorText } from "../analyzerErrors";
@@ -79,9 +82,31 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
 
   const analyzerId = new URLSearchParams(location.search).get("analyzerId");
 
+  const [bridges, setBridges] = useState([]);
+  const bridgeId = analyzerId
+    ? candidate?.bridgeId || ""
+    : new URLSearchParams(location.search).get("bridgeId") || "";
+  const waitingForAnalyzer = analyzerId && String(candidate?.id) !== analyzerId;
+  useEffect(() => {
+    setProfileCatalog(null);
+    if (waitingForAnalyzer) return;
+    const controller = new AbortController();
+    getAnalyzerTypeCatalog(
+      (data) => {
+        if (!controller.signal.aborted) setProfileCatalog(data);
+      },
+      controller.signal,
+      bridgeId,
+    );
+    return () => controller.abort();
+  }, [bridgeId, waitingForAnalyzer]);
+
   useEffect(() => {
     const controller = new AbortController();
-    getAnalyzerTypeCatalog(setProfileCatalog, controller.signal);
+    getRemoteBridges(
+      (rows) => setBridges(Array.isArray(rows) ? rows : []),
+      controller.signal,
+    );
     getAnalyzerLabUnits(
       (units) => setLabUnits(Array.isArray(units) ? units : []),
       controller.signal,
@@ -271,6 +296,7 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     setSubmitting(true);
     const payload = {
       name: analyzerName.trim(),
+      ...(bridgeId ? { bridgeId } : {}),
       profileId: selectedType.profileId,
       profileRevision: selectedType.revision,
       testUnitIds: selectedLabUnitIds,
@@ -517,7 +543,52 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
 
           {currentStep === "instrument" && (
             <div className="analyzer-setup__instrument">
+              {(bridges.length > 0 || bridgeId) && (
+                <Select
+                  id="analyzer-setup-bridge"
+                  aria-label={intl.formatMessage({
+                    id: "analyzer.bridgePairing.bridge",
+                  })}
+                  labelText={intl.formatMessage({
+                    id: "analyzer.bridgePairing.bridge",
+                  })}
+                  value={bridgeId}
+                  disabled={Boolean(analyzerId) || submitting}
+                  onChange={(event) => {
+                    const params = new URLSearchParams(location.search);
+                    if (event.target.value)
+                      params.set("bridgeId", event.target.value);
+                    else params.delete("bridgeId");
+                    params.delete("profile");
+                    params.delete("revision");
+                    setProfileCatalog(null);
+                    history.push({
+                      pathname: location.pathname,
+                      search: params.toString(),
+                    });
+                  }}
+                >
+                  <SelectItem
+                    value=""
+                    text={intl.formatMessage({
+                      id: "analyzer.bridgePairing.default",
+                    })}
+                  />
+                  {bridgeId && !bridges.some((row) => row.id === bridgeId) && (
+                    <SelectItem
+                      value={bridgeId}
+                      text={intl.formatMessage({
+                        id: "analyzer.bridgePairing.unknown",
+                      })}
+                    />
+                  )}
+                  {bridges.map((row) => (
+                    <SelectItem key={row.id} value={row.id} text={row.name} />
+                  ))}
+                </Select>
+              )}
               <ComboBox
+                key={bridgeId}
                 id="analyzer-setup-type"
                 titleText={intl.formatMessage({
                   id: "analyzer.setup.instrument.type",
