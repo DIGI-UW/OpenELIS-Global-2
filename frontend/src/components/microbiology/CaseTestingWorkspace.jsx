@@ -579,7 +579,9 @@ export default function CaseTestingWorkspace({
         test.analysisId,
         test.version,
       );
-      if (mounted.current) setTests(saved);
+      if (!mounted.current) return;
+      setTests(saved);
+      onCaseChanged?.();
     } catch {
       if (mounted.current) setError(true);
     }
@@ -711,6 +713,7 @@ export default function CaseTestingWorkspace({
                           onSaved={(data, close) => {
                             setTests(data);
                             if (close) setEditor(null);
+                            onCaseChanged?.();
                           }}
                         />
                       </TableCell>

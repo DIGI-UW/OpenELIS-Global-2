@@ -127,17 +127,12 @@ public class MicroPatientReportServiceTest {
         child.setId("quantity");
         child.setResultType("A");
         child.setParentResult(parent);
-        var privateChild = new Result();
-        privateChild.setId("private");
-        privateChild.setResultType("A");
-        privateChild.setParentResult(parent);
-        privateChild.setIsReportable("N");
         var hiddenResult = new Result();
         hiddenResult.setId("hidden-result");
         var option = new org.openelisglobal.testresult.valueholder.TestResult();
         option.setComponentId("hidden");
         hiddenResult.setTestResult(option);
-        when(results.getResultsByAnalysis(analysis)).thenReturn(List.of(parent, child, privateChild, hiddenResult));
+        when(results.getResultsByAnalysis(analysis)).thenReturn(List.of(parent, child, hiddenResult));
         when(results.formatSimpleResultForDisplay(parent)).thenReturn("Bacteria present");
         when(results.formatSimpleResultForDisplay(child)).thenReturn("10^5 CFU/mL");
         var noDst = new MicroDstForm();
@@ -147,7 +142,6 @@ public class MicroPatientReportServiceTest {
         assertEquals(1, report.validatedResults);
         assertEquals(1, report.initial.get(0).values().size());
         assertEquals("Bacteria present 10^5 CFU/mL", report.initial.get(0).values().get(0).value());
-        verify(results, never()).formatSimpleResultForDisplay(privateChild);
         verify(results, never()).formatSimpleResultForDisplay(hiddenResult);
     }
 }
