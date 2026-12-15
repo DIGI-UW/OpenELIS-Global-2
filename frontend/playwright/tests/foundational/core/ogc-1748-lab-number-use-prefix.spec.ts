@@ -100,81 +100,94 @@ function randomPrefix() {
 }
 
 test.describe("OGC-1748 Lab Number Management Use Prefix", () => {
+  let original: LabNumberSettings | undefined;
+
+  test.beforeEach(async ({ page }) => {
+    original = await settings(page);
+  });
+
+  /**
+   * Puts the site's settings back in afterEach rather than a finally block: on
+   * a timeout Playwright closes the page before a finally runs, which left the
+   * site on Alpha Numeric for every later spec.
+   */
+  test.afterEach(async ({ page }) => {
+    if (!original) {
+      return;
+    }
+    await apiPost(page, SETTINGS, original);
+    expect(await settings(page), "the site's settings are back").toEqual(
+      original,
+    );
+  });
+
   test("unticking Use Prefix stops lab numbers carrying the prefix", async ({
     page,
   }) => {
     test.setTimeout(180_000);
-    const original = await settings(page);
     const prefix = randomPrefix();
-    try {
-      let main = await openSettings(page);
-      await main
-        .getByRole("combobox", { name: "Lab Number Type" })
-        .selectOption("ALPHANUM");
-      const usePrefix = main.getByRole("checkbox", { name: "Use Prefix" });
-      if (!(await usePrefix.isChecked())) {
-        await main.locator("label").filter({ hasText: "Use Prefix" }).click();
-      }
-      await expect(usePrefix).toBeChecked();
-      await main.getByRole("textbox", { name: "Prefix" }).fill(prefix);
-      await expect(main.getByText(/^New Format: /)).toHaveText(
-        new RegExp(`^New Format: \\d{2}-${prefix}-000-000$`),
-      );
-      await submit(page);
-
-      main = await openSettings(page);
-      await expect(usePrefix).toBeChecked();
-      await expect(main.getByRole("textbox", { name: "Prefix" })).toHaveValue(
-        prefix,
-      );
-      await expect(
-        main.getByText(/^Current Format: /),
-        "new lab numbers carry the prefix",
-      ).toHaveText(new RegExp(`^Current Format: \\d{2}-${prefix}-${COUNT}$`));
-
-      const prefixed = await createSampleOrder(page, {
-        labNo: "",
-        receivedDate: "",
-        receivedTime: "",
-      });
-      expect(prefixed, "an order is saved under the prefix").toContain(prefix);
-
-      main = await openSettings(page);
+    let main = await openSettings(page);
+    await main
+      .getByRole("combobox", { name: "Lab Number Type" })
+      .selectOption("ALPHANUM");
+    const usePrefix = main.getByRole("checkbox", { name: "Use Prefix" });
+    if (!(await usePrefix.isChecked())) {
       await main.locator("label").filter({ hasText: "Use Prefix" }).click();
-      await expect(usePrefix).not.toBeChecked();
-      await expect(main.getByText(/^New Format: /)).toHaveText(
-        /^New Format: \d{2}-000-000$/,
-      );
-      await submit(page);
-
-      main = await openSettings(page);
-      await expect(
-        usePrefix,
-        "the page shows the prefix is not used",
-      ).not.toBeChecked();
-      const current = main.getByText(/^Current Format: /);
-      await expect(
-        current,
-        "new lab numbers are generated without the prefix, as the preview said",
-      ).toHaveText(new RegExp(`^Current Format: \\d{2}-${COUNT}$`));
-
-      const next = ((await current.textContent()) || "")
-        .replace("Current Format: ", "")
-        .replaceAll("-", "");
-      const check = await page.request.get(
-        `${API_PREFIX}/rest/SampleEntryAccessionNumberValidation?accessionNumber=${next}&recordType=&isRequired=&projectFormName=`,
-      );
-      expect(
-        await check.json(),
-        `order entry accepts ${next}, a lab number without the prefix`,
-      ).toMatchObject({ status: true });
-
-      await reprintFromSampleManagement(page, prefixed);
-    } finally {
-      await apiPost(page, SETTINGS, original);
     }
-    expect(await settings(page), "the site's settings are back").toEqual(
-      original,
+    await expect(usePrefix).toBeChecked();
+    await main.getByRole("textbox", { name: "Prefix" }).fill(prefix);
+    await expect(main.getByText(/^New Format: /)).toHaveText(
+      new RegExp(`^New Format: \\d{2}-${prefix}-000-000$`),
     );
+    await submit(page);
+
+    main = await openSettings(page);
+    await expect(usePrefix).toBeChecked();
+    await expect(main.getByRole("textbox", { name: "Prefix" })).toHaveValue(
+      prefix,
+    );
+    await expect(
+      main.getByText(/^Current Format: /),
+      "new lab numbers carry the prefix",
+    ).toHaveText(new RegExp(`^Current Format: \\d{2}-${prefix}-${COUNT}$`));
+
+    const prefixed = await createSampleOrder(page, {
+      labNo: "",
+      receivedDate: "",
+      receivedTime: "",
+    });
+    expect(prefixed, "an order is saved under the prefix").toContain(prefix);
+
+    main = await openSettings(page);
+    await main.locator("label").filter({ hasText: "Use Prefix" }).click();
+    await expect(usePrefix).not.toBeChecked();
+    await expect(main.getByText(/^New Format: /)).toHaveText(
+      /^New Format: \d{2}-000-000$/,
+    );
+    await submit(page);
+
+    main = await openSettings(page);
+    await expect(
+      usePrefix,
+      "the page shows the prefix is not used",
+    ).not.toBeChecked();
+    const current = main.getByText(/^Current Format: /);
+    await expect(
+      current,
+      "new lab numbers are generated without the prefix, as the preview said",
+    ).toHaveText(new RegExp(`^Current Format: \\d{2}-${COUNT}$`));
+
+    const next = ((await current.textContent()) || "")
+      .replace("Current Format: ", "")
+      .replaceAll("-", "");
+    const check = await page.request.get(
+      `${API_PREFIX}/rest/SampleEntryAccessionNumberValidation?accessionNumber=${next}&recordType=&isRequired=&projectFormName=`,
+    );
+    expect(
+      await check.json(),
+      `order entry accepts ${next}, a lab number without the prefix`,
+    ).toMatchObject({ status: true });
+
+    await reprintFromSampleManagement(page, prefixed);
   });
 });

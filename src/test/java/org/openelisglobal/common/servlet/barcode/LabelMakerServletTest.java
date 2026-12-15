@@ -245,10 +245,12 @@ public class LabelMakerServletTest {
     public void validate_aLabNumberOfAnExistingSampleIsPrintedWhateverTheCurrentFormat() {
         formatCheckRefuses("26RVW000003");
 
-        Errors errors = servlet.validate("26RVW000003.1", "", "specimen", "1", "false");
+        for (String labNo : new String[] { "26RVW000003", "26RVW000003.1" }) {
+            Errors errors = servlet.validate(labNo, "", "specimen", "1", "false");
 
-        assertFalse(hasError(errors, "barcode.label.error.accession.invalid"));
-        assertFalse(errors.hasErrors());
+            assertFalse(labNo, hasError(errors, "barcode.label.error.accession.invalid"));
+            assertFalse(labNo, errors.hasErrors());
+        }
     }
 
     @Test
@@ -256,10 +258,12 @@ public class LabelMakerServletTest {
         formatCheckRefuses("26RVW000099");
         when(sampleService.getSampleByAccessionNumber("26RVW000099")).thenReturn(null);
 
-        Errors errors = servlet.validate("26RVW000099", "", "order", "1", "false");
+        for (String labNo : new String[] { "26RVW000099", "26RVW000099.1" }) {
+            Errors errors = servlet.validate(labNo, "", "order", "1", "false");
 
-        assertTrue(hasError(errors, "barcode.label.error.accession.invalid"));
-        assertTrue(hasError(errors, "barcode.label.error.accession.nosample"));
+            assertTrue(labNo, hasError(errors, "barcode.label.error.accession.invalid"));
+            assertTrue(labNo, hasError(errors, "barcode.label.error.accession.nosample"));
+        }
     }
 
     private void formatCheckRefuses(String accessionNumber) {
