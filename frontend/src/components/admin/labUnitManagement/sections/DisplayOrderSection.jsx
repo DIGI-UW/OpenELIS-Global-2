@@ -251,6 +251,9 @@ function DisplayOrderSection({ labUnitId }) {
                 }}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={onDrop(index)}
+                onDragEnd={() => {
+                  dragIndex.current = null;
+                }}
                 style={
                   isCurrent
                     ? { background: "var(--cds-layer-selected, #e0e0e0)" }

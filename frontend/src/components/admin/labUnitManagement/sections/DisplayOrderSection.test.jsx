@@ -120,6 +120,25 @@ describe("LabUnitManagement DisplayOrderSection (T210 & T213)", () => {
     expect(updatedRows[3]).toHaveTextContent("Biochemistry");
   });
 
+  test("clears drag state on dragEnd so a cancelled drag does not trigger reorder on later drop", async () => {
+    renderSection("20");
+    await screen.findByText("Hematology");
+
+    const rows = screen.getAllByRole("row");
+    // Start dragging Microbiology (row index 3 -> index 2), then cancel without dropping on a target row
+    fireEvent.dragStart(rows[3]);
+    fireEvent.dragEnd(rows[3]);
+
+    // A later drop event without a new dragStart must be a no-op
+    fireEvent.drop(rows[1]);
+
+    expect(putToOpenElisServer).not.toHaveBeenCalled();
+    const unchangedRows = screen.getAllByRole("row");
+    expect(unchangedRows[1]).toHaveTextContent("Hematology");
+    expect(unchangedRows[2]).toHaveTextContent("Biochemistry");
+    expect(unchangedRows[3]).toHaveTextContent("Microbiology");
+  });
+
   test("reorders via accessible Move Up and Move Down buttons", async () => {
     const user = userEvent.setup();
     renderSection("20");
