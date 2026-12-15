@@ -64,8 +64,10 @@ public class ComplianceDashboardQueryServiceIntegrationTest extends BaseWebConte
         }
     }
 
+    
     @After
     public void removeAddedThresholds() {
+        jdbcTemplate.update("DELETE FROM clinlims.sample_item_qc_profile WHERE id = 'cd-qc-9111'");
         jdbcTemplate.update("DELETE FROM clinlims.compliance_threshold WHERE id IN (9102, 9103, 9104, 9105)");
         jdbcTemplate.update("DELETE FROM clinlims.sample_compliance_standards WHERE id IN (9104, 9105)");
         jdbcTemplate.update("DELETE FROM clinlims.parameter_group WHERE id IN (9102, 9103)");
@@ -329,6 +331,32 @@ public class ComplianceDashboardQueryServiceIntegrationTest extends BaseWebConte
         assertEquals(0, summary.getTotalExceedances());
         assertTrue(dashboardService.getExceedances(null, null, JUNE_START, JUNE_END, 0, 20, "date", "asc").getItems()
                 .isEmpty());
+    }
+
+    @Test
+    public void aQcSamplesResultIsNotJudgedAgainstTheSitesStandard() {
+        jdbcTemplate.update("INSERT INTO clinlims.sample_item (id, samp_id, sort_order, status_id, collection_date,"
+                + " lastupdated) VALUES (9111, 9101, 2, 1, '2026-06-10 07:00:00', now())");
+        jdbcTemplate.update("INSERT INTO clinlims.sample_item_qc_profile (id, sample_item_id, qc_type,"
+                + " parent_sample_item_id, expected_value, sys_user_id, last_updated)"
+                + " VALUES ('cd-qc-9111', 9111, 'CONTROL', 9101, 12.0, 1, now())");
+        jdbcTemplate.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, analysis_type)"
+                + " VALUES (9111, 9111, 9101, 'MANUAL')");
+        setStatus("9111", AnalysisStatus.Finalized);
+        jdbcTemplate.update("INSERT INTO clinlims.result (id, analysis_id, value, is_reportable, lastupdated)"
+                + " VALUES (9111, 9111, '12.0', 'Y', now())");
+
+        DashboardSummaryDTO summary = dashboardService.getSummary(null, null, JUNE_START, JUNE_END);
+
+        assertEquals("the spiked control of site A's order is the lab's check, not site A's water", 80.0,
+                summary.getComplianceRate(), 0.0001);
+        assertEquals(1, summary.getTotalExceedances());
+        assertTrue(dashboardService.getExceedances(null, null, JUNE_START, JUNE_END, 0, 20, "date", "asc").getItems()
+                .stream().noneMatch(item -> "12.0".equals(item.getResult())));
+        assertEquals(100.0,
+                dashboardService.getSiteComparison(null, JUNE_START, JUNE_END).stream()
+                        .filter(site -> "9101".equals(site.getSiteId())).findFirst().orElseThrow().getComplianceRate(),
+                0.0001);
     }
 
     private void setStatus(String analysisIds, AnalysisStatus status) {

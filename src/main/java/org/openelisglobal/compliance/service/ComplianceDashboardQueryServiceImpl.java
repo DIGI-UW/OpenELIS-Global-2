@@ -159,12 +159,15 @@ public class ComplianceDashboardQueryServiceImpl implements ComplianceDashboardQ
      * the Test Catalog is saved as not reportable, so filtering on the reportable
      * flag left those results out of the dashboard while the report and certificate
      * graded them (OGC-1615). Only validated (Finalized) results are counted, as on
-     * the report: a result edited after release, or a cancelled test, is not.
+     * the report: a result edited after release, or a cancelled test, is not. A QC
+     * sample's result (duplicate, blank or control) checks the laboratory's run,
+     * not the site's water, so it is left out as the report leaves it out.
      */
     private String coreFrom() {
         return "FROM clinlims.result r " + "JOIN clinlims.analysis a ON r.analysis_id = a.id AND a.status_id = "
                 + Integer.parseInt(statusService.getStatusID(AnalysisStatus.Finalized)) + " "
                 + "JOIN clinlims.test t ON a.test_id = t.id " + "JOIN clinlims.sample_item si ON a.sampitem_id = si.id "
+                + "AND NOT EXISTS (SELECT 1 FROM clinlims.sample_item_qc_profile qcp WHERE qcp.sample_item_id = si.id) "
                 + "JOIN clinlims.sample s ON si.samp_id = s.id " + SITE_JOIN + THRESHOLD_JOIN;
     }
 
