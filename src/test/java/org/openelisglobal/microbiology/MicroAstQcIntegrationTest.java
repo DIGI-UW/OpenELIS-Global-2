@@ -522,12 +522,16 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void theQcStrainsEndpointListsTheStrainOfEveryLoadedRange() throws Exception {
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                .get("/rest/microbiology/reference/qc-strains"))
+    public void theQcStrainsEndpointListsAStrainOnceWhateverItsRangeCount() throws Exception {
+        String body = mockMvc
+                .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/rest/microbiology/reference/qc-strains"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$")
-                        .value(org.hamcrest.CoreMatchers.hasItem(STRAIN)));
+                .andReturn().getResponse().getContentAsString();
+        List<String> strains = new com.fasterxml.jackson.databind.ObjectMapper().readValue(body,
+                new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {
+                });
+        assertEquals(1, java.util.Collections.frequency(strains, STRAIN));
     }
 
     @Test

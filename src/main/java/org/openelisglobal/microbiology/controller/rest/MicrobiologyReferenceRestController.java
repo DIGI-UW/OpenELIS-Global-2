@@ -30,13 +30,13 @@ public class MicrobiologyReferenceRestController extends BaseRestController {
 
     private final MicrobiologyReferenceService referenceService;
     private final MicroBreakpointService breakpointService;
-    private final MicroQcRangeService qcRanges;
+    private final MicroQcRangeService qcRangeService;
 
     public MicrobiologyReferenceRestController(MicrobiologyReferenceService referenceService,
-            MicroBreakpointService breakpointService, MicroQcRangeService qcRanges) {
+            MicroBreakpointService breakpointService, MicroQcRangeService qcRangeService) {
         this.referenceService = referenceService;
         this.breakpointService = breakpointService;
-        this.qcRanges = qcRanges;
+        this.qcRangeService = qcRangeService;
     }
 
     @GetMapping("/ast-panels")
@@ -51,7 +51,7 @@ public class MicrobiologyReferenceRestController extends BaseRestController {
 
     @GetMapping("/qc-strains")
     public ResponseEntity<List<String>> getQcStrains() {
-        return ResponseEntity.ok(qcRanges.strains());
+        return ResponseEntity.ok(qcRangeService.strains());
     }
 
     @GetMapping("/antibiotics")
