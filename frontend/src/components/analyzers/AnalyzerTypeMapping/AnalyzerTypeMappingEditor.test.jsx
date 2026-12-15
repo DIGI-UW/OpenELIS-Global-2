@@ -456,6 +456,37 @@ describe("AnalyzerTypeMappingEditor", () => {
       results: [],
       ...overrides,
     });
+    it("focuses only the bookmarked component when two records carry the same answer", async () => {
+      const component = (subIdentity, componentId) =>
+        recordRow(subIdentity, {
+          componentId,
+          resultType: "qualitative",
+          results: [
+            {
+              rawValue: "NEG",
+              mappingState: "UNRESOLVED",
+              resultOptionId: null,
+            },
+          ],
+        });
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback({
+          ...mapping,
+          tests: [component("E", "comp-call"), component("N2", "comp-ept")],
+        }),
+      );
+      renderEditor(
+        "/analyzers/501/mapping?focusTest=HIVVL&focusSubIdentity=E&focusValue=NEG",
+      );
+      await waitFor(() =>
+        expect(
+          within(rowFor("HIVVL E")).getByRole("combobox", {
+            name: "OpenELIS result for NEG",
+          }),
+        ).toHaveFocus(),
+      );
+    });
+
     const viralLoadMapping = {
       ...mapping,
       tests: [
