@@ -6,6 +6,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -49,8 +50,13 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
     private org.openelisglobal.organization.service.OrganizationService organizations;
     @Autowired
     private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
+    @Autowired
+    private TableIdService tableIds;
     @PersistenceContext
     private EntityManager em;
+    private String startupReferringClinicTypeId;
 
     @Before
     @Override
@@ -58,6 +64,12 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
         super.setUp();
         executeDataSetWithStateManagement("testdata/system-user.xml");
         executeDataSetWithStateManagement("testdata/role.xml");
+        startupReferringClinicTypeId = tableIds.REFERRING_ORG_TYPE_ID;
+    }
+
+    @After
+    public void restoreReferringClinicTypeId() {
+        tableIds.REFERRING_ORG_TYPE_ID = startupReferringClinicTypeId;
     }
 
     @Test
@@ -155,7 +167,7 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
         organization.setMlsSentinelLabFlag("N");
         organization.setSysUserId("1");
         organizations.insert(organization);
-        organizations.linkOrganizationAndType(organization, TableIdService.getInstance().REFERRING_ORG_TYPE_ID);
+        organizations.linkOrganizationAndType(organization, referringClinicTypeId());
         requester(order.getId(), persons.insert(person),
                 TableIdService.getInstance().REQUESTOR_CONTACT_REQUESTER_TYPE_ID);
         requester(order.getId(), organization.getId(), TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
@@ -172,6 +184,20 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
                 "Ward physician", null, "PHONE", "CONFIRMED", "Critical water result", false, "1");
         assertEquals("Qaenv Requester", call.getRecipient());
         assertEquals("555-0100", call.getRecipientContact());
+    }
+
+    // Organization fixtures truncate organization_type, so the id TableIdService
+    // read at startup can dangle.
+    private String referringClinicTypeId() {
+        var type = organizationTypes.getOrganizationTypeByName("referring clinic");
+        if (type == null) {
+            type = new org.openelisglobal.organization.valueholder.OrganizationType();
+            type.setName("referring clinic");
+            type.setSysUserId("1");
+            organizationTypes.insert(type);
+        }
+        tableIds.REFERRING_ORG_TYPE_ID = type.getId();
+        return type.getId();
     }
 
     private void requester(String sampleId, String requesterId, long typeId) {
