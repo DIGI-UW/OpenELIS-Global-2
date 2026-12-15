@@ -304,8 +304,9 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      * Posts the critical value to the Alerts dashboard (FR-A4/L: acknowledgment is
      * a follow-up there and never gates Save). AlertService dedupes an already-open
      * alert for the same analysis into a duplicate-count bump; while nobody has
-     * acknowledged it, the alert then shows the latest critical value, so the
-     * dashboard never names a value the analysis no longer holds. An acknowledged
+     * acknowledged it, the alert then shows the latest critical value saved on the
+     * analysis. A correction back into the normal range leaves it on that last
+     * critical value: closing it is the dashboard's follow-up. An acknowledged
      * alert keeps the value that was acknowledged. Failure to record the alert must
      * never fail the save that triggered it.
      */

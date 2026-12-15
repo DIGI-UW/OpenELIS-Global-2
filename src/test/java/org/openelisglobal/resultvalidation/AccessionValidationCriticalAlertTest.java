@@ -166,6 +166,23 @@ public class AccessionValidationCriticalAlertTest extends BaseWebContextSensitiv
         assertEquals(1, criticalAlerts().size());
     }
 
+    /**
+     * The release gate refuses inside the save, after the changed value was
+     * collected: a failed QC result on the sample's other analysis (102) has no
+     * acknowledgment. The refused value must raise nothing.
+     */
+    @Test
+    public void aReleaseTheSaveRefuses_raisesNothing() throws Exception {
+        jdbcTemplate.update("UPDATE clinlims.result SET qc_evaluation = 'FAIL' WHERE id = 102");
+        entityManager.clear();
+
+        mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(row("75"))).andExpect(status().isConflict());
+
+        assertEquals(0, criticalAlerts().size());
+        assertEquals(0, inAppRuleAlerts());
+    }
+
     @Test
     public void aLaterCriticalValueShowsOnTheAlertNobodyHasAcknowledgedYet() throws Exception {
         modify("75");
