@@ -670,7 +670,11 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             }
             sampleTestCollection.analysises = new ArrayList<>();
             List<Analysis> onItem = createdInThisSave ? List.of() : analysisService.getAnalysesBySampleItem(savedItem);
+            Set<String> orderedOnItem = new HashSet<>();
             for (Test test : sampleTestCollection.tests) {
+                if (!orderedOnItem.add(test.getId())) {
+                    continue;
+                }
                 test = testService.get(test.getId());
 
                 if (test.isOpensMicrobiologyCase() && "CASE".equals(test.getMicrobiologyCaseRole())) {

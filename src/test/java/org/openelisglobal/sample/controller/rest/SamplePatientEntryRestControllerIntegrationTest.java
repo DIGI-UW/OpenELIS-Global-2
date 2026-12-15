@@ -572,6 +572,26 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
                         Integer.class, sampleId));
     }
 
+    /**
+     * A test listed twice for one sample orders it once: the second listing is the
+     * same test on the same specimen, not a second request for it (OGC-1745).
+     */
+    @Test
+    public void post_aTestListedTwiceOnOneSample_isOrderedOnce() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode form = clinicalOrder(labNo);
+        form.put("sampleXML", sampleManifest("1,1"));
+
+        save(form, 200);
+
+        assertEquals("the test listed twice must be ordered once on the sample", Integer.valueOf(1),
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM clinlims.analysis a "
+                                + "JOIN clinlims.sample_item si ON si.id = a.sampitem_id "
+                                + "WHERE si.samp_id = ?::numeric AND a.test_id = 1",
+                        Integer.class, sampleIdFor(labNo)));
+    }
+
     private ResultActions save(ObjectNode body, int expectedStatus) throws Exception {
         return save(JSON.writeValueAsString(body), expectedStatus);
     }
@@ -663,10 +683,14 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     }
 
     private String sampleManifest() {
+        return sampleManifest("1");
+    }
+
+    private String sampleManifest(String tests) {
         return "<?xml version=\"1.0\" encoding=\"utf-8\"?><samples requiredBy=''>"
                 + "<sample sampleID='1' typeId='1' sampleItemId='' date='" + today + "' time='09:00'"
                 + " collector='' collectionConditions='' quantity='' uom='' receivedDate='' receivedTime=''"
-                + " tests='1' testSectionMap='' testSampleTypeMap='' panels='' rejected='false'"
+                + " tests='" + tests + "' testSectionMap='' testSampleTypeMap='' panels='' rejected='false'"
                 + " rejectReasonId='' initialConditionIds='' />" + "</samples>";
     }
 

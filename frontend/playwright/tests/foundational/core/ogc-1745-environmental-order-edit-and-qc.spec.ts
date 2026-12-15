@@ -5,7 +5,10 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { API_PREFIX } from "../../../helpers/admin-ui";
 import { seedNumericTests } from "../../../helpers/analyzer-catalog-api";
 import { test, expect } from "../../../helpers/test-base";
-import { enterResults } from "../../../helpers/seed-tat-data";
+import {
+  createSampleOrder,
+  enterResults,
+} from "../../../helpers/seed-tat-data";
 import { seedVectorSite } from "../../../helpers/seed-vector-data";
 import {
   LONG_TIMEOUT,
@@ -20,8 +23,9 @@ import {
 /**
  * OGC-1745: a test taken off an order and ordered again is a new test that
  * starts empty, not the cancelled one brought back with its old result. While
- * editing an order, a sample already saved on it cannot be removed (the server
- * keeps it, so Remove only hid it until the next load). A QC sample is the
+ * editing an order or preparing its samples, a sample already saved on it
+ * cannot be removed (the server keeps it, so Remove only hid it until the next
+ * load, and on Prepare Samples it blanked the page). A QC sample is the
  * laboratory's check on its run: the client's compliance report and the
  * Compliance Dashboard judge only the client's own samples, so a spiked
  * control above the limit does not make the client's water non-compliant.
@@ -388,6 +392,39 @@ test.describe("OGC-1745 environmental order edits and QC samples", () => {
         .filter({ hasText: "7.50" }),
       "the test that stayed on the order keeps its result",
     ).toHaveCount(1);
+  });
+
+  test("Prepare Samples on a clinical order keeps a saved sample and removes one added there", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const labNo = await createSampleOrder(page, {});
+    expect(labNo, "the clinical order was saved").not.toBe("");
+    await page.goto(
+      `/order/clinical/collect?labNumber=${encodeURIComponent(labNo)}`,
+      { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT },
+    );
+    const removes = page.locator(".remove-link");
+    const referOutRow = page
+      .getByRole("row")
+      .filter({ hasText: `${labNo}-1` })
+      .filter({ has: page.getByRole("button", { name: "Refer Out" }) });
+    await expect(removes).toHaveCount(1, { timeout: NAV_TIMEOUT });
+    await expect(referOutRow).toBeVisible({ timeout: UI_TIMEOUT });
+    await expect(removes.first()).toHaveAttribute("aria-disabled", "true");
+    await expect(removes.first()).toHaveAttribute("title", SAVED_SAMPLE);
+    await removes.first().dispatchEvent("click");
+    await expect(removes, "the saved sample stays on the page").toHaveCount(1);
+    await expect(referOutRow).toBeVisible();
+
+    await page.getByRole("button", { name: "Add Sample", exact: true }).click();
+    await expect(removes).toHaveCount(2, { timeout: UI_TIMEOUT });
+    const added = removes.nth(1);
+    await expect(added).not.toHaveAttribute("aria-disabled", "true");
+    await expect(added).not.toHaveAttribute("title", SAVED_SAMPLE);
+    await added.click();
+    await expect(removes).toHaveCount(1, { timeout: UI_TIMEOUT });
+    await expect(referOutRow, "the page still renders").toBeVisible();
   });
 
   test("a saved sample cannot be removed, and a QC control is not judged as the client's water", async ({

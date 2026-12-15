@@ -309,7 +309,10 @@ const OrderReferOutSection = () => {
             <TableBody>
               {dtRows.map((row) => {
                 const data = rows.find((r) => r.id === row.id);
-                const referral = data?.referral;
+                if (!data) {
+                  return null;
+                }
+                const referral = data.referral;
                 const isExpanded = expandedSampleId === row.id;
                 const isSaving = savingSampleId === row.id;
                 return (
