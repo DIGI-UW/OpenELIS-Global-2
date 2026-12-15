@@ -16,8 +16,8 @@ public final class MicroTbResistanceClassifier {
     }
 
     public enum Category {
-        NOT_APPLICABLE, NTM, INCOMPLETE, DISCORDANT, PAN_SUSCEPTIBLE, MONO_RESISTANT, POLY_RESISTANT, RR, MDR, PRE_XDR,
-        XDR
+        NOT_APPLICABLE, NTM, INCOMPLETE, DISCORDANT, PAN_SUSCEPTIBLE, FIRST_LINE_SUSCEPTIBLE, MONO_RESISTANT,
+        POLY_RESISTANT, RR, MDR, PRE_XDR, XDR
     }
 
     public record Drug(String id, Role role, String interpretation) {
@@ -46,8 +46,13 @@ public final class MicroTbResistanceClassifier {
                 || firstLine.stream().anyMatch(d -> !Set.of("SUSCEPTIBLE", "RESISTANT").contains(d.interpretation())))
             return Category.INCOMPLETE;
         long resistant = firstLine.stream().filter(d -> "RESISTANT".equals(d.interpretation())).count();
-        return resistant == 0 ? Category.PAN_SUSCEPTIBLE
-                : resistant == 1 ? Category.MONO_RESISTANT : Category.POLY_RESISTANT;
+        if (resistant > 0)
+            return resistant == 1 ? Category.MONO_RESISTANT : Category.POLY_RESISTANT;
+        var tested = drugs.stream().filter(d -> Set.of("SUSCEPTIBLE", "RESISTANT").contains(d.interpretation()))
+                .toList();
+        return tested.stream().anyMatch(d -> d.role() == Role.FLUOROQUINOLONE)
+                && tested.stream().allMatch(d -> "SUSCEPTIBLE".equals(d.interpretation())) ? Category.PAN_SUSCEPTIBLE
+                        : Category.FIRST_LINE_SUSCEPTIBLE;
     }
 
     private static boolean resistant(List<Drug> drugs, Role role) {
