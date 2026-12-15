@@ -104,7 +104,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     i.getGramStain(), i.getColonyMorphology(), significance(i.getSignificance()), i.getOrganismId(),
                     organismName(i.getOrganismId(), i.getPreliminaryOrganismText()),
                     status(i.getIdentificationStatus()), i.getIdentificationMethod(), i.getIdentificationConfidence(),
-                    i.getIdentifiedAt(), i.getCreatedBy(), i.getCreatedAt(), received(i),
+                    i.getIdentifiedAt(), i.getCreatedBy(), i.getCreatedAt(), received(i, sources),
                     i.getReceivedFromOrganizationId(), organizationName(i.getReceivedFromOrganizationId()),
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(), mismatch(i),
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
@@ -238,8 +238,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     && (r.confidence.signum() < 0 || r.confidence.compareTo(new java.math.BigDecimal("100")) > 0
                             || r.confidence.stripTrailingZeros().scale() > 2))
                 bad("CONFIDENCE");
-            if (received(i) && (i.getOriginalSpecimenTypeId() == null || i.getReceivedFromOrganizationId() == null
-                    || (i.getReportedOrganismId() == null && i.getReportedOrganismText() == null)))
+            if (received(i, cultures.getSources(caseId))
+                    && (i.getOriginalSpecimenTypeId() == null || i.getReceivedFromOrganizationId() == null
+                            || (i.getReportedOrganismId() == null && i.getReportedOrganismText() == null)))
                 bad("SENDER_REQUIRED");
             identification.updateIdentification(isolateId, r.organismId, null, parseSignificance(r.significance),
                     "FINAL".equals(r.identificationStatus) ? MicroIsolateIdentificationStatus.CONFIRMED
@@ -248,7 +249,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         }
         case "sample-item" -> ensureSampleItem(c, i, r.sampleTypeId, r.purpose, actor);
         case "received-origin" -> {
-            if (!received(i) || identified(i))
+            if (!received(i, cultures.getSources(caseId)) || identified(i))
                 bad("RECEIVED_ORIGIN_LOCKED");
             if (r.sendingOrganizationId == null)
                 bad("ORGANIZATION");
@@ -445,8 +446,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             bad("ORGANISM");
     }
 
-    static boolean received(MicroIsolate i) {
-        return i.getSourceCulture() != null && "RECEIVED_ISOLATE".equals(i.getSourceCulture().getPositiveSource());
+    static boolean received(MicroIsolate i, List<SampleItem> sources) {
+        return i.getSourceCulture() != null && "RECEIVED_ISOLATE".equals(i.getSourceCulture().getPositiveSource())
+                || sources.stream().anyMatch(s -> s.getId().equals(i.getSourceSampleItemId())
+                        && MicroReceivedIsolateService.receivedIsolate(s));
     }
 
     static boolean identified(MicroIsolate i) {

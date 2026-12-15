@@ -457,9 +457,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         var i = reload().isolates.getFirst();
         assertEquals("ISO-1", i.label());
         assertTrue(i.received());
-        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED", assertThrows(IllegalArgumentException.class,
-                () -> workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer))
-                .getMessage());
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED",
+                assertThrows(IllegalArgumentException.class,
+                        () -> workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer))
+                        .getMessage());
         var facility = new org.openelisglobal.organization.valueholder.Organization();
         facility.setOrganizationName("M5 sender " + UUID.randomUUID());
         facility.setIsActive("Y");
@@ -502,6 +503,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(stage, cases.get(c.getId()).orElseThrow().getStage());
         assertEquals(1, activities.getByCaseId(c.getId()).stream()
                 .filter(a -> "RECEIVED_ISOLATE".equals(a.getActivityType())).count());
+        assertTrue(cultureService.getOptions(c.getId()).sources.stream()
+                .anyMatch(s -> s.sampleItemId().equals(source.getId()) && s.receivedIsolate()));
     }
 
     private void release() {
@@ -1049,7 +1052,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
-    public void routingMultipleAnalysesAndRetriesReceivesExactlyOneIsolate() {
+    public void routingMultipleAnalysesAndRetriesRecordsTheReceiptOnceAndNoIsolate() {
         source = sampleItems.get(source.getId());
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
@@ -1063,12 +1066,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
             routing.routeAnalysis(a, writer);
             routing.routeAnalysis(a, writer);
         }
-        var form = reload();
-        assertEquals(1, form.isolates.size());
-        assertEquals("ISO-1", form.isolates.getFirst().label());
-        assertEquals(source.getId(), form.isolates.getFirst().sampleItemId());
-        assertEquals(1, cultures.getRows(c.getId()).size());
-        assertEquals("RECEIVED_ISOLATE", cultures.getRows(c.getId()).getFirst().getPositiveSource());
+        assertTrue(reload().isolates.isEmpty());
+        assertTrue(cultures.getRows(c.getId()).isEmpty());
+        assertEquals(1, activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "RECEIVED_ISOLATE".equals(a.getActivityType())).count());
     }
 
     @Test
@@ -1120,7 +1121,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
         receivedService.receive(c.getId(), source, writer);
-        String id = reload().isolates.getFirst().id();
+        String id = pick();
         var facility = new org.openelisglobal.organization.valueholder.Organization();
         facility.setOrganizationName("M5 amendment sender " + UUID.randomUUID());
         facility.setIsActive("Y");
@@ -1166,7 +1167,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
     @Test
     public void receivedGrowthCannotBePickedIntoAnotherIsolate() {
-        var row = receiveCulture();
+        var row = existingReceivedCulture();
         int activityCount = activities.getAllMatching("caseId", c.getId()).size();
         var request = new MicroIsolateWorkspaceRequestForm();
         request.cultureId = row.getId();
@@ -1187,7 +1188,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
     @Test
     public void receivedCultureRejectsActionsWithoutChangingItsOriginOrHistory() {
-        var row = receiveCulture();
+        var row = existingReceivedCulture();
         Timestamp receivedAt = row.getOccurredAt();
         int activityCount = activities.getAllMatching("caseId", c.getId()).size();
         var request = new MicroCultureRequestForm();
@@ -1245,11 +1246,43 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         return dictionaries.insert(choice);
     }
 
-    private MicroCaseInoculation receiveCulture() {
+    private MicroCaseInoculation existingReceivedCulture() {
         source = sampleItems.get(source.getId());
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
-        receivedService.receive(c.getId(), source, writer);
+        var at = Timestamp.from(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+        var activity = new MicroCaseActivity();
+        activity.setCaseId(c.getId());
+        activity.setActivityType("RECEIVED_ISOLATE");
+        activity.setPerformedBy(writer);
+        activity.setOccurredAt(at);
+        activities.insert(activity);
+        var row = new MicroCaseInoculation();
+        row.setCaseId(c.getId());
+        row.setSourceSampleItemId(source.getId());
+        row.setActivityId(activity.getId());
+        row.setContainerIdentifier("M5-" + UUID.randomUUID());
+        row.setMedia("Received isolate");
+        row.setNotTracked(true);
+        row.setOccurredAt(at);
+        row.setPerformedBy(writer);
+        row.setOutcome("GROWTH");
+        row.setOutcomeAt(at);
+        row.setOutcomeBy(writer);
+        row.setPositiveSource("RECEIVED_ISOLATE");
+        row.setSysUserId(writer);
+        cultures.insert(row);
+        var isolate = new MicroIsolate();
+        isolate.setCaseId(c.getId());
+        isolate.setIsolateLabel("ISO-1");
+        isolate.setSourceCultureId(row.getId());
+        isolate.setSourceCulture(row);
+        isolate.setSourceSampleItemId(source.getId());
+        isolate.setSampleItemId(source.getId());
+        isolate.setCreatedBy(writer);
+        isolate.setCreatedAt(at);
+        isolate.setSysUserId(writer);
+        isolates.insert(isolate);
         reload();
         return cultures.getRows(c.getId()).getFirst();
     }
