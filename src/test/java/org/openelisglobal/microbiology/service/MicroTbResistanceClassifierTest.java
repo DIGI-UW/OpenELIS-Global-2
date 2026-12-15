@@ -36,6 +36,14 @@ public class MicroTbResistanceClassifierTest {
     }
 
     @Test
+    public void firstLineSusceptibleWithAResistantSecondLineDrugIsFirstLineSusceptibleNotPan() {
+        assertEquals("FIRST_LINE_SUSCEPTIBLE",
+                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "RESISTANT", "INDETERMINATE").name());
+        assertEquals("FIRST_LINE_SUSCEPTIBLE",
+                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "RESISTANT").name());
+    }
+
+    @Test
     public void advancedResistanceUsesDrugRolesAndWhoRifampicinResistantDefinitions() {
         assertEquals(Category.RR,
                 classify("RESISTANT", "SUSCEPTIBLE", "INDETERMINATE", "INDETERMINATE", "INDETERMINATE"));
