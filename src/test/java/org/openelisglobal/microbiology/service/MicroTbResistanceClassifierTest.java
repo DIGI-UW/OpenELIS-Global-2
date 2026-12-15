@@ -19,7 +19,7 @@ public class MicroTbResistanceClassifierTest {
     @Test
     public void firstLineCategoriesRequireCompleteEvidenceAndCountDistinctDrugs() {
         assertEquals(Category.PAN_SUSCEPTIBLE,
-                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "INDETERMINATE", "INDETERMINATE"));
+                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "INDETERMINATE"));
         assertEquals(Category.MONO_RESISTANT,
                 classify("SUSCEPTIBLE", "RESISTANT", "SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE"));
         assertEquals(Category.POLY_RESISTANT,
@@ -27,6 +27,12 @@ public class MicroTbResistanceClassifierTest {
         assertEquals(Category.INCOMPLETE,
                 classify("SUSCEPTIBLE", "SUSCEPTIBLE", "INDETERMINATE", "SUSCEPTIBLE", "SUSCEPTIBLE"));
         assertEquals(Category.INCOMPLETE, MicroTbResistanceClassifier.classify(List.of()));
+    }
+
+    @Test
+    public void firstLineSusceptibleWithNoFluoroquinoloneResultIsNotPanSusceptible() {
+        assertEquals("FIRST_LINE_SUSCEPTIBLE",
+                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "INDETERMINATE", "INDETERMINATE").name());
     }
 
     @Test

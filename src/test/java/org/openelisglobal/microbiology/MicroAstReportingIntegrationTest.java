@@ -408,6 +408,27 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void tbIsolateSusceptibleToFirstLineDrugsWithNoFluoroquinoloneIsReportedThatWay() {
+        var tb = tbCaseWithXpert("RIF_NOT_DETECTED");
+        em.createQuery("update Result set isReportable = 'N' where analysis.id = :analysisId")
+                .setParameter("analysisId", tb.xpert().getAnalysisId()).executeUpdate();
+        var isoniazid = antibiotics.get(drugB).orElseThrow();
+        isoniazid.setResistanceRole("ISONIAZID");
+        antibiotics.update(isoniazid);
+        var run = start(tb.isolateId());
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+
+        var report = reports.preview(tb.caseId());
+
+        assertEquals("FIRST_LINE_SUSCEPTIBLE", report.classification);
+        assertTrue(MicroPatientReportRows.of(report).stream()
+                .anyMatch(row -> "Susceptible to first-line drugs tested".equals(row.getText())));
+    }
+
+    @Test
     public void unreviewedRunDoesNotChangeTheTbClassification() {
         var tb = tbCaseWithXpert("RIF_NOT_DETECTED");
         var run = start(tb.isolateId());
