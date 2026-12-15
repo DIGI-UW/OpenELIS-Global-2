@@ -90,6 +90,22 @@ describe("ControlLotSetup: Control Material from the QC strains", () => {
     expect(material()).toHaveValue("Level 2 lyophilised");
   });
 
+  test("leaving the strain picker empty says Control Material is required", async () => {
+    serve(["atcc25922"]);
+    renderSetup();
+
+    await userEvent.click(
+      await screen.findByRole("combobox", { name: /Control Material/ }),
+    );
+    await userEvent.tab();
+
+    expect(
+      await screen.findByText(
+        messages["qc.controlLot.validation.materialRequired"],
+      ),
+    ).toBeInTheDocument();
+  });
+
   test("a site with no QC strains keeps the plain text field", async () => {
     serve([]);
     renderSetup();

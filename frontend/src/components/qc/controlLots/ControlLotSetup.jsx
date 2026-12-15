@@ -477,6 +477,7 @@ const ControlLotSetup = () => {
           handleBlur,
           handleSubmit,
           setFieldValue,
+          setFieldTouched,
           isSubmitting,
         }) => (
           <Form onSubmit={handleSubmit} data-testid="control-lot-setup-form">
@@ -533,6 +534,9 @@ const ControlLotSetup = () => {
                       onInputChange={(text) =>
                         setFieldValue("controlMaterial", text || "")
                       }
+                      inputProps={{
+                        onBlur: () => setFieldTouched("controlMaterial", true),
+                      }}
                       invalid={
                         touched.controlMaterial && !!errors.controlMaterial
                       }
