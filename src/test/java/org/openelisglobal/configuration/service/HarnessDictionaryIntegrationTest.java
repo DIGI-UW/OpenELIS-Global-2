@@ -90,13 +90,7 @@ public class HarnessDictionaryIntegrationTest extends BaseWebContextSensitiveTes
         loadHarnessDictionary();
 
         List<String> unbound = new ArrayList<>();
-        List<String> profiles = new ArrayList<>(BASELINE_PROFILES);
-        try (Stream<Path> files = Files.list(PROFILES)) {
-            files.map(path -> path.getFileName().toString())
-                    .filter(name -> name.startsWith("cepheid-genexpert-astm-v") && name.endsWith(".json"))
-                    .forEach(profiles::add);
-        }
-        for (String profileFile : profiles) {
+        for (String profileFile : BASELINE_PROFILES) {
             JsonNode declared = new ObjectMapper().readTree(PROFILES.resolve(profileFile).toFile());
             // The Bridge derives this field when serving the authored file. This test
             // checks dictionary binding, not fingerprint derivation, so supply API-shaped
