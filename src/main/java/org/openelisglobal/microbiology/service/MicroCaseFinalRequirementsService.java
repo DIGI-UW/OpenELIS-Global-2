@@ -65,7 +65,7 @@ public class MicroCaseFinalRequirementsService {
         var blockers = new ArrayList<String>();
         var microCase = cases.get(caseId).orElseThrow(() -> new IllegalArgumentException("Case not found"));
         if (microCase.getSiteId() != null) {
-            if (microCase.getProgramId() == null)
+            if (microCase.getProgramId() == null || hiddenProgram(microCase) != null)
                 blockers.add(programBlocker(microCase));
             return blockers;
         }

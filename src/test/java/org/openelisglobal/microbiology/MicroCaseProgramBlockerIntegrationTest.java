@@ -124,7 +124,7 @@ public class MicroCaseProgramBlockerIntegrationTest extends BaseWebContextSensit
     }
 
     @Test
-    public void anEnvironmentalOrderProgramShownAfterRoutingStaysOffTheCase() {
+    public void anEnvironmentalOrderProgramHiddenAtRoutingIsOnTheCaseAndStopsBlockingOnceShown() {
         order.setDomain("E");
         test.getTestSection().setDomain("ENVIRONMENTAL");
         Program program = program(false, "ENVIRONMENTAL");
@@ -132,9 +132,28 @@ public class MicroCaseProgramBlockerIntegrationTest extends BaseWebContextSensit
         MicroCase c = route(site());
         show(program);
 
+        assertEquals(program.getId(), cases.get(c.getId()).orElseThrow().getProgramId());
+        assertTrue(requirements.blockers(c.getId()).isEmpty());
+    }
+
+    @Test
+    public void aShownClinicalProgramIsNotCopiedOntoAnEnvironmentalCase() {
+        order.setDomain("E");
+        test.getTestSection().setDomain("ENVIRONMENTAL");
+        orderProgram(program(true, "CLINICAL"));
+        MicroCase c = route(site());
+
         assertNull(cases.get(c.getId()).orElseThrow().getProgramId());
-        assertEquals(java.util.List.of("PROGRAM_REQUIRED"), requirements.blockers(c.getId()));
-        assertTrue(picker(c).stream().anyMatch(choice -> program.getId().equals(choice.getId())));
+    }
+
+    @Test
+    public void aCasePickerOffersTheCasesHiddenProgram() {
+        Program hidden = program(false, "CLINICAL");
+        orderProgram(hidden);
+        MicroCase c = route(null);
+
+        assertEquals(hidden.getId(), cases.get(c.getId()).orElseThrow().getProgramId());
+        assertTrue(picker(c).stream().anyMatch(choice -> hidden.getId().equals(choice.getId())));
     }
 
     @Test
