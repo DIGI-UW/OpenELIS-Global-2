@@ -319,7 +319,7 @@ public class MicrobiologyUatScenarioService {
             long requestorType = TableIdService.getInstance().REQUESTOR_CONTACT_REQUESTER_TYPE_ID;
             if (sampleService.getPersonRequester(sample, requestorType) == null) {
                 var requester = new Person();
-                requester.setFirstName("M8");
+                requester.setFirstName("Water");
                 requester.setLastName("requester");
                 requester.setWorkPhone("+1-202-555-0100");
                 requester.setSysUserId(performedBy);
