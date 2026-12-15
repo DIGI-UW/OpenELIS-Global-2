@@ -3846,6 +3846,7 @@
   "label.results.expandRow": "Expand row",
   "label.results.collapseRow": "Collapse row",
   "label.results.referredOut": "Referred out",
+  "label.results.resultedInMicrobiologyCase": "Resulted in the microbiology case",
   "run.chip.label": "Runs",
   "run.chip.counts": "{open} open, {held} held",
   "run.chip.empty": "No runs are waiting for review.",

@@ -23,7 +23,8 @@ export type RowEditState =
   | "DISPOSITION_PENDING"
   // OGC-1200 FR-D3: an analyzer value for this pending test is waiting in a
   // run. It is resulted from the run, never entered around it here.
-  | "WAITING";
+  | "WAITING"
+  | "IN_CASE";
 
 export type RowEditEvent =
   | { type: "VALUE_CHANGED" }
@@ -48,7 +49,11 @@ export function initialRowState(
   hasSavedValue: boolean,
   waitingInRun = false,
   heldInRun = false,
+  inCase = false,
 ): RowEditState {
+  if (inCase) {
+    return "IN_CASE";
+  }
   if (hasSavedValue) {
     return heldInRun ? "WAITING" : "SAVED";
   }
@@ -112,7 +117,7 @@ export function nextRowState(
   state: RowEditState,
   event: RowEditEvent,
 ): RowEditState {
-  if (state === "WAITING") {
+  if (state === "WAITING" || state === "IN_CASE") {
     return state;
   }
   switch (event.type) {
