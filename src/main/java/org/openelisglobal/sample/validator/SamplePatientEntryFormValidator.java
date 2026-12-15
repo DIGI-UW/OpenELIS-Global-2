@@ -25,6 +25,9 @@ public class SamplePatientEntryFormValidator implements Validator {
     @Autowired
     private SampleOrderPartiesValidator orderPartiesValidator;
 
+    @Autowired
+    private SampleItemMeasureValidator sampleItemMeasureValidator;
+
     @Override
     public boolean supports(Class<?> clazz) {
         return SamplePatientEntryForm.class.isAssignableFrom(clazz);
@@ -119,6 +122,11 @@ public class SamplePatientEntryFormValidator implements Validator {
         }
 
         validateReceipt(sampleItem, errors);
+        if (errors.getErrorCount() > known) {
+            return;
+        }
+
+        sampleItemMeasureValidator.validate(sampleItem, errors);
         if (errors.getErrorCount() > known) {
             return;
         }
