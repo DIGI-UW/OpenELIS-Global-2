@@ -214,10 +214,6 @@ public class ComplianceStandardRestController extends BaseRestController {
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
     public ResponseEntity<ComplianceStandard> archiveStandard(@PathVariable String id) {
         try {
-            ComplianceStandard standard = complianceStandardService.get(id);
-            if (standard == null) {
-                return ResponseEntity.notFound().build();
-            }
             complianceStandardService.archive(id);
             return ResponseEntity.ok(complianceStandardService.get(id));
         } catch (LIMSRuntimeException e) {
@@ -255,11 +251,7 @@ public class ComplianceStandardRestController extends BaseRestController {
         // re-runs bean validation at persist time, after the standard ref
         // is in place.
         try {
-            ComplianceStandard standard = complianceStandardService.get(id);
-            if (standard == null) {
-                return ResponseEntity.notFound().build();
-            }
-            group.setStandard(standard);
+            group.setStandard(complianceStandardService.get(id));
 
             // Only set sysUserId from request if we have a valid value
             String sysUserId = ControllerUtills.getSysUserId(request);
@@ -280,10 +272,6 @@ public class ComplianceStandardRestController extends BaseRestController {
             @Valid @RequestBody ParameterGroup group, HttpServletRequest request) {
         try {
             ParameterGroup existing = parameterGroupService.get(groupId);
-            if (existing == null) {
-                return ResponseEntity.notFound().build();
-            }
-
             existing.setName(group.getName());
             existing.setDescription(group.getDescription());
             existing.setSortOrder(group.getSortOrder());
@@ -305,13 +293,8 @@ public class ComplianceStandardRestController extends BaseRestController {
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
     public ResponseEntity<?> deleteParameterGroup(@PathVariable String id, @PathVariable String groupId) {
         try {
-            ParameterGroup group = parameterGroupService.get(groupId);
-            if (group != null) {
-                parameterGroupService.delete(group);
-                return ResponseEntity.noContent().build();
-            } else {
-                return ResponseEntity.notFound().build();
-            }
+            parameterGroupService.delete(parameterGroupService.get(groupId));
+            return ResponseEntity.noContent().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
         }
@@ -321,10 +304,6 @@ public class ComplianceStandardRestController extends BaseRestController {
     public ResponseEntity<Map<String, Object>> getLinkedTests(@PathVariable String id) {
         try {
             ComplianceStandard standard = complianceStandardService.get(id);
-            if (standard == null) {
-                return ResponseEntity.notFound().build();
-            }
-
             List<Map<String, Object>> linkedTests = complianceStandardService.getLinkedTests(id);
 
             Map<String, Object> response = Map.of("standard", standard, "linkedTests", linkedTests, "count",
@@ -361,9 +340,6 @@ public class ComplianceStandardRestController extends BaseRestController {
     public ResponseEntity<ComplianceStandard> copyStandard(@PathVariable String id, HttpServletRequest request) {
         try {
             ComplianceStandard original = complianceStandardService.get(id);
-            if (original == null) {
-                return ResponseEntity.notFound().build();
-            }
             ComplianceStandard copy = complianceStandardService.copyStandard(original,
                     ControllerUtills.getSysUserId(request));
             return ResponseEntity.status(HttpStatus.CREATED).body(copy);

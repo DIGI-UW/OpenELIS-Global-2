@@ -248,7 +248,7 @@ public class ComplianceStandardRestControllerIntegrationTest extends BaseWebCont
     }
 
     @Test
-    public void testUpdateStandard_withNonExistentId_shouldHandleGracefully() throws Exception {
+    public void testUpdateStandard_withNonExistentId_shouldReturn404() throws Exception {
         ComplianceStandard standard = createTestComplianceStandardForCreation();
         standard.setId("99998");
 
@@ -298,7 +298,8 @@ public class ComplianceStandardRestControllerIntegrationTest extends BaseWebCont
     @Test
     public void testDeleteParameterGroup_withNonExistentGroup_shouldReturn404() throws Exception {
         mockMvc.perform(delete("/rest/compliance/standards/{id}/parameter-groups/{groupId}", "30001", "99996")
-                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
+                .accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value(ComplianceMessages.recordNotFound()));
     }
 
     @Test
