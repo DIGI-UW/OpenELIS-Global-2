@@ -297,6 +297,26 @@ describe("microbiology reference administration", () => {
     expect(within(dialog).getByText(required)).toBeInTheDocument();
   });
 
+  it("says a required field is blank when the user tabs past it", async () => {
+    const user = userEvent.setup();
+    getReferencePage.mockResolvedValue({ rows: [], total: 0 });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS.organisms}
+        query={{ ...query, edit: "new" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const required = messages["error.field.required"];
+    expect(within(dialog).queryByText(required)).toBeNull();
+
+    await user.click(dialog.querySelector("#microbiology-displayName"));
+    await user.tab();
+
+    expect(within(dialog).getByText(required)).toBeInTheDocument();
+  });
+
   it("marks the antibiotic fields the server requires", async () => {
     getReferencePage.mockResolvedValue({ rows: [], total: 0 });
 

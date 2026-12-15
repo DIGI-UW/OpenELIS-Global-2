@@ -56,8 +56,10 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
   const missing = (field) =>
     required(field) && !String(draft[field.key] ?? "").trim();
 
+  const touch = (key) => setTouched((current) => new Set(current).add(key));
+
   const update = (key, next) => {
-    setTouched((current) => new Set(current).add(key));
+    touch(key);
     setDraft((current) => ({ ...current, [key]: next }));
   };
 
@@ -120,6 +122,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   id={`microbiology-${field.key}`}
                   labelText={label}
                   {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   disabled={field.disabledOnEdit && !!draft.id}
                   onChange={(event) => update(field.key, event.target.value)}
@@ -146,6 +149,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   id={`microbiology-${field.key}`}
                   labelText={label}
                   {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   disabled={field.disabledOnEdit && !!draft.id}
                   onChange={(event) => update(field.key, event.target.value)}
@@ -168,6 +172,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   id={`microbiology-${field.key}`}
                   labelText={label}
                   {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   onChange={(event) => update(field.key, event.target.value)}
                 />
@@ -180,6 +185,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   id={`microbiology-${field.key}`}
                   label={label}
                   {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] ?? ""}
                   min={field.min}
                   max={field.max}
@@ -209,6 +215,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                 id={`microbiology-${field.key}`}
                 labelText={label}
                 {...validity}
+                onBlur={() => touch(field.key)}
                 value={draft[field.key] || ""}
                 required={required(field)}
                 disabled={field.disabledOnEdit && !!draft.id}
