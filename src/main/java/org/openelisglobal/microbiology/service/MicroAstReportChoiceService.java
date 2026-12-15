@@ -50,6 +50,20 @@ public class MicroAstReportChoiceService {
         return ids;
     }
 
+    public int newerAttemptsNotReported(String isolateId) {
+        var isolateRuns = runs.getByIsolateId(isolateId);
+        int count = 0;
+        for (var choice : choices.getByIsolateId(isolateId)) {
+            String chosenRunId = readings.get(choice.getReadingId()).orElseThrow().getAstRunId();
+            if (isolateRuns.stream().dropWhile(run -> !run.getId().equals(chosenRunId)).skip(1)
+                    .anyMatch(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())
+                            && Set.of("REPEAT", "RETEST").contains(run.getAttemptType()) && latest(run.getId()).stream()
+                                    .anyMatch(r -> r.getAntibioticId().equals(choice.getAntibioticId()))))
+                count++;
+        }
+        return count;
+    }
+
     public List<MicroAstReading> getSelectedReadings(String isolateId) {
         return choices.getByIsolateId(isolateId).stream().map(c -> eligible(isolateId, c.getReadingId())).toList();
     }
