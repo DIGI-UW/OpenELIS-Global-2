@@ -427,6 +427,124 @@ test.describe("OGC-1745 environmental order edits and QC samples", () => {
     await expect(referOutRow, "the page still renders").toBeVisible();
   });
 
+  test("Prepare Samples puts a test on a new sample, and a panel on it with the panel's own tests", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto("/", {
+      waitUntil: "domcontentloaded",
+      timeout: NAV_TIMEOUT,
+    });
+    const types = await (
+      await page.request.get(`${API_PREFIX}/rest/user-sample-types`)
+    ).json();
+    const serum = types.find((type: { id: string }) => type.id === "2");
+    expect(serum, "the clinical sample type the order uses").toBeTruthy();
+    const catalog = await (
+      await page.request.get(
+        `${API_PREFIX}/rest/sample-type-tests?sampleType=2`,
+      )
+    ).json();
+    const panel = (
+      catalog.panels as { id: string; name: string; testIds: string }[]
+    ).find((candidate) => candidate.testIds);
+    expect(panel, `a panel with tests on ${serum.value}`).toBeTruthy();
+    const memberIds = panel!.testIds.split(",");
+    const member = (catalog.tests as { id: string; name: string }[]).find(
+      (test) => test.id === memberIds[0],
+    );
+    const labNo = await createSampleOrder(page, {
+      testIds: panel!.testIds,
+      panelIds: panel!.id,
+    });
+    expect(labNo, "the clinical order was saved").not.toBe("");
+
+    await page.goto(
+      `/order/clinical/collect?labNumber=${encodeURIComponent(labNo)}`,
+      { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT },
+    );
+    const removes = page.locator(".remove-link");
+    await expect(removes).toHaveCount(1, { timeout: NAV_TIMEOUT });
+    const requested = page.locator(".requested-tests-section tbody tr");
+    const panelRow = requested.filter({ hasText: panel!.name }).filter({
+      hasText: "Panel",
+    });
+    const memberRow = requested
+      .filter({ hasText: member!.name })
+      .filter({ hasNotText: panel!.name })
+      .first();
+    const dialog = page.getByRole("dialog").filter({
+      has: page.getByRole("button", { name: "Assign Tests" }),
+    });
+
+    await memberRow.getByText(`+ ${serum.value}`).click();
+    await dialog
+      .locator("label")
+      .filter({ hasText: "Create new sample" })
+      .click();
+    await dialog.getByRole("button", { name: "Assign Tests" }).click();
+    await expect(removes, "a new sample holds the test").toHaveCount(2, {
+      timeout: UI_TIMEOUT,
+    });
+
+    await panelRow.getByText(`+ ${serum.value}`).click();
+    await expect(
+      dialog.getByText(`Add to Sample 1 (${serum.value})`),
+      "each existing sample is named",
+    ).toBeVisible({ timeout: UI_TIMEOUT });
+    const memberTests = page.waitForResponse((response) =>
+      response.url().includes("/rest/sample-type-tests?sampleType=2"),
+    );
+    await dialog
+      .locator("label")
+      .filter({ hasText: `Add to Sample 2 (${serum.value})` })
+      .click();
+    await dialog.getByRole("button", { name: "Assign Tests" }).click();
+    await memberTests;
+    await expect(
+      panelRow.getByText(`${serum.value} (Sample 2)`),
+      "the panel is on the second sample",
+    ).toBeVisible({ timeout: UI_TIMEOUT });
+
+    const server = await (
+      await page.request.get(`${API_PREFIX}/rest/server-time`)
+    ).json();
+    const [year, month, day] = server.date.split("-");
+    const collectionDate = page.locator("#collectionDate-0");
+    const dayFirst =
+      (await collectionDate.getAttribute("placeholder")) === "dd/mm/yyyy";
+    await collectionDate.fill(
+      dayFirst ? `${day}/${month}/${year}` : `${month}/${day}/${year}`,
+    );
+    await page.keyboard.press("Escape");
+    await page.locator("#collectionTime-0").fill("00:05");
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "Save and next" }),
+      "the order's first tube is now complete",
+    ).toBeEnabled({ timeout: UI_TIMEOUT });
+
+    const saved = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        request.url().includes("/rest/SamplePatientEntry"),
+    );
+    await page.getByRole("button", { name: "Save and next" }).click();
+    const xml = JSON.parse((await saved).postData() || "{}").sampleXML || "";
+    const added = [...xml.matchAll(/<sample [^>]*\/>/g)][1]?.[0] || "";
+    expect(added, "the new sample orders the panel's own tests").toContain(
+      `tests='${panel!.testIds}'`,
+    );
+    expect(added, "the new sample carries the panel").toContain(
+      `panels='${panel!.id}'`,
+    );
+    expect(added, "the new sample has no unit").toContain("uom=''");
+    await expect(page, "the save went through").toHaveURL(
+      /\/order\/clinical\/qa/,
+      { timeout: LONG_TIMEOUT },
+    );
+  });
+
   test("a saved sample cannot be removed, and a QC control is not judged as the client's water", async ({
     page,
   }, testInfo) => {
