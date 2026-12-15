@@ -162,7 +162,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             String note = entry.note() == null ? "" : entry.note().trim();
             var lab = labs.stream().filter(o -> o.getId().equals(entry.organizationId())).findFirst();
             String statement = switch (entry.reason() == null ? "" : entry.reason()) {
-            case "NOT_REQUESTED", "REFERRED" ->
+            case "NOT_REQUESTED", "NOT_INDICATED", "REFERRED" ->
                 MessageUtil.getMessage("microbiology.astNotPerformed." + entry.reason());
             case "REFERENCE_LAB" -> lab.map(
                     o -> MessageUtil.getMessage("microbiology.astNotPerformed.REFERENCE_LAB", o.getOrganizationName()))

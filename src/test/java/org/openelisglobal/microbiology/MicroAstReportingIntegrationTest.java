@@ -884,6 +884,21 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 assertThrows(IllegalStateException.class, () -> start(isolate)).getMessage());
     }
 
+    @Test
+    public void anNtmIsolateWithNoPanelReleasesAsSusceptibilityNotIndicated() {
+        ntmReferenceOrganism();
+        assertNull(ast.getSetup(isolate).orderedPanelId);
+        significantReadiness(isolate);
+        releases.releaseFinal(c.getId(), validator, List.of(), reason(isolate, "NOT_INDICATED", null, null));
+        em.flush();
+        em.clear();
+        assertEquals(
+                List.of("Susceptibility testing not performed in this laboratory: not indicated for this organism."),
+                MicroPatientReportRows.of(reports.preview(c.getId())).stream().map(r -> r.getText())
+                        .filter(text -> text != null && text.startsWith("Susceptibility testing not performed"))
+                        .toList());
+    }
+
     private void ntmReferenceOrganism() {
         reference.organism().setSusceptibilityProtocol("NTM");
         organisms.update(reference.organism());

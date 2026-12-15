@@ -13928,6 +13928,7 @@
   "microbiology.release.astNotPerformed.reason": "Why is there no susceptibility result for {isolate}?",
   "microbiology.release.astNotPerformed.choose": "Choose",
   "microbiology.release.astNotPerformed.reason.NOT_REQUESTED": "Susceptibility testing not requested",
+  "microbiology.release.astNotPerformed.reason.NOT_INDICATED": "Susceptibility testing not indicated for this organism",
   "microbiology.release.astNotPerformed.reason.REFERENCE_LAB": "Performed at a reference laboratory",
   "microbiology.release.astNotPerformed.reason.REFERRED": "Isolate referred for susceptibility testing",
   "microbiology.release.astNotPerformed.laboratory": "Laboratory that performed the testing",

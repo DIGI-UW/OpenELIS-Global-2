@@ -3,7 +3,13 @@ import { useIntl } from "react-intl";
 import { Select, SelectItem, Stack, TextArea } from "@carbon/react";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 
-const REASONS = ["NOT_REQUESTED", "REFERENCE_LAB", "REFERRED", "OTHER"];
+const REASONS = [
+  "NOT_REQUESTED",
+  "REFERENCE_LAB",
+  "REFERRED",
+  "NOT_INDICATED",
+  "OTHER",
+];
 
 export const astReasonComplete = (entry) =>
   !!entry?.reason &&
