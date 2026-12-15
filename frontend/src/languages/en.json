@@ -2798,6 +2798,7 @@
   "collect.assign.noExisting": "No existing samples available",
   "collect.assign.panelTestsUnavailable": "{panel} was not assigned: none of its tests could be found for {sampleType}. Try again, or check the panel's sample types in the test catalog.",
   "collect.assign.title": "Test Assignment",
+  "collect.panel.testCount": "{count, plural, one {# test} other {# tests}}",
   "collect.multiSampleExample.description": "When multiple sample types are needed",
   "collect.multiSampleExample.result": "Creates separate tubes for each type",
   "collect.multiSampleExample.title": "Multi-Sample Collection Example",

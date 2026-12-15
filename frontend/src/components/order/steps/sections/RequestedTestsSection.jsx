@@ -418,8 +418,12 @@ const RequestedTestsSection = ({
               </span>
               {item.isPanel && item.testIds && (
                 <span className="panel-test-count">
-                  ({item.testIds.split(",").length}{" "}
-                  <FormattedMessage id="label.tests" defaultMessage="tests" />)
+                  (
+                  <FormattedMessage
+                    id="collect.panel.testCount"
+                    values={{ count: item.testIds.split(",").length }}
+                  />
+                  )
                 </span>
               )}
               {mark && (

@@ -168,6 +168,32 @@ describe("RequestedTestsSection placing a requested item on a sample (OGC-1745)"
   );
 });
 
+describe("RequestedTestsSection panel rows", () => {
+  it.each([
+    ["39", "(1 test)"],
+    ["39,40", "(2 tests)"],
+  ])("counts a panel of %s as %s", (testIds, shown) => {
+    getFromOpenElisServer.mockImplementation(answer(SERUM_TESTS));
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <RequestedTestsSection
+          samples={[{ ...samples[0], panels: [{ ...PANEL, testIds }] }]}
+          sampleTypes={[{ id: "2", value: "Serum" }]}
+          setSamples={vi.fn()}
+          assignTestToSample={vi.fn()}
+          isReadOnly={false}
+        />
+      </IntlProvider>,
+    );
+
+    expect(
+      document
+        .querySelector(".panel-test-count")
+        .textContent.replace(/\s+/g, " "),
+    ).toBe(shown);
+  });
+});
+
 describe("TestAssignmentModal", () => {
   it("lists what a sample already has in the user's language", async () => {
     const actual = await vi.importActual("./TestAssignmentModal");
