@@ -1570,3 +1570,22 @@ it("shows a reading entered in error at its entry time before the time it was ma
   );
   expect(times[0] < times[1]).toBe(true);
 });
+
+it("names the attempt that is reported on a validated repeat's row", async () => {
+  const data = workspace();
+  const isolate = data.isolates[0];
+  isolate.choices = [{ antibioticId: "a", readingId: "r-a" }];
+  isolate.runs.push({
+    ...isolate.runs[0],
+    id: "repeat",
+    attemptType: "REPEAT",
+    orderedAntibiotics: [{ antibioticId: "a", antibioticName: "Ampicillin" }],
+    readings: [reading("r-a2", "a", 64)],
+  });
+  show(data);
+
+  const repeat = await screen.findByTestId("ast-run-repeat");
+  expect(
+    within(repeat).getByRole("row", { name: /Ampicillin/ }),
+  ).toHaveTextContent("Attempt 1");
+});

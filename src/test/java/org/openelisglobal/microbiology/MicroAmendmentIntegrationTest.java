@@ -176,6 +176,9 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private org.openelisglobal.microbiology.service.MicroPatientReportService patientReports;
 
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroCaseReadinessService readinessService;
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -192,25 +195,9 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         FinalCase fixture = createFinalCase();
         MicroAstRun original = astService.getRunsForIsolate(fixture.isolateId()).getFirst();
         var originalReading = astService.getReadingsForRun(original.getId()).getFirst();
-        String agent = originalReading.getAntibioticId();
         amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
 
-        var repeat = astAction(fixture, "repeat");
-        repeat.runId = original.getId();
-        repeat.reason = "Doubtful MIC";
-        repeat.technique = "BROTH_MICRODILUTION";
-        repeat.orderedAntibioticIds = List.of(agent);
-        astWorkspace.act(fixture.caseId(), repeat, fixture.userId(), false);
-        String repeatRunId = astService.getRunsForIsolate(fixture.isolateId()).stream()
-                .filter(run -> !run.getId().equals(original.getId())).findFirst().orElseThrow().getId();
-        var reading = astAction(fixture, "reading");
-        reading.runId = repeatRunId;
-        reading.antibioticId = agent;
-        reading.rawValue = new BigDecimal("64");
-        astWorkspace.act(fixture.caseId(), reading, fixture.userId(), false);
-        var review = astAction(fixture, "review");
-        review.runId = repeatRunId;
-        astWorkspace.act(fixture.caseId(), review, fixture.userId(), true);
+        String repeatRunId = validatedAttempt(fixture, "repeat");
         String repeatReadingId = astService.getReadingsForRun(repeatRunId).getFirst().getId();
 
         var page = astWorkspace.get(fixture.caseId(), fixture.userId());
@@ -220,11 +207,7 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         assertEquals(List.of(originalReading.getId()),
                 page.isolates.getFirst().choices().stream().map(choice -> choice.readingId()).toList());
 
-        var select = astAction(fixture, "select");
-        select.antibioticId = agent;
-        select.readingId = repeatReadingId;
-        select.reason = "Repeat replaces the doubtful MIC";
-        astWorkspace.act(fixture.caseId(), select, fixture.userId(), true);
+        useForReport(fixture, repeatRunId);
         reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId());
 
         var amended = reportVersionService.getVersions(fixture.caseId()).getLast();
@@ -233,6 +216,59 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
                 .getFirst();
         assertEquals(repeatReadingId, printed.readingId());
         assertEquals("RESISTANT", printed.interpretation());
+    }
+
+    @Test
+    public void releaseWarnsAboutAValidatedRepeatTheReportDoesNotCarry() {
+        assertReleaseWarnsUntilTheNewerAttemptIsReported("repeat");
+    }
+
+    @Test
+    public void releaseWarnsAboutAValidatedRetestTheReportDoesNotCarry() {
+        assertReleaseWarnsUntilTheNewerAttemptIsReported("retest");
+    }
+
+    private void assertReleaseWarnsUntilTheNewerAttemptIsReported(String attemptType) {
+        FinalCase fixture = createFinalCase();
+        amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+        assertEquals(0, readinessService.getReadiness(fixture.caseId()).astNewerAttemptsNotReported);
+
+        String attemptRunId = validatedAttempt(fixture, attemptType);
+        assertEquals(1, readinessService.getReadiness(fixture.caseId()).astNewerAttemptsNotReported);
+
+        useForReport(fixture, attemptRunId);
+        assertEquals(0, readinessService.getReadiness(fixture.caseId()).astNewerAttemptsNotReported);
+    }
+
+    private String validatedAttempt(FinalCase fixture, String attemptType) {
+        MicroAstRun original = astService.getRunsForIsolate(fixture.isolateId()).getFirst();
+        String agent = astService.getReadingsForRun(original.getId()).getFirst().getAntibioticId();
+        var attempt = astAction(fixture, attemptType);
+        attempt.runId = original.getId();
+        attempt.reason = "Doubtful MIC";
+        attempt.technique = "BROTH_MICRODILUTION";
+        attempt.orderedAntibioticIds = List.of(agent);
+        astWorkspace.act(fixture.caseId(), attempt, fixture.userId(), false);
+        String attemptRunId = astService.getRunsForIsolate(fixture.isolateId()).stream()
+                .filter(run -> !run.getId().equals(original.getId())).findFirst().orElseThrow().getId();
+        var reading = astAction(fixture, "reading");
+        reading.runId = attemptRunId;
+        reading.antibioticId = agent;
+        reading.rawValue = new BigDecimal("64");
+        astWorkspace.act(fixture.caseId(), reading, fixture.userId(), false);
+        var review = astAction(fixture, "review");
+        review.runId = attemptRunId;
+        astWorkspace.act(fixture.caseId(), review, fixture.userId(), true);
+        return attemptRunId;
+    }
+
+    private void useForReport(FinalCase fixture, String runId) {
+        var reading = astService.getReadingsForRun(runId).getFirst();
+        var select = astAction(fixture, "select");
+        select.antibioticId = reading.getAntibioticId();
+        select.readingId = reading.getId();
+        select.reason = "Repeat replaces the doubtful MIC";
+        astWorkspace.act(fixture.caseId(), select, fixture.userId(), true);
     }
 
     private org.openelisglobal.microbiology.form.MicroAstWorkspaceForm.Action astAction(FinalCase fixture,
