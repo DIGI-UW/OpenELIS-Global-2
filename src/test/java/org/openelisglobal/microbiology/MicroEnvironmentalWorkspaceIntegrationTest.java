@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.form.*;
@@ -40,6 +41,14 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
     private org.openelisglobal.test.service.TestSectionService units;
     @Autowired
     private org.openelisglobal.vector.service.VectorSamplingSiteService sites;
+    @Autowired
+    private MicroCriticalCommunicationService critical;
+    @Autowired
+    private org.openelisglobal.person.service.PersonService persons;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
+    @Autowired
+    private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
     @PersistenceContext
     private EntityManager em;
 
@@ -109,5 +118,68 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
         assertEquals("ROUTINE_MONITORING", shell.culturePurpose);
         assertNull(shell.patientId);
         assertEquals(4, shell.purposeOptions.size());
+    }
+
+    @Test
+    public void theCaseAndItsCriticalCallNameTheRequesterEnteredOnTheOrder() {
+        var source = fixtures.createSampleWithSampleItem("M8");
+        var order = source.getSample();
+        order.setDomain("E");
+        samples.update(order);
+        var site = new org.openelisglobal.vector.valueholder.VectorSamplingSite();
+        site.setCode(UUID.randomUUID().toString().substring(0, 20));
+        site.setName("Environmental requester site");
+        site.setActive(true);
+        site.setSysUserId("1");
+        sites.insert(site);
+        var unit = fixtures.createLabUnit();
+        unit.setDomain("ENVIRONMENTAL");
+        units.update(unit);
+        var c = new MicroCase();
+        c.setSampleId(order.getId());
+        c.setSampleItemId(source.getId());
+        c.setSampleTypeId(source.getTypeOfSampleId());
+        c.setSiteId(site.getId().toString());
+        c.setLabUnitId(unit.getId());
+        c.setCreatedBy("1");
+        cases.insert(c);
+
+        var person = new org.openelisglobal.person.valueholder.Person();
+        person.setFirstName("Qaenv");
+        person.setLastName("Requester");
+        person.setWorkPhone("555-0100");
+        person.setSysUserId("1");
+        var organization = new org.openelisglobal.organization.valueholder.Organization();
+        organization.setOrganizationName("Gerehu General Hospital");
+        organization.setIsActive("Y");
+        organization.setMlsSentinelLabFlag("N");
+        organization.setSysUserId("1");
+        organizations.insert(organization);
+        organizations.linkOrganizationAndType(organization, TableIdService.getInstance().REFERRING_ORG_TYPE_ID);
+        requester(order.getId(), persons.insert(person),
+                TableIdService.getInstance().REQUESTOR_CONTACT_REQUESTER_TYPE_ID);
+        requester(order.getId(), organization.getId(), TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+        em.flush();
+        em.clear();
+
+        var shell = new MicroCaseShellForm();
+        context.compile(cases.get(c.getId()).orElseThrow(), shell);
+        assertEquals("Qaenv Requester", shell.requesterName);
+        assertEquals("Gerehu General Hospital", shell.requesterOrganization);
+        assertEquals("555-0100", shell.requesterPhone);
+
+        var call = critical.logCommunication(c.getId(), MicroCriticalCommunicationTargetType.CASE, c.getId(),
+                "Ward physician", null, "PHONE", "CONFIRMED", "Critical water result", false, "1");
+        assertEquals("Qaenv Requester", call.getRecipient());
+        assertEquals("555-0100", call.getRecipientContact());
+    }
+
+    private void requester(String sampleId, String requesterId, long typeId) {
+        var requester = new org.openelisglobal.requester.valueholder.SampleRequester();
+        requester.setSampleId(Long.parseLong(sampleId));
+        requester.setRequesterId(requesterId);
+        requester.setRequesterTypeId(typeId);
+        requester.setSysUserId("1");
+        sampleRequesters.insert(requester);
     }
 }
