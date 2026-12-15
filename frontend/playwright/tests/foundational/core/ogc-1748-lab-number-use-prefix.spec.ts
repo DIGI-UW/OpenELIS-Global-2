@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { API_PREFIX, apiPost } from "../../../helpers/admin-ui";
+import { createSampleOrder } from "../../../helpers/seed-tat-data";
 import { test, expect } from "../../../helpers/test-base";
 import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
 
@@ -15,6 +16,11 @@ import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
 
 const SETTINGS = "/rest/labnumbermanagement";
 const SAVED = "Successfully Added/Edited";
+/**
+ * The six characters that count alphanumeric lab numbers are base 27
+ * (IntegerUtil), so after 9 come C, D, F...
+ */
+const COUNT = "[0-9CDFGHJKLMNPRTVWXY]{3}-[0-9CDFGHJKLMNPRTVWXY]{3}";
 
 type LabNumberSettings = {
   labNumberType: string;
@@ -46,6 +52,42 @@ async function submit(page: Page) {
   await expect(page.getByText(SAVED).first()).toBeVisible({
     timeout: UI_TIMEOUT,
   });
+}
+
+/**
+ * Sample Management > Print Barcode for an order numbered under an earlier
+ * format: its labels still print (the label servlet used to answer "Accession
+ * Number is an invalid format").
+ */
+async function reprintFromSampleManagement(page: Page, labNo: string) {
+  await page.goto("/SampleManagement", {
+    waitUntil: "domcontentloaded",
+    timeout: NAV_TIMEOUT,
+  });
+  const main = page.getByRole("main");
+  await main.getByRole("searchbox", { name: "Search Samples" }).fill(labNo);
+  await main.getByRole("searchbox", { name: "Search Samples" }).press("Enter");
+  await expect(main.getByText(`${labNo}-1`)).toBeVisible({
+    timeout: UI_TIMEOUT,
+  });
+  await main
+    .getByRole("row", { name: /Select all rows/ })
+    .locator("label")
+    .click();
+  const labels = page
+    .context()
+    .waitForEvent("response", (response) =>
+      response.url().includes("/LabelMakerServlet"),
+    );
+  const popup = page.waitForEvent("popup");
+  await main.getByRole("button", { name: "Print Barcode" }).click();
+  const response = await labels;
+  expect(
+    response.status(),
+    `the labels of ${labNo} print after the prefix is removed`,
+  ).toBe(200);
+  expect(response.headers()["content-type"]).toContain("application/pdf");
+  await (await popup).close();
 }
 
 function randomPrefix() {
@@ -88,10 +130,16 @@ test.describe("OGC-1748 Lab Number Management Use Prefix", () => {
       await expect(
         main.getByText(/^Current Format: /),
         "new lab numbers carry the prefix",
-      ).toHaveText(
-        new RegExp(`^Current Format: \\d{2}-${prefix}-\\d{3}-\\d{3}$`),
-      );
+      ).toHaveText(new RegExp(`^Current Format: \\d{2}-${prefix}-${COUNT}$`));
 
+      const prefixed = await createSampleOrder(page, {
+        labNo: "",
+        receivedDate: "",
+        receivedTime: "",
+      });
+      expect(prefixed, "an order is saved under the prefix").toContain(prefix);
+
+      main = await openSettings(page);
       await main.locator("label").filter({ hasText: "Use Prefix" }).click();
       await expect(usePrefix).not.toBeChecked();
       await expect(main.getByText(/^New Format: /)).toHaveText(
@@ -108,7 +156,7 @@ test.describe("OGC-1748 Lab Number Management Use Prefix", () => {
       await expect(
         current,
         "new lab numbers are generated without the prefix, as the preview said",
-      ).toHaveText(/^Current Format: \d{2}-\d{3}-\d{3}$/);
+      ).toHaveText(new RegExp(`^Current Format: \\d{2}-${COUNT}$`));
 
       const next = ((await current.textContent()) || "")
         .replace("Current Format: ", "")
@@ -120,6 +168,8 @@ test.describe("OGC-1748 Lab Number Management Use Prefix", () => {
         await check.json(),
         `order entry accepts ${next}, a lab number without the prefix`,
       ).toMatchObject({ status: true });
+
+      await reprintFromSampleManagement(page, prefixed);
     } finally {
       await apiPost(page, SETTINGS, original);
     }
