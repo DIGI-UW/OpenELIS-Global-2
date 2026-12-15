@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
+import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter, Route } from "react-router-dom";
 import { vi } from "vitest";
@@ -639,4 +640,135 @@ test("saves the lab's tracked-media requirement and configured Gram stain test",
       isActive: true,
     }),
   );
+});
+
+describe("LabUnitManagement list view MultiSelect domain filter & summary counts (T211 & T212)", () => {
+  const multiDomainUnits = [
+    {
+      id: "10",
+      name: "Hematology",
+      names: { en: "Hematology" },
+      description: "Blood analysis",
+      domain: "CLINICAL",
+      isActive: true,
+      sortOrder: 1,
+      testCount: 4,
+    },
+    {
+      id: "11",
+      name: "Water Testing",
+      names: { en: "Water Testing" },
+      description: "Potable water sampling",
+      domain: "ENVIRONMENTAL",
+      isActive: true,
+      sortOrder: 2,
+      testCount: 6,
+    },
+    {
+      id: "12",
+      name: "Soil Surveillance",
+      names: { en: "Soil Surveillance" },
+      description: "Archived env unit",
+      domain: "ENVIRONMENTAL",
+      isActive: false,
+      sortOrder: 3,
+      testCount: 2,
+    },
+    {
+      id: "13",
+      name: "Mosquito ID",
+      names: { en: "Mosquito ID" },
+      description: "Vector biology",
+      domain: "VECTOR",
+      isActive: true,
+      sortOrder: 4,
+      testCount: 5,
+    },
+  ];
+
+  beforeEach(() => {
+    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
+      if (endpoint === "/rest/supportedlocales/active") {
+        callback([
+          {
+            id: "1",
+            localeCode: "en",
+            displayName: "English",
+            active: true,
+            fallback: true,
+            sortOrder: 1,
+          },
+        ]);
+      } else if (endpoint === "/rest/domains") {
+        callback([
+          { id: "CLINICAL", labelKey: "label.domain.CLINICAL" },
+          { id: "ENVIRONMENTAL", labelKey: "label.domain.ENVIRONMENTAL" },
+          { id: "VECTOR", labelKey: "label.domain.VECTOR" },
+        ]);
+      } else if (endpoint === "/rest/lab-units-management") {
+        callback({ success: true, data: multiDomainUnits });
+      } else {
+        callback(undefined);
+      }
+    });
+  });
+
+  test("filters by multiple domains via Carbon MultiSelect combined with search and status via AND", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("Hematology");
+
+    const domainFilter = screen.getByRole("combobox", {
+      name: /Filter by Domain/i,
+    });
+    await user.click(domainFilter);
+
+    await user.click(screen.getByRole("option", { name: "Clinical" }));
+    await user.click(screen.getByRole("option", { name: "Environmental" }));
+
+    // Multi-domain filter shows Clinical + Environmental, hides Vector
+    expect(screen.getByText("Hematology")).toBeInTheDocument();
+    expect(screen.getByText("Water Testing")).toBeInTheDocument();
+    expect(screen.getByText("Soil Surveillance")).toBeInTheDocument();
+    expect(screen.queryByText("Mosquito ID")).not.toBeInTheDocument();
+
+    // Combine with Status = Active via AND → excludes inactive Soil Surveillance
+    const statusFilter = screen.getByLabelText(
+      messages["label.labUnit.filterStatus"],
+    );
+    fireEvent.change(statusFilter, { target: { value: "active" } });
+
+    expect(screen.getByText("Hematology")).toBeInTheDocument();
+    expect(screen.getByText("Water Testing")).toBeInTheDocument();
+    expect(screen.queryByText("Soil Surveillance")).not.toBeInTheDocument();
+
+    // Combine with Search text via AND → narrows to Water Testing only
+    const searchInput = screen.getByPlaceholderText(
+      messages["placeholder.labUnit.search"],
+    );
+    fireEvent.change(searchInput, { target: { value: "Water" } });
+
+    expect(screen.queryByText("Hematology")).not.toBeInTheDocument();
+    expect(screen.getByText("Water Testing")).toBeInTheDocument();
+  });
+
+  test("displays total and filtered assignment counts in the summary panel (T212)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("Hematology");
+
+    // 4 + 6 + 2 + 5 = 17 assigned tests total
+    expect(screen.getByText("17 assigned tests")).toBeInTheDocument();
+
+    const domainFilter = screen.getByRole("combobox", {
+      name: /Filter by Domain/i,
+    });
+    await user.click(domainFilter);
+    await user.click(screen.getByRole("option", { name: "Environmental" }));
+
+    // Environmental units hold 6 + 2 = 8 of 17 assigned tests
+    expect(screen.getByText("Assigned tests: 8 of 17")).toBeInTheDocument();
+  });
 });
