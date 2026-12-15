@@ -711,7 +711,7 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         testResult.setSysUserId(userId);
         testResultService.insert(testResult);
 
-        caseAnalysisService.linkAnalysis(microCase, analysis, testAnalyte.getId());
+        caseAnalysisService.linkAnalysis(microCase, analysis, testAnalyte.getId(), MicroCaseRole.CULTURE, false);
     }
 
     private record FinalCase(String caseId, String isolateId, String organismId, String panelId,
