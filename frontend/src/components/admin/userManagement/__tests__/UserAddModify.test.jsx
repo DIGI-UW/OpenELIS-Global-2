@@ -87,6 +87,7 @@ describe("UserAddModify", () => {
 
   let assign;
   let addNotification;
+  let configurationProperties;
 
   const renderAt = (path, client = createQueryClient(), locale = "en") =>
     render(
@@ -99,7 +100,7 @@ describe("UserAddModify", () => {
             <ConfigurationContext.Provider
               value={{
                 reloadConfiguration: vi.fn(),
-                configurationProperties: {},
+                configurationProperties,
               }}
             >
               <NotificationContext.Provider
@@ -139,6 +140,7 @@ describe("UserAddModify", () => {
     getFromOpenElisServer.mockReset();
     postToOpenElisServerJsonResponse.mockReset();
     addNotification = vi.fn();
+    configurationProperties = {};
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url.startsWith("/rest/UnifiedSystemUser"))
         return callback(user("ada"));
@@ -458,8 +460,130 @@ describe("UserAddModify", () => {
         "true",
       );
       expect(
-        screen.getByText(messages["notification.invalid.loginName"]),
+        screen.getByText(
+          "Login name may only contain: a-z àâçéèêëîïôûùüÿñæœ . _ @ - and spaces.",
+        ),
       ).toBeVisible();
+    });
+
+    /**
+     * OGC-1786: the box changed what the admin typed (a space vanished as it
+     * was typed, a long paste was cut to 30 characters) and never said what a
+     * login may hold, so the login handed to the user could differ from the
+     * one saved.
+     */
+    const loginName = () => document.getElementById("login-name");
+    const openWithLogin = async () => {
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] });
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+      await userEvent.clear(loginName());
+    };
+
+    it("keeps a space typed inside the login name (OGC-1786)", async () => {
+      await openWithLogin();
+
+      await userEvent.type(loginName(), "Amina Kato");
+
+      expect(loginName()).toHaveValue("Amina Kato");
+      expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("saves the login exactly as shown, trimmed only when the admin leaves the box (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      await openWithLogin();
+
+      await userEvent.type(loginName(), " Amina Kato ");
+      await userEvent.tab();
+
+      expect(loginName()).toHaveValue("Amina Kato");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      const body = JSON.parse(
+        postToOpenElisServerJsonResponse.mock.calls[0][1],
+      );
+      expect(body.userLoginName).toBe("Amina Kato");
+    });
+
+    it("refuses a login longer than 30 characters instead of cutting it (OGC-1786)", async () => {
+      await openWithLogin();
+      const tooLong = "amina.kato.laboratory.reception";
+
+      await userEvent.type(loginName(), tooLong);
+
+      expect(loginName()).toHaveValue(tooLong);
+      expect(loginName()).toHaveAttribute("aria-invalid", "true");
+      expect(
+        screen.getByText(
+          "Login name can be at most 30 characters; this one has 31.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    });
+
+    const helper = (count, allowed) =>
+      `${count}/30 characters. Allowed: ${allowed}. Case-sensitive: the user signs in with exactly these capitals.`;
+    const SHIPPED_ALLOWED = "a-z àâçéèêëîïôûùüÿñæœ . _ @ - and spaces";
+
+    it("says what a login may hold and that it is case-sensitive (OGC-1786)", async () => {
+      await openWithLogin();
+
+      expect(screen.getByText(helper(0, SHIPPED_ALLOWED))).toBeVisible();
+    });
+
+    it("counts the characters of the login that will be saved (OGC-1786)", async () => {
+      await openWithLogin();
+
+      await userEvent.type(loginName(), " Amina Kato ");
+
+      expect(screen.getByText(helper(10, SHIPPED_ALLOWED))).toBeVisible();
+    });
+
+    it("takes the allowed characters from the site setting (OGC-1786)", async () => {
+      configurationProperties = { USER_NAME_CHARSET: "a-z0-9._" };
+      await openWithLogin();
+
+      expect(screen.getByText(helper(0, "a-z 0-9 . _"))).toBeVisible();
+      await userEvent.type(loginName(), "lab1.user");
+      expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
+
+      await userEvent.clear(loginName());
+      await userEvent.type(loginName(), "lab user");
+      expect(loginName()).toHaveAttribute("aria-invalid", "true");
+      expect(
+        screen.getByText("Login name may only contain: a-z 0-9 . _."),
+      ).toBeVisible();
+    });
+
+    it("falls back to the shipped characters when the site setting is not a pattern (OGC-1786)", async () => {
+      configurationProperties = { USER_NAME_CHARSET: "z-a" };
+      await openWithLogin();
+
+      expect(screen.getByText(helper(0, SHIPPED_ALLOWED))).toBeVisible();
+      await userEvent.type(loginName(), "Amina Kato");
+      expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("names the saved login in the saved notice (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      await openWithLogin();
+
+      await userEvent.type(loginName(), " Amina Kato ");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() =>
+        expect(addNotification).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: "success",
+            message: "User updated. Login name: Amina Kato",
+            timeout: 0,
+          }),
+        ),
+      );
     });
   });
 
@@ -500,9 +624,7 @@ describe("UserAddModify", () => {
       const notification = await save();
 
       expect(notification.kind).toBe("success");
-      expect(notification.message).toBe(
-        "User information updated successfully.",
-      );
+      expect(notification.message).toBe("User updated. Login name: qa_heme");
     });
 
     it("does not report success when the server answers with the form instead of the redirect", async () => {

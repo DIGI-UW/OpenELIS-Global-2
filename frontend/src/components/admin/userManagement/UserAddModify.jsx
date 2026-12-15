@@ -1,4 +1,4 @@
-import React, { useContext, useState, useEffect, useRef } from "react";
+import React, { useContext, useState, useEffect, useMemo, useRef } from "react";
 import {
   Grid,
   Column,
@@ -52,11 +52,96 @@ const breadcrumbs = [
 // 7+ letters, digits, _ or *$#!, with at least one of *$#!. Accepting other
 // characters here let a save through that the server then refused.
 const passwordPatternRegex = /^(?=.*[*$#!])[A-Za-z0-9_*$#!]{7,}$/;
-// Mirrors the seeded server username charset (site information
-// "userNameCharset", checked by NameValidator USERNAME): never stricter than
-// what the server accepts, or stored login names such as qa_recept render
-// invalid on load.
-const loginNameRegex = /^[a-zàâçéèêëîïôûùüÿñæœ ._@-]+$/i;
+// The shipped site setting "userNameCharset" (checked by NameValidator
+// USERNAME), used until the site's own arrives with the configuration
+// properties.
+const SHIPPED_LOGIN_NAME_CHARSET = "a-zàâçéèêëîïôûùüÿñæœ ._@-";
+// login_user.login_name and system_user.login_name are varchar(30).
+const LOGIN_NAME_MAX_LENGTH = 30;
+
+/**
+ * The site's login name characters (OGC-1786) and the pattern the server
+ * checks them with on save: its userNameCharset as a case-insensitive
+ * character class. A form stricter than the server refused logins the site
+ * allows (digits, for one) and marked stored ones such as qa_recept invalid. A
+ * setting the browser cannot read as a pattern falls back to the shipped one;
+ * the server's refusal still names the site's own.
+ */
+const loginNameRule = (siteCharset) => {
+  const sitePattern = siteCharset ? charsetPattern(siteCharset) : null;
+  return sitePattern
+    ? { charset: siteCharset, pattern: sitePattern }
+    : {
+        charset: SHIPPED_LOGIN_NAME_CHARSET,
+        pattern: charsetPattern(SHIPPED_LOGIN_NAME_CHARSET),
+      };
+};
+
+/** A character class as a whole-value pattern, or null if it is not one. */
+const charsetPattern = (charset) => {
+  try {
+    return new RegExp(`^[${charset}]+$`, "iu");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The allowed characters as a reader sees them: ranges and runs of letters
+ * kept together, each other character on its own, and whether a space is
+ * allowed, since a space does not show in a list.
+ */
+const describeLoginNameCharset = (charset) => {
+  const chars = Array.from(charset);
+  const parts = [];
+  let letters = "";
+  let spaces = false;
+  const endLetters = () => {
+    if (letters) {
+      parts.push(letters);
+      letters = "";
+    }
+  };
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (chars[i + 1] === "-" && i + 2 < chars.length) {
+      endLetters();
+      parts.push(`${c}-${chars[i + 2]}`);
+      i += 2;
+    } else if (c === " ") {
+      spaces = true;
+    } else if (/\p{L}/u.test(c)) {
+      letters += c;
+    } else {
+      endLetters();
+      parts.push(c);
+    }
+  }
+  endLetters();
+  return { characters: parts.join(" "), spaces };
+};
+
+/**
+ * Why a login name cannot be saved, as a message id and its values, or null
+ * when it can. Spaces around it do not count: the server trims them, and so
+ * does sign-in.
+ */
+const loginNameProblem = (loginName, rule) => {
+  const value = (loginName || "").trim();
+  if (value.length > LOGIN_NAME_MAX_LENGTH) {
+    return {
+      id: "systemuser.loginName.tooLong",
+      values: { count: value.length, max: LOGIN_NAME_MAX_LENGTH },
+    };
+  }
+  if (!rule.pattern.test(value)) {
+    return {
+      id: "systemuser.loginName.charset",
+      values: { allowed: rule.allowed },
+    };
+  }
+  return null;
+};
 const nameRegex = /^(?=.*[a-zA-Z])[a-zA-Z .'_@-]*$/;
 const ALL_LAB_UNITS = "AllLabUnits";
 const ALL_LAB_UNITS_EXCLUSIVE_ERROR = "labUnitRoles.allLabUnitsExclusive";
@@ -88,6 +173,20 @@ function UserAddModify() {
 
   const componentMounted = useRef(false);
   const intl = useIntl();
+  const siteLoginNameCharset = configurationProperties?.USER_NAME_CHARSET;
+  const loginRule = useMemo(() => {
+    const { charset, pattern } = loginNameRule(siteLoginNameCharset);
+    const { characters, spaces } = describeLoginNameCharset(charset);
+    return {
+      pattern,
+      allowed: spaces
+        ? intl.formatMessage(
+            { id: "systemuser.loginName.allowedWithSpaces" },
+            { characters },
+          )
+        : characters,
+    };
+  }, [siteLoginNameCharset, intl]);
 
   const [, setSaveButton] = useState(true);
   // The server's refusal of the login, shown under the field (OGC-1593): the
@@ -400,16 +499,22 @@ function UserAddModify() {
     }
     savingUser.current = true;
     setIsLoading(true);
+    const savedLoginName = (userDataPost?.userLoginName || "").trim();
     postToOpenElisServerJsonResponse(
       `/rest/UnifiedSystemUser`,
       JSON.stringify(userDataPost),
       (res) => {
-        userSavePostCallback(res);
+        userSavePostCallback(res, savedLoginName);
       },
     );
   }
 
-  function userSavePostCallback(res) {
+  /**
+   * The saved notice names the login the server stored (OGC-1786), so the
+   * admin can hand the user the exact value to sign in with. It stays until
+   * closed: a success notice closes after two seconds, too soon to copy from.
+   */
+  function userSavePostCallback(res, savedLoginName) {
     savingUser.current = false;
     const responseStatus = res?.statusCode ?? res?.status ?? 200;
     const saved =
@@ -419,13 +524,17 @@ function UserAddModify() {
         title: intl.formatMessage({
           id: "notification.title",
         }),
-        message: intl.formatMessage({
-          id:
-            ID === "0"
-              ? "notification.user.add.success"
-              : "notification.user.update.success",
-        }),
+        message: intl.formatMessage(
+          {
+            id:
+              ID === "0"
+                ? "systemuser.saved.added"
+                : "systemuser.saved.updated",
+          },
+          { loginName: savedLoginName },
+        ),
         kind: NotificationKinds.success,
+        timeout: 0,
       });
       setNotificationVisible(true);
       reloadUser.current = true;
@@ -450,19 +559,23 @@ function UserAddModify() {
     }
   }
 
+  /**
+   * The box keeps what the admin typed, so a space inside a login stays where
+   * it was typed (OGC-1786: trimming on every key dropped it). The login sent
+   * on Save is that text trimmed, which the box shows once the admin leaves it.
+   */
   function handleUserLoginNameChange(e) {
     setLoginNameRefusal(null);
-    const value = e.target.value.trim();
-    const isValid = loginNameRegex.test(value);
+    const typed = e.target.value;
+    const value = typed.trim();
+    const problem = loginNameProblem(value, loginRule);
 
-    if (!value || (value && !isValid)) {
+    if (problem) {
       if (!notificationVisible) {
         setNotificationVisible(true);
         addNotification({
           title: intl.formatMessage({ id: "notification.title" }),
-          message: intl.formatMessage({
-            id: "notification.invalid.loginName",
-          }),
+          message: intl.formatMessage({ id: problem.id }, problem.values),
           kind: NotificationKinds.info,
         });
       }
@@ -480,8 +593,16 @@ function UserAddModify() {
 
     setUserDataShow((prevUserData) => ({
       ...prevUserData,
-      userLoginName: value,
+      userLoginName: typed,
     }));
+  }
+
+  function handleUserLoginNameBlur() {
+    setUserDataShow((prevUserData) =>
+      prevUserData?.userLoginName
+        ? { ...prevUserData, userLoginName: prevUserData.userLoginName.trim() }
+        : prevUserData,
+    );
   }
 
   function handleUserPasswordChange(e) {
@@ -907,6 +1028,9 @@ function UserAddModify() {
   }
 
   const availableLabUnitRoleIds = labUnitRoleIds(userDataShow?.labUnitRoles);
+  const shownLoginNameProblem = userDataShow?.userLoginName
+    ? loginNameProblem(userDataShow.userLoginName, loginRule)
+    : null;
 
   return (
     <>
@@ -946,7 +1070,6 @@ function UserAddModify() {
                   <Column lg={8} md={4} sm={4}>
                     <TextInput
                       id="login-name"
-                      maxLength={30}
                       {...requiredProps()}
                       className="defalut"
                       type="text"
@@ -954,19 +1077,23 @@ function UserAddModify() {
                       placeholder={intl.formatMessage({
                         id: "login.login.name",
                       })}
-                      invalid={
-                        !!loginNameRefusal ||
-                        !!(
-                          userDataShow &&
-                          userDataShow.userLoginName &&
-                          !loginNameRegex.test(userDataShow.userLoginName)
-                        )
-                      }
+                      helperText={intl.formatMessage(
+                        { id: "systemuser.loginName.helper" },
+                        {
+                          count: (userDataShow?.userLoginName || "").trim()
+                            .length,
+                          max: LOGIN_NAME_MAX_LENGTH,
+                          allowed: loginRule.allowed,
+                        },
+                      )}
+                      invalid={!!loginNameRefusal || !!shownLoginNameProblem}
                       invalidText={
                         loginNameRefusal ||
-                        intl.formatMessage({
-                          id: "notification.invalid.loginName",
-                        })
+                        (shownLoginNameProblem &&
+                          intl.formatMessage(
+                            { id: shownLoginNameProblem.id },
+                            shownLoginNameProblem.values,
+                          ))
                       }
                       required={true}
                       value={
@@ -975,6 +1102,7 @@ function UserAddModify() {
                           : ""
                       }
                       onChange={(e) => handleUserLoginNameChange(e)}
+                      onBlur={handleUserLoginNameBlur}
                     />
                   </Column>
                 </Grid>
