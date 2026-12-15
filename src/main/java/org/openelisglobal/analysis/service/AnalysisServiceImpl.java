@@ -102,7 +102,7 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
      * "Variable" sample item, otherwise the sample item's own type. Blank when the
      * analysis has no sample item, which leaves the caller on the catalog summary.
      */
-    private String specimenNameFor(Analysis analysis) {
+    public static String specimenNameFor(Analysis analysis) {
         if (analysis.getSampleItem() == null) {
             return null;
         }
