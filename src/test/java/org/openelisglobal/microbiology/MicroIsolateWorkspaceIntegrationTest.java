@@ -448,18 +448,18 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
-    public void automaticallyReceivesOneIsolateAndRetainsSenderIdentificationSeparately() {
+    public void isolatePickedFromAPlatedReceivedIsolateNeedsAndKeepsTheSenderIdentification() {
         source = sampleItems.get(source.getId());
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
         receivedService.receive(c.getId(), source, writer);
-        receivedService.receive(c.getId(), source, writer);
+        String picked = pick();
         var i = reload().isolates.getFirst();
         assertEquals("ISO-1", i.label());
         assertTrue(i.received());
-        assertEquals(source.getId(), i.sampleItemId());
-        assertEquals(1, cultures.getRows(c.getId()).size());
-        assertEquals("GROWTH", cultures.getRows(c.getId()).getFirst().getOutcome());
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer))
+                .getMessage());
         var facility = new org.openelisglobal.organization.valueholder.Organization();
         facility.setOrganizationName("M5 sender " + UUID.randomUUID());
         facility.setIsActive("Y");
@@ -487,6 +487,21 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertFalse(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
         workspace.act(c.getId(), id, "reidentify", identification(id, organismB), validator);
         assertNull(reload().isolates.getFirst().mismatchAcknowledgedAt());
+    }
+
+    @Test
+    public void receivedIsolateHasNoCultureOutcomeAndNoIsolateUntilItIsPlated() {
+        String stage = cases.get(c.getId()).orElseThrow().getStage();
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        receivedService.receive(c.getId(), source, writer);
+        assertTrue(reload().isolates.isEmpty());
+        assertTrue(cultures.getRows(c.getId()).stream().allMatch(row -> row.getOutcome() == null));
+        assertEquals(stage, cases.get(c.getId()).orElseThrow().getStage());
+        assertEquals(1, activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "RECEIVED_ISOLATE".equals(a.getActivityType())).count());
     }
 
     private void release() {
@@ -528,21 +543,6 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(5, i.history().size());
         assertEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getStage());
         assertEquals(organismB, i.history().get(1).organismId());
-    }
-
-    @Test
-    public void receivingDuringAmendmentPreservesStageAndCancelsTheNewIsolate() {
-        release();
-        var amendment = amendments.openAmendment(c.getId(), "Incoming isolate", validator);
-        source = sampleItems.get(source.getId());
-        source.setTypeOfSample(isolateType);
-        sampleItems.update(source);
-        receivedService.receive(c.getId(), source, writer);
-        var id = reload().isolates.getFirst().id();
-        assertEquals(amendment.getId(), isolates.get(id).orElseThrow().getAmendmentId());
-        assertEquals("AMENDED", cases.get(c.getId()).orElseThrow().getStage());
-        amendments.cancelAmendment(c.getId(), "Withdraw incoming isolate", validator);
-        assertTrue(reload().isolates.isEmpty());
     }
 
     @Test
@@ -727,6 +727,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
         receivedService.receive(c.getId(), source, writer);
+        pick();
         var i = reload().isolates.getFirst();
         var facility = new org.openelisglobal.organization.valueholder.Organization();
         facility.setOrganizationName("M5 sender " + UUID.randomUUID());
