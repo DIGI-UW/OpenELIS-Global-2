@@ -18,6 +18,8 @@ public class MicroPatientReportService {
     private org.openelisglobal.testresultcomponent.service.TestResultComponentService components;
     @org.springframework.beans.factory.annotation.Autowired
     private MicrobiologyCaseAccessService access;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.program.service.ProgramService programs;
     private final MicroCaseDAO cases;
     private final MicroCaseAnalysisDAO links;
     private final MicroCaseInoculationDAO cultures;
@@ -225,6 +227,13 @@ public class MicroPatientReportService {
     public boolean hasUnreleasedCase(String sampleId) {
         return cases.getByOrder(sampleId).stream().anyMatch(c -> c.getStatus() == MicroCaseStatus.ACTIVE
                 && List.of("NOT_READY", "PRELIMINARY_RELEASED").contains(c.getFinalReleaseState()));
+    }
+
+    public String programNames(String sampleId) {
+        String names = cases.getByOrder(sampleId).stream().filter(c -> c.getStatus() == MicroCaseStatus.ACTIVE)
+                .map(MicroCase::getProgramId).filter(Objects::nonNull).map(id -> programs.get(id).getProgramName())
+                .distinct().collect(java.util.stream.Collectors.joining(", "));
+        return names.isEmpty() ? null : names;
     }
 
     public Boolean mayReportAnalysis(String analysisId, String actor) {
