@@ -586,6 +586,33 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void anAmendmentThatReidentifiesTheIsolateAsNonSignificantDropsTheOldStatement() {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        releases.releaseFinal(c.getId(), validator, List.of(), reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        String statement = "Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".";
+        amendments.openAmendment(c.getId(), "Reidentified as a skin contaminant", validator);
+        isolateService.updateIdentification(isolate,
+                fixtures.createOrganism("Staphylococcus " + UUID.randomUUID(), "Staphylococci", null).getId(), null,
+                MicroIsolateSignificance.CONTAMINANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                fixtures.createMethodId(), null, "Skin contaminant", new Timestamp(System.currentTimeMillis() - 1000),
+                validator);
+        em.flush();
+        em.clear();
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+
+        releases.releaseAmended(c.getId(), validator, List.of(), List.of());
+        em.flush();
+        em.clear();
+
+        assertTrue(reports.preview(c.getId()).notes.stream().noneMatch(n -> "AST".equals(n.targetType())));
+        var issued = versions.getVersions(c.getId());
+        assertTrue(issued.get(0).getContent().contains(statement));
+        assertFalse(issued.get(1).getContent().contains(statement));
+    }
+
+    @Test
     public void xpertOrderedAtEntryWithRifResistanceAgainstSusceptiblePhenotypeBlocksRelease() {
         var tb = tbCaseWithXpert("RIF_DETECTED");
         var run = start(tb.isolateId());

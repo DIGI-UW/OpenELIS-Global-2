@@ -13,7 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class MicroAstReportChoiceService {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private final MicroAstReportChoiceDAO choices;
     private final MicroAstReadingDAO readings;
     private final MicroAstRunDAO runs;
@@ -54,7 +55,8 @@ public class MicroAstReportChoiceService {
         return ids;
     }
 
-    public record AstNotPerformedRecord(MicroReportReleaseRequestForm.AstNotPerformed reason, String statement) {
+    public record AstNotPerformedRecord(MicroReportReleaseRequestForm.AstNotPerformed reason, String statement,
+            String amendmentId) {
     }
 
     public Map<String, AstNotPerformedRecord> getAstNotPerformed(String caseId) {
@@ -62,9 +64,10 @@ public class MicroAstReportChoiceService {
         for (var activity : activities.getByCaseId(caseId))
             if (MicroCaseActivityType.AST_NOT_PERFORMED_RECORDED.name().equals(activity.getActivityType()))
                 try {
-                    var reason = JSON.readValue(activity.getStructuredData(),
-                            MicroReportReleaseRequestForm.AstNotPerformed.class);
-                    latest.put(reason.isolateId(), new AstNotPerformedRecord(reason, activity.getNote()));
+                    var data = JSON.readTree(activity.getStructuredData());
+                    var reason = JSON.treeToValue(data, MicroReportReleaseRequestForm.AstNotPerformed.class);
+                    latest.put(reason.isolateId(), new AstNotPerformedRecord(reason, activity.getNote(),
+                            data.path("amendmentId").textValue()));
                 } catch (JsonProcessingException error) {
                     throw new IllegalStateException(error);
                 }

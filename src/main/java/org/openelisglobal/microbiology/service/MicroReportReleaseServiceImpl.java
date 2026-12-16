@@ -1,6 +1,5 @@
 package org.openelisglobal.microbiology.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.dao.MicroCaseActivityDAO;
@@ -156,6 +155,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             return readiness;
         var missing = new java.util.ArrayList<>(
                 readiness.astMissingIsolates.stream().map(MicroCaseReadinessForm.MissingIsolate::id).toList());
+        var amendment = amendmentService.getOpenAmendment(caseId);
         var labs = organizations.getOrganizationsByTypeName("organizationName", "referralLab").stream()
                 .filter(o -> "Y".equals(o.getIsActive())).toList();
         for (var entry : reasons) {
@@ -173,20 +173,18 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             };
             if (statement == null || !missing.remove(entry.isolateId()))
                 throw new IllegalArgumentException("MICROBIOLOGY_AST_NOT_PERFORMED_INVALID");
-            var data = new MicroReportReleaseRequestForm.AstNotPerformed(entry.isolateId(), entry.reason(),
-                    "REFERENCE_LAB".equals(entry.reason()) ? entry.organizationId() : null,
-                    "OTHER".equals(entry.reason()) ? note : null);
+            com.fasterxml.jackson.databind.node.ObjectNode data = JSON
+                    .valueToTree(new MicroReportReleaseRequestForm.AstNotPerformed(entry.isolateId(), entry.reason(),
+                            "REFERENCE_LAB".equals(entry.reason()) ? entry.organizationId() : null,
+                            "OTHER".equals(entry.reason()) ? note : null));
+            data.put("amendmentId", amendment == null ? null : amendment.getId());
             MicroCaseActivity activity = new MicroCaseActivity();
             activity.setCaseId(caseId);
             activity.setActivityType(MicroCaseActivityType.AST_NOT_PERFORMED_RECORDED.name());
             activity.setOccurredAt(MicroCaseServiceImpl.now());
             activity.setPerformedBy(performedBy);
             activity.setNote(statement);
-            try {
-                activity.setStructuredData(JSON.writeValueAsString(data));
-            } catch (JsonProcessingException error) {
-                throw new IllegalStateException(error);
-            }
+            activity.setStructuredData(data.toString());
             activityDAO.insert(activity);
         }
         if (missing.isEmpty() && readiness.releasableWithReason)

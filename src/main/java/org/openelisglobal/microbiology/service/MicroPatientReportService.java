@@ -20,6 +20,8 @@ public class MicroPatientReportService {
     private MicrobiologyCaseAccessService access;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.program.service.ProgramService programs;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroCaseAmendmentDAO amendments;
     private final MicroCaseDAO cases;
     private final MicroCaseAnalysisDAO links;
     private final MicroCaseInoculationDAO cultures;
@@ -133,7 +135,11 @@ public class MicroPatientReportService {
                 form.cultures.add(new MicroPatientReportForm.Culture(row.getId(), row.getContainerIdentifier(),
                         row.getOutcome(), row.getOccurredAt(), row.getOutcomeAt(),
                         MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt())));
+        var release = amendments.getByCaseId(caseId).stream()
+                .filter(a -> !MicroCaseAmendmentStatus.CANCELLED.name().equals(a.getStatus()))
+                .reduce((earlier, later) -> later).map(MicroCaseAmendment::getId).orElse(null);
         var astNotPerformed = choices.getAstNotPerformed(caseId);
+        astNotPerformed.values().removeIf(recorded -> !Objects.equals(release, recorded.amendmentId()));
         for (var isolate : isolates.getByCaseId(caseId)) {
             if (isolate.getCancelledAt() != null || !"CONFIRMED".equals(isolate.getIdentificationStatus())
                     || isolate.getOrganismId() == null)
