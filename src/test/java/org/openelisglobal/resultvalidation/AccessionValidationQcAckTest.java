@@ -51,6 +51,7 @@ public class AccessionValidationQcAckTest extends BaseWebContextSensitiveTest {
     private static final String ACCESSION = "VAL-QC-ACK-001";
     private static final String CLIENT_ANALYSIS_ID = "100";
     private static final String QC_ANALYSIS_ID = "101";
+    private static final String CANCELLED_QC_ANALYSIS_ID = "102";
 
     @Autowired
     private ResultsValidationUtility validationUtility;
@@ -210,6 +211,51 @@ public class AccessionValidationQcAckTest extends BaseWebContextSensitiveTest {
         Analysis clientAfter = analysisService.get(CLIENT_ANALYSIS_ID);
         assertEquals(finalizedId, clientAfter.getStatusId());
         assertNotNull("Client analysis released_date must persist", clientAfter.getReleasedDate());
+    }
+
+    @Test
+    public void persistdata_release_recordsTheQcAnalysisMoveToFinalizedInItsAuditTrail() {
+        acknowledgeTheFailedBlankAndReleaseTheClientAnalysis();
+
+        List<String> updates = jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h JOIN clinlims.reference_tables r"
+                        + " ON r.id = h.reference_table WHERE upper(r.name) = 'ANALYSIS' AND h.reference_id = ?"
+                        + " AND h.activity = 'U'",
+                String.class, Integer.valueOf(QC_ANALYSIS_ID));
+        assertEquals(1, updates.size());
+        assertTrue("the history keeps the status the QC analysis left: " + updates.get(0), updates.get(0).contains(
+                "<statusId>" + statusService.getStatusID(AnalysisStatus.TechnicalAcceptance) + "</statusId>"));
+    }
+
+    @Test
+    public void persistdata_release_leavesACancelledQcAnalysisCancelled() {
+        acknowledgeTheFailedBlankAndReleaseTheClientAnalysis();
+
+        assertEquals(statusService.getStatusID(AnalysisStatus.Canceled),
+                analysisService.get(CANCELLED_QC_ANALYSIS_ID).getStatusId());
+    }
+
+    private void acknowledgeTheFailedBlankAndReleaseTheClientAnalysis() {
+        ValidationQcAcknowledgment ack = new ValidationQcAcknowledgment();
+        ack.setAnalysisId(Integer.valueOf(QC_ANALYSIS_ID));
+        ack.setAcknowledgedBy(1);
+        ack.setAcknowledgedAt(new Timestamp(System.currentTimeMillis()));
+        ack.setJustification("ack");
+        resultValidationService.persistQcAcknowledgment(ack);
+        entityManager.flush();
+        entityManager.clear();
+
+        Analysis clientAnalysis = analysisService.get(CLIENT_ANALYSIS_ID);
+        entityManager.detach(clientAnalysis);
+        clientAnalysis.setStatusId(statusService.getStatusID(AnalysisStatus.Finalized));
+        clientAnalysis.setReleasedDate(new Timestamp(System.currentTimeMillis()));
+        List<Analysis> analysisUpdateList = new ArrayList<>();
+        analysisUpdateList.add(clientAnalysis);
+        resultValidationService.persistdata(Collections.emptyList(), analysisUpdateList, new ArrayList<Result>(),
+                new ArrayList<AnalysisItem>(), new ArrayList<Sample>(), new ArrayList<Note>(), null,
+                Collections.emptyList(), "1");
+        entityManager.flush();
+        entityManager.clear();
     }
 
     @Test

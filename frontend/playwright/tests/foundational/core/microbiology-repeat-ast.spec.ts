@@ -18,7 +18,7 @@ test("preserves the original AST reading and reports the explicitly selected ret
   await original.getByRole("button", { name: "Retest", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog
-    .getByLabel("Reason", { exact: true })
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Fresh inoculum after control failure");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   const runs = page.locator('[data-testid^="ast-run-"]');
@@ -45,7 +45,7 @@ test("preserves the original AST reading and reports the explicitly selected ret
     .getByRole("button", { name: "Use for report", exact: true })
     .click();
   await dialog
-    .getByLabel("Reason", { exact: true })
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Retest confirmed resistance");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
