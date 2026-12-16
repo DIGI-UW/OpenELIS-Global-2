@@ -137,7 +137,10 @@ final class PatientResultsPdf {
     }
 
     private String title(PatientReportOrder order) {
-        return messages.get(order.isComplete() ? "report.patient.title.final" : "report.patient.title.partial");
+        if (!order.isComplete()) {
+            return messages.get("report.patient.title.partial");
+        }
+        return messages.get(order.isCorrected() ? "report.patient.title.amended" : "report.patient.title.final");
     }
 
     private static boolean anyDagger(List<ClinicalPatientData> rows) {
