@@ -1842,6 +1842,7 @@
   "label.referOut.column.tests": "Tests",
   "label.referOut.dispatch.error": "Failed to dispatch referral.",
   "label.referOut.dispatch.notSaved": "Save the referral before dispatching.",
+  "label.referOut.dispatch.partial": "Dispatched {sent} of {total} referrals of this sample. Not dispatched: {error}",
   "label.referOut.dispatch.success": "Referral dispatched.",
   "label.referOut.empty.subtitle": "Samples appear here once they are saved. Save the order first to refer samples out.",
   "label.referOut.empty.title": "No samples available for referral",
