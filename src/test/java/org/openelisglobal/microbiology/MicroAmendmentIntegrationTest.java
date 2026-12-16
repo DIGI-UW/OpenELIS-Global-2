@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -226,6 +227,26 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
     @Test
     public void releaseWarnsAboutAValidatedRetestTheReportDoesNotCarry() {
         assertReleaseWarnsUntilTheNewerAttemptIsReported("retest");
+    }
+
+    @Test
+    public void finalReleaseWaitsUntilTheNewerAttemptIsAcknowledged() {
+        createFinalCase(2, (microCase, sampleItem) -> {
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> reportReleaseService.releaseFinal(microCase.getId(), microCase.getCreatedBy()));
+            assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", refused.getMessage());
+        });
+    }
+
+    @Test
+    public void amendedReleaseWaitsUntilTheNewerAttemptIsAcknowledged() {
+        FinalCase fixture = createFinalCase();
+        amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+        validatedAttempt(fixture, "repeat");
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId()));
+        assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", refused.getMessage());
     }
 
     private void assertReleaseWarnsUntilTheNewerAttemptIsReported(String attemptType) {

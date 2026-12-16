@@ -855,6 +855,22 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertThrows(MicroCaseLockedException.class, () -> ast.setReported(run.getId(), drugB, false, writer));
     }
 
+    @Test
+    public void newerAttemptWarningCountsOnlyAgentsThePatientReportPrints() {
+        var first = start(isolate);
+        enter(first, "4");
+        ast.setReported(first.getId(), drugB, false, writer);
+        ast.reviewRun(first.getId(), validator);
+        var repeat = ast.startRepeatRun(first.getId(), MicroAstAttemptType.REPEAT, "Confirm both agents",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        em.flush();
+        em.clear();
+
+        assertEquals(1, readiness.getReadiness(c.getId()).astNewerAttemptsNotReported);
+    }
+
     private MicroAstRunAntibiotic agent(MicroAstRun run, String antibioticId) {
         em.flush();
         em.clear();
