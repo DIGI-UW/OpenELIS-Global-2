@@ -220,10 +220,17 @@ const placeOnTest = (test, components) => {
 const componentTargets = (test, components = []) => {
   if (test.mappingState !== "BOUND") return [];
   const received = (kind) => test.receivedValues?.some((v) => v.kind === kind);
+  // After held readings clear, an undeclared main record can have only
+  // its saved numeric destination left to identify the measurement.
+  const savedNumber =
+    !test.resultType &&
+    !test.subIdentity &&
+    components.some((c) => c.id === test.componentId && c.resultType === "N");
   const numeric =
     test.resultType === "quantitative" ||
     test.resultType === "N" ||
     received("NUMBER") ||
+    savedNumber ||
     Boolean(test.componentId && test.callComponentId);
   const numbers = components.filter(
     (c) => !c.resultType || c.resultType === "N",

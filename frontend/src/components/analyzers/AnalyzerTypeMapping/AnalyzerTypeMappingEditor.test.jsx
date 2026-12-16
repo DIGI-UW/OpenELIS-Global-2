@@ -651,6 +651,39 @@ describe("AnalyzerTypeMappingEditor", () => {
       expect(screen.getByRole("option", { name: "Log copies" })).toBeVisible();
     });
 
+    it("keeps a number-only destination numeric after the held readings clear", async () => {
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback({
+          ...viralLoadMapping,
+          tests: [
+            recordRow("", {
+              resultType: null,
+              receivedValues: [],
+              componentId: "vl",
+            }),
+          ],
+        }),
+      );
+      getAnalyzerMappingComponents.mockImplementation((_id, callback) =>
+        callback(pngComponents),
+      );
+      renderEditor();
+      await showAllRows();
+      const number = await screen.findByRole("combobox", {
+        name: "Numeric result for HIVVL goes to",
+      });
+      expect(number).toHaveTextContent("Copies/mL");
+      await userEvent.click(number);
+      expect(
+        screen.queryByRole("option", { name: "RNA call" }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("option", { name: "Log copies" }));
+      expect((await saveAndReadPayload()).tests[0]).toMatchObject({
+        componentId: "log",
+        callComponentId: null,
+      });
+    });
+
     it("offers both destinations for an observed code even if only a call has arrived", async () => {
       getAnalyzerMapping.mockImplementation((_id, callback) =>
         callback({
