@@ -429,6 +429,71 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void anIntermediateDrugKeepsAFirstLineAndFluoroquinoloneSusceptibleTbIsolateOffPanSusceptible() {
+        var isoniazid = antibiotics.get(drugB).orElseThrow();
+        isoniazid.setResistanceRole("ISONIAZID");
+        antibiotics.update(isoniazid);
+        String fluoroquinolone = tbDrug("FLUOROQUINOLONE"), extra = tbDrug("NONE");
+        String untested = tbCaseRead(fluoroquinolone, extra, null);
+        String intermediate = tbCaseRead(fluoroquinolone, extra, "16");
+        em.flush();
+        em.clear();
+
+        var clean = reports.preview(untested);
+        var flagged = reports.preview(intermediate);
+
+        assertEquals("PAN_SUSCEPTIBLE", clean.classification);
+        assertTrue(MicroPatientReportRows.of(clean).stream().anyMatch(row -> "Pan-susceptible".equals(row.getText())));
+        assertEquals(Map.of(reference.antibiotic().getId(), "SUSCEPTIBLE", drugB, "SUSCEPTIBLE", fluoroquinolone,
+                "SUSCEPTIBLE"), drugTable(clean));
+        assertEquals("FIRST_LINE_SUSCEPTIBLE", flagged.classification);
+        assertTrue(MicroPatientReportRows.of(flagged).stream()
+                .anyMatch(row -> "Susceptible to first-line drugs tested".equals(row.getText())));
+        assertEquals(Map.of(reference.antibiotic().getId(), "SUSCEPTIBLE", drugB, "SUSCEPTIBLE", fluoroquinolone,
+                "SUSCEPTIBLE", extra, "INTERMEDIATE"), drugTable(flagged));
+    }
+
+    private String tbDrug(String role) {
+        var drug = new MicroAntibiotic();
+        drug.setDisplayName(role + " agent");
+        drug.setWhonetCode("T" + UUID.randomUUID().toString().substring(0, 7));
+        drug.setResistanceRole(role);
+        antibiotics.insert(drug);
+        var rule = new MicroBreakpointRule();
+        rule.setStandardId(reference.standard().getId());
+        rule.setOrganismId(reference.organism().getId());
+        rule.setAntibioticId(drug.getId());
+        rule.setMethod("MIC");
+        rule.setBreakpointType("MIC");
+        rule.setSusceptibleValue(new BigDecimal("8"));
+        rule.setResistantValue(new BigDecimal("32"));
+        rules.insert(rule);
+        return drug.getId();
+    }
+
+    private String tbCaseRead(String fluoroquinolone, String extra, String extraValue) {
+        var tb = tbCaseWithXpert("RIF_NOT_DETECTED");
+        em.createQuery("update Result set isReportable = 'N' where analysis.id = :analysisId")
+                .setParameter("analysisId", tb.xpert().getAnalysisId()).executeUpdate();
+        var ordered = new ArrayList<>(List.of(reference.antibiotic().getId(), drugB, fluoroquinolone));
+        if (extraValue != null)
+            ordered.add(extra);
+        var run = ast.startRun(tb.isolateId(), null, reference.standard().getId(), "Second-line drugs requested",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), ordered, writer);
+        enter(run, "4");
+        ast.recordReading(run.getId(), fluoroquinolone, new BigDecimal("4"), writer);
+        if (extraValue != null)
+            ast.recordReading(run.getId(), extra, new BigDecimal(extraValue), writer);
+        ast.reviewRun(run.getId(), validator);
+        return tb.caseId();
+    }
+
+    private static Map<String, String> drugTable(org.openelisglobal.microbiology.form.MicroPatientReportForm report) {
+        return report.isolates.get(0).susceptibilities().stream()
+                .collect(java.util.stream.Collectors.toMap(s -> s.antibioticId(), s -> s.interpretation()));
+    }
+
+    @Test
     public void unreviewedRunDoesNotChangeTheTbClassification() {
         var tb = tbCaseWithXpert("RIF_NOT_DETECTED");
         var run = start(tb.isolateId());
