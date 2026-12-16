@@ -146,7 +146,7 @@ test("receive the standalone package workbook as a retained setup sample", async
   expect(sample.testId ?? null).toBeNull();
   await setup.continueToVerify();
   const received = page.getByRole("table", {
-    name: "Received held results for VIH-1",
+    name: "Received values for VIH-1",
   });
   await expect(received).toContainText("1009.64");
   await page.reload();

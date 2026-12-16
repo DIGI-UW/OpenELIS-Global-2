@@ -324,8 +324,11 @@ describe("AnalyzerTypeMappingEditor", () => {
       "pagination.page-number": "Numéro de page",
     });
     const table = await screen.findByRole("table", {
-      name: "Received held results for RAW-A",
+      name: "Received values for RAW-A",
     });
+    expect(
+      screen.getByRole("heading", { name: "Received values" }),
+    ).toBeVisible();
     expect(table).toHaveTextContent("value-0");
     expect(screen.getByText("Éléments 1–10 sur 11")).toBeVisible();
     expect(screen.getByText("sur 2 pages")).toBeVisible();
@@ -372,7 +375,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("table", { name: "Received held results for RAW-A" }),
+      screen.getByRole("table", { name: "Received values for RAW-A" }),
     ).toHaveTextContent("1,4");
     expect(
       screen.getByRole("link", { name: "Review analyzer type" }),
@@ -401,7 +404,7 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
     renderEditor();
     const table = await screen.findByRole("table", {
-      name: "Received held results for RAW-B",
+      name: "Received values for RAW-B",
     });
     expect(table).toHaveTextContent("1,4");
     expect(table).toHaveTextContent("1.4");
