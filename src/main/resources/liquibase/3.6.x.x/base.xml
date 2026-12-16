@@ -118,4 +118,8 @@
   <include relativeToChangelogFile="true" file="065-blank-name-charset-defaults.xml"/>
   <!-- OGC-1603: an AST reading can be marked entered in error -->
   <include relativeToChangelogFile="true" file="060-microbiology-ast-reading-entered-in-error.xml"/>
+  <!-- OGC-1738: on TB sites, the Classic Bacteriology report entry says why it has no page -->
+  <include relativeToChangelogFile="true" file="066-tb-classic-report-menu-hint.xml"/>
+  <!-- OGC-1738: ci_TB turned on late gets the TB rows the data migrations gave a fresh TB install -->
+  <include relativeToChangelogFile="true" file="067-tb-late-enable-backfills.xml"/>
 </databaseChangeLog>
