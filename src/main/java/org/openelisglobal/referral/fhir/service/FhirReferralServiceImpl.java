@@ -195,8 +195,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         Organization fhirOrg = getFhirOrganization(referralOrganization);
         if (fhirOrg == null) {
             LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
-                    "no fhir organization provided");
-            // organization doesn't exist as fhir organization, cannot refer automatically
+                    "no FHIR Organization for reference laboratory " + referralOrganization.getOrganizationName()
+                            + " (none in the FHIR store, or the store could not be reached): referral "
+                            + referral.getId() + " is saved but not sent electronically");
             return new Bundle();
         }
         Map<String, Resource> updateResources = new HashMap<>();
@@ -473,11 +474,20 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         resources.put(resource.getResourceType().name() + "/" + resource.getIdElement().getIdPart(), resource);
     }
 
+    /**
+     * The reference laboratory's FHIR Organization. It is resolved on the
+     * organization's own uuid first: the receiving lab polls for Tasks owned by
+     * that uuid, so a resource found by name alone, an older one created under some
+     * other id, would address the referral to a lab that is not listening
+     * (OGC-1188). When neither lookup finds it, it is created and read back.
+     *
+     * <p>
+     * Best-effort: a missing or unreachable Organization is answered with null, not
+     * an error, and the Task build tolerates a null owner. A create that fails is
+     * not followed by more lookups: they could only fail the same way, and against
+     * a store that does not answer each one waits for its timeout (OGC-1750).
+     */
     private Organization getFhirOrganization(org.openelisglobal.organization.valueholder.Organization organization) {
-        // Resolve on the organization's own uuid first. The receiving lab polls for
-        // Tasks owned by that uuid, so a resource found by name alone — an older one
-        // created under some other id — would address the referral to a lab that is
-        // not listening (OGC-1188).
         Optional<Organization> fhiOrganization = organization.getFhirUuid() == null ? Optional.empty()
                 : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
         if (fhiOrganization.isEmpty()) {
@@ -485,22 +495,15 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         }
         if (fhiOrganization.isPresent()) {
             return fhiOrganization.get();
-        } else {
-            try {
-                Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
-                fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
-            } catch (FhirTransformationException e) {
-                // TODO Auto-generated catch block
-                LogEvent.logError(e.getMessage(), e);
-            } catch (FhirPersistanceException e) {
-                // TODO Auto-generated catch block
-                LogEvent.logError(e.getMessage(), e);
-            }
+        }
+        try {
+            Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
+            fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
+        } catch (FhirTransformationException | FhirPersistanceException e) {
+            LogEvent.logError(e.getMessage(), e);
+            return null;
         }
 
-        // Best-effort: a missing/unreachable FHIR Organization degrades to a null
-        // owner reference rather than throwing — the Task/SR build tolerates a null
-        // org.
         Optional<Organization> created = organization.getFhirUuid() == null ? Optional.empty()
                 : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
         return created.orElseGet(() -> fhirPersistanceService

@@ -34,6 +34,24 @@ const savedDrafts = (sample) =>
     (referral) => referral.referralId && referral.referralStatus === "DRAFT",
   );
 
+/** The referral a tube's row shows: its first saved draft, else its first. */
+const shownReferral = (sample) =>
+  savedDrafts(sample)[0] || sample.referralItems?.[0] || null;
+
+/**
+ * Whether an edit made on the row applies to this referral of the tube. A tube
+ * referred as a whole holds one referral per test, in the same state and to
+ * the same laboratory as the one the row shows, and those change together. A
+ * referral already dispatched while the row shows a draft, or one sent to
+ * another laboratory, is left as it is (OGC-1750).
+ */
+const editedWithRow = (shown, referral) =>
+  referral === shown ||
+  (Boolean(shown.referralId) &&
+    Boolean(referral.referralId) &&
+    referral.referralStatus === shown.referralStatus &&
+    referral.referredInstituteId === shown.referredInstituteId);
+
 const OrderReferOutSection = () => {
   const intl = useIntl();
   const { samples, setSamples, orderData, loadOrder, labNumber } =
@@ -50,18 +68,29 @@ const OrderReferOutSection = () => {
 
   const closeForm = () => setExpandedSampleId(null);
 
-  // A referral entered here is staged on its sample and saved with the step's
-  // Save, as one transaction with everything else on the step (FR-A5, FR-E5).
-  const stageReferral = (sample, formValues) => ({
-    ...sample,
-    referralItems: [
-      {
-        ...(sample.referralItems?.[0] || {}),
-        ...formValues,
-        pendingSave: true,
-      },
-    ],
-  });
+  /**
+   * A referral entered here is staged on its sample and saved with the step's
+   * Save, as one transaction with everything else on the step (FR-A5, FR-E5).
+   * An edit goes to the referrals the row stands for and keeps the tube's
+   * other referrals as they are, so none of them is dropped or overwritten.
+   */
+  const stageReferral = (sample, formValues) => {
+    const shown = shownReferral(sample);
+    if (!shown) {
+      return {
+        ...sample,
+        referralItems: [{ ...formValues, pendingSave: true }],
+      };
+    }
+    return {
+      ...sample,
+      referralItems: sample.referralItems.map((referral) =>
+        editedWithRow(shown, referral)
+          ? { ...referral, ...formValues, pendingSave: true }
+          : referral,
+      ),
+    };
+  };
 
   const notifyStaged = (count) => {
     addNotification({
@@ -142,19 +171,31 @@ const OrderReferOutSection = () => {
       }
     }
     setSavingSampleId(null);
+    const refusal =
+      failure &&
+      (failure.error ||
+        intl.formatMessage({
+          id: "label.referOut.dispatch.error",
+          defaultMessage: "Failed to dispatch referral.",
+        }));
     addNotification({
       kind: failure ? NotificationKinds.error : NotificationKinds.success,
       title: intl.formatMessage({ id: "notification.title" }),
-      message: failure
-        ? failure.error ||
-          intl.formatMessage({
-            id: "label.referOut.dispatch.error",
-            defaultMessage: "Failed to dispatch referral.",
-          })
-        : intl.formatMessage({
+      message: !failure
+        ? intl.formatMessage({
             id: "label.referOut.dispatch.success",
             defaultMessage: "Referral dispatched.",
-          }),
+          })
+        : sent
+          ? intl.formatMessage(
+              {
+                id: "label.referOut.dispatch.partial",
+                defaultMessage:
+                  "Dispatched {sent} of {total} referrals of this sample. Not dispatched: {error}",
+              },
+              { sent, total: drafts.length, error: refusal },
+            )
+          : refusal,
     });
     setNotificationVisible(true);
     if (sent && labNumber) {
@@ -171,7 +212,7 @@ const OrderReferOutSection = () => {
       sampleId: `${labNumber || ""}-${index + 1}`,
       sampleType: sample.sampleTypeName || sample.name || "---",
       tests: sample.tests || [],
-      referral: savedDrafts(sample)[0] || sample.referralItems?.[0] || null,
+      referral: shownReferral(sample),
     }));
 
   const headers = [
