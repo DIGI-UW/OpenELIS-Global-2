@@ -11,12 +11,14 @@ import org.openelisglobal.address.valueholder.OrganizationAddress;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
 /*
  * this test class depends on the preloaded dummy data from the database for both AddressPart and Organisation
  * check; schema:Clinlims User:Clinlims Password: Clinlims table:address_part
  * check; schema:Clinlims User:Clinlims Password: Clinlims table:organisation
  */
+@Transactional
 public class OrganizationAddressServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired

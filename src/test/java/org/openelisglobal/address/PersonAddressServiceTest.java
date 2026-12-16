@@ -10,7 +10,9 @@ import org.openelisglobal.address.valueholder.AddressPK;
 import org.openelisglobal.address.valueholder.PersonAddress;
 import org.openelisglobal.person.service.PersonService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
+@Transactional
 public class PersonAddressServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
