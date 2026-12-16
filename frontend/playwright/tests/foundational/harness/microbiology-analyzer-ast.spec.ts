@@ -108,7 +108,7 @@ test.describe("Microbiology analyzer AST review", () => {
       .click();
     let modal = page.getByRole("dialog");
     await modal
-      .getByLabel("Reason", { exact: true })
+      .getByRole("textbox", { name: "Reason", exact: true })
       .fill("QC control investigated; supervisor accepts this run");
     await modal.getByRole("button", { name: "Save", exact: true }).click();
     await expect(

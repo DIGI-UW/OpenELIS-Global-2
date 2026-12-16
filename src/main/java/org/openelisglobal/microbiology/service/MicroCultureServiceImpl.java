@@ -103,6 +103,10 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         return f;
     }
 
+    private static Timestamp receivedAt(SampleItem source) {
+        return source.getReceivedDate() == null ? source.getSample().getReceivedTimestamp() : source.getReceivedDate();
+    }
+
     @Override
     public MicroCultureOptionsForm getOptions(String caseId) {
         var c = cases.get(caseId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -113,7 +117,7 @@ public class MicroCultureServiceImpl implements MicroCultureService {
                         s.getExternalId() == null ? s.getSample().getAccessionNumber() + "-" + s.getSortOrder()
                                 : s.getExternalId(),
                         s.getTypeOfSample() == null ? null : s.getTypeOfSample().getId(),
-                        s.getTypeOfSample() == null ? null : s.getTypeOfSample().getDescription()))
+                        s.getTypeOfSample() == null ? null : s.getTypeOfSample().getDescription(), receivedAt(s)))
                 .toList();
         String gramTest = units.get(c.getLabUnitId()).getGramStainTestId();
         f.gramStainTest = units.getTestsInSection(c.getLabUnitId()).stream()
@@ -148,9 +152,7 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         if (r == null)
             bad("REQUIRED");
         var source = requireSource(caseId, r.sourceSampleItemId);
-        var received = source.getReceivedDate() == null ? source.getSample().getReceivedTimestamp()
-                : source.getReceivedDate();
-        validateInoculated(r.inoculatedAt, received);
+        validateInoculated(r.inoculatedAt, receivedAt(source));
         MicroCultureTiming.milliseconds(r.duration, r.durationUnit);
         if (r.checkIntervalHours != null)
             MicroCultureTiming.milliseconds(r.checkIntervalHours, "HOURS");
@@ -275,9 +277,7 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             if (!row.getReadings().isEmpty())
                 bad("FIRST_READING_LOCK");
             var source = requireSource(caseId, row.getSourceSampleItemId());
-            validateInoculated(r.inoculatedAt,
-                    source.getReceivedDate() == null ? source.getSample().getReceivedTimestamp()
-                            : source.getReceivedDate());
+            validateInoculated(r.inoculatedAt, receivedAt(source));
             if (row.getPositiveAt() != null && row.getPositiveAt().before(r.inoculatedAt))
                 bad("POSITIVE_TIME");
             if (row.getSourceInoculationId() != null
