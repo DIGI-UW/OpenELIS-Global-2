@@ -528,6 +528,198 @@ describe("AnalyzerTypeMappingEditor", () => {
       return saveAnalyzerMapping.mock.calls[0][1];
     };
 
+    const pngComponents = [
+      {
+        id: "primary",
+        code: "PRIMARY",
+        label: "RNA call",
+        resultType: "D",
+        primary: true,
+      },
+      { id: "vl", code: "VL", label: "Copies/mL", resultType: "N" },
+      { id: "log", code: "VL_LOG", label: "Log copies", resultType: "N" },
+    ];
+
+    it("maps a newly observed main number and call independently and keeps the instrument code on reload", async () => {
+      const code = "HIV-1_VL 2 2 2";
+      const observed = recordRow("", {
+        sourceRowKey: code,
+        rawCode: code,
+        resultType: null,
+        mappingState: "UNRESOLVED",
+        testId: null,
+        selectedTest: null,
+        receivedValues: [
+          { kind: "NUMBER", value: "<40.00", rawValue: "DETECTED" },
+          { kind: "TEXT", value: "DETECTED", rawValue: "DETECTED" },
+        ],
+        results: [{ rawValue: "DETECTED", mappingState: "UNRESOLVED" }],
+      });
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback({ ...viralLoadMapping, tests: [observed] }),
+      );
+      getAnalyzerMappingComponents.mockImplementation((_id, callback) =>
+        callback(pngComponents),
+      );
+      const option = { id: "det", componentId: "primary", label: "Detected" };
+      getAnalyzerMappingResultOptions.mockImplementation((_id, callback) =>
+        callback([option]),
+      );
+      saveAnalyzerMapping.mockImplementation((_id, request, callback) =>
+        callback({
+          ...viralLoadMapping,
+          tests: [
+            {
+              ...observed,
+              ...request.tests[0],
+              receivedValues: [],
+              selectedTest: viralLoadTest,
+              results: [
+                {
+                  ...observed.results[0],
+                  mappingState: "BOUND",
+                  selectedOption: option,
+                  resultOptionId: option.id,
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      renderEditor();
+      const pick = async (name, choice, forbidden) => {
+        await userEvent.click(await screen.findByRole("combobox", { name }));
+        if (forbidden)
+          expect(
+            screen.queryByRole("option", { name: forbidden }),
+          ).not.toBeInTheDocument();
+        await userEvent.click(
+          await screen.findByRole("option", { name: choice }),
+        );
+      };
+      await pick(
+        `OpenELIS test for ${code}`,
+        "HIV-1 viral load · HIVVL · 20447-9",
+      );
+      const number = `Numeric result for ${code} goes to`;
+      const call = `Call result for ${code} goes to`;
+      expect(
+        await screen.findByRole("combobox", { name: number }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Save mapping" }),
+      ).toBeDisabled();
+      await pick(call, "RNA call", "Copies/mL");
+      await pick("OpenELIS result for DETECTED", "Detected");
+      expect(
+        screen.getByRole("button", { name: "Save mapping" }),
+      ).toBeDisabled();
+      await pick(number, "Copies/mL", "RNA call");
+      const payload = await saveAndReadPayload();
+      expect(payload.tests).toEqual([
+        {
+          sourceRowKey: code,
+          subIdentity: "",
+          mappingState: "BOUND",
+          testId: "9801",
+          componentId: "vl",
+          callComponentId: "primary",
+        },
+      ]);
+      expect(payload.results[0]).toMatchObject({
+        sourceRowKey: code,
+        testResultId: "det",
+      });
+      await showAllRows();
+      expect(screen.getByRole("combobox", { name: number })).toHaveTextContent(
+        "Copies/mL",
+      );
+      expect(screen.getByRole("combobox", { name: call })).toHaveTextContent(
+        "RNA call",
+      );
+      await userEvent.click(screen.getByRole("combobox", { name: number }));
+      expect(
+        screen.queryByRole("option", { name: "RNA call" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Log copies" })).toBeVisible();
+    });
+
+    it("offers both destinations for an observed code even if only a call has arrived", async () => {
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback({
+          ...viralLoadMapping,
+          tests: [
+            recordRow("", {
+              resultType: "A",
+              receivedValues: [
+                {
+                  kind: "TEXT",
+                  value: "NOT DETECTED",
+                  rawValue: "NOT DETECTED",
+                },
+              ],
+            }),
+          ],
+        }),
+      );
+      getAnalyzerMappingComponents.mockImplementation((_id, callback) =>
+        callback(pngComponents),
+      );
+      renderEditor();
+      const numeric = await screen.findByRole("combobox", {
+        name: "Numeric result for HIVVL goes to",
+      });
+      await userEvent.click(numeric);
+      await userEvent.click(
+        await screen.findByRole("option", { name: "Copies/mL" }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Save mapping" }),
+      ).toBeDisabled();
+      await userEvent.click(
+        screen.getByRole("combobox", { name: "Call result for HIVVL goes to" }),
+      );
+      await userEvent.click(
+        await screen.findByRole("option", { name: "RNA call" }),
+      );
+      expect((await saveAndReadPayload()).tests[0]).toMatchObject({
+        componentId: "vl",
+        callComponentId: "primary",
+      });
+    });
+
+    it("requires a numeric target when a declared main result would default to a coded primary", async () => {
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback({
+          ...viralLoadMapping,
+          tests: [
+            recordRow("", {
+              callComponentCode: "PRIMARY",
+              callComponentId: "primary",
+            }),
+          ],
+        }),
+      );
+      getAnalyzerMappingComponents.mockImplementation((_id, callback) =>
+        callback(pngComponents),
+      );
+      renderEditor();
+      const number = await screen.findByRole("combobox", {
+        name: "Numeric result for HIVVL goes to",
+      });
+      expect(
+        screen.getByRole("button", { name: "Confirm mapping" }),
+      ).toBeDisabled();
+      await userEvent.click(number);
+      await userEvent.click(
+        await screen.findByRole("option", { name: "Copies/mL" }),
+      );
+      expect((await saveAndReadPayload()).tests[0]).toMatchObject({
+        componentId: "vl",
+        callComponentId: "primary",
+      });
+    });
+
     it("keeps the call selector when correcting an older mapping without source declarations", async () => {
       getAnalyzerMapping.mockImplementation((_id, callback) =>
         callback({

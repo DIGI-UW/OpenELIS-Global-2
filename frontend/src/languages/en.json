@@ -1201,6 +1201,7 @@
   "analyzerType.mappingEditor.excludeTest": "Do not receive {code}",
   "analyzerType.mappingEditor.excludeResult.short": "Do not receive",
   "analyzerType.mappingEditor.callComponentPicker": "Call result for {code} goes to",
+  "analyzerType.mappingEditor.numberComponentPicker": "Numeric result for {code} goes to",
   "analyzerType.mappingEditor.componentPicker": "OpenELIS component for {code}",
   "analyzerType.mappingEditor.componentPicker.required": "Choose the component this record lands on.",
   "analyzerType.mappingEditor.componentPicker.placeholder": "Choose a component",
