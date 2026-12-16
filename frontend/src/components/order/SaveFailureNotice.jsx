@@ -39,6 +39,7 @@ const FIELD_LABELS = {
   "sampleOrderItems.requestorLastName": "order.field.requestorLastName",
   "sampleOrderItems.providerFirstName": "order.field.providerFirstName",
   "sampleOrderItems.providerLastName": "order.field.providerLastName",
+  sampleXML: "order.field.samples",
 };
 
 export const fieldLabel = (intl, field) =>

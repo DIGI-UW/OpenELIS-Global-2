@@ -803,7 +803,9 @@ test("cancelling an AST run refreshes the case timeline", async () => {
   );
   const modal = screen.getByRole("dialog");
   fireEvent.change(
-    within(modal).getByLabelText(messages["microbiology.m6.reason"]),
+    within(modal).getByLabelText(messages["microbiology.m6.reason"], {
+      exact: false,
+    }),
     { target: { value: "Started on the wrong isolate" } },
   );
   const fetched = api.getTimeline.mock.calls.length;
