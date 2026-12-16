@@ -610,6 +610,13 @@ describe("AnalyzerTypeMappingEditor", () => {
         screen.getByRole("button", { name: "Save mapping" }),
       ).toBeDisabled();
       await pick(call, "RNA call", "Copies/mL");
+      // Two sibling grids in the same named CSS area overlap in the browser.
+      const values = screen
+        .getByRole("table", { name: `Received held results for ${code}` })
+        .closest(".analyzer-type-mapping__row-values");
+      expect(values).toContainElement(
+        screen.getByRole("combobox", { name: "OpenELIS result for DETECTED" }),
+      );
       await pick("OpenELIS result for DETECTED", "Detected");
       expect(
         screen.getByRole("button", { name: "Save mapping" }),

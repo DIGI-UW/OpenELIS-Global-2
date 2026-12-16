@@ -1629,6 +1629,9 @@ const AnalyzerTypeMappingEditor = ({
     const key = recordKey(test);
     const label = recordLabel(test);
     const planRow = adopting ? adoptionRows.get(key) : null;
+    const hasReceivedValues = test.receivedValues?.length > 0;
+    const showAnswers =
+      test.results.length > 0 && test.mappingState !== "EXCLUDED";
     const state =
       needsMapping(test) || missingTarget(test, components)
         ? "UNRESOLVED"
@@ -1791,14 +1794,12 @@ const AnalyzerTypeMappingEditor = ({
             </Tag>
           )}
         </div>
-        {(test.receivedValues || []).length > 0 && (
+        {(hasReceivedValues || showAnswers) && (
           <div className="analyzer-type-mapping__row-values">
-            <ReceivedValuesTable values={test.receivedValues} label={label} />
-          </div>
-        )}
-        {test.results.length > 0 && test.mappingState !== "EXCLUDED" && (
-          <div className="analyzer-type-mapping__row-values">
-            {renderValues(test, key)}
+            {hasReceivedValues && (
+              <ReceivedValuesTable values={test.receivedValues} label={label} />
+            )}
+            {showAnswers && renderValues(test, key)}
           </div>
         )}
       </li>
