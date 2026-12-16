@@ -112,7 +112,7 @@ async function seedReleasedOrder(page: Page): Promise<Seeded> {
   expect(sampleType, "the fixture's environmental sample type").toBeTruthy();
 
   const fmt = await serverDateFormatter(page);
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = fmt.todayIso;
   const token = await csrf(page);
   const generated = await page.request.get(
     `${API_PREFIX}/rest/SampleEntryGenerateScanProvider`,
