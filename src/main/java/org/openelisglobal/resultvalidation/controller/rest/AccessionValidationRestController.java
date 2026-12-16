@@ -103,6 +103,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
     private org.openelisglobal.audittrail.dao.HistoryDAO historyDAO;
     @Autowired
     private org.openelisglobal.validationpolicy.service.AnalysisReviewService analysisReviewService;
+    @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
     @Autowired(required = false)
     private TestAlertEvaluationService testAlertEvaluationService;
 
@@ -1335,6 +1337,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         } catch (org.openelisglobal.validationpolicy.service.ReviewSignRefusedException e) {
             return reviewRefusal(e);
         }
+        updaters.add(electronicSignatureService.releasedResultsRecorder(body.getSignatureId(), getSysUserId(request),
+                released));
         ArrayList<Sample> sampleUpdateList = new ArrayList<>();
         try {
             resultValidationService.persistdata(deletableList, analysisUpdateList, resultUpdateList, serverRows,

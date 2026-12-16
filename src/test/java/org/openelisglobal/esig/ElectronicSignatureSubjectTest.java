@@ -83,6 +83,68 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
     }
 
     @Test
+    public void aBatchReleasedWithoutSignOffsCountsTheResultsItReleased() {
+        ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
+        recordRelease(signature, "1", "100", "102");
+
+        assertEquals("Validation batch: 2 results on " + ACCESSION, subjectOf(signature));
+    }
+
+    /**
+     * With multi-level validation on, a Release all clear signs off each result at
+     * its final level and also records it as released under the same signature.
+     */
+    @Test
+    public void aBatchSignedOffAndRecordedForTheSameResultsCountsEachOnce() {
+        ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
+        signOff(100, signature.getId());
+        signOff(102, signature.getId());
+        recordRelease(signature, "1", "100", "102");
+
+        assertEquals("Validation batch: 2 results on " + ACCESSION, subjectOf(signature));
+    }
+
+    @Test
+    public void eachResultOfABatchFindsTheSignatureThatReleasedIt() {
+        ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
+        recordRelease(signature, "1", "100", "102");
+
+        assertEquals(List.of(signature.getId()), validationSignatureIds(102L));
+        assertEquals(List.of(signature.getId()), validationSignatureIds(100L));
+    }
+
+    @Test
+    public void theSearchFindsABatchByAResultItReleased() {
+        ElectronicSignature batch = signature("VALIDATION_BATCH", 999_999L);
+        recordRelease(batch, "1", "102");
+
+        assertTrue(search(ACCESSION.toLowerCase()).contains(batch.getId()));
+        assertTrue(search(testName).contains(batch.getId()));
+    }
+
+    @Test
+    public void aSignatureSentAgainRecordsEachResultOnce() {
+        ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
+        recordRelease(signature, "1", "100");
+        recordRelease(signature, "1", "100", "102");
+
+        assertEquals(2, released(signature));
+    }
+
+    @Test
+    public void onlyTheSignersOwnReleaseSignatureRecordsResults() {
+        ElectronicSignature someoneElses = signature("VALIDATION_BATCH", 100L);
+        recordRelease(someoneElses, "2", "102");
+        ElectronicSignature review = signature("VALIDATION_BATCH", 100L, "REVIEWED");
+        recordRelease(review, "1", "102");
+        ElectronicSignature result = signature("RESULT", 100L);
+        recordRelease(result, "1", "102");
+
+        assertEquals(0, released(someoneElses) + released(review) + released(result));
+        assertTrue(validationSignatureIds(102L).isEmpty());
+    }
+
+    @Test
     public void theSearchFindsTheLabNumberTestAndKindThatTheSubjectShows() {
         ElectronicSignature result = signature("RESULT", 100L);
         ElectronicSignature batch = signature("VALIDATION_BATCH", 999_999L);
@@ -162,11 +224,31 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
         return electronicSignatureService.describeSubjects(List.of(signature)).get(signature.getId());
     }
 
+    private void recordRelease(ElectronicSignature signature, String sysUserId, String... analysisIds) {
+        electronicSignatureService.releasedResultsRecorder(signature.getId(), sysUserId, List.of(analysisIds))
+                .transactionalUpdate(null);
+    }
+
+    private int released(ElectronicSignature signature) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM clinlims.electronic_signature_result WHERE electronic_signature_id = ?",
+                Integer.class, signature.getId());
+    }
+
+    private List<Long> validationSignatureIds(Long analysisId) {
+        return electronicSignatureService.getValidationSignatures(analysisId).stream().map(ElectronicSignature::getId)
+                .toList();
+    }
+
     private ElectronicSignature signature(String recordType, Long recordId) {
+        return signature(recordType, recordId, "VALIDATED_AND_RELEASED");
+    }
+
+    private ElectronicSignature signature(String recordType, Long recordId, String meaning) {
         Long id = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
                 + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
                 + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
-                + " 'VALIDATED_AND_RELEASED', now(), ?, ?, 1, 'LOCAL') RETURNING id", Long.class, recordType, recordId);
+                + " ?, now(), ?, ?, 1, 'LOCAL') RETURNING id", Long.class, meaning, recordType, recordId);
         ElectronicSignature signature = new ElectronicSignature();
         signature.setId(id);
         signature.setRecordType(recordType);

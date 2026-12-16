@@ -12,9 +12,10 @@ import {
 /**
  * OGC-1754: a result validated and released on its own is signed as a
  * validation of that result, so the Electronic Signature Log names its test
- * and lab number; a Release all clear is still named as a validation batch.
- * Each order carries one White Blood Cells Count (test 13) whose value 6 is
- * in range, so it is clear to release either way.
+ * and lab number; a Release all clear records every result it releases, so
+ * the log counts them. The orders carry White Blood Cells Count (test 13)
+ * and Red Blood Cells Count (test 14); the patient is male, so 5.2 is in
+ * range for both and each result is clear to release either way.
  */
 const ESIG = "/api/OpenELIS-Global/rest/esig";
 const USERNAME = process.env.TEST_USER || "admin";
@@ -31,9 +32,16 @@ async function isCertified(page: Page): Promise<boolean> {
   return Boolean((await response.json()).certified);
 }
 
-/** An order whose one result is saved and awaits validation. */
-async function orderAwaitingValidation(page: Page): Promise<string> {
-  const order = await createEsigSampleOrder(page);
+/**
+ * An order whose results are saved and await validation. Results saves one
+ * row at a time, and a saved row no longer offers a value field, so each
+ * pass fills the first row still open.
+ */
+async function orderAwaitingValidation(
+  page: Page,
+  testIds = "13",
+): Promise<string> {
+  const order = await createEsigSampleOrder(page, testIds);
   expect(order, "the order is created").toBeTruthy();
   const accession = order!.accessionNumber;
   await page.goto(`/Results?accessionNumber=${encodeURIComponent(accession)}`, {
@@ -41,20 +49,24 @@ async function orderAwaitingValidation(page: Page): Promise<string> {
     timeout: NAV_TIMEOUT,
   });
   const main = page.getByRole("main");
-  const value = main.locator('input[id^="unifiedResultValue-"]').first();
-  await expect(value).toBeVisible({ timeout: NAV_TIMEOUT });
-  await value.fill("6");
-  const saved = page.waitForResponse(
-    (response) =>
-      response.url().includes("/rest/results-entry/analysis/") &&
-      response.request().method() === "POST",
-    { timeout: LONG_TIMEOUT },
-  );
-  await main
-    .getByRole("button", { name: /^save$/i })
-    .first()
-    .click();
-  expect((await saved).status(), "the result is saved").toBe(200);
+  const values = main.locator('input[id^="unifiedResultValue-"]');
+  const count = testIds.split(",").length;
+  await expect(values).toHaveCount(count, { timeout: NAV_TIMEOUT });
+  for (let open = count; open > 0; open--) {
+    await values.first().fill("5.2");
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().includes("/rest/results-entry/analysis/") &&
+        response.request().method() === "POST",
+      { timeout: LONG_TIMEOUT },
+    );
+    await main
+      .getByRole("button", { name: /^save$/i })
+      .first()
+      .click();
+    expect((await saved).status(), "the result is saved").toBe(200);
+    await expect(values).toHaveCount(open - 1, { timeout: UI_TIMEOUT });
+  }
   return accession;
 }
 
@@ -169,29 +181,31 @@ test.describe.serial("A result validated on its own (OGC-1754)", () => {
     );
   });
 
-  test("Release all clear is still logged as a validation batch", async ({
+  test("Release all clear is logged with the number of results it released", async ({
     page,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(150_000);
     await setSetting(page, "electronicSignatureEnabled", false);
-    const accession = await orderAwaitingValidation(page);
+    const accession = await orderAwaitingValidation(page, "13,14");
     await signingOn(page);
 
     await openValidation(page, accession);
     await page
       .getByRole("main")
-      .getByRole("button", { name: "Release all clear (1)" })
+      .getByRole("button", { name: "Release all clear (2)" })
       .click();
     const confirm = page.getByRole("dialog", {
       name: "Release all clear results",
     });
     await expect(confirm).toContainText(accession, { timeout: UI_TIMEOUT });
     await confirm
-      .getByRole("button", { name: "Release all clear (1)" })
+      .getByRole("button", { name: "Release all clear (2)" })
       .click();
     await signRelease(page, "/release-clear");
 
     const subject = await subjectInLog(page, accession);
-    await expect(subject).toHaveText(`Validation batch on ${accession}`);
+    await expect(subject).toHaveText(
+      `Validation batch: 2 results on ${accession}`,
+    );
   });
 });

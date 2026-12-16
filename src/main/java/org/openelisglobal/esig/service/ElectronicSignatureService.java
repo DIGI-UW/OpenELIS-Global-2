@@ -1,9 +1,11 @@
 package org.openelisglobal.esig.service;
 
 import java.sql.Timestamp;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.service.BaseObjectService;
+import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
 import org.openelisglobal.esig.valueholder.EsigFirstUseCertification;
 import org.openelisglobal.esig.valueholder.SignatureMeaning;
@@ -60,13 +62,26 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
 
     /**
      * The validator signatures on a result: signed for that result alone
-     * (VALIDATION), or for a batch released together whose record names it
-     * (VALIDATION_BATCH).
+     * (VALIDATION), or for a batch released together (VALIDATION_BATCH) whose
+     * record names it or that recorded releasing it.
      *
      * @param analysisId ID of the result's analysis
      * @return list of signatures ordered chronologically
      */
     List<ElectronicSignature> getValidationSignatures(Long analysisId);
+
+    /**
+     * The step that records, inside the release's own transaction, every result a
+     * validation signature released (OGC-1754). Only the releasing user's own
+     * Validated & Released signature on a validation records anything; any other
+     * signature id, or none, records nothing.
+     *
+     * @param signatureId the signature the release was given under, or null
+     * @param sysUserId   the releasing user
+     * @param analysisIds the analyses of the results released
+     * @return the step to run with the release
+     */
+    IResultUpdate releasedResultsRecorder(Long signatureId, String sysUserId, Collection<String> analysisIds);
 
     /**
      * Get all signatures by a specific user.

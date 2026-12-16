@@ -51,19 +51,23 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
     }
 
     @Override
-    public List<ElectronicSignature> getSignaturesByRecord(Collection<String> recordTypes, Long recordId)
+    public List<ElectronicSignature> getSignaturesOnResult(Collection<String> recordTypes, Long analysisId)
             throws LIMSRuntimeException {
         try {
-            String sql = "FROM ElectronicSignature e WHERE e.recordType IN (:recordTypes) "
-                    + "AND e.recordId = :recordId ORDER BY e.signedAt ASC";
+            String sql = "FROM ElectronicSignature e WHERE e.recordType IN (:recordTypes) AND (e.recordId = :recordId"
+                    + " OR e.id IN (SELECT r.electronicSignatureId FROM ElectronicSignatureResult r"
+                    + " WHERE r.analysisId = :analysisId)) ORDER BY e.signedAt ASC";
             Query<ElectronicSignature> query = entityManager.unwrap(Session.class).createQuery(sql,
                     ElectronicSignature.class);
             query.setParameterList("recordTypes", recordTypes);
-            query.setParameter("recordId", recordId);
+            query.setParameter("recordId", analysisId);
+            query.setParameter("analysisId",
+                    analysisId != null && analysisId > 0 && analysisId <= Integer.MAX_VALUE ? analysisId.intValue()
+                            : -1);
             return query.list();
         } catch (HibernateException e) {
             LogEvent.logError(e);
-            throw new LIMSRuntimeException("Error in getSignaturesByRecord()", e);
+            throw new LIMSRuntimeException("Error in getSignaturesOnResult()", e);
         }
     }
 
@@ -148,12 +152,14 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
     /**
      * A signature on results whose lab number or test name, in any language, holds
      * the text: the result record_id names, looked up by its key, or a result
-     * signed off under the signature (the rest of a batch).
+     * signed off or recorded as released under the signature (the rest of a batch).
      */
     private static final String COVERS_A_MATCHING_RESULT = "(e.recordType IN ('RESULT', 'ANALYSIS',"
             + " 'VALIDATION', 'VALIDATION_BATCH') AND (EXISTS (SELECT a.id FROM Analysis a WHERE a.id = e.recordId AND "
             + resultMatches("a") + ") OR e.id IN (SELECT so.electronicSignatureId FROM AnalysisReviewSignOff so,"
-            + " Analysis sa WHERE sa.id = so.analysisId AND " + resultMatches("sa") + ")))";
+            + " Analysis sa WHERE sa.id = so.analysisId AND " + resultMatches("sa") + ")"
+            + " OR e.id IN (SELECT rr.electronicSignatureId FROM ElectronicSignatureResult rr,"
+            + " Analysis ra WHERE ra.id = rr.analysisId AND " + resultMatches("ra") + ")))";
 
     private static String resultMatches(String analysis) {
         return "(" + String.format(FOLDED, analysis + ".sampleItem.sample.accessionNumber") + " LIKE :text ESCAPE '!'"
