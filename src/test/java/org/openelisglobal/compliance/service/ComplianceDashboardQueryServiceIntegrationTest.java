@@ -64,7 +64,6 @@ public class ComplianceDashboardQueryServiceIntegrationTest extends BaseWebConte
         }
     }
 
-    
     @After
     public void removeAddedThresholds() {
         jdbcTemplate.update("DELETE FROM clinlims.sample_item_qc_profile WHERE id = 'cd-qc-9111'");
