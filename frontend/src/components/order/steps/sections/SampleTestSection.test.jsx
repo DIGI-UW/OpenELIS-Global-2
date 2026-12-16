@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
@@ -722,5 +722,98 @@ describe("SampleTestSection — environmental manifest dates (OGC-1657)", () => 
     expect(setSamples).not.toHaveBeenCalledWith([
       expect.objectContaining({ collectionDate: "2099-03-05" }),
     ]);
+  });
+});
+
+// OGC-1745: the server keeps a saved sample that an edit leaves out, so its
+// Remove was a silent no-op that brought the sample back on the next load.
+describe("SampleTestSection — removing a saved sample", () => {
+  const SAVED_LABEL =
+    "This sample is saved on the order and cannot be removed here";
+
+  test("an environmental order offers Remove only on samples not saved yet", () => {
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/environmental-sample-types") {
+        callback([{ id: "5", value: "Water" }]);
+      }
+      if (url === "/rest/vector/dictionary/sample-containers") callback([]);
+    });
+    const setSamples = vi.fn();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <SampleTestSection
+          samples={[
+            { ...sample, index: 0, sampleItemId: "507" },
+            {
+              ...sample,
+              index: 1,
+              sampleItemId: "509",
+              qcMetadata: { qcType: "BLANK", parentSampleIndex: 0 },
+            },
+            { ...sample, index: 2, sampleItemId: "" },
+          ]}
+          setSamples={setSamples}
+          orderData={{}}
+          setOrderData={vi.fn()}
+          isReadOnly={false}
+          workflowType="environmental"
+        />
+      </IntlProvider>,
+    );
+
+    const saved = screen.getAllByRole("button", { name: SAVED_LABEL });
+    expect(saved).toHaveLength(2);
+    saved.forEach((button) => {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", SAVED_LABEL);
+    });
+    const unsaved = screen.getByRole("button", { name: "Remove Sample" });
+    expect(unsaved).toBeEnabled();
+    expect(unsaved).not.toHaveAttribute("title");
+
+    fireEvent.click(unsaved);
+    expect(setSamples.mock.calls.at(-1)[0]).toHaveLength(2);
+  });
+
+  test("a clinical order offers Remove only on samples not saved yet", async () => {
+    mockPanelServer();
+    const setSamples = vi.fn();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <SampleTestSection
+          samples={[
+            {
+              index: 0,
+              sampleTypeId: "ST1",
+              sampleItemId: "81",
+              tests: [],
+              panels: [],
+            },
+            { index: 1, sampleTypeId: "ST1", tests: [], panels: [] },
+          ]}
+          setSamples={setSamples}
+          orderData={{}}
+          setOrderData={vi.fn()}
+          isReadOnly={false}
+          workflowType="clinical"
+        />
+      </IntlProvider>,
+    );
+
+    const cards = document.querySelectorAll(".sample-card");
+    const savedRemove = within(cards[0]).getByText("Remove Sample");
+    const newRemove = within(cards[1]).getByText("Remove Sample");
+    expect(savedRemove.closest("a")).toHaveAttribute("aria-disabled", "true");
+    expect(savedRemove.closest("a")).toHaveAttribute("title", SAVED_LABEL);
+    expect(newRemove.closest("a")).not.toHaveAttribute("aria-disabled");
+
+    setSamples.mockClear();
+    fireEvent.click(savedRemove);
+    expect(setSamples).not.toHaveBeenCalled();
+    fireEvent.click(newRemove);
+    await waitFor(() =>
+      expect(setSamples.mock.calls.at(-1)[0]).toHaveLength(1),
+    );
   });
 });
