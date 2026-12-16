@@ -194,12 +194,16 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     private String pick(MicroCase target, SampleItem specimen) {
+        return pick(culture(target, specimen, "GROWTH"));
+    }
+
+    private String pick(MicroCaseInoculation culture) {
         var r = new MicroIsolateWorkspaceRequestForm();
-        r.cultureId = culture(target, specimen, "GROWTH").getId();
+        r.cultureId = culture.getId();
         r.gramStain = "Gram negative";
         r.colonyMorphology = "Smooth colonies";
         r.significance = "COLONIZER";
-        return workspace.pick(target.getId(), r, writer).isolates.getLast().id();
+        return workspace.pick(culture.getCaseId(), r, writer).isolates.getLast().id();
     }
 
     @Test
@@ -488,6 +492,21 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertFalse(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
         workspace.act(c.getId(), id, "reidentify", identification(id, organismB), validator);
         assertNull(reload().isolates.getFirst().mismatchAcknowledgedAt());
+    }
+
+    @Test
+    public void anIsolatePickedFromASubcultureOfAReceivedIsolateIsIdentifiedWithoutSenderDetails() {
+        var received = existingReceivedCulture();
+        var subculture = culture("GROWTH");
+        subculture.setSourceInoculationId(received.getId());
+        cultures.update(subculture);
+        String picked = pick(subculture);
+
+        workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer);
+
+        var isolate = reload().isolates.stream().filter(i -> i.id().equals(picked)).findFirst().orElseThrow();
+        assertFalse(isolate.received());
+        assertEquals(organismB, isolate.organismId());
     }
 
     @Test

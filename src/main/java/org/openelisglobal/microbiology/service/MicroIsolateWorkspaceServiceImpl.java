@@ -447,9 +447,11 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     }
 
     static boolean received(MicroIsolate i, List<SampleItem> sources) {
-        return i.getSourceCulture() != null && "RECEIVED_ISOLATE".equals(i.getSourceCulture().getPositiveSource())
-                || sources.stream().anyMatch(s -> s.getId().equals(i.getSourceSampleItemId())
-                        && MicroReceivedIsolateService.receivedIsolate(s));
+        var culture = i.getSourceCulture();
+        return culture != null
+                && ("RECEIVED_ISOLATE".equals(culture.getPositiveSource()) || culture.getSourceInoculationId() == null
+                        && sources.stream().anyMatch(s -> s.getId().equals(i.getSourceSampleItemId())
+                                && MicroReceivedIsolateService.receivedIsolate(s)));
     }
 
     static boolean identified(MicroIsolate i) {
