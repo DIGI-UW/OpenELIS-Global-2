@@ -260,4 +260,76 @@ describe("OrderReferOutSection", () => {
     expect(url).toBe("/rest/referrals/41/dispatch-subcontract");
     expect(JSON.parse(body).handoffDatetime).toBe("");
   });
+
+  /**
+   * A tube referred with several tests holds one referral per test. Dispatch
+   * sends each of them, so none is left behind as a draft the row no longer
+   * offers to dispatch (OGC-1750).
+   */
+  test("dispatches every draft referral of a tube referred with several tests", async () => {
+    const accepted = (_url, _body, done) =>
+      done({ referralStatus: "REQUESTED" });
+    postToOpenElisServerJsonResponse
+      .mockImplementationOnce(accepted)
+      .mockImplementationOnce(accepted);
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          { referralId: "41", referredInstituteId: "9000102" },
+          { referralId: "42", referredInstituteId: "9000102" },
+        ].map((item) => ({ ...item, referralStatus: "DRAFT" })),
+      }),
+    ];
+    renderSection();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Options|Actions/ }),
+    );
+    await userEvent.click(await screen.findByText("Dispatch"));
+
+    await waitFor(() => expect(orderContext.loadOrder).toHaveBeenCalled());
+    expect(
+      postToOpenElisServerJsonResponse.mock.calls.map(([url]) => url),
+    ).toEqual([
+      "/rest/referrals/41/dispatch-subcontract",
+      "/rest/referrals/42/dispatch-subcontract",
+    ]);
+    expect(orderContext.loadOrder).toHaveBeenCalledTimes(1);
+  });
+
+  test("a tube with one referral still a draft reads Draft and dispatches only that one", async () => {
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          {
+            referralId: "19",
+            referredInstituteId: "9000102",
+            referralStatus: "REQUESTED",
+          },
+          {
+            referralId: "20",
+            referredInstituteId: "9000102",
+            referralStatus: "DRAFT",
+          },
+        ],
+      }),
+    ];
+    renderSection();
+
+    const row = screen
+      .getAllByRole("row")
+      .find((r) => within(r).queryByText("DEV0126000000000099-1"));
+    expect(within(row).getByText("Draft")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: /Options|Actions/ }),
+    );
+    await userEvent.click(await screen.findByText("Dispatch"));
+
+    await waitFor(() =>
+      expect(postToOpenElisServerJsonResponse).toHaveBeenCalled(),
+    );
+    expect(
+      postToOpenElisServerJsonResponse.mock.calls.map(([url]) => url),
+    ).toEqual(["/rest/referrals/20/dispatch-subcontract"]);
+  });
 });

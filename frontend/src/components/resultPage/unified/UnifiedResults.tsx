@@ -199,6 +199,11 @@ interface SaveResponse {
   reflex?: string[];
   calculated?: string[];
   analysisNotes?: AnalysisNote[];
+  /**
+   * the test is at a reference laboratory once the save is done, so every row
+   * of it shows the referral and none offers to refer it again (OGC-1750)
+   */
+  referredOut?: boolean;
 }
 
 /**
@@ -1236,6 +1241,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             (!row.testResultComponentId || worklistRowKey(row) === key)
           ) {
             updated.analysisStatusId = response.analysisStatusId;
+          }
+          if (response.referredOut) {
+            updated.referredOut = true;
           }
           if (response.analysisNotes) {
             updated.analysisNotes = response.analysisNotes;

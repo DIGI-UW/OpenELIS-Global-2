@@ -15,6 +15,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.rest.client.api.ServerValidationModeEnum;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +35,7 @@ import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
@@ -40,6 +43,8 @@ import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
 import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
+import org.openelisglobal.referral.fhir.service.FhirReferralServiceImpl;
+import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultrun.service.RunQcService;
@@ -55,6 +60,8 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * OGC-1020 (R1) — unified Results worklist REST surface: per-analysis save
@@ -79,6 +86,10 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     private MicroCaseDAO microCases;
     @Autowired
     private MicroCaseAnalysisDAO microCaseAnalyses;
+    @Autowired
+    private FhirPersistanceService fhirPersistanceService;
+    @Autowired
+    private ReferralService referralService;
 
     private JdbcTemplate jdbc;
     private MockHttpSession session;
@@ -256,7 +267,8 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                 .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.resultId").value("3"))
                 .andExpect(jsonPath("$.rawResultValue").value("90.0")).andExpect(jsonPath("$.resultValue").exists())
-                .andExpect(jsonPath("$.analysisStatusId").value(analysisService.getStatusId(analysisService.get("1"))));
+                .andExpect(jsonPath("$.analysisStatusId").value(analysisService.getStatusId(analysisService.get("1"))))
+                .andExpect(jsonPath("$.referredOut").value(false));
     }
 
     /**
@@ -1301,10 +1313,91 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
      * Referral (with a non-null referral type — regression for the never-assigned
      * REFERRAL_CONFORMATION_ID that NULLed referral_type_id and 500'd the save) and
      * sets Analysis.referredOut. ResultsReferral is off in the default form field
-     * set, so it is flipped for the duration of the test.
+     * set, so it is flipped for the duration of the test. The save tells the row
+     * the test is referred out, so the row stops offering a second referral without
+     * a reload (OGC-1750).
      */
     @Test
     public void save_withReferral_createsReferral_andSetsReferredOut() throws Exception {
+        saveAReferralToTheNationalReferenceLaboratory();
+
+        assertReferredToTheNationalReferenceLaboratory();
+    }
+
+    /**
+     * OGC-1750: a FHIR store that is configured but cannot be reached (its
+     * container stopped or restarting) does not fail the save that refers the test.
+     * The referral is recorded and the analysis referred out; the electronic
+     * hand-off is skipped and logged, as for a laboratory with no FHIR
+     * Organization. The name lookup of the laboratory threw instead, and the save
+     * answered 500 and was rolled back. The sender built here reads the
+     * resultExport document type and the RESULT reference table when it is created,
+     * so the test makes sure both exist: DocumentTypeServiceTest renames the seeded
+     * document types when it runs first.
+     */
+    @Test
+    public void save_withReferral_whileTheFhirStoreIsUnreachable_stillRecordsTheReferral() throws Exception {
+        FhirContext fhirContext = FhirContext.forR4();
+        fhirContext.getRestfulClientFactory().setServerValidationMode(ServerValidationModeEnum.NEVER);
+        Object persistence = AopTestUtils.getUltimateTargetObject(fhirPersistanceService);
+        Object storeClient = ReflectionTestUtils.getField(persistence, "localFhirClient");
+        Object referralSender = ReflectionTestUtils.getField(referralService, "fhirReferralService");
+        jdbc.update("INSERT INTO clinlims.document_type (id, name, description, lastupdated) SELECT 9702,"
+                + " 'resultExport', 'Results sent electronically to other systems', now() WHERE NOT EXISTS"
+                + " (SELECT 1 FROM clinlims.document_type WHERE name = 'resultExport')");
+        ensureReferenceTable("RESULT");
+        ReflectionTestUtils.setField(persistence, "localFhirClient",
+                fhirContext.newRestfulGenericClient("http://127.0.0.1:1/fhir/"));
+        ReflectionTestUtils.setField(referralService, "fhirReferralService",
+                webApplicationContext.getAutowireCapableBeanFactory().createBean(FhirReferralServiceImpl.class));
+        try {
+            saveAReferralToTheNationalReferenceLaboratory();
+        } finally {
+            ReflectionTestUtils.setField(persistence, "localFhirClient", storeClient);
+            ReflectionTestUtils.setField(referralService, "fhirReferralService", referralSender);
+        }
+
+        assertReferredToTheNationalReferenceLaboratory();
+        assertEquals("REQUESTED",
+                jdbc.queryForObject("SELECT status FROM clinlims.referral WHERE analysis_id = 1", String.class));
+        assertEquals("90.0",
+                jdbc.queryForObject("SELECT value FROM clinlims.result WHERE analysis_id = 1", String.class));
+    }
+
+    /**
+     * The value entered before a test is referred is kept in an internal "Original
+     * Result" note, which Validation lists under Past Notes.
+     */
+    @Test
+    public void save_withReferral_keepsTheEnteredValueInAnOriginalResultNote() throws Exception {
+        saveAReferralToTheNationalReferenceLaboratory();
+
+        assertEquals(Integer.valueOf(1),
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM clinlims.note WHERE reference_id = 1 AND text = 'Original Result: 90.0'",
+                        Integer.class));
+    }
+
+    /**
+     * A test referred before anything was entered for it leaves no "Original
+     * Result" note: an empty one told the validator nothing (OGC-1750).
+     */
+    @Test
+    public void save_withReferral_beforeAnyValue_leavesNoEmptyOriginalResultNote() throws Exception {
+        saveAReferralToTheNationalReferenceLaboratory("");
+
+        assertReferredToTheNationalReferenceLaboratory();
+        assertEquals(Integer.valueOf(0),
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM clinlims.note WHERE reference_id = 1 AND text LIKE 'Or%ginal Result%'",
+                        Integer.class));
+    }
+
+    private void saveAReferralToTheNationalReferenceLaboratory() throws Exception {
+        saveAReferralToTheNationalReferenceLaboratory("90.0");
+    }
+
+    private void saveAReferralToTheNationalReferenceLaboratory(String value) throws Exception {
         jdbc.update("INSERT INTO clinlims.referral_type (id, name, description, lastupdated) SELECT 9601,"
                 + " 'Confirmation', 'Confirmation', NOW() WHERE NOT EXISTS"
                 + " (SELECT 1 FROM clinlims.referral_type WHERE name = 'Confirmation')");
@@ -1320,15 +1413,17 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         referralField.setInUse(true);
         try {
             mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
-                    .content(saveBodyWithExtras("1", "3", "1", "90.0", currentToken("1"),
+                    .content(saveBodyWithExtras("1", "3", "1", value, currentToken("1"),
                             "\"note\":\"\",\"refer\":true,\"referredOut\":true,\"referralItem\":"
                                     + "{\"referralReasonId\":\"1\",\"referredInstituteId\":\"9801\","
                                     + "\"referredSendDate\":\"07/08/2026\",\"referredTestId\":\"1\"}"))
-                    .session(session)).andExpect(status().isOk());
+                    .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.referredOut").value(true));
         } finally {
             referralField.setInUse(before);
         }
+    }
 
+    private void assertReferredToTheNationalReferenceLaboratory() {
         Integer referrals = jdbc.queryForObject("SELECT count(*) FROM clinlims.referral WHERE analysis_id = 1"
                 + " AND referral_type_id IS NOT NULL AND organization_id = 9801", Integer.class);
         assertEquals(Integer.valueOf(1), referrals);

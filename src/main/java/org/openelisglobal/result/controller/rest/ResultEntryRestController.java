@@ -52,6 +52,8 @@ import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.valueholder.Note;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
+import org.openelisglobal.referral.service.ReferralService;
+import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.result.action.util.ResultEntryAlert;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.action.util.ResultsLoadUtility;
@@ -180,6 +182,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private SampleEQAService sampleEQAService;
     @Autowired
     private EQACycleSubmissionService cycleSubmissionService;
+    @Autowired
+    private ReferralService referralService;
 
     /**
      * Lab Units the user may enter results for, each carrying its domain so the
@@ -531,6 +535,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                 body.put("componentStatusIds", componentStatusIds);
             }
             body.put("analysisNotes", buildAnalysisNotes(persisted));
+            body.put("referredOut", supportReferrals && isReferredOut(persisted));
         }
         // The persisted result's id — the client's row must adopt it, or a row
         // saved from the blank placeholder state keeps a null resultId and every
@@ -550,6 +555,17 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                                     : resultService.formatResultForDisplay(r, false));
                 });
         return ResponseEntity.ok(body);
+    }
+
+    /**
+     * Whether the test is at a reference laboratory once the save is done, by the
+     * rule the worklist loads it with: it has a referral that is not cancelled. The
+     * row that referred it then shows the referral without a reload, and stops
+     * offering to refer the test a second time (OGC-1750).
+     */
+    private boolean isReferredOut(Analysis analysis) {
+        Referral referral = referralService.getReferralByAnalysisId(analysis.getId());
+        return referral != null && !referral.isCanceled();
     }
 
     private String componentSelections(Result saved) {

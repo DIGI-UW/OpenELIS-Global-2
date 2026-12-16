@@ -25,6 +25,15 @@ import { postToOpenElisServerJsonResponse } from "../../../utils/Utils";
 import ReferralStatusTag from "./referralStatusTag";
 import OrderReferOutForm from "./OrderReferOutForm";
 
+/**
+ * The tube's saved referrals not yet dispatched. The row shows the first of
+ * them, so a tube still holding one reads Draft and keeps offering Dispatch.
+ */
+const savedDrafts = (sample) =>
+  (sample.referralItems || []).filter(
+    (referral) => referral.referralId && referral.referralStatus === "DRAFT",
+  );
+
 const OrderReferOutSection = () => {
   const intl = useIntl();
   const { samples, setSamples, orderData, loadOrder, labNumber } =
@@ -88,9 +97,28 @@ const OrderReferOutSection = () => {
     setBulkOpen(false);
   };
 
-  const handleDispatch = (sample) => {
-    const referral = sample.referralItems?.[0];
-    if (!referral?.referralId) {
+  const dispatchReferral = (referral) =>
+    new Promise((resolve) =>
+      postToOpenElisServerJsonResponse(
+        `/rest/referrals/${encodeURIComponent(referral.referralId)}/dispatch-subcontract`,
+        JSON.stringify({
+          handoffDatetime: referral.handoffDatetime || "",
+          notes: referral.subcontractNotes || "",
+        }),
+        resolve,
+      ),
+    );
+
+  /**
+   * A tube referred with several tests holds one referral per test, and the
+   * tube is dispatched as a whole: each of its draft referrals is sent, one
+   * after the other, so none is left a draft the row no longer offers to
+   * dispatch (OGC-1750). The order is reloaded once any was sent, so the row
+   * shows what was stored even when one was refused.
+   */
+  const handleDispatch = async (sample) => {
+    const drafts = savedDrafts(sample);
+    if (!drafts.length) {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -103,42 +131,35 @@ const OrderReferOutSection = () => {
       return;
     }
     setSavingSampleId(sample.sampleItemId);
-    postToOpenElisServerJsonResponse(
-      `/rest/referrals/${encodeURIComponent(referral.referralId)}/dispatch-subcontract`,
-      JSON.stringify({
-        handoffDatetime: referral.handoffDatetime || "",
-        notes: referral.subcontractNotes || "",
-      }),
-      (response) => {
-        setSavingSampleId(null);
-        if (response && !response.error) {
-          addNotification({
-            kind: NotificationKinds.success,
-            title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({
-              id: "label.referOut.dispatch.success",
-              defaultMessage: "Referral dispatched.",
-            }),
-          });
-          setNotificationVisible(true);
-          if (labNumber) {
-            loadOrder(labNumber, false);
-          }
-        } else {
-          addNotification({
-            kind: NotificationKinds.error,
-            title: intl.formatMessage({ id: "notification.title" }),
-            message:
-              response?.error ||
-              intl.formatMessage({
-                id: "label.referOut.dispatch.error",
-                defaultMessage: "Failed to dispatch referral.",
-              }),
-          });
-          setNotificationVisible(true);
-        }
-      },
-    );
+    let failure = null;
+    let sent = 0;
+    for (const referral of drafts) {
+      const response = await dispatchReferral(referral);
+      if (response && !response.error) {
+        sent += 1;
+      } else {
+        failure = failure || response || {};
+      }
+    }
+    setSavingSampleId(null);
+    addNotification({
+      kind: failure ? NotificationKinds.error : NotificationKinds.success,
+      title: intl.formatMessage({ id: "notification.title" }),
+      message: failure
+        ? failure.error ||
+          intl.formatMessage({
+            id: "label.referOut.dispatch.error",
+            defaultMessage: "Failed to dispatch referral.",
+          })
+        : intl.formatMessage({
+            id: "label.referOut.dispatch.success",
+            defaultMessage: "Referral dispatched.",
+          }),
+    });
+    setNotificationVisible(true);
+    if (sent && labNumber) {
+      loadOrder(labNumber, false);
+    }
   };
 
   const rows = samples
@@ -150,7 +171,7 @@ const OrderReferOutSection = () => {
       sampleId: `${labNumber || ""}-${index + 1}`,
       sampleType: sample.sampleTypeName || sample.name || "---",
       tests: sample.tests || [],
-      referral: sample.referralItems?.[0] || null,
+      referral: savedDrafts(sample)[0] || sample.referralItems?.[0] || null,
     }));
 
   const headers = [
