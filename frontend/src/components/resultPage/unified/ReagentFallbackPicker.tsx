@@ -11,6 +11,7 @@ import {
 import { Add, TrashCan } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../../utils/Utils";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 
 export const MAX_REAGENT_ENTRIES = 12;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -97,20 +98,6 @@ export const createEmptyReagentEntry = (
   savedQuantity: 0,
 });
 
-const formatExpiry = (value?: string | number | null): string => {
-  if (value === undefined || value === null || value === "") {
-    return "";
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return String(value);
-  }
-  const day = String(parsed.getDate()).padStart(2, "0");
-  const month = String(parsed.getMonth() + 1).padStart(2, "0");
-  const year = parsed.getFullYear();
-  return `${day}/${month}/${year}`;
-};
-
 const stepForUnit = (unit?: string): number => {
   const normalized = (unit || "").trim().toLowerCase();
   if (
@@ -165,6 +152,7 @@ const ReagentFallbackPicker: React.FC<ReagentFallbackPickerProps> = ({
   reloadVersion = 0,
 }) => {
   const intl = useIntl();
+  const { formatDay: formatExpiry } = useSiteDateFormat();
   const [localEntries, setLocalEntries] = useState<ReagentUsageEntryDraft[]>([
     createEmptyReagentEntry("init"),
   ]);

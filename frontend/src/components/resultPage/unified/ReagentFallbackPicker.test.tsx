@@ -13,6 +13,7 @@ vi.mock("../../utils/Utils", () => ({
 import { getFromOpenElisServer } from "../../utils/Utils";
 const getMock = getFromOpenElisServer as ReturnType<typeof vi.fn>;
 
+import { ConfigurationContext } from "../../layout/contexts";
 import ReagentFallbackPicker, {
   MAX_REAGENT_ENTRIES,
   type ReagentUsageEntryDraft,
@@ -91,6 +92,70 @@ describe("ReagentFallbackPicker (#3530)", () => {
     expect(screen.getByText("· Glucose HK Gen.3")).toBeInTheDocument();
   });
 
+  it.each([
+    ["en-US", /Exp 02\/12\/2027/],
+    ["fr-FR", /Exp 12\/02\/2027/],
+  ])("dates a lot's expiry in the %s site date format", (locale, expiry) => {
+    getMock.mockImplementation((url: string, cb: (body: unknown) => void) => {
+      if (url.startsWith("/rest/inventory/reagents/search?q=")) {
+        cb([
+          {
+            matchType: "REAGENT",
+            reagentId: 1,
+            reagentName: "Glucose HK Gen.3",
+            unit: "mL",
+            activeLotCount: 1,
+          },
+        ]);
+      } else if (url === "/rest/inventory/reagents/1/lots/fifo") {
+        cb([
+          {
+            lotId: 11,
+            lotNumber: "LOT-FIFO-SOON",
+            reagentId: 1,
+            reagentName: "Glucose HK Gen.3",
+            unit: "mL",
+            remainingQuantity: 6,
+            expirationDate: "2027-02-12T12:00:00Z",
+            expired: false,
+            expiringSoon: true,
+            selectable: true,
+            fifoSuggested: true,
+          },
+        ]);
+      } else if (url.includes("/reagent-consumption-events/analysis/")) {
+        cb({ activeEntries: [], events: [] });
+      }
+    });
+
+    render(
+      <ConfigurationContext.Provider
+        value={
+          {
+            configurationProperties: { DEFAULT_DATE_LOCALE: locale },
+          } as React.ContextType<typeof ConfigurationContext>
+        }
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <ReagentFallbackPicker analysisId="28" editable />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+
+    fireEvent.change(
+      screen.getByPlaceholderText("Search reagent or lot number"),
+      {
+        target: { value: "Glucose" },
+      },
+    );
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    fireEvent.click(screen.getByText(/1 lot/));
+
+    expect(screen.getByText(expiry)).toBeInTheDocument();
+  });
+
   it("reagent name match opens FIFO picker with FIFO Suggested, Expiring, and disabled expired lots", () => {
     getMock.mockImplementation((url: string, cb: (body: unknown) => void) => {
       if (url.startsWith("/rest/inventory/reagents/search?q=")) {
@@ -149,7 +214,7 @@ describe("ReagentFallbackPicker (#3530)", () => {
     fireEvent.click(screen.getByText(/2 lots/));
 
     expect(screen.getByTestId("fifo-picker-0")).toBeInTheDocument();
-    expect(screen.getByText(/Exp 12\/02\/2027/)).toBeInTheDocument();
+    expect(screen.getByText(/Exp 02\/12\/2027/)).toBeInTheDocument();
     expect(screen.getByText("FIFO Suggested")).toBeInTheDocument();
     expect(screen.getByText("Expiring")).toBeInTheDocument();
     expect(screen.getByTestId("fifo-lot-LOT-OLD-EXP")).toBeDisabled();
