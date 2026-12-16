@@ -140,9 +140,9 @@ public class MicroPatientReportService {
             var rows = new ArrayList<MicroPatientReportForm.Susceptibility>();
             var selectedReadings = choices.getSelectedReadings(isolate.getId());
             for (var reading : selectedReadings) {
-                var agent = runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId());
-                if (agent.isPresent() && !agent.get().isReported())
+                if (!choices.printed(reading))
                     continue;
+                var agent = runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId());
                 var run = runs.get(reading.getAstRunId()).orElseThrow();
                 var standard = standards.get(run.getBreakpointStandardId()).orElseThrow();
                 var antibiotic = antibiotics.get(reading.getAntibioticId()).orElseThrow();
