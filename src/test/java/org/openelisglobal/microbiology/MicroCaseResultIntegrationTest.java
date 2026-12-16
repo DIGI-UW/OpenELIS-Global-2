@@ -80,6 +80,8 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
     @Autowired
     private org.openelisglobal.organization.service.OrganizationService organizations;
     @Autowired
+    private MicroCaseActivityDAO caseActivities;
+    @Autowired
     private MicroIncomingItemDAO incomingItems;
     @Autowired
     private org.openelisglobal.result.service.ResultSignatureService signatures;
@@ -1123,12 +1125,7 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
 
     @Test
     public void aResultFromAReferenceLaboratoryNamesThatLaboratoryOnThePatientReport() {
-        var lab = new org.openelisglobal.organization.valueholder.Organization();
-        lab.setOrganizationName("QMRL " + java.util.UUID.randomUUID().toString().substring(0, 8));
-        lab.setIsActive("Y");
-        lab.setMlsSentinelLabFlag("N");
-        lab.setSysUserId(actor);
-        organizations.insert(lab);
+        var lab = laboratory("QMRL");
         var p = new MicroCaseTestedElsewhereRequestForm();
         p.version = payload().version;
         p.testedElsewhere = true;
@@ -1143,7 +1140,53 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
         assertEquals(List.of(analysis.getId()), report.initial.stream().map(test -> test.analysisId()).toList());
         assertTrue(MicroPatientReportRows.of(report).stream()
                 .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
-                .anyMatch(text -> text != null && text.contains(lab.getOrganizationName())));
+                .anyMatch(("Performed at " + lab.getOrganizationName())::equals));
+    }
+
+    @Test
+    public void changingThePerformingLaboratoryRecordsTheLaboratoryBeforeAndAfter() throws Exception {
+        var first = laboratory("QMRL");
+        var second = laboratory("Reference");
+        var p = new MicroCaseTestedElsewhereRequestForm();
+        p.version = payload().version;
+        p.testedElsewhere = true;
+        p.performingLabId = first.getId();
+        p.performedAt = "2026-10-01";
+        p.version = workspace.setTestedElsewhere(microCase.getId(), analysis.getId(), p, actor).get(0).version;
+        p.performingLabId = second.getId();
+        workspace.setTestedElsewhere(microCase.getId(), analysis.getId(), p, actor);
+        em.flush();
+
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var recorded = new HashSet<com.fasterxml.jackson.databind.JsonNode>();
+        for (var activity : caseActivities.getByCaseId(microCase.getId()))
+            if ("TESTED_ELSEWHERE".equals(activity.getActivityType()))
+                recorded.add(json.readTree(activity.getStructuredData()));
+        var change = "{\"analysisId\":\"%s\",\"before\":%s,\"after\":\"%s\"}";
+        assertEquals(
+                Set.of(json.readTree(change.formatted(analysis.getId(), "null", first.getId())),
+                        json.readTree(change.formatted(analysis.getId(), "\"" + first.getId() + "\"", second.getId()))),
+                recorded);
+    }
+
+    @Test
+    public void aReportIssuedBeforeLaboratoriesWereRecordedPrintsNoLaboratory() {
+        var issued = reports.decode("{\"initial\":[{\"analysisId\":\"1\",\"name\":\"Xpert MTB/RIF\",\"values\":[]}],"
+                + "\"classification\":\"NOT_APPLICABLE\"}");
+
+        assertTrue(MicroPatientReportRows.of(issued).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
+                .noneMatch(text -> text != null && text.startsWith("Performed at")));
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName(name + " " + java.util.UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(actor);
+        organizations.insert(lab);
+        return lab;
     }
 
     @Test

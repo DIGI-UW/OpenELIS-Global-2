@@ -427,3 +427,15 @@ it("adds no footnote when no interpretation was set by hand", async () => {
   await screen.findByRole("table", { name: "ISO-1: E. coli" });
   expect(screen.queryByText(/Interpreted by the laboratory/)).toBeNull();
 });
+it("names the laboratory that performed a test, and nothing for a test done here", async () => {
+  const data = report();
+  data.initial.push({
+    analysisId: "a2",
+    name: "Xpert MTB/RIF",
+    performingLab: "QMRL",
+    values: [{ component: "MTB", value: "Detected" }],
+  });
+  show(undefined, undefined, data);
+  expect(await screen.findByText("Performed at QMRL")).toBeVisible();
+  expect(screen.getAllByText(/^Performed at/)).toHaveLength(1);
+});

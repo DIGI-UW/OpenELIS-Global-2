@@ -20,6 +20,8 @@ public class MicroPatientReportService {
     private MicrobiologyCaseAccessService access;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.program.service.ProgramService programs;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
     private final MicroCaseDAO cases;
     private final MicroCaseAnalysisDAO links;
     private final MicroCaseInoculationDAO cultures;
@@ -124,8 +126,10 @@ public class MicroPatientReportService {
             if (values.isEmpty())
                 continue;
             var target = "ADDITIONAL".equals(link.getPlacement()) ? form.additional : form.initial;
+            var lab = link.getPerformingLabId() == null ? null
+                    : organizations.getOrganizationById(link.getPerformingLabId());
             target.add(new MicroPatientReportForm.Test(a.getId(), a.getTest().getName(),
-                    new ArrayList<>(values.values())));
+                    new ArrayList<>(values.values()), lab == null ? null : lab.getOrganizationName()));
             form.validatedResults += values.size();
         }
         for (var row : cultures.getRows(caseId))

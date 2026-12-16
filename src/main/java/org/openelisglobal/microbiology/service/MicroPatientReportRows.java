@@ -62,6 +62,8 @@ public final class MicroPatientReportRows {
             List<MicroPatientReportForm.Note> notes) {
         for (var test : tests) {
             text(rows, test.name());
+            if (test.performingLab() != null)
+                text(rows, MessageUtil.getMessage("microbiology.m6.performedAt", test.performingLab()));
             for (var value : test.values())
                 text(rows, value.component() + ": " + value.value());
             notes(rows, notes, "RESULT", test.analysisId());
