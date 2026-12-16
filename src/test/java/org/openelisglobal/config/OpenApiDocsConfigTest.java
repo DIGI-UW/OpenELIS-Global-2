@@ -8,18 +8,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.Test;
+import org.openelisglobal.AppTestConfig;
+import org.openelisglobal.BaseTestConfig;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.IsolatedDatabase;
 import org.openelisglobal.provider.controller.rest.ProviderRestController;
 import org.springdoc.core.models.GroupedOpenApi;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
  * Property ON: the spec is served and covers exactly the Provider REST
@@ -28,9 +35,33 @@ import org.springframework.web.bind.annotation.GetMapping;
  * base class builds MockMvc without the security chain and the interceptor.
  */
 // AppTestConfig excludes the config package from scanning, so register it here.
-@ContextConfiguration(classes = OpenApiDocsConfig.class)
+@ContextConfiguration(inheritLocations = false, classes = { AppTestConfig.class, OpenApiDocsConfigTest.TestConfig.class,
+        OpenApiDocsConfig.class })
 @TestPropertySource(properties = "org.openelisglobal.apidocs.enabled=true")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@IsolatedDatabase
 public class OpenApiDocsConfigTest extends BaseWebContextSensitiveTest {
+
+    /**
+     * This class's configuration makes Spring start a context of its own in the
+     * middle of a shard, after earlier classes have truncated tables that startup
+     * reads ({@code site_information}), so it starts against its own freshly
+     * migrated database.
+     */
+    @Configuration
+    public static class TestConfig extends BaseTestConfig {
+        private final PostgreSQLContainer<?> database = new PostgreSQLContainer<>("postgres:14.4");
+
+        @Override
+        protected PostgreSQLContainer<?> databaseContainer() {
+            return database;
+        }
+
+        @PreDestroy
+        public void stopDatabase() {
+            database.stop();
+        }
+    }
 
     /**
      * Every path of ProviderRestController, ProviderMenuRestController and
