@@ -72,8 +72,9 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         Set<SampleItem> sampleSet = new HashSet<>();
 
         boolean isConfirmationSample = sampleService.isConfirmationSample(currentSample);
-        List<Analysis> analysisList = analysisService.getAnalysesBySampleIdAndStatusId(
-                sampleService.getId(currentSample), PatientClinicalReport.reportedAnalysisStatusIds());
+        List<Analysis> analysisList = analysisService.withoutReorderedCancellations(
+                analysisService.getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample),
+                        PatientClinicalReport.reportedAnalysisStatusIds()));
         analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>(filteredAnalysisList.size());
