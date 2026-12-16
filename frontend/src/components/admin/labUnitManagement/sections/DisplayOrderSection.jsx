@@ -36,6 +36,8 @@ function DisplayOrderSection({ labUnitId }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
   const dragIndex = useRef(null);
+  const moveButtons = useRef({});
+  const pendingFocus = useRef(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -56,6 +58,20 @@ function DisplayOrderSection({ labUnitId }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (saving || !target) {
+      return;
+    }
+    pendingFocus.current = null;
+    const same = moveButtons.current[`${target.id}:${target.direction}`];
+    const other = moveButtons.current[`${target.id}:${-target.direction}`];
+    const next = same && !same.disabled ? same : other;
+    if (next && !next.disabled) {
+      next.focus();
+    }
+  }, [saving, labUnits]);
 
   const persistPosition = useCallback(
     (targetLabUnitId, targetPosition) => {
@@ -132,9 +148,10 @@ function DisplayOrderSection({ labUnitId }) {
 
   const move = useCallback(
     (index, direction) => {
+      pendingFocus.current = { id: labUnits[index].id, direction };
       applyReorder(index, index + direction);
     },
-    [applyReorder],
+    [applyReorder, labUnits],
   );
 
   const onDrop = useCallback(
@@ -310,6 +327,9 @@ function DisplayOrderSection({ labUnitId }) {
                     kind="ghost"
                     size="sm"
                     hasIconOnly
+                    ref={(el) => {
+                      moveButtons.current[`${labUnit.id}:-1`] = el;
+                    }}
                     disabled={saving || index === 0}
                     renderIcon={ArrowUp}
                     iconDescription={`${intl.formatMessage({
@@ -321,6 +341,9 @@ function DisplayOrderSection({ labUnitId }) {
                     kind="ghost"
                     size="sm"
                     hasIconOnly
+                    ref={(el) => {
+                      moveButtons.current[`${labUnit.id}:1`] = el;
+                    }}
                     disabled={saving || index === labUnits.length - 1}
                     renderIcon={ArrowDown}
                     iconDescription={`${intl.formatMessage({

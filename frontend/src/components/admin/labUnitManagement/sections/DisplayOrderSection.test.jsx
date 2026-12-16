@@ -193,6 +193,40 @@ describe("LabUnitManagement DisplayOrderSection (T210 & T213)", () => {
     expect(updatedRows[3]).toHaveTextContent("Biochemistry");
   });
 
+  test("returns keyboard focus to the moved lab unit's button once the move is saved", async () => {
+    let resolveSave;
+    putToOpenElisServer.mockImplementation((_url, _body, callback) => {
+      resolveSave = () => callback(200);
+    });
+    const user = userEvent.setup();
+    renderSection("20");
+    await screen.findByText("Hematology");
+
+    screen.getByRole("button", { name: "Move down Hematology" }).focus();
+    await user.keyboard("{Enter}");
+    resolveSave();
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Move down Hematology" }),
+      ).toHaveFocus(),
+    );
+    const rows = screen.getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("Biochemistry");
+    expect(rows[2]).toHaveTextContent("Hematology");
+
+    screen.getByRole("button", { name: "Move down Hematology" }).focus();
+    await user.keyboard("{Enter}");
+    resolveSave();
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Move up Hematology" }),
+      ).toHaveFocus(),
+    );
+    expect(screen.getAllByRole("row")[3]).toHaveTextContent("Hematology");
+  });
+
   test("reloads server order and displays error notification when save fails", async () => {
     putToOpenElisServer.mockImplementation((_url, _body, callback) => {
       callback(500);
