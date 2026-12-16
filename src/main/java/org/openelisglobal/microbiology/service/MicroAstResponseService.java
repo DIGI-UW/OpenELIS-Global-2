@@ -23,6 +23,8 @@ public class MicroAstResponseService {
     private org.openelisglobal.microbiology.dao.MicroBreakpointStandardDAO standards;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.microbiology.dao.MicroAstPanelDAO panels;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.systemuser.service.SystemUserService systemUserService;
     private final MicroAstService astService;
 
     public MicroAstResponseService(MicroAstService astService) {
@@ -51,6 +53,24 @@ public class MicroAstResponseService {
         List<MicroAstOverrideEventForm> overrideHistory = astService.getOverrideHistoryForRun(run.getId());
         for (MicroAstReading reading : astService.getReadingsForRun(run.getId())) {
             form.readings.add(toReadingForm(reading, overrideHistory));
+        }
+        Set<String> live = form.readings.stream().map(reading -> reading.id).collect(Collectors.toSet());
+        Set<String> current = astService.latestReadings(run.getId()).stream().map(MicroAstReading::getId)
+                .collect(Collectors.toSet());
+        Map<String, String> userDisplayById = new java.util.HashMap<>();
+        for (MicroAstReading reading : astService.getReadingHistoryForRun(run.getId())) {
+            MicroAstReadingForm entry = toReadingForm(reading, overrideHistory);
+            entry.historyStatus = reading.getEnteredInErrorAt() != null ? "ENTERED_IN_ERROR"
+                    : current.contains(reading.getId()) ? "CURRENT"
+                            : live.contains(reading.getId()) ? "REPLACED" : "VOIDED";
+            if (reading.getEnteredInErrorAt() != null) {
+                entry.enteredInErrorAt = reading.getEnteredInErrorAt();
+                entry.enteredInErrorBy = reading.getEnteredInErrorBy();
+                entry.enteredInErrorByDisplay = MicrobiologyUserDisplayResolver.resolve(systemUserService,
+                        reading.getEnteredInErrorBy(), userDisplayById);
+                entry.enteredInErrorReason = reading.getEnteredInErrorReason();
+            }
+            form.history.add(entry);
         }
         return form;
     }
