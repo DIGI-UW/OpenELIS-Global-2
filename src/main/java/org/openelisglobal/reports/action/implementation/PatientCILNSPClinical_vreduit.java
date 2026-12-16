@@ -155,6 +155,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             analysisList = analysisService.getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample),
                     validatedAnalysisStatusIds);
         }
+        analysisList = analysisService.withoutReorderedCancellations(analysisList);
 
         analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
