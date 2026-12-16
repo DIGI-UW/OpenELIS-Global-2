@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.openelisglobal.common.service.BaseObjectService;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
@@ -62,8 +63,9 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
 
     /**
      * The validator signatures on a result: signed for that result alone
-     * (VALIDATION), or for a batch released together (VALIDATION_BATCH) whose
-     * record names it or that recorded releasing it.
+     * (VALIDATION), or for a batch released together (VALIDATION_BATCH) that
+     * recorded releasing it, or, when the batch recorded no results, whose record
+     * names it.
      *
      * @param analysisId ID of the result's analysis
      * @return list of signatures ordered chronologically
@@ -71,17 +73,30 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
     List<ElectronicSignature> getValidationSignatures(Long analysisId);
 
     /**
-     * The step that records, inside the release's own transaction, every result a
-     * validation signature released (OGC-1754). Only the releasing user's own
-     * Validated & Released signature on a validation records anything; any other
-     * signature id, or none, records nothing.
+     * The signature of whoever entered the result's current value: the latest
+     * Authored or Modified signature on the result (RESULT, as Results entry signs
+     * it, or RESULT_BATCH).
      *
-     * @param signatureId the signature the release was given under, or null
-     * @param sysUserId   the releasing user
-     * @param analysisIds the analyses of the results released
+     * @param analysisId ID of the result's analysis
+     * @return the signature, or empty when the result was entered unsigned
+     */
+    Optional<ElectronicSignature> getResultEntrySignature(Long analysisId);
+
+    /**
+     * The step that records, inside the release's own transaction, every result a
+     * batch validation signature released (OGC-1754). Only the releasing user's own
+     * Validated & Released batch signature whose record is one of the results
+     * requested records anything, so a signature given for another release is never
+     * attached to this one; any other signature id, or none, records nothing.
+     *
+     * @param signatureId  the signature the release was given under, or null
+     * @param sysUserId    the releasing user
+     * @param requestedIds the analyses the release asked for
+     * @param releasedIds  the analyses of the results released
      * @return the step to run with the release
      */
-    IResultUpdate releasedResultsRecorder(Long signatureId, String sysUserId, Collection<String> analysisIds);
+    IResultUpdate releasedResultsRecorder(Long signatureId, String sysUserId, Collection<String> requestedIds,
+            Collection<String> releasedIds);
 
     /**
      * Get all signatures by a specific user.

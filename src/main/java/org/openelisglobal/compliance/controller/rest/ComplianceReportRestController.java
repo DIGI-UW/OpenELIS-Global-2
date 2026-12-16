@@ -624,8 +624,6 @@ public class ComplianceReportRestController {
         dto.setHasBeenReleased(lhuAmendmentService.hasBeenReleased(Long.parseLong(sample.getId())));
         dto.setReportIssued(reportIssued(sample));
 
-        // RESULT_BATCH (AUTHORED) and the validation types (VALIDATED_AND_RELEASED)
-        // store record_id = analysis.id.
         List<org.openelisglobal.sampleitem.valueholder.SampleItem> items = sampleItemService
                 .getSampleItemsBySampleId(sample.getId());
         for (org.openelisglobal.sampleitem.valueholder.SampleItem item : items) {
@@ -633,14 +631,8 @@ public class ComplianceReportRestController {
                     .getAnalysesBySampleItem(item);
             for (org.openelisglobal.analysis.valueholder.Analysis analysis : analyses) {
                 if (dto.getAnalystSignature() == null) {
-                    List<ElectronicSignature> sigs = electronicSignatureService.getSignaturesForRecord("RESULT_BATCH",
-                            Long.parseLong(analysis.getId()));
-                    for (ElectronicSignature sig : sigs) {
-                        if (sig.getSignatureMeaning() == SignatureMeaning.AUTHORED) {
-                            dto.setAnalystSignature(toSignatureDTO(sig, "Lab Analyst"));
-                            break;
-                        }
-                    }
+                    electronicSignatureService.getResultEntrySignature(Long.parseLong(analysis.getId()))
+                            .ifPresent(sig -> dto.setAnalystSignature(toSignatureDTO(sig, "Lab Analyst")));
                 }
                 if (dto.getManagerSignature() == null) {
                     List<ElectronicSignature> sigs = electronicSignatureService

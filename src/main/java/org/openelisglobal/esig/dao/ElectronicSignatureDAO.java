@@ -29,8 +29,8 @@ public interface ElectronicSignatureDAO extends BaseDAO<ElectronicSignature, Lon
 
     /**
      * Get the signatures given on a result under any of the record types: those
-     * whose record is the result, and those recorded as releasing it with others
-     * (OGC-1754).
+     * recorded as releasing it (OGC-1754), and those whose record is the result
+     * when they recorded no released results.
      *
      * @param recordTypes the types the result may be signed under
      * @param analysisId  primary key of the result's analysis

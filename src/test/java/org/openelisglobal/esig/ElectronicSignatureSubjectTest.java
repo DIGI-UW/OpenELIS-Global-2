@@ -144,6 +144,55 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
         assertTrue(validationSignatureIds(102L).isEmpty());
     }
 
+    /**
+     * A second tab released the batch's first row on its own, so the batch released
+     * only the other result: the log names that one, and the first row neither
+     * finds the batch nor is found by it.
+     */
+    @Test
+    public void aBatchThatSkippedItsRecordIsKnownByTheResultItReleased() {
+        String copper = secondTestOn102();
+        ElectronicSignature batch = signature("VALIDATION_BATCH", 100L);
+        recordRequest(batch, "1", List.of("100", "102"), List.of("102"));
+
+        assertEquals("Validation batch: " + copper + " on " + ACCESSION, subjectOf(batch));
+        assertEquals(List.of(batch.getId()), validationSignatureIds(102L));
+        assertTrue(validationSignatureIds(100L).isEmpty());
+        assertTrue(search(copper).contains(batch.getId()));
+        assertFalse(search(testName).contains(batch.getId()));
+    }
+
+    @Test
+    public void aSignatureGivenForAnotherReleaseRecordsNothing() {
+        ElectronicSignature batch = signature("VALIDATION_BATCH", 100L);
+        recordRequest(batch, "1", List.of("102"), List.of("102"));
+        ElectronicSignature single = signature("VALIDATION", 102L);
+        recordRelease(single, "1", "102");
+
+        assertEquals(0, released(batch) + released(single));
+        assertEquals("Validation batch on " + ACCESSION, subjectOf(batch));
+    }
+
+    @Test
+    public void theResultIsEnteredByTheLatestAuthorOrModifier() {
+        signatureAt("RESULT_BATCH", 100L, "AUTHORED", "3 hours");
+        signatureAt("RESULT", 100L, "AUTHORED", "2 hours");
+        ElectronicSignature modified = signatureAt("RESULT", 100L, "MODIFIED", "1 hour");
+        signatureAt("RESULT", 100L, "REJECTED", "1 minute");
+        signatureAt("VALIDATION", 100L, "VALIDATED_AND_RELEASED", "1 minute");
+        signatureAt("RESULT", 102L, "AUTHORED", "1 minute");
+
+        assertEquals(modified.getId(),
+                electronicSignatureService.getResultEntrySignature(100L).map(ElectronicSignature::getId).orElse(null));
+    }
+
+    @Test
+    public void aResultEnteredUnsignedHasNoEntrySignature() {
+        signatureAt("VALIDATION", 100L, "VALIDATED_AND_RELEASED", "1 minute");
+
+        assertTrue(electronicSignatureService.getResultEntrySignature(100L).isEmpty());
+    }
+
     @Test
     public void theSearchFindsTheLabNumberTestAndKindThatTheSubjectShows() {
         ElectronicSignature result = signature("RESULT", 100L);
@@ -224,9 +273,34 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
         return electronicSignatureService.describeSubjects(List.of(signature)).get(signature.getId());
     }
 
+    /** A release that asked for the signature's record and released these. */
     private void recordRelease(ElectronicSignature signature, String sysUserId, String... analysisIds) {
-        electronicSignatureService.releasedResultsRecorder(signature.getId(), sysUserId, List.of(analysisIds))
+        List<String> requested = new ArrayList<>(List.of(analysisIds));
+        requested.add(String.valueOf(signature.getRecordId()));
+        recordRequest(signature, sysUserId, requested, List.of(analysisIds));
+    }
+
+    private void recordRequest(ElectronicSignature signature, String sysUserId, List<String> requested,
+            List<String> released) {
+        electronicSignatureService.releasedResultsRecorder(signature.getId(), sysUserId, requested, released)
                 .transactionalUpdate(null);
+    }
+
+    /** Analysis 102 becomes a test of its own, so the two results read apart. */
+    private String secondTestOn102() {
+        Long localizationId = jdbcTemplate.queryForObject("SELECT nextval('clinlims.localization_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.localization (id, description) VALUES (?, 'Test Name')",
+                localizationId);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.localization_value (id, localization_id, locale, value)"
+                        + " VALUES (nextval('clinlims.localization_value_seq'), ?, 'en', 'Copper (Cu)')",
+                localizationId);
+        Long testId = jdbcTemplate.queryForObject("SELECT nextval('clinlims.test_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated,"
+                + " name_localization_id) VALUES (?, 'Copper', 'Copper (Cu)', 'Y', 'test-copper-1754', now(), ?)",
+                testId, localizationId);
+        jdbcTemplate.update("UPDATE clinlims.analysis SET test_id = ? WHERE id = 102", testId);
+        return "Copper (Cu)";
     }
 
     private int released(ElectronicSignature signature) {
@@ -245,10 +319,15 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
     }
 
     private ElectronicSignature signature(String recordType, Long recordId, String meaning) {
+        return signatureAt(recordType, recordId, meaning, "0 seconds");
+    }
+
+    private ElectronicSignature signatureAt(String recordType, Long recordId, String meaning, String ago) {
         Long id = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
                 + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
                 + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
-                + " ?, now(), ?, ?, 1, 'LOCAL') RETURNING id", Long.class, meaning, recordType, recordId);
+                + " ?, now() - CAST(? AS interval), ?, ?, 1, 'LOCAL') RETURNING id", Long.class, meaning, ago,
+                recordType, recordId);
         ElectronicSignature signature = new ElectronicSignature();
         signature.setId(id);
         signature.setRecordType(recordType);

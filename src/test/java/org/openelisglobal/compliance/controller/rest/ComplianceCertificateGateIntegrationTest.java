@@ -97,6 +97,32 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
         assertEquals(200, reissue().getResponse().getStatus());
     }
 
+    /**
+     * Results entry signs each result as RESULT, Authored or Modified (OGC-1754
+     * review): the analyst is whoever entered the value the certificate prints.
+     */
+    @Test
+    public void theAnalystIsWhoeverEnteredTheResultValue() throws Exception {
+        setStatus("9101, 9102, 9103, 9104, 9109", AnalysisStatus.Finalized);
+        resultSignature("Ann Entered", "AUTHORED", "2 hours");
+        resultSignature("Mo Corrected", "MODIFIED", "1 hour");
+        resultSignature("Rita Rejected", "REJECTED", "1 minute");
+
+        String body = mockMvc.perform(get("/rest/complianceReport").param("labNumber", "CD-9101")).andReturn()
+                .getResponse().getContentAsString();
+        assertEquals(List.of("Mo Corrected"), JsonPath.read(body, "$.orders[*].analystSignature.signerName"));
+
+        String text = pdfText(exportPdf());
+        assertTrue(text, text.contains("Mo Corrected"));
+    }
+
+    private void resultSignature(String signer, String meaning, String ago) {
+        jdbcTemplate.update("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
+                + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
+                + " VALUES (nextval('clinlims.electronic_signature_seq'), 1, ?, ?, NOW() - CAST(? AS interval),"
+                + " 'RESULT', 9102, 1, 'LOCAL')", signer, meaning, ago);
+    }
+
     @Test
     public void theResultsReportFilterListsOrdersWithoutAStandard() throws Exception {
         setStatus("9101, 9102, 9103, 9104, 9109", AnalysisStatus.Finalized);

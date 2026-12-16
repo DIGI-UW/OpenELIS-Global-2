@@ -54,9 +54,9 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
     public List<ElectronicSignature> getSignaturesOnResult(Collection<String> recordTypes, Long analysisId)
             throws LIMSRuntimeException {
         try {
-            String sql = "FROM ElectronicSignature e WHERE e.recordType IN (:recordTypes) AND (e.recordId = :recordId"
-                    + " OR e.id IN (SELECT r.electronicSignatureId FROM ElectronicSignatureResult r"
-                    + " WHERE r.analysisId = :analysisId)) ORDER BY e.signedAt ASC";
+            String sql = "FROM ElectronicSignature e WHERE e.recordType IN (:recordTypes) AND ((e.recordId = :recordId"
+                    + " AND " + RECORDED_NO_RESULTS + ") OR e.id IN (SELECT r.electronicSignatureId"
+                    + " FROM ElectronicSignatureResult r WHERE r.analysisId = :analysisId)) ORDER BY e.signedAt ASC";
             Query<ElectronicSignature> query = entityManager.unwrap(Session.class).createQuery(sql,
                     ElectronicSignature.class);
             query.setParameterList("recordTypes", recordTypes);
@@ -150,13 +150,23 @@ public class ElectronicSignatureDAOImpl extends BaseDAOImpl<ElectronicSignature,
     }
 
     /**
+     * The signature recorded no released results, so its record names what it was
+     * given on; a batch that recorded results is known by those alone, as it may
+     * have skipped its record (released elsewhere first).
+     */
+    private static final String RECORDED_NO_RESULTS = "NOT EXISTS (SELECT r0.id FROM ElectronicSignatureResult r0"
+            + " WHERE r0.electronicSignatureId = e.id)";
+
+    /**
      * A signature on results whose lab number or test name, in any language, holds
-     * the text: the result record_id names, looked up by its key, or a result
-     * signed off or recorded as released under the signature (the rest of a batch).
+     * the text: the result record_id names (unless the signature recorded the
+     * results it released), looked up by its key, or a result signed off or
+     * recorded as released under the signature (the rest of a batch).
      */
     private static final String COVERS_A_MATCHING_RESULT = "(e.recordType IN ('RESULT', 'ANALYSIS',"
-            + " 'VALIDATION', 'VALIDATION_BATCH') AND (EXISTS (SELECT a.id FROM Analysis a WHERE a.id = e.recordId AND "
-            + resultMatches("a") + ") OR e.id IN (SELECT so.electronicSignatureId FROM AnalysisReviewSignOff so,"
+            + " 'VALIDATION', 'VALIDATION_BATCH') AND ((" + RECORDED_NO_RESULTS
+            + " AND EXISTS (SELECT a.id FROM Analysis a WHERE a.id = e.recordId AND " + resultMatches("a")
+            + ")) OR e.id IN (SELECT so.electronicSignatureId FROM AnalysisReviewSignOff so,"
             + " Analysis sa WHERE sa.id = so.analysisId AND " + resultMatches("sa") + ")"
             + " OR e.id IN (SELECT rr.electronicSignatureId FROM ElectronicSignatureResult rr,"
             + " Analysis ra WHERE ra.id = rr.analysisId AND " + resultMatches("ra") + ")))";
