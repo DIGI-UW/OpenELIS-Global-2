@@ -157,18 +157,26 @@ public class MicroCaseProgramBlockerIntegrationTest extends BaseWebContextSensit
     }
 
     @Test
-    public void anEnvironmentalOrderWithAShownClinicalProgramIsToldNoProgramIsAvailable() {
+    public void anEnvironmentalOrderIsNeverToldToShowItsClinicalProgram() {
         em.createQuery("update Program set showOnMicroCase = false").executeUpdate();
         order.setDomain("E");
         test.getTestSection().setDomain("ENVIRONMENTAL");
         Program program = program(false, "CLINICAL");
         orderProgram(program);
         MicroCase c = route(site());
+
+        assertEquals(java.util.List.of("PROGRAM_UNAVAILABLE"), requirements.blockers(c.getId()));
+        assertTrue(requirements.labels(c.getId()).isEmpty());
         show(program);
 
         assertNull(cases.get(c.getId()).orElseThrow().getProgramId());
         assertEquals(java.util.List.of("PROGRAM_UNAVAILABLE"), requirements.blockers(c.getId()));
+        assertTrue(requirements.labels(c.getId()).isEmpty());
         assertTrue(picker(c).isEmpty());
+        program(true, "ENVIRONMENTAL");
+
+        assertEquals(java.util.List.of("PROGRAM_REQUIRED"), requirements.blockers(c.getId()));
+        assertTrue(requirements.labels(c.getId()).isEmpty());
         var request = new MicroCaseContextRequestForm();
         request.programId = program.getId();
         request.culturePurpose = MicroCulturePurpose.defaultFor(true);
