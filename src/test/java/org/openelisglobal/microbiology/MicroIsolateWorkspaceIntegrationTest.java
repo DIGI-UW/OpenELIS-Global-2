@@ -518,7 +518,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         receivedService.receive(c.getId(), source, writer);
         receivedService.receive(c.getId(), source, writer);
         assertTrue(reload().isolates.isEmpty());
-        assertTrue(cultures.getRows(c.getId()).stream().allMatch(row -> row.getOutcome() == null));
+        assertTrue(cultures.getRows(c.getId()).isEmpty());
         assertEquals(stage, cases.get(c.getId()).orElseThrow().getStage());
         assertEquals(1, activities.getByCaseId(c.getId()).stream()
                 .filter(a -> "RECEIVED_ISOLATE".equals(a.getActivityType())).count());

@@ -1066,7 +1066,7 @@ export default function CaseCultureWorkspace({
         )
         .map((source) => (
           <p key={source.sampleItemId}>
-            {source.label}: {t("receivedNotChecked")}
+            {t("receivedNotChecked", { label: source.label })}
           </p>
         ))}
       {options && rows.length === 0 && <p>{t("empty")}</p>}

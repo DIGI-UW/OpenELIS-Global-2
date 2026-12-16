@@ -13653,7 +13653,7 @@
   "microbiology.culture.confirmed": "Confirmed by {by} at {at}",
   "microbiology.culture.confirmNegative": "Confirm no growth",
   "microbiology.culture.empty": "No cultures inoculated yet.",
-  "microbiology.culture.receivedNotChecked": "Received, viability not checked",
+  "microbiology.culture.receivedNotChecked": "{label}: Received, viability not checked",
   "microbiology.culture.noMedia": "No microbiology media configured. Mark an active Inventory item as a microbiology medium to begin.",
   "microbiology.culture.loading": "Loading cultures",
   "microbiology.culture.loadError": "Unable to load cultures.",
