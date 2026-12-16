@@ -78,6 +78,8 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
     @Autowired
     private MicroPatientReportService reports;
     @Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
+    @Autowired
     private MicroIncomingItemDAO incomingItems;
     @Autowired
     private org.openelisglobal.result.service.ResultSignatureService signatures;
@@ -1117,6 +1119,31 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
         assertEquals(validator, saved.performingUserId);
         assertEquals("2026-10-01", saved.performedAt);
         assertEquals("Validator M3", saved.performedByDisplay);
+    }
+
+    @Test
+    public void aResultFromAReferenceLaboratoryNamesThatLaboratoryOnThePatientReport() {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName("QMRL " + java.util.UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(actor);
+        organizations.insert(lab);
+        var p = new MicroCaseTestedElsewhereRequestForm();
+        p.version = payload().version;
+        p.testedElsewhere = true;
+        p.performingLabId = lab.getId();
+        p.performedAt = "2026-10-01";
+        workspace.setTestedElsewhere(microCase.getId(), analysis.getId(), p, actor);
+        var saved = workspace.saveResults(microCase.getId(), analysis.getId(), payload(), actor, request(actor)).get(0);
+        workspace.validateResult(microCase.getId(), analysis.getId(), saved.version, validator);
+        em.flush();
+
+        var report = reports.preview(microCase.getId());
+        assertEquals(List.of(analysis.getId()), report.initial.stream().map(test -> test.analysisId()).toList());
+        assertTrue(MicroPatientReportRows.of(report).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
+                .anyMatch(text -> text != null && text.contains(lab.getOrganizationName())));
     }
 
     @Test
