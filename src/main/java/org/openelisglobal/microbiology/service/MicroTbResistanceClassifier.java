@@ -20,7 +20,7 @@ public final class MicroTbResistanceClassifier {
         POLY_RESISTANT, RR, MDR, PRE_XDR, XDR
     }
 
-    public record Drug(String id, Role role, String interpretation) {
+    public record Drug(String id, Role role, String interpretation, boolean tested) {
     }
 
     private MicroTbResistanceClassifier() {
@@ -48,8 +48,7 @@ public final class MicroTbResistanceClassifier {
         long resistant = firstLine.stream().filter(d -> "RESISTANT".equals(d.interpretation())).count();
         if (resistant > 0)
             return resistant == 1 ? Category.MONO_RESISTANT : Category.POLY_RESISTANT;
-        var tested = drugs.stream().filter(d -> Set.of("SUSCEPTIBLE", "RESISTANT").contains(d.interpretation()))
-                .toList();
+        var tested = drugs.stream().filter(Drug::tested).toList();
         return tested.stream().anyMatch(d -> d.role() == Role.FLUOROQUINOLONE)
                 && tested.stream().allMatch(d -> "SUSCEPTIBLE".equals(d.interpretation())) ? Category.PAN_SUSCEPTIBLE
                         : Category.FIRST_LINE_SUSCEPTIBLE;

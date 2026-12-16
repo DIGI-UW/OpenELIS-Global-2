@@ -119,7 +119,8 @@ public class MicroDstService {
                     interpretation, discordant, fingerprint, resolution == null ? null : resolution.getReason(),
                     resolution == null ? null : resolution.getResolvedBy(),
                     resolution == null ? null : resolution.getResolvedAt(), entries));
-            classification.add(new MicroTbResistanceClassifier.Drug(antibiotic.getId(), role, interpretation));
+            classification.add(
+                    new MicroTbResistanceClassifier.Drug(antibiotic.getId(), role, interpretation, !entries.isEmpty()));
         }
         form.drugs = drugs;
         form.classification = MicroTbResistanceClassifier.classify(classification).name();
