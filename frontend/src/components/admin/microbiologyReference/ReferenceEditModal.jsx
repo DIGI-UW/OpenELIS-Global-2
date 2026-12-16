@@ -47,6 +47,11 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
     [],
   );
 
+  const required = (field) =>
+    typeof field.required === "function"
+      ? field.required(value || {})
+      : Boolean(field.required);
+
   const update = (key, next) =>
     setDraft((current) => ({ ...current, [key]: next }));
 
@@ -90,7 +95,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
             const label = (
               <>
                 {intl.formatMessage({ id: field.label })}
-                <RequiredMarker required={Boolean(field.required)} />
+                <RequiredMarker required={required(field)} />
               </>
             );
             if (field.type === "dynamic-select") {
@@ -185,7 +190,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                 id={`microbiology-${field.key}`}
                 labelText={label}
                 value={draft[field.key] || ""}
-                required={field.required}
+                required={required(field)}
                 disabled={field.disabledOnEdit && !!draft.id}
                 onChange={(event) => update(field.key, event.target.value)}
               />
@@ -200,7 +205,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
         onRequestClose={onClose}
         primaryButtonDisabled={
           saving ||
-          fields.some((f) => f.required && !String(draft[f.key] ?? "").trim())
+          fields.some((f) => required(f) && !String(draft[f.key] ?? "").trim())
         }
       />
     </>
