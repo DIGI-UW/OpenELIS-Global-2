@@ -863,12 +863,12 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         ast.reviewRun(first.getId(), validator);
         var repeat = ast.startRepeatRun(first.getId(), MicroAstAttemptType.REPEAT, "Confirm both agents",
                 MicroAstTechnique.BROTH_MICRODILUTION, writer);
-        enter(repeat, "64");
+        var repeated = enter(repeat, "64");
         ast.reviewRun(repeat.getId(), validator);
         em.flush();
         em.clear();
 
-        assertEquals(1, readiness.getReadiness(c.getId()).astNewerAttemptsNotReported);
+        assertEquals(List.of(repeated.get(0).getId()), readiness.getReadiness(c.getId()).astNewerAttemptReadingIds);
     }
 
     private MicroAstRunAntibiotic agent(MicroAstRun run, String antibioticId) {

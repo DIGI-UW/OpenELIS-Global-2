@@ -6,10 +6,48 @@ import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import CaseReleaseActions from "../CaseReleaseActions";
 
+const newerAttempt =
+  "1 agent has a newer validated attempt than the result on the report. Release anyway.";
+
+const readyWithNewer = (ids) => ({
+  finalReleaseReady: true,
+  blockers: [],
+  astNewerAttemptReadingIds: ids,
+});
+
+const openFinalRelease = async (service) => {
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={{ id: "c1", canValidate: true }}
+        service={service}
+        readiness={{ finalReleaseReady: true, blockers: [] }}
+      />
+    </IntlProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages["microbiology.m6.finalRelease"],
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  return {
+    dialog,
+    confirm: within(dialog).getByRole("button", {
+      name: messages["microbiology.release.final.confirm"],
+    }),
+  };
+};
+
 it("asks to confirm release when validated AST results are not selected for report", async () => {
   const service = {
     getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
     getReportVersions: vi.fn().mockResolvedValue([]),
+    getReadiness: vi.fn().mockResolvedValue({
+      finalReleaseReady: true,
+      blockers: [],
+      astResultsNotSelected: 9,
+    }),
     releaseReport: vi.fn().mockResolvedValue({}),
   };
   render(
@@ -46,7 +84,7 @@ it("asks to confirm release when validated AST results are not selected for repo
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() =>
-    expect(service.releaseReport).toHaveBeenCalledWith("c1", "final", []),
+    expect(service.releaseReport).toHaveBeenCalledWith("c1", "final", [], []),
   );
 });
 
@@ -54,6 +92,7 @@ it("asks to confirm an amended release when a newer validated attempt is not on 
   const service = {
     getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
     getReportVersions: vi.fn().mockResolvedValue([{}]),
+    getReadiness: vi.fn().mockResolvedValue(readyWithNewer(["r2"])),
     releaseReport: vi.fn().mockResolvedValue({}),
   };
   render(
@@ -61,11 +100,7 @@ it("asks to confirm an amended release when a newer validated attempt is not on 
       <CaseReleaseActions
         detail={{ id: "c1", canValidate: true, amendmentOpen: true }}
         service={service}
-        readiness={{
-          finalReleaseReady: true,
-          blockers: [],
-          astNewerAttemptsNotReported: 1,
-        }}
+        readiness={{ finalReleaseReady: true, blockers: [] }}
       />
     </IntlProvider>,
   );
@@ -88,42 +123,14 @@ it("asks to confirm an amended release when a newer validated attempt is not on 
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() =>
-    expect(service.releaseReport).toHaveBeenCalledWith("c1", "amended", []),
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "amended",
+      [],
+      ["r2"],
+    ),
   );
 });
-
-const newerAttempt =
-  "1 agent has a newer validated attempt than the result on the report. Release anyway.";
-
-const readyWithNewer = (ids) => ({
-  finalReleaseReady: true,
-  blockers: [],
-  astNewerAttemptReadingIds: ids,
-});
-
-const openFinalRelease = async (service) => {
-  render(
-    <IntlProvider locale="en" messages={messages}>
-      <CaseReleaseActions
-        detail={{ id: "c1", canValidate: true }}
-        service={service}
-        readiness={{ finalReleaseReady: true, blockers: [] }}
-      />
-    </IntlProvider>,
-  );
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: messages["microbiology.m6.finalRelease"],
-    }),
-  );
-  const dialog = await screen.findByRole("dialog");
-  return {
-    dialog,
-    confirm: within(dialog).getByRole("button", {
-      name: messages["microbiology.release.final.confirm"],
-    }),
-  };
-};
 
 it("warns about a newer attempt another session validated after the page loaded", async () => {
   const service = {
@@ -174,6 +181,8 @@ it("asks again when another session validates a newer attempt while the dialog i
     expect(within(dialog).getByLabelText(newerAttempt)).not.toBeChecked(),
   );
   expect(confirm).toBeDisabled();
+  await within(dialog).findByText(/report version 1/);
+  expect(service.getReadiness).toHaveBeenCalledTimes(2);
   fireEvent.click(within(dialog).getByLabelText(newerAttempt));
   fireEvent.click(confirm);
 

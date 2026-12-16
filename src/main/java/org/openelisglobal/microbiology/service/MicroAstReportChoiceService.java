@@ -50,18 +50,19 @@ public class MicroAstReportChoiceService {
         return ids;
     }
 
-    public int newerAttemptsNotReported(String isolateId) {
+    public List<String> newerAttemptReadingIds(String isolateId) {
         var isolateRuns = runs.getByIsolateId(isolateId);
-        int count = 0;
+        var ids = new ArrayList<String>();
         for (var choice : choices.getByIsolateId(isolateId)) {
-            String chosenRunId = readings.get(choice.getReadingId()).orElseThrow().getAstRunId();
-            if (isolateRuns.stream().dropWhile(run -> !run.getId().equals(chosenRunId)).skip(1)
-                    .anyMatch(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())
-                            && Set.of("REPEAT", "RETEST").contains(run.getAttemptType()) && latest(run.getId()).stream()
-                                    .anyMatch(r -> r.getAntibioticId().equals(choice.getAntibioticId()))))
-                count++;
+            var chosen = readings.get(choice.getReadingId()).orElseThrow();
+            isolateRuns.stream().dropWhile(run -> !run.getId().equals(chosen.getAstRunId())).skip(1)
+                    .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())
+                            && Set.of("REPEAT", "RETEST").contains(run.getAttemptType()))
+                    .flatMap(run -> latest(run.getId()).stream())
+                    .filter(r -> r.getAntibioticId().equals(choice.getAntibioticId())).reduce((older, newer) -> newer)
+                    .ifPresent(r -> ids.add(r.getId()));
         }
-        return count;
+        return ids;
     }
 
     public List<MicroAstReading> getSelectedReadings(String isolateId) {

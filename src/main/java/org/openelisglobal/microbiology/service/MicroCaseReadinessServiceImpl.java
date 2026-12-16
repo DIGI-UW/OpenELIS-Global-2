@@ -139,7 +139,7 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                 var chosen = choices.getChoices(isolate.getId()).stream().map(c -> c.getAntibioticId()).toList();
                 readiness.astResultsNotSelected += (int) choices.getValidatedAntibioticIds(isolate.getId()).stream()
                         .filter(id -> !chosen.contains(id)).count();
-                readiness.astNewerAttemptsNotReported += choices.newerAttemptsNotReported(isolate.getId());
+                readiness.astNewerAttemptReadingIds.addAll(choices.newerAttemptReadingIds(isolate.getId()));
             }
             boolean unreviewedWork = activeRuns.stream()
                     .anyMatch(run -> "QC_FAILED".equals(run.getStatus()) || "FAILED".equals(run.getQcState()));
