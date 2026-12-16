@@ -417,6 +417,45 @@ describe("OrderReferOutSection", () => {
     ]);
   });
 
+  test("a tube whose first referral was cancelled shows and edits the one still open", async () => {
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          {
+            referralId: "65",
+            referredInstituteId: "9000101",
+            referralReasonId: "2",
+            referralStatus: "CANCELLED",
+          },
+          {
+            referralId: "66",
+            referredInstituteId: "9000102",
+            referralReasonId: "2",
+            referralStatus: "REQUESTED",
+          },
+        ],
+      }),
+    ];
+    renderSection();
+
+    const row = screen
+      .getAllByRole("row")
+      .find((r) => within(r).queryByText("DEV0126000000000099-1"));
+    expect(within(row).getByText("Central Reference Lab")).toBeInTheDocument();
+    expect(within(row).getByText("Requested")).toBeInTheDocument();
+
+    const staged = await editRowReason("1");
+
+    expect(staged[0].referralItems[0]).toEqual(
+      orderContext.samples[0].referralItems[0],
+    );
+    expect(staged[0].referralItems[1]).toMatchObject({
+      referralId: "66",
+      referralReasonId: "1",
+      pendingSave: true,
+    });
+  });
+
   test("a Dispatch that sends some drafts and is refused for one says how many were sent", async () => {
     postToOpenElisServerJsonResponse
       .mockImplementationOnce((_url, _body, done) =>

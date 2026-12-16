@@ -1,5 +1,6 @@
 package org.openelisglobal.referral.fhir.service;
 
+import ca.uhn.fhir.rest.client.exceptions.FhirClientConnectionException;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -194,10 +195,16 @@ public class FhirReferralServiceImpl implements FhirReferralService {
                 .get(referralOrganizationId);
         Organization fhirOrg = getFhirOrganization(referralOrganization);
         if (fhirOrg == null) {
-            LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
-                    "no FHIR Organization for reference laboratory " + referralOrganization.getOrganizationName()
-                            + " (none in the FHIR store, or the store could not be reached): referral "
-                            + referral.getId() + " is saved but not sent electronically");
+            if (StringUtils.isBlank(fhirConfig.getLocalFhirStorePath())) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
+                        "no FHIR store is configured: referral " + referral.getId() + " to "
+                                + referralOrganization.getOrganizationName() + " is saved but not sent electronically");
+            } else {
+                LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
+                        "no FHIR Organization for reference laboratory " + referralOrganization.getOrganizationName()
+                                + " (not in the FHIR store, or the store could not be reached): referral "
+                                + referral.getId() + " is saved but not sent electronically");
+            }
             return new Bundle();
         }
         Map<String, Resource> updateResources = new HashMap<>();
@@ -483,9 +490,12 @@ public class FhirReferralServiceImpl implements FhirReferralService {
      *
      * <p>
      * Best-effort: a missing or unreachable Organization is answered with null, not
-     * an error, and the Task build tolerates a null owner. A create that fails is
-     * not followed by more lookups: they could only fail the same way, and against
-     * a store that does not answer each one waits for its timeout (OGC-1750).
+     * an error, and the Task build tolerates a null owner. A create that failed
+     * because the store could not be reached is not followed by more lookups: they
+     * could only fail the same way, and against a store that does not answer each
+     * one waits for its timeout (OGC-1750). Any other failed create is still read
+     * back, as the store may hold the Organization after all: written before a
+     * gateway answered with an error, or created by a concurrent save.
      */
     private Organization getFhirOrganization(org.openelisglobal.organization.valueholder.Organization organization) {
         Optional<Organization> fhiOrganization = organization.getFhirUuid() == null ? Optional.empty()
@@ -499,15 +509,33 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         try {
             Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
             fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
-        } catch (FhirTransformationException | FhirPersistanceException e) {
+        } catch (FhirTransformationException e) {
             LogEvent.logError(e.getMessage(), e);
-            return null;
+        } catch (FhirPersistanceException e) {
+            LogEvent.logError(e.getMessage(), e);
+            if (storeUnreachable(e)) {
+                return null;
+            }
         }
 
         Optional<Organization> created = organization.getFhirUuid() == null ? Optional.empty()
                 : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
         return created.orElseGet(() -> fhirPersistanceService
                 .getFhirOrganizationByName(organization.getOrganizationName()).orElse(null));
+    }
+
+    /**
+     * Whether a store call failed because the store could not be reached (refused,
+     * unknown host, timed out), which HAPI reports as a
+     * {@link FhirClientConnectionException}, rather than answered with an error.
+     */
+    private static boolean storeUnreachable(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof FhirClientConnectionException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

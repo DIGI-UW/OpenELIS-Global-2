@@ -24,6 +24,7 @@ import { NotificationKinds } from "../../../common/CustomNotification";
 import { postToOpenElisServerJsonResponse } from "../../../utils/Utils";
 import ReferralStatusTag from "./referralStatusTag";
 import OrderReferOutForm from "./OrderReferOutForm";
+import { isOpenReferral } from "../referralState";
 
 /**
  * The tube's saved referrals not yet dispatched. The row shows the first of
@@ -34,9 +35,16 @@ const savedDrafts = (sample) =>
     (referral) => referral.referralId && referral.referralStatus === "DRAFT",
   );
 
-/** The referral a tube's row shows: its first saved draft, else its first. */
+/**
+ * The referral a tube's row shows: its first saved draft, else its first open
+ * referral, so a cancelled or rejected one does not hide one still in progress,
+ * else its first.
+ */
 const shownReferral = (sample) =>
-  savedDrafts(sample)[0] || sample.referralItems?.[0] || null;
+  savedDrafts(sample)[0] ||
+  (sample.referralItems || []).find(isOpenReferral) ||
+  sample.referralItems?.[0] ||
+  null;
 
 /**
  * Whether an edit made on the row applies to this referral of the tube. A tube

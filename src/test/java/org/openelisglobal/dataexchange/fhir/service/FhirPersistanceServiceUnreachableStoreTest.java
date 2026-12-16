@@ -1,12 +1,17 @@
 package org.openelisglobal.dataexchange.fhir.service;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import ca.uhn.fhir.rest.client.api.ServerValidationModeEnum;
+import ca.uhn.fhir.rest.client.exceptions.FhirClientConnectionException;
+import org.hl7.fhir.r4.model.Organization;
 import org.junit.Before;
 import org.junit.Test;
+import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
@@ -40,5 +45,22 @@ public class FhirPersistanceServiceUnreachableStoreTest {
     @Test
     public void anOrganizationLookedUpByIdIsNotFound() {
         assertFalse(service.getFhirOrganizationByUuid("5f0e8d1c-2b1f-4b58-9a43-0f3b1c7d2e11").isPresent());
+    }
+
+    /**
+     * The referral sender stops looking a laboratory up once its create could not
+     * reach the store, which it tells from a store that answered with an error by
+     * the connection failure under the persisting exception.
+     */
+    @Test
+    public void aCreateThatCannotReachTheStoreFailsWithTheConnectionFailureAsItsCause() {
+        Organization organization = new Organization();
+        organization.setId("5f0e8d1c-2b1f-4b58-9a43-0f3b1c7d2e11");
+        organization.setName("Queen Mary Reference Lab");
+
+        FhirLocalPersistingException failure = assertThrows(FhirLocalPersistingException.class,
+                () -> service.createFhirResourceInFhirStore(organization));
+
+        assertTrue(failure.getCause() instanceof FhirClientConnectionException);
     }
 }
