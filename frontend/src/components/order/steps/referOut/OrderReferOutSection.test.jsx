@@ -173,6 +173,28 @@ describe("OrderReferOutSection", () => {
     expect(screen.getByTestId("refer-out-all")).toBeDisabled();
   });
 
+  test("keeps rendering when a tube leaves the order, listing only the tubes still on it (OGC-1745)", () => {
+    const { rerender } = renderSection();
+    orderContext.samples = [tube("501")];
+
+    expect(() =>
+      rerender(
+        <IntlProvider locale="en" messages={messages}>
+          <NotificationContext.Provider
+            value={{
+              addNotification: vi.fn(),
+              setNotificationVisible: vi.fn(),
+            }}
+          >
+            <OrderReferOutSection />
+          </NotificationContext.Provider>
+        </IntlProvider>,
+      ),
+    ).not.toThrow();
+    expect(screen.getByText("DEV0126000000000099-1")).toBeInTheDocument();
+    expect(screen.queryByText("DEV0126000000000099-2")).toBeNull();
+  });
+
   test("names each tube by the order's lab number and its position, not the database id (OGC-1443)", () => {
     renderSection();
 
