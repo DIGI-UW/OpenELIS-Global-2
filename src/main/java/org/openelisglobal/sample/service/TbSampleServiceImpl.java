@@ -21,9 +21,12 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.IsoDateNormalizer;
 import org.openelisglobal.common.util.validator.GenericValidator;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
+import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory.ValueType;
 import org.openelisglobal.observationhistorytype.service.ObservationHistoryTypeService;
@@ -38,6 +41,8 @@ import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.provider.service.ProviderService;
 import org.openelisglobal.provider.valueholder.Provider;
+import org.openelisglobal.requester.service.SampleRequesterService;
+import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.sample.form.SampleTbEntryForm;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -96,6 +101,8 @@ public class TbSampleServiceImpl implements TbSampleService {
     private SampleOrganizationService sampleOrganizationService;
     @Autowired
     private IStatusService statusService;
+    @Autowired
+    private SampleRequesterService sampleRequesterService;
 
     @Transactional
     @Override
@@ -109,6 +116,7 @@ public class TbSampleServiceImpl implements TbSampleService {
             String sampleItemId = persistSampleItemData(form, sampleId);
             persistAnalysisData(form, sampleItemId);
             persistSampleOrganizationData(form, sampleId);
+            persistRequesterData(form, sampleId);
             persistObservations(form, sampleId, patientId);
             isOK = true;
         } catch (Exception e) {
@@ -118,6 +126,12 @@ public class TbSampleServiceImpl implements TbSampleService {
         return isOK;
     }
 
+    /**
+     * The TB answers, and the request date as order entry keeps it (an ISO date in
+     * the {@code requestDate} observation, none when the form has no date), which
+     * Modify Order and the reports' ordered date read. A resave updates each one in
+     * place, with its history.
+     */
     List<String> persistObservations(SampleTbEntryForm formData, String sampleId, String patientId) {
         List<ObservationHistory> existingList = observationHistoryService.getObservationHistoriesBySampleId(sampleId);
         Map<String, ObservationHistory> existingByType = new HashMap<>();
@@ -144,6 +158,11 @@ public class TbSampleServiceImpl implements TbSampleService {
                 formData.getSysUserId(), sampleId, patientId, existingByType, resultIds);
         persistObservation("TbAnalysisMethod", ValueType.DICTIONARY, formData.getSelectedTbMethod(),
                 formData.getSysUserId(), sampleId, patientId, existingByType, resultIds);
+        if (!GenericValidator.isBlankOrNull(formData.getRequestDate())) {
+            persistObservation(ObservationType.REQUEST_DATE.getDatabaseName(), ValueType.LITERAL,
+                    IsoDateNormalizer.toIso(formData.getRequestDate()), formData.getSysUserId(), sampleId, patientId,
+                    existingByType, resultIds);
+        }
         return resultIds;
     }
 
@@ -473,6 +492,62 @@ public class TbSampleServiceImpl implements TbSampleService {
         return sampleOrganizationService.insert(sampleOrganization);
     }
 
+    /**
+     * Links the sample to its referring site and its provider the way order entry
+     * does, so Modify Order and the order audit trail read them: an organization
+     * requester row for the site and a provider requester row holding the
+     * provider's person. A resave moves the site row Modify Order reads (the one
+     * whose organization is a referring clinic) and the provider row, recording the
+     * change in their history; a department row stays.
+     */
+    void persistRequesterData(SampleTbEntryForm formData, String sampleId) {
+        List<SampleRequester> requesters = sampleRequesterService.getRequestersForSampleId(sampleId);
+        Sample sample = sampleService.get(sampleId);
+        String siteId = formData.getReferringSiteCode();
+        if (!GenericValidator.isBlankOrNull(siteId)) {
+            long organizationTypeId = TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID;
+            boolean linked = requesters.stream()
+                    .anyMatch(requester -> requester.getRequesterTypeId() == organizationTypeId
+                            && String.valueOf(requester.getRequesterId()).equals(siteId));
+            if (!linked) {
+                SampleRequester currentSite = sampleService.getOrganizationSampleRequester(sample,
+                        TableIdService.getInstance().REFERRING_ORG_TYPE_ID);
+                linkRequester(currentSite, organizationTypeId, siteId, sampleId, formData.getSysUserId());
+            }
+        }
+        Provider provider = sampleHumanService.getProviderForSample(sample);
+        if (provider != null && provider.getPerson() != null && provider.getPerson().getId() != null) {
+            long providerTypeId = TableIdService.getInstance().PROVIDER_REQUESTER_TYPE_ID;
+            SampleRequester current = requesters.stream()
+                    .filter(requester -> requester.getRequesterTypeId() == providerTypeId).findFirst().orElse(null);
+            if (current == null || !String.valueOf(current.getRequesterId()).equals(provider.getPerson().getId())) {
+                linkRequester(current, providerTypeId, provider.getPerson().getId(), sampleId, formData.getSysUserId());
+            }
+        }
+    }
+
+    private void linkRequester(SampleRequester existing, long typeId, String requesterId, String sampleId,
+            String sysUserId) {
+        if (existing == null) {
+            SampleRequester requester = new SampleRequester();
+            requester.setSampleId(Long.parseLong(sampleId));
+            requester.setRequesterTypeId(typeId);
+            requester.setRequesterId(requesterId);
+            requester.setSysUserId(sysUserId);
+            sampleRequesterService.insert(requester);
+            return;
+        }
+        SampleRequester storedState = new SampleRequester();
+        storedState.setId(existing.getId());
+        storedState.setSampleId(existing.getSampleId());
+        storedState.setRequesterTypeId(existing.getRequesterTypeId());
+        storedState.setRequesterId(existing.getRequesterId());
+        storedState.setLastupdated(existing.getLastupdated());
+        existing.setRequesterId(requesterId);
+        existing.setSysUserId(sysUserId);
+        sampleRequesterService.updateAgainst(existing, storedState);
+    }
+
     private String getObservationHistoryTypeId(String name) {
         ObservationHistoryType oht;
         oht = observationHistoryTypeService.getByName(name);
@@ -480,13 +555,5 @@ public class TbSampleServiceImpl implements TbSampleService {
             return oht.getId();
         }
         return null;
-    }
-
-    @Override
-    public void getTBFormData(SampleTbEntryForm form) {
-        String labnoForSearch = form.getLabnoForSearch();
-        if (ObjectUtils.isNotEmpty(labnoForSearch)) {
-            Sample searchSample = sampleService.getSampleByAccessionNumber(labnoForSearch);
-        }
     }
 }

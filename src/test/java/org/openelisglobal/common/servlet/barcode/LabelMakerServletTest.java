@@ -15,6 +15,11 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.common.exception.LIMSInvalidConfigurationException;
+import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory;
+import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
+import org.openelisglobal.common.provider.validation.IAccessionNumberValidator;
+import org.openelisglobal.common.provider.validation.IAccessionNumberValidator.ValidationResults;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DefaultConfigurationProperties;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -229,6 +234,50 @@ public class LabelMakerServletTest {
             assertTrue(hasError(servlet.validate("ACC-1", "", "order", "13", override),
                     "barcode.label.error.quantity.invalid"));
         }
+    }
+
+    /**
+     * OGC-1748: a lab number issued under an earlier format (a prefix since
+     * removed, or the format changed on Lab Number Management) still names its
+     * sample, so its labels can be reprinted.
+     */
+    @Test
+    public void validate_aLabNumberOfAnExistingSampleIsPrintedWhateverTheCurrentFormat() {
+        formatCheckRefuses("26RVW000003");
+
+        for (String labNo : new String[] { "26RVW000003", "26RVW000003.1" }) {
+            Errors errors = servlet.validate(labNo, "", "specimen", "1", "false");
+
+            assertFalse(labNo, hasError(errors, "barcode.label.error.accession.invalid"));
+            assertFalse(labNo, errors.hasErrors());
+        }
+    }
+
+    @Test
+    public void validate_aLabNumberWithNoSampleIsStillCheckedAgainstTheFormat() {
+        formatCheckRefuses("26RVW000099");
+        when(sampleService.getSampleByAccessionNumber("26RVW000099")).thenReturn(null);
+
+        for (String labNo : new String[] { "26RVW000099", "26RVW000099.1" }) {
+            Errors errors = servlet.validate(labNo, "", "order", "1", "false");
+
+            assertTrue(labNo, hasError(errors, "barcode.label.error.accession.invalid"));
+            assertTrue(labNo, hasError(errors, "barcode.label.error.accession.nosample"));
+        }
+    }
+
+    private void formatCheckRefuses(String accessionNumber) {
+        when(configurationProperties.isPropertyValueEqual(Property.ACCESSION_NUMBER_VALIDATE, "true"))
+                .thenReturn(true);
+        AccessionNumberValidatorFactory factory = mock(AccessionNumberValidatorFactory.class);
+        IAccessionNumberValidator validator = mock(IAccessionNumberValidator.class);
+        try {
+            when(factory.getValidator(AccessionFormat.GENERAL)).thenReturn(validator);
+        } catch (LIMSInvalidConfigurationException e) {
+            throw new IllegalStateException(e);
+        }
+        when(validator.validFormat(accessionNumber, false)).thenReturn(ValidationResults.FORMAT_FAIL);
+        when(beanFactory.getBean(AccessionNumberValidatorFactory.class)).thenReturn(factory);
     }
 
     private MockHttpServletRequest authenticatedRequest() {
