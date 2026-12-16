@@ -8,6 +8,7 @@ import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import CaseTestingWorkspace from "../CaseTestingWorkspace";
 import { ConfigurationContext } from "../../layout/Layout";
+import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 import messages from "../../../languages/en.json";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
 import {
@@ -15,6 +16,10 @@ import {
   offerOnePhrasePerContext,
   typePhraseCode,
 } from "./phraseFields";
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+}));
 vi.mock("../../utils/Utils", async () => ({
   ...(await vi.importActual("../../utils/Utils")),
   getFromOpenElisServer: vi.fn((url, cb) =>
@@ -77,6 +82,20 @@ const show = (api, data = detail) =>
     <IntlProvider locale="en" messages={messages}>
       <CaseTestingWorkspace detail={data} service={api} />
     </IntlProvider>,
+  );
+const showSignedIn = (api, onCaseChanged) =>
+  render(
+    <UserSessionDetailsContext.Provider
+      value={{ userSessionDetails: { userId: "1" } }}
+    >
+      <IntlProvider locale="en" messages={messages}>
+        <CaseTestingWorkspace
+          detail={detail}
+          service={api}
+          onCaseChanged={onCaseChanged}
+        />
+      </IntlProvider>
+    </UserSessionDetailsContext.Provider>,
   );
 const openEditor = async () =>
   fireEvent.click(await screen.findByRole("button", { name: "Enter or edit" }));
@@ -194,6 +213,50 @@ describe("case testing workspace", () => {
       ),
     );
     await screen.findByText("Awaiting validation");
+  });
+  test("saving and validating a result reload the case so its release buttons follow", async () => {
+    const api = service();
+    const awaiting = {
+      ...assay,
+      status: "TechnicalAcceptance",
+      canEdit: false,
+      canValidate: true,
+    };
+    api.saveResults.mockResolvedValue([awaiting]);
+    api.validateResult.mockResolvedValue([
+      { ...awaiting, status: "Finalized", canValidate: false },
+    ]);
+    const changed = vi.fn();
+    showSignedIn(api, changed);
+    await openEditor();
+    enter("MTB", "12");
+    enter("Rifampicin", "34");
+    fireEvent.click(screen.getByRole("button", { name: "Save results" }));
+    await screen.findByText("Awaiting validation");
+    expect(changed).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Validate" }));
+    await screen.findByText("Validated");
+    expect(api.validateResult).toHaveBeenCalledWith("case-1", "20", "123");
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+  test("a failed validation leaves the case as it was", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        status: "TechnicalAcceptance",
+        canEdit: false,
+        canValidate: true,
+      },
+    ]);
+    api.validateResult.mockRejectedValue(new Error("stale"));
+    const changed = vi.fn();
+    showSignedIn(api, changed);
+    fireEvent.click(await screen.findByRole("button", { name: "Validate" }));
+    expect(
+      await screen.findByText(messages["microbiology.testing.saveError"]),
+    ).toBeVisible();
+    expect(changed).not.toHaveBeenCalled();
   });
   test.each(["M", "C"])(
     "empty %s selections cannot be submitted",
