@@ -12192,6 +12192,7 @@
   "analyzerType.editor.columnField": "Meaning of the column",
   "analyzerType.editor.removeColumn": "Remove column",
   "analyzerType.editor.columnsInvalid": "Each column needs a unique name and a selected meaning.",
+  "analyzerType.editor.columnRepeated": "This column name is already used.",
   "analyzerType.editor.addColumn": "Add column",
   "analyzerType.editor.resultOrder": "Result value preference (first available value wins)",
   "analyzerType.editor.communicationHeading": "Communication defaults",
