@@ -15,15 +15,19 @@ export interface EsigTestData {
  * Create a sample order for e-sig testing via the REST API.
  *
  * Returns the generated accession number. The order will have analyses
- * in "Not Tested" status, ready for result entry.
+ * in "Not Tested" status, ready for result entry. `testIds` is a
+ * comma-separated list of test ids; it defaults to White Blood Cells
+ * Count (test 13) alone.
  */
 export async function createEsigSampleOrder(
   page: Page,
+  testIds?: string,
 ): Promise<EsigTestData | null> {
   const accessionNumber = await createSampleOrder(page, {
     labNo: "",
     receivedDate: "",
     receivedTime: "",
+    testIds,
   });
 
   if (!accessionNumber) {
