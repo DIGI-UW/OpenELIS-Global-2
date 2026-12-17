@@ -13,18 +13,18 @@ public class MicroAstReportChoiceService {
     private final MicroAstReportChoiceDAO choices;
     private final MicroAstReadingDAO readings;
     private final MicroAstRunDAO runs;
+    private final MicroAstRunAntibioticDAO runAntibiotics;
     private final MicroIsolateDAO isolates;
     private final MicroCaseActivityDAO activities;
     private final MicroCaseAuthorizationService authorization;
-    private final MicroAstRunAntibioticDAO orderedAgents;
 
     public MicroAstReportChoiceService(MicroAstReportChoiceDAO choices, MicroAstReadingDAO readings,
-            MicroAstRunDAO runs, MicroIsolateDAO isolates, MicroCaseActivityDAO activities,
-            MicroCaseAuthorizationService authorization, MicroAstRunAntibioticDAO orderedAgents) {
-        this.orderedAgents = orderedAgents;
+            MicroAstRunDAO runs, MicroAstRunAntibioticDAO runAntibiotics, MicroIsolateDAO isolates,
+            MicroCaseActivityDAO activities, MicroCaseAuthorizationService authorization) {
         this.choices = choices;
         this.readings = readings;
         this.runs = runs;
+        this.runAntibiotics = runAntibiotics;
         this.isolates = isolates;
         this.activities = activities;
         this.authorization = authorization;
@@ -52,13 +52,35 @@ public class MicroAstReportChoiceService {
         return ids;
     }
 
+    public List<String> newerAttemptReadingIds(String isolateId) {
+        var isolateRuns = runs.getByIsolateId(isolateId);
+        var ids = new ArrayList<String>();
+        for (var choice : choices.getByIsolateId(isolateId)) {
+            var chosen = readings.get(choice.getReadingId()).orElseThrow();
+            if (!printed(chosen))
+                continue;
+            isolateRuns.stream().dropWhile(run -> !run.getId().equals(chosen.getAstRunId())).skip(1)
+                    .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())
+                            && Set.of("REPEAT", "RETEST").contains(run.getAttemptType()))
+                    .flatMap(run -> latest(run.getId()).stream())
+                    .filter(r -> r.getAntibioticId().equals(choice.getAntibioticId())).reduce((older, newer) -> newer)
+                    .ifPresent(r -> ids.add(r.getId()));
+        }
+        return ids;
+    }
+
+    public boolean printed(MicroAstReading reading) {
+        return runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId())
+                .map(MicroAstRunAntibiotic::isReported).orElse(true);
+    }
+
     public Map<String, MicroAstRunAntibiotic> getNotTested(String isolateId) {
         var chosen = getChoices(isolateId).stream().map(MicroAstReportChoice::getAntibioticId).toList();
         var reviewed = runs.getByIsolateId(isolateId).stream()
                 .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())).map(MicroAstRun::getId)
                 .toList();
         Map<String, MicroAstRunAntibiotic> notTested = new HashMap<>();
-        for (var agent : orderedAgents.getNotTestedByRunIds(reviewed))
+        for (var agent : runAntibiotics.getNotTestedByRunIds(reviewed))
             if (!chosen.contains(agent.getAntibioticId()))
                 notTested.put(agent.getAntibioticId(), agent);
         return notTested;

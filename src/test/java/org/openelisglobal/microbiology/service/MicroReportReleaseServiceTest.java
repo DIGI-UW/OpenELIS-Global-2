@@ -69,7 +69,7 @@ public class MicroReportReleaseServiceTest {
         readiness.pendingIncomingIds = List.of("reviewed", "new-arrival");
         when(readinessService.getReadiness("case-1")).thenReturn(readiness);
         try {
-            service.releaseFinal("case-1", "1", List.of("reviewed"));
+            service.releaseFinal("case-1", "1", List.of("reviewed"), List.of());
             fail("A new arrival needs confirmation");
         } catch (IllegalArgumentException expected) {
             assertEquals("MICROBIOLOGY_INCOMING_CONFIRM_RELEASE", expected.getMessage());

@@ -531,11 +531,17 @@ export default function CaseAstWorkspace({
                               isolate.choices.some(
                                 (c) => c.readingId === reading.id,
                               );
-                            const showTick =
-                              selected ||
-                              !isolate.choices.some(
-                                (c) => c.antibioticId === agent.antibioticId,
-                              );
+                            const choice = isolate.choices.find(
+                              (c) => c.antibioticId === agent.antibioticId,
+                            );
+                            const reportedAttempt =
+                              choice &&
+                              isolate.runs.findIndex((other) =>
+                                other.readings.some(
+                                  (r) => r.id === choice.readingId,
+                                ),
+                              ) + 1;
+                            const showTick = selected || !choice;
                             const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
@@ -609,6 +615,11 @@ export default function CaseAstWorkspace({
                                 <TableCell>
                                   {selected ? (
                                     <Tag type="green">{t("selected")}</Tag>
+                                  ) : reportedAttempt ? (
+                                    intl.formatMessage(
+                                      { id: "microbiology.ast.attemptNumber" },
+                                      { number: reportedAttempt },
+                                    )
                                   ) : (
                                     t("none")
                                   )}
