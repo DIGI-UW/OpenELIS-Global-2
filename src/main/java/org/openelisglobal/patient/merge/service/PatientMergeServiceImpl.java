@@ -505,6 +505,7 @@ public class PatientMergeServiceImpl implements PatientMergeService {
 
         // Clinical data counts
         summary.put("samples_reassigned", consolidation.getSamplesReassigned());
+        summary.put("observations_reassigned", consolidation.getObservationsReassigned());
         summary.put("contacts_reassigned", consolidation.getContactsReassigned());
         summary.put("orders_reassigned", consolidation.getOrdersReassigned());
         summary.put("relations_reassigned", consolidation.getRelationsReassigned());
