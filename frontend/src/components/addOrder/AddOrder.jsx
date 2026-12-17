@@ -828,6 +828,7 @@ const AddOrder = (props) => {
       samples: orderLabelSamples.map((s, index) => ({
         sample_id_local: String(index),
         sample_type: s.sampleTypeId,
+        test_ids: (s.tests || []).map((t) => Number(t.id)),
       })),
     };
     postToOpenElisServerJsonResponse(

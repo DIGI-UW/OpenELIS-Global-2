@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<dataset>
+    <!-- OGC-1738: AT-SPEC-0001 has one CSF item (stored description "LCR")
+        with a GeneXpert analysis. GeneXpert is also offered on sputum (stored description
+        "Crachat"), listed first, so its catalog name is "GeneXpert (Sputum +1)". -->
+    <localization id="93011" description="sampleType name" />
+    <localization_value id="93011"
+        localization_id="93011" locale="en" value="CSF" />
+    <localization id="93012" description="sampleType name" />
+    <localization_value id="93012"
+        localization_id="93012" locale="en" value="Sputum" />
+    <localization id="93013" description="test name" />
+    <localization_value id="93013"
+        localization_id="93013" locale="en" value="GeneXpert" />
+    <localization id="93014" description="test section name" />
+    <localization_value id="93014"
+        localization_id="93014" locale="en" value="Tuberculosis" />
+    <type_of_sample id="93011" description="LCR" domain="H"
+        name_localization_id="93011" lastupdated="2025-01-01 12:00:00" />
+    <type_of_sample id="93012" description="Crachat"
+        domain="H" name_localization_id="93012"
+        lastupdated="2025-01-01 12:00:00" />
+    <test_section id="93011" name="AT-SPEC TB"
+        description="AT-SPEC TB" is_external="N"
+        lastupdated="2025-01-01 12:00:00" sort_order="1"
+        name_localization_id="93014" display_key="atspec" domain="CLINICAL" />
+    <test_formats id="93011" lastupdated="2025-01-01 12:00:00" />
+    <test id="93011" description="GeneXpert" is_active="Y"
+        is_reportable="Y" orderable="true" lastupdated="2025-01-01 12:00:00"
+        test_section_id="93011" test_format_id="93011" sort_order="1"
+        name="GeneXpert" guid="test-genexpert-1738"
+        name_localization_id="93013" />
+    <sampletype_test id="93011" sample_type_id="93012"
+        test_id="93011" is_panel="false" />
+    <sampletype_test id="93012" sample_type_id="93011"
+        test_id="93011" is_panel="false" />
+    <sample id="93011" accession_number="AT-SPEC-0001" domain="H"
+        status_id="1" received_date="2025-06-26 00:00:00.0"
+        entered_date="2025-06-26 00:00:00.0"
+        collection_date="2025-06-26 00:00:00.0" sys_user_id="1"
+        lastupdated="2025-06-26 12:00:00" />
+    <sample_item id="93011" sort_order="1" status_id="1"
+        samp_id="93011" typeosamp_id="93011"
+        collection_date="2025-06-26 10:00:00"
+        lastupdated="2025-06-26 12:00:00" />
+    <analysis id="93011" sampitem_id="93011" test_id="93011"
+        test_sect_id="93011" revision="0" status_id="4"
+        lastupdated="2025-06-26 12:00:00" analysis_type="MANUAL"
+        is_reportable="Y" />
+</dataset>

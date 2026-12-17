@@ -1400,8 +1400,7 @@ public class ResultsValidationUtility {
             }
             boolean signedByValidator;
             try {
-                signedByValidator = !signatures
-                        .getSignaturesForRecord("VALIDATION_BATCH", Long.parseLong(analysis.getId())).isEmpty();
+                signedByValidator = !signatures.getValidationSignatures(Long.parseLong(analysis.getId())).isEmpty();
             } catch (RuntimeException e) {
                 signedByValidator = false;
             }
