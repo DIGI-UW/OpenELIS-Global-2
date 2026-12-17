@@ -9,30 +9,37 @@ import React, {
 } from "react";
 import { newClientKey, withClientKeys } from "./saveKeys";
 import { useLocation } from "react-router-dom";
+import { FormattedMessage } from "react-intl";
 import {
   getFromOpenElisServer,
   postToOpenElisServerFullResponse,
   putToOpenElisServer,
 } from "../utils/Utils";
+import { NotificationKinds } from "../common/CustomNotification";
 import {
   toRequestedSampleTypes,
   getRequestsBySample,
   mergeCollectedAndPendingSamples,
 } from "./api/sampleTypeRequestApi";
 import { createSampleOrderFormValues } from "../formModel/innitialValues/OrderEntryFormValues";
-import { ConfigurationContext } from "../layout/Layout";
+import { ConfigurationContext, NotificationContext } from "../layout/Layout";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import { getEnforcement } from "./api/sampleAcceptanceApi";
+import { uploadOrderAttachments } from "./api/orderAttachmentsApi";
 import {
   buildLoadedOrderData,
   buildSubmissionSampleOrderItems,
+  withSavedProvider,
 } from "./orderDataUtils";
 import {
   currentLocalTime,
   formatIsoDateForBackend,
   normalizeDateForState,
+  stampSampleTimes,
   todayLocalIso,
 } from "./dateUtils";
+import { restoreRemovedTests } from "./cancelReasons";
+import { xmlAttribute } from "../utils/xmlAttribute";
 
 /**
  * OrderContext - Shared state for the decoupled sample collection workflow.
@@ -87,6 +94,8 @@ export const OrderContext = createContext({
 
   // Loading and submission states
   isLoading: false,
+  awaitingAddressedOrder: "",
+  addressedOrderMissing: "",
   isSubmitting: false,
 
   // Save status for auto-save indicator
@@ -97,6 +106,14 @@ export const OrderContext = createContext({
 
   // Error state
   error: null,
+
+  // The order Enter Order started in this form, kept while the user moves
+  // between its steps; null until Enter Order starts one
+  orderSession: null,
+
+  // The electronic order this order was filled in from, kept for the order's
+  // session so Enter Order shows it again after another step
+  externalOrder: null,
 
   // Step progress tracking
   stepProgress: {
@@ -113,12 +130,15 @@ export const OrderContext = createContext({
   // Actions
   loadOrder: () => {},
   saveOrder: () => {},
+  cancelReasonAsked: false,
+  answerCancelReason: () => {},
   setCurrentStep: () => {},
   setOrderData: () => {},
   seedOrderData: () => {},
   seedSamples: () => {},
   setSamples: () => {},
   resetOrder: () => {},
+  keepExternalOrder: () => {},
   enableEditMode: () => {},
   markStepComplete: () => {},
   // Test assignment actions (Step 2)
@@ -138,13 +158,6 @@ export const EMPTY_PROGRESS = {
   cancelledAt: null,
   cancelReason: null,
 };
-
-/** An XML attribute value: the characters XML reserves, escaped. */
-const xmlAttribute = (value) =>
-  String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/'/g, "&apos;");
 
 export const sampleObject = {
   index: 0,
@@ -267,12 +280,37 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
   const dateLocale = configurationProperties.DEFAULT_DATE_LOCALE || "en-US";
   const location = useLocation();
   const { userSessionDetails } = useContext(UserSessionDetailsContext) || {};
+  const { addNotification, setNotificationVisible } =
+    useContext(NotificationContext) || {};
   const signedIn = userSessionDetails
     ? userSessionDetails.authenticated === true
     : true;
 
   const [orderId, setOrderId] = useState(null);
   const [labNumber, setLabNumber] = useState(null);
+  const [stagedAttachments, setStagedAttachments] = useState([]);
+  const [attachmentsVersion, setAttachmentsVersion] = useState(0);
+
+  // Attachments are keyed by lab number, so files chosen on a new order wait
+  // here, outside the step, until a save gives the order an id.
+  useEffect(() => {
+    if (!orderId || !labNumber || stagedAttachments.length === 0) {
+      return;
+    }
+    setStagedAttachments([]);
+    uploadOrderAttachments(labNumber, stagedAttachments, (status) => {
+      setAttachmentsVersion((version) => version + 1);
+      if (status >= 200 && status < 300) {
+        return;
+      }
+      addNotification?.({
+        kind: NotificationKinds.warning,
+        title: <FormattedMessage id="notification.title" />,
+        message: <FormattedMessage id="order.attachment.staged.uploadFailed" />,
+      });
+      setNotificationVisible?.(true);
+    });
+  }, [orderId, labNumber, stagedAttachments]);
   const [orderData, setOrderDataState] = useState(() =>
     getInitialOrderData(workflowType),
   );
@@ -281,10 +319,14 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
   const [isEditMode, setIsEditMode] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  const [attemptedUrlOrder, setAttemptedUrlOrder] = useState("");
+  const [loadingUrlOrder, setLoadingUrlOrder] = useState("");
+  const [failedUrlOrder, setFailedUrlOrder] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saveStatus, setSaveStatus] = useState(SaveStatus.SAVED);
   const [isDirty, setIsDirty] = useState(false);
   const [error, setError] = useState(null);
+  const [errorValues, setErrorValues] = useState(undefined);
   const [fieldErrors, setFieldErrors] = useState({});
   const [rangeNotApplied, setRangeNotApplied] = useState({
     labNumber: null,
@@ -380,7 +422,14 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
   const lastSavedDataRef = useRef(null);
   const orderKeyRef = useRef(newClientKey());
+  const [orderSession, setOrderSession] = useState(null);
+  const [externalOrder, keepExternalOrder] = useState(null);
   const inFlightSaveRef = useRef(null);
+  const cancelReasonRef = useRef(null);
+  const cancelReasonAnswerRef = useRef(null);
+  const [cancelReasonAsked, setCancelReasonAsked] = useState(false);
+  const saveOrderRef = useRef(null);
+  const saveOrderEntryRef = useRef(null);
 
   // Mirror of orderData read by loadOrder (which is memoised with []
   // deps) so it can preserve the reference-data lists ( sampleTypes,
@@ -450,16 +499,17 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     async (searchLabNumber, readOnly = true) => {
       setIsLoading(true);
       setError(null);
+      setStagedAttachments([]);
 
       return new Promise((resolve, reject) => {
         getFromOpenElisServer(
           `/rest/order/search?labNumber=${encodeURIComponent(searchLabNumber)}`,
           (response) => {
-            setIsLoading(false);
-
             if (response && response.labNumber) {
-              setOrderId(response.id);
               setLabNumber(response.labNumber);
+              setOrderId(response.id);
+              setFailedUrlOrder("");
+              setIsLoading(false);
 
               const loadedOrderData = buildLoadedOrderData(
                 response,
@@ -467,13 +517,6 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
               );
 
               setOrderDataState(loadedOrderData);
-
-              // Load sample type requests if no sample_items exist (decoupled workflow)
-              // This handles Step 1 edit where samples are stored as requests, not items
-              const hasSampleItems =
-                response.samples &&
-                response.samples.length > 0 &&
-                response.samples.some((s) => s.sampleItemId);
 
               const loadedEnvFields =
                 loadedOrderData?.sampleOrderItems?.environmentalFields || {};
@@ -540,6 +583,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                 resolve(response);
               }
             } else {
+              setIsLoading(false);
               const errorMsg = "Order not found";
               setError(errorMsg);
               reject(new Error(errorMsg));
@@ -680,7 +724,11 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
             envFields.vecCollectionSiteId ||
             "";
 
-          sampleXmlString += `<sample sampleID='${sampleIndex}' typeId='${sampleItem.sampleTypeId}' sampleItemId='${sampleItemId}' sampleTypeRequestId='${xmlAttribute(sampleItem.sampleTypeRequestId || "")}' cultureSetNumber='${xmlAttribute(sampleItem.cultureSetNumber ?? "")}' bodySite='${xmlAttribute(sampleItem.bodySite || "")}' clientKey='${sampleItem.clientKey || ""}' date='${collectionDate}' time='${collectionTime}' collector='${xmlAttribute(collector)}' collectionConditions='${xmlAttribute(collectionConditions)}' collectionMethod='${xmlAttribute(collectionMethod)}' sampleTemperature='${xmlAttribute(sampleTemperature)}' specimenOrigin='${xmlAttribute(specimenOrigin)}' quantity='${xmlAttribute(quantity)}' uom='${xmlAttribute(uom)}' receivedDate='${receivedDate}' receivedTime='${receivedTime}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='${panels}' rejected='${rejected}' rejectReasonId='${xmlAttribute(rejectReasonId)}' initialConditionIds='' storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${storagePositionCoordinate}' storageNotes='${storageNotes}' gpsLatitude='${gpsLatitude}' gpsLongitude='${gpsLongitude}' gpsAccuracy='${gpsAccuracy}' gpsCaptureMethod='${xmlAttribute(gpsCaptureMethod)}' container='${xmlAttribute(container)}' locationDetails='${xmlAttribute(locationDetails)}' labPerformedSampling='${labPerformedSampling}' receivedById='${xmlAttribute(sampleItem.receivedById || "")}' arrivalCondition='${xmlAttribute(sampleItem.arrivalCondition || "")}' arrivalTemperature='${xmlAttribute(sampleItem.arrivalTemperature ?? "")}' collectionLocationId='${collectionLocationId}' qcType='${qcType}' qcParentSampleIndex='${qcParentSampleIndex}' qcExpectedValue='${xmlAttribute(qcExpectedValue)}'/>`;
+          const containerTypeAttribute =
+            sampleItem.containerTypeId === undefined
+              ? ""
+              : ` containerTypeId='${xmlAttribute(sampleItem.containerTypeId ?? "")}'`;
+          sampleXmlString += `<sample sampleID='${sampleIndex}' typeId='${sampleItem.sampleTypeId}' sampleItemId='${sampleItemId}' sampleTypeRequestId='${xmlAttribute(sampleItem.sampleTypeRequestId || "")}' cultureSetNumber='${xmlAttribute(sampleItem.cultureSetNumber ?? "")}' bodySite='${xmlAttribute(sampleItem.bodySite || "")}' clientKey='${sampleItem.clientKey || ""}' date='${collectionDate}' time='${collectionTime}' collector='${xmlAttribute(collector)}' collectionConditions='${xmlAttribute(collectionConditions)}' collectionMethod='${xmlAttribute(collectionMethod)}' sampleTemperature='${xmlAttribute(sampleTemperature)}' specimenOrigin='${xmlAttribute(specimenOrigin)}' quantity='${xmlAttribute(quantity)}' uom='${xmlAttribute(uom)}' receivedDate='${receivedDate}' receivedTime='${receivedTime}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='${panels}' rejected='${rejected}' rejectReasonId='${xmlAttribute(rejectReasonId)}' initialConditionIds='' storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${storagePositionCoordinate}' storageNotes='${storageNotes}' gpsLatitude='${gpsLatitude}' gpsLongitude='${gpsLongitude}' gpsAccuracy='${gpsAccuracy}' gpsCaptureMethod='${xmlAttribute(gpsCaptureMethod)}' container='${xmlAttribute(container)}'${containerTypeAttribute} locationDetails='${xmlAttribute(locationDetails)}' labPerformedSampling='${labPerformedSampling}' receivedById='${xmlAttribute(sampleItem.receivedById || "")}' arrivalCondition='${xmlAttribute(sampleItem.arrivalCondition || "")}' arrivalTemperature='${xmlAttribute(sampleItem.arrivalTemperature ?? "")}' collectionLocationId='${collectionLocationId}' qcType='${qcType}' qcParentSampleIndex='${qcParentSampleIndex}' qcExpectedValue='${xmlAttribute(qcExpectedValue)}'/>`;
         }
       });
 
@@ -751,13 +799,16 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
   /**
    * Reads a blocked save so the screen can show what to correct: the server's
-   * message plus one entry per rejected field.
+   * message plus one entry per rejected field. A refusal that names a message
+   * key (markup in a field, a label quantity out of bounds) is reported by its
+   * key and arguments, so the screen shows it in the user's language rather
+   * than the server's English (OGC-1239).
    */
   const readSaveFailure = async (response) => {
-    let body = {};
+    let body;
     try {
       body = (await response.json()) || {};
-    } catch (parseError) {
+    } catch {
       body = {};
     }
     const byField = {};
@@ -773,8 +824,17 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
           : globalError?.defaultMessage || "",
       )
       .filter(Boolean);
+    const messageKey =
+      typeof body.messageKey === "string" && body.messageKey
+        ? body.messageKey
+        : null;
     return {
-      message: body.error || globalMessages[0] || "Failed to save order",
+      message:
+        messageKey || body.error || globalMessages[0] || "Failed to save order",
+      messageArgs:
+        messageKey && body.messageArgs && typeof body.messageArgs === "object"
+          ? body.messageArgs
+          : undefined,
       fieldErrors: byField,
     };
   };
@@ -828,7 +888,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     try {
       const body = await response.clone().json();
       return body?.patientProperties?.patientPK || "";
-    } catch (e) {
+    } catch {
       return "";
     }
   };
@@ -863,17 +923,64 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
   }, []);
 
   const recordRangeNotApplied = useCallback(async (response, labNo) => {
-    let tests = [];
+    let tests;
     try {
       const body = await response.clone().json();
       tests = Array.isArray(body?.rangeNotAppliedTests)
         ? body.rangeNotAppliedTests
         : [];
-    } catch (e) {
+    } catch {
       tests = [];
     }
     setRangeNotApplied({ labNumber: labNo || null, tests });
   }, []);
+
+  const askCancelReason = () =>
+    new Promise((resolve) => {
+      cancelReasonAnswerRef.current = resolve;
+      setCancelReasonAsked(true);
+    });
+
+  const answerCancelReason = useCallback((reason) => {
+    const answer = cancelReasonAnswerRef.current;
+    cancelReasonAnswerRef.current = null;
+    setCancelReasonAsked(false);
+    if (answer) {
+      answer(reason || null);
+    }
+  }, []);
+
+  /**
+   * A save refused only because a removed test with results needs a reason:
+   * ask for it and send the same save again with it. True when the retry took
+   * over the save; otherwise the failure reads as a sentence, not a field name.
+   */
+  const retryWithCancelReason = async (failure, retry, resolve, reject) => {
+    if (!failure.fieldErrors?.cancelReason || cancelReasonRef.current) {
+      return false;
+    }
+    const reason = await askCancelReason();
+    if (!reason) {
+      let savedSamples = [];
+      try {
+        savedSamples = JSON.parse(lastSavedDataRef.current || "{}").samples;
+      } catch {
+        savedSamples = [];
+      }
+      setSamplesState((current) => restoreRemovedTests(current, savedSamples));
+      failure.fieldErrors = {};
+      failure.message = "order.removeTest.kept";
+      return false;
+    }
+    cancelReasonRef.current = reason;
+    inFlightSaveRef.current = null;
+    retry()
+      .then(resolve, reject)
+      .finally(() => {
+        cancelReasonRef.current = null;
+      });
+    return true;
+  };
 
   const saveOrder = useCallback(
     async (
@@ -916,7 +1023,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
         useReferral: useReferral,
         // Flag for decoupled workflow: samples not required when orderEntryOnly=true
         orderEntryOnly: orderEntryOnly,
-        cancelReason: orderData.cancelReason,
+        cancelReason: cancelReasonRef.current || orderData.cancelReason,
         // Clean up display lists that shouldn't be sent. The step the client
         // has completed travels with the save (FR-F5), as does the storage
         // decision staged on the order.
@@ -1021,6 +1128,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                       // This prevents "stale state" errors when saving again (patient already exists)
                       setOrderDataState((prev) => ({
                         ...prev,
+                        sampleOrderItems: withSavedProvider(
+                          prev.sampleOrderItems,
+                          response.sampleOrderItems,
+                        ),
                         patientProperties: {
                           ...prev.patientProperties,
                           patientUpdateStatus: "NO_ACTION",
@@ -1061,10 +1172,31 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
               const failure = response
                 ? await readSaveFailure(response)
                 : { message: "Failed to save order", fieldErrors: {} };
+              const retried = await retryWithCancelReason(
+                failure,
+                () =>
+                  saveOrderRef.current(
+                    silent,
+                    orderEntryOnly,
+                    samplesOverride,
+                    skipReload,
+                    progressStep,
+                  ),
+                resolve,
+                reject,
+              );
+              if (retried) {
+                return;
+              }
               setSaveStatus(SaveStatus.ERROR);
               setFieldErrors(failure.fieldErrors);
               setError(failure.message);
-              reject(new Error(failure.message));
+              setErrorValues(failure.messageArgs);
+              reject(
+                Object.assign(new Error(failure.message), {
+                  messageArgs: failure.messageArgs,
+                }),
+              );
             }
           },
         );
@@ -1134,11 +1266,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
       const stampedSamples = keepClientKeys(samples).map((s) =>
         s.sampleTypeId
           ? {
-              ...s,
-              collectionDate: s.collectionDate || todayIso,
-              collectionTime: s.collectionTime || currentTime,
-              receivedDate: s.receivedDate || todayIso,
-              receivedTime: s.receivedTime || currentTime,
+              ...stampSampleTimes(s, todayIso, currentTime),
               quantity: s.vectorFields?.collectionVolume || s.quantity || "",
               collectorId: s.collectorId || providerName,
             }
@@ -1171,6 +1299,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
       referralItems: [],
       useReferral: false,
       orderEntryOnly: true, // Flag for backend to skip sample validation
+      cancelReason: cancelReasonRef.current || orderData.cancelReason,
       sampleOrderItems: buildSubmissionSampleOrderItems({
         ...orderData.sampleOrderItems,
         // Include per-sample vector observations merged above.
@@ -1260,6 +1389,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                     setSaveStatus(SaveStatus.SAVED);
                     setOrderDataState((prev) => ({
                       ...prev,
+                      sampleOrderItems: withSavedProvider(
+                        prev.sampleOrderItems,
+                        response.sampleOrderItems,
+                      ),
                       patientProperties: {
                         ...prev.patientProperties,
                         patientUpdateStatus: "NO_ACTION",
@@ -1287,11 +1420,25 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
             const failure = response
               ? await readSaveFailure(response)
               : { message: "Failed to save order", fieldErrors: {} };
+            const retried = await retryWithCancelReason(
+              failure,
+              () => saveOrderEntryRef.current(),
+              resolve,
+              reject,
+            );
+            if (retried) {
+              return;
+            }
             setIsSubmitting(false);
             setSaveStatus(SaveStatus.ERROR);
             setFieldErrors(failure.fieldErrors);
             setError(failure.message);
-            reject(new Error(failure.message));
+            setErrorValues(failure.messageArgs);
+            reject(
+              Object.assign(new Error(failure.message), {
+                messageArgs: failure.messageArgs,
+              }),
+            );
           }
         },
       );
@@ -1304,6 +1451,8 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     save.then(settle, settle);
     return save;
   }, [orderId, orderData, samples, isReadOnly, isEditMode, dateLocale]);
+  saveOrderRef.current = saveOrder;
+  saveOrderEntryRef.current = saveOrderEntry;
 
   /**
    * Enable edit mode for a read-only order
@@ -1328,9 +1477,18 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
    * @param {string} testName - The test name
    * @param {boolean} isPanel - Whether this is a panel
    * @param {number} sampleIndex - The sample index to assign to
+   * @param {{panel: {id: string, name: string, testIds: string},
+   *   tests: Array<{id: string, name: string}>}} [panelPlacement] - For a
+   *   panel, the panel and the member tests it runs on the sample's type. The
+   *   panel joins the sample's panels and its tests the sample's tests; a
+   *   panel id is never put among the tests, where it would order whichever
+   *   test shares that id.
    */
   const assignTestToSample = useCallback(
-    (testId, testName, isPanel, sampleIndex) => {
+    (testId, testName, isPanel, sampleIndex, panelPlacement) => {
+      if (isPanel && !panelPlacement) {
+        return;
+      }
       // Update test assignments
       setTestSampleAssignments((prev) => {
         const existing = prev[testId] || {
@@ -1354,7 +1512,22 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
       setSamplesState((prevSamples) => {
         const updated = [...prevSamples];
         const sample = updated[sampleIndex];
-        if (sample) {
+        if (sample && isPanel) {
+          const existingPanels = sample.panels || [];
+          const existingTests = sample.tests || [];
+          updated[sampleIndex] = {
+            ...sample,
+            panels: existingPanels.some((p) => p.id === panelPlacement.panel.id)
+              ? existingPanels
+              : [...existingPanels, panelPlacement.panel],
+            tests: [
+              ...existingTests,
+              ...panelPlacement.tests.filter(
+                (member) => !existingTests.some((t) => t.id === member.id),
+              ),
+            ],
+          };
+        } else if (sample) {
           const existingTests = sample.tests || [];
           if (!existingTests.some((t) => t.id === testId)) {
             updated[sampleIndex] = {
@@ -1453,11 +1626,13 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
   /**
    * Reset the order context to initial state.
-   * Used when starting a new order.
+   * Used when starting a new order. The new order gets its own session, which
+   * the steps carry when they move between each other (see useNewOrderReset).
    */
   const resetOrder = useCallback(() => {
     setOrderId(null);
     setLabNumber(null);
+    setStagedAttachments([]);
     setOrderDataState(getInitialOrderData(workflowType));
     setSamplesState([sampleObject]);
     setIsReadOnly(false);
@@ -1477,6 +1652,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     setRangeNotApplied({ labNumber: null, tests: [] });
     lastSavedDataRef.current = null;
     orderKeyRef.current = newClientKey();
+    setOrderSession(newClientKey());
 
     // Re-fetch form defaults from API to get correct date format
     getFromOpenElisServer("/rest/SamplePatientEntry", (response) => {
@@ -1503,6 +1679,8 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
             providersList: response.sampleOrderItems?.providersList || [],
             testLocationCodeList:
               response.sampleOrderItems?.testLocationCodeList || [],
+            otherTestLocationCodeId:
+              response.sampleOrderItems?.otherTestLocationCodeId || "",
             priorityList: response.sampleOrderItems?.priorityList || [],
             programList: response.sampleOrderItems?.programList || [],
           },
@@ -1555,6 +1733,8 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
             providersList: response.sampleOrderItems?.providersList || [],
             testLocationCodeList:
               response.sampleOrderItems?.testLocationCodeList || [],
+            otherTestLocationCodeId:
+              response.sampleOrderItems?.otherTestLocationCodeId || "",
             priorityList: response.sampleOrderItems?.priorityList || [],
             programList: response.sampleOrderItems?.programList || [],
           },
@@ -1579,14 +1759,28 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
   // After load, if the order's workflowType doesn't match this provider's
   // (e.g. a clinical ?order= carried into the environmental provider), strip
   // the param and reset so the form starts clean.
+  // The address can also change while the provider stays mounted (Back to a
+  // step page after the dashboard was reloaded, or after New Order), so the
+  // order it names is loaded whenever it is not the one held, unless the one
+  // held has unsaved edits. Each address is tried once (OGC-1657).
   const configurationReady =
     configurationProperties?.DEFAULT_DATE_LOCALE !== undefined;
-  const urlOrderLoadStarted = useRef(false);
+  const urlOrderAttempt = useRef(null);
   useEffect(() => {
-    if (urlOrderLoadStarted.current || !configurationReady) return;
+    if (!configurationReady) return;
     const params = new URLSearchParams(location.search);
     const orderParam = params.get("order") || params.get("labNumber");
-    if (!orderParam || orderId) return;
+    if (!orderParam) {
+      urlOrderAttempt.current = null;
+      return;
+    }
+    if (orderParam === labNumber) {
+      urlOrderAttempt.current = orderParam;
+      return;
+    }
+    if (isDirty || urlOrderAttempt.current === orderParam) {
+      return;
+    }
 
     const path = location.pathname;
     const pathWorkflow = path.startsWith("/order/vector")
@@ -1597,9 +1791,60 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
     if (pathWorkflow !== workflowType) return;
 
-    urlOrderLoadStarted.current = true;
-    loadOrder(orderParam, false); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [configurationReady]); // eslint-disable-line react-hooks/exhaustive-deps
+    urlOrderAttempt.current = orderParam;
+    setAttemptedUrlOrder(orderParam); // eslint-disable-line react-hooks/set-state-in-effect
+    setLoadingUrlOrder(orderParam);
+    loadOrder(orderParam, false)
+      .catch(() => setFailedUrlOrder(orderParam))
+      .finally(() =>
+        setLoadingUrlOrder((current) =>
+          current === orderParam ? "" : current,
+        ),
+      );
+  }, [configurationReady, location.search, labNumber, isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const addressedOrder = (() => {
+    const params = new URLSearchParams(location.search);
+    const addressed = params.get("order") || params.get("labNumber") || "";
+    const path = location.pathname;
+    const addressedWorkflow = path.startsWith("/order/vector")
+      ? "vector"
+      : path.startsWith("/order/environmental")
+        ? "environmental"
+        : "clinical";
+    return addressedWorkflow === workflowType ? addressed : "";
+  })();
+
+  /**
+   * The lab number of the order the address names while this provider waits
+   * for it: from the first render (the load itself waits for the site's date
+   * locale) until the order and its samples are in place, or the address turned
+   * out to name no order. Empty otherwise. A step shows the order loading in
+   * the meantime rather than a blank form, which the order would replace along
+   * with anything typed into it (OGC-1239).
+   */
+  const awaitingAddressedOrder =
+    loadingUrlOrder ||
+    (addressedOrder &&
+    addressedOrder !== labNumber &&
+    !isDirty &&
+    attemptedUrlOrder !== addressedOrder
+      ? addressedOrder
+      : "");
+
+  /**
+   * The lab number the address names when its order could not be loaded (none
+   * has that number, or the server failed), until another order loads. Empty
+   * otherwise. A step says so rather than show a blank order as if it were the
+   * one asked for (OGC-1239).
+   */
+  const addressedOrderMissing =
+    !loadingUrlOrder &&
+    addressedOrder &&
+    addressedOrder === failedUrlOrder &&
+    addressedOrder !== labNumber
+      ? addressedOrder
+      : "";
 
   /**
    * Auto-save effect - saves every 30 seconds if form is dirty and has minimum required data.
@@ -1626,6 +1871,8 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
   }, [isDirty]);
 
   const value = {
+    cancelReasonAsked,
+    answerCancelReason,
     // State
     orderId,
     labNumber,
@@ -1635,11 +1882,16 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     isEditMode,
     currentStep,
     isLoading,
+    awaitingAddressedOrder,
+    addressedOrderMissing,
     isSubmitting,
     setIsSubmitting,
     saveStatus,
     isDirty,
+    orderSession,
+    externalOrder,
     error,
+    errorValues,
     fieldErrors,
     stepProgress,
     storageSkipped,
@@ -1649,9 +1901,12 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     sampleCheckEnabled,
     testSampleAssignments,
     rangeNotApplied,
+    stagedAttachments,
+    attachmentsVersion,
 
     // Actions
     loadOrder,
+    setStagedAttachments,
     saveOrder,
     saveOrderEntry, // Step 1: saves order + creates sample_type_requests (no sample_items)
     setCurrentStep,
@@ -1662,6 +1917,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     hydrateOrderData,
     hydrateSamples,
     resetOrder,
+    keepExternalOrder,
     enableEditMode,
     markStepComplete,
     setStorageSkipped,

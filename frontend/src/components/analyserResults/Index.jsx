@@ -2,20 +2,19 @@ import React, { useContext, useState, useEffect } from "react";
 import AnalyserResults from "./AnalyserResults";
 import { AlertDialog } from "../common/CustomNotification";
 import { NotificationContext } from "../layout/Layout";
-import { NotificationKinds } from "../common/CustomNotification";
-import {
-  Heading,
-  Grid,
-  Column,
-  Section,
-  Button,
-  Loading,
-  Stack,
-} from "@carbon/react";
+import { Button, Loading, Stack } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { Redirect, useHistory, useLocation } from "react-router-dom";
+import {
+  Redirect,
+  useHistory,
+  useLocation,
+  useParams,
+  useRouteMatch,
+} from "react-router-dom";
+import { importIssuesPath } from "./analyzerResultsRoutes.jsx";
 import { getFromOpenElisServer } from "../utils/Utils";
-import { serverPageSizeOf } from "../utils/serverPaging";
+import { hasServerPages, serverPageSizeOf } from "../utils/serverPaging";
+import AnalyzerPageHeader from "../analyzers/AnalyzerPageHeader";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
 import ImportIssuesPanel from "./ImportIssuesPanel";
@@ -26,7 +25,7 @@ const importIssuesBreadcrumbs = [
   { label: "analyzer.navigation.analyzers", link: "/analyzers" },
   {
     label: "analyzer.importIssues.title",
-    link: "/AnalyzerResults?view=import-issues",
+    link: importIssuesPath,
   },
 ];
 
@@ -59,16 +58,15 @@ export const getAnalyzerResultsView = (search) =>
   new URLSearchParams(search).get("view") || "";
 
 const Index = () => {
-  const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+  const { notificationVisible } = useContext(NotificationContext);
   const [results, setResults] = useState({ resultList: [] });
   const [restoredEdits, setRestoredEdits] = useState({});
+  const [restoredInstrumentValues, setRestoredInstrumentValues] = useState({});
   // The analyzer's display name, resolved server-side from the id in the URL.
   const [analyzerName, setAnalyzerName] = useState("");
   const [queryValue, setQueryValue] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [url, setUrl] = useState("");
-  const [sampleGroup, setSampleGroup] = useState([]);
   const [searchTermToPage, setSearchTermToPage] = useState([]);
   // The rows a full server page holds, read off the responses; Carbon's items
   // per page is pinned to it so Carbon's page is the server's page.
@@ -76,12 +74,17 @@ const Index = () => {
   const [labNumber, setLabNumber] = useState("");
   const location = useLocation();
   const history = useHistory();
-  const selectedAnalyzerId = new URLSearchParams(location.search).get("id");
+  const params = useParams();
+  const onImportIssues = Boolean(useRouteMatch({ path: importIssuesPath }));
+  const selectedAnalyzerId =
+    params.analyzerId || new URLSearchParams(location.search).get("id");
   const worklistDraft = location.state?.worklistDraft;
   const restoringDraft =
     worklistDraft &&
     String(worklistDraft.analyzerId) === String(selectedAnalyzerId);
-  const view = getAnalyzerResultsView(location.search);
+  const view = onImportIssues
+    ? "import-issues"
+    : getAnalyzerResultsView(location.search);
   const intl = useIntl();
 
   useEffect(() => {
@@ -110,36 +113,20 @@ const Index = () => {
    * Rereads the worklist the address bar names, after a write changes it, and
    * reopens the page the user was on when the reread worklist still has it.
    */
-  const refreshResults = (pageToReopen) => {
+  const refreshResults = (pageToReopen, pendingEdits) => {
     if (!url) {
       return;
     }
     setIsLoading(true);
+    const applyResults = (data) => handleResults(data, pendingEdits);
     getFromOpenElisServer(url, (data) => {
       const totalPages = Number(data?.paging?.totalPages) || 1;
       if (pageToReopen > 1 && pageToReopen <= totalPages) {
-        getFromOpenElisServer(url + "&page=" + pageToReopen, handleResults);
+        getFromOpenElisServer(url + "&page=" + pageToReopen, applyResults);
       } else {
-        handleResults(data);
+        applyResults(data);
       }
     });
-  };
-
-  const extractUniqueGroups = (data) => {
-    const reviewPriority = (item) =>
-      !item.importIssueReason
-        ? 2
-        : reviewableHolds.includes(item.importIssueReason)
-          ? 1
-          : 0;
-    const groups = new Map();
-    data.forEach((item) => {
-      const current = groups.get(item.sampleGroupingNumber);
-      if (!current || reviewPriority(item) > reviewPriority(current)) {
-        groups.set(item.sampleGroupingNumber, item);
-      }
-    });
-    return Array.from(groups.values());
   };
 
   /** One server page, the same request for the arrows, the lab number search and Carbon. */
@@ -149,10 +136,10 @@ const Index = () => {
   };
 
   // A test's action checkboxes are shown on its head row, which changes when a
-  // held row is recovered; a restored action moves with it.
-  const moveTestActionsToHeads = (rows, serverRows, applied) => {
+  // held row is recovered; a restored action moves with it. Every row of the
+  // test takes it, as the server accepts a test when any of its rows is ticked.
+  const moveTestActionsToHeads = (rows, applied) => {
     const { headIdByKey } = groupTestParts(rows);
-    const serverById = new Map(serverRows.map((row) => [String(row.id), row]));
     const actionsByTest = new Map();
     rows.forEach((row) => {
       const edits = applied[String(row.id)] ?? {};
@@ -173,11 +160,10 @@ const Index = () => {
       const moved = { ...row };
       const edits = { ...applied[id] };
       Object.entries(actions).forEach(([field, value]) => {
+        moved[field] = value;
         if (isHead) {
-          moved[field] = value;
           edits[field] = value;
-        } else if (Object.prototype.hasOwnProperty.call(edits, field)) {
-          moved[field] = serverById.get(id)?.[field];
+        } else {
           delete edits[field];
         }
       });
@@ -190,10 +176,13 @@ const Index = () => {
     });
   };
 
-  const handleResults = (data) => {
+  const handleResults = (data, pendingEdits) => {
     if (data) {
+      const editsToRestore =
+        pendingEdits ?? (restoringDraft ? worklistDraft.edits : null);
       const applied = {};
-      const restoredList = restoringDraft
+      const instrumentValues = {};
+      const restoredList = editsToRestore
         ? data.resultList.map((row) => {
             if (
               row.importIssueReason &&
@@ -201,11 +190,14 @@ const Index = () => {
             ) {
               return row;
             }
-            const edits = worklistDraft.edits?.[String(row.id)];
+            const edits = editsToRestore[String(row.id)];
             if (!edits) return row;
             const restored = { ...row };
             restorableResultFields.forEach((field) => {
               if (Object.prototype.hasOwnProperty.call(edits, field)) {
+                if (field === "result") {
+                  instrumentValues[String(row.id)] = row.result;
+                }
                 restored[field] = edits[field];
                 applied[String(row.id)] = {
                   ...applied[String(row.id)],
@@ -216,12 +208,13 @@ const Index = () => {
             return restored;
           })
         : data.resultList;
-      const resultList = restoringDraft
-        ? moveTestActionsToHeads(restoredList, data.resultList, applied)
+      const resultList = editsToRestore
+        ? moveTestActionsToHeads(restoredList, applied)
         : restoredList;
       setRestoredEdits(applied);
+      setRestoredInstrumentValues(instrumentValues);
       setResults({ ...data, resultList });
-      if (restoringDraft) {
+      if (restoringDraft && pendingEdits === undefined) {
         const remainingState = { ...location.state };
         delete remainingState.worklistDraft;
         history.replace({
@@ -247,20 +240,6 @@ const Index = () => {
           ? data.paging.searchTermToPage
           : [],
       );
-
-      if (resultList.length == 0) {
-        setSampleGroup([]);
-        addNotification({
-          kind: NotificationKinds.warning,
-          title: intl.formatMessage({ id: "notification.title" }),
-          message:
-            intl.formatMessage({ id: "validation.search.noresult.analyser" }) +
-            (data.type || analyzerName || queryValue),
-        });
-        setNotificationVisible(true);
-      } else {
-        setSampleGroup(extractUniqueGroups(resultList));
-      }
     }
   };
   if (view === "import-issues") {
@@ -283,66 +262,61 @@ const Index = () => {
   const breadcrumbs = [
     { label: "home.label", link: "/" },
     { label: "analyzer.navigation.analyzers", link: "/analyzers" },
-    {
-      label: analyzerName || "banner.menu.results.analyzer",
-      isCurrentPage: true,
-    },
+    analyzerName
+      ? { text: analyzerName, isCurrentPage: true }
+      : { label: "banner.menu.results.analyzer", isCurrentPage: true },
   ];
 
   return (
     <>
-      <Stack gap={5}>
-        <PageBreadCrumb breadcrumbs={breadcrumbs} />
-        <Grid fullWidth={true}>
-          <Column lg={16} md={8} sm={4}>
-            <Section level={1}>
-              <Heading>{pageTitle}</Heading>
-            </Section>
-          </Column>
-        </Grid>
-      </Stack>
-      <div className="orderLegendBody">
+      <div className="orderLegendBody analyzerResults__page">
+        <AnalyzerPageHeader
+          breadcrumbs={breadcrumbs}
+          title={pageTitle}
+          subtitle={intl.formatMessage({ id: "analyzer.results.subtitle" })}
+        />
         {notificationVisible === true ? <AlertDialog /> : ""}
         {isLoading && <Loading></Loading>}
-        <>
-          <Grid>
-            <Column lg={8} md={4} sm={4}>
-              <CustomLabNumberInput
-                name="Lab Number"
-                value={labNumber}
-                labelText={intl.formatMessage({
-                  id: "input.placeholder.labNo",
-                  defaultMessage: "input.placeholder.labNo",
-                })}
-                id="Lab Number"
-                onChange={(e, rawVal) => {
-                  setLabNumber(rawVal ? rawVal : e?.target?.value);
-                }}
-              />
-            </Column>
-            <Column lg={2} md={8} sm={4}>
-              <Button
-                style={{ marginTop: "20px" }}
-                onClick={() => {
-                  const pageMapping = searchTermToPage.find(
-                    (item) => item.id === labNumber,
-                  );
-                  if (!pageMapping) {
-                    return;
-                  }
-                  loadResultsPage(pageMapping.value);
-                }}
-              >
-                <FormattedMessage id="referral.search" />{" "}
-              </Button>
-            </Column>
-          </Grid>
-        </>
+        {/* A worklist on several server pages: jump to the page holding a lab number. */}
+        {hasServerPages(results.paging) && (
+          <Stack
+            orientation="horizontal"
+            gap={4}
+            className="analyzerResults__labNumberSearch"
+          >
+            <CustomLabNumberInput
+              name="Lab Number"
+              value={labNumber}
+              labelText={intl.formatMessage({
+                id: "input.placeholder.labNo",
+                defaultMessage: "input.placeholder.labNo",
+              })}
+              id="Lab Number"
+              onChange={(e, rawVal) => {
+                setLabNumber(rawVal ? rawVal : e?.target?.value);
+              }}
+            />
+            <Button
+              kind="tertiary"
+              onClick={() => {
+                const pageMapping = searchTermToPage.find(
+                  (item) => item.id === labNumber,
+                );
+                if (!pageMapping) {
+                  return;
+                }
+                loadResultsPage(pageMapping.value);
+              }}
+            >
+              <FormattedMessage id="referral.search" />
+            </Button>
+          </Stack>
+        )}
         <AnalyserResults
           analyzerId={queryValue}
           results={results}
           restoredEdits={restoredEdits}
-          sampleGroup={sampleGroup}
+          restoredInstrumentValues={restoredInstrumentValues}
           refreshResults={refreshResults}
           serverPageSize={serverPageSize}
           loadPage={loadResultsPage}

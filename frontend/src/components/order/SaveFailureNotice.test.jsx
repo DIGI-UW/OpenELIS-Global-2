@@ -105,7 +105,7 @@ describe("SaveFailureNotice", () => {
 
     expect(screen.getByText(/Validation failed/)).toBeInTheDocument();
     expect(
-      screen.getByText("sampleOrderItems.labNo: must not be blank"),
+      screen.getByText(`${messages["order.labNumber"]}: must not be blank`),
     ).toBeInTheDocument();
   });
 });
@@ -125,7 +125,7 @@ describe("saveFailureMessage", () => {
         ),
       ),
     ).toBe(
-      "sampleOrderItems.requestorFirstName: invalid name format, possibly illegal character",
+      "Requestor first name: invalid name format, possibly illegal character",
     );
   });
 
@@ -138,6 +138,19 @@ describe("saveFailureMessage", () => {
         ),
       ),
     ).toBe(messages["errors.requester.org.or.requestor.required"]);
+  });
+
+  it("names a refused lab number as the screen names it (OGC-1239)", () => {
+    expect(
+      saveFailureMessage(
+        intl,
+        new Error(
+          "sampleOrderItems.labNo: Invalid accession number. It is either not formated correctly or it already is in use. The next valid number is DEV01260000000000321",
+        ),
+      ),
+    ).toBe(
+      `${messages["order.labNumber"]}: Invalid accession number. It is either not formated correctly or it already is in use. The next valid number is DEV01260000000000321`,
+    );
   });
 
   it("falls back to the generic text when the failure has no reason", () => {
@@ -156,5 +169,45 @@ describe("saveFailureMessage", () => {
         message: "sampleOrderItems: errors.samples.with.no.tests",
       }),
     ).toBe(messages["errors.samples.with.no.tests"]);
+  });
+
+  // OGC-1615 walk: a rejected requestor name read
+  // "sampleOrderItems.requestorLastName: invalid name format".
+  it("names a rejected field as the screen names it", () => {
+    orderContextValue.saveStatus = "error";
+    orderContextValue.error =
+      "sampleOrderItems.requestorLastName: invalid name format, possibly illegal character";
+    orderContextValue.fieldErrors = {
+      "sampleOrderItems.requestorLastName":
+        "invalid name format, possibly illegal character",
+    };
+    renderNotice([]);
+
+    expect(
+      screen.getByText(
+        "Requestor last name: invalid name format, possibly illegal character",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/sampleOrderItems\.requestorLastName/),
+    ).not.toBeInTheDocument();
+    expect(
+      saveFailureMessage(createIntl({ locale: "en", messages }), {
+        message: orderContextValue.error,
+      }),
+    ).toBe(
+      "Requestor last name: invalid name format, possibly illegal character",
+    );
+  });
+
+  it("names a refused sample as the screen names the samples (OGC-1745)", () => {
+    expect(
+      saveFailureMessage(intl, {
+        message:
+          "sampleXML: The unit mL is not a unit known to this laboratory",
+      }),
+    ).toBe(
+      `${messages["order.field.samples"]}: The unit mL is not a unit known to this laboratory`,
+    );
   });
 });

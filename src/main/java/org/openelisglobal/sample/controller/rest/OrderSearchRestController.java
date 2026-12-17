@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
@@ -45,6 +46,9 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.IsoDateNormalizer;
+import org.openelisglobal.containertype.form.ContainerTypeView;
+import org.openelisglobal.containertype.service.ContainerTypeService;
 import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.eqa.service.SampleEQAService;
@@ -82,6 +86,7 @@ import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralSubcontract;
 import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
 import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.OrderProgressService;
 import org.openelisglobal.sample.service.SampleComplianceStandardService;
 import org.openelisglobal.sample.service.SampleLabUnitScopeService;
@@ -110,6 +115,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -130,8 +136,12 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/order")
+@PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
 public class OrderSearchRestController extends BaseRestController {
 
+    @Lazy
+    @Autowired
+    private ContainerTypeService containerTypeService;
     @Lazy
     @Autowired
     private FhirTransformService fhirTransformService;
@@ -606,7 +616,14 @@ public class OrderSearchRestController extends BaseRestController {
                         + patientService.getLastName(orderPatient)).trim();
                 orderData.put("patientName", patientName);
             } else {
-                orderData.put("patientName", "---");
+                Optional<SampleOrderOverride> decision = sampleOrderOverrideService
+                        .findBySampleIdAndType(Long.valueOf(sample.getId()), OverrideType.NO_PATIENT);
+                orderData.put("patientName", decision.isPresent() ? null : "---");
+                decision.ifPresent(override -> {
+                    orderData.put("noPatientReasonCode",
+                            override.getReasonCode() == null ? null : override.getReasonCode().name());
+                    orderData.put("noPatientReason", override.getReason());
+                });
             }
         }
 
@@ -687,6 +704,8 @@ public class OrderSearchRestController extends BaseRestController {
         }
     }
 
+    // Results and Validation load the order context on their pages too.
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'ADMIN')")
     @GetMapping(value = "/search", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> searchOrder(@RequestParam(required = false) String labNumber,
             HttpServletRequest request) {
@@ -832,6 +851,12 @@ public class OrderSearchRestController extends BaseRestController {
                 sampleItemData.put("specimenOrigin",
                         sampleItem.getSpecimenOrigin() != null ? sampleItem.getSpecimenOrigin() : "");
                 putReceiptAndArrival(sampleItemData, sampleItem);
+                sampleItemData.put("containerTypeId",
+                        sampleItem.getContainerTypeId() != null ? sampleItem.getContainerTypeId().toString() : "");
+                sampleItemData.put("containerTypeName",
+                        sampleItem.getContainerTypeId() == null ? ""
+                                : containerTypeService.get(sampleItem.getContainerTypeId()).map(ContainerTypeView::name)
+                                        .orElse(""));
 
                 String receivedDateDisplay = "";
                 String receivedTimeDisplay = "";
@@ -885,7 +910,8 @@ public class OrderSearchRestController extends BaseRestController {
                 Map<String, List<String>> panelTestIdsMap = new LinkedHashMap<>();
                 Map<String, String> panelNameMap = new HashMap<>();
                 for (Analysis analysis : analyses) {
-                    if (analysis.getTest() == null) {
+                    if (analysis.getTest() == null
+                            || statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)) {
                         continue;
                     }
                     testsData.add(buildSelectedTestData(analysis.getTest()));
@@ -1364,6 +1390,21 @@ public class OrderSearchRestController extends BaseRestController {
     }
 
     /**
+     * The informed consent recorded on the order, in the shape the save takes back:
+     * a step that reopens the order shows the consent as given instead of asking
+     * for it again, and its next save keeps the record as it is (OGC-1239).
+     */
+    private void putConsent(Map<String, Object> sampleOrderItems, Sample sample) {
+        sampleOrderItems.put("consentGiven", Boolean.TRUE.equals(sample.getConsentGiven()));
+        sampleOrderItems.put("consentFormReference",
+                sample.getConsentFormReference() == null ? "" : sample.getConsentFormReference());
+        sampleOrderItems.put("consentRecordedBy",
+                sample.getConsentRecordedBy() == null ? "" : sample.getConsentRecordedBy());
+        sampleOrderItems.put("consentRecordedAt", sample.getConsentRecordedAt() == null ? ""
+                : DateUtil.convertTimestampToStringDate(sample.getConsentRecordedAt()));
+    }
+
+    /**
      * Build sampleOrderItems with all order-level data including: - Lab number and
      * dates - Provider/Requester info from SampleHuman (provider) and
      * SampleRequester (organization) - Referring site (organization) info - Program
@@ -1384,6 +1425,7 @@ public class OrderSearchRestController extends BaseRestController {
 
         String sampleId = sample.getId();
         putEqaAndNoPatient(sampleOrderItems, sampleId);
+        putConsent(sampleOrderItems, sample);
 
         // Provider - get from SampleHuman.providerId via
         // sampleHumanService.getProviderForSample()
@@ -1551,14 +1593,14 @@ public class OrderSearchRestController extends BaseRestController {
         // Request date
         String requestDate = observationHistoryService.getRawValueForSample(ObservationType.REQUEST_DATE, sampleId);
         if (requestDate != null) {
-            sampleOrderItems.put("requestDate", requestDate);
+            sampleOrderItems.put("requestDate", IsoDateNormalizer.toDisplayFormat(requestDate));
         }
 
         // Next visit date
         String nextVisitDate = observationHistoryService.getRawValueForSample(ObservationType.NEXT_VISIT_DATE,
                 sampleId);
         if (nextVisitDate != null) {
-            sampleOrderItems.put("nextVisitDate", nextVisitDate);
+            sampleOrderItems.put("nextVisitDate", IsoDateNormalizer.toDisplayFormat(nextVisitDate));
         }
 
         // Provisional clinical diagnosis
@@ -1711,6 +1753,10 @@ public class OrderSearchRestController extends BaseRestController {
                 sampleId);
         if (regulatoryRef != null) {
             envFields.put("regulatoryReference", regulatoryRef);
+        }
+        String orderBranch = observationHistoryService.getRawValueForSample(ObservationType.ENV_ORDER_BRANCH, sampleId);
+        if (orderBranch != null) {
+            envFields.put("orderBranch", orderBranch);
         }
         String collectionMethod = observationHistoryService.getRawValueForSample(ObservationType.ENV_COLLECTION_METHOD,
                 sampleId);

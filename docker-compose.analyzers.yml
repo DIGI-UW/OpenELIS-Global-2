@@ -16,7 +16,13 @@ services:
       certs:
         condition: service_completed_successfully
     volumes:
-      - key_trust-store-volume:/etc/openelis-global:ro
+      - type: volume
+        source: key_trust-store-volume
+        target: /etc/openelis-global
+        read_only: true
+        volume:
+          nocopy: true
+      - bridge-public:/data/bridge-public
       - analyzer-imports:/data/analyzer-imports
       # FILE state store, delivery outbox, and the Bridge's own key pair and
       # pairing record; the outbox holds results OpenELIS has not accepted yet,
@@ -24,8 +30,10 @@ services:
       - bridge-state:/data/openelis-analyzer-bridge
     environment:
       - TZ=${TZ:-UTC}
+      - SERVER_SSL_KEY_STORE_PASSWORD=${SSL_KEYSTORE_PASSWORD:-kspass}
       # OpenELIS pairs with this code on startup. Without one, the Bridge logs a
       # generated code for a Global Admin to enter on the Analyzers page.
+      - BRIDGE_PAIRING_CERTIFICATE_FILE=/data/bridge-public/bridge.crt
       - BRIDGE_PAIRING_CODE=${ANALYZER_BRIDGE_PAIRING_CODE:-}
       - BRIDGE_FILE_ENABLED=true
       - BRIDGE_FILE_STATE_STORE_PATH=/data/openelis-analyzer-bridge/state.db
@@ -33,10 +41,12 @@ services:
       - LOGGING_LEVEL_ORG_ITECH=INFO
       # The OpenELIS base URL: results go to {uri}/analyzer/fhir and the
       # Bridge's forwarding health reads {uri}/health.
-      - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_URI=https://oe.openelis.org:8443/OpenELIS-Global
+      - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_URI=https://oe.openelis.org:8443/api/OpenELIS-Global
       # OpenELIS's HTTPS certificate is in the stack's trust store, so the
       # Bridge also verifies OpenELIS after that certificate is regenerated.
-      - JDK_JAVA_OPTIONS=-Djavax.net.ssl.trustStore=/etc/openelis-global/truststore -Djavax.net.ssl.trustStorePassword=${SSL_TRUSTSTORE_PASSWORD:-tspass} -Djavax.net.ssl.trustStoreType=PKCS12
+      - BRIDGE_TRUSTSTORE_PATH=/etc/openelis-global/truststore
+      - BRIDGE_TRUSTSTORE_PASSWORD=${SSL_TRUSTSTORE_PASSWORD:-tspass}
+      - BRIDGE_TRUSTSTORE_TYPE=PKCS12
       - ORG_ITECH_AHB_MLLP_ENABLED=true
       - ORG_ITECH_AHB_MLLP_PORT=2575
     networks:
@@ -78,11 +88,14 @@ services:
   oe.openelis.org:
     environment:
       - ANALYZER_BRIDGE_URL=https://bridge.openelis.org:8443
+      - ANALYZER_BRIDGE_PAIRING_CERTIFICATE_FILE=/data/bridge-public/bridge.crt
       - ANALYZER_BRIDGE_PAIRING_CODE=${ANALYZER_BRIDGE_PAIRING_CODE:-}
     volumes:
+      - bridge-public:/data/bridge-public:ro
       # The deployer seeds this persistent directory once; Catalog Import can write to it.
       - ./configuration/backend:/var/lib/openelis-global/configuration/backend
 
 volumes:
   analyzer-imports:
   bridge-state:
+  bridge-public:

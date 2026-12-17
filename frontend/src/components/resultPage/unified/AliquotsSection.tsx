@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Button, NumberInput, TextInput } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ReferenceSection from "./ReferenceSection";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
@@ -23,18 +24,6 @@ interface AliquotSummary {
   createdDate?: string | number;
 }
 
-/** the API serializes createdDate as epoch millis; render a local date */
-const displayDate = (value?: string | number): string => {
-  if (value === undefined || value === null || value === "") {
-    return "";
-  }
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) {
-    return String(value);
-  }
-  return new Date(numeric).toLocaleDateString();
-};
-
 interface SampleItemDTO {
   id?: string;
   externalId?: string;
@@ -51,6 +40,8 @@ interface AliquotsSectionProps {
   sampleItemId?: string;
   open: boolean;
   onToggle: (open: boolean) => void;
+  /** Called after aliquots are created: the parent's remaining quantity dropped. */
+  onCreated?: () => void;
 }
 
 const AliquotsSection: React.FC<AliquotsSectionProps> = ({
@@ -58,8 +49,10 @@ const AliquotsSection: React.FC<AliquotsSectionProps> = ({
   sampleItemId,
   open,
   onToggle,
+  onCreated,
 }) => {
   const intl = useIntl();
+  const { formatDay } = useSiteDateFormat();
   const [item, setItem] = useState<SampleItemDTO | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [count, setCount] = useState(1);
@@ -116,6 +109,7 @@ const AliquotsSection: React.FC<AliquotsSectionProps> = ({
           setNotes("");
           setCount(1);
           fetchAliquots();
+          onCreated?.();
         } else {
           setMessage(
             response?.message ||
@@ -166,7 +160,7 @@ const AliquotsSection: React.FC<AliquotsSectionProps> = ({
                 {aliquot.remainingQuantity ?? aliquot.quantity ?? ""}
               </span>
               <span className="unifiedHistoryDetail">
-                {displayDate(aliquot.createdDate)}
+                {formatDay(aliquot.createdDate)}
               </span>
             </div>
           ))}

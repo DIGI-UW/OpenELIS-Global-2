@@ -25,6 +25,8 @@ import {
 import { Add, RecentlyViewed } from "@carbon/icons-react";
 import { LocationsContext } from "./LocationsPage";
 import LocationComboBox from "./LocationComboBox";
+import FacilityComboBox, { facilityToItem } from "./FacilityComboBox";
+import { FIELD_LABEL } from "./fieldLabels";
 import HistoryPanel from "./HistoryPanel";
 import WardsSection from "./WardsSection";
 import { toLocalIsoDate } from "../../utils/Utils";
@@ -43,6 +45,7 @@ const EMPTY_REFERRAL = {
   lastReviewDate: "",
   nextReviewDue: "",
   reviewNotes: "",
+  fhirId: "",
 };
 
 const emptyForm = (kind) => ({
@@ -53,6 +56,7 @@ const emptyForm = (kind) => ({
   ownershipId: "",
   description: "",
   location: null,
+  supervisingFacility: null,
   streetAddress: "",
   city: "",
   state: "",
@@ -85,6 +89,7 @@ const fromDetail = (detail) => ({
         sub: pathText(detail.row.location),
       }
     : null,
+  supervisingFacility: facilityToItem(detail.supervisingFacility),
   streetAddress: detail.streetAddress || "",
   city: detail.city || "",
   state: detail.state || "",
@@ -97,6 +102,8 @@ const fromDetail = (detail) => ({
     detail.gpsLongitude === null || detail.gpsLongitude === undefined
       ? ""
       : String(detail.gpsLongitude),
+  positionManaged: !!detail.positionManaged,
+  fhirId: detail.fhirId || "",
   contactName: detail.contactName || "",
   phone: detail.phone || "",
   fax: detail.fax || "",
@@ -106,7 +113,11 @@ const fromDetail = (detail) => ({
     detail.identifiers && detail.identifiers.length
       ? detail.identifiers.map((i) => ({ ...i }))
       : [{ label: "Code", value: "", reporting: true }],
-  referral: { ...EMPTY_REFERRAL, ...(detail.referral || {}) },
+  referral: {
+    ...EMPTY_REFERRAL,
+    ...(detail.referral || {}),
+    fhirId: (detail.referral && detail.referral.fhirId) || detail.fhirId || "",
+  },
   site: {
     siteType: (detail.site && detail.site.siteType) || "",
     subtype: (detail.site && detail.site.subtype) || "",
@@ -126,6 +137,12 @@ const toRequest = (form, kind) => ({
   ownershipId: form.ownershipId,
   description: form.description,
   parentId: form.location ? form.location.id : null,
+  supervisingFacilityId:
+    kind === "facility"
+      ? form.supervisingFacility
+        ? form.supervisingFacility.id
+        : ""
+      : null,
   streetAddress: form.streetAddress,
   city: form.city,
   state: form.state,
@@ -167,6 +184,7 @@ const FIELD_ELEMENT = {
   description: "description",
   identifiers: "identifier-value",
   parent: "location",
+  supervisingFacility: "supervising",
   streetAddress: "street",
   city: "city",
   state: "state",
@@ -185,34 +203,7 @@ const FIELD_ELEMENT = {
   "referral.lastReviewDate": "ref-last",
   "referral.nextReviewDue": "ref-next",
   "referral.reviewNotes": "ref-notes",
-};
-
-/** The label a message uses for a field, by its form or error key. */
-const FIELD_LABEL = {
-  name: "label.locations.column.name",
-  shortName: "label.locations.field.shortName",
-  types: "label.locations.field.types",
-  typeIds: "label.locations.field.types",
-  categoryId: "label.locations.field.category",
-  ownershipId: "label.locations.field.ownership",
-  description: "label.locations.field.description",
-  identifiers: "label.locations.section.identifiers",
-  location: "label.locations.field.location",
-  parent: "label.locations.field.location",
-  streetAddress: "label.locations.field.streetAddress",
-  city: "label.locations.field.city",
-  state: "label.locations.field.state",
-  zipCode: "label.locations.field.zipCode",
-  gpsLatitude: "label.locations.field.gpsLatitude",
-  gpsLongitude: "label.locations.field.gpsLongitude",
-  contactName: "label.locations.field.contactName",
-  phone: "label.locations.field.phone",
-  fax: "label.locations.field.phone",
-  email: "label.locations.field.email",
-  internetAddress: "label.locations.field.website",
-  referral: "label.locations.referral.approval",
-  site: "label.locations.section.site",
-  registry: "label.locations.section.identity",
+  "referral.fhirId": "ref-fhir-id",
 };
 
 /**
@@ -850,6 +841,14 @@ const RecordForm = ({
         <p className="cds--form__helper-text">
           <FormattedMessage id="help.locations.identifiers" />
         </p>
+        {form.fhirId && (
+          <p className="cds--form__helper-text" data-testid="locations-fhir-id">
+            {intl.formatMessage(
+              { id: "label.locations.fhirId.readOnly" },
+              { fhirId: form.fhirId },
+            )}
+          </p>
+        )}
       </FormGroup>
 
       <FormGroup
@@ -878,6 +877,31 @@ const RecordForm = ({
               }}
             />
           </Column>
+          {kind === "facility" && (
+            <Column lg={8} md={4} sm={4}>
+              <FacilityComboBox
+                id={`supervising-${id || "new"}`}
+                excludeId={id}
+                titleText={intl.formatMessage({
+                  id: "label.locations.field.supervisingFacility",
+                })}
+                placeholder={intl.formatMessage({
+                  id: "placeholder.locations.field.supervisingFacility",
+                })}
+                helperText={`${form.supervisingFacility && form.supervisingFacility.sub ? `${form.supervisingFacility.sub}. ` : ""}${intl.formatMessage({ id: "help.locations.field.supervisingFacility" })}`}
+                invalid={!!errorFor("supervisingFacility")}
+                invalidText={errorFor("supervisingFacility")}
+                selected={form.supervisingFacility}
+                onChange={(item) => {
+                  setForm((current) => ({
+                    ...current,
+                    supervisingFacility: item,
+                  }));
+                  setDirty(true);
+                }}
+              />
+            </Column>
+          )}
           <Column lg={8} md={4} sm={4}>
             <TextInput
               id={`street-${id || "new"}`}
@@ -936,8 +960,11 @@ const RecordForm = ({
               })}
               value={form.gpsLatitude}
               placeholder="-9.4705"
+              readOnly={form.positionManaged}
               helperText={intl.formatMessage({
-                id: "help.locations.field.gps",
+                id: form.positionManaged
+                  ? "help.locations.field.gps.facility"
+                  : "help.locations.field.gps",
               })}
               invalid={!!errorFor("gpsLatitude")}
               invalidText={errorFor("gpsLatitude")}
@@ -952,6 +979,7 @@ const RecordForm = ({
               })}
               value={form.gpsLongitude}
               placeholder="147.1597"
+              readOnly={form.positionManaged}
               invalid={!!errorFor("gpsLongitude")}
               invalidText={errorFor("gpsLongitude")}
               onChange={set("gpsLongitude")}
@@ -1148,6 +1176,21 @@ const RecordForm = ({
                 invalid={!!errorFor("referral.reviewNotes")}
                 invalidText={errorFor("referral.reviewNotes")}
                 onChange={setReferral("reviewNotes")}
+              />
+            </Column>
+            <Column lg={8} md={4} sm={4}>
+              <TextInput
+                id={`ref-fhir-id-${id || "new"}`}
+                labelText={intl.formatMessage({
+                  id: "label.locations.referral.fhirId",
+                })}
+                helperText={intl.formatMessage({
+                  id: "help.locations.referral.fhirId",
+                })}
+                value={form.referral.fhirId || ""}
+                invalid={!!errorFor("referral.fhirId")}
+                invalidText={errorFor("referral.fhirId")}
+                onChange={setReferral("fhirId")}
               />
             </Column>
           </Grid>

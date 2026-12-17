@@ -22,6 +22,7 @@ import org.openelisglobal.organization.locations.LocationsApi.Page;
 import org.openelisglobal.organization.locations.LocationsApi.Query;
 import org.openelisglobal.organization.locations.LocationsApi.SaveRequest;
 import org.openelisglobal.organization.locations.LocationsApi.SaveResult;
+import org.openelisglobal.organization.locations.LocationsApi.ThisLaboratory;
 import org.openelisglobal.organization.locations.LocationsApi.UsageDetail;
 import org.openelisglobal.organization.locations.LocationsApi.Ward;
 import org.openelisglobal.organization.locations.LocationsApi.WardRequest;
@@ -121,11 +122,13 @@ public class LocationsRestController extends BaseRestController {
 
     @PostMapping(value = "/organizations", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SaveResult> create(@RequestBody SaveRequest body, HttpServletRequest request) {
-        SaveResult result = locationsService.save(new SaveRequest(null, body.kind(), body.name(), body.shortName(),
-                body.typeIds(), body.categoryId(), body.ownershipId(), body.description(), body.parentId(),
-                body.streetAddress(), body.city(), body.state(), body.zipCode(), body.gpsLatitude(),
-                body.gpsLongitude(), body.contactName(), body.phone(), body.fax(), body.email(), body.internetAddress(),
-                body.identifiers(), body.referral(), body.site(), body.serviceType(), null), getSysUserId(request));
+        SaveResult result = locationsService.save(
+                new SaveRequest(null, body.kind(), body.name(), body.shortName(), body.typeIds(), body.categoryId(),
+                        body.ownershipId(), body.description(), body.parentId(), body.streetAddress(), body.city(),
+                        body.state(), body.zipCode(), body.gpsLatitude(), body.gpsLongitude(), body.contactName(),
+                        body.phone(), body.fax(), body.email(), body.internetAddress(), body.identifiers(),
+                        body.referral(), body.site(), body.serviceType(), null, body.supervisingFacilityId()),
+                getSysUserId(request));
         publish(result.detail().row().id());
         refreshOrganizationLists();
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
@@ -137,8 +140,8 @@ public class LocationsRestController extends BaseRestController {
                 body.typeIds(), body.categoryId(), body.ownershipId(), body.description(), body.parentId(),
                 body.streetAddress(), body.city(), body.state(), body.zipCode(), body.gpsLatitude(),
                 body.gpsLongitude(), body.contactName(), body.phone(), body.fax(), body.email(), body.internetAddress(),
-                body.identifiers(), body.referral(), body.site(), body.serviceType(), body.lastupdated()),
-                getSysUserId(request));
+                body.identifiers(), body.referral(), body.site(), body.serviceType(), body.lastupdated(),
+                body.supervisingFacilityId()), getSysUserId(request));
         publish(result.detail().row().id());
         refreshOrganizationLists();
         return result;
@@ -203,6 +206,12 @@ public class LocationsRestController extends BaseRestController {
     @GetMapping(value = "/identifier-collisions", produces = MediaType.APPLICATION_JSON_VALUE)
     public List<IdentifierCollision> identifierCollisions() {
         return locationsService.identifierCollisions();
+    }
+
+    @GetMapping(value = "/this-laboratory", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ThisLaboratory> thisLaboratory() {
+        ThisLaboratory thisLaboratory = locationsService.thisLaboratory();
+        return thisLaboratory == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(thisLaboratory);
     }
 
     @GetMapping(value = "/lists", produces = MediaType.APPLICATION_JSON_VALUE)

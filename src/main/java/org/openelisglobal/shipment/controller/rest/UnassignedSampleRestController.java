@@ -12,6 +12,7 @@ import org.openelisglobal.shipment.service.UnassignedSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/unassigned-sample")
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
 public class UnassignedSampleRestController extends BaseRestController {
 
     @Autowired
@@ -64,6 +66,20 @@ public class UnassignedSampleRestController extends BaseRestController {
             List<SampleItemDTO> results = unassignedSampleItemService
                     .searchUnassignedByAccessionNumber(accessionNumber);
             return ResponseEntity.ok(results);
+        } catch (Exception e) {
+            LogEvent.logError(e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    /**
+     * Get the unassigned sample items referred to one destination facility, for the
+     * dashboard's facility filter.
+     */
+    @GetMapping("/items/by-facility/{facilityId}")
+    public ResponseEntity<List<SampleItemDTO>> getUnassignedSampleItemsByFacility(@PathVariable String facilityId) {
+        try {
+            return ResponseEntity.ok(unassignedSampleItemService.getUnassignedByDestinationFacility(facilityId));
         } catch (Exception e) {
             LogEvent.logError(e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

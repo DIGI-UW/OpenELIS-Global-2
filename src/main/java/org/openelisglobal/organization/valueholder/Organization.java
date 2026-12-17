@@ -104,6 +104,7 @@ public class Organization extends EnumValueItemImpl implements SimpleBaseEntity<
 
     private BigDecimal gpsLatitude;
     private BigDecimal gpsLongitude;
+    private String gpsSource;
     private String contactName;
     private String description;
     private String categoryId;
@@ -117,6 +118,12 @@ public class Organization extends EnumValueItemImpl implements SimpleBaseEntity<
     private LocalDate lastReviewDate;
     private LocalDate nextReviewDue;
     private String reviewNotes;
+    /**
+     * OGC-1753: the id of the facility this facility reports through (an aid post's
+     * health centre). Its location ({@link #getOrganization()}) stays a geographic
+     * area.
+     */
+    private String supervisingOrganizationId;
 
     public Organization() {
         super();
@@ -366,6 +373,14 @@ public class Organization extends EnumValueItemImpl implements SimpleBaseEntity<
         this.gpsLongitude = gpsLongitude;
     }
 
+    public String getGpsSource() {
+        return gpsSource;
+    }
+
+    public void setGpsSource(String gpsSource) {
+        this.gpsSource = gpsSource;
+    }
+
     public String getContactName() {
         return contactName;
     }
@@ -468,5 +483,13 @@ public class Organization extends EnumValueItemImpl implements SimpleBaseEntity<
 
     public void setReviewNotes(String reviewNotes) {
         this.reviewNotes = reviewNotes;
+    }
+
+    public String getSupervisingOrganizationId() {
+        return supervisingOrganizationId;
+    }
+
+    public void setSupervisingOrganizationId(String supervisingOrganizationId) {
+        this.supervisingOrganizationId = supervisingOrganizationId;
     }
 }

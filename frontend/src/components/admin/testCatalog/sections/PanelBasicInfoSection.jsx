@@ -111,7 +111,7 @@ const PanelBasicInfoSection = ({ panel, isCreate, onSaved }) => {
         if (response && response.status === 422) {
           try {
             body = await response.json();
-          } catch (e) {
+          } catch {
             body = null;
           }
         }
@@ -171,7 +171,8 @@ const PanelBasicInfoSection = ({ panel, isCreate, onSaved }) => {
             ? intl.formatMessage({ id: "placeholder.panel.name" })
             : undefined
         }
-        maxLength={20}
+        maxCount={20}
+        enableCounter
         onChange={(e) => setName(e.target.value)}
       />
       <div>

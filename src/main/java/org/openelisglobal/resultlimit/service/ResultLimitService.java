@@ -52,15 +52,15 @@ public interface ResultLimitService extends BaseObjectService<ResultLimit, Strin
 
     String getDisplayAgeRange(ResultLimit resultLimit, String separator);
 
-    String getDisplayValidRange(ResultLimit resultLimit, String significantDigits, String separator);
+    String getDisplayValidRange(ResultLimit resultLimit, String reportingDecimalPlaces, String separator);
 
-    String getDisplayReportingRange(ResultLimit resultLimit, String significantDigits, String separator);
+    String getDisplayReportingRange(ResultLimit resultLimit, String reportingDecimalPlaces, String separator);
 
-    String getDisplayCriticalRange(ResultLimit resultLimit, String significantDigits, String separator);
+    String getDisplayCriticalRange(ResultLimit resultLimit, String reportingDecimalPlaces, String separator);
 
-    String getDisplayReferenceRange(ResultLimit resultLimit, String significantDigits, String separator);
+    String getDisplayReferenceRange(ResultLimit resultLimit, String reportingDecimalPlaces, String separator);
 
-    String getDisplayNormalRange(double low, double high, String significantDigits, String separator);
+    String getDisplayNormalRange(double low, double high, String reportingDecimalPlaces, String separator);
 
     ResultLimit getResultLimitForTestAndPatient(String testId, Patient patient);
 
@@ -91,6 +91,13 @@ public interface ResultLimitService extends BaseObjectService<ResultLimit, Strin
     List<ResultLimit> getResultLimits(Test test);
 
     ResultLimit getResultLimitForAnalysis(Analysis analysis);
+
+    /**
+     * Gives a result row with no normal range the range of its analysis's limit for
+     * the patient and sample type, so the reports print it and flag the value. A
+     * row that already has a range keeps it.
+     */
+    void setNormalRangeWhereMissing(Result result);
 
     List<ComplianceEvaluation> getComplianceResultsForAnalysis(Analysis analysis);
 

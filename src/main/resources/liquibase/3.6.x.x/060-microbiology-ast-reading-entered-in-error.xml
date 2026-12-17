@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+  <changeSet id="060-microbiology-ast-reading-entered-in-error" author="samuelmale">
+    <addColumn schemaName="clinlims" tableName="micro_ast_reading">
+      <column name="entered_in_error_at" type="TIMESTAMP"/>
+      <column name="entered_in_error_by" type="VARCHAR(20)"/>
+      <column name="entered_in_error_reason" type="TEXT"/>
+    </addColumn>
+    <rollback>
+      <dropColumn schemaName="clinlims" tableName="micro_ast_reading" columnName="entered_in_error_reason"/>
+      <dropColumn schemaName="clinlims" tableName="micro_ast_reading" columnName="entered_in_error_by"/>
+      <dropColumn schemaName="clinlims" tableName="micro_ast_reading" columnName="entered_in_error_at"/>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

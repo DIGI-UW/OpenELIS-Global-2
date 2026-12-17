@@ -41,6 +41,7 @@ import {
   RadioButtonGroup,
   RadioButton,
   Toggle,
+  Dropdown,
   Button,
   InlineNotification,
   Modal,
@@ -102,6 +103,8 @@ const mapLabUnit = (item) => ({
   names: item.names || {},
   description: item.description || "",
   domain: item.domain || "CLINICAL",
+  requireTrackedMedia: !!item.requireTrackedMedia,
+  gramStainTestId: item.gramStainTestId || "",
   active: item.isActive !== undefined ? item.isActive : true,
   testCount: item.testCount || 0,
   sortOrder: item.sortOrder || 0,
@@ -183,10 +186,8 @@ function LabUnitManagement({ intl }) {
 
   // Tests assigned to the lab unit currently being edited (drives the
   // deactivate-in-use warning).
-  // Only the setter is read now: the deactivation impact summary fetches live
-  // counts from the server (M3) rather than deriving them from this cache,
-  // which could be stale relative to what the flow is about to act on.
-  const [, setAssignedTests] = useState([]);
+  // Supplies the configured Gram stain choices; deactivation uses live counts.
+  const [assignedTests, setAssignedTests] = useState([]);
 
   // OGC-189 M3 — guarded deactivation. Switching a lab unit off opens an
   // impact summary with three options behind a typed confirmation, instead of
@@ -209,7 +210,11 @@ function LabUnitManagement({ intl }) {
         } else if (Array.isArray(response)) {
           resolve(response);
         } else {
-          reject(new Error("Invalid response format from lab units endpoint"));
+          reject(
+            new Error(
+              intl.formatMessage({ id: "label.labUnit.error.invalidResponse" }),
+            ),
+          );
         }
       });
     }).then((labUnitList) => {
@@ -217,7 +222,7 @@ function LabUnitManagement({ intl }) {
       setLabUnits(mapped);
       return mapped;
     });
-  }, []);
+  }, [intl]);
 
   // Load on mount, then re-sync every time we return to the list view: the
   // editor's section components (Assigned Tests, Display Order) mutate test
@@ -240,7 +245,10 @@ function LabUnitManagement({ intl }) {
         await refreshLabUnits();
       } catch (error) {
         setLoadError(
-          `Database connection failed: ${error.message}. Please ensure you are logged into OpenELIS with admin permissions and try refreshing the page.`,
+          intl.formatMessage(
+            { id: "label.labUnit.error.load" },
+            { reason: error.message },
+          ),
         );
         setLabUnits([]);
       } finally {
@@ -387,6 +395,16 @@ function LabUnitManagement({ intl }) {
     setPendingDomain(null);
   }, [view, labUnits.length, editingUnit]);
 
+  useEffect(() => {
+    if (editingUnit?.id)
+      getFromOpenElisServer(
+        `/rest/lab-units-management/${editingUnit.id}/tests`,
+        (data) => {
+          if (Array.isArray(data)) setAssignedTests(data);
+        },
+      );
+  }, [editingUnit?.id]);
+
   // Clear editor state when returning to the list URL.
   useEffect(() => {
     if (view === "list" && editingUnit) {
@@ -503,6 +521,8 @@ function LabUnitManagement({ intl }) {
           names: trimmedNames(editingUnit.names),
           description: editingUnit.description?.trim() || undefined,
           domain: editingUnit.domain || "CLINICAL",
+          requireTrackedMedia: !!editingUnit.requireTrackedMedia,
+          gramStainTestId: editingUnit.gramStainTestId || "",
         };
         const created = await new Promise((resolve, reject) => {
           postToOpenElisServerJsonResponse(
@@ -514,7 +534,13 @@ function LabUnitManagement({ intl }) {
               } else if (result && (result.error || result.message)) {
                 reject(new Error(result.message || result.error));
               } else {
-                reject(new Error("Save failed"));
+                reject(
+                  new Error(
+                    intl.formatMessage({
+                      id: "label.labUnit.error.saveFailed",
+                    }),
+                  ),
+                );
               }
             },
           );
@@ -533,6 +559,8 @@ function LabUnitManagement({ intl }) {
           names: trimmedNames(editingUnit.names),
           description: editingUnit.description?.trim(),
           domain: editingUnit.domain || "CLINICAL",
+          requireTrackedMedia: !!editingUnit.requireTrackedMedia,
+          gramStainTestId: editingUnit.gramStainTestId || "",
           isActive:
             editingUnit.active !== undefined ? editingUnit.active : true,
           lastupdated: editingUnit.lastupdated || null,
@@ -553,7 +581,11 @@ function LabUnitManagement({ intl }) {
               const refusal = new Error(
                 status === 409 && !isStaleConflict(status, body)
                   ? intl.formatMessage({ id: "error.labUnit.name.duplicate" })
-                  : `Update failed (HTTP ${status})`,
+                  : body?.message ||
+                      intl.formatMessage(
+                        { id: "label.labUnit.error.updateHttp" },
+                        { status },
+                      ),
               );
               refusal.stale = isStaleConflict(status, body);
               reject(refusal);
@@ -583,9 +615,16 @@ function LabUnitManagement({ intl }) {
         setStaleSave(true);
         return;
       }
-      const operation = view === "add" ? "create" : "update";
       setFormErrors({
-        submit: `Failed to ${operation} lab unit: ${error.message}`,
+        submit: intl.formatMessage(
+          {
+            id:
+              view === "add"
+                ? "label.labUnit.error.create"
+                : "label.labUnit.error.update",
+          },
+          { reason: error.message },
+        ),
       });
     } finally {
       setIsSubmitting(false);
@@ -1396,6 +1435,65 @@ function LabUnitManagement({ intl }) {
                               </p>
                             </div>
 
+                            {view === "editor" && (
+                              <>
+                                <Toggle
+                                  id="lu-tracked-media"
+                                  labelText={intl.formatMessage({
+                                    id: "microbiology.culture.requireTrackedMedia",
+                                  })}
+                                  labelA={intl.formatMessage({
+                                    id: "label.inactive",
+                                  })}
+                                  labelB={intl.formatMessage({
+                                    id: "label.active",
+                                  })}
+                                  toggled={!!editingUnit?.requireTrackedMedia}
+                                  onToggle={(requireTrackedMedia) =>
+                                    setEditingUnit((prev) => ({
+                                      ...prev,
+                                      requireTrackedMedia,
+                                    }))
+                                  }
+                                />
+                                <Dropdown
+                                  id="lu-gram-stain-test"
+                                  titleText={intl.formatMessage({
+                                    id: "microbiology.culture.gramTest",
+                                  })}
+                                  label={intl.formatMessage({
+                                    id: "microbiology.culture.choose",
+                                  })}
+                                  items={[
+                                    {
+                                      id: "",
+                                      name: intl.formatMessage({
+                                        id: "microbiology.culture.noGramTest",
+                                      }),
+                                    },
+                                    ...assignedTests.filter(
+                                      (test) => test.active && test.orderable,
+                                    ),
+                                  ]}
+                                  itemToString={(item) =>
+                                    item?.name || item?.testName || ""
+                                  }
+                                  selectedItem={
+                                    assignedTests.find(
+                                      (test) =>
+                                        test.id ===
+                                        editingUnit?.gramStainTestId,
+                                    ) || null
+                                  }
+                                  onChange={({ selectedItem }) =>
+                                    setEditingUnit((prev) => ({
+                                      ...prev,
+                                      gramStainTestId: selectedItem?.id || "",
+                                    }))
+                                  }
+                                />
+                              </>
+                            )}
                             {view === "editor" && (
                               <>
                                 <Toggle

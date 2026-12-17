@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useCallback, useContext } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useContext,
+  useRef,
+} from "react";
 import {
   Grid,
   Column,
@@ -35,6 +41,7 @@ import {
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import WithdrawModal from "./WithdrawModal";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
+import SearchableSelect from "../common/SearchableSelect";
 
 const breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -54,6 +61,7 @@ const EQAParticipantsPage = () => {
   const canManage = hasQaPermission(userSessionDetails, "qa.eqa.provider");
   const [programs, setPrograms] = useState([]);
   const [selectedProgramId, setSelectedProgramId] = useState("");
+  const enrollmentRequest = useRef({ programId: "" });
   const [enrollments, setEnrollments] = useState([]);
   const [organizations, setOrganizations] = useState([]);
   const [selectedOrgId, setSelectedOrgId] = useState("");
@@ -78,19 +86,27 @@ const EQAParticipantsPage = () => {
     });
   }, []);
 
+  const handleProgramChange = (programId) => {
+    if (programId === enrollmentRequest.current.programId) return;
+    enrollmentRequest.current = { programId };
+    setSelectedProgramId(programId);
+    setEnrollments([]);
+  };
+
   const fetchEnrollments = useCallback(() => {
-    if (!selectedProgramId) {
-      setEnrollments([]);
+    if (
+      !selectedProgramId ||
+      selectedProgramId !== enrollmentRequest.current.programId
+    )
       return;
-    }
+
+    const request = { programId: selectedProgramId };
+    enrollmentRequest.current = request;
     getFromOpenElisServer(
       `/rest/eqa/programs/${selectedProgramId}/enrollments`,
       (data) => {
-        if (data && Array.isArray(data)) {
-          setEnrollments(data);
-        } else {
-          setEnrollments([]);
-        }
+        if (enrollmentRequest.current !== request) return;
+        setEnrollments(Array.isArray(data) ? data : []);
       },
     );
   }, [selectedProgramId]);
@@ -241,25 +257,18 @@ const EQAParticipantsPage = () => {
           style={{ color: "#00695c", marginBottom: "0.5rem" }}
         />
         <div style={{ flex: 1, maxWidth: "400px" }}>
-          <Select
+          <SearchableSelect
             id="program-selector"
             labelText={intl.formatMessage({
               id: "eqa.enrollment.selectProgram",
             })}
+            placeholder={intl.formatMessage({
+              id: "eqa.enrollment.selectProgram",
+            })}
+            options={programs.map((p) => ({ id: String(p.id), value: p.name }))}
             value={selectedProgramId}
-            onChange={(e) => setSelectedProgramId(e.target.value)}
-            data-testid="program-selector"
-          >
-            <SelectItem
-              value=""
-              text={intl.formatMessage({
-                id: "eqa.enrollment.selectProgram",
-              })}
-            />
-            {programs.map((p) => (
-              <SelectItem key={p.id} value={String(p.id)} text={p.name} />
-            ))}
-          </Select>
+            onChange={handleProgramChange}
+          />
         </div>
       </div>
 

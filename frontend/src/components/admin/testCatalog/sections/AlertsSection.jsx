@@ -321,7 +321,12 @@ const AlertsSection = ({ testId }) => {
         <DataTable rows={rows} headers={headers} isSortable>
           {({ rows: dtRows, headers: hdrs, getHeaderProps, getTableProps }) => (
             <TableContainer>
-              <Table {...getTableProps()} aria-label="alerts">
+              <Table
+                {...getTableProps()}
+                aria-label={intl.formatMessage({
+                  id: "label.testCatalog.section.alerts",
+                })}
+              >
                 <TableHead>
                   <TableRow>
                     {hdrs.map((header) => {
@@ -377,7 +382,7 @@ const AlertsSection = ({ testId }) => {
                             id={`enabled-${row.id}`}
                             size="sm"
                             hideLabel
-                            labelText={intl.formatMessage({
+                            aria-label={intl.formatMessage({
                               id: "label.testCatalog.alerts.col.enabled",
                             })}
                             labelA=""

@@ -30,19 +30,19 @@ vi.mock("../../../services/analyzerService", () => ({
   saveAnalyzerMapping: vi.fn(),
 }));
 
-const glucose = { id: "9701", name: "Glucose", code: "GLU", loincCodes: [] };
+const glucose = { id: "9701", name: "Glucose", code: "GLU", codings: [] };
 const fastingGlucose = {
   id: "9702",
   name: "Fasting glucose",
   code: "FGLU",
-  loincCodes: [],
+  codings: [],
 };
-const sodium = { id: "9703", name: "Sodium", code: "NA", loincCodes: [] };
+const sodium = { id: "9703", name: "Sodium", code: "NA", codings: [] };
 const retiredTest = {
   id: "9704",
   name: "Old assay",
   code: "OLD",
-  loincCodes: [],
+  codings: [],
 };
 
 const row = (code, overrides) => ({
@@ -53,7 +53,6 @@ const row = (code, overrides) => ({
   loinc: null,
   unit: null,
   resultType: "quantitative",
-  normalizedCoding: null,
   mappingState: "UNRESOLVED",
   origin: "DEFAULT",
   testId: null,
@@ -195,7 +194,12 @@ describe("AnalyzerTypeMappingEditor adopting a newer revision", () => {
         name: "Adopt revision 2 of Chemistry analyzer",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Adopting revision 2")).toBeInTheDocument();
+    // The page says what adopting does, under its title.
+    expect(
+      screen.getByText(
+        /Adopting revision 2: this analyzer keeps receiving on revision 1/,
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Confirmation")).not.toBeInTheDocument();
     expect(getAnalyzerAdoption).toHaveBeenCalledWith(
       "501",
@@ -203,9 +207,7 @@ describe("AnalyzerTypeMappingEditor adopting a newer revision", () => {
       expect.any(Function),
     );
     const record = (bucket, code) =>
-      within(section(bucket)).getByRole("button", {
-        name: new RegExp(`^${code}\\b`),
-      });
+      within(section(bucket)).getByText(code, { selector: "strong" });
     expect(record("Changed", "GLU")).toBeInTheDocument();
     expect(record("Needs mapping", "K")).toBeInTheDocument();
     expect(record("Unchanged", "NA")).toBeInTheDocument();
@@ -214,7 +216,7 @@ describe("AnalyzerTypeMappingEditor adopting a newer revision", () => {
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "Apply mappings and retry held results",
+        name: "Apply and retry held results",
       }),
     ).not.toBeInTheDocument();
   });

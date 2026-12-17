@@ -19,6 +19,13 @@ import org.openelisglobal.sampleqaevent.valueholder.SampleQaEvent;
 public interface SampleService extends BaseObjectService<Sample, String> {
     void getData(Sample sample);
 
+    /**
+     * A copy of the sample as stored, to pass to {@code updateAgainst} after
+     * changing the loaded sample in place. Take it before the first change: in the
+     * same session the audit's own re-read returns the changed instance.
+     */
+    Sample getStoredCopy(String sampleId);
+
     List<Sample> getConfirmationSamplesReceivedInDateRange(Date receivedDateStart, Date receivedDateEnd);
 
     List<Sample> getSamplesByProjectAndStatusIDAndAccessionRange(List<String> inclusiveProjectIdList,
@@ -28,6 +35,18 @@ public interface SampleService extends BaseObjectService<Sample, String> {
             String minAccession, String maxAccession);
 
     String getLargestAccessionNumberWithPrefix(String prefix);
+
+    /**
+     * Environmental samples (domain E) whose lab number starts with the prefix,
+     * ignoring case, in lab number order, at most max.
+     */
+    List<Sample> getEnvironmentalSamplesWithAccessionNumberStartingWith(String prefix, int max);
+
+    /**
+     * Orders of any domain whose lab number starts with the prefix, ignoring case,
+     * in lab number order, at most max.
+     */
+    List<Sample> getSamplesWithAccessionNumberStartingWith(String prefix, int max);
 
     String getLargestAccessionNumberMatchingPattern(String startingWith, int size);
 

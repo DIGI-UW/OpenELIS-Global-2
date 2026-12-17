@@ -1,22 +1,19 @@
 package org.openelisglobal.barcode;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.zxing.BarcodeFormat;
-import com.google.zxing.BinaryBitmap;
-import com.google.zxing.DecodeHintType;
-import com.google.zxing.MultiFormatReader;
 import com.google.zxing.Result;
-import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
-import com.google.zxing.common.HybridBinarizer;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.ImageType;
@@ -27,11 +24,20 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.barcode.labeltype.BlankLabel;
 import org.openelisglobal.barcode.labeltype.Label;
+import org.openelisglobal.barcode.labeltype.SnapshotLabel;
 import org.openelisglobal.barcode.service.BarcodeLabelInfoService;
+import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory;
+import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
+import org.openelisglobal.common.provider.validation.IAccessionNumberGenerator;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DefaultConfigurationProperties;
+import org.openelisglobal.dictionary.service.DictionaryService;
+import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.labelpreset.service.LabelQuantityRefusedException;
+import org.openelisglobal.labelpreset.valueholder.PresetSnapshotDto;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.program.service.PathologySampleService;
@@ -43,6 +49,9 @@ import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.testsupport.PdfBarcodes;
+import org.openelisglobal.testsupport.PdfText;
+import org.openpdf.text.pdf.Barcode128;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.context.MessageSource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -73,6 +82,9 @@ public class BarcodeLabelMakerTest {
 
     @Mock
     private PatientService patientService;
+
+    @Mock
+    private DictionaryService dictionaryService;
 
     private AutowireCapableBeanFactory previousFactory;
     private Object previousMessageUtilInstance;
@@ -335,6 +347,101 @@ public class BarcodeLabelMakerTest {
                 fields.stream().noneMatch(field -> "20".equals(field.getValue())));
     }
 
+    /**
+     * The stain field printed blank on every slide label, because no stain was
+     * passed to it; it now names the slide's stain, and stays blank for a slide
+     * with none or with an entry that is gone. Slides sharing a stain look it up
+     * once per print.
+     */
+    @Test
+    public void slideOrder_printsTheStainsNameAndBlankForNone() {
+        when(configurationProperties.getPropertyValue(any(Property.class))).thenAnswer(invocation -> {
+            Property property = invocation.getArgument(0);
+            switch (property) {
+            case SLIDE_LABEL_BARCODE_WIDTH:
+            case SLIDE_LABEL_BARCODE_HEIGHT:
+                return "2";
+            case SLIDE_LABEL_FIELD_STAIN_TYPE:
+                return "true";
+            case SLIDE_LABEL_FIELD_PATIENT_ID:
+            case SLIDE_LABEL_FIELD_SLIDE_ID:
+            case SLIDE_LABEL_FIELD_BLOCK_ID:
+            case SLIDE_LABEL_FIELD_CASE_NUMBER:
+                return "false";
+            case MAX_SLIDE_LABEL_PRINTED:
+                return "10";
+            default:
+                return "";
+            }
+        });
+        when(beanFactory.getBean(DictionaryService.class)).thenReturn(dictionaryService);
+        Dictionary stain = new Dictionary();
+        stain.setId("77");
+        stain.setDictEntry("Haematoxylin and eosin");
+        when(dictionaryService.getDataForId("77")).thenReturn(stain);
+
+        PathologySlide stained = slideWithStain(30, "77");
+        PathologySlide unstained = slideWithStain(31, null);
+        PathologySlide stainGone = slideWithStain(32, "78");
+        PathologySlide sameStain = slideWithStain(33, "77");
+        when(pathologySampleService.getSlides(99)).thenReturn(List.of(stained, unstained, stainGone, sameStain));
+
+        BarcodeLabelMaker labelMaker = new BarcodeLabelMaker();
+
+        labelMaker.generateLabels("ACC-1", "slideOrder", "1", "false");
+
+        List<Label> labels = getQueuedLabels(labelMaker);
+        assertEquals("one label per slide", 4, labels.size());
+        assertEquals("a stained slide's label names its stain", List.of("Haematoxylin and eosin"),
+                fieldValues(labels.get(0)));
+        assertEquals("a slide with no stain prints the field blank", List.of(""), fieldValues(labels.get(1)));
+        assertEquals("and so does one whose stain entry no longer exists", List.of(""), fieldValues(labels.get(2)));
+        assertEquals("a second slide of the same stain names it too", List.of("Haematoxylin and eosin"),
+                fieldValues(labels.get(3)));
+        verify(dictionaryService, times(1)).getDataForId("77");
+    }
+
+    /**
+     * A slide label scanned to the bare lab number, the same as its block and its
+     * order, so the label could not be checked against the block it was cut from.
+     * The printed symbol is now the slide's own barcode, while the print count is
+     * still kept against the order.
+     */
+    @Test
+    public void slideOrder_printsTheSlidesOwnBarcodeAndCountsPrintsPerOrder() throws Exception {
+        when(configurationProperties.getPropertyValue(any(Property.class))).thenAnswer(invocation -> {
+            Property property = invocation.getArgument(0);
+            switch (property) {
+            case BAR_CODE_TYPE:
+                return "BARCODE";
+            case SLIDE_LABEL_BARCODE_WIDTH:
+            case SLIDE_LABEL_BARCODE_HEIGHT:
+                return "2";
+            case SLIDE_LABEL_FIELD_SLIDE_ID:
+                return "true";
+            case MAX_SLIDE_LABEL_PRINTED:
+                return "10";
+            default:
+                return "false";
+            }
+        });
+        PathologySlide slide = new PathologySlide();
+        slide.setId(30);
+        slide.setDesignation("1");
+        slide.setBarcode("ACC-1.A1.1");
+        slide.setBlockId(10);
+        when(pathologySampleService.getSlides(99)).thenReturn(List.of(slide));
+
+        BarcodeLabelMaker labelMaker = new BarcodeLabelMaker();
+        labelMaker.generateLabels("ACC-1", "slideOrder", "1", "false");
+
+        assertEquals("the label carries the slide's own barcode", "ACC-1.A1.1",
+                getQueuedLabels(labelMaker).get(0).getCode());
+        verify(barcodeLabelInfoService).getDataByCode("ACC-1-S");
+        Result decoded = decodeFirstPage(labelMaker.createLabelsAsStream().toByteArray());
+        assertEquals("and a scanner reads that barcode off the printed label", "ACC-1.A1.1", decoded.getText());
+    }
+
     @Test
     public void generateLabels_freezerOrder_fallsBackToNationalIdWhenSubjectNumberMissing() {
         Sample sample = sampleService.getSampleByAccessionNumber("ACC-1");
@@ -377,12 +484,37 @@ public class BarcodeLabelMakerTest {
     }
 
     private Result decodeFirstPage(byte[] pdf) throws Exception {
-        BufferedImage page;
-        try (PDDocument document = Loader.loadPDF(pdf)) {
-            page = new PDFRenderer(document).renderImageWithDPI(0, 300, ImageType.GRAY);
+        return decodeFirstPage(pdf, 300, ImageType.GRAY);
+    }
+
+    private Result decodeFirstPage(byte[] pdf, float dpi, ImageType imageType) throws Exception {
+        return decodeFirstPage(pdf, dpi, imageType, 1f);
+    }
+
+    private Result decodeFirstPage(byte[] pdf, float dpi, ImageType imageType, float widthShare) throws Exception {
+        return PdfBarcodes.decode(pdf, 0, dpi, imageType, widthShare);
+    }
+
+    private Result decodePage(byte[] pdf, int pageIndex, float dpi, ImageType imageType, float widthShare)
+            throws Exception {
+        return PdfBarcodes.decode(pdf, pageIndex, dpi, imageType, widthShare);
+    }
+
+    private PathologySlide slideWithStain(int id, String stainId) {
+        PathologySlide slide = new PathologySlide();
+        slide.setId(id);
+        slide.setSlideNumber(id);
+        slide.setBlockId(10);
+        slide.setStainId(stainId);
+        return slide;
+    }
+
+    private List<String> fieldValues(Label label) {
+        List<String> values = new ArrayList<>();
+        for (LabelField field : label.getAboveFields()) {
+            values.add(field.getValue());
         }
-        BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(page)));
-        return new MultiFormatReader().decode(bitmap, Map.of(DecodeHintType.TRY_HARDER, Boolean.TRUE));
+        return values;
     }
 
     @SuppressWarnings("unchecked")
@@ -397,4 +529,218 @@ public class BarcodeLabelMakerTest {
         }
         return collectedFields;
     }
+
+    @Test
+    public void renderer_rejectsExcessiveQuantityBeforeProducingPartialPdf() {
+        Label valid = new BlankLabel("VALID");
+        Label invalid = new BlankLabel("INVALID");
+        invalid.setNumLabels(101);
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(new ArrayList<>(List.of(valid, invalid)));
+        maker.setOverride("TRUE");
+        assertThrows(LabelQuantityRefusedException.class, maker::createLabelsAsStream);
+        assertThrows(LabelQuantityRefusedException.class, maker::createLabelsAsStreamWithMaximumPrints);
+    }
+
+    @Test
+    public void preprint_rejectsEmptyOrExcessiveJobsBeforeAllocatingAccessionNumbers() {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker();
+        assertThrows(LabelQuantityRefusedException.class,
+                () -> maker.generatePrePrintLabels(0, 1, 1, "Test", List.of(), ""));
+        assertThrows(LabelQuantityRefusedException.class,
+                () -> maker.generatePrePrintLabels(1, 0, 0, "Test", List.of(), ""));
+        assertThrows(LabelQuantityRefusedException.class,
+                () -> maker.generatePrePrintLabels(Integer.MAX_VALUE, 1, 1, "Test", List.of(), ""));
+        assertTrue(maker.getLabels().isEmpty());
+    }
+
+    @Test
+    public void renderer_printsConfiguredMaximumWithCorrectContent() throws Exception {
+        when(configurationProperties.getPropertyValue(Property.MAX_REQUEST_LABEL_QUANTITY)).thenReturn("12");
+        Label label = new BlankLabel("CAP-12");
+        label.setNumLabels(12);
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(new ArrayList<>(List.of(label)));
+        byte[] pdf = maker.createLabelsAsStream().toByteArray();
+        assertEquals(12, PdfText.pageCount(pdf));
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(doc).contains("CAP-12"));
+        }
+    }
+
+    @Test
+    public void renderer_enforcesTotalAcrossLabelDefinitions() throws Exception {
+        when(configurationProperties.getPropertyValue(Property.MAX_REQUEST_LABEL_TOTAL)).thenReturn("12");
+        Label first = new BlankLabel("FIRST");
+        first.setNumLabels(6);
+        Label second = new BlankLabel("SECOND");
+        second.setNumLabels(6);
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(new ArrayList<>(List.of(first, second)));
+        assertEquals(12, PdfText.pageCount(maker.createLabelsAsStream().toByteArray()));
+        second.setNumLabels(7);
+        assertThrows(LabelQuantityRefusedException.class, maker::createLabelsAsStream);
+        assertThrows(LabelQuantityRefusedException.class, maker::createLabelsAsStreamWithMaximumPrints);
+    }
+
+    @Test
+    public void renderer_printsAPresetLabelOnAPageOfThePresetsSize() throws Exception {
+        assertPageIsMillimetres(presetLabel(76, 25, "DEV01260000000000001"), 76, 25);
+        assertPageIsMillimetres(presetLabel(40, 15, "DEV01260000000000001"), 40, 15);
+    }
+
+    @Test
+    public void renderer_aShortLabNumberScansOnASmallLabelOnA203DpiPrinter() throws Exception {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(
+                new ArrayList<>(List.of(presetLabel(40, 15, "26CPHL000024.1"))));
+
+        Result decoded = decodeFirstPage(maker.createLabelsAsStream().toByteArray(), 203, ImageType.BINARY);
+
+        assertEquals(BarcodeFormat.CODE_128, decoded.getBarcodeFormat());
+        assertEquals("26CPHL000024.1", decoded.getText());
+    }
+
+    @Test
+    public void renderer_printsEachPresetLabelInItsOwnSymbologyInOnePdf() throws Exception {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(
+                new ArrayList<>(List.of(presetLabel(76, 25, "DEV01260000000000010", "CODE_128"),
+                        presetLabel(40, 15, "DEV01260000000000010.1", "QR"),
+                        presetLabel(40, 15, "DEV01260000000000010.1", "DATAMATRIX"))));
+
+        byte[] pdf = maker.createLabelsAsStream().toByteArray();
+
+        assertEquals(BarcodeFormat.CODE_128, decodePage(pdf, 0, 300, ImageType.GRAY, 1f).getBarcodeFormat());
+        assertEquals(BarcodeFormat.QR_CODE, decodePage(pdf, 1, 300, ImageType.GRAY, 0.4f).getBarcodeFormat());
+        assertEquals(BarcodeFormat.DATA_MATRIX, decodePage(pdf, 2, 300, ImageType.GRAY, 0.4f).getBarcodeFormat());
+    }
+
+    @Test
+    public void renderer_aDataMatrixLabelPrintsADataMatrixCode() throws Exception {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(
+                new ArrayList<>(List.of(presetLabel(76, 25, "DEV01260000000000001.1", "DATAMATRIX"))));
+
+        byte[] pdf = maker.createLabelsAsStream().toByteArray();
+        Result decoded = decodeFirstPage(pdf, 300, ImageType.GRAY, 0.4f);
+
+        assertEquals(BarcodeFormat.DATA_MATRIX, decoded.getBarcodeFormat());
+        assertEquals("DEV01260000000000001.1", decoded.getText());
+        assertTrue("the symbol keeps a white border from the label's top edge", firstDarkRowMm(pdf, 0.4f) > 1f);
+    }
+
+    private static float firstDarkRowMm(byte[] pdf, float widthShare) throws Exception {
+        float dpi = 300;
+        BufferedImage page;
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            page = new PDFRenderer(document).renderImageWithDPI(0, dpi, ImageType.BINARY);
+        }
+        for (int y = 0; y < page.getHeight(); y++) {
+            for (int x = 0; x < page.getWidth() * widthShare; x++) {
+                if (isDark(page, x, y)) {
+                    return y * 25.4f / dpi;
+                }
+            }
+        }
+        return Float.MAX_VALUE;
+    }
+
+    @Test
+    public void renderer_aLongLabNumberScansOnASmallLabelAsA2DCodeOnA203DpiPrinter() throws Exception {
+        for (String type : List.of("QR", "DATAMATRIX")) {
+            BarcodeLabelMaker maker = new BarcodeLabelMaker(
+                    new ArrayList<>(List.of(presetLabel(40, 15, "DEV01260000000000001.1", type))));
+
+            Result decoded = decodeFirstPage(maker.createLabelsAsStream().toByteArray(), 203, ImageType.BINARY, 0.4f);
+
+            assertEquals(type + " on a 40 x 15 mm label", "DEV01260000000000001.1", decoded.getText());
+        }
+    }
+
+    @Test
+    public void narrowestCode128Bar_isTheBarWidthOnThePrintedLabel() throws Exception {
+        SnapshotLabel label = presetLabel(40, 15, "DEV01260000000000001.1");
+        byte[] pdf = new BarcodeLabelMaker(new ArrayList<>(List.of(label))).createLabelsAsStream().toByteArray();
+
+        float measured = PdfBarcodes.barSpanMm(pdf) / code128Modules("DEV01260000000000001.1");
+
+        assertEquals(measured, BarcodeLabelMaker.narrowestCode128BarMm(label), measured * 0.02f);
+        assertTrue("a 22-character lab number on 40 mm prints bars under 0.2 mm",
+                BarcodeLabelMaker.narrowestCode128BarMm(label) < 0.2f);
+        assertEquals(BarcodeLabelMaker.narrowestCode128BarMm(label) * 76 / 40,
+                BarcodeLabelMaker.narrowestCode128BarMm(presetLabel(76, 25, "DEV01260000000000001.1")), 0.001f);
+    }
+
+    @Test
+    public void narrowestCode128Bar_isUnknownForALabelWithoutAPrintSize() {
+        assertEquals(null, BarcodeLabelMaker.narrowestCode128BarMm(new BlankLabel("PLAIN")));
+    }
+
+    private static int code128Modules(String code) {
+        Barcode128 barcode = new Barcode128();
+        barcode.setCode(code);
+        barcode.setFont(null);
+        barcode.setX(1);
+        return Math.round(barcode.getBarcodeSize().getWidth());
+    }
+
+    private static boolean isDark(BufferedImage image, int x, int y) {
+        return (image.getRGB(x, y) & 0xFF) < 128;
+    }
+
+    @Test
+    public void renderer_aLabelWithoutAPrintSizeKeepsItsLayoutPage() throws Exception {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(new ArrayList<>(List.of(new BlankLabel("PLAIN"))));
+
+        byte[] pdf = maker.createLabelsAsStream().toByteArray();
+
+        assertEquals(350f, PdfText.pageWidth(pdf, 1), 0.5f);
+    }
+
+    private static SnapshotLabel presetLabel(int widthMm, int heightMm, String labNo) {
+        return presetLabel(widthMm, heightMm, labNo, "CODE_128");
+    }
+
+    private static SnapshotLabel presetLabel(int widthMm, int heightMm, String labNo, String barcodeType) {
+        PresetSnapshotDto snapshot = new PresetSnapshotDto();
+        PresetSnapshotDto.PresetSnapshotPreset preset = new PresetSnapshotDto.PresetSnapshotPreset();
+        preset.setWidthMm(widthMm);
+        preset.setHeightMm(heightMm);
+        preset.setBarcodeType(barcodeType);
+        snapshot.setPreset(preset);
+        snapshot.setFields(List.of());
+        return new SnapshotLabel(snapshot, labNo);
+    }
+
+    private static void assertPageIsMillimetres(Label label, float widthMm, float heightMm) throws Exception {
+        byte[] pdf = new BarcodeLabelMaker(new ArrayList<>(List.of(label))).createLabelsAsStream().toByteArray();
+        assertEquals("page width of a " + widthMm + " mm label", widthMm * 72f / 25.4f, PdfText.pageWidth(pdf, 1),
+                0.5f);
+        assertEquals("page height of a " + heightMm + " mm label", heightMm * 72f / 25.4f, PdfText.pageHeight(pdf, 1),
+                0.5f);
+    }
+
+    @Test
+    public void preprint_rejectsMultipliedTotalWithoutIntegerOverflow() {
+        when(configurationProperties.getPropertyValue(Property.MAX_REQUEST_LABEL_QUANTITY))
+                .thenReturn(Integer.toString(Integer.MAX_VALUE));
+        BarcodeLabelMaker maker = new BarcodeLabelMaker();
+        LabelQuantityRefusedException ex = assertThrows(LabelQuantityRefusedException.class,
+                () -> maker.generatePrePrintLabels(65536, 65536, 0, "Test", List.of(), ""));
+        assertEquals(LabelQuantityRefusedException.JOB_TOO_LARGE, ex.getMessageKey());
+        assertTrue(maker.getLabels().isEmpty());
+    }
+
+    @Test
+    public void preprint_allowsOneUnusedLabelKindAndPreservesAccessionPerSet() throws Exception {
+        AccessionNumberValidatorFactory factory = org.mockito.Mockito.mock(AccessionNumberValidatorFactory.class);
+        IAccessionNumberGenerator generator = org.mockito.Mockito.mock(IAccessionNumberGenerator.class);
+        when(beanFactory.getBean(AccessionNumberValidatorFactory.class)).thenReturn(factory);
+        when(factory.getGenerator(AccessionFormat.MAIN)).thenReturn(generator);
+        when(generator.getNextAvailableAccessionNumber("", true)).thenReturn("PRE-001", "PRE-002");
+        BarcodeLabelMaker maker = new BarcodeLabelMaker();
+        maker.generatePrePrintLabels(2, 2, 0, "Test facility", List.of(), "");
+        byte[] pdf = maker.createLabelsAsStream().toByteArray();
+        assertEquals(4, PdfText.pageCount(pdf));
+        String text = PdfText.of(pdf);
+        assertTrue(text.contains("PRE-001"));
+        assertTrue(text.contains("PRE-002"));
+        org.mockito.Mockito.verify(generator, org.mockito.Mockito.times(2)).getNextAvailableAccessionNumber("", true);
+    }
+
 }

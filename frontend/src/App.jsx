@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import { IntlProvider } from "react-intl";
+import { Loading } from "@carbon/react";
 import {
   Route,
   Redirect,
@@ -7,13 +8,16 @@ import {
   Switch,
 } from "react-router-dom";
 import RedirectOldUI from "./RedirectOldUI";
+import ModuleRoutes from "./modules/ModuleRoutes";
 import UserSessionDetailsContext from "./UserSessionDetailsContext";
+import FacilityAutoLocation from "./components/admin/generalConfig/facilityLocation/FacilityAutoLocation";
 import { Admin } from "./components";
 import ChangePassword from "./components/ChangePassword";
 import Home from "./components/Home";
 import Layout from "./components/layout/Layout";
 import StorageManagementPage from "./components/storage/StorageManagementPage";
 import AlertsDashboard from "./components/alerts/AlertsDashboard";
+import ManagementDashboard from "./components/dashboards/management/ManagementDashboard";
 import EQAProgramManagement from "./components/eqa/EQAProgram/ProgramManagement";
 import MyCyclesPage from "./components/eqa/MyCycles/MyCyclesPage";
 import ProviderSchemeList from "./components/eqa/Provider/ProviderSchemeList";
@@ -65,6 +69,9 @@ const AnalyzersPage = lazyWithRetry(() => import("./pages/AnalyzersPage"));
 const AnalyzerTypesPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypesPage"),
 );
+const AnalyzerTypeDraftPage = lazyWithRetry(
+  () => import("./pages/AnalyzerTypeDraftPage"),
+);
 const AnalyzerTypeMappingPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypeMappingPage"),
 );
@@ -92,7 +99,7 @@ import {
 import { getFromOpenElisServer } from "./components/utils/Utils";
 import { loadLabClock } from "./components/utils/labClock";
 import { loadAndApplyBranding } from "./components/utils/BrandingUtils";
-import { resolveMessagesForLocale } from "./languages";
+import useLocaleMessages from "./languages/useLocaleMessages";
 import {
   getMicrobiologyCaseUrl,
   getMicrobiologyWorklistUrl,
@@ -111,7 +118,8 @@ import PatientMerge from "./components/patient/PatientMerge";
 import Aliquot from "./components/sample/Aliquot";
 import Workplan from "./components/workplan/Workplan";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
-import AddOrder from "./components/addOrder/Index";
+import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
+import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
 import ModifyOrder from "./components/modifyOrder/ModifyOrder";
 import RoutineReports from "./components/reports/Routine";
@@ -122,6 +130,7 @@ import ReportingRoute from "./components/reports/CustomDataExport/ReportingRoute
 import { REPORTING_ROUTE_PATHS } from "./components/reports/CustomDataExport/routes";
 import VectorSurveillanceReport from "./components/reports/vectorSurveillance/Index";
 import StudyValidation from "./components/validation/Index";
+import { LegacyAnalyzerResultsRedirect } from "./components/analyserResults/analyzerResultsRoutes.jsx";
 const AnalyserResultIndex = lazyWithRetry(
   () => import("./components/analyserResults/Index"),
 );
@@ -177,9 +186,11 @@ const GenericSampleResults = lazyWithRetry(
 
 import ShipmentSettings from "./components/shipment/ShipmentSettings";
 import RouteErrorBoundary from "./components/common/RouteErrorBoundary";
+import HelpViewer from "./components/help/HelpViewer";
 import {
   OrderProvider,
   OrderDashboard,
+  OrderEntryStep,
   ClinicalOrderEnter,
   EnvironmentalOrderEnter,
   VectorOrderEnter,
@@ -223,13 +234,16 @@ export default function App() {
   // The stored preference, or the browser's full tag (region kept: fr-MG
   // resolves to its own bundle, not just fr). The resolver accepts either
   // spelling (fr_MG / fr-MG) and always returns usable messages, so a stale
-  // stored value can never break startup.
-  const initial = resolveMessagesForLocale(
-    localStorage.getItem("locale") || navigator.language,
-  );
-
-  const [locale, setLocale] = useState(initial.code);
-  const [messages, setMessages] = useState(initial.messages);
+  // stored value can never break startup. A locale's bundle is its own chunk,
+  // downloaded next to the session check on the first render with that
+  // locale; the page renders once it is here, with English alone if it never
+  // comes.
+  const {
+    code: locale,
+    messages,
+    ready: messagesReady,
+    switchLocale,
+  } = useLocaleMessages(localStorage.getItem("locale") || navigator.language);
 
   const [userSessionDetails, setUserSessionDetails] = useState({});
   const [errorLoadingSessionDetails, setErrorLoadingSessionDetails] =
@@ -384,10 +398,11 @@ export default function App() {
     // underscore or hyphen, any casing. Resolve it to the canonical code and
     // the best bundle (exact, then base language, then English) so a
     // configured locale like fr_MG lands on its own translations.
-    const resolved = resolveMessagesForLocale(lang);
-    setLocale(resolved.code);
-    setMessages(resolved.messages);
-    localStorage.setItem("locale", resolved.code);
+    // The bundle downloads first, so the page never shows the old language's
+    // strings under the new locale while it is on its way; the hook stores
+    // the locale before the page renders in it, and a switch overtaken by a
+    // later one applies nothing and stores nothing.
+    switchLocale(lang);
   };
 
   const changeLanguageBackend = async (lang) => {
@@ -433,11 +448,6 @@ export default function App() {
     messageKey: "errorBoundary.route.resultsSearch.message",
   };
 
-  const routeErrorSamplePatientEntry = {
-    titleKey: "errorBoundary.route.samplePatientEntry.title",
-    messageKey: "errorBoundary.route.samplePatientEntry.message",
-  };
-
   const routeErrorModifyOrder = {
     titleKey: "errorBoundary.route.modifyOrder.title",
     messageKey: "errorBoundary.route.modifyOrder.message",
@@ -458,6 +468,10 @@ export default function App() {
     messageKey: "errorBoundary.route.analyzerResults.message",
   };
 
+  if (!messagesReady) {
+    return <Loading />;
+  }
+
   return (
     <IntlProvider
       locale={locale}
@@ -475,6 +489,7 @@ export default function App() {
         }}
       >
         <>
+          <FacilityAutoLocation />
           <Router>
             <Layout onChangeLanguage={onChangeLanguage}>
               <Switch>
@@ -485,6 +500,11 @@ export default function App() {
                   render={() => <ChangePassword />}
                 />
                 <Route path="/landing" exact render={() => <LandingPage />} />
+                <SecureRoute
+                  path="/help/:slug?"
+                  render={() => <HelpViewer />}
+                  role=""
+                />
                 <SecureRoute path="/" exact render={() => <Home />} role="" />
                 <SecureRoute
                   path="/Dashboard"
@@ -696,15 +716,10 @@ export default function App() {
                   )}
                   role={[Roles.RECEPTION, Roles.GLOBAL_ADMIN]}
                 />
-                <SecureRoute
+                <Route
                   path="/SamplePatientEntry"
                   exact
-                  render={() => (
-                    <RouteErrorBoundary {...routeErrorSamplePatientEntry}>
-                      <AddOrder />
-                    </RouteErrorBoundary>
-                  )}
-                  role={Roles.RECEPTION}
+                  component={LegacyOrderEntryRedirect}
                 />
                 {/* Clinical Order Workflow */}
                 <Route
@@ -723,7 +738,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <ClinicalOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <ClinicalOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -776,7 +793,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <EnvironmentalOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <EnvironmentalOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -814,7 +833,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <VectorOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <VectorOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -943,7 +964,14 @@ export default function App() {
                   path="/Alerts"
                   exact
                   render={() => <AlertsDashboard />}
-                  role={[Roles.RECEPTION, Roles.RESULTS]}
+                  role={[Roles.GLOBAL_ADMIN, Roles.RECEPTION, Roles.RESULTS]}
+                />
+                <SecureRoute
+                  path="/dashboards/management"
+                  exact
+                  render={() => <ManagementDashboard />}
+                  permission="dashboards.view.management"
+                  role={Roles.GLOBAL_ADMIN}
                 />
                 {/* QA v0.5 IA rehome (OGC-691): EQA and QC pages moved under
                     /qa/*. Kept so bookmarks and anything still linking an old
@@ -1471,6 +1499,18 @@ export default function App() {
                   role={ANALYZER_SETUP_ROLES}
                 />
                 <SecureRoute
+                  path="/analyzers/types/drafts/:draftId"
+                  exact
+                  render={() => (
+                    <RouteErrorBoundary {...routeErrorAnalyzers}>
+                      <Suspense fallback={null}>
+                        <AnalyzerTypeDraftPage />
+                      </Suspense>
+                    </RouteErrorBoundary>
+                  )}
+                  role={ANALYZER_SETUP_ROLES}
+                />
+                <SecureRoute
                   path="/analyzers/types/:profileId/mapping"
                   exact
                   component={() => (
@@ -1619,6 +1659,12 @@ export default function App() {
                   path="/Workplan"
                   exact
                   component={() => <BatchWorkplan />}
+                  role={Roles.RESULTS}
+                />
+                <SecureRoute
+                  path="/Workplan/batch/:id/print"
+                  exact
+                  component={() => <BatchWorkplanPrint />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
@@ -1796,7 +1842,10 @@ export default function App() {
                   role={Roles.VALIDATION}
                 />
                 <SecureRoute
-                  path="/AnalyzerResults"
+                  path={[
+                    "/analyzers/import-issues",
+                    "/analyzers/:analyzerId/results",
+                  ]}
                   exact
                   render={() => (
                     <RouteErrorBoundary {...routeErrorAnalyzerResults}>
@@ -1807,6 +1856,14 @@ export default function App() {
                   )}
                   role={ANALYZER_RESULTS_ROLES}
                 />
+                <SecureRoute
+                  path="/AnalyzerResults"
+                  exact
+                  render={() => <LegacyAnalyzerResultsRedirect />}
+                  role={ANALYZER_RESULTS_ROLES}
+                />
+                {/* Pages of installed modules, /m/<module id>/..., before the catch-all */}
+                <Route path="/m/:moduleId" render={() => <ModuleRoutes />} />
                 <Route path="*" render={() => <RedirectOldUI />} />
               </Switch>
             </Layout>

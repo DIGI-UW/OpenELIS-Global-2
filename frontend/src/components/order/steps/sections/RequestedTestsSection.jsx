@@ -19,6 +19,8 @@ import { Checkmark } from "@carbon/icons-react";
 import { getFromOpenElisServer } from "../../../utils/Utils";
 import TestAssignmentModal from "./TestAssignmentModal";
 import TestedElsewhereFields from "./TestedElsewhereFields";
+import { sampleObject } from "../../OrderContext";
+import { currentLocalTime, todayLocalIso } from "../../dateUtils";
 import {
   listTestedElsewhere,
   markTestedElsewhere,
@@ -27,6 +29,31 @@ import {
 
 const compatibilityMapKey = (id, isPanel) =>
   `${isPanel ? "panel" : "test"}-${id}`;
+
+/**
+ * The tests a panel runs on one sample type, read from that type's
+ * sample-type-tests answer (whose panels list only the member tests the type
+ * carries). Falls back to the panel's own test ids when the answer does not
+ * list the panel, keeping only the tests the type carries.
+ */
+export const panelTestsForType = (response, panel) => {
+  const typeTests = response?.tests || [];
+  const typePanel = (response?.panels || []).find(
+    (candidate) => String(candidate.id) === String(panel.id),
+  );
+  const ids = (typePanel?.testIds || panel.testIds || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const tests = [];
+  ids.forEach((id) => {
+    const test = typeTests.find((candidate) => String(candidate.id) === id);
+    if (test && !tests.some((added) => added.id === test.id)) {
+      tests.push({ id: test.id, name: test.name });
+    }
+  });
+  return { testIds: tests.map((test) => test.id).join(","), tests };
+};
 
 export const getAssignableSamplesOfType = (samples = [], sampleTypeId) =>
   samples
@@ -269,50 +296,70 @@ const RequestedTestsSection = ({
     [isReadOnly],
   );
 
-  // Handle modal assignment
-  const handleAssign = (sampleIndex, createNew) => {
+  const [assignError, setAssignError] = useState("");
+
+  /**
+   * Puts a requested test or panel on a sample. A panel goes on with the
+   * tests it runs on that sample type, the same tests the Enter step adds
+   * when the panel is ticked there; the panel alone orders nothing, so a
+   * panel whose tests cannot be found for the type is not placed and the
+   * user is told why.
+   */
+  const placeOnSample = (item, sampleType, sampleIndex, createNew, members) => {
+    const panel = item.isPanel
+      ? { id: item.id, name: item.name, testIds: members.testIds }
+      : null;
     if (createNew) {
-      // Create a new sample with this sample type and test
-      const newSample = {
-        index: samples.length,
-        sampleRejected: false,
-        rejectionReason: "",
-        sampleTypeId: selectedSampleType.id,
-        sampleTypeName: selectedSampleType.name,
-        sampleXML: null,
-        panels: selectedTest.isPanel
-          ? [{ id: selectedTest.id, name: selectedTest.name }]
-          : [],
-        tests: selectedTest.isPanel
-          ? []
-          : [{ id: selectedTest.id, name: selectedTest.name }],
-        requestReferralEnabled: false,
-        referralItems: [],
-        quantity: "",
-        quantityUnit: "mL",
-        collectionConditions: "",
-        collectionDate: "",
-        collectionTime: "",
-        collectorId: "",
-        receivedDate: "",
-        receivedTime: "",
-        receivedBy: "",
-        hasNCE: false,
-        nceId: "",
-      };
-      setSamples([...samples, newSample]);
+      setSamples((previous) => [
+        ...previous,
+        {
+          ...sampleObject,
+          index: previous.length,
+          sampleTypeId: sampleType.id,
+          sampleTypeName: sampleType.name,
+          receivedDate: todayLocalIso(),
+          receivedTime: currentLocalTime(),
+          panels: panel ? [panel] : [],
+          tests: panel ? members.tests : [{ id: item.id, name: item.name }],
+        },
+      ]);
+    } else if (panel) {
+      assignTestToSample(item.id, item.name, true, sampleIndex, {
+        panel,
+        tests: members.tests,
+      });
     } else {
-      // Add test to existing sample
-      assignTestToSample(
-        selectedTest.id,
-        selectedTest.name,
-        selectedTest.isPanel,
-        sampleIndex,
-      );
+      assignTestToSample(item.id, item.name, false, sampleIndex);
     }
+  };
+
+  const handleAssign = (sampleIndex, createNew) => {
+    const item = selectedTest;
+    const sampleType = selectedSampleType;
     setIsModalOpen(false);
     setSelectedTest(null);
     setSelectedSampleType(null);
+    setAssignError("");
+    if (!item.isPanel) {
+      placeOnSample(item, sampleType, sampleIndex, createNew);
+      return;
+    }
+    getFromOpenElisServer(
+      `/rest/sample-type-tests?sampleType=${sampleType.id}`,
+      (response) => {
+        const members = panelTestsForType(response, item);
+        if (members.tests.length === 0) {
+          setAssignError(
+            intl.formatMessage(
+              { id: "collect.assign.panelTestsUnavailable" },
+              { panel: item.name, sampleType: sampleType.name },
+            ),
+          );
+          return;
+        }
+        placeOnSample(item, sampleType, sampleIndex, createNew, members);
+      },
+    );
   };
 
   // Get existing samples of a specific sample type
@@ -371,8 +418,12 @@ const RequestedTestsSection = ({
               </span>
               {item.isPanel && item.testIds && (
                 <span className="panel-test-count">
-                  ({item.testIds.split(",").length}{" "}
-                  <FormattedMessage id="label.tests" defaultMessage="tests" />)
+                  (
+                  <FormattedMessage
+                    id="collect.panel.testCount"
+                    values={{ count: item.testIds.split(",").length }}
+                  />
+                  )
                 </span>
               )}
               {mark && (
@@ -562,6 +613,16 @@ const RequestedTestsSection = ({
           data-testid="tested-elsewhere-error"
         />
       )}
+      {assignError && (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          title=""
+          subtitle={assignError}
+          onCloseButtonClick={() => setAssignError("")}
+          data-testid="assign-error"
+        />
+      )}
       <DataTable rows={rows} headers={headers} size="lg">
         {({ rows, headers, getTableProps, getHeaderProps, getRowProps }) => (
           <Table {...getTableProps()}>
@@ -586,38 +647,6 @@ const RequestedTestsSection = ({
           </Table>
         )}
       </DataTable>
-
-      {/* Example multi-sample assignment note */}
-      <div className="multi-sample-example">
-        <h6>
-          <FormattedMessage
-            id="collect.multiSampleExample.title"
-            defaultMessage="Example: Multi-Sample Assignment"
-          />
-        </h6>
-        <p>
-          <FormattedMessage
-            id="collect.multiSampleExample.description"
-            defaultMessage="A test or panel can be assigned to multiple samples. The 'Sample Assignment(s)' column reflects all assignments."
-          />
-        </p>
-        <div className="example-tags">
-          <Tag type="purple" size="sm">
-            <Checkmark size={12} /> Plasma (Sample 1)
-          </Tag>
-          <span className="plus-sign">+</span>
-          <Tag type="purple" size="sm">
-            <Checkmark size={12} /> Plasma (Sample 2)
-          </Tag>
-          <span className="equals-sign">=</span>
-          <span className="example-text">
-            <FormattedMessage
-              id="collect.multiSampleExample.result"
-              defaultMessage="same test on two separate Plasma draws"
-            />
-          </span>
-        </div>
-      </div>
 
       {/* Assignment Modal */}
       <TestAssignmentModal

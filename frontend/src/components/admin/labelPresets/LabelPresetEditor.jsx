@@ -21,6 +21,7 @@ import {
   TextInput,
 } from "@carbon/react";
 import {
+  getFromOpenElisServer,
   postToOpenElisServerFullResponse,
   putToOpenElisServerFullResponse,
 } from "../../utils/Utils";
@@ -39,6 +40,9 @@ const EMPTY_FORM = {
   heightMm: 20,
   widthMm: 40,
   barcodeType: "CODE_128",
+  printsPerContainer: false,
+  defaultPerContainer: 0,
+  maxPerContainer: 10,
   printsPerOrder: false,
   printsPerSample: true,
   defaultPerOrder: 0,
@@ -47,6 +51,51 @@ const EMPTY_FORM = {
   maxPerSample: 10,
   isActive: true,
   fields: normalizeFields([]),
+};
+
+/**
+ * A bar width to two decimals, rounded down: the warning only shows bars under
+ * the minimum, and 0.247 mm rounded to 0.25 would read as meeting a 0.25 mm one.
+ */
+const barWidthShown = (mm) => Math.floor(mm * 100 + 1e-9) / 100;
+
+/** A label size the editor accepts: whole millimetres from 5 to 200. */
+const isLabelMm = (mm) => Number.isInteger(mm) && mm >= 5 && mm <= 200;
+
+/**
+ * The server's Code 128 measurement at a path (OGC-1445), or null while there
+ * is no path, the answer is pending or belongs to an earlier path, or the
+ * request failed: a check that cannot run hides its warning and never blocks
+ * the save.
+ */
+const useCode128Fit = (path) => {
+  const [answer, setAnswer] = useState(null);
+  useEffect(() => {
+    if (!path) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      getFromOpenElisServer(
+        path,
+        (fit) => {
+          if (
+            !controller.signal.aborted &&
+            typeof fit?.fits === "boolean" &&
+            typeof fit?.code === "string"
+          ) {
+            setAnswer({ path, fit });
+          }
+        },
+        controller.signal,
+      );
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [path]);
+  return path && answer?.path === path ? answer.fit : null;
 };
 
 function LabelPresetEditor({ preset, onClose }) {
@@ -65,6 +114,9 @@ function LabelPresetEditor({ preset, onClose }) {
         heightMm: preset.heightMm ?? 20,
         widthMm: preset.widthMm ?? 40,
         barcodeType: preset.barcodeType ?? "CODE_128",
+        printsPerContainer: preset.printsPerContainer ?? false,
+        defaultPerContainer: preset.defaultPerContainer ?? 0,
+        maxPerContainer: preset.maxPerContainer ?? 10,
         printsPerOrder: preset.printsPerOrder ?? false,
         printsPerSample: preset.printsPerSample ?? true,
         defaultPerOrder: preset.defaultPerOrder ?? 0,
@@ -80,6 +132,26 @@ function LabelPresetEditor({ preset, onClose }) {
     setErrors({});
     setApiError(null);
   }, [preset]);
+
+  const widthToCheck = Number(form.widthMm);
+  const heightToCheck = Number(form.heightMm);
+  const checksCode128 =
+    form.barcodeType === "CODE_128" && isLabelMm(widthToCheck);
+  const code128Fit = useCode128Fit(
+    checksCode128 && (form.printsPerOrder || form.printsPerSample)
+      ? `/api/labelPresets/code128Fit?widthMm=${widthToCheck}&perSample=${form.printsPerSample}`
+      : null,
+  );
+  const containerFit = useCode128Fit(
+    checksCode128 && form.printsPerContainer && isLabelMm(heightToCheck)
+      ? `/api/labelPresets/containerCode128Fit?widthMm=${widthToCheck}&heightMm=${heightToCheck}`
+      : null,
+  );
+  const formatMm = (mm) =>
+    intl.formatNumber(mm, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
 
   const setField = (name, value) => {
     setForm((prev) => ({ ...prev, [name]: value }));
@@ -112,7 +184,11 @@ function LabelPresetEditor({ preset, onClose }) {
         id: "admin.labelPresets.validation.barcodeType.required",
       });
     }
-    if (!form.printsPerOrder && !form.printsPerSample) {
+    if (
+      !form.printsPerOrder &&
+      !form.printsPerSample &&
+      !form.printsPerContainer
+    ) {
       errs.scope = intl.formatMessage({
         id: "admin.labelPresets.validation.scope.required",
       });
@@ -120,6 +196,14 @@ function LabelPresetEditor({ preset, onClose }) {
     if (form.printsPerOrder && form.maxPerOrder < form.defaultPerOrder) {
       errs.maxPerOrder = intl.formatMessage({
         id: "admin.labelPresets.validation.max.lte",
+      });
+    }
+    if (
+      form.defaultPerContainer < 0 ||
+      form.maxPerContainer < form.defaultPerContainer
+    ) {
+      errs.maxPerContainer = intl.formatMessage({
+        id: "admin.labelPresets.validation.maxPerContainer",
       });
     }
     if (form.printsPerSample && form.maxPerSample < form.defaultPerSample) {
@@ -175,10 +259,10 @@ function LabelPresetEditor({ preset, onClose }) {
       }
       response.text().then((text) => {
         if (response.status === 422) {
-          let body = null;
+          let body;
           try {
             body = JSON.parse(text);
-          } catch (e) {
+          } catch {
             body = null;
           }
           applyServerFieldErrors(body);
@@ -319,6 +403,44 @@ function LabelPresetEditor({ preset, onClose }) {
                 {errors.barcodeType}
               </p>
             )}
+            {code128Fit && !code128Fit.fits && (
+              <InlineNotification
+                kind="warning"
+                lowContrast
+                hideCloseButton
+                role="status"
+                title={intl.formatMessage(
+                  { id: "admin.labelPresets.barcode.tooNarrow" },
+                  {
+                    width: widthToCheck,
+                    labNumber: code128Fit.code,
+                    bar: formatMm(barWidthShown(code128Fit.barWidthMm)),
+                    minimumBar: formatMm(code128Fit.minimumBarWidthMm),
+                    minimumWidth: code128Fit.minimumWidthMm,
+                  },
+                )}
+                data-testid="label-barcode-width-hint"
+              />
+            )}
+            {containerFit && !containerFit.fits && (
+              <InlineNotification
+                kind="warning"
+                lowContrast
+                hideCloseButton
+                role="status"
+                title={intl.formatMessage(
+                  { id: "admin.labelPresets.barcode.containerTooNarrow" },
+                  {
+                    length: containerFit.code.length,
+                    width: widthToCheck,
+                    height: heightToCheck,
+                    bar: formatMm(barWidthShown(containerFit.barWidthMm)),
+                    minimumBar: formatMm(containerFit.minimumBarWidthMm),
+                  },
+                )}
+                data-testid="label-container-barcode-hint"
+              />
+            )}
           </Section>
 
           {/* Section 4: Print Scope & Quantities */}
@@ -418,6 +540,50 @@ function LabelPresetEditor({ preset, onClose }) {
                           }
                           invalid={!!errors.maxPerSample}
                           invalidText={errors.maxPerSample}
+                        />
+                      </Column>
+                    </Grid>
+                  )}
+                </FormGroup>
+                <FormGroup legendText="" style={{ marginTop: "1rem" }}>
+                  <Checkbox
+                    id="scope-container"
+                    labelText={intl.formatMessage({
+                      id: "admin.labelPresets.scope.container",
+                    })}
+                    checked={form.printsPerContainer}
+                    onChange={(_, { checked }) =>
+                      setField("printsPerContainer", checked)
+                    }
+                  />
+                  {form.printsPerContainer && (
+                    <Grid style={{ marginTop: "0.5rem" }}>
+                      <Column lg={4}>
+                        <NumberInput
+                          id="defaultPerContainer"
+                          label={intl.formatMessage({
+                            id: "admin.labelPresets.field.defaultPerContainer",
+                          })}
+                          value={form.defaultPerContainer}
+                          min={0}
+                          onChange={(e, { value }) =>
+                            setField("defaultPerContainer", value)
+                          }
+                        />
+                      </Column>
+                      <Column lg={4}>
+                        <NumberInput
+                          id="maxPerContainer"
+                          label={intl.formatMessage({
+                            id: "admin.labelPresets.field.maxPerContainer",
+                          })}
+                          value={form.maxPerContainer}
+                          min={0}
+                          onChange={(e, { value }) =>
+                            setField("maxPerContainer", value)
+                          }
+                          invalid={!!errors.maxPerContainer}
+                          invalidText={errors.maxPerContainer}
                         />
                       </Column>
                     </Grid>

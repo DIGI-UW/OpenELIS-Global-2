@@ -14,6 +14,7 @@ import {
   getAnalyzerMappingComponents,
   getAnalyzerMappingResultOptions,
   getAnalyzerMappingTests,
+  getAnalyzerTypeCatalog,
   getAnalyzerTypeDefaults,
   getAnalyzerTypeRevision,
   saveAnalyzerMapping,
@@ -27,6 +28,7 @@ vi.mock("../../../services/analyzerService", () => ({
   getAnalyzerMappingComponents: vi.fn(),
   getAnalyzerMappingResultOptions: vi.fn(),
   getAnalyzerMappingTests: vi.fn(),
+  getAnalyzerTypeCatalog: vi.fn(),
   getAnalyzerTypeDefaults: vi.fn(),
   getAnalyzerTypeRevision: vi.fn(),
   saveAnalyzerMapping: vi.fn(),
@@ -81,18 +83,20 @@ const mapping = {
       loinc: "46244-0",
       unit: null,
       resultType: "qualitative",
-      normalizedCoding: {
-        system: "urn:openelis:analyzer-test",
-        code: "SHARED",
-        display: "Shared normalized identity",
-      },
+      codings: [
+        {
+          system: "urn:openelis:analyzer-test",
+          code: "SHARED",
+          display: "Shared identity",
+        },
+      ],
       mappingState: "BOUND",
       testId: "9701",
       selectedTest: {
         id: "9701",
         name: "Rifampin Resistance",
         code: "RIF",
-        loincCodes: ["46244-0"],
+        codings: [{ system: "http://loinc.org", code: "46244-0" }],
       },
       suggestedTest: null,
       results: [
@@ -123,11 +127,13 @@ const mapping = {
       loinc: "94500-6",
       unit: null,
       resultType: "quantitative",
-      normalizedCoding: {
-        system: "urn:openelis:analyzer-test",
-        code: "SHARED",
-        display: "Shared normalized identity",
-      },
+      codings: [
+        {
+          system: "urn:openelis:analyzer-test",
+          code: "SHARED",
+          display: "Shared identity",
+        },
+      ],
       mappingState: "UNRESOLVED",
       testId: null,
       selectedTest: null,
@@ -135,7 +141,7 @@ const mapping = {
         id: "9702",
         name: "COVID-19 PCR",
         code: "COVID19",
-        loincCodes: ["94500-6"],
+        codings: [{ system: "http://loinc.org", code: "94500-6" }],
       },
       results: [],
     },
@@ -147,7 +153,6 @@ const mapping = {
       loinc: "94558-4",
       unit: null,
       resultType: "qualitative",
-      normalizedCoding: null,
       mappingState: "UNRESOLVED",
       unresolvedReason: "AMBIGUOUS",
       testId: null,
@@ -175,7 +180,7 @@ const catalogTests = [
     id: "9703",
     name: "Unconfigured qualitative test",
     code: "UNCONFIGURED",
-    loincCodes: ["94558-4"],
+    codings: [{ system: "http://loinc.org", code: "94558-4" }],
   },
 ];
 
@@ -206,12 +211,17 @@ const ReturnStateProbe = () => {
   );
 };
 
+// The editor opens on the rows that need mapping when there are any.
+const showAllRows = async () =>
+  userEvent.click(await screen.findByRole("tab", { name: /^All \(/ }));
+
 const renderEditor = (
   entry = "/analyzers/501/mapping?returnTo=%2FAnalyzerResults%3Fid%3D501",
+  localeMessages = messages,
 ) =>
   render(
     <MemoryRouter initialEntries={[entry]}>
-      <IntlProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={localeMessages}>
         <Route path="/analyzers/:analyzerId/mapping">
           <AnalyzerTypeMappingEditor />
           <LocationProbe />
@@ -294,18 +304,126 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
   });
 
+  it("pages distinct received readings without losing their evidence", async () => {
+    const row = {
+      ...mapping.tests[0],
+      receivedValues: Array.from({ length: 11 }, (_, index) => ({
+        rawValue: `raw-${index}`,
+        value: `value-${index}`,
+        kind: "TEXT",
+        unit: null,
+      })),
+    };
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({ ...mapping, tests: [row] }),
+    );
+    renderEditor(undefined, {
+      ...messages,
+      "pagination.item-range": "Éléments {min}–{max} sur {total}",
+      "pagination.page-range": "sur {total} pages",
+      "pagination.page-number": "Numéro de page",
+    });
+    const table = await screen.findByRole("table", {
+      name: "Received held results for RAW-A",
+    });
+    expect(table).toHaveTextContent("value-0");
+    expect(screen.getByText("Éléments 1–10 sur 11")).toBeVisible();
+    expect(screen.getByText("sur 2 pages")).toBeVisible();
+    expect(screen.getByLabelText("Numéro de page")).toHaveValue("1");
+    expect(table).not.toHaveTextContent("value-10");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(table).toHaveTextContent("value-10");
+    expect(screen.getByText("Éléments 11–11 sur 11")).toBeVisible();
+    expect(table).not.toHaveTextContent("value-0");
+  });
+
+  it("explains text delivered to a numeric test without asking for categorical options", async () => {
+    const row = {
+      ...mapping.tests[0],
+      resultType: "quantitative",
+      results: ["1.02", "1,4"].map((rawValue) => ({
+        rawValue,
+        mappingState: "UNRESOLVED",
+        observed: true,
+      })),
+      receivedValues: ["1.02", "1,4"].map((rawValue) => ({
+        rawValue,
+        value: rawValue,
+        kind: "TEXT",
+        unit: null,
+      })),
+    };
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({ ...mapping, tests: [row] }),
+    );
+    getAnalyzerMappingComponents.mockImplementation((_id, callback) =>
+      callback([{ id: "numeric", primary: true, resultType: "N" }]),
+    );
+    getAnalyzerMappingResultOptions.mockImplementation((_id, callback) =>
+      callback([]),
+    );
+    renderEditor();
+    expect(
+      await screen.findByText("Text answers cannot map to a numeric result"),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("link", {
+        name: "Add result options in Test Catalog",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("table", { name: "Received held results for RAW-A" }),
+    ).toHaveTextContent("1,4");
+    expect(
+      screen.getByRole("link", { name: "Review analyzer type" }),
+    ).toHaveAttribute("href", expect.stringContaining("/analyzers/types?"));
+    expect(
+      screen.getByRole("link", { name: "Review connection number format" }),
+    ).toHaveAttribute("href", expect.stringContaining("setup=connect"));
+    expect(
+      screen.getByText(/Previously received text stays held/),
+    ).toBeVisible();
+  });
+
+  it("shows the received number and raw decimal notation without offering an answer mapping", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          {
+            ...mapping.tests[1],
+            receivedValues: [
+              { rawValue: "1,4", value: "1.4", kind: "NUMBER", unit: "mg/dL" },
+            ],
+          },
+        ],
+      }),
+    );
+    renderEditor();
+    const table = await screen.findByRole("table", {
+      name: "Received held results for RAW-B",
+    });
+    expect(table).toHaveTextContent("1,4");
+    expect(table).toHaveTextContent("1.4");
+    expect(table).toHaveTextContent("Number");
+    expect(table).toHaveTextContent("mg/dL");
+    expect(
+      screen.queryByRole("combobox", { name: "OpenELIS result for 1,4" }),
+    ).not.toBeInTheDocument();
+  });
+
   describe("a test that reports several records", () => {
     const viralLoadTest = {
       id: "9801",
       name: "HIV-1 viral load",
       code: "HIVVL",
-      loincCodes: ["20447-9"],
+      codings: [{ system: "http://loinc.org", code: "20447-9" }],
     };
     const otherViralLoadTest = {
       id: "9802",
       name: "HIV-1 viral load (plasma)",
       code: "HIVVLP",
-      loincCodes: ["20447-9"],
+      codings: [{ system: "http://loinc.org", code: "20447-9" }],
     };
     const componentsByTestForRecords = {
       9801: [
@@ -327,7 +445,6 @@ describe("AnalyzerTypeMappingEditor", () => {
       loinc: "20447-9",
       unit: null,
       resultType: "quantitative",
-      normalizedCoding: null,
       mappingState: "BOUND",
       testId: "9801",
       selectedTest: viralLoadTest,
@@ -411,12 +528,61 @@ describe("AnalyzerTypeMappingEditor", () => {
       return saveAnalyzerMapping.mock.calls[0][1];
     };
 
+    it("keeps the call selector when correcting an older mapping without source declarations", async () => {
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback({
+          ...viralLoadMapping,
+          tests: [
+            recordRow("", {
+              callComponentId: "comp-call",
+              callComponentCode: null,
+            }),
+          ],
+        }),
+      );
+      renderEditor();
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Cepheid GeneXpert MTB/RIF mappings",
+      });
+      const main = rowFor("HIVVL");
+      const picker = within(main).getByRole("combobox", {
+        name: "OpenELIS test for HIVVL",
+      });
+      await userEvent.clear(picker);
+      await userEvent.type(picker, "HIVVLP");
+      await userEvent.click(
+        await screen.findByRole("option", {
+          name: /HIV-1 viral load \(plasma\)/,
+        }),
+      );
+      const selector = within(main).getByRole("combobox", {
+        name: "Call result for HIVVL goes to",
+      });
+      expect(selector).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Save mapping" }),
+      ).toBeDisabled();
+      await userEvent.click(selector);
+      await userEvent.click(
+        await screen.findByRole("option", { name: "Call" }),
+      );
+      const payload = await saveAndReadPayload();
+      expect(payload.tests[0]).toMatchObject({
+        testId: "9802",
+        callComponentId: "plasma-call",
+      });
+      expect(getAnalyzerTypeRevision).not.toHaveBeenCalled();
+      expect(getAnalyzerTypeDefaults).not.toHaveBeenCalled();
+    });
+
     it("shows each record as its own row and saves each with its own identity and targets", async () => {
       renderEditor();
       await screen.findByRole("heading", {
         level: 1,
         name: "Cepheid GeneXpert MTB/RIF mappings",
       });
+      await showAllRows();
 
       const main = rowFor("HIVVL");
       expect(rowFor("HIVVL &LOG")).toBeDefined();
@@ -514,6 +680,7 @@ describe("AnalyzerTypeMappingEditor", () => {
         level: 1,
         name: "Cepheid GeneXpert MTB/RIF mappings",
       });
+      await showAllRows();
 
       await userEvent.click(
         within(rowFor("HIVVL")).getByRole("combobox", {
@@ -538,6 +705,7 @@ describe("AnalyzerTypeMappingEditor", () => {
         level: 1,
         name: "Cepheid GeneXpert MTB/RIF mappings",
       });
+      await showAllRows();
 
       const log = rowFor("HIVVL &LOG");
       const picker = within(log).getByRole("combobox", {
@@ -574,7 +742,7 @@ describe("AnalyzerTypeMappingEditor", () => {
         id: "9803",
         name: "HIV-1 qualitative",
         code: "HIVQL",
-        loincCodes: ["20447-9"],
+        codings: [{ system: "http://loinc.org", code: "20447-9" }],
       };
       getAnalyzerMappingTests.mockImplementation((callback) =>
         callback([viralLoadTest, otherViralLoadTest, qualitativeTest]),
@@ -591,6 +759,7 @@ describe("AnalyzerTypeMappingEditor", () => {
         level: 1,
         name: "Cepheid GeneXpert MTB/RIF mappings",
       });
+      await showAllRows();
 
       const log = rowFor("HIVVL &LOG");
       const picker = within(log).getByRole("combobox", {
@@ -633,43 +802,6 @@ describe("AnalyzerTypeMappingEditor", () => {
       });
     });
 
-    it("shows a translation under the value it translates", async () => {
-      getAnalyzerMapping.mockImplementation((_id, callback) =>
-        callback({
-          ...viralLoadMapping,
-          tests: [
-            {
-              ...viralLoadMapping.tests[0],
-              results: [
-                ...viralLoadMapping.tests[0].results,
-                {
-                  rawValue: "NON DÉTECTÉ",
-                  mappingState: "UNRESOLVED",
-                  resultOptionId: null,
-                  selectedOption: null,
-                  translationOf: "NOT DETECTED",
-                },
-              ],
-            },
-            viralLoadMapping.tests[1],
-          ],
-        }),
-      );
-      renderEditor();
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "Cepheid GeneXpert MTB/RIF mappings",
-      });
-
-      const main = rowFor("HIVVL");
-      expect(
-        within(main).getByText("Translation of NOT DETECTED"),
-      ).toBeVisible();
-      expect(
-        within(main).queryByText("Translation of NON DÉTECTÉ"),
-      ).not.toBeInTheDocument();
-    });
-
     it("lets the operator place a received record the profile does not declare", async () => {
       getAnalyzerMapping.mockImplementation((_id, callback) =>
         callback({
@@ -689,6 +821,7 @@ describe("AnalyzerTypeMappingEditor", () => {
         level: 1,
         name: "Cepheid GeneXpert MTB/RIF mappings",
       });
+      await showAllRows();
 
       const endPoint = rowFor("HIVVL HIV-1&EndPt");
       await userEvent.click(
@@ -777,12 +910,12 @@ describe("AnalyzerTypeMappingEditor", () => {
     expect(document.querySelector("h1")).toBeNull();
     expect(
       screen.queryByRole("button", {
-        name: "Apply mappings and retry held results",
+        name: "Apply and retry held results",
       }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: "Confirm mappings and control recognition",
+        name: "Confirm mapping",
       }),
     ).toBeInTheDocument();
     await waitFor(() =>
@@ -791,6 +924,74 @@ describe("AnalyzerTypeMappingEditor", () => {
         false,
       ),
     );
+  });
+
+  it("opens on the codes that need mapping and keeps a row in place until the mapping is saved", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: mapping.tests.map((test) =>
+          test.sourceRowKey === "RAW-A"
+            ? {
+                ...test,
+                results: test.results.map((result) => ({
+                  ...result,
+                  mappingState:
+                    result.mappingState === "UNRESOLVED"
+                      ? "EXCLUDED"
+                      : result.mappingState,
+                })),
+              }
+            : test,
+        ),
+      }),
+    );
+    renderEditor();
+
+    expect(
+      await screen.findByRole("tab", { name: "Needs mapping (2)" }),
+    ).toHaveAttribute("aria-selected", "true");
+    const codes = () =>
+      screen
+        .getAllByTestId("analyzer-type-mapping-row")
+        .map((row) => within(row).getByText(/^RAW-/, { selector: "strong" }))
+        .map((code) => code.textContent);
+    expect(codes()).toEqual(["RAW-B", "RAW-C"]);
+
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Do not receive RAW-B" }),
+    );
+    expect(codes()).toEqual(["RAW-B", "RAW-C"]);
+
+    await userEvent.click(screen.getByRole("tab", { name: "All (3)" }));
+    expect(codes()).toEqual(["RAW-A", "RAW-B", "RAW-C"]);
+  });
+
+  it("makes the next of Save, Confirm and Apply the one primary action", async () => {
+    renderEditor();
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "Cepheid GeneXpert MTB/RIF mappings",
+    });
+    const bar = screen.getByTestId("analyzer-mapping-actions");
+    const primary = () =>
+      within(bar)
+        .getAllByRole("button")
+        .filter((button) => button.classList.contains("cds--btn--primary"))
+        .map((button) => button.textContent);
+
+    expect(primary()).toEqual(["Confirm mapping"]);
+    expect(
+      within(bar).getByRole("button", {
+        name: "Apply and retry held results",
+      }),
+    ).toBeDisabled();
+
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Do not receive RAW-B" }),
+    );
+    expect(primary()).toEqual(["Save mapping"]);
+    expect(within(bar).getByText("Unsaved mapping changes")).toBeVisible();
   });
 
   it("returns to the worklist with its unsaved review choices", async () => {
@@ -826,7 +1027,7 @@ describe("AnalyzerTypeMappingEditor", () => {
 
     await userEvent.click(
       await screen.findByRole("button", {
-        name: "Apply mappings and retry held results",
+        name: "Apply and retry held results",
       }),
     );
 
@@ -881,7 +1082,7 @@ describe("AnalyzerTypeMappingEditor", () => {
 
       await userEvent.click(
         await screen.findByRole("button", {
-          name: "Apply mappings and retry held results",
+          name: "Apply and retry held results",
         }),
       );
 
@@ -932,7 +1133,7 @@ describe("AnalyzerTypeMappingEditor", () => {
 
       expect(
         await screen.findByRole("button", {
-          name: "Apply mappings and retry held results",
+          name: "Apply and retry held results",
         }),
       ).toBeDisabled();
       expect(applyAnalyzerMapping).not.toHaveBeenCalled();
@@ -948,13 +1149,18 @@ describe("AnalyzerTypeMappingEditor", () => {
         name: "Cepheid GeneXpert MTB/RIF mappings",
       }),
     ).toBeVisible();
+    await showAllRows();
     expect(document.querySelectorAll("h1")).toHaveLength(1);
     expect(getAnalyzerMapping).toHaveBeenCalledWith(
       "501",
       expect.any(Function),
     );
     expect(getAnalyzerTypeRevision).not.toHaveBeenCalled();
-    expect(screen.getByText("This analyzer's own mapping")).toBeVisible();
+    expect(
+      screen.getByText(
+        /This analyzer's own mapping\. Changes apply only to it/,
+      ),
+    ).toBeVisible();
 
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(
@@ -973,9 +1179,11 @@ describe("AnalyzerTypeMappingEditor", () => {
       }),
     ).toHaveTextContent("Resistant");
     expect(within(sourceRows[1]).getByText("RAW-B")).toBeVisible();
-    expect(screen.getAllByText("Shared normalized identity")).toHaveLength(2);
+    expect(
+      screen.getAllByText("urn:openelis:analyzer-test Shared identity"),
+    ).toHaveLength(2);
     expect(screen.getByText("Alias: RAW A")).toBeVisible();
-    expect(screen.getByText("Specimen ID starts with CPOS")).toBeVisible();
+    expect(screen.getByText("Sample ID starts with CPOS")).toBeVisible();
     expect(
       screen.queryByText("SERVER DESCRIPTION MUST NOT RENDER"),
     ).not.toBeInTheDocument();
@@ -987,10 +1195,26 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
   });
 
+  it("confirms local mappings without Bridge recognition metadata", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({ ...mapping, controlRecognition: null }),
+    );
+    renderEditor();
+    const button = await screen.findByRole("button", {
+      name: "Confirm mapping",
+    });
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    expect(confirmAnalyzerMapping).toHaveBeenCalledTimes(1);
+    expect(confirmAnalyzerMapping.mock.calls[0][1]).not.toHaveProperty(
+      "recognitionFingerprint",
+    );
+  });
+
   it("confirms partial mappings without excluding unresolved rows", async () => {
     renderEditor();
     const button = await screen.findByRole("button", {
-      name: "Confirm mappings and control recognition",
+      name: "Confirm mapping",
     });
     expect(button).toBeEnabled();
     expect(
@@ -1062,8 +1286,8 @@ describe("AnalyzerTypeMappingEditor", () => {
     renderEditor();
 
     expect(
-      await screen.findAllByText("Control recognition not configured"),
-    ).toHaveLength(2);
+      await screen.findByText("Control recognition not configured"),
+    ).toBeVisible();
     expect(
       screen.getByText(
         "No control recognition rules are configured. Control results may not be identified automatically.",
@@ -1326,7 +1550,7 @@ describe("AnalyzerTypeMappingEditor", () => {
 
     expect(screen.getByText("Mappings saved")).toBeVisible();
     const confirm = screen.getByRole("button", {
-      name: "Confirm mappings and control recognition",
+      name: "Confirm mapping",
     });
     expect(confirm).toBeEnabled();
     await userEvent.click(confirm);
@@ -1336,7 +1560,6 @@ describe("AnalyzerTypeMappingEditor", () => {
         "501",
         {
           baseMappingFingerprint: saved.mappingFingerprint,
-          recognitionFingerprint: recognition.recognitionFingerprint,
           confirmedRows: [
             { sourceRowKey: "RAW-A", subIdentity: "", rawValue: null },
             { sourceRowKey: "RAW-A", subIdentity: "", rawValue: "DETECTED" },
@@ -1358,7 +1581,127 @@ describe("AnalyzerTypeMappingEditor", () => {
     expect(
       screen.getByText(/Confirmed by Lab Admin on Aug 22, 2026/),
     ).toBeVisible();
-    expect(screen.getByText("Current confirmation")).toBeVisible();
+  });
+
+  it("keeps a saved exclusion checked when the server clears its previous target", async () => {
+    const saved = {
+      ...mapping,
+      mappingFingerprint: `sha256:${"d".repeat(64)}`,
+      tests: mapping.tests.map((test) =>
+        test.sourceRowKey === "RAW-A"
+          ? {
+              ...test,
+              mappingState: "EXCLUDED",
+              testId: null,
+              selectedTest: null,
+              componentId: null,
+              callComponentId: null,
+              results: test.results.map((result) => ({
+                ...result,
+                mappingState: "EXCLUDED",
+                resultOptionId: null,
+                selectedOption: null,
+              })),
+            }
+          : test,
+      ),
+      confirmation: { ...unconfirmed, state: "STALE" },
+    };
+    saveAnalyzerMapping.mockImplementation((_id, _request, callback) =>
+      callback(saved),
+    );
+    renderEditor();
+    await showAllRows();
+    const excluded = await screen.findByRole("checkbox", {
+      name: "Do not receive RAW-A",
+    });
+    await userEvent.click(excluded);
+    await userEvent.click(screen.getByRole("button", { name: "Save mapping" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Save changes",
+      }),
+    );
+    await screen.findByText("Mappings saved");
+    expect(
+      screen.getByRole("checkbox", { name: "Do not receive RAW-A" }),
+    ).toBeChecked();
+    const confirm = screen.getByRole("button", {
+      name: "Confirm mapping",
+    });
+    expect(confirm).toBeEnabled();
+    await userEvent.click(confirm);
+    expect(confirmAnalyzerMapping).toHaveBeenCalledWith(
+      "501",
+      expect.objectContaining({
+        baseMappingFingerprint: saved.mappingFingerprint,
+        excludedRows: expect.arrayContaining([
+          { sourceRowKey: "RAW-A", subIdentity: "", rawValue: null },
+        ]),
+      }),
+      expect.any(Function),
+    );
+  });
+
+  it("keeps a saved value exclusion when the server clears its answer in a long answer list", async () => {
+    const longAnswerList = [
+      ...resultOptions[9701],
+      ...Array.from({ length: 12 }, (_, index) => ({
+        id: `90${index}`,
+        value: `V${index}`,
+        label: `Answer ${index}`,
+      })),
+    ];
+    getAnalyzerMappingResultOptions.mockImplementation((testId, callback) =>
+      callback(String(testId) === "9701" ? longAnswerList : []),
+    );
+    const saved = {
+      ...mapping,
+      mappingFingerprint: `sha256:${"d".repeat(64)}`,
+      tests: mapping.tests.map((test) =>
+        test.sourceRowKey === "RAW-A"
+          ? {
+              ...test,
+              results: test.results.map((result) =>
+                result.rawValue === "DETECTED"
+                  ? {
+                      ...result,
+                      mappingState: "EXCLUDED",
+                      resultOptionId: null,
+                      selectedOption: null,
+                    }
+                  : result,
+              ),
+            }
+          : test,
+      ),
+      confirmation: { ...unconfirmed, state: "STALE" },
+    };
+    saveAnalyzerMapping.mockImplementation((_id, _request, callback) =>
+      callback(saved),
+    );
+    renderEditor();
+    await showAllRows();
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: "Do not receive DETECTED" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save mapping" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Save changes",
+      }),
+    );
+    await screen.findByText("Mappings saved");
+
+    expect(
+      screen.getByRole("checkbox", { name: "Do not receive DETECTED" }),
+    ).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Save mapping" }));
+    expect(
+      within(await screen.findByRole("dialog")).getByText(
+        "Nothing has changed since the last save.",
+      ),
+    ).toBeVisible();
   });
 
   it("keeps the selections of an excluded test so that un-excluding restores them", async () => {
@@ -1477,9 +1820,9 @@ describe("AnalyzerTypeMappingEditor", () => {
     expect(changes.getByText("RAW-A")).toBeVisible();
     expect(changes.getByText("RAW-A / DETECTED")).toBeVisible();
     expect(
-      changes.getByText("Rifampin Resistance to Do not receive"),
+      changes.getByText("Rifampin Resistance to Not received"),
     ).toBeVisible();
-    expect(changes.getByText("Resistant to Do not receive")).toBeVisible();
+    expect(changes.getByText("Resistant to Not received")).toBeVisible();
     expect(saveAnalyzerMapping).not.toHaveBeenCalled();
   });
 
@@ -1503,10 +1846,53 @@ describe("AnalyzerTypeMappingEditor", () => {
     expect(screen.getAllByText("Edited")).toHaveLength(1);
   });
 
+  it("opens a type's defaults on its current revision when the address names none", async () => {
+    getAnalyzerTypeCatalog.mockImplementation((callback) =>
+      callback({ types: [{ profileId: "shipped.genexpert", revision: 2 }] }),
+    );
+    renderDefaults("/analyzers/types/shipped.genexpert/mapping");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("revision=2"),
+    );
+    expect(getAnalyzerTypeDefaults).toHaveBeenCalledWith(
+      "shipped.genexpert",
+      2,
+      expect.any(Function),
+    );
+    expect(
+      await screen.findByText(/Defaults for new analyzers of this type/),
+    ).toBeVisible();
+  });
+
+  it("says an adoption address names no revision instead of loading forever", async () => {
+    render(
+      <MemoryRouter initialEntries={["/analyzers/501/adoption"]}>
+        <IntlProvider locale="en" messages={messages}>
+          <Route path="/analyzers/:analyzerId/adoption">
+            <AnalyzerTypeMappingEditor />
+            <LocationProbe />
+          </Route>
+          <Route path="/analyzers" exact>
+            <LocationProbe />
+          </Route>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByText(/This address names no revision of the analyzer type/),
+    ).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/analyzers$/);
+  });
+
   it("shows a type's defaults read-only, with no way to save, confirm or apply them", async () => {
     renderDefaults();
 
-    expect(await screen.findByText("Defaults for new analyzers")).toBeVisible();
+    expect(
+      await screen.findByText(/Defaults for new analyzers of this type/),
+    ).toBeVisible();
     expect(getAnalyzerTypeDefaults).toHaveBeenCalledWith(
       "shipped.genexpert",
       2,
@@ -1519,19 +1905,20 @@ describe("AnalyzerTypeMappingEditor", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "Confirm mappings and control recognition",
+        name: "Confirm mapping",
       }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "Apply mappings and retry held results",
+        name: "Apply and retry held results",
       }),
     ).not.toBeInTheDocument();
-    screen
-      .getAllByRole("combobox", { name: /OpenELIS test for/ })
-      .forEach((picker) => expect(picker).toBeDisabled());
-    screen
-      .getAllByRole("checkbox")
-      .forEach((checkbox) => expect(checkbox).toBeDisabled());
+    // Defaults read as text: there is nothing to pick or tick.
+    await showAllRows();
+    expect(screen.getAllByTestId("analyzer-type-mapping-row")).not.toHaveLength(
+      0,
+    );
+    expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
 });

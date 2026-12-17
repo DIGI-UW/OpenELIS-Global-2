@@ -79,6 +79,27 @@ public class AnalyzerResultsDAOImpl extends BaseDAOImpl<AnalyzerResults, String>
     }
 
     @Override
+    public List<AnalyzerResults> getStagedRowsOfTest(AnalyzerResults row) {
+        if (row.getAnalyzerId() == null || row.getAnalyzerId().trim().isEmpty()) {
+            return List.of();
+        }
+        try {
+            return entityManager.unwrap(Session.class).createQuery("from AnalyzerResults a where"
+                    + " a.analyzerId = :analyzerId and a.accessionNumber = :accessionNumber and a.testName = :testName"
+                    + " and coalesce(a.instrumentSpecimenId, a.accessionNumber) = :specimenId and a.isControl = false"
+                    + " order by a.id", AnalyzerResults.class).setParameter("analyzerId", row.getAnalyzerId())
+                    .setParameter("accessionNumber", row.getAccessionNumber())
+                    .setParameter("testName", row.getTestName())
+                    .setParameter("specimenId", row.getInstrumentSpecimenId() != null ? row.getInstrumentSpecimenId()
+                            : row.getAccessionNumber())
+                    .list();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in AnalyzerResults getStagedRowsOfTest()", e);
+        }
+    }
+
+    @Override
     public AnalyzerResults readAnalyzerResults(String idString) throws LIMSRuntimeException {
         AnalyzerResults data = null;
         try {
@@ -108,9 +129,10 @@ public class AnalyzerResultsDAOImpl extends BaseDAOImpl<AnalyzerResults, String>
         try {
             String hql = "SELECT a.analyzerId, COUNT(a.id) FROM AnalyzerResults a "
                     + "WHERE a.analyzerId IN (:analyzerIds) AND a.importIssueReason IS NOT NULL "
-                    + "GROUP BY a.analyzerId";
+                    + "AND a.importIssueReason <> :setupCapture " + "GROUP BY a.analyzerId";
             Query<Object[]> query = entityManager.unwrap(Session.class).createQuery(hql, Object[].class);
             query.setParameterList("analyzerIds", analyzerIds);
+            query.setParameter("setupCapture", AnalyzerResults.IMPORT_ISSUE_SETUP_CAPTURE);
             Map<String, Long> counts = new LinkedHashMap<>();
             for (Object[] row : query.list()) {
                 counts.put((String) row[0], ((Number) row[1]).longValue());

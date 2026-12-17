@@ -45,7 +45,10 @@ vi.mock("../../common/CustomNotification", () => ({
   NotificationKinds: { success: "success", error: "error", warning: "warning" },
 }));
 
-const { signed } = vi.hoisted(() => ({ signed: vi.fn() }));
+const { signed, nextSignature } = vi.hoisted(() => ({
+  signed: vi.fn(),
+  nextSignature: { value: {} as { signatureId?: number } | null },
+}));
 
 /** Runs onBeforeSign first and signs only when it resolves, as the real button does. */
 vi.mock("../../esignature/ESignatureButton", () => ({
@@ -64,7 +67,7 @@ vi.mock("../../esignature/ESignatureButton", () => ({
           return;
         }
         signed();
-        onSign({});
+        onSign(nextSignature.value);
       }}
     >
       {children}
@@ -81,6 +84,7 @@ vi.mock("../../esignature/ESignatureButton", () => ({
 vi.mock("../../common/PageBreadCrumb", () => ({ default: () => <div /> }));
 
 import UnifiedResults from "./UnifiedResults";
+import { chooseLabUnit } from "./chooseLabUnit.test-utils";
 
 /** Serum Uric Acid as QA configured it: normal 20-80, valid 0-100, critical <10 or >90. */
 const worklistRow = () => ({
@@ -91,7 +95,7 @@ const worklistRow = () => ({
   resultType: "N",
   resultValue: "",
   rawResultValue: "",
-  significantDigits: 0,
+  reportingDecimalPlaces: 0,
   analysisStatusId: "4",
   analysisLastupdated: "1700000000000",
   resultLimitId: "77",
@@ -123,9 +127,7 @@ const renderPage = async () => {
       <UnifiedResults />
     </IntlProvider>,
   );
-  fireEvent.change(screen.getByLabelText(/Lab Unit/i), {
-    target: { value: "165" },
-  });
+  chooseLabUnit("Biochemistry");
   expect(document.querySelector("tbody tr")).not.toBeNull();
 };
 
@@ -141,8 +143,9 @@ const saveRequests = () =>
     String(c[0]).startsWith("/rest/results-entry/analysis/992/result"),
   );
 
-const savedItem = (index: number) =>
-  JSON.parse(saveRequests()[index][1]).testResult;
+const savedPayload = (index: number) => JSON.parse(saveRequests()[index][1]);
+
+const savedItem = (index: number) => savedPayload(index).testResult;
 
 const answerSavesWith = (...responses: unknown[]) => {
   const queue = [...responses];
@@ -172,6 +175,7 @@ describe("OGC-1417 — critical and invalid results on the unified page", () => 
     utilsMock.postToOpenElisServerJsonResponse.mockReset();
     notify.addNotification.mockReset();
     signed.mockReset();
+    nextSignature.value = {};
     window.localStorage.clear();
     config.configurationProperties.ALERT_FOR_INVALID_RESULTS = "false";
     config.configurationProperties.customCriticalMessage = "";
@@ -324,6 +328,64 @@ describe("OGC-1417 — critical and invalid results on the unified page", () => 
     expect(notify.addNotification).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "success" }),
     );
+  });
+
+  it("sends the save under the signature just signed for it (OGC-1754)", async () => {
+    nextSignature.value = { signatureId: 4242 };
+    await renderPage();
+    answerSavesWith(SAVED);
+    fireEvent.change(resultField(), { target: { value: "50" } });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(saveRequests()).toHaveLength(1));
+    expect(savedPayload(0).signatureId).toBe(4242);
+  });
+
+  it("sends no signature with the save when electronic signatures are off", async () => {
+    nextSignature.value = null;
+    await renderPage();
+    answerSavesWith(SAVED);
+    fireEvent.change(resultField(), { target: { value: "50" } });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(saveRequests()).toHaveLength(1));
+    expect(savedPayload(0)).not.toHaveProperty("signatureId");
+  });
+
+  it("sends the save confirmed after a refusal under the same signature", async () => {
+    nextSignature.value = { signatureId: 4243 };
+    await renderPage();
+    answerSavesWith(
+      {
+        status: 422,
+        code: "ACKNOWLEDGEMENT_REQUIRED",
+        error: "Acknowledge it before saving.",
+        customCriticalMessage: "",
+        acknowledgementRequired: [
+          {
+            kind: "INVALID",
+            value: "150",
+            testName: "Serum Uric Acid",
+            accessionNumber: "DEV01260000000001303",
+            lowValid: 0,
+            highValid: 100,
+            analysisId: "992",
+          },
+        ],
+      },
+      SAVED,
+    );
+    fireEvent.change(resultField(), { target: { value: "88" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(saveRequests()).toHaveLength(1));
+    fireEvent.click(
+      await screen.findByText("Confirm and save", { selector: "button" }),
+    );
+
+    await waitFor(() => expect(saveRequests()).toHaveLength(2));
+    expect(signed).toHaveBeenCalledTimes(1);
+    expect(savedPayload(0).signatureId).toBe(4243);
+    expect(savedPayload(1).signatureId).toBe(4243);
   });
 
   it("asks for the critical acknowledgement of a value beyond the valid range too, even with the invalid alert off", async () => {

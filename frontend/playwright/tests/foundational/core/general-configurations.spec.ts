@@ -1,5 +1,6 @@
 import { expect, test, Page, Locator } from "../../../helpers/test-base";
 import { UI_TIMEOUT, LONG_TIMEOUT } from "../../../helpers/timeouts";
+import { SiteInformationPage } from "../../../fixtures/esig-admin";
 
 /**
  * General Configurations — foundational verification
@@ -132,4 +133,17 @@ test.describe("General Configurations", () => {
     ).not.toBeVisible({ timeout: UI_TIMEOUT });
     await expect(page.locator("table")).toBeVisible({ timeout: UI_TIMEOUT });
   });
+});
+
+test("configuration stays usable when the browser reports no internet", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "onLine", { get: () => false });
+  });
+  await page.goto("/MasterListsPage");
+  await navigateToConfig(page, /Site Information$/i);
+  await expect(
+    new SiteInformationPage(page).settingRow("electronicSignatureEnabled"),
+  ).toBeVisible({ timeout: UI_TIMEOUT });
 });

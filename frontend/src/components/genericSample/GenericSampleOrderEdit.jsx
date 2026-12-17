@@ -13,9 +13,10 @@ import PageBreadCrumb from "../common/PageBreadCrumb";
 import CustomDatePicker from "../common/CustomDatePicker";
 import CustomTimePicker from "../common/CustomTimePicker";
 import CustomSelect from "../common/CustomSelect";
+import SearchableSelect from "../common/SearchableSelect";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
 import Questionnaire from "../common/Questionnaire";
-import { getFromOpenElisServer } from "../utils/Utils";
+import { getFromOpenElisServer, labNumberForSearch } from "../utils/Utils";
 import config from "../../config.json";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import { NotificationContext } from "../layout/Layout";
@@ -103,7 +104,6 @@ export default function GenericSampleOrderEdit({
   const [sampleTypes, setSampleTypes] = useState([]);
   const [uoms, setUoms] = useState([]);
   const [saving, setSaving] = useState(false);
-  const [notification, setNotification] = useState(null);
 
   // Breadcrumbs
   const defaultBreadcrumbs = [
@@ -189,7 +189,7 @@ export default function GenericSampleOrderEdit({
     setOrderFound(false);
 
     // Extract base accession number (remove any suffix like "-1")
-    const baseAccessionNumber = accessionNumber.split("-")[0];
+    const baseAccessionNumber = labNumberForSearch(accessionNumber);
 
     getFromOpenElisServer(
       `${searchEndpoint}?accessionNumber=${encodeURIComponent(baseAccessionNumber)}`,
@@ -480,7 +480,7 @@ export default function GenericSampleOrderEdit({
               </Column>
               {showSampleType && (
                 <Column lg={8} md={8} sm={4}>
-                  <CustomSelect
+                  <SearchableSelect
                     id="sampleType"
                     labelText={
                       <FormattedMessage
@@ -494,7 +494,9 @@ export default function GenericSampleOrderEdit({
                       id: s.id,
                       value: s.value,
                     }))}
-                    placeholder="Select sample type"
+                    placeholder={intl.formatMessage({
+                      id: "sample.select.type",
+                    })}
                   />
                 </Column>
               )}
@@ -523,7 +525,7 @@ export default function GenericSampleOrderEdit({
                 )}
                 {showUom && (
                   <Column lg={8} md={8} sm={4}>
-                    <CustomSelect
+                    <SearchableSelect
                       id="sampleUnitOfMeasure"
                       labelText={
                         <FormattedMessage
@@ -536,7 +538,9 @@ export default function GenericSampleOrderEdit({
                         updateDefaultField("sampleUnitOfMeasure", v)
                       }
                       options={uoms.map((u) => ({ id: u.id, value: u.value }))}
-                      placeholder="Select units"
+                      placeholder={intl.formatMessage({
+                        id: "sample.uom.search",
+                      })}
                     />
                   </Column>
                 )}

@@ -23,7 +23,10 @@ import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.IsoDateNormalizer;
 import org.openelisglobal.common.util.StringUtil;
+import org.openelisglobal.dictionary.service.DictionaryService;
+import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
@@ -40,6 +43,9 @@ import org.openelisglobal.provider.valueholder.Provider;
 import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.sample.bean.SampleOrderItem;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -89,6 +95,20 @@ public class SampleOrderService {
         this.sample = sample;
     }
 
+    /**
+     * The "Other" entry of the sampling location list (local abbreviation "Other"),
+     * which asks the user to type the location. Its id differs between sites, so
+     * the order screens learn it from here.
+     *
+     * @return the entry's id, or null when the list has no such entry
+     */
+    static String otherTestLocationCodeId() {
+        return SpringContext.getBean(DictionaryService.class)
+                .getDictionaryEntrysByCategoryAbbreviation("categoryName", "testLocationCode", false).stream()
+                .filter(entry -> "Other".equalsIgnoreCase(entry.getLocalAbbreviation())).map(Dictionary::getId)
+                .findFirst().orElse(null);
+    }
+
     private SampleOrderItem getBaseSampleOrderItem() {
         SampleOrderItem orderItems = new SampleOrderItem();
 
@@ -116,6 +136,7 @@ public class SampleOrderService {
         if (needTestLocationCode) {
             orderItems.setTestLocationCodeList(
                     DisplayListService.getInstance().getList(DisplayListService.ListType.TEST_LOCATION_CODE));
+            orderItems.setOtherTestLocationCodeId(otherTestLocationCodeId());
         }
 
         if (ConfigurationProperties.getInstance().isPropertyValueEqual(ConfigurationProperties.Property.ORDER_PROGRAM,
@@ -213,11 +234,29 @@ public class SampleOrderService {
             sampleOrder.setConsentRecordedBy(sample.getConsentRecordedBy());
             sampleOrder.setConsentGiven(sample.getConsentGiven());
             sampleOrder.setConsentFormReference(sample.getConsentFormReference());
+            putNoPatientDecision(sampleOrder, sample);
 
             sampleOrder.setReadOnly(readOnly);
         }
 
         return sampleOrder;
+    }
+
+    /**
+     * The no-patient decision recorded with the order: whether it was taken without
+     * a patient, why (EQA, or the reason the user gave), and so whether it is an
+     * EQA panel. Modify Order reads it to say the order has no patient and to ask
+     * no referring site of an EQA panel (OGC-1239).
+     */
+    private static void putNoPatientDecision(SampleOrderItem sampleOrder, Sample sample) {
+        SpringContext.getBean(SampleOrderOverrideService.class)
+                .findBySampleIdAndType(Long.valueOf(sample.getId()), OverrideType.NO_PATIENT).ifPresent(decision -> {
+                    sampleOrder.setNoPatientOverride(true);
+                    sampleOrder.setIsEQASample(decision.getReasonCode() == OverrideReasonCode.EQA);
+                    sampleOrder.setNoPatientReasonCode(
+                            decision.getReasonCode() == null ? null : decision.getReasonCode().name());
+                    sampleOrder.setNoPatientReason(decision.getReason());
+                });
     }
 
     public SampleOrderPersistenceArtifacts getPersistenceArtifacts(Sample sample, String currentUserId) {
@@ -381,7 +420,7 @@ public class SampleOrderService {
         createOrUpdateObservation(currentUserId, observations, patientId, ObservationType.REFERRERS_PATIENT_ID,
                 sampleOrder.getReferringPatientNumber(), ValueType.LITERAL);
         createOrUpdateObservation(currentUserId, observations, patientId, ObservationType.NEXT_VISIT_DATE,
-                sampleOrder.getNextVisitDate(), ValueType.LITERAL);
+                IsoDateNormalizer.toIso(sampleOrder.getNextVisitDate()), ValueType.LITERAL);
         createOrUpdateObservation(currentUserId, observations, patientId, ObservationType.TEST_LOCATION_CODE,
                 sampleOrder.getTestLocationCode(), ValueType.DICTIONARY);
         createOrUpdateObservation(currentUserId, observations, patientId, ObservationType.TEST_LOCATION_CODE_OTHER,
@@ -389,7 +428,7 @@ public class SampleOrderService {
         createOrUpdateObservation(currentUserId, observations, patientId, ObservationType.PAYMENT_STATUS,
                 sampleOrder.getPaymentOptionSelection(), ValueType.DICTIONARY);
         createOrUpdateObservation(currentUserId, observations, patientId, ObservationType.REQUEST_DATE,
-                sampleOrder.getRequestDate(), ValueType.LITERAL);
+                IsoDateNormalizer.toIso(sampleOrder.getRequestDate()), ValueType.LITERAL);
         createOrUpdateObservation(currentUserId, observations, patientId, ObservationType.PROGRAM,
                 sampleOrder.getProgram(), ValueType.DICTIONARY);
         createOrUpdateObservation(currentUserId, observations, patientId, ObservationType.BILLING_REFERENCE_NUMBER,

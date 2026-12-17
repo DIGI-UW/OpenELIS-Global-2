@@ -26,19 +26,32 @@ export const formatMicrobiologyActivityNote = (activity, intl) => {
           },
         );
       }
-    } catch (error) {
+    } catch {
       // Historical malformed JSON falls back to the stored legacy note.
     }
+  }
+  if (
+    ["REQUEST_OWNED", "REQUEST_FULFILLED"].includes(activity?.activityType) &&
+    activity.structuredData
+  ) {
+    try {
+      const { testName, specimen } = JSON.parse(activity.structuredData);
+      if (testName && specimen) {
+        return intl.formatMessage(
+          { id: "microbiology.case.timeline.testOnSpecimen" },
+          { test: testName, specimen },
+        );
+      }
+    } catch {}
   }
   return activity?.note || "";
 };
 
 export const formatCulturePurpose = (intl, value) =>
   intl.formatMessage({
-    id:
-      value === "CLINICAL_DIAGNOSTIC"
-        ? "microbiology.culturePurpose.clinical"
-        : value === "ACTIVE_SCREENING"
-          ? "microbiology.culturePurpose.screening"
-          : "microbiology.culturePurpose.unspecified",
+    id: ["CLINICAL_DIAGNOSTIC", "DIAGNOSTIC"].includes(value)
+      ? "microbiology.culturePurpose.clinical"
+      : ["ACTIVE_SCREENING", "SCREENING"].includes(value)
+        ? "microbiology.culturePurpose.screening"
+        : "microbiology.culturePurpose.unspecified",
   });

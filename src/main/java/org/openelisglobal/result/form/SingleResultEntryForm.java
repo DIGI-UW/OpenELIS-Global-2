@@ -16,6 +16,34 @@ public class SingleResultEntryForm {
     @NotNull
     private TestResultItem testResult;
 
+    /**
+     * OGC-1200 FR-E10: set when the value is accepted from an analyzer run, naming
+     * the staged run row it came from.
+     */
+    private String runRowId;
+
+    /**
+     * OGC-1754: the entry signature this save was given under, when electronic
+     * signatures are on; recorded against the result only if the save commits.
+     */
+    private Long signatureId;
+
+    public Long getSignatureId() {
+        return signatureId;
+    }
+
+    public void setSignatureId(Long signatureId) {
+        this.signatureId = signatureId;
+    }
+
+    public String getRunRowId() {
+        return runRowId;
+    }
+
+    public void setRunRowId(String runRowId) {
+        this.runRowId = runRowId;
+    }
+
     public TestResultItem getTestResult() {
         return testResult;
     }

@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.sql.Timestamp;
 import java.util.UUID;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.Type;
 import org.openelisglobal.common.valueholder.BaseObject;
 
@@ -25,16 +26,12 @@ public class MicroCase extends BaseObject<String> {
     @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
     private String sampleItemId;
 
-    // Retired V1 classification, still read by the WHONET export query so stored
-    // rows keep their bacteriology scope until step 15 replaces it with track
-    // populations. Never written.
-    @Column(name = "workflow_type", insertable = false, updatable = false, length = 40)
-    private String workflowType;
-
     @Column(name = "stage", nullable = false, length = 40)
     private String stage = MicroCaseStage.RECEIVED.name();
 
-    @Column(name = "priority", nullable = false, length = 40)
+    @Formula("coalesce((select case when o.order_priority = 'STAT' then 'STAT' end from clinlims.sample o"
+            + " where o.id = coalesce(sample_id, (select si.samp_id from clinlims.sample_item si"
+            + " where si.id = sample_item_id))), 'ROUTINE')")
     private String priority = "ROUTINE";
 
     @Column(name = "culture_method_id", precision = 10, scale = 0)
@@ -76,6 +73,23 @@ public class MicroCase extends BaseObject<String> {
     @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
     private String siteId;
 
+    @Column(name = "culture_purpose", nullable = false, length = 32)
+    private String culturePurpose;
+
+    public String getCulturePurpose() {
+        return culturePurpose == null ? MicroCulturePurpose.defaultFor(siteId != null) : culturePurpose;
+    }
+
+    public void setCulturePurpose(String culturePurpose) {
+        this.culturePurpose = culturePurpose;
+    }
+
+    @jakarta.persistence.PrePersist
+    public void initializePurpose() {
+        if (culturePurpose == null)
+            culturePurpose = MicroCulturePurpose.defaultFor(siteId != null);
+    }
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 20)
     private MicroCaseStatus status = MicroCaseStatus.ACTIVE;
@@ -104,10 +118,6 @@ public class MicroCase extends BaseObject<String> {
 
     public void setSampleItemId(String sampleItemId) {
         this.sampleItemId = sampleItemId;
-    }
-
-    public String getWorkflowType() {
-        return workflowType;
     }
 
     public String getStage() {

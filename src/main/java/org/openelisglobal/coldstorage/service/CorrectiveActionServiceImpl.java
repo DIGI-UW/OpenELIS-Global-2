@@ -72,9 +72,18 @@ public class CorrectiveActionServiceImpl extends BaseObjectServiceImpl<Correctiv
     @Transactional
     public CorrectiveAction updateCorrectiveActionStatus(Long actionId, CorrectiveActionStatus newStatus,
             Integer updatedByUserId) {
+        if (newStatus == null || isTerminal(newStatus)) {
+            throw new IllegalArgumentException(
+                    "Status cannot be set directly to " + newStatus + "; use complete or retract instead");
+        }
+
         CorrectiveAction action = correctiveActionDAO.get(actionId).orElse(null);
         if (action == null) {
             throw new IllegalArgumentException("Corrective action not found: " + actionId);
+        }
+        if (isTerminal(action.getStatus())) {
+            throw new IllegalArgumentException(
+                    "Cannot change status of a " + action.getStatus() + " corrective action: " + actionId);
         }
 
         SystemUser updatedBy = systemUserService.get(updatedByUserId.toString());
@@ -98,6 +107,10 @@ public class CorrectiveActionServiceImpl extends BaseObjectServiceImpl<Correctiv
         if (action == null) {
             throw new IllegalArgumentException("Corrective action not found: " + actionId);
         }
+        if (isTerminal(action.getStatus())) {
+            throw new IllegalArgumentException(
+                    "Cannot edit description of a " + action.getStatus() + " corrective action: " + actionId);
+        }
 
         SystemUser updatedBy = systemUserService.get(updatedByUserId.toString());
         if (updatedBy == null) {
@@ -120,6 +133,10 @@ public class CorrectiveActionServiceImpl extends BaseObjectServiceImpl<Correctiv
         if (action == null) {
             throw new IllegalArgumentException("Corrective action not found: " + actionId);
         }
+        if (isTerminal(action.getStatus())) {
+            throw new IllegalArgumentException(
+                    "Cannot complete a " + action.getStatus() + " corrective action: " + actionId);
+        }
 
         SystemUser completedBy = systemUserService.get(completedByUserId.toString());
         if (completedBy == null) {
@@ -139,9 +156,16 @@ public class CorrectiveActionServiceImpl extends BaseObjectServiceImpl<Correctiv
     @Override
     @Transactional
     public CorrectiveAction retractCorrectiveAction(Long actionId, Integer retractedByUserId, String retractionReason) {
+        if (retractionReason == null || retractionReason.isBlank()) {
+            throw new IllegalArgumentException("Retraction reason is required");
+        }
+
         CorrectiveAction action = correctiveActionDAO.get(actionId).orElse(null);
         if (action == null) {
             throw new IllegalArgumentException("Corrective action not found: " + actionId);
+        }
+        if (action.getStatus() == CorrectiveActionStatus.RETRACTED) {
+            throw new IllegalArgumentException("Corrective action is already retracted: " + actionId);
         }
 
         SystemUser retractedBy = systemUserService.get(retractedByUserId.toString());
@@ -181,5 +205,9 @@ public class CorrectiveActionServiceImpl extends BaseObjectServiceImpl<Correctiv
     @Transactional(readOnly = true)
     public List<CorrectiveAction> getAllCorrectiveActions() {
         return correctiveActionDAO.getAllActions();
+    }
+
+    private static boolean isTerminal(CorrectiveActionStatus status) {
+        return status == CorrectiveActionStatus.COMPLETED || status == CorrectiveActionStatus.RETRACTED;
     }
 }

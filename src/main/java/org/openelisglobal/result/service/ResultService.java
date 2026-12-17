@@ -1,6 +1,7 @@
 package org.openelisglobal.result.service;
 
 import java.sql.Date;
+import java.util.Collection;
 import java.util.List;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.service.BaseObjectService;
@@ -17,6 +18,15 @@ public interface ResultService extends BaseObjectService<Result, String> {
     void getResultByAnalysisAndAnalyte(Result result, Analysis analysis, TestAnalyte ta);
 
     List<Result> getResultsByAnalysis(Analysis analysis);
+
+    List<String> getReplaceableInstrumentResultIds(String analysisId, Collection<Long> exceptRunIds);
+
+    /**
+     * A copy of the result as stored, to pass to {@code updateAgainst} after
+     * changing the loaded result in place. Take it before the first change: in the
+     * same session the audit's own re-read returns the changed instance.
+     */
+    Result getStoredCopy(String resultId);
 
     List<Result> getResultsForAnalysisIdList(List<String> analysisIdList);
 
@@ -54,9 +64,9 @@ public interface ResultService extends BaseObjectService<Result, String> {
 
     String getDisplayReferenceRange(Result result, boolean includeSelectList);
 
-    String getResultValue(Result result, String separator, boolean printable, boolean includeUOM);
+    String formatResultForDisplay(Result result, String separator, boolean printable, boolean includeUOM);
 
-    String getSimpleResultValue(Result result);
+    String formatSimpleResultForDisplay(Result result);
 
     String getTestType(Result result);
 
@@ -68,7 +78,7 @@ public interface ResultService extends BaseObjectService<Result, String> {
 
     String getReportingTestName(Result result);
 
-    String getResultValue(Result result, boolean printable);
+    String formatResultForDisplay(Result result, boolean printable);
 
     String getResultValueForDisplay(Result result, String string, boolean b, boolean c);
 

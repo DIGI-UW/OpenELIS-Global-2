@@ -72,6 +72,7 @@ vi.mock("../../esignature/ESignatureButton", () => ({
 vi.mock("../../common/PageBreadCrumb", () => ({ default: () => <div /> }));
 
 import UnifiedResults from "./UnifiedResults";
+import { chooseLabUnit } from "./chooseLabUnit.test-utils";
 
 /** A numeric result stored more precisely than its test reports to. */
 const worklistRow = (overrides = {}) => ({
@@ -83,7 +84,7 @@ const worklistRow = (overrides = {}) => ({
   resultType: "N",
   resultValue: "33",
   rawResultValue: "33.7",
-  significantDigits: 0,
+  reportingDecimalPlaces: 0,
   analysisStatusId: "4",
   analysisLastupdated: "1700000000000",
   normalRange: "",
@@ -101,9 +102,10 @@ const STATUSES = [
   { id: "7", value: "Not accepted by biologist" },
 ];
 
-const wireServer = (rows: any[]) => {
+const wireServer = (rows: any[], lists: Record<string, any[]> = {}) => {
   utilsMock.getFromOpenElisServer.mockImplementation(
     (endPoint: string, callback: any) => {
+      if (lists[endPoint]) return callback(lists[endPoint]);
       if (endPoint === "/rest/results-entry/lab-units")
         return callback(LAB_UNITS);
       if (endPoint === "/rest/analysis-status-types") return callback(STATUSES);
@@ -114,17 +116,18 @@ const wireServer = (rows: any[]) => {
   );
 };
 
-const renderPage = async (rows = [worklistRow()]) => {
-  wireServer(rows);
+const renderPage = async (
+  rows = [worklistRow()],
+  lists: Record<string, any[]> = {},
+) => {
+  wireServer(rows, lists);
   const utils = render(
     <IntlProvider locale="en" messages={messages}>
       <UnifiedResults />
     </IntlProvider>,
   );
   // the page loads its worklist once a Lab Unit is selected
-  fireEvent.change(screen.getByLabelText(/Lab Unit/i), {
-    target: { value: "165" },
-  });
+  chooseLabUnit("Molecular Biology");
   expect(
     screen.getByRole("table", { name: "Results worklist" }),
   ).toBeInTheDocument();
@@ -201,19 +204,50 @@ describe("OGC-1179 — unified Results worklist", () => {
     );
   });
 
-  /** #1 (entry half) — a newly typed out-of-precision value cannot be saved. */
-  it("refuses to save a value finer than the test reports to", async () => {
+  /**
+   * #1 (entry half), revised by OGC-1544: a value finer than the test reports to
+   * is saved as typed and reported rounded, so the field warns instead of
+   * refusing the save.
+   */
+  it("saves a value finer than the test reports to, with a warning", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Edit/i }));
 
     fireEvent.change(resultField(), { target: { value: "34.55" } });
-    expect(screen.getByTestId("save-button")).toBeDisabled();
+    expect(screen.getByTestId("save-button")).toBeEnabled();
+    expect(
+      screen.getByText(/full entered value is retained/),
+    ).toBeInTheDocument();
 
     fireEvent.change(resultField(), { target: { value: "34" } });
     expect(screen.getByTestId("save-button")).toBeEnabled();
+    expect(screen.queryByText(/full entered value is retained/)).toBeNull();
   });
 
   /** #4 — the Status chip and the counts follow the save, without a reload. */
+  /**
+   * OGC-1569 — typing the rounded form of the stored value is an edit. The row
+   * sends what was typed as its measurement, so the server does not read it as
+   * the reported form posted back unchanged.
+   */
+  it("sends a typed value as the measurement, even when it is the reported one", async () => {
+    await renderPage();
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: any) => callback({}),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Edit/i }));
+    fireEvent.change(resultField(), { target: { value: "33" } });
+    fireEvent.click(screen.getByTestId("save-button"));
+
+    const [, body] = utilsMock.postToOpenElisServerJsonResponse.mock.calls.find(
+      ([url]: [string]) => url.endsWith("/result"),
+    );
+    const { testResult } = JSON.parse(body);
+    expect(testResult.resultValue).toBe("33");
+    expect(testResult.rawResultValue).toBe("33");
+  });
+
   it("adopts the status the save reports", async () => {
     await renderPage();
     expect(screen.getByText("Not started")).toBeInTheDocument();
@@ -238,6 +272,60 @@ describe("OGC-1179 — unified Results worklist", () => {
   });
 
   /**
+   * Issue #4899: The interpretation field must not clear after a successful save.
+   */
+  it("keeps the interpretation in the field after a successful save", async () => {
+    await renderPage([
+      worklistRow({ testId: "1", testResultComponentId: "c-n2" }),
+    ]);
+
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: any) =>
+        callback({
+          analysisStatusId: "15",
+          analysisLastupdated: "1700000009999",
+          resultId: "71",
+          resultValue: "34",
+          rawResultValue: "34",
+          analysisNotes: [
+            {
+              text: "Clinically normal range.",
+              subject: "Interpretation",
+              noteType: "E",
+              testResultComponentId: "c-n2",
+            },
+          ],
+        }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Edit/i }));
+    fireEvent.change(resultField(), { target: { value: "34" } });
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    const interpHeader = screen.getByText("Interpretation");
+    fireEvent.click(interpHeader);
+
+    const interpField = screen.getByLabelText(
+      "Interpretation (free text)",
+    ) as HTMLTextAreaElement;
+    fireEvent.change(interpField, {
+      target: { value: "Clinically normal range." },
+    });
+    expect(interpField.value).toBe("Clinically normal range.");
+
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    expect(utilsMock.postToOpenElisServerJsonResponse).toHaveBeenCalled();
+    expect(
+      (
+        screen.getByLabelText(
+          "Interpretation (free text)",
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Clinically normal range.");
+  });
+
+  /**
    * #1 — a row saved and edited again, with no reload between, still edits what
    * is stored.
    *
@@ -251,7 +339,7 @@ describe("OGC-1179 — unified Results worklist", () => {
       worklistRow({
         resultValue: "110.00",
         rawResultValue: "110",
-        significantDigits: 2,
+        reportingDecimalPlaces: 2,
       }),
     ]);
     utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
@@ -295,6 +383,72 @@ describe("OGC-1179 — unified Results worklist", () => {
           String(call[0]).includes("/rest/results-entry/analysis/"),
       ),
     ).toBe(false);
+  });
+
+  /**
+   * OGC-1750: a referral saved from the row leaves the row referred out, as a
+   * reload shows it, so the test is not offered for a second, rival referral.
+   */
+  it("shows a referral it saved as referred out, without a reload", async () => {
+    await renderPage([worklistRow({ resultValue: "", rawResultValue: "" })], {
+      "/rest/displayList/REFERRAL_ORGANIZATIONS": [
+        { id: "3", value: "Queen Mary Reference Lab" },
+      ],
+      "/rest/displayList/REFERRAL_REASONS": [
+        { id: "1", value: "Test not performed" },
+      ],
+    });
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: any) =>
+        callback({
+          analysisStatusId: "4",
+          analysisLastupdated: "1700000009999",
+          referredOut: true,
+        }),
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    fireEvent.click(screen.getByText("Refer this test"));
+    fireEvent.change(
+      document.querySelector('[id^="referral-org-"]') as HTMLSelectElement,
+      { target: { value: "3" } },
+    );
+    fireEvent.change(
+      document.querySelector('[id^="referral-reason-"]') as HTMLSelectElement,
+      { target: { value: "1" } },
+    );
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    const [, body] = utilsMock.postToOpenElisServerJsonResponse.mock.calls.find(
+      ([url]: [string]) => url.endsWith("/result"),
+    );
+    expect(JSON.parse(body).testResult.referralItem.referredInstituteId).toBe(
+      "3",
+    );
+    const testCell = document.querySelector(".unifiedTestCell") as HTMLElement;
+    expect(within(testCell).getByText("Referred out")).toBeInTheDocument();
+    expect(screen.queryByText("Refer this test")).not.toBeInTheDocument();
+    expect(
+      document.querySelector('[data-testid^="referral-toggle-"]'),
+    ).toBeDisabled();
+  });
+
+  /**
+   * The row follows what the server stored: a save that did not leave the test
+   * referred out does not mark it so.
+   */
+  it("leaves a row the save did not refer as it was", async () => {
+    await renderPage([worklistRow({ resultValue: "", rawResultValue: "" })]);
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: any) =>
+        callback({ analysisStatusId: "15", analysisLastupdated: "1" }),
+    );
+
+    fireEvent.change(resultField(), { target: { value: "12" } });
+    fireEvent.click(screen.getByTestId("save-button"));
+
+    const testCell = document.querySelector(".unifiedTestCell") as HTMLElement;
+    expect(within(testCell).queryByText("Referred out")).toBeNull();
   });
 
   /** #6 — a stale save offers a refresh the user can actually press. */
@@ -349,7 +503,7 @@ describe("OGC-1179 — a save and its sibling component rows", () => {
     resultType: "N",
     resultValue: value,
     rawResultValue: value,
-    significantDigits: 2,
+    reportingDecimalPlaces: 2,
     analysisStatusId: "4",
     analysisLastupdated: "1700000000000",
   });

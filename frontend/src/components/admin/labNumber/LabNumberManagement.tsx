@@ -136,8 +136,8 @@ function LabNumberManagement() {
   const fetchCurrentLabNumberNoIncrement = () => {
     getFromOpenElisServer(
       "/rest/SampleEntryGenerateScanProvider?noIncrement=true",
-      (res: { status?: boolean; body: string }) => {
-        if (res.status) {
+      (res: { status?: boolean; body: string } | undefined) => {
+        if (res?.status) {
           if (configurationProperties.AccessionFormat != "ALPHANUM") {
             setCurrentLabNumForDisplay(res.body);
           } else {
@@ -164,8 +164,8 @@ function LabNumberManagement() {
   const fetchLegacyLabNumNoIncrement = () => {
     getFromOpenElisServer(
       "/rest/SampleEntryGenerateScanProvider?noIncrement=true&format=SITEYEARNUM",
-      (res: { status?: boolean; body: string }) => {
-        if (res.status) {
+      (res: { status?: boolean; body: string } | undefined) => {
+        if (res?.status) {
           setSampleLabNumForDisplay(res.body);
         }
       },
@@ -198,8 +198,16 @@ function LabNumberManagement() {
                   value={labNumberValues.labNumberType}
                   onChange={handleFieldChange}
                 >
-                  <SelectItem value="ALPHANUM" text="Alpha Numeric" />
-                  <SelectItem value="SITEYEARNUM" text="Legacy" />
+                  <SelectItem
+                    value="ALPHANUM"
+                    text={intl.formatMessage({
+                      id: "labNumber.type.alphaNumeric",
+                    })}
+                  />
+                  <SelectItem
+                    value="SITEYEARNUM"
+                    text={intl.formatMessage({ id: "labNumber.type.legacy" })}
+                  />
                 </Select>
               </Column>
               <Column lg={8} md={4} sm={2}></Column>

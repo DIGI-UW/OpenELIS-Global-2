@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
 import { expect, test } from "../../../helpers/test-base";
 import {
   worklistFor,
@@ -18,23 +17,25 @@ import {
   activateShippedAnalyzer,
   activateShippedBc5380,
   activateShippedGeneXpert,
-  excludeCodes,
 } from "../../../helpers/analyzer-setup-flow";
 import { FLUOROCYCLER, QUANTSTUDIO } from "../../../helpers/shipped-profiles";
+import { BC5380_CBC as REPORTED, orderCbc } from "../../../helpers/bc5380-cbc";
 import { csrfToken, withAuthedPage } from "../../../helpers/api-session";
 import { API } from "../../../helpers/analyzer-profile-api";
 import {
   acceptAll,
   savedValue,
+  showSample,
   type Order,
 } from "../../../helpers/analyzer-review";
-import { createDemoPresentation } from "../../../helpers/demo-presentation";
 import {
   applyMappings,
   confirmMapping,
   doNotReceive,
   saveMapping,
 } from "../../../helpers/analyzer-mapping-page";
+import { createDemoPresentation } from "../../../helpers/demo-presentation";
+
 import {
   openFirstWaiting,
   openValidationQueue,
@@ -548,6 +549,7 @@ test.describe("A catalog test deactivated after setup", () => {
       await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
         waitUntil: "domcontentloaded",
       });
+      await showSample(page, order.accession);
       const held = page.getByTestId(`held-analyzer-result-${fluBRow.id}`);
       await expect(held).toBeVisible();
       await demo.caption("The held Influenza B result stays on the screen.");
@@ -565,7 +567,7 @@ test.describe("A catalog test deactivated after setup", () => {
       deactivated = null;
       await held.getByRole("link", { name: "Review analyzer mapping" }).click();
       const apply = page.getByRole("button", {
-        name: "Apply mappings and retry held results",
+        name: "Apply and retry held results",
       });
       await expect(apply).toBeEnabled();
       await apply.click();
@@ -688,27 +690,7 @@ test.describe("A QuantStudio from setup to a clinical result", () => {
   );
 });
 
-/** The parameters Mindray's C.3.3 message reports a value for, with that value and whether it is in range. */
-const REPORTED: Array<{ test: string; value: string; normal: boolean }> = [
-  { test: "White Blood Cells", value: "9.81", normal: true },
-  { test: "Red Blood Cells", value: "4.53", normal: true },
-  { test: "Hemoglobin", value: "65", normal: false },
-  { test: "Mean Corpuscular Volume", value: "89.5", normal: true },
-  { test: "Mean Corpuscular Hemoglobin", value: "14.4", normal: false },
-  {
-    test: "Mean Corpuscular Hemoglobin Concentration",
-    value: "160",
-    normal: false,
-  },
-  { test: "RDW-CV", value: "0.133", normal: true },
-  { test: "RDW-SD", value: "50.9", normal: true },
-  { test: "Hematocrit", value: "0.405", normal: true },
-  { test: "Platelets", value: "212", normal: true },
-  { test: "Mean Platelet Volume", value: "6.6", normal: false },
-  { test: "Platelet Distribution Width", value: "15.4", normal: true },
-  { test: "Plateletcrit", value: "1.40", normal: true },
-];
-/** The manual differential of the message's microscope exam, which this lab does not take from the analyzer. */
+/** The manual differential a technician's count adds to a CBC, which this lab does not take from the analyzer. */
 const MICROSCOPE_EXAM = [
   "747-6",
   "783-1",
@@ -731,18 +713,6 @@ const MICROSCOPE_EXAM = [
   "11001",
 ];
 
-const orderCbc = async (page: Page) => {
-  const testIds = new Map<string, string>();
-  for (const { test } of REPORTED) {
-    testIds.set(test, await activeTestId(page, test, "Whole Blood"));
-  }
-  const order = await createClinicalOrder(page, {
-    testIds: [...testIds.values()],
-    specimenName: "Whole Blood",
-  });
-  return { order, testIds };
-};
-
 test.describe("A Mindray BC-5380 reports a microscope exam the lab does not do", () => {
   const run = randomUUID().slice(0, 8);
   const senderId = `BC-5380-MX-${run}`;
@@ -755,73 +725,64 @@ test.describe("A Mindray BC-5380 reports a microscope exam the lab does not do",
   });
 
   test(
-    "its microscope exam is held until the lab marks those codes Do not receive, then the CBC is accepted",
+    "the lab excludes the manual differential and clears its two undeclared codes before accepting the CBC",
     { tag: ["@evidence", "@hl7", "@exceptions"] },
     async ({ page }, testInfo) => {
       const demo = createDemoPresentation(page, testInfo);
       await demo.intro(
         "Mindray BC-5380: a microscope exam the lab does not do",
-        "The instrument reports a manual differential with every CBC. This lab decides not to receive it.",
+        "The instrument can report a technician-entered manual differential. This lab chooses not to receive those records.",
       );
+      // The harness catalog maps the 17 declared manual codes. The lab excludes
+      // them explicitly; the two undeclared codes appear only once received.
+      const undeclared = ["11000", "11001"];
+      await page.goto(`/analyzers/${analyzer.id}/mapping`);
+      for (const code of MICROSCOPE_EXAM.filter(
+        (code) => !undeclared.includes(code),
+      )) {
+        await doNotReceive(page, code);
+      }
+      await saveMapping(page);
+      await confirmMapping(page);
+      await applyMappings(page);
       await demo.caption(
-        "Off screen: a CBC is ordered on whole blood, and the BC-5380 sends its message, microscope exam included.",
+        "Off screen: the BC-5380 sends a manual-count message, including the microscope exam the lab has excluded.",
       );
       const { order, testIds } = await orderCbc(page);
       await sendBc5380Fixture(
         page,
         analyzer.id,
         order.accession,
-        "analysis-result",
+        "manual-count",
         senderId,
       );
       const staged = () =>
         worklistFor<WorklistRow>(page, analyzer.id, order.accession);
       await expect
         .poll(async () => (await staged()).length)
-        .toBe(REPORTED.length + MICROSCOPE_EXAM.length);
+        .toBe(REPORTED.length + undeclared.length);
       const held = (await staged()).filter((row) => row.importIssueReason);
-      expect(held.map((row) => row.rawTestCode).sort()).toEqual(
-        [...MICROSCOPE_EXAM].sort(),
-      );
+      expect(held.map((row) => row.rawTestCode).sort()).toEqual(undeclared);
       expect(new Set(held.map((row) => row.importIssueReason))).toEqual(
         new Set(["unknown_analyzer_test"]),
       );
-
-      await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
-        waitUntil: "domcontentloaded",
-      });
-      await expect(
-        page.getByText(
-          `${MICROSCOPE_EXAM.length} analyzer results need attention`,
-        ),
-      ).toBeVisible();
-      const firstHeld = page.getByTestId(`held-analyzer-result-${held[0].id}`);
+      await page.goto(`/analyzers/${analyzer.id}/mapping`);
       await demo.caption(
-        `The CBC's ${REPORTED.length} values wait for review. The ${MICROSCOPE_EXAM.length} microscope-exam records are held: the profile declares them, but this lab's mapping has no decision for them yet, since no catalog test carries their codes.`,
+        "Two codes were not declared by the profile. The lab excludes those too, then saves, confirms and applies its decisions.",
       );
-      await demo.highlight(firstHeld);
-      await demo.caption("A held row leads to this analyzer's mapping page.");
-      await firstHeld
-        .getByRole("link", { name: "Review analyzer mapping" })
-        .click();
-      await expect(page).toHaveURL(
-        new RegExp(`/analyzers/${analyzer.id}/mapping`),
-      );
-      await demo.caption(
-        "The lab does its differentials by hand, so each microscope-exam code is marked Do not receive.",
-      );
-      for (const code of MICROSCOPE_EXAM) {
+      for (const code of undeclared) {
         await doNotReceive(page, code);
       }
-      await demo.caption(
-        "Save, confirm, and apply: the held records are retried against the mapping, and records the lab does not receive are cleared.",
-      );
       await saveMapping(page);
       await confirmMapping(page);
       await applyMappings(page);
       await expect
         .poll(async () => (await staged()).length)
         .toBe(REPORTED.length);
+      await page.reload();
+      for (const code of MICROSCOPE_EXAM) {
+        await expect(page.locator(`#exclude-test-${code}`)).toBeChecked();
+      }
       expect((await staged()).filter((row) => row.importIssueReason)).toEqual(
         [],
       );
@@ -833,7 +794,7 @@ test.describe("A Mindray BC-5380 reports a microscope exam the lab does not do",
         page.getByText(/analyzer results? needs? attention/),
       ).toHaveCount(0);
       await demo.caption(
-        "Nothing is held. The reviewer accepts the CBC; the next CBC arrives without the microscope exam.",
+        "Nothing is held. The reviewer accepts the CBC after the lab has excluded the microscope records.",
       );
       await acceptAll(page, analyzer, [order.accession], {
         onScreen: true,
@@ -848,7 +809,7 @@ test.describe("A Mindray BC-5380 reports a microscope exam the lab does not do",
       }
       await demo.verified(
         `The CBC on ${order.accession} is saved; the microscope exam never became a result`,
-        `${MICROSCOPE_EXAM.length} records were held, then cleared by the lab's own decision on the mapping page.`,
+        `${MICROSCOPE_EXAM.length} microscope records were excluded by the lab, whose decisions remain visible after reloading.`,
       );
     },
   );
@@ -866,8 +827,7 @@ test.describe("A Mindray BC-5380 from setup to a released CBC", () => {
         `Results BC-5380 ${run}`,
         senderId,
       );
-      // The lab's first CBC brought the microscope exam codes, held for its
-      // decision; it excluded them on the analyzer's mapping page.
+      // The routine automated-count fixture contains no manual differential.
       const { order } = await orderCbc(page);
       await sendBc5380Fixture(
         page,
@@ -876,14 +836,6 @@ test.describe("A Mindray BC-5380 from setup to a released CBC", () => {
         "analysis-result",
         senderId,
       );
-      await expect
-        .poll(
-          async () =>
-            (await worklistFor<WorklistRow>(page, active.id, order.accession))
-              .length,
-        )
-        .toBe(REPORTED.length + MICROSCOPE_EXAM.length);
-      await excludeCodes(page, active.id, MICROSCOPE_EXAM);
       await expect
         .poll(
           async () =>
@@ -934,6 +886,7 @@ test.describe("A Mindray BC-5380 from setup to a released CBC", () => {
       await page.goto(`/AnalyzerResults?id=${analyzer.id}`, {
         waitUntil: "domcontentloaded",
       });
+      await showSample(page, order.accession);
       const alarms = page.getByTestId("InstrumentSampleFlags");
       await expect(alarms).toHaveCount(1);
       await expect(alarms).toHaveText("Analyzer flags: Anemia, Hypochromia");

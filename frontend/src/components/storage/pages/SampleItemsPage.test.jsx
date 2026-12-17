@@ -5,7 +5,7 @@
  */
 
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -141,6 +141,34 @@ describe("SampleItemsPage — search results", () => {
 
     expect(await screen.findByText("ACC-905")).toBeInTheDocument();
     expect(document.querySelectorAll("table tbody tr")).toHaveLength(3);
+  });
+});
+
+describe("SampleItemsPage — status", () => {
+  it.each([
+    ["active", "Active"],
+    ["disposed", "Disposed"],
+    ["cancelled", "Cancelled"],
+    ["rejected", "Rejected"],
+  ])("shows an item the server lists as %s as %s", async (status, label) => {
+    renderPage({ ...unassignedItem, status });
+
+    const row = (await screen.findByText("ACC-123")).closest("tr");
+    expect(within(row).getByText(label)).toBeInTheDocument();
+  });
+
+  it("does not show a removed item as Active", async () => {
+    renderPage({ ...unassignedItem, status: "cancelled" });
+
+    const row = (await screen.findByText("ACC-123")).closest("tr");
+    expect(within(row).queryByText("Active")).not.toBeInTheDocument();
+  });
+
+  it("names the item's status in the location picker", () => {
+    renderPage({ ...unassignedItem, status: "cancelled" });
+    openManageLocation();
+
+    expect(capturedModalProps.occupant.status).toBe("Cancelled");
   });
 });
 

@@ -68,7 +68,7 @@ public class SampleItemServiceImpl extends AuditableBaseObjectServiceImpl<Sample
         criteria.put("sample.id", id);
         criteria.put("voided", false);
 
-        return baseObjectDAO.getAllMatching(criteria);
+        return baseObjectDAO.getAllMatchingOrdered(criteria, List.of("sortOrder", "id"), false);
     }
 
     @Override
@@ -87,6 +87,28 @@ public class SampleItemServiceImpl extends AuditableBaseObjectServiceImpl<Sample
     @Transactional(readOnly = true)
     public SampleItem getData(String sampleItemId) {
         return getBaseObjectDAO().getData(sampleItemId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SampleItem getStoredCopy(String sampleItemId) {
+        SampleItem storedState = new SampleItem();
+        storedState.setId(sampleItemId);
+        getBaseObjectDAO().getData(storedState);
+        return storedState;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int getHighestSortOrder(String sampleId) {
+        int highest = 0;
+        for (SampleItem item : getBaseObjectDAO().getSampleItemsBySampleId(sampleId)) {
+            String sortOrder = item.getSortOrder();
+            if (sortOrder != null && sortOrder.matches("\\d{1,9}")) {
+                highest = Math.max(highest, Integer.parseInt(sortOrder));
+            }
+        }
+        return highest;
     }
 
     @Override

@@ -42,6 +42,12 @@ const openDashboard = () =>
     </IntlProvider>,
   );
 
+test("the loading spinner uses the translated, correctly spelled description", () => {
+  openDashboard();
+  expect(screen.getByText("Loading Dashboard...")).toBeInTheDocument();
+  expect(screen.queryByText("Loading Dasboard...")).not.toBeInTheDocument();
+});
+
 test("failed metrics show a recoverable error instead of crashing or showing zero counts", () => {
   openDashboard();
   act(() => requests[0].callback(undefined));
@@ -49,7 +55,7 @@ test("failed metrics show a recoverable error instead of crashing or showing zer
     "Dashboard counts could not be loaded.",
   );
   expect(screen.queryByText("In Progress")).not.toBeInTheDocument();
-  expect(screen.queryByText("Loading Dasboard...")).not.toBeInTheDocument();
+  expect(screen.queryByText("Loading Dashboard...")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Retry", exact: true }));
   expect(requests).toHaveLength(2);
   act(() => requests[1].callback({ ordersInProgress: 127 }));
@@ -84,4 +90,19 @@ test("tile counts are text under their tile title, not headings", () => {
   expect(
     screen.queryByRole("heading", { name: "127" }),
   ).not.toBeInTheDocument();
+});
+
+test("each tile is named after its metric type, and marked while its count is zero", () => {
+  openDashboard();
+  act(() =>
+    requests[0].callback({ ordersInProgress: 127, ordersRejectedToday: 0 }),
+  );
+  const inProgress = screen.getByText("In Progress").closest(".dashboard-tile");
+  expect(inProgress).toHaveClass("dashboard-tile--orders-in-progress");
+  expect(inProgress).not.toHaveClass("dashboard-tile--zero");
+  const rejected = screen
+    .getByText("127")
+    .closest(".home-dashboard-container")
+    .querySelector(".dashboard-tile--orders-rejected-today");
+  expect(rejected).toHaveClass("dashboard-tile--zero");
 });

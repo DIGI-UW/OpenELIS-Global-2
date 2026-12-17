@@ -11,7 +11,6 @@ import {
   Column,
   DataTable,
   DataTableSkeleton,
-  DatePicker,
   DatePickerInput,
   Dropdown,
   FilterableMultiSelect,
@@ -40,6 +39,7 @@ import {
   ClickableTile,
   Toggle,
 } from "@carbon/react";
+import { DatePicker } from "../../common/DatePicker";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
 import {
@@ -51,6 +51,7 @@ import {
 } from "../../utils/Utils";
 import CustomLabNumberInput from "../../common/CustomLabNumberInput";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import NoPatientTag from "../../common/NoPatientTag";
 import SearchPatientForm from "../../patient/SearchPatientForm";
 import config from "../../../config.json";
 import "./ReportPrintQueue.scss";
@@ -735,6 +736,8 @@ export default function ReportPrintQueue() {
           <Column lg={4} md={4} sm={4}>
             <ClickableTile
               data-testid="tile-to-print"
+              role="button"
+              aria-pressed={printStatus === "UNPRINTED" && states.length === 0}
               style={{ minHeight: "auto", padding: "0.5rem 1rem" }}
               onClick={() => {
                 clearSearch();
@@ -753,6 +756,12 @@ export default function ReportPrintQueue() {
           <Column lg={4} md={4} sm={4}>
             <ClickableTile
               data-testid="tile-amended-to-print"
+              role="button"
+              aria-pressed={
+                printStatus === "UNPRINTED" &&
+                states.length === 1 &&
+                states[0] === "AMENDED"
+              }
               style={{ minHeight: "auto", padding: "0.5rem 1rem" }}
               onClick={() => {
                 clearSearch();
@@ -1237,7 +1246,7 @@ export default function ReportPrintQueue() {
               getTableProps,
               getExpandHeaderProps,
             }) => (
-              <TableContainer>
+              <TableContainer className="report-queue-table">
                 <Table {...getTableProps()} size="md">
                   <TableHead>
                     <TableRow>
@@ -1246,6 +1255,11 @@ export default function ReportPrintQueue() {
                         <TableHeader
                           key={header.key}
                           {...getHeaderProps({ header })}
+                          className={
+                            header.key === "action"
+                              ? "report-queue-action"
+                              : undefined
+                          }
                           isSortable={!!header.sortable}
                           isSortHeader={sort.key === header.key}
                           sortDirection={
@@ -1287,7 +1301,18 @@ export default function ReportPrintQueue() {
                               <span>{row.labNumber}</span>
                             </TableCell>
                             <TableCell>
-                              <div>{row.patientName || "–"}</div>
+                              <div>
+                                {row.patientName ||
+                                  (row.noPatientReasonCode ? (
+                                    <NoPatientTag
+                                      size="sm"
+                                      reasonCode={row.noPatientReasonCode}
+                                      reason={row.noPatientReason}
+                                    />
+                                  ) : (
+                                    "–"
+                                  ))}
+                              </div>
                               <small>{row.patientCode || ""}</small>
                             </TableCell>
                             <TableCell>
@@ -1340,7 +1365,7 @@ export default function ReportPrintQueue() {
                                     id: "reportQueue.version.none",
                                   })}
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="report-queue-action">
                               {row.nothingReleased ? (
                                 <Button
                                   size="sm"
@@ -1516,6 +1541,16 @@ function RowDetail({ detail, onRetry }) {
                 <StructuredListCell noWrap>{test.testName}</StructuredListCell>
                 <StructuredListCell>
                   {test.released ? test.result || "–" : statusLabel(test)}
+                  {test.released &&
+                    test.clinicalValue &&
+                    test.clinicalValue !== test.result && (
+                      <div>
+                        <FormattedMessage
+                          id="label.results.clinicalValue"
+                          values={{ value: test.clinicalValue }}
+                        />
+                      </div>
+                    )}
                 </StructuredListCell>
                 <StructuredListCell>{flagLabel(test.flag)}</StructuredListCell>
                 <StructuredListCell>

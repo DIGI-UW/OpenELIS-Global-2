@@ -1,6 +1,7 @@
 package org.openelisglobal.sample.service;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,6 +54,7 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
     private static final String SECOND_ANALYSIS_ON_SAME_ITEM_ID = "2";
     private static final String OTHER_SAMPLE_ITEM_ID = "2";
     private static final String ANALYSIS_ON_OTHER_ITEM_ID = "3";
+    private static final long CANCELLED_RESULT_ID = 1745L;
 
     @Autowired
     private SampleEditService sampleEditService;
@@ -438,6 +440,58 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(canceledStatus, analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
     }
 
+    /**
+     * OGC-1745: a resulted test cancelled in one edit and ordered again in a later
+     * one starts as a new analysis with no result. The cancelled analysis keeps its
+     * status and its result; reviving it put the old value back on the Results page
+     * as if it were the new work. A lookup of the test on the specimen (the parent
+     * value a QC duplicate is compared with) finds the new analysis.
+     */
+    @Test
+    public void editSample_reAddingACancelledResultedTest_startsANewAnalysisWithoutTheOldResult() {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.result (id, analysis_id, value, result_type, lastupdated)"
+                        + " VALUES (?, ?, '22', 'N', now())",
+                CANCELLED_RESULT_ID, Long.parseLong(EXISTING_ANALYSIS_ID));
+        try {
+            SampleEditForm cancel = createBaseForm();
+            SampleEditItem cancelItem = new SampleEditItem();
+            cancelItem.setCanceled(true);
+            cancelItem.setAnalysisId(EXISTING_ANALYSIS_ID);
+            cancelItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+            cancel.getExistingTests().add(cancelItem);
+            sampleEditService.editSample(cancel, new MockHttpServletRequest(),
+                    sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+            assertTrue("the cancel leaves no live Glucose", liveAnalysesOf(TEST_ID).isEmpty());
+
+            SampleEditForm reAdd = createBaseForm();
+            reAdd.getPossibleTests().add(addOf(TEST_ID));
+            sampleEditService.editSample(reAdd, new MockHttpServletRequest(),
+                    sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+            IStatusService statusService = SpringContext.getBean(IStatusService.class);
+            List<Analysis> live = liveAnalysesOf(TEST_ID);
+            assertEquals("the re-added Glucose is one live analysis", 1, live.size());
+            Analysis reAdded = live.get(0);
+            assertNotEquals("the re-added Glucose is a new analysis", EXISTING_ANALYSIS_ID, reAdded.getId());
+            assertEquals(statusService.getStatusID(AnalysisStatus.NotStarted), reAdded.getStatusId());
+            assertTrue("the new analysis has no result", resultValuesOf(reAdded.getId()).isEmpty());
+            assertEquals("the cancelled Glucose stays cancelled", statusService.getStatusID(AnalysisStatus.Canceled),
+                    analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
+            assertEquals("the old result stays with the cancelled Glucose", List.of("22"),
+                    resultValuesOf(EXISTING_ANALYSIS_ID));
+            assertEquals("Glucose on the specimen is the live analysis, not the cancelled one", reAdded.getId(),
+                    analysisService.getAnalysisBySampleItemAndTest(EXISTING_SAMPLE_ITEM_ID, TEST_ID).getId());
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.result WHERE id = ?", CANCELLED_RESULT_ID);
+        }
+    }
+
+    private List<String> resultValuesOf(String analysisId) {
+        return jdbcTemplate.queryForList("SELECT value FROM clinlims.result WHERE analysis_id = ?", String.class,
+                Long.parseLong(analysisId));
+    }
+
     private SampleEditItem addOf(String testId) {
         SampleEditItem addItem = new SampleEditItem();
         addItem.setAdd(true);
@@ -558,8 +612,13 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
         MockHttpServletRequest request = new MockHttpServletRequest();
         Sample sample = sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER);
         String otherItemStatusBefore = sampleItemService.get(OTHER_SAMPLE_ITEM_ID).getStatusId();
+        String removedItemStatusBefore = sampleItemService.get(EXISTING_SAMPLE_ITEM_ID).getStatusId();
+        clearSampleItemHistory(EXISTING_SAMPLE_ITEM_ID);
 
         sampleEditService.editSample(form, request, sample, true, SYS_USER_ID);
+
+        assertTrue("the removal is in the audit trail", sampleItemUpdateHistory(EXISTING_SAMPLE_ITEM_ID)
+                .contains("<statusId>" + removedItemStatusBefore + "</statusId>"));
 
         String canceledSampleStatus = SpringContext.getBean(IStatusService.class)
                 .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Canceled);
@@ -584,6 +643,53 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
                 updatedAnalyses.contains(EXISTING_ANALYSIS_ID));
         assertTrue("Updated list should carry the second analysis on the removed item",
                 updatedAnalyses.contains(SECOND_ANALYSIS_ON_SAME_ITEM_ID));
+    }
+
+    @Test
+    public void editSample_changingASampleItemsCollectionDate_isRecordedInTheAuditTrail() {
+        clearSampleItemHistory(EXISTING_SAMPLE_ITEM_ID);
+        SampleEditForm form = createBaseForm();
+        SampleEditItem row = new SampleEditItem();
+        row.setAccessionNumber(ACCESSION_NUMBER + "-1");
+        row.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+        row.setAnalysisId(EXISTING_ANALYSIS_ID);
+        row.setSampleItemChanged(true);
+        row.setCollectionDate("15/02/2024");
+        row.setCollectionTime("10:30");
+        form.getExistingTests().add(row);
+
+        sampleEditService.editSample(form, new MockHttpServletRequest(),
+                sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+        assertTrue("the new collection date is in the audit trail",
+                sampleItemUpdateHistory(EXISTING_SAMPLE_ITEM_ID).contains("<collectionDate>"));
+    }
+
+    @Test
+    public void highestSortOrder_countsARemovedSample() throws Exception {
+        executeDataSetWithStateManagement(REMOVE_SAMPLE_DATASET_XML);
+        String canceled = SpringContext.getBean(IStatusService.class)
+                .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Canceled);
+        jdbcTemplate.update("UPDATE clinlims.sample_item SET status_id = ? WHERE id = " + OTHER_SAMPLE_ITEM_ID,
+                Integer.valueOf(canceled));
+        String sampleId = sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER).getId();
+
+        assertEquals("the removed sample's number is still taken", 2, sampleItemService.getHighestSortOrder(sampleId));
+    }
+
+    private void clearSampleItemHistory(String sampleItemId) {
+        jdbcTemplate.update(
+                "DELETE FROM clinlims.history WHERE reference_id = ? AND reference_table ="
+                        + " (SELECT id FROM clinlims.reference_tables WHERE upper(name) = 'SAMPLE_ITEM')",
+                Integer.valueOf(sampleItemId));
+    }
+
+    private String sampleItemUpdateHistory(String sampleItemId) {
+        return String.join("\n", jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h JOIN clinlims.reference_tables r"
+                        + " ON r.id = h.reference_table WHERE upper(r.name) = 'SAMPLE_ITEM' AND h.reference_id = ?"
+                        + " AND h.activity = 'U'",
+                String.class, Integer.valueOf(sampleItemId)));
     }
 
     @Test

@@ -32,8 +32,12 @@ import "../order-workflow.scss";
 import {
   prepareSamplesToContinue,
   consentApplies,
+  hasPersonToConsent,
 } from "./prepareSamplesChecklist";
 import { samplesFromPendingRequests } from "./pendingRequestSamples";
+import { sampleTimesValid } from "../dateUtils";
+import { proposeContainers } from "../api/containerProposalApi";
+import { applyProposals, proposalSignature } from "./containerProposals";
 import { orderSavedMessage } from "../orderSavedMessage";
 
 /**
@@ -139,6 +143,79 @@ const OrderCollect = () => {
     };
   }, [workflowType]);
 
+  const [containerMessage, setContainerMessage] = useState("");
+  const [proposalFailed, setProposalFailed] = useState(false);
+  const proposalAnswered = useRef(false);
+  const proposalSamples = useRef(samples);
+  useEffect(() => {
+    proposalSamples.current = samples;
+  });
+  const proposalKey =
+    workflowType === "clinical" ? proposalSignature(samples) : "[]";
+  useEffect(() => {
+    if (proposalKey === "[]") {
+      return undefined;
+    }
+    let active = true;
+    proposeContainers(JSON.parse(proposalKey))
+      .then((views) => {
+        if (
+          !active ||
+          proposalSignature(proposalSamples.current) !== proposalKey
+        ) {
+          return;
+        }
+        const outcome = applyProposals(proposalSamples.current, views);
+        if (outcome.changed) {
+          seedSamples(outcome.samples);
+        }
+        if (
+          proposalAnswered.current &&
+          (outcome.added.length > 0 ||
+            outcome.joined.length > 0 ||
+            outcome.removed.length > 0)
+        ) {
+          setContainerMessage(
+            [
+              ...outcome.added.map((entry) =>
+                intl.formatMessage(
+                  { id: "collect.containers.added" },
+                  {
+                    count: entry.count,
+                    container: entry.name,
+                    tests: entry.testNames.join(", "),
+                  },
+                ),
+              ),
+              ...outcome.joined.map((entry) =>
+                intl.formatMessage(
+                  { id: "collect.containers.joined" },
+                  {
+                    container: entry.name,
+                    tests: entry.testNames.join(", "),
+                  },
+                ),
+              ),
+              ...outcome.removed.map((entry) =>
+                intl.formatMessage(
+                  { id: "collect.containers.removed" },
+                  { count: entry.count, container: entry.name },
+                ),
+              ),
+            ].join(" "),
+          );
+        }
+        proposalAnswered.current = true;
+        setProposalFailed(false);
+      })
+      .catch(() => {
+        if (active) setProposalFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [proposalKey]);
+
   // Load pending sample type requests when orderId is available
   useEffect(() => {
     const loadPendingRequests = async () => {
@@ -177,7 +254,10 @@ const OrderCollect = () => {
   // Published under the Property enum's name, the way REQUESTER_REQUIRED is.
   const consentRequired = consentApplies(configurationProperties, orderData);
   const consentSatisfied = !consentRequired || consentData.consentGiven;
-  const canSave = samples?.length > 0 && samples.some((s) => s.sampleTypeId);
+  const canSave =
+    samples?.length > 0 &&
+    samples.some((s) => s.sampleTypeId) &&
+    samples.every(sampleTimesValid);
   const toContinue = prepareSamplesToContinue({
     samples,
     labNumber,
@@ -219,8 +299,9 @@ const OrderCollect = () => {
     }
   };
 
-  // Save and next opens Sample check when the laboratory uses it; otherwise
-  // this save finishes order entry (FR-K15) and the dashboard says so. An
+  // Save and next opens Sample check when the laboratory uses it, with the
+  // same saved message as Save (OGC-1598); otherwise this save finishes order
+  // entry (FR-K15) and the dashboard says so. An
   // order whose every tube is referred out has nothing for the in-house
   // Sample check, so it finishes here too (OGC-1423).
   const fullyReferred = isFullyReferred(samples);
@@ -229,6 +310,15 @@ const OrderCollect = () => {
       await saveOrder(false, false, null, false, progressStep);
       markStepComplete("collect");
       if (sampleCheckEnabled && !fullyReferred) {
+        addNotification({
+          kind: NotificationKinds.success,
+          title: intl.formatMessage({ id: "notification.title" }),
+          message: orderSavedMessage(
+            intl,
+            labNumber || orderData?.sampleOrderItems?.labNo,
+          ),
+        });
+        setNotificationVisible(true);
         history.push(
           labNumber
             ? `${workflowPrefix}/qa?order=${encodeURIComponent(labNumber)}`
@@ -335,7 +425,9 @@ const OrderCollect = () => {
           removeTestFromSample={removeTestFromSample}
           sampleTypes={sampleTypes}
           isReadOnly={isReadOnly && !isEditMode}
-          labNumber={orderData?.sampleOrderItems?.labNo || labNumber || ""}
+          labNumber={
+            orderId ? orderData?.sampleOrderItems?.labNo || labNumber || "" : ""
+          }
           referringSite={
             orderData?.sampleOrderItems?.referringSiteId
               ? {
@@ -354,13 +446,15 @@ const OrderCollect = () => {
         />
 
         {/* Section 2: Informed Consent */}
-        <div id="consent-section">
-          <ConsentAccordionSection
-            consentData={consentData}
-            onConsentChange={handleConsentChange}
-            isReadOnly={isReadOnly && !isEditMode}
-          />
-        </div>
+        {hasPersonToConsent(orderData) && (
+          <div id="consent-section">
+            <ConsentAccordionSection
+              consentData={consentData}
+              onConsentChange={handleConsentChange}
+              isReadOnly={isReadOnly && !isEditMode}
+            />
+          </div>
+        )}
 
         {/* A collector holding a hemolyzed specimen could log an NCE here but
             had to walk to QA Review to reject or resample it. The same
@@ -372,6 +466,32 @@ const OrderCollect = () => {
             orderId={orderId}
             labNumber={labNumber}
             samples={samples}
+          />
+        )}
+
+        {proposalFailed && (
+          <InlineNotification
+            kind="warning"
+            data-testid="container-proposal-failed"
+            title={intl.formatMessage({
+              id: "collect.containers.failed.title",
+            })}
+            subtitle={intl.formatMessage({
+              id: "collect.containers.failed",
+            })}
+            hideCloseButton
+            lowContrast
+          />
+        )}
+
+        {containerMessage && (
+          <InlineNotification
+            kind="info"
+            data-testid="container-proposal-message"
+            title={intl.formatMessage({ id: "collect.containers.title" })}
+            subtitle={containerMessage}
+            onClose={() => setContainerMessage("")}
+            lowContrast
           />
         )}
 

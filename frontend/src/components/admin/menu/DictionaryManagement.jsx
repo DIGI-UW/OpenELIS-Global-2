@@ -36,6 +36,7 @@ import {
 } from "../../common/CustomNotification";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
 import { RequiredMarker, requiredProps } from "../../common/RequiredMarker";
+import SearchableSelect from "../../common/SearchableSelect";
 import { ConfigurationContext, NotificationContext } from "../../layout/Layout";
 import "../../Style.css";
 import {
@@ -47,9 +48,10 @@ import {
 /**
  * One row of the dictionary list. The origin of the entry's label tells a
  * shipped translation from the lab's override or the site's own value
- * (OGC-1507).
+ * (OGC-1507). An entry with no category shows `notAvailable`, in the reader's
+ * language.
  */
-const toMenuRow = (item) => ({
+const toMenuRow = (item, notAvailable) => ({
   id: item.id,
   dictEntry: item.dictEntry,
   labelOrigin: item.labelOrigin || "SITE_VALUE",
@@ -58,7 +60,7 @@ const toMenuRow = (item) => ({
   loincCode: item.loincCode || "",
   categoryName: item.dictionaryCategory
     ? item.dictionaryCategory.categoryName
-    : "not available",
+    : notAvailable,
   lastupdated: item.lastupdated,
 });
 
@@ -138,18 +140,22 @@ function DictionaryManagement() {
     };
   }, [panelSearchTerm, startingRecNo]);
 
+  // Only an active entry on screen can be deactivated; the list not shown may be stale.
+  const activeSelectedIds = () => {
+    const rowsOnScreen = isSearching ? searchedMenuList : dictionaryMenuList;
+    return selectedRowIds.filter((id) =>
+      rowsOnScreen.some((row) => row.id === id && row.isActive === "Y"),
+    );
+  };
+
   useEffect(() => {
     if (selectedRowIds.length === 1) {
       setModifyButton(false);
     } else {
       setModifyButton(true);
     }
-    if (selectedRowIds.length === 0) {
-      setDeactivateButton(true);
-    } else {
-      setDeactivateButton(false);
-    }
-  }, [selectedRowIds]);
+    setDeactivateButton(activeSelectedIds().length === 0);
+  }, [selectedRowIds, dictionaryMenuList, searchedMenuList, isSearching]);
 
   const yesOrNo = [
     {
@@ -200,7 +206,9 @@ function DictionaryManagement() {
           );
         }
         if (res.menuList) {
-          const menuList = res.menuList.map(toMenuRow);
+          const menuList = res.menuList.map((item) =>
+            toMenuRow(item, intl.formatMessage({ id: "not.available" })),
+          );
           setDictionaryMenuList(menuList);
         }
       }
@@ -234,7 +242,9 @@ function DictionaryManagement() {
           );
         }
         if (res.menuList) {
-          const menuList = res.menuList.map(toMenuRow);
+          const menuList = res.menuList.map((item) =>
+            toMenuRow(item, intl.formatMessage({ id: "not.available" })),
+          );
           setSearchedMenuList(menuList);
         }
       }
@@ -359,7 +369,7 @@ function DictionaryManagement() {
           id={cell.id}
           checked={selectedRowIds.includes(row.id)}
           name="selectRowRadio"
-          ariaLabel="selectRow"
+          ariaLabel={intl.formatMessage({ id: "label.table.selectRow" })}
           onSelect={(e) => {
             e.stopPropagation();
             if (selectedRowIds.includes(row.id)) {
@@ -379,7 +389,7 @@ function DictionaryManagement() {
         <TableCell key={cell.id}>
           <img
             src={cell.value}
-            alt="Config Image"
+            alt={intl.formatMessage({ id: "admin.config.image.current" })}
             style={{ maxWidth: "50px" }}
           />
         </TableCell>
@@ -443,9 +453,10 @@ function DictionaryManagement() {
 
   const handleDeactivation = async (event) => {
     event.preventDefault();
-    if (selectedRowIds.length > 0) {
+    const activeIds = activeSelectedIds();
+    if (activeIds.length > 0) {
       postToOpenElisServer(
-        `/rest/DeleteDictionary?ID=${selectedRowIds.join(",")}`,
+        `/rest/DeleteDictionary?ID=${activeIds.join(",")}`,
         {},
         handleDelete,
       );
@@ -571,6 +582,8 @@ function DictionaryManagement() {
                     editMode ? handleSubmitModal : handleUpdateModal
                   }
                   primaryButtonDisabled={
+                    !category?.id ||
+                    !isActive?.id ||
                     !String(dictionaryEntry || "").trim() ||
                     !String(localAbbreviation || "").trim() ||
                     String(localAbbreviation).length > 60
@@ -589,26 +602,37 @@ function DictionaryManagement() {
                       marginBottom: "1rem",
                     }}
                   />
-                  <Dropdown
-                    id="description"
-                    label=""
-                    type="default"
-                    items={categoryDescription}
-                    titleText={intl.formatMessage({
-                      id: "dictionary.category.label",
-                    })}
-                    itemToString={(item) => (item ? item.description : "")}
-                    onChange={({ selectedItem }) => {
-                      setCategory(selectedItem);
-                      if (selectedItem?.categoryName !== "Sample Container")
-                        setContainerPopulation("");
-                    }}
-                    selectedItem={category}
-                    size="md"
-                    style={{
-                      marginBottom: "1rem",
-                    }}
-                  />
+                  <div style={{ marginBottom: "1rem" }}>
+                    <SearchableSelect
+                      id="description"
+                      required
+                      labelText={intl.formatMessage({
+                        id: "dictionary.category.label",
+                      })}
+                      options={categoryDescription.map((item) => ({
+                        id: item.id,
+                        value: item.description,
+                      }))}
+                      value={category?.id ?? ""}
+                      invalid={(touched.category || !editMode) && !category?.id}
+                      invalidText={intl.formatMessage({
+                        id: "dictionary.error.categoryRequired",
+                      })}
+                      onChange={(id) => {
+                        const selectedItem =
+                          categoryDescription.find(
+                            (item) => String(item.id) === id,
+                          ) || "";
+                        setCategory(selectedItem);
+                        if (selectedItem?.categoryName !== "Sample Container")
+                          setContainerPopulation("");
+                      }}
+                      onBlur={() =>
+                        setTouched((prev) => ({ ...prev, category: true }))
+                      }
+                      size="md"
+                    />
+                  </div>
                   {category?.categoryName === "Sample Container" && (
                     <Dropdown
                       id="container-population"
@@ -661,9 +685,14 @@ function DictionaryManagement() {
                     type="default"
                     label=""
                     items={yesOrNo}
-                    titleText={intl.formatMessage({
-                      id: "dictionary.category.isActive",
-                    })}
+                    titleText={
+                      <>
+                        {intl.formatMessage({
+                          id: "dictionary.category.isActive",
+                        })}
+                        <RequiredMarker />
+                      </>
+                    }
                     itemToString={(item) => (item ? item.id : "")}
                     onChange={({ selectedItem }) => {
                       setIsActive(selectedItem);

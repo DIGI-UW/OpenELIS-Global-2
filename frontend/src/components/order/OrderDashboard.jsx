@@ -29,12 +29,12 @@ import {
   Button,
   Tag,
   Dropdown,
-  DatePicker,
   DatePickerInput,
   Pagination,
   ProgressBar,
   Stack,
 } from "@carbon/react";
+import { DatePicker } from "../common/DatePicker";
 import { Add } from "@carbon/icons-react";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import { NotificationContext } from "../layout/Layout";
@@ -51,9 +51,16 @@ import {
 } from "../utils/serverPaging";
 import ServerPageArrows from "../common/ServerPageArrows";
 import BarcodeScannerBar from "./BarcodeScannerBar";
+import NoPatientTag from "../common/NoPatientTag";
 import { useOrderContext } from "./OrderContext";
 import "./order-workflow.scss";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
+import {
+  CANCEL_REASON_CATEGORY,
+  OTHER_REASON,
+  cancelReasonText as reasonText,
+} from "./cancelReasons";
+import useSiteDateFormat from "../common/useSiteDateFormat";
 
 /**
  * OrderDashboard - Default landing page for "Add Order" menu (DSH-1 to DSH-9)
@@ -114,8 +121,6 @@ const PROGRESS_STATUS_TAG = {
   CANCELLED: { type: "gray", labelId: "order.status.cancelled" },
 };
 
-const CANCEL_REASON_CATEGORY = "Order cancel reasons";
-
 const priorityOptions = (intl) => [
   {
     id: "all",
@@ -141,6 +146,7 @@ const priorityOptions = (intl) => [
 
 const OrderDashboardContent = () => {
   const intl = useIntl();
+  const siteDate = useSiteDateFormat();
   const STATUS_OPTIONS = useMemo(() => statusOptions(intl), [intl]);
   const PRIORITY_OPTIONS = useMemo(() => priorityOptions(intl), [intl]);
   const history = useHistory();
@@ -148,7 +154,7 @@ const OrderDashboardContent = () => {
   const workflowPrefix = useWorkflowPrefix();
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
-  const { loadOrder, resetOrder } = useOrderContext();
+  const { loadOrder } = useOrderContext();
 
   // State
   const [orders, setOrders] = useState([]);
@@ -256,7 +262,6 @@ const OrderDashboardContent = () => {
 
   // Handlers
   const handleNewOrder = () => {
-    resetOrder();
     history.push(`${workflowPrefix}/enter`);
   };
 
@@ -289,7 +294,7 @@ const OrderDashboardContent = () => {
       history.push(
         `${workflowPrefix}/enter?order=${encodeURIComponent(order.labNumber)}`,
       );
-    } catch (error) {
+    } catch {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -310,7 +315,7 @@ const OrderDashboardContent = () => {
       history.push(
         `${workflowPrefix}/${returnedStep}?order=${encodeURIComponent(order.labNumber)}`,
       );
-    } catch (error) {
+    } catch {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -409,8 +414,7 @@ const OrderDashboardContent = () => {
     setCancelOther("");
   };
 
-  const cancelReasonText =
-    cancelReason === "__other__" ? cancelOther.trim() : cancelReason;
+  const cancelReasonText = reasonText(cancelReason, cancelOther);
 
   const confirmCancel = async () => {
     if (!cancelTarget || !cancelReasonText) return;
@@ -539,7 +543,17 @@ const OrderDashboardContent = () => {
     ),
     patient: isEnvOrVector
       ? order.samplingSiteName || "---"
-      : order.patientName || order.subjectName || "---",
+      : order.patientName ||
+        order.subjectName ||
+        (order.noPatientReasonCode ? (
+          <NoPatientTag
+            size="sm"
+            reasonCode={order.noPatientReasonCode}
+            reason={order.noPatientReason}
+          />
+        ) : (
+          "---"
+        )),
     ...(!isEnvOrVector ? { facility: order.facilityName || "---" } : {}),
     priority: (() => {
       const p = order.priority?.toLowerCase();
@@ -631,7 +645,7 @@ const OrderDashboardContent = () => {
         </span>
       </div>
     ),
-    lastUpdated: order.lastUpdated || "---",
+    lastUpdated: siteDate.formatIsoDateTime(order.lastUpdated) || "---",
     actions: (
       <div className="order-actions">
         {order.returnedFromQA ? (
@@ -746,11 +760,11 @@ const OrderDashboardContent = () => {
               />
             ))}
           <SelectItem
-            value="__other__"
+            value={OTHER_REASON}
             text={intl.formatMessage({ id: "order.dashboard.cancel.other" })}
           />
         </Select>
-        {cancelReason === "__other__" && (
+        {cancelReason === OTHER_REASON && (
           <TextInput
             id="cancel-order-reason-other"
             labelText={
@@ -847,6 +861,8 @@ const OrderDashboardContent = () => {
             </div>
             <div className="dashboard-filter-item">
               <DatePicker
+                dateFormat={siteDate.dateFormat}
+                parseDate={siteDate.parseDate}
                 datePickerType="single"
                 onChange={(dates) =>
                   applyFilter(setDateRange)((prev) => ({
@@ -857,7 +873,7 @@ const OrderDashboardContent = () => {
               >
                 <DatePickerInput
                   id="date-start"
-                  placeholder="mm/dd/yyyy"
+                  placeholder={siteDate.placeholder}
                   labelText={intl.formatMessage({
                     id: "order.filter.dateFrom",
                     defaultMessage: "From",
@@ -868,6 +884,8 @@ const OrderDashboardContent = () => {
             </div>
             <div className="dashboard-filter-item">
               <DatePicker
+                dateFormat={siteDate.dateFormat}
+                parseDate={siteDate.parseDate}
                 datePickerType="single"
                 onChange={(dates) =>
                   applyFilter(setDateRange)((prev) => ({
@@ -878,7 +896,7 @@ const OrderDashboardContent = () => {
               >
                 <DatePickerInput
                   id="date-end"
-                  placeholder="mm/dd/yyyy"
+                  placeholder={siteDate.placeholder}
                   labelText={intl.formatMessage({
                     id: "order.filter.dateTo",
                     defaultMessage: "To",

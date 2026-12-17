@@ -12,15 +12,21 @@ import {
   Search,
   Grid,
   Column,
-  Tile,
   Button,
   Tag,
   OverflowMenu,
   OverflowMenuItem,
+  Checkbox,
   Dropdown,
   Callout,
+  InlineNotification,
 } from "@carbon/react";
-import { Add } from "@carbon/icons-react";
+import { Add, CheckmarkFilled, WarningFilled } from "@carbon/icons-react";
+import { Link as RouterLink } from "react-router-dom";
+import AnalyzerPageHeader from "../AnalyzerPageHeader";
+import AnalyzerCountChips, {
+  type AnalyzerCountChip,
+} from "../AnalyzerCountChips";
 import { useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
 import {
@@ -39,17 +45,30 @@ import AnalyzerSetup, {
   type AnalyzerSetupStep,
 } from "../AnalyzerSetup/AnalyzerSetup";
 import BridgePairing from "../BridgePairing/BridgePairing";
+import {
+  analyzerResultsPath,
+  importIssuesPath,
+} from "../../analyserResults/analyzerResultsRoutes.jsx";
 
-import PageBreadCrumb from "../../common/PageBreadCrumb";
 import type { Analyzer, AnalyzerStatus } from "../types";
+import {
+  expectsReception,
+  useAnalyzerConnections,
+} from "./useAnalyzerConnections";
 import "./AnalyzersList.css";
 
-interface AnalyzerStats {
-  total: number;
-  active: number;
-  setup: number;
-  needsAttention: number;
-}
+// The count chips: each is a view of the analyzers the filters load.
+const VIEWS = ["all", "active", "setup", "needsAttention"] as const;
+type AnalyzerView = (typeof VIEWS)[number];
+const VIEW_CHIPS: Record<AnalyzerView, { label: string; testId: string }> = {
+  all: { label: "analyzer.stat.total", testId: "stat-total" },
+  active: { label: "analyzer.stat.active", testId: "stat-active" },
+  setup: { label: "analyzer.stat.setup", testId: "stat-setup" },
+  needsAttention: {
+    label: "analyzer.stat.needsAttention",
+    testId: "stat-needs-attention",
+  },
+};
 
 interface AnalyzerTableRow {
   id: string;
@@ -76,19 +95,43 @@ const isAnalyzerSetupStep = (
   value === "verify" ||
   value === "connect";
 
+// Setup's own address; the rest of the list's address survives it.
+const SETUP_PARAMS = [
+  "setup",
+  "analyzerId",
+  "profile",
+  "revision",
+  "name",
+  "labUnits",
+];
+
+// What setup's Connect step did, said on the list it returns to.
+interface AnalyzerSetupNotice {
+  kind: "activated" | "saved" | "updated";
+  name: string;
+}
+
 const isAnalyzerLifecycleAction = (
   value: string | null,
 ): value is AnalyzerLifecycleAction =>
-  value === "activate" || value === "deactivate" || value === "reactivate";
+  value === "activate" ||
+  value === "deactivate" ||
+  value === "reactivate" ||
+  value === "retire" ||
+  value === "restore" ||
+  value === "delete";
 
 const lifecycleActionsFor = (
   status: AnalyzerStatus,
 ): AnalyzerLifecycleAction[] => {
+  if (status === "RETIRED") {
+    return ["restore", "delete"];
+  }
   if (status === "SETUP") {
-    return ["activate"];
+    return ["activate", "retire", "delete"];
   }
   if (status === "INACTIVE") {
-    return ["reactivate"];
+    return ["reactivate", "retire", "delete"];
   }
   if (status === "ERROR_PENDING" || status === "OFFLINE") {
     return ["reactivate", "deactivate"];
@@ -110,18 +153,42 @@ const AnalyzersList = () => {
   > | null>(null);
   const [labUnitNames, setLabUnitNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const [setupNotice, setSetupNotice] = useState<AnalyzerSetupNotice | null>(
+    null,
+  );
+  // The list comes back at setup's scroll position; its notice is at the top.
+  useEffect(() => {
+    if (setupNotice && document.scrollingElement) {
+      document.scrollingElement.scrollTop = 0;
+    }
+  }, [setupNotice]);
   const [searchTerm, setSearchTerm] = useState("");
   const [filters, setFilters] = useState<AnalyzerFilters>({
     status: "",
     testUnit: "",
     analyzerType: "",
   });
-  const [stats, setStats] = useState<AnalyzerStats>({
-    total: 0,
-    active: 0,
-    setup: 0,
-    needsAttention: 0,
-  });
+  const { connectionState, refreshConnections } =
+    useAnalyzerConnections(analyzers);
+  const connectionNeedsAttention = (analyzer: Analyzer) =>
+    expectsReception(analyzer) &&
+    !["running", "checking"].includes(connectionState(analyzer));
+  // A chip counts exactly the analyzers its view shows.
+  const inView = (analyzer: Analyzer, view: AnalyzerView) => {
+    if (view === "active") {
+      return (
+        analyzer.status === "ACTIVE" && connectionState(analyzer) === "running"
+      );
+    }
+    if (view === "setup") {
+      return analyzer.status === "SETUP" || analyzer.status === "VALIDATION";
+    }
+    if (view === "needsAttention") {
+      return hasHeldResults(analyzer) || connectionNeedsAttention(analyzer);
+    }
+    return true;
+  };
+  const heldAnalyzerCount = analyzers.filter(hasHeldResults).length;
   const queryParams = new URLSearchParams(location.search);
   const setupStep = queryParams.get("setup");
   const visibleSetupStep = isAnalyzerSetupStep(setupStep) ? setupStep : null;
@@ -138,6 +205,18 @@ const AnalyzersList = () => {
   const listStatus = queryParams.get("status") || "";
   const listTestUnit = queryParams.get("testUnit") || "";
   const listAnalyzerType = queryParams.get("analyzerType") || "";
+  const listIncludeRetired = queryParams.get("includeRetired") === "true";
+  const listView =
+    VIEWS.find((view) => view === queryParams.get("view")) || "all";
+  const selectView = (view: AnalyzerView) => {
+    const params = new URLSearchParams(location.search);
+    if (view === "all") {
+      params.delete("view");
+    } else {
+      params.set("view", view);
+    }
+    history.push({ pathname: location.pathname, search: params.toString() });
+  };
   const firstAttentionAnalyzer = analyzers.find(hasHeldResults);
   const [undeliveredCount, setUndeliveredCount] = useState(0);
 
@@ -153,7 +232,7 @@ const AnalyzersList = () => {
 
   const openSetup = () => {
     const params = new URLSearchParams(location.search);
-    ["analyzerId", "profile", "revision"].forEach((key) => params.delete(key));
+    SETUP_PARAMS.forEach((key) => params.delete(key));
     params.set("setup", "instrument");
     history.push({ pathname: "/analyzers", search: params.toString() });
   };
@@ -200,10 +279,7 @@ const AnalyzersList = () => {
       return;
     }
 
-    history.push({
-      pathname: "/AnalyzerResults",
-      search: new URLSearchParams({ id: analyzer.id }).toString(),
-    });
+    history.push(analyzerResultsPath(analyzer.id));
   };
 
   const openLifecycle = (
@@ -241,18 +317,6 @@ const AnalyzersList = () => {
           setAnalyzers(list);
           setFilteredAnalyzers(list);
 
-          // Calculate statistics based on unified status
-          const activeCount = list.filter((a) => a.status === "ACTIVE").length;
-          const setupCount = list.filter(
-            (a) => a.status === "SETUP" || a.status === "VALIDATION",
-          ).length;
-          const needsAttentionCount = list.filter(hasHeldResults).length;
-          setStats({
-            total: list.length,
-            active: activeCount,
-            setup: setupCount,
-            needsAttention: needsAttentionCount,
-          });
           setLoading(false);
         },
         signal,
@@ -261,18 +325,33 @@ const AnalyzersList = () => {
     [],
   );
 
-  const closeSetup = () => {
-    const params = new URLSearchParams(location.search);
-    ["setup", "analyzerId", "profile", "revision"].forEach((key) =>
-      params.delete(key),
-    );
+  const reloadAnalyzers = () =>
     loadAnalyzers({
       status: listStatus,
       testUnit: listTestUnit,
       analyzerType: listAnalyzerType,
+      includeRetired: listIncludeRetired,
       ...(listSearch ? { search: listSearch } : {}),
     });
-    history.push({ pathname: "/analyzers", search: params.toString() });
+
+  const closeSetup = (notice?: AnalyzerSetupNotice) => {
+    setSetupNotice(notice ?? null);
+    const params = new URLSearchParams(location.search);
+    SETUP_PARAMS.forEach((key) => params.delete(key));
+    refreshConnections(setupAnalyzerId);
+    reloadAnalyzers();
+    // Replace, not push: Back from the list must not reopen the setup.
+    history.replace({ pathname: "/analyzers", search: params.toString() });
+  };
+
+  const toggleRetired = (checked: boolean) => {
+    const params = new URLSearchParams(location.search);
+    if (checked) {
+      params.set("includeRetired", "true");
+    } else {
+      params.delete("includeRetired");
+    }
+    history.push({ pathname: location.pathname, search: params.toString() });
   };
 
   useEffect(() => {
@@ -311,13 +390,21 @@ const AnalyzersList = () => {
     loadAnalyzers(
       {
         ...initialFilters,
+        includeRetired: listIncludeRetired,
         ...(listSearch ? { search: listSearch } : {}),
       },
       controller.signal,
     );
 
     return () => controller.abort();
-  }, [listAnalyzerType, listSearch, listStatus, listTestUnit, loadAnalyzers]);
+  }, [
+    listAnalyzerType,
+    listIncludeRetired,
+    listSearch,
+    listStatus,
+    listTestUnit,
+    loadAnalyzers,
+  ]);
 
   useEffect(() => {
     const storedScrollY = sessionStorage.getItem("analyzers.scrollY");
@@ -409,85 +496,105 @@ const AnalyzersList = () => {
     },
   ];
 
-  const rows: AnalyzerTableRow[] = filteredAnalyzers.map((analyzer) => {
-    const connection = intl.formatMessage({
-      id: analyzer.bridgeConnectionId
-        ? "analyzer.connection.reference.configured"
-        : "analyzer.connection.reference.missing",
+  const rows: AnalyzerTableRow[] = filteredAnalyzers
+    .filter((analyzer) => inView(analyzer, listView))
+    .map((analyzer) => {
+      const connection = intl.formatMessage({
+        id: `analyzer.connection.live.${connectionState(analyzer)}`,
+      });
+
+      const unifiedStatus = analyzer.status || "SETUP";
+      const profileName =
+        analyzer.profileId && analyzer.profileRevision && profileNames
+          ? profileNames[
+              profileRevisionKey(analyzer.profileId, analyzer.profileRevision)
+            ]
+          : undefined;
+
+      return {
+        id: analyzer.id || "",
+        name: analyzer.name || "-",
+        connection: connection,
+        labUnits:
+          analyzer.testUnitIds && analyzer.testUnitIds.length > 0
+            ? analyzer.testUnitIds
+                .map((id) => labUnitNames[String(id)] || String(id))
+                .join(", ")
+            : "-",
+        type:
+          profileName ||
+          (analyzer.profileId
+            ? intl.formatMessage({
+                id:
+                  profileNames === null
+                    ? "analyzer.table.type.loading"
+                    : "analyzer.table.type.unavailable",
+              })
+            : analyzer.analyzerType || analyzer.type || "-"),
+        status: unifiedStatus,
+        actions: "",
+        _analyzer: analyzer, // Store full analyzer object for actions (prefixed with _ to avoid conflicts)
+      };
     });
 
-    const unifiedStatus = analyzer.status || "SETUP";
-    const profileName =
-      analyzer.profileId && analyzer.profileRevision && profileNames
-        ? profileNames[
-            profileRevisionKey(analyzer.profileId, analyzer.profileRevision)
-          ]
-        : undefined;
-
-    return {
-      id: analyzer.id || "",
-      name: analyzer.name || "-",
-      connection: connection,
-      labUnits:
-        analyzer.testUnitIds && analyzer.testUnitIds.length > 0
-          ? analyzer.testUnitIds
-              .map((id) => labUnitNames[String(id)] || String(id))
-              .join(", ")
-          : "-",
-      type:
-        profileName ||
-        (analyzer.profileId
-          ? intl.formatMessage({
-              id:
-                profileNames === null
-                  ? "analyzer.table.type.loading"
-                  : "analyzer.table.type.unavailable",
-            })
-          : analyzer.analyzerType || analyzer.type || "-"),
-      status: unifiedStatus,
-      actions: "",
-      _analyzer: analyzer, // Store full analyzer object for actions (prefixed with _ to avoid conflicts)
-    };
-  });
-
-  return (
-    <div className="analyzers-list" data-testid="analyzers-list">
-      <div
-        className="analyzers-list-header"
-        data-testid="analyzers-list-header"
-      >
-        <div className="analyzers-list-header-title">
-          <PageBreadCrumb
-            breadcrumbs={[
-              { label: "home.label", link: "/" },
-              {
-                label: "analyzer.page.hierarchy.root",
-                link: "/analyzers",
-                isCurrentPage: true,
-              },
-            ]}
-          />
-          <h1>{intl.formatMessage({ id: "analyzer.list.title" })}</h1>
-          <p className="analyzers-list-subtitle">
-            {intl.formatMessage({ id: "analyzer.list.subtitle" })}
-          </p>
-        </div>
-        <Button
-          kind="primary"
-          renderIcon={Add}
-          data-testid="add-analyzer-button"
-          onClick={openSetup}
-        >
-          {intl.formatMessage({ id: "analyzer.action.add" })}
-        </Button>
-      </div>
-
-      {visibleSetupStep && (
+  if (visibleSetupStep) {
+    return (
+      <div className="analyzers-list" data-testid="analyzers-list">
         <AnalyzerSetup
           key={setupAnalyzerId || "new-analyzer"}
           currentStep={visibleSetupStep}
           onClose={closeSetup}
         />
+      </div>
+    );
+  }
+
+  return (
+    <div className="analyzers-list" data-testid="analyzers-list">
+      <AnalyzerPageHeader
+        testId="analyzers-list-header"
+        breadcrumbs={[
+          { label: "home.label", link: "/" },
+          {
+            label: "analyzer.page.hierarchy.root",
+            link: "/analyzers",
+            isCurrentPage: true,
+          },
+        ]}
+        title={intl.formatMessage({ id: "analyzer.list.title" })}
+        subtitle={intl.formatMessage({ id: "analyzer.list.subtitle" })}
+        actions={
+          <Button
+            kind="primary"
+            renderIcon={Add}
+            data-testid="add-analyzer-button"
+            onClick={openSetup}
+          >
+            {intl.formatMessage({ id: "analyzer.action.add" })}
+          </Button>
+        }
+      />
+
+      {setupNotice && (
+        <div className="analyzers-list__notice">
+          <InlineNotification
+            kind="success"
+            lowContrast
+            data-testid="analyzer-setup-notice"
+            title={intl.formatMessage(
+              { id: `analyzer.list.notice.${setupNotice.kind}` },
+              { name: setupNotice.name },
+            )}
+            subtitle={
+              setupNotice.kind === "saved"
+                ? intl.formatMessage({
+                    id: "analyzer.list.notice.saved.detail",
+                  })
+                : undefined
+            }
+            onCloseButtonClick={() => setSetupNotice(null)}
+          />
+        </div>
       )}
 
       <BridgePairing />
@@ -500,13 +607,13 @@ const AnalyzersList = () => {
           title={intl.formatMessage(
             {
               id:
-                stats.needsAttention === 1
+                heldAnalyzerCount === 1
                   ? "analyzer.attention.title.one"
                   : "analyzer.attention.title.many",
             },
             {
               name: firstAttentionAnalyzer.name,
-              count: stats.needsAttention,
+              count: heldAnalyzerCount,
             },
           )}
           subtitle={intl.formatMessage({
@@ -534,51 +641,28 @@ const AnalyzersList = () => {
           actionButtonLabel={intl.formatMessage({
             id: "analyzer.deliveryIssues.attention.review",
           })}
-          onActionButtonClick={() =>
-            history.push({
-              pathname: "/AnalyzerResults",
-              search: "?view=import-issues",
-            })
-          }
+          onActionButtonClick={() => history.push(importIssuesPath)}
         />
       )}
 
-      <Grid className="analyzers-list-stats" data-testid="analyzers-list-stats">
-        <Column lg={4} md={2} sm={2}>
-          <Tile data-testid="stat-total">
-            <div className="stat-label">
-              {intl.formatMessage({ id: "analyzer.stat.total" })}
-            </div>
-            <div className="stat-value">{stats.total}</div>
-          </Tile>
-        </Column>
-        <Column lg={4} md={2} sm={2}>
-          <Tile data-testid="stat-active">
-            <div className="stat-label">
-              {intl.formatMessage({ id: "analyzer.stat.active" })}
-            </div>
-            <div className="stat-value">{stats.active}</div>
-          </Tile>
-        </Column>
-        <Column lg={4} md={2} sm={2}>
-          <Tile data-testid="stat-setup">
-            <div className="stat-label">
-              {intl.formatMessage({ id: "analyzer.stat.setup" })}
-            </div>
-            <div className="stat-value">{stats.setup}</div>
-          </Tile>
-        </Column>
-        <Column lg={4} md={2} sm={2}>
-          <Tile data-testid="stat-needs-attention">
-            <div className="stat-label">
-              {intl.formatMessage({ id: "analyzer.stat.needsAttention" })}
-            </div>
-            <div className="stat-value stat-value--warning">
-              {stats.needsAttention}
-            </div>
-          </Tile>
-        </Column>
-      </Grid>
+      <AnalyzerCountChips
+        testId="analyzers-list-stats"
+        label={intl.formatMessage({ id: "analyzer.stat.label" })}
+        chips={VIEWS.map((view): AnalyzerCountChip => {
+          const count = analyzers.filter((analyzer) =>
+            inView(analyzer, view),
+          ).length;
+          return {
+            id: view,
+            value: count,
+            label: intl.formatMessage({ id: VIEW_CHIPS[view].label }),
+            current: listView === view,
+            warning: view === "needsAttention" && count > 0,
+            testId: VIEW_CHIPS[view].testId,
+            onSelect: () => selectView(view),
+          };
+        })}
+      />
 
       <div
         className="analyzers-list-filters"
@@ -652,6 +736,12 @@ const AnalyzersList = () => {
                     id: "analyzer.status.offline",
                   }),
                 },
+                {
+                  id: "RETIRED",
+                  text: intl.formatMessage({
+                    id: "analyzer.status.retired",
+                  }),
+                },
               ]}
               itemToString={(item) => (item ? item.text : "")}
               selectedItem={
@@ -680,12 +770,23 @@ const AnalyzersList = () => {
               size="lg"
             />
           </Column>
+          <Column lg={4} md={4} sm={4}>
+            <Checkbox
+              id="analyzer-show-retired"
+              data-testid="analyzer-show-retired"
+              labelText={intl.formatMessage({
+                id: "analyzer.filter.showRetired",
+              })}
+              checked={listIncludeRetired}
+              onChange={(_event, { checked }) => toggleRetired(checked)}
+            />
+          </Column>
         </Grid>
       </div>
 
       <Grid>
         <Column lg={16} md={8} sm={4}>
-          {loading ? (
+          {loading && analyzers.length === 0 ? (
             <div data-testid="analyzers-loading">
               <DataTableSkeleton
                 columnCount={headers.length}
@@ -697,6 +798,7 @@ const AnalyzersList = () => {
           ) : (
             <TableContainer
               data-testid="analyzers-table-container"
+              aria-busy={loading}
               className="analyzers-list-table-container"
             >
               <DataTable rows={rows} headers={headers} isSortable>
@@ -726,6 +828,13 @@ const AnalyzersList = () => {
                           (a) => a.id === row.id,
                         );
                         const unifiedStatus = analyzer?.status || "SETUP";
+                        const observation = analyzer
+                          ? connectionState(analyzer)
+                          : "checking";
+                        const receptionUnconfirmed =
+                          analyzer &&
+                          expectsReception(analyzer) &&
+                          observation !== "running";
 
                         return (
                           <TableRow
@@ -740,26 +849,42 @@ const AnalyzersList = () => {
 
                               if (headerKey === "name") {
                                 testId = `analyzer-name-${row.id}`;
-                                if (analyzer && hasHeldResults(analyzer)) {
-                                  cellContent = (
-                                    <span>
-                                      {cell.value}{" "}
-                                      <Tag
-                                        type="red"
-                                        size="sm"
-                                        data-testid={`held-results-tag-${row.id}`}
-                                      >
-                                        {intl.formatMessage({
-                                          id: "analyzer.attention.tag",
-                                        })}
-                                      </Tag>
-                                    </span>
-                                  );
-                                }
-                              } else if (headerKey === "type") {
-                                testId = `analyzer-type-${row.id}`;
+                                cellContent = analyzer?.id ? (
+                                  <RouterLink
+                                    className="analyzers-list-name"
+                                    to={analyzerResultsPath(analyzer.id)}
+                                  >
+                                    {cell.value}
+                                  </RouterLink>
+                                ) : (
+                                  cell.value
+                                );
                               } else if (headerKey === "connection") {
                                 testId = `analyzer-connection-${row.id}`;
+                                cellContent = (
+                                  <span className="analyzers-list-indicator">
+                                    {observation === "running" && (
+                                      <CheckmarkFilled
+                                        className="analyzers-list-indicator__icon analyzers-list-indicator__icon--ok"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    {[
+                                      "missing",
+                                      "unavailable",
+                                      "attention",
+                                      "stopped",
+                                    ].includes(observation) && (
+                                      <WarningFilled
+                                        className="analyzers-list-indicator__icon analyzers-list-indicator__icon--warn"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    {cell.value}
+                                  </span>
+                                );
+                              } else if (headerKey === "type") {
+                                testId = `analyzer-type-${row.id}`;
                               } else if (headerKey === "labUnits") {
                                 testId = `analyzer-lab-units-${row.id}`;
                               } else if (headerKey === "status") {
@@ -774,23 +899,50 @@ const AnalyzersList = () => {
                                   ACTIVE: "green",
                                   ERROR_PENDING: "red", // Carbon doesn't support "orange", use "red" for error states
                                   OFFLINE: "red",
+                                  RETIRED: "gray",
                                 };
-                                const statusColor =
-                                  statusColorMap[unifiedStatus] || "gray";
+                                const statusColor = receptionUnconfirmed
+                                  ? ["checking", "unknown"].includes(
+                                      observation,
+                                    )
+                                    ? "gray"
+                                    : "red"
+                                  : statusColorMap[unifiedStatus] || "gray";
                                 // Convert ERROR_PENDING to error_pending for i18n key
-                                const statusKey =
-                                  unifiedStatus === "ERROR_PENDING"
+                                const statusKey = receptionUnconfirmed
+                                  ? `analyzer.connection.live.${observation}`
+                                  : unifiedStatus === "ERROR_PENDING"
                                     ? "analyzer.status.error_pending"
                                     : `analyzer.status.${unifiedStatus.toLowerCase()}`;
                                 cellContent = (
-                                  <Tag
-                                    type={statusColor}
-                                    data-testid={`status-badge-${row.id}`}
-                                  >
-                                    {intl.formatMessage({
-                                      id: statusKey,
-                                    })}
-                                  </Tag>
+                                  <span className="analyzers-list-status">
+                                    <Tag
+                                      type={statusColor}
+                                      data-testid={`status-badge-${row.id}`}
+                                    >
+                                      {intl.formatMessage({
+                                        id: statusKey,
+                                      })}
+                                    </Tag>
+                                    {analyzer && hasHeldResults(analyzer) && (
+                                      <RouterLink
+                                        className="analyzers-list-held"
+                                        to={analyzerResultsPath(
+                                          analyzer.id || "",
+                                        )}
+                                        data-testid={`held-results-tag-${row.id}`}
+                                      >
+                                        <WarningFilled
+                                          className="analyzers-list-indicator__icon analyzers-list-indicator__icon--warn"
+                                          aria-hidden="true"
+                                        />
+                                        {intl.formatMessage(
+                                          { id: "analyzer.status.held" },
+                                          { count: analyzer.heldResultCount },
+                                        )}
+                                      </RouterLink>
+                                    )}
+                                  </span>
                                 );
                               } else if (headerKey === "actions") {
                                 testId = `analyzer-actions-${row.id}`;
@@ -851,20 +1003,27 @@ const AnalyzersList = () => {
                                       }
                                       data-testid={`analyzer-action-quality-control-${row.id}`}
                                     />
-                                    {lifecycleActionsFor(unifiedStatus).map(
-                                      (action) => (
-                                        <OverflowMenuItem
-                                          key={action}
-                                          itemText={intl.formatMessage({
-                                            id: `analyzer.action.${action}`,
-                                          })}
-                                          onClick={() =>
-                                            openLifecycle(analyzer, action)
-                                          }
-                                          data-testid={`analyzer-action-${action}-${row.id}`}
-                                        />
-                                      ),
-                                    )}
+                                    {(unifiedStatus === "ACTIVE" &&
+                                    ["stopped", "attention"].includes(
+                                      observation,
+                                    )
+                                      ? ([
+                                          "reactivate",
+                                          ...lifecycleActionsFor(unifiedStatus),
+                                        ] as AnalyzerLifecycleAction[])
+                                      : lifecycleActionsFor(unifiedStatus)
+                                    ).map((action) => (
+                                      <OverflowMenuItem
+                                        key={action}
+                                        itemText={intl.formatMessage({
+                                          id: `analyzer.action.${action}`,
+                                        })}
+                                        onClick={() =>
+                                          openLifecycle(analyzer, action)
+                                        }
+                                        data-testid={`analyzer-action-${action}-${row.id}`}
+                                      />
+                                    ))}
                                   </OverflowMenu>
                                 ) : null;
                               }
@@ -894,7 +1053,10 @@ const AnalyzersList = () => {
           analyzer={lifecycleAnalyzer}
           open
           onClose={closeLifecycle}
-          onConfirm={() => loadAnalyzers()}
+          onConfirm={(analyzerId) => {
+            refreshConnections(analyzerId);
+            reloadAnalyzers();
+          }}
         />
       )}
     </div>

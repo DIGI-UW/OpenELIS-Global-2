@@ -8,7 +8,9 @@ import {
   shortestHoldingMinutes,
   daysBetweenIsoDates,
   formatIsoDateForBackend,
+  isClockTime,
   normalizeDateForState,
+  stampSampleTimes,
   todayLocalIso,
 } from "./dateUtils";
 
@@ -135,4 +137,75 @@ describe("test holding limits", () => {
     expect(formatHoldingMinutes(120, intl)).toBe("2 heures");
     expect(formatHoldingMinutes(150, intl)).toBe("2 h 30");
   });
+});
+
+describe("sample times filled at save", () => {
+  const stamped = (sample) =>
+    stampSampleTimes({ sampleTypeId: "7", ...sample }, "2026-12-09", "17:39");
+
+  it("collects a sample whose receipt was typed at that receipt, not at the save time", () => {
+    expect(
+      stamped({ receivedDate: "2026-12-09", receivedTime: "09:20" }),
+    ).toMatchObject({
+      collectionDate: "2026-12-09",
+      collectionTime: "09:20",
+      receivedDate: "2026-12-09",
+      receivedTime: "09:20",
+    });
+  });
+
+  it("stamps the lab's clock on a sample with no times", () => {
+    expect(stamped({})).toMatchObject({
+      collectionDate: "2026-12-09",
+      collectionTime: "17:39",
+      receivedDate: "2026-12-09",
+      receivedTime: "17:39",
+    });
+  });
+
+  it("keeps every time the user typed", () => {
+    const typed = {
+      collectionDate: "2026-12-08",
+      collectionTime: "07:15",
+      receivedDate: "2026-12-09",
+      receivedTime: "09:20",
+    };
+    expect(stamped(typed)).toMatchObject(typed);
+  });
+
+  it("gives a collection time on the receipt day the receipt's time", () => {
+    expect(
+      stamped({
+        collectionDate: "2026-12-09",
+        receivedDate: "2026-12-09",
+        receivedTime: "09:20",
+      }).collectionTime,
+    ).toBe("09:20");
+  });
+
+  it("gives a collection date on another day the lab's clock time", () => {
+    expect(
+      stamped({
+        collectionDate: "2026-12-08",
+        receivedDate: "2026-12-09",
+        receivedTime: "09:20",
+      }).collectionTime,
+    ).toBe("17:39");
+  });
+});
+
+describe("sample times (OGC-1657)", () => {
+  it.each(["00:00", "9:05", "09:05", "23:59", "", "  ", null, undefined])(
+    "takes %j",
+    (text) => {
+      expect(isClockTime(text)).toBe(true);
+    },
+  );
+
+  it.each(["1430", "24:00", "25:99", "12:60", "12:5", "noon", "12:30:00"])(
+    "refuses %j",
+    (text) => {
+      expect(isClockTime(text)).toBe(false);
+    },
+  );
 });

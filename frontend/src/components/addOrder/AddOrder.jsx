@@ -44,6 +44,15 @@ import LabelsSection, {
 import { FormattedMessage, useIntl } from "react-intl";
 import { ConfigurationContext } from "../layout/Layout";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
+import SearchableSelect from "../common/SearchableSelect";
+import { hasPersonToConsent } from "../order/steps/prepareSamplesChecklist";
+
+/**
+ * The order's details. The referring site is asked for where the deployment
+ * requires one, as on Enter Order, and never of an EQA panel, whose sender is
+ * its scheme. Consent is asked only of an order with a person to give it, as on
+ * the order steps (OGC-1239).
+ */
 const AddOrder = (props) => {
   const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
@@ -64,7 +73,11 @@ const AddOrder = (props) => {
     stagedAttachments,
     setStagedAttachments,
   } = props;
-  const [otherSamplingVisible, setOtherSamplingVisible] = useState(false);
+  const siteRequired =
+    configurationProperties?.SampleEntryReferralSiteNameRequired === "true" &&
+    !orderFormValues?.sampleOrderItems?.isEQASample;
+  const askConsent = hasPersonToConsent(orderFormValues);
+  const [otherTestLocationCodeId, setOtherTestLocationCodeId] = useState("");
   const [providers, setProviders] = useState([]);
   const [paymentOptions, setPaymentOptions] = useState([]);
   const [samplingPerformed, setSamplingPerformed] = useState([]);
@@ -285,6 +298,9 @@ const AddOrder = (props) => {
         setSiteNames(response.sampleOrderItems.referringSiteList);
         setPaymentOptions(response.sampleOrderItems.paymentOptions);
         setSamplingPerformed(response.sampleOrderItems.testLocationCodeList);
+        setOtherTestLocationCodeId(
+          response.sampleOrderItems.otherTestLocationCodeId || "",
+        );
         setProviders(response.sampleOrderItems.providersList);
       }
     });
@@ -404,18 +420,15 @@ const AddOrder = (props) => {
     });
   }
 
-  const handleSamplingPerformed = (e) => {
-    const { value } = e.target;
-    if (value === "1310") {
-      setOtherSamplingVisible(!otherSamplingVisible);
-    } else {
-      setOtherSamplingVisible(false);
-    }
+  const handleSamplingPerformed = (value) => {
     setOrderFormValues({
       ...orderFormValues,
       sampleOrderItems: {
         ...orderFormValues.sampleOrderItems,
         testLocationCode: value,
+        ...(value === String(otherTestLocationCodeId)
+          ? {}
+          : { otherLocationCode: "" }),
       },
     });
   };
@@ -815,6 +828,7 @@ const AddOrder = (props) => {
       samples: orderLabelSamples.map((s, index) => ({
         sample_id_local: String(index),
         sample_type: s.sampleTypeId,
+        test_ids: (s.tests || []).map((t) => Number(t.id)),
       })),
     };
     postToOpenElisServerJsonResponse(
@@ -1161,12 +1175,12 @@ const AddOrder = (props) => {
                 label={
                   <>
                     <FormattedMessage id="order.search.site.name" />
-                    <RequiredMarker />
+                    <RequiredMarker required={siteRequired} />
                   </>
                 }
                 style={{ width: "!important 100%" }}
                 suggestions={siteNames.length > 0 ? siteNames : []}
-                required
+                required={siteRequired}
               />
               {/* )} */}
             </Column>
@@ -1436,27 +1450,15 @@ const AddOrder = (props) => {
               &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;{" "}
             </Column>
             <Column lg={8} md={4} sm={4}>
-              <Select
+              <SearchableSelect
                 id="testLocationCodeId"
-                name="testLocationCode"
-                value={orderFormValues.sampleOrderItems.testLocationCode ?? ""}
-                labelText={
-                  <FormattedMessage id="order.sampling.performed.label" />
-                }
-                onChange={(e) => handleSamplingPerformed(e)}
-                required
-              >
-                <SelectItem value="" text="" />
-                {samplingPerformed.map((option) => {
-                  return (
-                    <SelectItem
-                      key={option.id}
-                      value={option.id}
-                      text={option.value}
-                    />
-                  );
+                labelText={intl.formatMessage({
+                  id: "order.sampling.performed.label",
                 })}
-              </Select>
+                options={samplingPerformed || []}
+                value={orderFormValues.sampleOrderItems.testLocationCode ?? ""}
+                onChange={handleSamplingPerformed}
+              />
             </Column>
             <Column lg={8} md={4} sm={4}>
               <TextInput
@@ -1464,7 +1466,11 @@ const AddOrder = (props) => {
                 labelText={intl.formatMessage({ id: "order.if.other.label" })}
                 onChange={handleOtherLocationCode}
                 value={orderFormValues.sampleOrderItems.otherLocationCode ?? ""}
-                disabled={!otherSamplingVisible}
+                disabled={
+                  !otherTestLocationCodeId ||
+                  String(orderFormValues.sampleOrderItems.testLocationCode) !==
+                    String(otherTestLocationCodeId)
+                }
                 id="testLocationCodeOtherId"
               />
             </Column>
@@ -1484,18 +1490,20 @@ const AddOrder = (props) => {
               />
             </Column>
             <Column lg={8} md={4} sm={4}>
-              <Checkbox
-                labelText={
-                  <FormattedMessage id="label.informedConsent.consentGiven" />
-                }
-                id="consentGiven"
-                checked={orderFormValues.sampleOrderItems.consentGiven}
-                onChange={handleConsentCheckBox}
-              />
+              {askConsent && (
+                <Checkbox
+                  labelText={
+                    <FormattedMessage id="label.informedConsent.consentGiven" />
+                  }
+                  id="consentGiven"
+                  checked={orderFormValues.sampleOrderItems.consentGiven}
+                  onChange={handleConsentCheckBox}
+                />
+              )}
             </Column>
 
             {/* Conditional Consent Reference Number Field */}
-            {orderFormValues.sampleOrderItems.consentGiven && (
+            {askConsent && orderFormValues.sampleOrderItems.consentGiven && (
               <>
                 <Column lg={16} md={8} sm={3}>
                   {" "}

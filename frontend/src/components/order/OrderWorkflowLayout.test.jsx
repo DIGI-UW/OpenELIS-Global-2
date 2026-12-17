@@ -1,27 +1,31 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import userEvent from "@testing-library/user-event";
 import messages from "../../languages/en.json";
 
-const { orderContextValue, push } = vi.hoisted(() => ({
-  orderContextValue: {
-    saveStatus: "saved",
-    isDirty: false,
-    labNumber: "LAB-42",
-    isReadOnly: false,
-    isEditMode: false,
-    enableEditMode: vi.fn(),
-    orderData: {},
-  },
-  push: vi.fn(),
-}));
+const { orderContextValue, push, replace, routerLocation, scanner } =
+  vi.hoisted(() => ({
+    orderContextValue: {
+      saveStatus: "saved",
+      isDirty: false,
+      labNumber: "LAB-42",
+      isReadOnly: false,
+      isEditMode: false,
+      enableEditMode: vi.fn(),
+      orderData: {},
+    },
+    push: vi.fn(),
+    replace: vi.fn(),
+    routerLocation: { pathname: "/order/clinical/enter", search: "" },
+    scanner: {},
+  }));
 
 vi.mock("react-router-dom", () => ({
-  useLocation: () => ({ pathname: "/order/clinical/enter", search: "" }),
-  useHistory: () => ({ push }),
+  useLocation: () => routerLocation,
+  useHistory: () => ({ push, replace }),
 }));
 vi.mock("./OrderContext", () => ({
   useOrderContext: () => orderContextValue,
@@ -42,7 +46,16 @@ vi.mock("../common/PageBreadCrumb", () => ({
   ),
 }));
 vi.mock("./OrderContextCard", () => ({ default: () => null }));
-vi.mock("./BarcodeScannerBar", () => ({ default: () => null }));
+const { searchCases } = vi.hoisted(() => ({
+  searchCases: vi.fn(() => Promise.resolve({ rows: [] })),
+}));
+vi.mock("../microbiology/CaseWorkspaceService", () => ({ searchCases }));
+vi.mock("./BarcodeScannerBar", () => ({
+  default: (props) => {
+    scanner.props = props;
+    return null;
+  },
+}));
 vi.mock("./SaveNavigationButtons", () => ({ default: () => null }));
 vi.mock("./OrderStepper", async () => {
   const actual = await vi.importActual("./OrderStepper");
@@ -60,6 +73,68 @@ const renderLayout = () =>
     </IntlProvider>,
   );
 
+describe("a step opened on an order the address names", () => {
+  afterEach(() => {
+    orderContextValue.awaitingAddressedOrder = "";
+    orderContextValue.addressedOrderMissing = "";
+  });
+
+  it("shows the order loading instead of a form that could be typed into", () => {
+    orderContextValue.awaitingAddressedOrder = "DEV01260000000000394";
+    renderLayout();
+    expect(
+      screen.getByText("Loading order DEV01260000000000394..."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("form")).not.toBeInTheDocument();
+  });
+
+  it("shows the form once the order is in place", () => {
+    orderContextValue.awaitingAddressedOrder = "";
+    renderLayout();
+    expect(screen.getByText("form")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load order")).not.toBeInTheDocument();
+  });
+
+  it("says the order it names could not be loaded, rather than show a blank order silently", () => {
+    orderContextValue.addressedOrderMissing = "DEV01260000000000999";
+    renderLayout();
+    expect(screen.getByText("Failed to load order")).toBeInTheDocument();
+    expect(screen.getByText("DEV01260000000000999")).toBeInTheDocument();
+    expect(screen.getByText("form")).toBeInTheDocument();
+  });
+});
+
+/**
+ * OGC-1239: a step opened on an order that could not be loaded kept that order
+ * in its address after another order was scanned, so a refresh brought the
+ * failed order back instead of the scanned one.
+ */
+describe("an order scanned on a step", () => {
+  beforeEach(() => {
+    replace.mockClear();
+    routerLocation.pathname = "/order/clinical/collect";
+    routerLocation.search = "?labNumber=NOTANORDER999";
+  });
+
+  afterEach(() => {
+    routerLocation.pathname = "/order/clinical/enter";
+    routerLocation.search = "";
+  });
+
+  it("becomes the order the address names, on the same step", () => {
+    renderLayout();
+
+    act(() =>
+      scanner.props.onOrderLoaded({ labNumber: "DEV01260000000000476" }, true),
+    );
+
+    expect(replace).toHaveBeenCalledWith({
+      pathname: "/order/clinical/collect",
+      search: "?labNumber=DEV01260000000000476",
+    });
+  });
+});
+
 describe("the state after the entry step saves", () => {
   beforeEach(() => {
     push.mockClear();
@@ -70,7 +145,7 @@ describe("the state after the entry step saves", () => {
 
   it("leads with the domain action, not a generic order parent", () => {
     renderLayout();
-    expect(screen.getByText("Add Clinical Order")).toBeInTheDocument();
+    expect(screen.getByText("Clinical Orders")).toBeInTheDocument();
     expect(screen.queryByText("Add Generic Order")).not.toBeInTheDocument();
   });
 
@@ -191,5 +266,75 @@ describe("the save status indicator", () => {
     renderLayout();
 
     expect(screen.getByText("Save failed")).toBeInTheDocument();
+  });
+});
+
+describe("the microbiology cases a saved order opened", () => {
+  beforeEach(() => {
+    push.mockClear();
+    searchCases.mockReset();
+    orderContextValue.saveStatus = "saved";
+    orderContextValue.isDirty = false;
+    orderContextValue.labNumber = "LAB-42";
+  });
+
+  it("names each case's lab unit and opens the case", async () => {
+    searchCases.mockResolvedValue({
+      rows: [{ id: "case-1", labUnit: "M4 Bacteriology" }],
+    });
+    renderLayout();
+
+    await screen.findByText("Opened a microbiology case in M4 Bacteriology");
+    expect(searchCases.mock.calls[0][0]).toContain("accessionNumber=LAB-42");
+    await userEvent.click(screen.getByRole("button", { name: "Open case" }));
+    expect(push).toHaveBeenCalledWith(
+      expect.stringContaining("/Microbiology/cases/case-1"),
+    );
+    expect(screen.queryByText("Focus sentinel")).toBeNull();
+  });
+
+  it("ignores a late answer for the order shown before", async () => {
+    let lateAnswer;
+    searchCases
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            lateAnswer = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        rows: [{ id: "case-2", labUnit: "TB unit" }],
+      });
+    const view = renderLayout();
+    orderContextValue.labNumber = "LAB-43";
+    view.rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <OrderWorkflowLayout title="order.step.enter">
+          <div>form</div>
+        </OrderWorkflowLayout>
+      </IntlProvider>,
+    );
+
+    await screen.findByText("Opened a microbiology case in TB unit");
+    await act(async () =>
+      lateAnswer({ rows: [{ id: "case-1", labUnit: "M4 Bacteriology" }] }),
+    );
+    expect(
+      screen.queryByText("Opened a microbiology case in M4 Bacteriology"),
+    ).toBeNull();
+    expect(
+      screen.getByText("Opened a microbiology case in TB unit"),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing for an order with unsaved changes", () => {
+    orderContextValue.isDirty = true;
+    searchCases.mockResolvedValue({
+      rows: [{ id: "case-1", labUnit: "M4 Bacteriology" }],
+    });
+    renderLayout();
+
+    expect(searchCases).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Opened a microbiology case/)).toBeNull();
   });
 });

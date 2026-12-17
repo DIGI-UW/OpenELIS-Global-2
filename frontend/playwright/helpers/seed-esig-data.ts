@@ -15,21 +15,19 @@ export interface EsigTestData {
  * Create a sample order for e-sig testing via the REST API.
  *
  * Returns the generated accession number. The order will have analyses
- * in "Not Tested" status, ready for result entry.
+ * in "Not Tested" status, ready for result entry. `testIds` is a
+ * comma-separated list of test ids; it defaults to White Blood Cells
+ * Count (test 13) alone.
  */
 export async function createEsigSampleOrder(
   page: Page,
+  testIds?: string,
 ): Promise<EsigTestData | null> {
-  // UTC-based: server runs UTC (docker-compose TZ), aligning here prevents
-  // midnight-rollover flakes when dev/runner and server fall on different dates.
-  const now = new Date();
-  const today = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}`;
-  const time = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}`;
-
   const accessionNumber = await createSampleOrder(page, {
     labNo: "",
-    receivedDate: today,
-    receivedTime: time,
+    receivedDate: "",
+    receivedTime: "",
+    testIds,
   });
 
   if (!accessionNumber) {

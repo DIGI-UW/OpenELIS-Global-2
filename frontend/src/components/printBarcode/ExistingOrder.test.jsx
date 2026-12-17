@@ -10,7 +10,7 @@ vi.mock("../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
 }));
 
-vi.mock("../layout/Layout", async () => {
+vi.mock("../layout/contexts", async () => {
   const { createContext } = await import("react");
   return {
     NotificationContext: createContext({
@@ -23,7 +23,7 @@ vi.mock("../layout/Layout", async () => {
 });
 
 import { getFromOpenElisServer } from "../utils/Utils";
-import { ConfigurationContext } from "../layout/Layout";
+import { ConfigurationContext, NotificationContext } from "../layout/contexts";
 import ExistingOrder from "./ExistingOrder";
 
 const LAB = "DEV01260000000000050";
@@ -118,7 +118,7 @@ const renderPage = () =>
   );
 
 const search = async () => {
-  fireEvent.change(screen.getByRole("textbox", { name: /Accession/i }), {
+  fireEvent.change(screen.getByRole("textbox", { name: /Lab Number/i }), {
     target: { value: LAB },
   });
   fireEvent.click(
@@ -145,7 +145,7 @@ describe("ExistingOrder labels (OGC-1169)", () => {
     expect(within(order).getByText("Order label")).toBeInTheDocument();
     expect(within(order).getByText(LAB)).toBeInTheDocument();
     const specimen = screen.getByTestId("label-row-specimen-10109");
-    expect(within(specimen).getByText("Specimen label")).toBeInTheDocument();
+    expect(within(specimen).getByText("Sample label")).toBeInTheDocument();
     expect(within(specimen).getByText("Serum")).toBeInTheDocument();
     expect(screen.queryByText(/^order$/)).toBeNull();
     expect(screen.queryByText("specimen-1")).toBeNull();
@@ -158,7 +158,7 @@ describe("ExistingOrder labels (OGC-1169)", () => {
     expect(specimenQty).toHaveAttribute("max", "3");
     expect(screen.getAllByRole("button", { name: /^Print/ })).toHaveLength(3);
     expect(
-      screen.getByText("Prints 2 order labels and 1 label per specimen."),
+      screen.getByText("Prints 2 order labels and 1 label per sample."),
     ).toBeInTheDocument();
   });
 
@@ -319,5 +319,96 @@ describe("ExistingOrder labels (OGC-1169)", () => {
         "Up to 5 in total, counting earlier prints",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+/**
+ * An order without a patient, an EQA panel or one taken without a patient,
+ * still has labels to reprint. The page names its no-patient decision instead
+ * of a patient and warns only about a lab number with no order (OGC-1239).
+ */
+describe("ExistingOrder for an order without a patient (OGC-1239)", () => {
+  let addNotification;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    addNotification = vi.fn();
+  });
+
+  const serveWithoutPatient = (order) =>
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/patient-search-results"))
+        callback({ patientSearchResults: [] });
+      else if (url.startsWith("/rest/SampleEdit")) callback(order);
+      else if (url.startsWith("/api/orders/by-accession/")) callback([]);
+      else if (url === "/api/labelPresets") callback(PRESETS);
+    });
+
+  const renderWatched = () =>
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <NotificationContext.Provider
+          value={{
+            notificationVisible: false,
+            setNotificationVisible: vi.fn(),
+            addNotification,
+          }}
+        >
+          <ConfigurationContext.Provider
+            value={{ configurationProperties: SETTINGS }}
+          >
+            <ExistingOrder />
+          </ConfigurationContext.Provider>
+        </NotificationContext.Provider>
+      </IntlProvider>,
+    );
+
+  test("an EQA panel lists its labels and is named as one", async () => {
+    serveWithoutPatient({
+      ...TESTS,
+      sampleOrderItems: {
+        noPatientOverride: true,
+        noPatientReasonCode: "EQA",
+        noPatientReason: "External quality assessment sample",
+      },
+    });
+    renderWatched();
+    await search();
+
+    expect(screen.getByTestId("label-row-order")).toBeInTheDocument();
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      "No patient (EQA)",
+    );
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
+  test("an order with no patient and no decision lists its labels without a warning", async () => {
+    serveWithoutPatient({ ...TESTS, sampleOrderItems: {} });
+    renderWatched();
+    await search();
+
+    expect(screen.getByTestId("label-row-specimen-10109")).toBeInTheDocument();
+    expect(screen.queryByTestId("no-patient-tag")).not.toBeInTheDocument();
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
+  test("a lab number with no order still says nothing was found", async () => {
+    serveWithoutPatient({ noSampleFound: true });
+    renderWatched();
+    fireEvent.change(screen.getByRole("textbox", { name: /Lab Number/i }), {
+      target: { value: LAB },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: messages["label.button.submit"] }),
+    );
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: messages["patient.search.nopatient"],
+        }),
+      ),
+    );
+    expect(screen.queryByTestId("order-labels")).not.toBeInTheDocument();
   });
 });

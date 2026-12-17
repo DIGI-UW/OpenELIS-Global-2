@@ -1,6 +1,6 @@
 import React from "react";
 import { vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -122,6 +122,7 @@ const MOCK_DETAIL = {
       analysisId: 1,
       testName: "Glucose",
       result: "7.1 mmol/L",
+      clinicalValue: "7.14 mmol/L",
       flag: "E",
       status: "FINALIZED",
       releasedAt: "2026-10-02T08:00:00+03:00",
@@ -153,6 +154,7 @@ const MOCK_DETAIL = {
 
 const requests = [];
 const failures = { page: false };
+const served = { page: null };
 
 vi.mock("../../../utils/Utils", async (importOriginal) => ({
   toLocalIsoDate: (await importOriginal()).toLocalIsoDate,
@@ -164,7 +166,7 @@ vi.mock("../../../utils/Utils", async (importOriginal) => ({
     } else if (url === "/rest/reportQueue/preferences") {
       callback({ timeWindow: "7d", pageSize: 20 });
     } else if (url.startsWith("/rest/reportQueue?")) {
-      callback(failures.page ? null : MOCK_PAGE);
+      callback(failures.page ? null : served.page || MOCK_PAGE);
     } else {
       callback([]);
     }
@@ -235,6 +237,7 @@ const renderPage = (path = "/ReportPrintQueue") =>
 describe("ReportPrintQueue", () => {
   beforeEach(() => {
     requests.length = 0;
+    served.page = null;
     window.open = vi.fn(() => ({}));
     URL.createObjectURL = vi.fn(() => "blob:report");
     URL.revokeObjectURL = vi.fn();
@@ -277,6 +280,28 @@ describe("ReportPrintQueue", () => {
     expect(
       screen.getByText("Port Moresby General Hospital / Ward 4"),
     ).toBeInTheDocument();
+  });
+
+  it("announces the status tiles as buttons that show the filter they apply", async () => {
+    renderPage();
+    const toPrint = await screen.findByRole("button", {
+      name: /^1\s*To print/,
+    });
+    const amended = screen.getByRole("button", { name: /Amended to print/ });
+    expect(toPrint).toHaveAttribute("aria-pressed", "false");
+    expect(amended).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.keyDown(amended, { key: " ", code: "Space" });
+    await waitFor(() =>
+      expect(amended).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(toPrint).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(toPrint);
+    await waitFor(() =>
+      expect(toPrint).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(amended).toHaveAttribute("aria-pressed", "false");
   });
 
   it("applies a lab number lookup on Enter, shows the active search strip and clears it", async () => {
@@ -362,6 +387,9 @@ describe("ReportPrintQueue", () => {
     );
     expect(requests).toContain("/rest/reportQueue/orders/9302");
     expect(screen.getByText("7.1 mmol/L")).toBeInTheDocument();
+    expect(
+      screen.getByText("Value used for clinical decisions: 7.14 mmol/L"),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("Sarah Chen")).toHaveLength(2);
     expect(screen.getByText("abcdef012345")).toBeInTheDocument();
     expect(screen.getByTestId("open-pdf-1")).toHaveAttribute(
@@ -532,5 +560,41 @@ describe("ReportPrintQueue", () => {
     expect(
       screen.getByText("Printed version 1 of V1RPT0000009301"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("ReportPrintQueue: an order taken without a patient (OGC-1239)", () => {
+  afterEach(() => {
+    served.page = null;
+  });
+
+  it("names the order by its no-patient decision instead of a dash", async () => {
+    served.page = {
+      ...MOCK_PAGE,
+      rows: [
+        {
+          ...MOCK_PAGE.rows[0],
+          patientName: null,
+          patientCode: null,
+          noPatientReasonCode: "MANUAL",
+          noPatientReason: "Unconscious, unidentified",
+        },
+      ],
+      total: 1,
+    };
+    renderPage();
+
+    const row = await screen.findByTestId("queue-row-V1RPT0000009301");
+    expect(within(row).getByTestId("no-patient-tag")).toHaveTextContent(
+      "No patient: Unconscious, unidentified",
+    );
+  });
+
+  it("an order with a patient shows the name and no tag", async () => {
+    renderPage();
+
+    const row = await screen.findByTestId("queue-row-V1RPT0000009301");
+    expect(within(row).getByText("Kila, Mary")).toBeInTheDocument();
+    expect(within(row).queryByTestId("no-patient-tag")).not.toBeInTheDocument();
   });
 });

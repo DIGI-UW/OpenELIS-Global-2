@@ -4,7 +4,7 @@
  * note (FR-F1) and the per-row action payloads/errors (FR-D1, FR-D4).
  * Kept free of React so every rule is unit-testable.
  */
-import { triageRows } from "./validationTriage";
+import { lockedCaseMessageKey, triageRows } from "./validationTriage";
 
 export const NOTE_INTERNAL = "I";
 export const NOTE_EXTERNAL = "E";
@@ -25,7 +25,18 @@ const KNOWN_ERRORS = [
   "retestNoteRequired",
   "rejectionDisabled",
   "qcHold",
+  "alreadySigned",
+  "levelAlreadySigned",
+  "roleRequired",
+  "validationRightsRequired",
+  "earlierLevelsUnsigned",
+  "resultChanged",
+  "signatureMismatch",
+  "signatureUnknown",
 ];
+
+/** Codes whose message moved to a new key when its meaning widened. */
+const MESSAGE_OF_ERROR = { qcHold: "qcHeldQc" };
 
 export const NOTE_CONTEXT_RETEST = "VALIDATION";
 
@@ -93,7 +104,17 @@ export function displayResult(row) {
     );
     return match ? match.value : (row.result ?? "");
   }
-  return row.result ?? "";
+  if (["M", "C"].includes(row.resultType) && row.multiSelectResultValues) {
+    return Object.values(JSON.parse(row.multiSelectResultValues))
+      .flatMap((group) => String(group).split(","))
+      .map(
+        (id) =>
+          (row.dictionaryResults || []).find((entry) => String(entry.id) === id)
+            ?.value ?? id,
+      )
+      .join(", ");
+  }
+  return row.displayResult ?? row.result ?? "";
 }
 
 export function unitsOnly(units) {
@@ -142,7 +163,11 @@ export function actionPayload(
 
 /** i18n key for a failed per-row action; unknown codes fall back to generic */
 export function errorMessageKey(response) {
+  const locked = lockedCaseMessageKey(response);
+  if (locked) {
+    return locked;
+  }
   const code = response && response.error;
   const known = KNOWN_ERRORS.includes(code) ? code : "generic";
-  return `label.validation.review.error.${known}`;
+  return `label.validation.review.error.${MESSAGE_OF_ERROR[known] ?? known}`;
 }
