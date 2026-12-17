@@ -135,7 +135,7 @@ public class MicroCaseResultServiceImpl implements MicroCaseResultService {
             var link = links.getByCaseAndAnalysis(caseId, a.getId());
             MicroCaseTestForm f = new MicroCaseTestForm();
             f.analysisId = a.getId();
-            f.reportable = !a.getTest().isInLabOnly() && !"N".equals(a.getIsReportable());
+            f.reportable = MicroPatientReportService.onPatientReport(a);
             f.selectedForReport = f.reportable && MicroPatientReportService.selected(link);
             f.testId = a.getTest().getId();
             f.sampleItemId = a.getSampleItem().getId();

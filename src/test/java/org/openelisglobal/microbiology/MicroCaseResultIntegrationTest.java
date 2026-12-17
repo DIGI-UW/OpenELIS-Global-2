@@ -963,6 +963,47 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
     }
 
     @Test
+    public void aTestAddedInTheCatalogEditorReachesThePatientReport() {
+        em.find(org.openelisglobal.test.valueholder.Test.class, analysis.getTest().getId()).setIsReportable("N");
+        em.find(Analysis.class, analysis.getId()).setIsReportable("N");
+        em.flush();
+        em.clear();
+        assertTrue(workspace.getTests(microCase.getId(), actor).get(0).reportable);
+        var saved = workspace.saveResults(microCase.getId(), analysis.getId(), payload(), actor, request(actor)).get(0);
+        em.flush();
+        var entered = results.getResultsByAnalysis(analysis);
+        assertFalse(entered.isEmpty());
+        entered.forEach(
+                r -> em.find(org.openelisglobal.result.valueholder.Result.class, r.getId()).setIsReportable("N"));
+        em.flush();
+        em.clear();
+        workspace.validateResult(microCase.getId(), analysis.getId(), saved.version, validator);
+        em.flush();
+        var report = reports.preview(microCase.getId());
+        assertEquals(List.of(analysis.getId()), report.initial.stream().map(t -> t.analysisId()).toList());
+        assertFalse(report.initial.get(0).values().isEmpty());
+        reports.selectAnalysis(microCase.getId(), analysis.getId(), false, validator);
+        reports.selectAnalysis(microCase.getId(), analysis.getId(), true, validator);
+        assertTrue(links.getByCaseAndAnalysis(microCase.getId(), analysis.getId()).getSelectedForReport());
+    }
+
+    @Test
+    public void aTestKeptInTheLabStaysOffThePatientReport() {
+        em.find(org.openelisglobal.test.valueholder.Test.class, analysis.getTest().getId()).setInLabOnly(true);
+        em.flush();
+        em.clear();
+        assertFalse(workspace.getTests(microCase.getId(), actor).get(0).reportable);
+        var saved = workspace.saveResults(microCase.getId(), analysis.getId(), payload(), actor, request(actor)).get(0);
+        workspace.validateResult(microCase.getId(), analysis.getId(), saved.version, validator);
+        em.flush();
+        assertTrue(reports.preview(microCase.getId()).initial.isEmpty());
+        assertEquals("RESULT_NOT_REPORTABLE",
+                assertThrows(IllegalArgumentException.class,
+                        () -> reports.selectAnalysis(microCase.getId(), analysis.getId(), true, validator))
+                        .getMessage());
+    }
+
+    @Test
     public void validatorMustDifferAndAcceptedResultsAreLocked() {
         var saved = workspace.saveResults(microCase.getId(), analysis.getId(), payload(), actor, request(actor)).get(0);
         assertThrows(AccessDeniedException.class,

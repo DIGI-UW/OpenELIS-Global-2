@@ -27,7 +27,7 @@ public class MicrobiologyReferenceRestControllerTest {
                 .thenReturn(new MicroPatientOriginOptions(List.of(inpatient), "INPATIENT"));
 
         ResponseEntity<MicroPatientOriginOptionsForm> response = new MicrobiologyReferenceRestController(
-                referenceService, org.mockito.Mockito.mock(MicroBreakpointService.class)).getPatientOrigins("27");
+                referenceService, org.mockito.Mockito.mock(MicroBreakpointService.class), null).getPatientOrigins("27");
 
         assertEquals(200, response.getStatusCode().value());
         assertEquals("INPATIENT", response.getBody().defaultCode);
