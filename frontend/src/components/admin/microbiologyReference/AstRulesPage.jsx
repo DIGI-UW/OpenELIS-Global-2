@@ -18,6 +18,7 @@ import {
   TextInput,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { useLabTimestamp } from "../../microbiology/MicrobiologyTime";
 import config from "../../../config.json";
 import OrganismPicker, {
   OrganismName,
@@ -76,7 +77,21 @@ const noteWhens = {
 const indications = {
   MENINGITIS: "MENINGITIS",
   ENDOCARDITIS: "ENDOCARDITIS",
-  NON_MENINGITIS: "neither",
+  NON_MENINGITIS: "NON_MENINGITIS",
+};
+
+const historyFields = {
+  antibioticId: "antibiotic",
+  organismId: "organism",
+  organismGroup: "organismGroup",
+  sampleTypeIds: "sampleTypes",
+  clinicalContext: "indication",
+  reportBehavior: "reportDefault",
+  cascadeCondition: "cascadeCondition",
+  note: "note",
+  noteWhen: "noteWhen",
+  addAutomatically: "addAutomatically",
+  active: "active",
 };
 
 const displayValue = (value) => {
@@ -87,6 +102,7 @@ const displayValue = (value) => {
 
 export default function AstRulesPage() {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (key) =>
     intl.formatMessage({ id: `microbiology.admin.astRules.${key}` });
   const indication = (key) =>
@@ -307,7 +323,19 @@ export default function AstRulesPage() {
     antibioticId: options.antibiotics,
     sampleTypeIds: options.sampleTypes,
   };
+  const coded = {
+    reportBehavior: (value) => behaviors[value] && t(behaviors[value]),
+    noteWhen: (value) => noteWhens[value] && t(noteWhens[value]),
+    clinicalContext: (value) =>
+      indications[value] && indication(indications[value]),
+    addAutomatically: (value) =>
+      typeof value === "boolean" && t(value ? "yes" : "no"),
+    active: (value) =>
+      typeof value === "boolean" && t(value ? "active" : "inactive"),
+  };
   const historyValue = (key, value) => {
+    const codedLabel = coded[key]?.(value);
+    if (codedLabel) return codedLabel;
     if (key === "organismId" && value)
       return <OrganismName id={value} fallback={value} />;
     const label = (id) =>
@@ -328,7 +356,7 @@ export default function AstRulesPage() {
         message: intl.formatMessage(
           { id: "microbiology.admin.astRules.change" },
           {
-            field: key,
+            field: historyFields[key] ? t(historyFields[key]) : key,
             before: historyValue(key, before[key]),
             after: historyValue(key, after[key]),
           },
@@ -741,12 +769,7 @@ export default function AstRulesPage() {
           <Stack gap={5}>
             {history.entries.map((entry, index) => (
               <div key={entry.revision || index}>
-                <p>
-                  {intl.formatDate(new Date(entry.changedAt), {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
-                </p>
+                <p>{labTimestamp(entry.changedAt)}</p>
                 <p>{entry.changedByName}</p>
                 {changes(entry).map((change) => (
                   <p key={change.key}>{change.message}</p>

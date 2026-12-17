@@ -1,5 +1,5 @@
 import { labTimeZone } from "./MicrobiologyTime";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import {
   MICROBIOLOGY_CASE_READY_MARK,
   markMicrobiologyReady,
@@ -43,6 +43,7 @@ import "./MicrobiologyCaseView.css";
 import CaseQuestionnaire from "./CaseQuestionnaire";
 import OrderDetailPanel from "./OrderDetailPanel";
 import CaseStatusTags from "./CaseStatusTags";
+import CultureSetSummary from "./CultureSetSummary";
 import CaseReleaseActions from "./CaseReleaseActions";
 import { getMicrobiologyCurrentStep } from "./MicrobiologyCaseState";
 import CaseContextEditor from "./CaseContextEditor";
@@ -59,6 +60,7 @@ export default function CaseViewShell({
   caseId: providedId,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const { configurationProperties } = useContext(ConfigurationContext) || {};
   const canCorrectSamples = hasRole(userSessionDetails, Roles.RECEPTION);
@@ -469,6 +471,7 @@ export default function CaseViewShell({
                         ),
                       ].join("; ")}
                     </p>
+                    <CultureSetSummary specimens={detail.samples} />
                   </Column>
                   <Column lg={4} md={4} sm={4}>
                     <p className="cds--label">
@@ -612,7 +615,7 @@ export default function CaseViewShell({
                               <TableCell>{t("common.collected")}</TableCell>
                               <TableCell>
                                 {s.collectionDate
-                                  ? labTimestamp(intl, s.collectionDate)
+                                  ? labTimestamp(s.collectionDate)
                                   : t("not.available")}
                               </TableCell>
                             </TableRow>

@@ -80,7 +80,6 @@ import org.openelisglobal.testanalyte.valueholder.TestAnalyte;
 import org.openelisglobal.testmethod.service.TestMethodService;
 import org.openelisglobal.testmethod.valueholder.TestMethod;
 import org.openelisglobal.testreagentlink.service.TestReagentLinkService;
-import org.openelisglobal.testreagentlink.valueholder.TestReagentLink;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
@@ -787,12 +786,7 @@ public class MicrobiologyUatScenarioService {
     }
 
     private InventoryItem getOrCreateInventoryItem(String name, String tag, String units, String performedBy) {
-        InventoryItem item = inventoryItemService.searchByName(name).stream()
-                .filter(candidate -> name.equals(candidate.getName())).findFirst().orElse(null);
-        if (item == null) {
-            item = new InventoryItem();
-            item.setFhirUuid(UUID.randomUUID());
-            item.setName(name);
+        return TestReagents.getOrCreateItem(inventoryItemService, name, item -> {
             item.setDescription("Property-gated microbiology UAT traceability fixture");
             item.setTags(new java.util.LinkedHashSet<>(java.util.List.of(tag)));
             item.setCategory("Microbiology UAT");
@@ -802,28 +796,16 @@ public class MicrobiologyUatScenarioService {
             item.setExpirationAlertDays(30);
             item.setIsActive(IActionConstants.YES);
             item.setSysUserId(performedBy);
-            inventoryItemService.insert(item);
-        }
-        return item;
+        });
     }
 
     private void getOrCreateReagentLink(Test test, InventoryItem item, String role, String unit, String performedBy) {
-        TestReagentLink link = testReagentLinkService.getByTestIdAndReagentId(test.getId(), item.getId());
-        boolean created = link == null;
-        if (created) {
-            link = new TestReagentLink();
-            link.setTestId(test.getId());
-            link.setReagentId(item.getId());
-        }
-        link.setUsageType(role);
-        link.setQuantityPerTest(BigDecimal.ONE);
-        link.setQuantityUnit(unit);
-        link.setSysUserId(performedBy);
-        if (created) {
-            testReagentLinkService.insert(link);
-        } else {
-            testReagentLinkService.update(link);
-        }
+        TestReagents.upsertLink(testReagentLinkService, test.getId(), item.getId(), link -> {
+            link.setUsageType(role);
+            link.setQuantityPerTest(BigDecimal.ONE);
+            link.setQuantityUnit(unit);
+            link.setSysUserId(performedBy);
+        });
     }
 
     private void ensureLot(InventoryItem item, String lotNumber, int expiresInDays, double quantity,

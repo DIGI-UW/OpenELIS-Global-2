@@ -132,7 +132,7 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
 
     private String benchWhere(org.openelisglobal.microbiology.form.MicroBenchQueryForm q, Set<String> ids,
             List<String> fields, List<String> attentionCaseIds) {
-        String hql = where(q, ids);
+        String hql = where(q, ids) + " and (c.finalReleaseState is null or c.finalReleaseState <> 'FINAL_RELEASED')";
         if ("AWAITING_INOCULATION".equals(q.cultureFilter)) {
             hql += " and exists (select link.id from MicroCaseAnalysis link, Analysis a"
                     + " where link.caseId = c.id and link.analysisId = a.id and link.cancelledAt is null"

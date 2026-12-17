@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
+import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.formfields.FormFields;
@@ -42,13 +43,16 @@ import org.openelisglobal.panel.valueholder.Panel;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.provider.service.ProviderService;
+import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.openelisglobal.requester.service.SampleRequesterService;
 import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.bean.SampleEditItem;
+import org.openelisglobal.sample.bean.SampleOrderItem;
 import org.openelisglobal.sample.form.SampleEditForm;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -66,6 +70,7 @@ import org.openelisglobal.userrole.service.UserRoleService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -119,9 +124,35 @@ public class SampleEditServiceImpl implements SampleEditService {
     NoteService noteService;
     @Autowired
     private SampleStorageService sampleStorageService;
+    @Lazy
     @Autowired
-    private org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO microCaseAnalyses;
+    private SamplePatientEntryService samplePatientEntryService;
+    @Lazy
+    @Autowired
+    private QuestionnaireStorageService questionnaireStorageService;
     private List<String> analysisList = new ArrayList<>();
+
+    /**
+     * Stores the program answers Modify Order sends (OGC-1239). The page shows the
+     * order's program questions with their stored answers and lets the user change
+     * them, but the save never stored a change: it said "Successfully saved" and
+     * the order kept the answers Enter Order stored. They are now stored the way
+     * order entry stores them, under the order's program sample, and sent to the
+     * FHIR store once the save commits, since reads prefer that copy and Modify
+     * Order has no FHIR transform of its own. A form without a program or without
+     * answers leaves the program alone.
+     */
+    private void saveProgramAnswers(SampleOrderItem orderItems, Sample sample, String sysUserId) {
+        QuestionnaireResponse answers = orderItems == null ? null : orderItems.getAdditionalQuestions();
+        if (answers == null || GenericValidator.isBlankOrNull(orderItems.getProgramId())) {
+            return;
+        }
+        SamplePatientUpdateData updateData = new SamplePatientUpdateData(sysUserId);
+        updateData.setSample(sample);
+        updateData.initProgramQuestions(orderItems.getProgramId(), answers);
+        samplePatientEntryService.persistProgramSample(updateData);
+        questionnaireStorageService.sendQuestionnaireResponseToFhirStoreAfterCommit(answers);
+    }
 
     @Transactional
     @Override
@@ -288,6 +319,8 @@ public class SampleEditServiceImpl implements SampleEditService {
         if (sampleChanged) {
             sampleService.updateAgainst(updatedSample, storedSample);
         }
+
+        saveProgramAnswers(form.getSampleOrderItems(), updatedSample, sysUserId);
 
         // seems like this is unused
         /*
@@ -560,22 +593,18 @@ public class SampleEditServiceImpl implements SampleEditService {
                     continue;
                 }
 
-                Analysis analysis = newOrExistingCanceledAnalysis(sampleEditItem);
+                Analysis analysis = new Analysis();
+                analysis.setSampleItem(sampleItem);
 
-                if (analysis.getId() == null) {
-                    analysis.setSampleItem(sampleItem);
+                Test test = testService.get(sampleEditItem.getTestId());
 
-                    Test test = testService.get(sampleEditItem.getTestId());
-
-                    analysis.setTest(test);
-                    analysis.setRevision("0");
-                    analysis.setTestSection(test.getTestSection());
-                    analysis.setEnteredDate(DateUtil.getNowAsTimestamp());
-                    analysis.setIsReportable(test.getIsReportable());
-                    analysis.setAnalysisType("MANUAL");
-                    analysis.setStartedDate(DateUtil.getNowAsTimestamp());
-                }
-
+                analysis.setTest(test);
+                analysis.setRevision("0");
+                analysis.setTestSection(test.getTestSection());
+                analysis.setEnteredDate(DateUtil.getNowAsTimestamp());
+                analysis.setIsReportable(test.getIsReportable());
+                analysis.setAnalysisType("MANUAL");
+                analysis.setStartedDate(DateUtil.getNowAsTimestamp());
                 analysis.setStatusId(
                         SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted));
                 analysis.setSysUserId(sysUserId);
@@ -590,11 +619,10 @@ public class SampleEditServiceImpl implements SampleEditService {
     /**
      * Whether the sample item already carries a live analysis of the test, stored
      * or queued by this same save, so adding it again would order the test twice on
-     * the same specimen. Every add is checked, including one that would revive a
-     * cancelled analysis next to a live one. An analysis this save cancels does not
-     * count: the test may be cancelled and ordered afresh in one edit. Cancelled
-     * analyses are told apart by status name, not by the status id cached when this
-     * class loaded.
+     * the same specimen. Every add is checked. An analysis this save cancels does
+     * not count: the test may be cancelled and ordered afresh in one edit.
+     * Cancelled analyses are told apart by status name, not by the status id cached
+     * when this class loaded.
      */
     private boolean isLiveOnItem(SampleItem sampleItem, String testId, List<Analysis> queued,
             List<Analysis> cancelling) {
@@ -619,30 +647,6 @@ public class SampleEditServiceImpl implements SampleEditService {
             }
         }
         return false;
-    }
-
-    /**
-     * The cancelled analysis of the test on the item, to revive instead of ordering
-     * a new row, or a fresh analysis when there is none. The cancelled status is
-     * read from the status service at call time, not from the id cached when this
-     * class loaded.
-     */
-    private Analysis newOrExistingCanceledAnalysis(SampleEditItem sampleEditItem) {
-        List<Analysis> canceledAnalysis = analysisService.getAnalysesBySampleItemIdAndStatusId(
-                sampleEditItem.getSampleItemId(),
-                SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled));
-
-        for (Analysis analysis : canceledAnalysis) {
-            if (sampleEditItem.getTestId().equals(analysis.getTest().getId())) {
-                // A cancelled case result keeps its analysis identity, even if the
-                // catalog switch has since changed. Reordering creates new work.
-                if (analysis.getTest().isOpensMicrobiologyCase() || microCaseAnalyses.hasOwnership(analysis.getId()))
-                    return new Analysis();
-                return analysis;
-            }
-        }
-
-        return new Analysis();
     }
 
     private List<Analysis> createRemoveList(List<SampleEditItem> tests, String sysUserId) {

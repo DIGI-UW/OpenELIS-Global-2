@@ -227,6 +227,7 @@
         <!-- Electronic Signature entities (21 CFR Part 11 Compliance) -->
         <class>org.openelisglobal.esig.valueholder.ElectronicSignature</class>
         <class>org.openelisglobal.esig.valueholder.EsigFirstUseCertification</class>
+        <class>org.openelisglobal.esig.valueholder.ElectronicSignatureResult</class>
 
         <!-- QI Configuration (OGC-709) -->
         <class>org.openelisglobal.qaevent.qiconfig.valueholder.QiConfig</class>
@@ -279,6 +280,13 @@
         <class>org.openelisglobal.labelpreset.valueholder.OrderLabelRequest</class>
         <class>org.openelisglobal.orderentry.valueholder.OrderTestTestedElsewhere</class>
         <class>org.openelisglobal.orderentry.valueholder.PossibleMatchOverride</class>
+
+
+        <!-- SourceOfSample entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.sourceofsample.valueholder.SourceOfSample</class>
+
+        <!-- StatusOfSample entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.statusofsample.valueholder.StatusOfSample</class>
 
         <!-- Test Accreditation (OGC-686) -->
         <class>org.openelisglobal.accreditation.valueholder.AccreditingBody</class>

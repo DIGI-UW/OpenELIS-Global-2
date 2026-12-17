@@ -7,9 +7,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
@@ -50,6 +52,8 @@ import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.valueholder.Note;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
+import org.openelisglobal.referral.service.ReferralService;
+import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.result.action.util.ResultEntryAlert;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.action.util.ResultsLoadUtility;
@@ -163,6 +167,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     @Autowired
     private ResultEntryAcknowledgementService acknowledgementService;
     @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
+    @Autowired
     private TestResultComponentService testResultComponentService;
     @Autowired
     private TestResultInterpretationService interpretationService;
@@ -178,6 +184,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private SampleEQAService sampleEQAService;
     @Autowired
     private EQACycleSubmissionService cycleSubmissionService;
+    @Autowired
+    private ReferralService referralService;
 
     /**
      * Lab Units the user may enter results for, each carrying its domain so the
@@ -448,6 +456,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                         : ResultEntryAcknowledgement.SOURCE_RESULTS_ENTRY,
                 getSysUserId(request)));
         runValue.ifPresent(staged -> updaters.add(leavesStaging(staged, getSysUserId(request))));
+        updaters.add(electronicSignatureService.enteredResultRecorder(form.getSignatureId(), getSysUserId(request),
+                analysisId));
         try {
             List<Analysis> reflexAnalyses = logbookPersistService.persistDataSet(dataSet, updaters,
                     getSysUserId(request));
@@ -473,18 +483,19 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             }
             if (testAlertEvaluationService != null) {
                 String currentUser = getSysUserId(request);
+                Set<String> raised = new HashSet<>();
                 // corrections matter as much as first entries — a modified value
                 // can cross a critical bound (OGC-1022 R3)
                 Stream.concat(dataSet.getNewResults().stream(), dataSet.getModifiedResults().stream()).forEach(rs -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }
                 });
                 dataSet.getCalculatedResults().forEach(calculated -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }
@@ -528,6 +539,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                 body.put("componentStatusIds", componentStatusIds);
             }
             body.put("analysisNotes", buildAnalysisNotes(persisted));
+            body.put("referredOut", supportReferrals && isReferredOut(persisted));
         }
         // The persisted result's id — the client's row must adopt it, or a row
         // saved from the blank placeholder state keeps a null resultId and every
@@ -547,6 +559,17 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                                     : resultService.formatResultForDisplay(r, false));
                 });
         return ResponseEntity.ok(body);
+    }
+
+    /**
+     * Whether the test is at a reference laboratory once the save is done, by the
+     * rule the worklist loads it with: it has a referral that is not cancelled. The
+     * row that referred it then shows the referral without a reload, and stops
+     * offering to refer the test a second time (OGC-1750).
+     */
+    private boolean isReferredOut(Analysis analysis) {
+        Referral referral = referralService.getReferralByAnalysisId(analysis.getId());
+        return referral != null && !referral.isCanceled();
     }
 
     private String componentSelections(Result saved) {

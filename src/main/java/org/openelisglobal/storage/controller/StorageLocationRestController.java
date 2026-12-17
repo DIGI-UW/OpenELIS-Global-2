@@ -24,6 +24,7 @@ import org.openelisglobal.storage.form.response.StorageRackResponse;
 import org.openelisglobal.storage.form.response.StorageRoomResponse;
 import org.openelisglobal.storage.form.response.StorageShelfResponse;
 import org.openelisglobal.storage.service.CodeGenerationService;
+import org.openelisglobal.storage.service.CodeValidationService;
 import org.openelisglobal.storage.service.DeletionValidationResult;
 import org.openelisglobal.storage.service.StorageDashboardService;
 import org.openelisglobal.storage.service.StorageDeviceService;
@@ -37,6 +38,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -44,6 +46,7 @@ import org.springframework.web.bind.annotation.*;
  * all storage hierarchy levels: Room, Device, Shelf, Rack, Box
  */
 @RestController
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
 @RequestMapping("/rest/storage")
 public class StorageLocationRestController extends BaseRestController {
 
@@ -69,6 +72,9 @@ public class StorageLocationRestController extends BaseRestController {
 
     @Autowired
     private CodeGenerationService codeGenerationService;
+
+    @Autowired
+    private CodeValidationService codeValidationService;
 
     @Autowired
     private SampleStorageAssignmentDAO sampleStorageAssignmentDAO;
@@ -791,11 +797,11 @@ public class StorageLocationRestController extends BaseRestController {
                 return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
             }
 
-            // Validate code uniqueness if code is being changed (per spec FR-037l1)
+            // Shelf updates persist changes under the existing device.
             if (form.getCode() != null && !form.getCode().trim().isEmpty()) {
                 if (!form.getCode().equals(existingShelf.getCode())) {
-                    // Code is being changed - validate uniqueness
-                    if (!storageLocationService.isCodeUniqueForShelf(form.getCode(), idInt)) {
+                    if (!codeValidationService.validateUniqueness(form.getCode(), "shelf", idInt.toString(),
+                            existingShelf.getParentDevice().getId().toString()).isValid()) {
                         Map<String, Object> error = new HashMap<>();
                         error.put("error", "Shelf code must be unique");
                         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
@@ -1057,11 +1063,12 @@ public class StorageLocationRestController extends BaseRestController {
                 return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
             }
 
-            // Validate code uniqueness if code is being changed (per spec FR-037l1)
+            // Validate code changes within the destination shelf.
             if (form.getCode() != null && !form.getCode().trim().isEmpty()) {
                 if (!form.getCode().equals(existingRack.getCode())) {
-                    // Code is being changed - validate uniqueness
-                    if (!storageLocationService.isCodeUniqueForRack(form.getCode(), idInt)) {
+                    if (!codeValidationService
+                            .validateUniqueness(form.getCode(), "rack", idInt.toString(), parentShelfId.toString())
+                            .isValid()) {
                         Map<String, Object> error = new HashMap<>();
                         error.put("error", "Rack code must be unique");
                         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);

@@ -4,6 +4,17 @@ import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import ReagentUsageHistory from "../ReagentUsageHistory";
+import { getFromOpenElisServer } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
+
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
+import { ConfigurationContext } from "../../layout/Layout";
 
 describe("ReagentUsageHistory", () => {
   it("keeps a consumed historical lot visible with its bench context", () => {
@@ -77,5 +88,38 @@ describe("ReagentUsageHistory", () => {
     );
 
     expect(onError.mock.calls.map(([error]) => error.message)).toEqual([]);
+  });
+
+  it("prints the usage time in the site's date format", async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Pacific/Kiritimati" }),
+    );
+    await loadLabClock();
+    try {
+      render(
+        <ConfigurationContext.Provider
+          value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <ReagentUsageHistory
+              usages={[
+                {
+                  id: "usage-1",
+                  usageContext: "CULTURE_SETUP",
+                  reagentName: "Blood agar",
+                  lotNumber: "MEDIA-1",
+                  quantityUsed: 1,
+                  usageDate: "2026-08-04T10:00:00Z",
+                  currentLotStatus: "ACTIVE",
+                },
+              ]}
+            />
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      expect(screen.getByText("05/08/2026 00:00 GMT+14")).toBeInTheDocument();
+    } finally {
+      resetLabClock();
+    }
   });
 });

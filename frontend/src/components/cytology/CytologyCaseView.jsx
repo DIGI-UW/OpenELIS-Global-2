@@ -20,6 +20,7 @@ import {
   RadioButtonGroup,
   RadioButton,
   InlineLoading,
+  InlineNotification,
 } from "@carbon/react";
 import { Launch, Subtract } from "@carbon/react/icons";
 import {
@@ -39,6 +40,7 @@ import QuestionnaireResponse from "../common/QuestionnaireResponse";
 import "../pathology/PathologyDashboard.css";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import PostSavePrintDialog from "../barcodeWorkflow/PostSavePrintDialog";
+import { buildSpecimenPrintLabels } from "../barcodeWorkflow/specimenPrintLabels";
 let breadcrumbs = [
   { label: "home.label", link: "/" },
   { label: "cytology.label.dashboard", link: "/CytologyDashboard" },
@@ -87,6 +89,7 @@ function CytologyCaseView() {
   const [technicianUsers, setTechnicianUsers] = useState([]);
   const [pathologistUsers, setPathologistUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [reportTypes, setReportTypes] = useState([]);
   const [slidesToAdd, setSlidesToAdd] = useState(1);
@@ -167,13 +170,10 @@ function CytologyCaseView() {
           accessionNumber,
         )}&type=order&quantity=1`,
       },
-      {
-        labelType: "specimen",
-        quantity: 1,
-        printUrl: `/LabelMakerServlet?labNo=${encodeURIComponent(
-          accessionNumber,
-        )}&type=specimen&quantity=1`,
-      },
+      ...buildSpecimenPrintLabels(
+        accessionNumber,
+        pathologySampleInfo.sampleItemSortOrders,
+      ),
       {
         labelType: "slide",
         quantity: slideQuantity,
@@ -327,6 +327,11 @@ function CytologyCaseView() {
   };
 
   const setInitialPathologySampleInfo = (e) => {
+    if (!e) {
+      setLoadFailed(true);
+      setLoading(false);
+      return;
+    }
     if (
       hasRole(userSessionDetails, "Cytopathologist") &&
       !e.assignedPathologistId &&
@@ -421,6 +426,33 @@ function CytologyCaseView() {
     };
   }, []);
 
+  if (loadFailed) {
+    return (
+      <>
+        <PageBreadCrumb breadcrumbs={breadcrumbs} />
+        <Grid fullWidth={true}>
+          <Column lg={16} md={8} sm={4}>
+            <Section>
+              <Section>
+                <Heading>
+                  <FormattedMessage id="cytology.label.title" />
+                </Heading>
+              </Section>
+            </Section>
+          </Column>
+          <Column lg={16} md={8} sm={4}>
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage({ id: "caseView.error.loadFailed" })}
+            />
+          </Column>
+        </Grid>
+      </>
+    );
+  }
+
   return (
     <>
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
@@ -472,7 +504,7 @@ function CytologyCaseView() {
           </Section>
         </Column>
       </Grid>
-      <Grid fullWidth={true} className="orderLegendBody">
+      <Grid fullWidth={true} className="orderLegendBody case-view-order-band">
         {notificationVisible === true ? <AlertDialog /> : ""}
         {loading && <Loading description="Loading Dasboard..." />}
         <ConfirmPopup

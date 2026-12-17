@@ -89,6 +89,7 @@ public class MicrobiologyApiPerformanceQualification extends BaseWebContextSensi
     private DataSource dataSource;
 
     private String growingCulture(String caseId, String actor) {
+        fixtures.ensureCultureAtmosphere();
         var options = cultures.getOptions(caseId);
         var medium = options.media.stream()
                 .filter(m -> (!options.requireTrackedMedia || m.trackLots()) && (!m.trackLots() || !m.lots().isEmpty()))
@@ -154,9 +155,14 @@ public class MicrobiologyApiPerformanceQualification extends BaseWebContextSensi
         MicroAstPanel panel = qualificationPanel();
         MicroBreakpointStandard standard = qualificationStandard();
         MicroAntibiotic antibiotic = qualificationAntibiotic();
+        String organismId = isolateService.getIsolatesForCase(dense.caseId()).stream()
+                .filter(isolate -> dense.isolateIds().contains(isolate.getId())).findFirst().orElseThrow()
+                .getOrganismId();
         List<MicroAstRun> writeRuns = new ArrayList<>(TOTAL_WRITE_OPERATIONS);
         for (int index = 0; index < TOTAL_WRITE_OPERATIONS; index++) {
-            writeRuns.add(astService.startRun(dense.isolateIds().get(0), panel.getId(), standard.getId(), userId));
+            String isolateId = qualificationService
+                    .identifiedIsolate(dense.caseId(), "QWRITE-" + index, organismId, userId).getId();
+            writeRuns.add(astService.startRun(isolateId, panel.getId(), standard.getId(), userId));
         }
         measurements
                 .add(PerformanceEvidence.measure("ast-reading-save", WARMUPS, MEASURED, 500, (iteration, warmup) -> {

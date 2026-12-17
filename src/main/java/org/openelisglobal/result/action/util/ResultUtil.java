@@ -498,10 +498,10 @@ public class ResultUtil {
                 continue;
             }
             String testId = analysisService.getTest(analysis).getId();
-            Set<String> componentsWithResult = new HashSet<>();
+            Map<String, String> componentResults = new HashMap<>();
             for (Result stored : resultService.getResultsByAnalysis(analysis)) {
                 if (stored.getParentResult() == null && !GenericValidator.isBlankOrNull(stored.getValue())) {
-                    componentsWithResult.add(scope.componentIdOf(stored));
+                    componentResults.put(scope.componentIdOf(stored), stored.getValue());
                 }
             }
             for (TestResultItem item : actionDataSet.getModifiedItems()) {
@@ -512,12 +512,12 @@ public class ResultUtil {
                         ? scope.primaryComponentId(testId)
                         : item.getTestResultComponentId();
                 if (noResults(item.getShadowResultValue(), item.getMultiSelectResultValues(), item.getResultType())) {
-                    componentsWithResult.remove(componentId);
+                    componentResults.remove(componentId);
                 } else {
-                    componentsWithResult.add(componentId);
+                    componentResults.put(componentId, item.getShadowResultValue());
                 }
             }
-            if (!componentService.getRequiredComponentsWithoutResult(testId, componentsWithResult).isEmpty()) {
+            if (!componentService.getRequiredComponentsWithoutResult(testId, componentResults).isEmpty()) {
                 analysis.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
             }
         }
@@ -600,26 +600,37 @@ public class ResultUtil {
         referralSet.getExistingReferralResults().add(referralResult);
         actionDataSet.getSavableReferralSets().add(referralSet);
 
-        String originalResultNote = MessageUtil.getMessage("referral.original.result") + ": ";
+        String originalResultNote = originalResultNote(testResultItem);
+        if (originalResultNote != null) {
+            actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.INTERNAL,
+                    originalResultNote, RESULT_SUBJECT, ControllerUtills.getSysUserId(request)), testResultItem));
+        }
+    }
+
+    /**
+     * The internal note a referral leaves with the value entered before the test
+     * was referred, or null when nothing was entered: an empty "Original Result:"
+     * note, listed under Past Notes in Validation, told the validator nothing
+     * (OGC-1750).
+     */
+    public static String originalResultNote(TestResultItem testResultItem) {
+        String value = testResultItem.getResultValue();
+        if (StringUtils.isBlank(value)) {
+            return null;
+        }
+        String shown = value;
         if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(testResultItem.getResultType())
                 || TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(testResultItem.getResultType())) {
-            if ("0".equals(testResultItem.getResultValue()) || StringUtils.isBlank(testResultItem.getResultValue())) {
-                originalResultNote = originalResultNote + "";
-            } else {
-                Dictionary dictionary = dictionaryService.get(testResultItem.getResultValue());
-                if (dictionary.getLocalizedDictionaryName() == null) {
-                    originalResultNote = originalResultNote + dictionary.getDictEntry();
-                } else {
-                    originalResultNote = originalResultNote
-                            + dictionary.getLocalizedDictionaryName().getLocalizedValue();
-                }
+            if ("0".equals(value)) {
+                return null;
             }
-        } else {
-            originalResultNote = originalResultNote + testResultItem.getResultValue();
+            Dictionary dictionary = dictionaryService.get(value);
+            if (dictionary != null) {
+                shown = dictionary.getLocalizedDictionaryName() == null ? dictionary.getDictEntry()
+                        : dictionary.getLocalizedDictionaryName().getLocalizedValue();
+            }
         }
-
-        actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.INTERNAL,
-                originalResultNote, RESULT_SUBJECT, ControllerUtills.getSysUserId(request)), testResultItem));
+        return MessageUtil.getMessage("referral.original.result") + ": " + shown;
     }
 
     public static boolean analysisShouldBeUpdated(TestResultItem testResultItem, Result result,

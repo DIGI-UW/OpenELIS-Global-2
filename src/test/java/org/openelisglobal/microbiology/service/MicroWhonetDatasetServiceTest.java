@@ -1076,6 +1076,6 @@ public class MicroWhonetDatasetServiceTest {
             String sampleTypeId, String whonetCode, Timestamp collectionTimestamp) {
         patientContextsBySampleItem.put(sampleItemId,
                 new MicroWhonetPatientContext(sampleItemId, patientId, "NAT-001", "Ada", "Lovelace", "F", null,
-                        accession, null, collectionTimestamp, sampleTypeId, "Blood", whonetCode, null, null));
+                        accession, null, collectionTimestamp, sampleTypeId, "Blood", whonetCode, null, null, "1"));
     }
 }

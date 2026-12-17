@@ -37,6 +37,7 @@ import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -69,6 +70,7 @@ public class NoteBookRestController extends BaseRestController {
     private QuestionnaireStorageService questionnaireStorageService;
 
     @GetMapping(value = "/dashboard/entries", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<List<NoteBookDisplayBean>> getFilteredNoteBooks(
             @RequestParam(required = false) List<NoteBookStatus> statuses,
@@ -84,6 +86,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/dashboard/notebooks", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<List<NoteBookDisplayBean>> getAllNoteBooks() {
 
@@ -93,6 +96,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/dashboard/entries/{noteBookId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<List<NoteBookDisplayBean>> getNoteBookEntries(
             @PathVariable("noteBookId") Integer noteBookId) {
@@ -128,6 +132,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/dashboard/metrics", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<NoteBookDashboardMetrics> getNoteBookDashboardMetrics() {
         NoteBookDashboardMetrics metrics = new NoteBookDashboardMetrics();
@@ -145,12 +150,14 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/view/{noteBookId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<NoteBookFullDisplayBean> getNoteBookEntry(@PathVariable("noteBookId") Integer noteBookId) {
         return ResponseEntity.ok(noteBookService.convertToFullDisplayBean(noteBookId));
     }
 
     @PostMapping(value = "/update/{noteBookId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Map<String, Integer>> updateNoteBookEntry(@PathVariable("noteBookId") Integer noteBookId,
             @RequestBody NoteBookForm form, HttpServletRequest request) {
@@ -161,6 +168,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @PostMapping(value = "/updatestatus/{noteBookId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
     @ResponseBody
     public void updateNoteBookStatus(@PathVariable("noteBookId") Integer noteBookId,
             @RequestParam(required = false) NoteBookStatus status, HttpServletRequest request) {
@@ -168,6 +176,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @PostMapping(value = "/create", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Map<String, Integer>> createNoteBookEntry(@RequestBody NoteBookForm form,
             HttpServletRequest request) {
@@ -177,6 +186,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/samples", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<List<SampleDisplayBean>> searchSamples(@RequestParam(required = true) String accession) {
         List<SampleDisplayBean> results = noteBookService.searchSampleItems(accession);
@@ -184,6 +194,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/notebooksamples", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<List<SampleDisplayBean>> getNoteBookSamples(
             @RequestParam(required = true) Integer noteBookId) {
@@ -192,6 +203,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/auditTrail", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<AuditTrailViewForm> getNoteBookAuditTrail(@RequestParam Integer notebookId) {
         AuditTrailViewForm response = new AuditTrailViewForm();
@@ -218,6 +230,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/list", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<List<NoteBookDisplayBean>> getAvailableNotebooks() {
         List<NoteBookDisplayBean> results = noteBookService.getAllActiveNotebooks().stream()
@@ -226,6 +239,7 @@ public class NoteBookRestController extends BaseRestController {
     }
 
     @GetMapping(value = "/questionnaires", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<List<IdValuePair>> getQuestionnaires() {
         String identifierSystem = fhirConfig.getOeFhirSystem() + "/notebook_questionare";

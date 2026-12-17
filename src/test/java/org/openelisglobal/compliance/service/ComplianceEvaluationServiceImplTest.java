@@ -462,6 +462,74 @@ public class ComplianceEvaluationServiceImplTest {
         assertEquals(ComplianceStatus.NON_COMPLIANT, service.evaluate(sample).getOverallStatus());
     }
 
+    /**
+     * OGC-1757: the report names each sample's tests once, in order, whether or not
+     * they have a result yet; a test removed from the order is not named.
+     */
+    @Test
+    public void theRequestedTestsOfEachSampleAreItsLiveTestsNamedOnce() {
+        when(statusService.matches(anyString(), eq(AnalysisStatus.Canceled)))
+                .thenAnswer(invocation -> "14".equals(invocation.getArgument(0)));
+        Analysis ph = analysisOfTest("5", FINALIZED, "0");
+        ph.getTest().setDescription("pH");
+        Analysis phRepeat = analysisOfTest("5", FINALIZED, "0");
+        phRepeat.setTest(ph.getTest());
+        Analysis colour = analysisOfTest("6", "15", "0");
+        colour.getTest().setDescription("Colour");
+        Analysis removed = analysisOfTest("7", "14", "0");
+        removed.getTest().setDescription("Odour");
+        Analysis lead = analysisOfTest("8", "15", "0");
+        lead.getTest().setDescription("Lead");
+        sampleItem.setSortOrder("1");
+        SampleItem second = new SampleItem();
+        second.setId("101");
+        second.setSortOrder("2");
+        when(sampleItemService.getSampleItemsBySampleId("1")).thenReturn(List.of(second, sampleItem));
+        when(analysisService.getAnalysesBySampleItem(sampleItem)).thenReturn(List.of(ph, colour, phRepeat, removed));
+        when(analysisService.getAnalysesBySampleItem(second)).thenReturn(List.of(lead));
+
+        assertEquals(List.of(new EnvironmentalReportSample("1", null, List.of("pH", "Colour")),
+                new EnvironmentalReportSample("2", null, List.of("Lead"))), service.requestedSamples(sample));
+    }
+
+    @Test
+    public void theOrderIsReceivedWhenItsFirstSampleReachedTheLab() {
+        sample.setReceivedTimestamp(java.sql.Timestamp.valueOf("2026-06-10 11:04:00"));
+        sampleItem.setReceivedDate(java.sql.Timestamp.valueOf("2026-06-10 11:30:00"));
+        SampleItem second = new SampleItem();
+        second.setReceivedDate(java.sql.Timestamp.valueOf("2026-06-10 11:05:00"));
+        SampleItem notReceived = new SampleItem();
+        when(sampleItemService.getSampleItemsBySampleId("1")).thenReturn(List.of(sampleItem, notReceived, second));
+
+        assertEquals(java.sql.Timestamp.valueOf("2026-06-10 11:05:00"), service.receivedAt(sample));
+    }
+
+    @Test
+    public void withoutASampleReceivedTimeTheOrdersOwnTimeIsUsed() {
+        sample.setReceivedTimestamp(java.sql.Timestamp.valueOf("2026-06-10 11:04:00"));
+        when(sampleItemService.getSampleItemsBySampleId("1")).thenReturn(List.of(sampleItem));
+
+        assertEquals(java.sql.Timestamp.valueOf("2026-06-10 11:04:00"), service.receivedAt(sample));
+    }
+
+    @Test
+    public void aStoredConditionReadsAsItsEntrysLabel() {
+        org.openelisglobal.dictionary.valueholder.Dictionary cloudy = org.mockito.Mockito
+                .mock(org.openelisglobal.dictionary.valueholder.Dictionary.class);
+        when(cloudy.getDictEntry()).thenReturn("Partly Cloudy");
+        when(cloudy.getDisplayValue()).thenReturn("Partiellement nuageux");
+        org.openelisglobal.dictionary.valueholder.Dictionary sunny = org.mockito.Mockito
+                .mock(org.openelisglobal.dictionary.valueholder.Dictionary.class);
+        when(sunny.getDictEntry()).thenReturn("Sunny");
+        when(dictionaryService.getDictionaryEntrysByCategoryAbbreviation("categoryName", "Env Weather", true))
+                .thenReturn(List.of(sunny, cloudy));
+
+        assertEquals("Partiellement nuageux", service.dictionaryLabel("Env Weather", "Partly Cloudy"));
+        assertEquals("a value no entry matches prints as stored", "Hail",
+                service.dictionaryLabel("Env Weather", "Hail"));
+        assertNull(service.dictionaryLabel("Env Weather", null));
+    }
+
     private int nextTestId = 100;
 
     private Analysis analysisWithStatus(String statusId) {
@@ -527,5 +595,58 @@ public class ComplianceEvaluationServiceImplTest {
 
         assertEquals(List.of(new EnvironmentalReportRow(null, null, "Free chlorine", "0.4", null, null, null, null)),
                 service.reportRows(sample));
+    }
+
+    @Test
+    public void aQcSampleIsNotJudgedAgainstTheClientsStandard() {
+        Analysis control = givenAFieldSampleAndASpikedControl();
+
+        ComplianceEvaluationResult result = service.evaluate(sample);
+
+        assertEquals("the control's spike above the limit does not fail the client's water", ComplianceStatus.COMPLIANT,
+                result.getOverallStatus());
+        assertEquals(1, result.getParameterResults().size());
+        verify(resultService, never()).getResultsByAnalysis(control);
+    }
+
+    @Test
+    public void aQcSampleIsNotPrintedAmongTheClientsSamples() {
+        givenAFieldSampleAndASpikedControl();
+
+        List<EnvironmentalReportRow> rows = service.reportRows(sample);
+
+        assertEquals(1, rows.size());
+        assertEquals("7.0", rows.get(0).result());
+        assertEquals(List.of("1"),
+                service.requestedSamples(sample).stream().map(EnvironmentalReportSample::sampleNumber).toList());
+        assertEquals(1, service.orderedTestCount(sample));
+    }
+
+    @Test
+    public void aQcTestWithoutAResultDoesNotHoldTheClientReportBack() {
+        Analysis control = givenAFieldSampleAndASpikedControl();
+        control.setStatusId("4");
+
+        assertFalse("QC is not validated on its own; the client's tests are", service.awaitsValidation(sample));
+    }
+
+    private Analysis givenAFieldSampleAndASpikedControl() {
+        sampleItem.setSortOrder("1");
+        SampleItem controlItem = new SampleItem();
+        controlItem.setId("101");
+        controlItem.setSortOrder("2");
+        Analysis control = analysisOfTest("5", FINALIZED, "0");
+        org.openelisglobal.qc.valueholder.SampleItemQcProfile profile = new org.openelisglobal.qc.valueholder.SampleItemQcProfile();
+        profile.setQcType("CONTROL");
+        lenient().when(sampleComplianceStandardDAO.getAllForSample("1")).thenReturn(List.of(link));
+        lenient().when(sampleItemService.getSampleItemsBySampleId("1")).thenReturn(List.of(sampleItem, controlItem));
+        lenient().when(sampleItemService.getQcProfile("101")).thenReturn(java.util.Optional.of(profile));
+        lenient().when(analysisService.getAnalysesBySampleItem(sampleItem)).thenReturn(List.of(analysis));
+        lenient().when(analysisService.getAnalysesBySampleItem(controlItem)).thenReturn(List.of(control));
+        lenient().when(complianceThresholdService.getThresholdsByTestAndStandard("5", "10"))
+                .thenReturn(List.of(rangeThreshold("4.5", "8.5")));
+        lenient().when(resultService.getResultsByAnalysis(analysis)).thenReturn(List.of(resultWithValue("7.0")));
+        lenient().when(resultService.getResultsByAnalysis(control)).thenReturn(List.of(resultWithValue("50")));
+        return control;
     }
 }

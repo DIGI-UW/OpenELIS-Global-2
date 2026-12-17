@@ -12,7 +12,9 @@ import {
   markMicrobiologyReady,
 } from "../MicrobiologyPerformance";
 import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
-import { Roles } from "../../utils/Utils";
+import { getFromOpenElisServer, Roles } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
+import { ConfigurationContext } from "../../layout/Layout";
 import messages from "../../../languages/en.json";
 
 vi.mock("../MicrobiologyTime", async (original) => ({
@@ -20,6 +22,13 @@ vi.mock("../MicrobiologyTime", async (original) => ({
   labTimeZone: () => "UTC",
 }));
 vi.mock("../CaseTestingWorkspace", () => ({ default: () => null }));
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 vi.mock("../MicrobiologyPerformance", async (importOriginal) => ({
   ...(await importOriginal()),
   markMicrobiologyReady: vi.fn(),
@@ -102,6 +111,38 @@ describe("MVP microbiology case workspace", () => {
     );
     expect(markMicrobiologyReady).not.toHaveBeenCalled();
     expect(screen.queryByText("Test Patient")).not.toBeInTheDocument();
+  });
+  test("prints the date a case was opened in the site's date format", async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Pacific/Kiritimati" }),
+    );
+    await loadLabClock();
+    try {
+      render(
+        <ConfigurationContext.Provider
+          value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <Router history={createMemoryHistory()}>
+              <CaseWorklist
+                service={{
+                  searchCases: vi.fn().mockResolvedValue({
+                    rows: [row],
+                    page: 1,
+                    pageSize: 20,
+                    total: 1,
+                    labUnits: [],
+                  }),
+                }}
+              />
+            </Router>
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      expect(await screen.findByText("09/10/2026")).toBeInTheDocument();
+    } finally {
+      resetLabClock();
+    }
   });
   test("lists cases and keeps filters when opening the shell", async () => {
     const service = {
@@ -620,6 +661,27 @@ describe("case bar", () => {
   test("the confirmation counts a single result in the singular", async () => {
     const service = barService();
     service.getReport.mockResolvedValue({ validatedResults: 1 });
+    renderPage(<CaseViewShell service={service} caseId="case-1" />);
+    const bar = await screen.findByRole("region", { name: "Case summary" });
+    fireEvent.click(
+      await within(bar).findByRole("button", { name: "Release final report" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Release final report?",
+    });
+    expect(
+      await within(dialog).findByText(
+        "The case will be locked. 1 result will be released as report version 2. Any later change needs an amendment.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("the confirmation counts a culture outcome as a result", async () => {
+    const service = barService();
+    service.getReport.mockResolvedValue({
+      validatedResults: 0,
+      cultures: [{ id: "r1", outcome: "NO_GROWTH" }],
+    });
     renderPage(<CaseViewShell service={service} caseId="case-1" />);
     const bar = await screen.findByRole("region", { name: "Case summary" });
     fireEvent.click(

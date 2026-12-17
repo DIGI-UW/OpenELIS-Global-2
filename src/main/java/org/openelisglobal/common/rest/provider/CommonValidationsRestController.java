@@ -21,6 +21,7 @@ import org.openelisglobal.sample.util.CI.ProjectForm;
 import org.openelisglobal.search.service.SearchResultsService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 @Controller
 @RequestMapping(value = "/rest/")
+@PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
 public class CommonValidationsRestController {
 
     @Autowired
@@ -111,6 +113,8 @@ public class CommonValidationsRestController {
         return responseObject;
     }
 
+    // Notebook sample entry embeds GenericSampleOrder under the RESULTS role.
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
     @GetMapping(value = "SampleEntryGenerateScanProvider", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseObject accessionNumberGenerator(@RequestParam(required = false) String programCode,

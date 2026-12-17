@@ -3,12 +3,17 @@ package org.openelisglobal.testalertrule.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.commons.text.StringEscapeUtils;
 import org.openelisglobal.alert.service.AlertService;
+import org.openelisglobal.alert.valueholder.Alert;
 import org.openelisglobal.alert.valueholder.AlertSeverity;
+import org.openelisglobal.alert.valueholder.AlertStatus;
 import org.openelisglobal.alert.valueholder.AlertType;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -38,6 +43,7 @@ import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.openelisglobal.testresult.service.TestResultService;
+import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -85,9 +91,18 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
     @Autowired
     private DictionaryService dictionaryService;
 
+    @Autowired
+    private UserRoleService userRoleService;
+
     @Override
     @Transactional
     public void evaluateAndDispatch(Result result, String sysUserId) {
+        evaluateAndDispatch(result, sysUserId, new HashSet<>());
+    }
+
+    @Override
+    @Transactional
+    public void evaluateAndDispatch(Result result, String sysUserId, Set<String> raised) {
         if (result == null || result.getAnalysis() == null) {
             return;
         }
@@ -104,7 +119,10 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                     "D".equals(result.getResultType()) ? answerLabel(result) : result.getEnteredValue());
         }
         for (TestAlertRule rule : matchingRules(result, test, critical)) {
-            dispatchHeader(rule, message(rule, test, result), sysUserId);
+            String message = message(rule, test, result);
+            if (raised.add(result.getAnalysis().getId() + "|" + alertKey(rule, result, message))) {
+                dispatchHeader(rule, message, sysUserId);
+            }
         }
     }
 
@@ -119,11 +137,16 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                 if (test == null) {
                     continue;
                 }
+                Set<String> sent = new HashSet<>();
                 for (Result result : resultService.getResultsByAnalysis(analysis)) {
                     boolean critical = isCriticalValue(result, result.getValue());
                     for (TestAlertRule rule : matchingRules(result, test, critical)) {
-                        dispatchExternal(rule, MessageUtil.getMessage("notification.testAlert.subject", testName(test)),
-                                message(rule, test, result), result);
+                        String message = message(rule, test, result);
+                        if (sent.add(alertKey(rule, result, message))) {
+                            dispatchExternal(rule,
+                                    MessageUtil.getMessage("notification.testAlert.subject", testName(test)), message,
+                                    result);
+                        }
                     }
                 }
             } catch (RuntimeException e) {
@@ -280,8 +303,12 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
     /**
      * Posts the critical value to the Alerts dashboard (FR-A4/L: acknowledgment is
      * a follow-up there and never gates Save). AlertService dedupes an already-open
-     * alert for the same analysis into a duplicate-count bump. Failure to record
-     * the alert must never fail the save that triggered it.
+     * alert for the same analysis into a duplicate-count bump; while nobody has
+     * acknowledged it, the alert then shows the latest critical value saved on the
+     * analysis. A correction back into the normal range leaves it on that last
+     * critical value: closing it is the dashboard's follow-up. An acknowledged
+     * alert keeps the value that was acknowledged. Failure to record the alert must
+     * never fail the save that triggered it.
      */
     private void recordCriticalResultAlert(Result result, Test test, String value) {
         try {
@@ -294,27 +321,59 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             context.put("testName", testName);
             context.put("value", value);
             context.put("analysisId", analysis.getId());
-            alertService.createAlert(AlertType.CRITICAL_RESULT, "ANALYSIS", Long.valueOf(analysis.getId()),
-                    AlertSeverity.CRITICAL, message, CONTEXT_MAPPER.writeValueAsString(context));
+            String contextJson = CONTEXT_MAPPER.writeValueAsString(context);
+            Alert alert = alertService.createAlert(AlertType.CRITICAL_RESULT, "ANALYSIS",
+                    Long.valueOf(analysis.getId()), AlertSeverity.CRITICAL, message, contextJson);
+            if (alert != null && alert.getStatus() == AlertStatus.OPEN && !message.equals(alert.getMessage())) {
+                alert.setMessage(message);
+                alert.setContextData(contextJson);
+                alertService.update(alert);
+            }
         } catch (JsonProcessingException | RuntimeException e) {
             LogEvent.logError(e);
         }
     }
 
+    /**
+     * One alert of a rule about one component's answer: the selections of a
+     * multi-select answer share its message, so they raise it once.
+     */
+    private String alertKey(TestAlertRule rule, Result result, String message) {
+        return rule.getId() + "|" + ruleResultScope.componentIdOf(result) + "|" + message;
+    }
+
+    /**
+     * The role's members and the user who saved the result, each once: the user
+     * always sees the alert in-app, and a user in the role sees it a single time.
+     */
     private void dispatchHeader(TestAlertRule rule, String message, String sysUserId) {
-        if (notBlank(rule.getNotifyRoleId())) {
+        Set<String> recipients = new LinkedHashSet<>(roleMembers(rule));
+        if (notBlank(sysUserId)) {
+            recipients.add(sysUserId);
+        }
+        for (String userId : recipients) {
             try {
-                Role role = roleService.get(rule.getNotifyRoleId());
-                if (role != null && role.getName() != null) {
-                    headerNotificationService.notifyRole(role.getName(), message);
-                }
+                headerNotificationService.notifyUser(userId, message);
             } catch (RuntimeException e) {
                 LogEvent.logError(e);
             }
         }
-        // Always surface to the validating user so the alert is visible in-app.
-        if (notBlank(sysUserId)) {
-            headerNotificationService.notifyUser(sysUserId, message);
+    }
+
+    private List<String> roleMembers(TestAlertRule rule) {
+        if (!notBlank(rule.getNotifyRoleId())) {
+            return List.of();
+        }
+        try {
+            Role role = roleService.get(rule.getNotifyRoleId());
+            if (role == null || role.getName() == null) {
+                return List.of();
+            }
+            List<String> members = userRoleService.getUserIdsForRole(role.getName());
+            return members == null ? List.of() : members;
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return List.of();
         }
     }
 

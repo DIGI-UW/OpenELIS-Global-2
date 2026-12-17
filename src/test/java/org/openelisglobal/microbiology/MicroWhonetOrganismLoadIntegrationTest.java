@@ -16,7 +16,9 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.configuration.service.CatalogImportServiceImpl;
 import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetOrganismDAO;
+import org.openelisglobal.microbiology.form.MicroAstPanelAdminForm;
 import org.openelisglobal.microbiology.form.MicroOrganismAdminForm;
+import org.openelisglobal.microbiology.service.MicroOrganismConfigurationHandler;
 import org.openelisglobal.microbiology.service.MicroWhonetOrganismConfigurationHandler;
 import org.openelisglobal.microbiology.service.MicrobiologyReferenceAdminService;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
@@ -36,6 +38,8 @@ public class MicroWhonetOrganismLoadIntegrationTest extends BaseWebContextSensit
     private MicroWhonetOrganismDAO whonetTable;
     @Autowired
     private MicrobiologyReferenceAdminService admin;
+    @Autowired
+    private MicroOrganismConfigurationHandler packageOrganisms;
     @Autowired
     private ApplicationContext context;
 
@@ -179,6 +183,69 @@ public class MicroWhonetOrganismLoadIntegrationTest extends BaseWebContextSensit
         form.initialSignificance = " rare ";
         admin.saveOrganism(form.id, form, "1");
         assertEquals("RARE", organisms.get("lab-klebsiella").orElseThrow().getInitialSignificance());
+    }
+
+    @Test
+    public void susceptibilityProtocolIsRequiredAndOneOfTheEnumValues() {
+        MicroOrganismAdminForm form = admin.getOrganism("lab-klebsiella");
+        form.susceptibilityProtocol = null;
+        assertEquals("Susceptibility protocol is required", refusal(form));
+        form.susceptibilityProtocol = " ";
+        assertEquals("Susceptibility protocol is required", refusal(form));
+        form.susceptibilityProtocol = "BANANA";
+        assertEquals("Susceptibility protocol must be GENERAL, TB or NTM", refusal(form));
+
+        form.susceptibilityProtocol = "TB";
+        admin.saveOrganism(form.id, form, "1");
+        assertEquals("TB", organisms.get("lab-klebsiella").orElseThrow().getSusceptibilityProtocol());
+    }
+
+    @Test
+    public void anOrganismLoadedWithNoWhonetCodeCanBeEditedAndKeepsNoneUntilOneIsTyped() throws Exception {
+        String csv = "source,code,displayName,whonetCode\nPKG,codeless,Codeless package organism,\n";
+        packageOrganisms.processConfiguration(new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)),
+                "organisms.csv");
+        MicroOrganism codeless = organisms.findByDisplayNameIgnoreCase("Codeless package organism").orElseThrow();
+        MicroOrganismAdminForm form = admin.getOrganism(codeless.getId());
+        form.notes = "Edited";
+
+        admin.saveOrganism(form.id, form, "1");
+
+        MicroOrganism saved = organisms.get(codeless.getId()).orElseThrow();
+        assertEquals("Edited", saved.getNotes());
+        assertNull(saved.getWhonetCode());
+        form.whonetCode = "a";
+        assertEquals("Organism WHONET code must be 3-10 letters, digits, + or -", refusal(form));
+        form.whonetCode = "ZQX";
+        admin.saveOrganism(form.id, form, "1");
+        assertEquals("zqx", organisms.get(codeless.getId()).orElseThrow().getWhonetCode());
+        form.whonetCode = " ";
+        assertEquals("WHONET code is required", refusal(form));
+    }
+
+    @Test
+    public void aNewOrganismStillNeedsAWhonetCode() {
+        MicroOrganismAdminForm form = admin.getOrganism("lab-klebsiella");
+        form.id = null;
+        form.displayName = "Brand new organism";
+        form.whonetCode = "";
+
+        assertEquals("WHONET code is required",
+                assertThrows(IllegalArgumentException.class, () -> admin.saveOrganism(null, form, "1")).getMessage());
+    }
+
+    @Test
+    public void anAstPanelNeedsAKnownSusceptibilityProtocol() {
+        MicroAstPanelAdminForm panel = new MicroAstPanelAdminForm();
+        panel.name = "Urine panel";
+        panel.susceptibilityProtocol = null;
+        assertEquals("Susceptibility protocol is required", panelRefusal(panel));
+        panel.susceptibilityProtocol = "BANANA";
+        assertEquals("Susceptibility protocol must be GENERAL, TB or NTM", panelRefusal(panel));
+    }
+
+    private String panelRefusal(MicroAstPanelAdminForm panel) {
+        return assertThrows(IllegalArgumentException.class, () -> admin.createPanel(panel, "1")).getMessage();
     }
 
     @Test

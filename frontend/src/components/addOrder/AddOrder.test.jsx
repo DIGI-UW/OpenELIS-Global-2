@@ -181,7 +181,7 @@ describe("AddOrder — order-level label aggregation (OGC-285 M5b)", () => {
     });
   });
 
-  test("POSTs the aggregation with positional sample_id_local + deduped numeric test ids", () => {
+  test("POSTs the aggregation with positional sample_id_local + deduped numeric test ids, and each sample's own tests", () => {
     wireAggregationResponse(labelRequestFixture());
     renderAddOrder();
 
@@ -192,8 +192,10 @@ describe("AddOrder — order-level label aggregation (OGC-285 M5b)", () => {
     const body = JSON.parse(call[1]);
     expect(body.test_ids).toEqual([1, 2]);
     expect(body.samples).toEqual([
-      { sample_id_local: "0", sample_type: "3" },
-      { sample_id_local: "1", sample_type: "5" },
+      // Each sample's own tests, so a link on one sample's test does not set
+      // another sample's label quantity (FR-014).
+      { sample_id_local: "0", sample_type: "3", test_ids: [1] },
+      { sample_id_local: "1", sample_type: "5", test_ids: [2] },
     ]);
   });
 
@@ -728,5 +730,50 @@ describe("AddOrder — requester marking and next visit default (OGC-1375)", () 
       "29/09/2026",
     );
     expect(initialised.sampleOrderItems.nextVisitDate || "").toBe("");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// OGC-1239 — Modify Order asked for a patient's signed consent on an EQA panel,
+// which has no person to give it; the order steps already leave it out.
+// ---------------------------------------------------------------------------
+describe("AddOrder — consent on an order with no person (OGC-1239)", () => {
+  beforeEach(() => {
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.postToOpenElisServerJsonResponse.mockReset();
+  });
+
+  const orderValues = (sampleOrderItems) => ({
+    ...baseOrderFormValues(),
+    accessionNumber: "DEV01260000000000478",
+    sampleOrderItems: {
+      ...baseOrderFormValues().sampleOrderItems,
+      ...sampleOrderItems,
+    },
+  });
+
+  test("asks for no consent on an EQA panel", () => {
+    renderAddOrder({
+      isModifyOrder: true,
+      orderFormValues: orderValues({
+        isEQASample: true,
+        noPatientOverride: true,
+      }),
+    });
+
+    expect(
+      screen.queryByLabelText(messages["label.informedConsent.consentGiven"]),
+    ).toBeNull();
+  });
+
+  test("still asks for consent on a patient's order", () => {
+    renderAddOrder({
+      isModifyOrder: true,
+      orderFormValues: orderValues({ isEQASample: false }),
+    });
+
+    expect(
+      screen.getByLabelText(messages["label.informedConsent.consentGiven"]),
+    ).toBeInTheDocument();
   });
 });
