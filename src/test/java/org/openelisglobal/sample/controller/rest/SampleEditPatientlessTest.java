@@ -23,6 +23,7 @@ import org.openelisglobal.sample.form.SampleEditForm;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.validator.SampleEditFormValidator;
 import org.openelisglobal.sample.valueholder.OrderPriority;
+import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -55,6 +56,9 @@ public class SampleEditPatientlessTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private SampleService sampleService;
+
+    @Autowired
+    private SampleItemService sampleItemService;
 
     @Autowired
     private ObservationHistoryService observationHistoryService;
@@ -255,6 +259,45 @@ public class SampleEditPatientlessTest extends BaseWebContextSensitiveTest {
                 new BeanPropertyBindingResult(form, "form"));
 
         assertEquals(200, response.getStatusCode().value());
+    }
+
+    /**
+     * A sample added in Modify Order with a unit that is no unit id is refused with
+     * a 400 naming it. The save recorded the validator's error, went on, and failed
+     * with a bare HTTP 500 from the unit lookup (OGC-1745). The validator is a stub
+     * binding that error next to one the save ignores: the real one needs the
+     * site's accession format, which this context does not load.
+     */
+    @Test
+    public void sampleEdit_aSampleUnitThatIsNotAUnitIdAnswers400AndAddsNothing() throws Exception {
+        SampleEditFormValidator refusing = Mockito.mock(SampleEditFormValidator.class);
+        Mockito.doAnswer(call -> {
+            BeanPropertyBindingResult errors = call.getArgument(1);
+            errors.rejectValue("maxAccessionNumber", "error.field.accession.format");
+            errors.rejectValue("sampleXML", "error.sample.unit.invalid", new Object[] { "mL" },
+                    "The unit mL is not a unit known to this laboratory");
+            return null;
+        }).when(refusing).validate(Mockito.any(), Mockito.any());
+        ReflectionTestUtils.setField(controller, "formValidator", refusing);
+        SampleEditForm form = controller.showSampleEdit(request, PATIENTLESS_ACCESSION, null);
+        int itemsBefore = sampleItemService
+                .getSampleItemsBySampleId(sampleService.getSampleByAccessionNumber(PATIENTLESS_ACCESSION).getId())
+                .size();
+        form.setSampleXML("<?xml version='1.0' encoding='utf-8'?><samples><sample sampleID='1' typeId='1'"
+                + " sampleItemId='' date='' time='' quantity='' uom='mL' tests='1' testSectionMap=''"
+                + " testSampleTypeMap='' panels='' rejected='false' rejectReasonId='' initialConditionIds=''/>"
+                + "</samples>");
+
+        ResponseEntity<?> response = controller.saveSampleEdit(request, form,
+                new BeanPropertyBindingResult(form, "form"));
+
+        assertEquals(400, response.getStatusCode().value());
+        String error = String.valueOf(((Map<?, ?>) response.getBody()).get("error"));
+        assertTrue(error, error.contains("The unit mL is not a unit known to this laboratory"));
+        assertTrue("only the unit is reported, not the ignored errors", !error.contains("accession"));
+        assertEquals("a refused edit adds no sample", itemsBefore, sampleItemService
+                .getSampleItemsBySampleId(sampleService.getSampleByAccessionNumber(PATIENTLESS_ACCESSION).getId())
+                .size());
     }
 
     @Test

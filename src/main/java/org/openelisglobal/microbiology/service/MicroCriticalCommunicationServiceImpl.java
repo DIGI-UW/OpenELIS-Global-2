@@ -48,6 +48,8 @@ public class MicroCriticalCommunicationServiceImpl implements MicroCriticalCommu
     private final AlertService alertService;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.observationhistory.service.ObservationHistoryService observations;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.systemuser.service.SystemUserService systemUsers;
 
     public MicroCriticalCommunicationServiceImpl(MicroCriticalCommunicationDAO communicationDAO, MicroCaseDAO caseDAO,
             MicroCaseActivityDAO activityDAO, MicroIsolateDAO isolateDAO, ResultService resultService,
@@ -221,6 +223,12 @@ public class MicroCriticalCommunicationServiceImpl implements MicroCriticalCommu
     @Transactional(readOnly = true)
     public List<MicroCriticalCommunication> getByCaseId(String caseId) {
         return communicationDAO.getByCaseId(caseId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String userDisplay(String userId) {
+        return MicrobiologyUserDisplayResolver.resolve(systemUsers, userId, new java.util.HashMap<>());
     }
 
     private void validateTarget(org.openelisglobal.microbiology.valueholder.MicroCase microCase,
