@@ -661,7 +661,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
 
             // Create QC profile if this sample item is a QC sample (OGC-554)
             if (!GenericValidator.isBlankOrNull(sampleTestCollection.qcType)) {
-                createQcProfile(sampleTestCollection, updateData, savedItem);
+                saveQcProfile(sampleTestCollection, updateData, savedItem);
             }
 
             if (rejectionNoteDue(savedItem, createdInThisSave)) {
@@ -1050,7 +1050,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
     /**
      * Cancels the analyses an order save takes off a specimen the order already
      * has. Results are kept; the reason given for removing a resulted test is noted
-     * on each cancelled analysis.
+     * on each cancelled analysis. Each cancellation is saved against a copy of the
+     * analysis as stored, so the audit trail records the status it left.
      */
     void cancelTakenOffTests(SamplePatientUpdateData updateData, List<SampleTypeRequestDTO> requestedSampleTypes) {
         Sample sample = updateData.getSample();
@@ -1068,9 +1069,10 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             if (!OrderTestEdits.isTakenOff(analysis, requestedBySampleItem, cancelledStatusId)) {
                 continue;
             }
+            Analysis storedState = analysisService.getStoredCopy(analysis.getId());
             analysis.setStatusId(cancelledStatusId);
             analysis.setSysUserId(updateData.getCurrentUserId());
-            analysisService.update(analysis);
+            analysisService.updateAgainst(analysis, storedState);
             if (!GenericValidator.isBlankOrNull(reason)) {
                 Note note = noteService.createSavableNote(analysis, NoteType.INTERNAL, reason.trim(),
                         TEST_CANCELLED_SUBJECT, updateData.getCurrentUserId());
@@ -1642,10 +1644,22 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
         return analysis;
     }
 
-    private void createQcProfile(SampleTestCollection stc, SamplePatientUpdateData updateData, SampleItem savedItem) {
-        org.openelisglobal.qc.valueholder.SampleItemQcProfile qcProfile = new org.openelisglobal.qc.valueholder.SampleItemQcProfile();
-        qcProfile.setId(UUID.randomUUID().toString());
-        qcProfile.setSampleItemId(Integer.valueOf(savedItem.getId()));
+    /**
+     * Records the QC profile of a QC sample (OGC-554). Saving an existing order
+     * again sends its QC samples again: the profile written when the order was
+     * entered is updated with what the form sends, because a sample has one QC
+     * profile and a second insert is refused.
+     */
+    private void saveQcProfile(SampleTestCollection stc, SamplePatientUpdateData updateData, SampleItem savedItem) {
+        Integer sampleItemId = Integer.valueOf(savedItem.getId());
+        Optional<org.openelisglobal.qc.valueholder.SampleItemQcProfile> existing = sampleItemQcProfileDAO
+                .findBySampleItemId(sampleItemId);
+        org.openelisglobal.qc.valueholder.SampleItemQcProfile qcProfile = existing
+                .orElseGet(org.openelisglobal.qc.valueholder.SampleItemQcProfile::new);
+        if (existing.isEmpty()) {
+            qcProfile.setId(UUID.randomUUID().toString());
+            qcProfile.setSampleItemId(sampleItemId);
+        }
         qcProfile.setQcType(stc.qcType);
         qcProfile.setSystemUserId(Integer.valueOf(savedItem.getSysUserId()));
         qcProfile.setSysUserId(savedItem.getSysUserId());
@@ -1665,7 +1679,11 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             qcProfile.setExpectedValue(new java.math.BigDecimal(stc.qcExpectedValue));
         }
 
-        sampleItemQcProfileDAO.insert(qcProfile);
+        if (existing.isPresent()) {
+            sampleItemQcProfileDAO.update(qcProfile);
+        } else {
+            sampleItemQcProfileDAO.insert(qcProfile);
+        }
     }
 
     /**
