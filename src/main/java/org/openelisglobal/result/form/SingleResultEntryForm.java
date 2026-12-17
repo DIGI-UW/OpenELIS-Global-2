@@ -22,6 +22,20 @@ public class SingleResultEntryForm {
      */
     private String runRowId;
 
+    /**
+     * OGC-1754: the entry signature this save was given under, when electronic
+     * signatures are on; recorded against the result only if the save commits.
+     */
+    private Long signatureId;
+
+    public Long getSignatureId() {
+        return signatureId;
+    }
+
+    public void setSignatureId(Long signatureId) {
+        this.signatureId = signatureId;
+    }
+
     public String getRunRowId() {
         return runRowId;
     }

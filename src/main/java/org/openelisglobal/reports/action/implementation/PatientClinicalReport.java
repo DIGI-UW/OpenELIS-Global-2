@@ -77,8 +77,8 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
 
     @Override
     protected void createReportItems() {
-        List<Analysis> analysisList = analysisService
-                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), reportedAnalysisStatusIds());
+        List<Analysis> analysisList = analysisService.withoutReorderedCancellations(analysisService
+                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), reportedAnalysisStatusIds()));
 
         analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);

@@ -68,8 +68,9 @@ public class TBPatientReport extends PatientReport implements IReportCreator, IR
         Set<SampleItem> sampleSet = new HashSet<>();
 
         boolean isConfirmationSample = sampleService.isConfirmationSample(currentSample);
-        List<Analysis> analysisList = analysisService.getAnalysesBySampleIdAndStatusId(
-                sampleService.getId(currentSample), PatientClinicalReport.reportedAnalysisStatusIds());
+        List<Analysis> analysisList = analysisService.withoutReorderedCancellations(
+                analysisService.getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample),
+                        PatientClinicalReport.reportedAnalysisStatusIds()));
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>(filteredAnalysisList.size());
         currentConclusion = null;
