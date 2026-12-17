@@ -187,7 +187,7 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
         errorFound = false;
         createReportParameters();
         innitializeSample(form);
-        analyses = analysisService.getAnalysesBySampleId(sample.getId());
+        analyses = analysisService.withoutReorderedCancellations(analysisService.getAnalysesBySampleId(sample.getId()));
         if (analyses != null) {
             if (!analyses.isEmpty()) {
                 currentAnalysis = analyses.get(0);
