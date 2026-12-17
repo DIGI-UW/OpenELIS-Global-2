@@ -44,6 +44,7 @@ import org.openelisglobal.common.util.IsoDateNormalizer;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
@@ -1208,12 +1209,73 @@ public class SamplePatientUpdateData {
     }
 
     /**
+     * Site id, code and name, as the environmental and the vector order send them.
+     */
+    private static final String[][] SITE_FIELDS = { { "samplingSiteId", "samplingSiteCode", "samplingSiteName" },
+            { "vecCollectionSiteId", "vecCollectionSiteCode", "vecCollectionSiteName" } };
+
+    private static final int SITE_CODE_LENGTH = 20;
+
+    private static final int SITE_NAME_LENGTH = 200;
+
+    /**
+     * Refuses, before the order writes anything, a site the order cannot save: a
+     * code or name longer than the site keeps, or an Edit details that gives a
+     * picked site the code another site holds, naming that site. Each failed at
+     * commit with a bare server error.
+     */
+    public static void rejectInvalidSamplingSiteFields(SampleOrderItem sampleOrder, Errors errors) {
+        if (sampleOrder == null || sampleOrder.getEnvironmentalFields() == null) {
+            return;
+        }
+        VectorSamplingSiteService samplingSiteService = SpringContext.getBean(VectorSamplingSiteService.class);
+        for (String[] fields : SITE_FIELDS) {
+            String siteId = sampleOrder.getEnvironmentalFieldAsString(fields[0]);
+            String code = trimmed(sampleOrder.getEnvironmentalFieldAsString(fields[1]));
+            String name = trimmed(sampleOrder.getEnvironmentalFieldAsString(fields[2]));
+            rejectLongerThan(code, SITE_CODE_LENGTH, "order.site.code.tooLong", errors);
+            rejectLongerThan(name, SITE_NAME_LENGTH, "order.site.name.tooLong", errors);
+            if (GenericValidator.isBlankOrNull(code) || siteId == null || !GenericValidator.isInt(siteId.trim())) {
+                continue;
+            }
+            samplingSiteService.otherSiteHolding(Integer.valueOf(siteId.trim()), code)
+                    .ifPresent(holder -> errors.rejectValue("sampleOrderItems", "order.site.code.taken",
+                            new Object[] { code, holder.getName() }, siteCodeTaken(code, holder)));
+        }
+    }
+
+    /** A typed site value without the spaces around it, as the site keeps it. */
+    private static String trimmed(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private static void rejectLongerThan(String value, int length, String messageKey, Errors errors) {
+        if (value != null && value.length() > length) {
+            errors.rejectValue("sampleOrderItems", messageKey, new Object[] { length },
+                    MessageUtil.getMessage(messageKey, new String[] { String.valueOf(length) }));
+        }
+    }
+
+    private static String siteCodeTaken(String code, VectorSamplingSite holder) {
+        return MessageUtil.getMessage("order.site.code.taken", new String[] { code, holder.getName() });
+    }
+
+    private void refuseCodeOfAnotherSite(VectorSamplingSiteService samplingSiteService, VectorSamplingSite site,
+            String code) {
+        samplingSiteService.otherSiteHolding(site.getId(), code).ifPresent(holder -> {
+            throw new IllegalArgumentException(siteCodeTaken(code, holder));
+        });
+    }
+
+    /**
      * Resolves an existing sampling site by id (applying any edited name/code/type
      * in place), or resolves-or-creates one by code when {@code siteId} is blank
      * (deferred "+ Add new site" creation).
      */
-    private String resolveOrCreateSamplingSiteId(String siteId, String siteName, String siteCode, String siteType) {
+    private String resolveOrCreateSamplingSiteId(String siteId, String typedName, String typedCode, String siteType) {
         VectorSamplingSiteService samplingSiteService = SpringContext.getBean(VectorSamplingSiteService.class);
+        String siteName = trimmed(typedName);
+        String siteCode = trimmed(typedCode);
 
         if (!GenericValidator.isBlankOrNull(siteId)) {
             try {
@@ -1224,6 +1286,7 @@ public class SamplePatientUpdateData {
                     changed = true;
                 }
                 if (!GenericValidator.isBlankOrNull(siteCode) && !siteCode.equals(existingSite.getCode())) {
+                    refuseCodeOfAnotherSite(samplingSiteService, existingSite, siteCode);
                     existingSite.setCode(siteCode);
                     changed = true;
                 }
@@ -1233,7 +1296,7 @@ public class SamplePatientUpdateData {
                 }
                 if (changed) {
                     existingSite.setSysUserId(currentUserId);
-                    samplingSiteService.update(existingSite);
+                    samplingSiteService.updateWithOrganization(existingSite);
                 }
             } catch (NumberFormatException | org.hibernate.ObjectNotFoundException e) {
                 LogEvent.logError(this.getClass().getName(), "resolveOrCreateSamplingSiteId",

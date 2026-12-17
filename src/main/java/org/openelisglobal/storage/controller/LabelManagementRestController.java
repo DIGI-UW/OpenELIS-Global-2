@@ -1,5 +1,6 @@
 package org.openelisglobal.storage.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -9,9 +10,6 @@ import java.util.Map;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.util.UserContextHolder;
-import org.openelisglobal.storage.dao.StorageDeviceDAO;
-import org.openelisglobal.storage.dao.StorageRackDAO;
-import org.openelisglobal.storage.dao.StorageShelfDAO;
 import org.openelisglobal.storage.service.LabelManagementService;
 import org.openelisglobal.storage.valueholder.StorageDevice;
 import org.openelisglobal.storage.valueholder.StorageRack;
@@ -40,15 +38,6 @@ public class LabelManagementRestController extends BaseRestController {
     private LabelManagementService labelManagementService;
 
     @Autowired
-    private StorageDeviceDAO storageDeviceDAO;
-
-    @Autowired
-    private StorageShelfDAO storageShelfDAO;
-
-    @Autowired
-    private StorageRackDAO storageRackDAO;
-
-    @Autowired
     private UserContextHolder userContextHolder;
 
     /**
@@ -56,8 +45,8 @@ public class LabelManagementRestController extends BaseRestController {
      * Validates code exists before printing, returns error if missing
      */
     @PostMapping(value = "/{type}/{id}/print-label", produces = MediaType.APPLICATION_PDF_VALUE)
-    public void printLabel(@PathVariable String type, @PathVariable String id, HttpServletResponse response)
-            throws IOException {
+    public void printLabel(@PathVariable String type, @PathVariable String id, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
         try {
             // Validate type
             if (!"device".equals(type) && !"shelf".equals(type) && !"rack".equals(type)) {
@@ -183,22 +172,7 @@ public class LabelManagementRestController extends BaseRestController {
      * Helper method to get location by type and ID
      */
     private Object getLocationById(String type, String id) {
-        try {
-            Integer locationId = Integer.parseInt(id);
-            switch (type) {
-            case "device":
-                return storageDeviceDAO.get(locationId).orElse(null);
-            case "shelf":
-                return storageShelfDAO.get(locationId).orElse(null);
-            case "rack":
-                return storageRackDAO.get(locationId).orElse(null);
-            default:
-                return null;
-            }
-        } catch (NumberFormatException e) {
-            logger.error("Invalid location ID format: " + id, e);
-            return null;
-        }
+        return labelManagementService.getLocationById(type, id);
     }
 
     /**

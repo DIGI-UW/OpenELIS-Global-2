@@ -325,6 +325,56 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void validatingANonDefaultPanelSelectsEveryAgentAndKeepsExistingChoices() {
+        var adjusted = ast.startRun(isolate, null, reference.standard().getId(), "Second-line drugs requested",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(drugB, reference.antibiotic().getId()),
+                writer);
+        assertEquals("ADJUSTED", adjusted.getPanelProvenance());
+        var original = enter(adjusted, "4");
+        ast.reviewRun(adjusted.getId(), validator);
+        assertEquals(Map.of(reference.antibiotic().getId(), original.get(0).getId(), drugB, original.get(1).getId()),
+                selected(isolate));
+        var repeat = ast.startRepeatRun(adjusted.getId(), MicroAstAttemptType.RETEST, "Confirm",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        assertEquals(Map.of(reference.antibiotic().getId(), original.get(0).getId(), drugB, original.get(1).getId()),
+                selected(isolate));
+        assertEquals(2, reports.preview(c.getId()).isolates.get(0).susceptibilities().size());
+    }
+
+    @Test
+    public void previewCountsEveryValidatedAgentNotOnlyTheSelectedOnes() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
+                .executeUpdate();
+        choices.select(isolate, reference.antibiotic().getId(), entered.get(0).getId(), "Only this agent", validator);
+        em.flush();
+        em.clear();
+        var row = reports.preview(c.getId()).isolates.get(0);
+        assertEquals(1, row.susceptibilities().size());
+        assertEquals(2, row.tested());
+    }
+
+    @Test
+    public void releaseWarningCountsTheValidatedAgentsThePreviewLeavesOut() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        assertEquals(0, readiness.getReadiness(c.getId()).astResultsNotSelected);
+        em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
+                .executeUpdate();
+        choices.select(isolate, reference.antibiotic().getId(), entered.get(0).getId(), "Only this agent", validator);
+        em.flush();
+        em.clear();
+        var row = reports.preview(c.getId()).isolates.get(0);
+        int notSelected = readiness.getReadiness(c.getId()).astResultsNotSelected;
+        assertEquals(1, notSelected);
+    }
+
+    @Test
     public void xpertOrderedAtEntryWithRifResistanceAgainstSusceptiblePhenotypeBlocksRelease() {
         var tb = tbCaseWithXpert("RIF_DETECTED");
         var run = start(tb.isolateId());
@@ -533,6 +583,32 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void aManualOverrideIsMarkedOnTheIssuedReportWithoutItsStandardOrReason() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.overrideReading(entered.get(1).getId(), MicroAstInterpretation.RESISTANT, "Private override reason",
+                validator);
+        ast.reviewRun(run.getId(), validator);
+        versions.recordPreliminary(c.getId(), projection.releasePreliminary(c.getId(), writer), writer);
+        em.flush();
+        em.clear();
+        assertFalse(versions.getVersions(c.getId()).get(0).getStructuredContent().contains("Private override reason"));
+        var issued = reports.versions(c.getId()).get(0).report();
+        var byDrug = issued.isolates.get(0).susceptibilities().stream()
+                .collect(java.util.stream.Collectors.toMap(r -> r.antibioticId(), r -> r));
+        assertTrue(byDrug.get(drugB).manualInterpretation());
+        assertFalse(byDrug.get(reference.antibiotic().getId()).manualInterpretation());
+        var printed = MicroPatientReportRows.of(issued);
+        var overridden = printed.stream().filter(r -> "Second agent".equals(r.getAgent())).findFirst().orElseThrow();
+        assertEquals("Resistant †", overridden.getInterpretation());
+        assertEquals("", overridden.getStandard());
+        var calculated = printed.stream().filter(r -> reference.antibiotic().getDisplayName().equals(r.getAgent()))
+                .findFirst().orElseThrow();
+        assertTrue(calculated.getStandard().startsWith(byDrug.get(drugB).standard()));
+        assertTrue(printed.stream().anyMatch(r -> "† Interpreted by the laboratory".equals(r.getText())));
+    }
+
+    @Test
     public void enabledSelfValidationPolicyRejectsTheResultAuthorEvenWithBothRoles() {
         var assignment = em.find(org.openelisglobal.userrole.valueholder.UserLabUnitRoles.class,
                 Integer.valueOf(writer));
@@ -675,9 +751,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 MicroAstTechnique.BROTH_MICRODILUTION, writer);
         ast.recordReading(withReading.getId(), drugB, new BigDecimal("4"), writer);
         cancel.runId = withReading.getId();
-        assertEquals("AST_RUN_CANNOT_BE_CANCELLED",
-                assertThrows(MicroAstConflictException.class, () -> workspace.act(c.getId(), cancel, writer, false))
-                        .getMessage());
+        workspace.act(c.getId(), cancel, writer, false);
+        assertEquals("CANCELLED", runs.get(withReading.getId()).orElseThrow().getStatus());
     }
 
     @Test
@@ -707,6 +782,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(2, row.tested());
         assertEquals(List.of(reference.antibiotic().getId()),
                 row.susceptibilities().stream().map(r -> r.antibioticId()).toList());
+        assertEquals(0, readiness.getReadiness(c.getId()).astResultsNotSelected);
         assertEquals(Set.of(entered.get(0).getId(), entered.get(1).getId()),
                 readings.getSelectedByRunIds(List.of(run.getId())).stream().map(MicroAstReading::getId)
                         .collect(java.util.stream.Collectors.toSet()));
@@ -777,6 +853,22 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         cases.update(c);
         em.flush();
         assertThrows(MicroCaseLockedException.class, () -> ast.setReported(run.getId(), drugB, false, writer));
+    }
+
+    @Test
+    public void newerAttemptWarningCountsOnlyAgentsThePatientReportPrints() {
+        var first = start(isolate);
+        enter(first, "4");
+        ast.setReported(first.getId(), drugB, false, writer);
+        ast.reviewRun(first.getId(), validator);
+        var repeat = ast.startRepeatRun(first.getId(), MicroAstAttemptType.REPEAT, "Confirm both agents",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        var repeated = enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        em.flush();
+        em.clear();
+
+        assertEquals(List.of(repeated.get(0).getId()), readiness.getReadiness(c.getId()).astNewerAttemptReadingIds);
     }
 
     private MicroAstRunAntibiotic agent(MicroAstRun run, String antibioticId) {
@@ -1288,6 +1380,119 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals("NO_BREAKPOINT", reading.getInterpretation());
     }
 
+    @Test
+    public void aReadingWithNoBreakpointOnAReportedAgentStillBlocksReview() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        assertTrue(agent(run, drug).isReported());
+
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointOnAnUnreportedAgentNeedsNoOverrideToReview() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        assertEquals("NO_BREAKPOINT",
+                ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer).getInterpretation());
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.reviewRun(run.getId(), validator);
+
+        em.flush();
+        em.clear();
+        assertEquals("REVIEWED", runs.get(run.getId()).orElseThrow().getStatus());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointCannotBeTickedForTheReportAfterReviewWithoutAnOverride() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+        ast.reviewRun(run.getId(), validator);
+
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.setReported(run.getId(), drug, true, validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointCanBeTickedForTheReportOnceOverridden() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        var reading = ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.overrideReading(reading.getId(), MicroAstInterpretation.SUSCEPTIBLE, "Local SOP", validator);
+
+        assertTrue(ast.setReported(run.getId(), drug, true, validator).isReported());
+    }
+
+    @Test
+    public void resetAfterReviewDoesNotTickAReadingWithNoBreakpointOntoThePatientReport() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+        ast.reviewRun(run.getId(), validator);
+
+        ast.resetReportDefaults(isolate, writer);
+
+        em.flush();
+        em.clear();
+        assertFalse(agent(run, drug).isReported());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+    }
+
+    @Test
+    public void resetBeforeReviewTicksAReadingWithNoBreakpointSoReviewStillAsksForAnOverride() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.resetReportDefaults(isolate, writer);
+
+        assertTrue(agent(run, drug).isReported());
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aRuleChangeAfterReviewDoesNotTickAReadingWithNoBreakpointOntoThePatientReport() {
+        String drug = thirdPanelDrug();
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        form.antibioticId = drug;
+        form.id = reportingRules.save(form, writer).getId();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+
+        form.reportBehavior = "ALWAYS";
+        reportingRules.save(form, writer);
+
+        em.flush();
+        em.clear();
+        assertFalse(agent(run, drug).isReported());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+    }
+
     private void groupBreakpoint(String antibioticId, String group) {
         var rule = new MicroBreakpointRule();
         rule.setStandardId(reference.standard().getId());
@@ -1545,7 +1750,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    public void aCaseWhoseOnlyAnalysisIsNotReportableHasNothingToReport() {
+    public void aCaseWhoseOnlyAnalysisIsKeptInTheLabHasNothingToReport() {
         var source = fixtures.createSampleWithSampleItem("M6");
         var onlyInternal = new MicroCase();
         onlyInternal.setSampleId(source.getSample().getId());
@@ -1562,11 +1767,13 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.persist(link);
         em.find(org.openelisglobal.analysis.valueholder.Analysis.class, analysis.getId()).setIsReportable("N");
         em.flush();
-        assertTrue(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
-
-        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, analysis.getId()).setIsReportable("Y");
-        em.flush();
+        em.clear();
         assertFalse(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
+
+        em.find(org.openelisglobal.test.valueholder.Test.class, analysis.getTest().getId()).setInLabOnly(true);
+        em.flush();
+        em.clear();
+        assertTrue(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
     }
 
     @Test

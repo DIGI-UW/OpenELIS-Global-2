@@ -76,7 +76,7 @@ test.describe("OGC-1609 translated setting save", () => {
     const english = `Banner QA ${stamp}`;
 
     try {
-      const row = page.locator("tr", { hasText: "bannerHeading" });
+      const row = siteInfo.settingRow("bannerHeading");
       await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
       await row.locator("label").first().click();
       await page.getByRole("button", { name: "Modify", exact: true }).click();

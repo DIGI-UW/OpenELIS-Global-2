@@ -41,10 +41,10 @@ const STRATEGIES = [
 
 const VectorInlineDeconPanel = ({
   specimens = [],
-  accessionNumber,
+  accessionNumber: _accessionNumber,
   vectorPoolId,
-  parentExternalId,
-  positiveTest,
+  parentExternalId: _parentExternalId,
+  positiveTest: _positiveTest,
   speciesById = {},
   onClose,
   onInitiated,
@@ -63,7 +63,7 @@ const VectorInlineDeconPanel = ({
   const [assignment, setAssignment] = useState({}); // specimenId → poolId (0 = unassigned)
   const [dragOver, setDragOver] = useState(null); // poolId currently hovered as drop target
   const [draggedId, setDraggedId] = useState(null); // specimenId actively being dragged
-  const [notes, setNotes] = useState("");
+  const [notes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const specimensWithSpecies = specimens.filter(
     (sp) => sp.vectorSpeciesId,
@@ -440,9 +440,11 @@ const VectorInlineDeconPanel = ({
     setSubmitting(true);
     VectorDeconvolutionAPI.initiate(requestBody)
       .then((result) => {
-        const externalIds = Array.isArray(result?.childExternalIds)
-          ? result.childExternalIds
-          : [];
+        const externalIds = (
+          Array.isArray(result?.childPoolExternalIds)
+            ? result.childPoolExternalIds
+            : []
+        ).filter(Boolean);
         const labRange =
           externalIds.length === 0
             ? ""
@@ -458,13 +460,16 @@ const VectorInlineDeconPanel = ({
           message: intl.formatMessage(
             { id: messageKey },
             {
-              count: result?.aliquotCount ?? poolCount,
+              count: Array.isArray(result?.childPoolIds)
+                ? result.childPoolIds.length
+                : poolCount,
               orders: result?.testOrdersCreated ?? 0,
               labRange,
             },
           ),
         });
         setNotificationVisible(true);
+        setSubmitting(false);
         if (onInitiated) onInitiated(result);
       })
       .catch((err) => {
@@ -478,8 +483,8 @@ const VectorInlineDeconPanel = ({
           ),
         });
         setNotificationVisible(true);
-      })
-      .finally(() => setSubmitting(false));
+        setSubmitting(false);
+      });
   };
   const poolLabel = (pid) => {
     if (strategy !== "species") {

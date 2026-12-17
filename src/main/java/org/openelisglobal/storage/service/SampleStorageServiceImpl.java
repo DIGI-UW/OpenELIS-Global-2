@@ -151,7 +151,7 @@ public class SampleStorageServiceImpl implements SampleStorageService {
             // Internal map carries the raw DB status ID so
             // StorageDashboardServiceImpl.filterSamples can call
             // statusService.matches without another lookup. The REST layer
-            // translates this to the spec-compliant "active"|"disposed" enum
+            // translates this to the spec-compliant SampleItemStorageStatus enum
             // (specs/001-sample-storage/contracts/storage-api.json:862,885)
             // before serializing to the client — see SampleStatusResponse.
             map.put("status", sampleItem.getStatusId() != null ? sampleItem.getStatusId() : "active");
@@ -404,15 +404,12 @@ public class SampleStorageServiceImpl implements SampleStorageService {
                 sampleStorageAssignmentDAO.update(existingAssignment);
             }
 
-            // Update SampleItem status to "SampleDisposed" via the audit-emitting
-            // service path (OGC-738). SampleItemServiceImpl has auditTrailLog=true,
-            // so the global audit_trail row is written automatically. Going through
-            // sampleItemDAO directly would bypass that emission.
             String disposedStatusId = statusService
                     .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Disposed);
+            SampleItem storedState = sampleItemService.getStoredCopy(sampleItem.getId());
             sampleItem.setStatusId(disposedStatusId);
             sampleItem.setSysUserId(String.valueOf(actingUserId));
-            sampleItemService.update(sampleItem);
+            sampleItemService.updateAgainst(sampleItem, storedState);
 
             // Create audit movement record for disposal
             // Only create if there was a previous location (constraint requires at least
@@ -429,8 +426,8 @@ public class SampleStorageServiceImpl implements SampleStorageService {
                 movement.setNewLocationType(null);
                 movement.setNewPositionCoordinate(null);
                 movement.setMovementDate(new Timestamp(System.currentTimeMillis()));
-                movement.setReason(
-                        "Disposal: " + reason + " | Method: " + method + (notes != null ? " | Notes: " + notes : ""));
+                movement.setReason("Disposal: " + reason + " | Method: " + method
+                        + (notes != null && !notes.isBlank() ? " | Notes: " + notes : ""));
                 movement.setMovedByUserId(actingUserId);
 
                 movementIdInt = sampleStorageMovementDAO.insert(movement);
@@ -481,6 +478,7 @@ public class SampleStorageServiceImpl implements SampleStorageService {
                 throw new LIMSRuntimeException("SampleItem is already disposed");
             }
 
+            SampleItem storedState = sampleItemService.getStoredCopy(sampleItem.getId());
             if (markUsedUp) {
                 sampleItem.setRemainingQuantity(java.math.BigDecimal.ZERO);
             } else {
@@ -495,7 +493,7 @@ public class SampleStorageServiceImpl implements SampleStorageService {
             java.math.BigDecimal newRemaining = sampleItem.getRemainingQuantity();
 
             sampleItem.setSysUserId(sysUserId);
-            sampleItemService.update(sampleItem);
+            sampleItemService.updateAgainst(sampleItem, storedState);
 
             Map<String, Object> response = new HashMap<>();
             response.put("sampleItemId", sampleItem.getId());
@@ -534,6 +532,7 @@ public class SampleStorageServiceImpl implements SampleStorageService {
                 sampleItem.getUnitOfMeasure() != null ? sampleItem.getUnitOfMeasure().getUnitOfMeasureName() : null);
         target.put("disposed", statusService.matches(sampleItem.getStatusId(),
                 org.openelisglobal.common.services.StatusService.SampleStatus.Disposed));
+        target.put("status", SampleItemStorageStatus.of(sampleItem.getStatusId(), statusService));
     }
 
     @Override
@@ -2080,9 +2079,11 @@ public class SampleStorageServiceImpl implements SampleStorageService {
     @Override
     @Transactional(readOnly = true)
     public Map<String, Long> getStorageMetrics() {
-        String disposedStatusId = statusService
-                .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Disposed);
-        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId);
+        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(
+                statusService.getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Disposed),
+                statusService.getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Canceled),
+                statusService
+                        .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.SampleRejected));
         metrics.put("storageLocations", storageLocationService.countAllLocations());
         return metrics;
     }

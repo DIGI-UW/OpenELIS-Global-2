@@ -18,6 +18,7 @@ import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.Enumerations.PublicationStatus;
 import org.hl7.fhir.r4.model.Questionnaire;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
+import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Resource;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
@@ -29,6 +30,7 @@ import org.openelisglobal.questionnaire.valueholder.QuestionnaireResponse.Questi
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
@@ -151,6 +153,20 @@ public class QuestionnaireStorageServiceImpl implements QuestionnaireStorageServ
     }
 
     @Override
+    public void sendQuestionnaireResponseToFhirStoreAfterCommit(QuestionnaireResponse response) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            pushToFhirStore(response);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                pushToFhirStore(response);
+            }
+        });
+    }
+
+    @Override
     public Optional<QuestionnaireResponse> getQuestionnaireResponse(String uuid) {
         if (StringUtils.isBlank(uuid)) {
             return Optional.empty();
@@ -167,6 +183,68 @@ public class QuestionnaireStorageServiceImpl implements QuestionnaireStorageServ
     @Override
     public Optional<QuestionnaireResponse> getQuestionnaireResponse(UUID uuid) {
         return uuid == null ? Optional.empty() : getQuestionnaireResponse(uuid.toString());
+    }
+
+    @Override
+    public Optional<QuestionnaireResponse> getQuestionnaireResponseForServiceRequest(String serviceRequestId,
+            String patientFhirUuid) {
+        if (StringUtils.isBlank(serviceRequestId)) {
+            return Optional.empty();
+        }
+        if (isFhirStoreConfigured()) {
+            try {
+                Bundle bundle = fhirUtil.getLocalFhirClient().search().forResource(QuestionnaireResponse.class)
+                        .where(QuestionnaireResponse.BASED_ON.hasId("ServiceRequest/" + serviceRequestId))
+                        .returnBundle(Bundle.class).execute();
+                if (bundle != null && bundle.hasEntry()) {
+                    for (BundleEntryComponent entry : bundle.getEntry()) {
+                        if (entry.getResource() instanceof QuestionnaireResponse) {
+                            QuestionnaireResponse qr = (QuestionnaireResponse) entry.getResource();
+                            backfillLocally(qr.getIdElement().getIdPart(),
+                                    findLocalResponse(qr.getIdElement().getIdPart()).isEmpty(),
+                                    () -> storeQuestionnaireResponseLocally(qr));
+                            return Optional.of(qr);
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                LogEvent.logWarn(getClass().getSimpleName(), "getQuestionnaireResponseForServiceRequest",
+                        "FHIR store search failed, falling back to local database: " + e.getMessage());
+            }
+        }
+        if (StringUtils.isNotBlank(patientFhirUuid)) {
+            List<org.openelisglobal.questionnaire.valueholder.QuestionnaireResponse> localList = questionnaireResponseService
+                    .getAllMatching("subjectReference", "Patient/" + patientFhirUuid);
+            if (localList != null) {
+                for (org.openelisglobal.questionnaire.valueholder.QuestionnaireResponse entity : localList) {
+                    QuestionnaireResponse qr = toFhir(entity);
+                    if (matchesServiceRequest(qr, serviceRequestId)) {
+                        return Optional.of(qr);
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean matchesServiceRequest(QuestionnaireResponse qr, String serviceRequestId) {
+        if (qr == null || StringUtils.isBlank(serviceRequestId)) {
+            return false;
+        }
+        for (Reference ref : qr.getBasedOn()) {
+            if (ref.hasReferenceElement()) {
+                if (serviceRequestId.equals(ref.getReferenceElement().getIdPart())) {
+                    return true;
+                }
+            } else if (ref.hasReference()) {
+                String refVal = ref.getReference();
+                String idPart = refVal.substring(refVal.lastIndexOf('/') + 1);
+                if (serviceRequestId.equals(idPart)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void storeQuestionnaireLocally(Questionnaire questionnaire) {
@@ -306,7 +384,10 @@ public class QuestionnaireStorageServiceImpl implements QuestionnaireStorageServ
     /**
      * FHIR ids are normally UUIDs; anything else maps to a stable name-based UUID.
      */
-    static UUID toStorageUuid(String id) {
+    public static UUID toStorageUuid(String id) {
+        if (StringUtils.isBlank(id)) {
+            return null;
+        }
         try {
             return UUID.fromString(id);
         } catch (IllegalArgumentException e) {
@@ -314,8 +395,8 @@ public class QuestionnaireStorageServiceImpl implements QuestionnaireStorageServ
         }
     }
 
-    private static UUID questionnaireUuidOf(QuestionnaireResponse response) {
-        if (!response.hasQuestionnaire()) {
+    public static UUID questionnaireUuidOf(QuestionnaireResponse response) {
+        if (response == null || !response.hasQuestionnaire()) {
             return null;
         }
         String reference = response.getQuestionnaire();

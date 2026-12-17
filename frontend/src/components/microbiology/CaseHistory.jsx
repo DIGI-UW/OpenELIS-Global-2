@@ -1,4 +1,4 @@
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import React from "react";
 import {
   Accordion,
@@ -16,6 +16,7 @@ import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
 
 export default function CaseHistory({ activities, open = false }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (id, values) => intl.formatMessage({ id }, values);
   const note = (activity) => {
     if (
@@ -62,9 +63,7 @@ export default function CaseHistory({ activities, open = false }) {
             <TableBody>
               {activities.map((activity) => (
                 <TableRow key={activity.id}>
-                  <TableCell>
-                    {labTimestamp(intl, activity.occurredAt)}
-                  </TableCell>
+                  <TableCell>{labTimestamp(activity.occurredAt)}</TableCell>
                   <TableCell>
                     {activity.performedByDisplay || t("not.available")}
                   </TableCell>

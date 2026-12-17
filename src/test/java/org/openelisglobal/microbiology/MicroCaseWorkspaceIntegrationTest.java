@@ -49,6 +49,8 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
     private TestService tests;
     @Autowired
     private org.openelisglobal.sampleitem.service.SampleItemService sampleItems;
+    @Autowired
+    private org.openelisglobal.microbiology.dao.MicroCaseOrderDetailDAO orderDetails;
     @PersistenceContext
     private EntityManager em;
     private String actor, viewer;
@@ -429,6 +431,17 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
                         .value("MICROBIOLOGY_RELEASE_BLOCKED"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.blockers",
                         org.hamcrest.CoreMatchers.hasItem("REPORTABLE_WORK_REQUIRED")));
+    }
+
+    @Test
+    public void requiredBeforeFinalListsOnlyTheFieldsStillBlank() {
+        assertEquals(List.of("patientOrigin"), workspace.get(own.getId(), viewer).requiredClinicalFields);
+        var detail = new org.openelisglobal.microbiology.valueholder.MicroCaseOrderDetail();
+        detail.setCaseId(own.getId());
+        detail.setPatientOrigin("OUTPATIENT");
+        orderDetails.insert(detail);
+
+        assertEquals(List.of(), workspace.get(own.getId(), viewer).requiredClinicalFields);
     }
 
     @Test

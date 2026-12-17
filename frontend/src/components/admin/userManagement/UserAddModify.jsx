@@ -64,6 +64,23 @@ const ALL_LAB_UNITS_EXCLUSIVE_ERROR = "labUnitRoles.allLabUnitsExclusive";
 // with the reason in the user's language (OGC-1545).
 const SAVED_USER_FORWARD = "redirect:/UnifiedSystemUser";
 
+const labUnitRoleIds = (labUnitRoles) =>
+  (labUnitRoles || []).map((role) => role.roleId);
+
+// A lab unit with no roles on offer must not read as "everything selected".
+const hasEveryLabUnitRole = (selectedRoles, roleIds) =>
+  roleIds.length > 0 &&
+  roleIds.every((roleId) => (selectedRoles || []).includes(roleId));
+
+const toggleEveryLabUnitRole = (selectedRoles, roleIds) => {
+  const currentRoles = selectedRoles || [];
+  return hasEveryLabUnitRole(currentRoles, roleIds)
+    ? currentRoles.filter((roleId) => !roleIds.includes(roleId))
+    : currentRoles.concat(
+        roleIds.filter((roleId) => !currentRoles.includes(roleId)),
+      );
+};
+
 function UserAddModify() {
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
@@ -72,7 +89,7 @@ function UserAddModify() {
   const componentMounted = useRef(false);
   const intl = useIntl();
 
-  const [saveButton, setSaveButton] = useState(true);
+  const [, setSaveButton] = useState(true);
   // The server's refusal of the login, shown under the field (OGC-1593): the
   // site's userNameCharset can be stricter than the pattern checked here.
   const [loginNameRefusal, setLoginNameRefusal] = useState(null);
@@ -292,7 +309,12 @@ function UserAddModify() {
           };
         });
         const updatedTestSections = [
-          { id: "AllLabUnits", value: "All Lab Units" },
+          {
+            id: "AllLabUnits",
+            value: intl.formatMessage({
+              id: "label.testCatalog.list.filter.allLabUnits",
+            }),
+          },
           ...testSections,
         ];
         setUserDataShow((prevUserDataShow) => ({
@@ -771,7 +793,12 @@ function UserAddModify() {
     }
 
     if (Object.keys(selectedTestSectionLabUnits).includes(selectedValue)) {
-      alert(`Section ${selectedValue} is already selected.`);
+      alert(
+        intl.formatMessage(
+          { id: "unifiedSystemUser.labUnit.alreadySelected" },
+          { section: selectedValue },
+        ),
+      );
       const updatedSelections = { ...selectedTestSectionLabUnits };
       delete updatedSelections[selectedValue];
       setSelectedTestSectionLabUnits(updatedSelections);
@@ -878,6 +905,8 @@ function UserAddModify() {
       </div>
     );
   }
+
+  const availableLabUnitRoleIds = labUnitRoleIds(userDataShow?.labUnitRoles);
 
   return (
     <>
@@ -1459,35 +1488,20 @@ function UserAddModify() {
                         <Checkbox
                           id={`all-permissions-${key}`}
                           data-testid={`all-permissions-${(userDataShow?.testSections?.find((s) => s.id === key)?.value || key).replace(/\s+/g, "-")}`}
-                          labelText={"All Permissions"}
-                          checked={["4", "5", "7", "10"].every(
-                            (num) =>
-                              selectedTestSectionLabUnits[key] &&
-                              selectedTestSectionLabUnits[key].includes(num),
+                          labelText={intl.formatMessage({
+                            id: "unifiedSystemUser.labUnit.allPermissions",
+                          })}
+                          checked={hasEveryLabUnitRole(
+                            selectedTestSectionLabUnits[key],
+                            availableLabUnitRoleIds,
                           )}
                           onChange={() => {
-                            const numbersToAdd = ["4", "5", "7", "10"];
-                            const updatedRoles = selectedTestSectionLabUnits[
-                              key
-                            ]
-                              ? [...selectedTestSectionLabUnits[key]]
-                              : [];
-                            const numbersToRemove = numbersToAdd.filter((num) =>
-                              updatedRoles.includes(num),
-                            );
-                            if (numbersToRemove.length > 0) {
-                              numbersToRemove.forEach((num) => {
-                                const index = updatedRoles.indexOf(num);
-                                if (index !== -1) {
-                                  updatedRoles.splice(index, 1);
-                                }
-                              });
-                            } else {
-                              updatedRoles.push(...numbersToAdd);
-                            }
                             setSelectedTestSectionLabUnits((prev) => ({
                               ...prev,
-                              [key]: updatedRoles,
+                              [key]: toggleEveryLabUnitRole(
+                                prev[key],
+                                availableLabUnitRoleIds,
+                              ),
                             }));
                             setSaveButton(false);
                             setValidation((prev) => ({
@@ -1510,12 +1524,11 @@ function UserAddModify() {
                                 id={`${section.elementID}-${key}`}
                                 value={section.roleId}
                                 labelText={section.roleName}
-                                checked={
-                                  selectedTestSectionLabUnits[key] &&
-                                  selectedTestSectionLabUnits[key].includes(
+                                checked={Boolean(
+                                  selectedTestSectionLabUnits[key]?.includes(
                                     section.roleId,
-                                  )
-                                }
+                                  ),
+                                )}
                                 onChange={() => {
                                   if (
                                     selectedTestSectionLabUnits[key]?.includes(

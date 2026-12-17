@@ -916,6 +916,7 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
             }
 
             GenericSampleOrderForm.DefaultFields defaultFields = form.getDefaultFields();
+            Sample storedSample = sampleService.getStoredCopy(sample.getId());
 
             // Update sample fields
             if (!GenericValidator.isBlankOrNull(defaultFields.getFrom())) {
@@ -938,12 +939,13 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
                 sample.setCollectionDate(collectionTimestamp);
             }
 
-            sampleService.update(sample);
+            sampleService.updateAgainst(sample, storedSample);
 
             // Update sample item
             List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
             if (!sampleItems.isEmpty()) {
                 SampleItem sampleItem = sampleItems.get(0);
+                SampleItem storedItem = sampleItemService.getStoredCopy(sampleItem.getId());
                 sampleItem.setSysUserId(sysUserId);
 
                 if (!GenericValidator.isBlankOrNull(defaultFields.getSampleTypeId())) {
@@ -976,7 +978,7 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
                     sampleItem.setCollectionDate(sample.getCollectionDate());
                 }
 
-                sampleItemService.update(sampleItem);
+                sampleItemService.updateAgainst(sampleItem, storedItem);
             }
 
             // Update notebook sample or program sample and questionnaire response

@@ -9,6 +9,7 @@ import {
   Tag,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { useLabDate } from "./MicrobiologyTime";
 
 export const getReagentSelectionKey = (requirement) =>
   `${requirement.analysisId}:${requirement.linkId}`;
@@ -65,6 +66,7 @@ const ReagentLotPicker = ({
   disabled = false,
 }) => {
   const intl = useIntl();
+  const labDate = useLabDate();
   const [scanValue, setScanValue] = useState("");
   const [scanFeedback, setScanFeedback] = useState(null);
 
@@ -240,9 +242,7 @@ const ReagentLotPicker = ({
             >
               {(requirement.lots || []).map((lot) => {
                 const expiration = lot.effectiveExpirationDate
-                  ? intl.formatDate(lot.effectiveExpirationDate, {
-                      dateStyle: "medium",
-                    })
+                  ? labDate(lot.effectiveExpirationDate)
                   : intl.formatMessage({
                       id: "microbiology.reagentLots.noExpiry",
                     });

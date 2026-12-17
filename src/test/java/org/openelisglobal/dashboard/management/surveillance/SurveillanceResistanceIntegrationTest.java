@@ -32,6 +32,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
+import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -101,6 +102,32 @@ public class SurveillanceResistanceIntegrationTest extends BaseWebContextSensiti
                 new Metric("UNSET", "UNSET label", null, 0, 0, null)), amr.metrics());
         assertEquals(10, amr.testCount());
         assertEquals(List.of("NOPE9", "zz9"), amr.missingCodes());
+    }
+
+    @Test
+    public void aMetricFamilyCodeCountsEveryOrganismOfThatWhonetFamily() {
+        MicroOrganism pneumoniae = fixtures.createOrganism("Klebsiella pneumoniae", null, null);
+        MicroOrganism freundii = fixtures.createOrganism("Citrobacter freundii", null, null);
+        MicroOrganism aeruginosa = fixtures.createOrganism("Pseudomonas aeruginosa", null, null);
+        whonetOrganism(freundii, "EBC");
+        whonetOrganism(aeruginosa, null);
+        MicrobiologyUatScenarioForm first = isolate(pneumoniae.getId(), RESISTANT);
+        isolate(freundii.getId(), RESISTANT);
+        isolate(aeruginosa.getId(), RESISTANT);
+        String meropenem = code(astService.getPanelAntibiotics(first.astPanelId).get(0).getAntibioticId());
+        metric("CRE", pneumoniae.getWhonetCode() + ",EBC", "Enterobacterales", meropenem, 1);
+
+        Program amr = surveillanceService.getSurveillance(SCOPE).programs().stream()
+                .filter(program -> program.code().equals("AMR")).findFirst().orElseThrow();
+
+        assertEquals(List.of(new Metric("CRE", "CRE label", null, 2, 2, null)), amr.metrics());
+    }
+
+    private void whonetOrganism(MicroOrganism organism, String familyCode) {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.micro_whonet_organism (whonet_org_code, organism, taxonomic_status,"
+                        + " family_code) VALUES (?, ?, 'C', ?)",
+                organism.getWhonetCode(), organism.getDisplayName(), familyCode);
     }
 
     private String code(String antibioticId) {

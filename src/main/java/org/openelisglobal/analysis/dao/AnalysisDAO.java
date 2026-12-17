@@ -380,19 +380,12 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
     List<Analysis> getAnalysisStartedOnByStatusId(Date startedDate, List<String> statusIds);
 
     /**
-     * Find an analysis by sample item ID and test ID.
-     *
-     * <p>
-     * Used for duplicate detection when adding tests to sample items. Returns the
-     * analysis if a matching test already exists for the sample item, or null if no
-     * such analysis exists.
-     *
-     * <p>
-     * Related: Feature 001-sample-management, User Story 2 (Add Tests)
+     * Every analysis of the test on the sample item, oldest first, cancelled ones
+     * included.
      *
      * @param sampleItemId the sample item ID
      * @param testId       the test ID
-     * @return the existing Analysis or null if not found
+     * @return the analyses, empty when there are none
      */
-    Analysis getAnalysisBySampleItemAndTest(String sampleItemId, String testId);
+    List<Analysis> getAnalysesBySampleItemAndTest(String sampleItemId, String testId);
 }

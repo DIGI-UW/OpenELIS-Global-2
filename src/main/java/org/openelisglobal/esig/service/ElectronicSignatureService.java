@@ -1,8 +1,12 @@
 package org.openelisglobal.esig.service;
 
 import java.sql.Timestamp;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.openelisglobal.common.service.BaseObjectService;
+import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
 import org.openelisglobal.esig.valueholder.EsigFirstUseCertification;
 import org.openelisglobal.esig.valueholder.SignatureMeaning;
@@ -56,6 +60,60 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
      * @return list of signatures ordered chronologically
      */
     List<ElectronicSignature> getSignaturesForRecord(String recordType, Long recordId);
+
+    /**
+     * The validator signatures on a result: signed for that result alone
+     * (VALIDATION), or for a batch released together (VALIDATION_BATCH) that
+     * recorded releasing it, or, when the batch recorded no results, whose record
+     * names it.
+     *
+     * @param analysisId ID of the result's analysis
+     * @return list of signatures ordered chronologically
+     */
+    List<ElectronicSignature> getValidationSignatures(Long analysisId);
+
+    /**
+     * The signature of whoever entered the result's current value: the latest
+     * Authored or Modified result signature that a save of the result recorded (see
+     * {@link #enteredResultRecorder}). Results entry signs before it saves, so a
+     * signature whose save was refused or rolled back is never the analyst.
+     *
+     * @param analysisId ID of the result's analysis
+     * @return the signature, or empty when no signed save of the result recorded
+     *         one
+     */
+    Optional<ElectronicSignature> getResultEntrySignature(Long analysisId);
+
+    /**
+     * The step that records, inside the result save's own transaction, the result
+     * an entry signature was given for (OGC-1754). Only the saving user's own
+     * Authored or Modified RESULT signature on that result, not yet recorded by
+     * another save, records anything; any other signature id, or none, records
+     * nothing and the save goes ahead as before.
+     *
+     * @param signatureId the signature the save was given under, or null
+     * @param sysUserId   the saving user
+     * @param analysisId  the analysis of the result saved
+     * @return the step to run with the save
+     */
+    IResultUpdate enteredResultRecorder(Long signatureId, String sysUserId, String analysisId);
+
+    /**
+     * The step that records, inside the release's own transaction, every result a
+     * batch validation signature released (OGC-1754). Only the releasing user's own
+     * Validated & Released batch signature whose record is one of the results
+     * requested, and which has recorded no earlier release, records anything, so a
+     * signature given for another release is never attached to this one; any other
+     * signature id, or none, records nothing.
+     *
+     * @param signatureId  the signature the release was given under, or null
+     * @param sysUserId    the releasing user
+     * @param requestedIds the analyses the release asked for
+     * @param releasedIds  the analyses of the results released
+     * @return the step to run with the release
+     */
+    IResultUpdate releasedResultsRecorder(Long signatureId, String sysUserId, Collection<String> requestedIds,
+            Collection<String> releasedIds);
 
     /**
      * Get all signatures by a specific user.
@@ -125,6 +183,15 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
     /** Count for the search with typed text. */
     long countSearchSignatures(Timestamp startDate, Timestamp endDate, Long signerId, SignatureMeaning meaning,
             String recordType, String text);
+
+    /**
+     * What each signature was given on, in words, by signature id (OGC-1496). A
+     * result, analysis or validation signature names the test and lab number of the
+     * analysis it records, or, for a validation whose sign-offs show it covered
+     * several results, their count and lab numbers. Other signatures name the kind
+     * of record and its id.
+     */
+    Map<Long, String> describeSubjects(List<ElectronicSignature> signatures);
 
     // ========================
     // First-Use Certification

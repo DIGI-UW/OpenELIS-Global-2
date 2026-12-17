@@ -87,9 +87,39 @@ public class MicroOrganismSearchIntegrationTest extends BaseWebContextSensitiveT
     }
 
     @Test
+    public void eachTypedWordFindsTheStartOfAWordInTheName() {
+        assertEquals(List.of("Escherichia coli", "Escherichia coli O157:H7"),
+                names(reference.searchOrganisms("E. coli", 10)));
+        assertEquals(List.of("Escherichia coli", "Escherichia coli O157:H7"),
+                names(reference.searchOrganisms("e coli", 10)));
+        assertEquals(List.of("Klebsiella pneumoniae ss. pneumoniae"),
+                names(reference.searchOrganisms("K. pneumo", 10)));
+        assertEquals(List.of("Klebsiella pneumoniae ss. pneumoniae"), names(reference.searchOrganisms("kleb pn", 10)));
+        assertEquals(List.of(), names(reference.searchOrganisms("coli e", 10)));
+    }
+
+    @Test
+    public void anAbbreviatedOlderNameFindsTheOrganismThatReplacedIt() {
+        MicroOrganismMatch match = reference.searchOrganisms("c. kefyr", 10).get(0);
+        assertEquals("Kluyveromyces marxianus", match.organism().getDisplayName());
+        assertEquals("Candida kefyr", match.formerName());
+    }
+
+    @Test
+    public void aFullNameACodeAndAnOlderNameStillFindTheirOrganism() {
+        assertEquals("Escherichia coli", names(reference.searchOrganisms("Escherichia coli", 10)).get(0));
+        assertEquals(List.of("Escherichia coli"), names(reference.searchOrganisms("eco", 10)));
+        assertEquals(List.of("Klebsiella pneumoniae ss. pneumoniae"), names(reference.searchOrganisms("kpn", 10)));
+        assertEquals("Kluyveromyces marxianus",
+                reference.searchOrganisms("Candida pseudotropicalis", 10).get(0).organism().getDisplayName());
+    }
+
+    @Test
     public void searchTreatsWildcardCharactersAsText() {
         assertEquals(List.of(), names(reference.searchOrganisms("%", 10)));
         assertEquals(List.of(), names(reference.searchOrganisms("k_e", 10)));
+        assertEquals(List.of(), names(reference.searchOrganisms("k% pn", 10)));
+        assertEquals(List.of(), names(reference.searchOrganisms("_ coli", 10)));
     }
 
     @Test

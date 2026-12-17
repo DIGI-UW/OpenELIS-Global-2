@@ -10,9 +10,11 @@ import {
   Tag,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { useLabTimestamp } from "./MicrobiologyTime";
 
 const ReagentUsageHistory = ({ usages = [] }) => {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const title = intl.formatMessage({ id: "microbiology.reagentLots.history" });
 
   if (usages.length === 0) {
@@ -73,12 +75,7 @@ const ReagentUsageHistory = ({ usages = [] }) => {
                 </Tag>
               </TableCell>
               <TableCell>
-                {usage.usageDate
-                  ? intl.formatDate(usage.usageDate, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })
-                  : "-"}
+                {usage.usageDate ? labTimestamp(usage.usageDate) : "-"}
               </TableCell>
             </TableRow>
           ))}

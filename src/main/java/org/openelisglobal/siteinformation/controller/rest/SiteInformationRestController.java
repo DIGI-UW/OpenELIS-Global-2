@@ -125,6 +125,7 @@ public class SiteInformationRestController extends BaseController {
 
             newForm.setParamName(siteInformation.getName());
             newForm.setDescription(getInstruction(siteInformation));
+            newForm.setDescriptionTranslated(SiteInformationInstructions.isTranslated(siteInformation));
             newForm.setValue(siteInformation.getValue());
             setLocalizationValues(newForm, siteInformation);
             newForm.setEncrypted(siteInformation.isEncrypted());
@@ -298,7 +299,7 @@ public class SiteInformationRestController extends BaseController {
         if (localizationService.languageChanged(localization, newLocalization)) {
             Errors errors;
             for (Locale locale : newLocalization.getAllActiveLocales()) {
-                localization.setLocalizedValue(locale, newLocalization.getLocalizedValue(locale));
+                localization.setLocalizedValue(locale.getLanguage(), newLocalization.getLocalizedValue(locale));
             }
             try {
                 localizationService.update(localization);

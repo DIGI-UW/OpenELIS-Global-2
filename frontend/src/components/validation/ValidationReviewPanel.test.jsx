@@ -22,12 +22,22 @@ vi.mock("../utils/Utils", async (importOriginal) => {
 });
 
 vi.mock("../esignature/ESignatureButton", () => ({
-  default: ({ children, onSign, disabled, ariaDescribedBy, meaning }) => (
+  default: ({
+    children,
+    onSign,
+    disabled,
+    ariaDescribedBy,
+    meaning,
+    recordType,
+    recordId,
+  }) => (
     <button
       type="button"
       disabled={disabled}
       aria-describedby={ariaDescribedBy}
       data-meaning={meaning}
+      data-record-type={recordType}
+      data-record-id={recordId}
       onClick={() => onSign && onSign(globalThis.__nextSignature)}
     >
       {children}
@@ -457,6 +467,31 @@ describe("ValidationReviewPanel (OGC-1028)", () => {
     expect(onActionDone).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      "FINAL_CASE_LOCKED",
+      "This test belongs to a microbiology case whose final report has been released. Amend the case to change it.",
+    ],
+    [
+      "TERMINAL_CASE_LOCKED",
+      "This test belongs to a microbiology case that was cancelled or rejected, so it cannot be changed.",
+    ],
+  ])(
+    "a release refused for a %s microbiology case says why",
+    (reason, sentence) => {
+      renderPanel(row());
+
+      fireEvent.click(screen.getByText("Validate & release"));
+      lastPost()[2]({
+        status: 409,
+        error: "MICROBIOLOGY_CASE_LOCKED",
+        message: reason,
+      });
+
+      expect(screen.getByTestId("review-error")).toHaveTextContent(sentence);
+    },
+  );
+
   it("unacknowledged failed QC blocks per-row release and says why", () => {
     renderPanel(row(), { qcAck: { required: true, satisfied: false } });
     expect(screen.getByText("Validate & release")).toBeDisabled();
@@ -471,7 +506,7 @@ describe("ValidationReviewPanel (OGC-1028)", () => {
     });
     expect(screen.getByText("Validate & release")).toBeDisabled();
     expect(screen.getByTestId("review-qc-hold-hint")).toHaveTextContent(
-      "Release blocked: a failed QC control holds this result, through an open non-conformity or a failed control in the run it came from.",
+      "Release blocked: failed quality control holds this result, through an open non-conformity or a failed control, blank or duplicate in the run it came from.",
     );
     expect(screen.getByText("Validate & release")).toHaveAttribute(
       "aria-describedby",
@@ -517,7 +552,7 @@ describe("ValidationReviewPanel (OGC-1028)", () => {
     });
     expect(screen.getByText("Validate & release")).toBeDisabled();
     expect(screen.getByTestId("review-qc-hold-hint")).toHaveTextContent(
-      "Release blocked: a failed QC control holds this result",
+      "Release blocked: failed quality control holds this result",
     );
   });
 
@@ -743,6 +778,10 @@ describe("ValidationReviewPanel attachments (review only)", () => {
     expect(screen.queryByTestId("attachment-upload")).toBeNull();
     expect(screen.queryByText("Add attachment")).toBeNull();
     expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.queryByTestId("attachment-delete-9")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Delete attachment" }),
+    ).toBeNull();
   });
 });
 
@@ -779,6 +818,7 @@ describe("ValidationReviewPanel sequential sign-off (OGC-1364 v2)", () => {
 
     const sign = screen.getByRole("button", { name: "Sign level 1 of 2" });
     expect(sign).toHaveAttribute("data-meaning", "REVIEWED");
+    expect(sign).toHaveAttribute("data-record-type", "VALIDATION");
     expect(screen.getByTestId("review-sign-offs")).toHaveTextContent(
       "No levels signed in this pass.",
     );
@@ -787,6 +827,16 @@ describe("ValidationReviewPanel sequential sign-off (OGC-1364 v2)", () => {
     const [url, body] = lastPost();
     expect(url).toBe("/rest/AccessionValidation/analysis/100/release");
     expect(JSON.parse(body).signatureId).toBe(55);
+  });
+
+  it("signs a release of one result as a validation of that result, not a batch", () => {
+    renderPanel(row());
+
+    const release = screen.getByRole("button", {
+      name: "Validate & release",
+    });
+    expect(release).toHaveAttribute("data-record-type", "VALIDATION");
+    expect(release).toHaveAttribute("data-record-id", "100");
   });
 
   it("the last level validates and releases, and lists who signed before", () => {
@@ -875,5 +925,26 @@ describe("ValidationReviewPanel sequential sign-off (OGC-1364 v2)", () => {
       screen.getByRole("button", { name: "Validate & release" }),
     ).toBeEnabled();
     expect(screen.queryByTestId("review-sign-offs")).not.toBeInTheDocument();
+  });
+});
+
+describe("ValidationReviewPanel: an order taken without a patient (OGC-1239)", () => {
+  it("names an order taken without a patient, with its reason (OGC-1239)", () => {
+    renderPanel(
+      row({
+        noPatientReasonCode: "MANUAL",
+        noPatientReason: "Unconscious, unidentified",
+      }),
+    );
+
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      "No patient: Unconscious, unidentified",
+    );
+  });
+
+  it("an ordinary row carries no no-patient tag", () => {
+    renderPanel(row({ patientName: "Doe, Jane" }));
+
+    expect(screen.queryByTestId("no-patient-tag")).not.toBeInTheDocument();
   });
 });

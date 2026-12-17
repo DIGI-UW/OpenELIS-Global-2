@@ -31,20 +31,27 @@ import org.openelisglobal.microbiology.valueholder.*;
 import org.openelisglobal.qaevent.service.NCEventService;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
 import org.openelisglobal.qc.builder.QCControlLotBuilder;
+import org.openelisglobal.qc.builder.QCStatisticsBuilder;
 import org.openelisglobal.qc.dao.QCRuleViolationDAO;
+import org.openelisglobal.qc.dao.QCStatisticsDAO;
+import org.openelisglobal.qc.event.QCResultCreatedEvent;
+import org.openelisglobal.qc.form.BenchQCCaptureForm;
 import org.openelisglobal.qc.service.QCControlLotService;
 import org.openelisglobal.qc.service.QCResultService;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.QCRuleViolation;
-import org.openelisglobal.siteinformation.service.SiteInformationService;
-import org.openelisglobal.siteinformation.valueholder.SiteInformation;
+import org.openelisglobal.qc.valueholder.QCSource;
 import org.openelisglobal.testreagentlink.service.TestReagentLinkService;
 import org.openelisglobal.testreagentlink.valueholder.TestReagentLink;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 
 @org.springframework.transaction.annotation.Transactional
+@RecordApplicationEvents
 public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     private static final String STRAIN = "E. coli ATCC 25922";
 
@@ -65,6 +72,8 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroAstPanelAntibioticDAO panelDrugs;
     @Autowired
+    private MicroAstRunAntibioticDAO runDrugs;
+    @Autowired
     private MicroAntibioticDAO antibiotics;
     @Autowired
     private MicroBreakpointRuleDAO rules;
@@ -81,9 +90,13 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private QCRuleViolationDAO violationDAO;
     @Autowired
+    private QCStatisticsDAO statistics;
+    @Autowired
+    private ApplicationEvents events;
+    @Autowired
     private NCEventService ncEvents;
     @Autowired
-    private SiteInformationService siteInformation;
+    private org.openelisglobal.analyzer.service.AnalyzerService analyzers;
     @Autowired
     private InventoryItemService inventoryItems;
     @Autowired
@@ -157,17 +170,7 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
         qcTest = fixtures.createCatalogTest();
         qcTest.setTestSection(unit);
         em.merge(qcTest);
-        var setting = new SiteInformation();
-        setting.setName(MicroAstQcService.AST_QC_TEST_SETTING);
-        setting.setValueType("text");
-        setting.setValue(qcTest.getId());
-        setting.setSysUserId(fixtures.defaultUserId());
-        siteInformation.persistData(setting, true);
-        controlLot = QCControlLotBuilder.create().withId(UUID.randomUUID().toString()).withProductName(STRAIN)
-                .withLotNumber("ATCC-" + UUID.randomUUID().toString().substring(0, 8)).withTestId(qcTest.getId())
-                .withInstrumentId(null).asActive().build();
-        controlLot.setSystemUserId(Integer.valueOf(fixtures.defaultUserId()));
-        controlLots.insert(controlLot);
+        controlLot = benchLot(STRAIN, qcTest.getId());
         qcRanges.upsert(STRAIN, reference.antibiotic().getId(), MicroAstMethod.MIC, null, reference.standard().getId(),
                 new BigDecimal("1"), new BigDecimal("4"));
         qcRanges.upsert(STRAIN, drugB, MicroAstMethod.MIC, null, reference.standard().getId(), new BigDecimal("2"),
@@ -352,13 +355,7 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
         caseAnalyses.linkAnalysis(c, analysis, null);
         var run = start(isolate("ISO-1"),
                 List.of(new MicroLotSelection(analysis.getId(), reagentLink.getId(), usedLot.getId())));
-        var aureus = QCControlLotBuilder.create().withId(UUID.randomUUID().toString())
-                .withProductName("S. aureus ATCC 29213")
-                .withLotNumber("ATCC-" + UUID.randomUUID().toString().substring(0, 8)).withTestId(qcTest.getId())
-                .withInstrumentId(null).asActive().build();
-        aureus.setSystemUserId(Integer.valueOf(fixtures.defaultUserId()));
-        controlLots.insert(aureus);
-        em.flush();
+        var aureus = benchLot("S. aureus ATCC 29213", qcTest.getId());
 
         MicroAstQcViewForm view = qc.getView(c.getId(), run.getId(), writer);
 
@@ -373,8 +370,7 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
         assertTrue(ecoli.label.contains(STRAIN));
         assertEquals(0, new BigDecimal("2").compareTo(ecoli.ranges.get(drugB).low));
         assertEquals(0, new BigDecimal("8").compareTo(ecoli.ranges.get(drugB).high));
-        assertTrue(view.controlLots.stream().filter(l -> aureus.getId().equals(l.id)).findFirst().orElseThrow().ranges
-                .isEmpty());
+        assertFalse(offered(view).contains(aureus.getId()));
         assertTrue(view.controls.isEmpty());
 
         qc.recordControl(run.getId(), request(List.of(newLot.getId()), "2", "50"), writer);
@@ -403,6 +399,18 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCancelledRunOffersNoControlAndRefusesOne() {
+        var run = start(isolate("ISO-1"), List.of(selection(lot(QCStatus.PASSED))));
+        ast.cancelRun(run.getId(), "Wrong isolate", writer);
+        em.flush();
+
+        assertFalse(qc.getView(c.getId(), run.getId(), writer).canRecord);
+        var refused = assertThrows(MicroAstConflictException.class,
+                () -> qc.recordControl(run.getId(), request(List.of(), "2", "8"), writer));
+        assertEquals("AST_RUN_NOT_EDITABLE", refused.getMessage());
+    }
+
+    @Test
     public void controlRefusesALotThatIsNeitherTheRunsNorAPendingLotOfTheSameReagent() {
         var run = start(isolate("ISO-1"), List.of(selection(lot(QCStatus.PASSED))));
         InventoryLot otherReagent = lot(cardItem(), QCStatus.PENDING);
@@ -418,6 +426,154 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
                 .setParameter("lot", controlLot.getId()).getSingleResult().longValue());
         em.clear();
         assertEquals(QCStatus.PENDING, inventoryLots.get(otherReagent.getId()).getQcStatus());
+    }
+
+    @Test
+    public void anAstControlOnALotWithStatisticsCarriesNoZScoreAndSkipsRuleEvaluation() {
+        var lotStatistics = QCStatisticsBuilder.create().withControlLotId(controlLot.getId()).withMean("10")
+                .withStandardDeviation("1").asManufacturerFixed().build();
+        lotStatistics.setSystemUserId(Integer.valueOf(fixtures.defaultUserId()));
+        statistics.insert(lotStatistics);
+        em.flush();
+        var run = start(isolate("ISO-1"), List.of());
+
+        var recorded = qc.recordControl(run.getId(), request(List.of(), "4", "8"), writer);
+
+        assertTrue(recorded.passed);
+        for (var row : recorded.rows) {
+            assertNull(qcResults.get(row.qcResultId).getZScore());
+        }
+        assertEquals(0, events.stream(QCResultCreatedEvent.class).count());
+
+        QCResult bench = qcResults.createBenchQCResult(new BenchQCCaptureForm(QCSource.MANUAL, qcTest.getId(),
+                qcTest.getTestSection().getId(), controlLot.getId(), null, new BigDecimal("4"), "mm",
+                QCQualitativeOutcome.PASS, null, null, null, null), Integer.parseInt(writer));
+
+        assertEquals(0, new BigDecimal("-6").compareTo(bench.getZScore()));
+        assertEquals(1, events.stream(QCResultCreatedEvent.class).count());
+    }
+
+    @Test
+    public void aBenchLotOfAQcStrainIsOfferedAndRecordsUnderItsOwnTest() {
+        var otherTest = fixtures.createCatalogTest();
+        otherTest.setTestSection(fixtures.createLabUnit());
+        otherTest = em.merge(otherTest);
+        var second = benchLot(STRAIN, otherTest.getId());
+        var run = start(isolate("ISO-1"), List.of());
+
+        MicroAstQcViewForm view = qc.getView(c.getId(), run.getId(), writer);
+        var recorded = qc.recordControl(run.getId(), request(second.getId()), writer);
+
+        assertTrue(view.configured);
+        assertTrue(view.canRecord);
+        assertTrue(offered(view).containsAll(List.of(controlLot.getId(), second.getId())));
+        assertTrue(recorded.passed);
+        QCResult stored = qcResults.get(recorded.rows.get(0).qcResultId);
+        assertEquals(otherTest.getId(), stored.getTestId());
+        assertEquals(otherTest.getTestSection().getId(), stored.getTestSectionId());
+    }
+
+    @Test
+    public void aLotWhoseMaterialIsNoQcStrainIsNotOfferedAndTheViewNamesTheStrains() {
+        var aureus = benchLot("S. aureus ATCC 29213", qcTest.getId());
+        controlLot.setStatus("EXPIRED");
+        em.flush();
+        var run = start(isolate("ISO-1"), List.of());
+
+        MicroAstQcViewForm view = qc.getView(c.getId(), run.getId(), writer);
+
+        assertFalse(view.configured);
+        assertFalse(offered(view).contains(aureus.getId()));
+        assertEquals(List.of(STRAIN), view.qcStrains);
+    }
+
+    @Test
+    public void aControlMaterialMatchesItsStrainWhateverItsCase() {
+        var shouted = benchLot("e. COLI atcc 25922", qcTest.getId());
+        var run = start(isolate("ISO-1"), List.of());
+
+        assertTrue(offered(qc.getView(c.getId(), run.getId(), writer)).contains(shouted.getId()));
+        assertTrue(qc.recordControl(run.getId(), request(shouted.getId()), writer).passed);
+    }
+
+    @Test
+    public void aMicRunFindsItsRangesWhenThePanelGivesItsDrugsADiskContent() {
+        for (MicroAstPanelAntibiotic row : panelDrugs.getByPanelId(reference.panel().getId())) {
+            row.setDiskContent("100 mcg");
+            panelDrugs.update(row);
+        }
+        em.flush();
+        var run = start(isolate("ISO-1"), List.of());
+        assertTrue(runDrugs.getByRunId(run.getId()).stream().allMatch(drug -> "100 mcg".equals(drug.getDiskContent())));
+
+        var lot = qc.getView(c.getId(), run.getId(), writer).controlLots.stream()
+                .filter(offered -> controlLot.getId().equals(offered.id)).findFirst().orElseThrow();
+
+        assertEquals(0, new BigDecimal("8").compareTo(lot.ranges.get(drugB).high));
+        assertTrue(qc.recordControl(run.getId(), request(controlLot.getId()), writer).passed);
+    }
+
+    @Test
+    public void aZoneRangeIsFoundOnlyForItsOwnDiskContent() {
+        qcRanges.upsert(STRAIN, drugB, MicroAstMethod.ZONE, "30 mcg", reference.standard().getId(),
+                new BigDecimal("19"), new BigDecimal("26"));
+
+        assertTrue(
+                qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, "30 mcg", reference.standard().getId()).isPresent());
+        assertTrue(qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, "10 mcg", reference.standard().getId()).isEmpty());
+        assertTrue(qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, null, reference.standard().getId()).isEmpty());
+    }
+
+    @Test
+    public void analyzerInactiveExpiredAndSectionlessLotsAreNeitherOfferedNorRecorded() {
+        var analyzer = new org.openelisglobal.analyzer.valueholder.Analyzer();
+        analyzer.setName("AST QC analyzer " + UUID.randomUUID().toString().substring(0, 8));
+        analyzer.setActive(true);
+        analyzer.setSysUserId(fixtures.defaultUserId());
+        String analyzerId = analyzers.insert(analyzer);
+        var noSection = fixtures.createCatalogTest();
+        noSection.setTestSection(null);
+        noSection = em.merge(noSection);
+        var onAnalyzer = benchLot(STRAIN, qcTest.getId());
+        onAnalyzer.setInstrumentId(analyzerId);
+        var inactive = benchLot(STRAIN, qcTest.getId());
+        inactive.setStatus("EXPIRED");
+        var expired = benchLot(STRAIN, qcTest.getId());
+        expired.setExpirationDate(new Timestamp(System.currentTimeMillis() - 86_400_000L));
+        em.flush();
+        List<QCControlLot> refused = List.of(onAnalyzer, inactive, expired, benchLot(STRAIN, noSection.getId()),
+                benchLot("S. aureus ATCC 29213", qcTest.getId()));
+        var run = start(isolate("ISO-1"), List.of());
+
+        List<String> offered = offered(qc.getView(c.getId(), run.getId(), writer));
+
+        for (QCControlLot lot : refused) {
+            assertFalse(lot.getProductName(), offered.contains(lot.getId()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> qc.recordControl(run.getId(), request(lot.getId()), writer));
+            assertEquals(0L, em.createQuery("select count(r) from QCResult r where r.controlLotId = :lot", Long.class)
+                    .setParameter("lot", lot.getId()).getSingleResult().longValue());
+        }
+    }
+
+    private QCControlLot benchLot(String material, String testId) {
+        QCControlLot lot = QCControlLotBuilder.create().withProductName(material)
+                .withLotNumber("ATCC-" + UUID.randomUUID().toString().substring(0, 8)).withTestId(testId)
+                .withInstrumentId(null).asActive().build();
+        lot.setSystemUserId(Integer.valueOf(fixtures.defaultUserId()));
+        controlLots.insert(lot);
+        em.flush();
+        return lot;
+    }
+
+    private static List<String> offered(MicroAstQcViewForm view) {
+        return view.controlLots.stream().map(lot -> lot.id).toList();
+    }
+
+    private MicroAstQcRequestForm request(String controlLotId) {
+        var request = request(List.of(), "2", "4");
+        request.controlLotId = controlLotId;
+        return request;
     }
 
     private MicroLotSelection selection(InventoryLot lot) {

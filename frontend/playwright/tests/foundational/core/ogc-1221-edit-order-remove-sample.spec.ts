@@ -85,7 +85,7 @@ test.describe("OGC-1221 Edit Order remove sample", () => {
     await test.step("Open the order in Edit Order and reach the Sample step", async () => {
       await page.goto("/SampleEdit", { waitUntil: "domcontentloaded" });
       const search = page.getByRole("textbox", {
-        name: /enter accession number/i,
+        name: /enter lab number/i,
       });
       await expect(search).toBeVisible({ timeout: NAV_TIMEOUT });
       await search.fill(accessionNumber);

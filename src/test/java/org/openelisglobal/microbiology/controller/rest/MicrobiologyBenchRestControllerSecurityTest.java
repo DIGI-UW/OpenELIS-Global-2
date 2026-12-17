@@ -74,7 +74,7 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
     public void validationRoleReleasesFinalWithSessionActor() throws Exception {
         MicroCase microCase = new MicroCase();
         microCase.setId("case-1");
-        when(releaseService.releaseFinal("case-1", "42", List.of())).thenReturn(microCase);
+        when(releaseService.releaseFinal("case-1", "42", List.of(), List.of())).thenReturn(microCase);
 
         mockMvc.perform(
                 post("/rest/microbiology/cases/case-1/release/final").with(user("validator").roles("VALIDATION"))
@@ -82,7 +82,7 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
                         .contentType(MediaType.APPLICATION_JSON).content("{\"performedBy\":\"999\"}"))
                 .andExpect(status().isOk());
 
-        verify(releaseService).releaseFinal("case-1", "42", List.of());
+        verify(releaseService).releaseFinal("case-1", "42", List.of(), List.of());
     }
 
     @Test
@@ -90,20 +90,22 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
         MicroCase microCase = new MicroCase();
         microCase.setId("case-confirmed");
         List<String> confirmed = List.of("incoming-1", "incoming-2");
-        when(releaseService.releaseFinal("case-confirmed", "42", confirmed)).thenReturn(microCase);
-        when(releaseService.releaseAmended("case-confirmed", "42", confirmed)).thenReturn(microCase);
+        List<String> newer = List.of("reading-2");
+        when(releaseService.releaseFinal("case-confirmed", "42", confirmed, newer)).thenReturn(microCase);
+        when(releaseService.releaseAmended("case-confirmed", "42", confirmed, newer)).thenReturn(microCase);
 
         for (String endpoint : List.of("final", "amended")) {
             mockMvc.perform(post("/rest/microbiology/cases/case-confirmed/release/" + endpoint)
                     .with(user("validator").roles("VALIDATION"))
                     .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionFor(42))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"confirmedIncomingIds\":[\"incoming-1\",\"incoming-2\"],\"performedBy\":\"999\"}"))
+                    .content("{\"confirmedIncomingIds\":[\"incoming-1\",\"incoming-2\"],"
+                            + "\"confirmedNewerReadingIds\":[\"reading-2\"],\"performedBy\":\"999\"}"))
                     .andExpect(status().isOk());
         }
 
-        verify(releaseService).releaseFinal("case-confirmed", "42", confirmed);
-        verify(releaseService).releaseAmended("case-confirmed", "42", confirmed);
+        verify(releaseService).releaseFinal("case-confirmed", "42", confirmed, newer);
+        verify(releaseService).releaseAmended("case-confirmed", "42", confirmed, newer);
     }
 
     private UserSessionData sessionFor(int userId) {

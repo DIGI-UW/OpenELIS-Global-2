@@ -103,7 +103,7 @@ public class ElectronicOrderDAOImplTest {
         assertTrue("HQL must start with 'select eo from ElectronicOrder eo'",
                 capturedHql.startsWith("select eo from ElectronicOrder eo"));
         assertTrue("HQL must order by externalId", capturedHql.contains("order by eo.externalId asc"));
-        verify(query).setParameterList("identifierValues", identifierValues);
+        verify(query).setParameterList("identifierValues", List.of("ext-001"));
         verify(query).setParameter("patientValue", "John");
         verify(query).list();
     }

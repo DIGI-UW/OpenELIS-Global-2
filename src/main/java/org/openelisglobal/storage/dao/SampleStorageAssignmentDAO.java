@@ -42,5 +42,6 @@ public interface SampleStorageAssignmentDAO extends BaseDAO<SampleStorageAssignm
      */
     Page<SampleStorageAssignment> findAll(Pageable pageable);
 
-    Map<String, Long> countSampleItemAssignmentMetrics(String disposedStatusId);
+    Map<String, Long> countSampleItemAssignmentMetrics(String disposedStatusId, String cancelledStatusId,
+            String rejectedStatusId);
 }

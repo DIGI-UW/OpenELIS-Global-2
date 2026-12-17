@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Optional;
 import org.junit.Test;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.login.valueholder.UserSessionData;
@@ -262,7 +263,7 @@ public class OrderAttachmentRestControllerSecurityTest extends SecuritySliceMock
             attachment.setFileType("application/pdf");
             attachment.setFileContent(new byte[] { 1, 2, 3 });
             attachment.setIsDeleted(false);
-            when(service.get(1)).thenReturn(attachment);
+            when(service.getMatch("id", 1)).thenReturn(Optional.of(attachment));
             when(service.findActiveBySampleId(1L)).thenReturn(List.of(attachment));
             return service;
         }

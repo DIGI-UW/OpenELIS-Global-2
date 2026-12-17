@@ -1,4 +1,4 @@
-import { labTimeZone } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import { searchCases } from "./CaseWorkspaceService";
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import {
@@ -94,6 +94,7 @@ const AST_STATUS_OPTIONS = [
   ["in-progress", "microbiology.worklist.summary.astInProgress"],
   ["results-in", "microbiology.worklist.summary.astResultsIn"],
   ["reviewed", "microbiology.worklist.filter.reviewed"],
+  ["all", "label.all"],
 ];
 const EMPTY_SUMMARY = {
   totalPending: 0,
@@ -207,6 +208,10 @@ const normalizePageResponse = (response, filters) => {
 };
 
 const tagTypeForUrgency = (urgency) => (urgency === "HIGH" ? "red" : "gray");
+const priorityLabel = (row) =>
+  ["STAT", "URGENT"].includes(row.priority)
+    ? row.priority
+    : row.urgency || row.priority;
 const tagTypeForDueAction = (dueAction) =>
   dueAction === "AST_REVIEW" ? "purple" : "blue";
 const tagTypeForStage = (stage) => {
@@ -233,6 +238,7 @@ const DUE_ACTION_DETAIL_IDS = {
 
 const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const history = useHistory();
   const location = useLocation();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
@@ -585,20 +591,11 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
               astStatus: formatMicrobiologyEnum(row.astStatus, intl),
               flags: row.analyzerExpertFlags || "",
               started: row.astStartedAt
-                ? intl.formatDate(row.astStartedAt, {
-                    month: "short",
-                    day: "2-digit",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: labTimeZone(),
-                  })
+                ? labTimestamp(row.astStartedAt)
                 : intl.formatMessage({
                     id: "microbiology.worklist.notStarted",
                   }),
-              priority: formatMicrobiologyEnum(
-                row.urgency || row.priority,
-                intl,
-              ),
+              priority: formatMicrobiologyEnum(priorityLabel(row), intl),
               action: row.caseId,
             }
           : {
@@ -612,17 +609,14 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 intl.formatMessage({ id: "microbiology.worklist.notSet" }),
               stage: formatMicrobiologyEnum(row.stage, intl),
               due: formatMicrobiologyEnum(row.dueAction, intl),
-              priority: formatMicrobiologyEnum(
-                row.urgency || row.priority,
-                intl,
-              ),
+              priority: formatMicrobiologyEnum(priorityLabel(row), intl),
               lastActivity:
                 row.lastActivityBy ||
                 intl.formatMessage({ id: "microbiology.worklist.notSet" }),
               action: row.caseId,
             },
       ),
-    [intl, isAstGrain, worklist.rows],
+    [intl, isAstGrain, labTimestamp, worklist.rows],
   );
   const cultureSummaryTiles = [
     {
@@ -886,30 +880,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 </span>
               </ClickableTile>
             ))}
-            {isAstGrain ? (
-              <Tooltip
-                align="top"
-                label={intl.formatMessage({
-                  id: "microbiology.worklist.expertRulesUnavailable",
-                })}
-              >
-                <span
-                  className="microbiology-worklist__future-control"
-                  tabIndex={0}
-                >
-                  <Tile className="microbiology-worklist__summary-card microbiology-worklist__summary-card--disabled">
-                    <span className="microbiology-worklist__summary-value">
-                      -
-                    </span>
-                    <span className="microbiology-worklist__summary-label">
-                      {intl.formatMessage({
-                        id: "microbiology.worklist.summary.expertFlags",
-                      })}
-                    </span>
-                  </Tile>
-                </span>
-              </Tooltip>
-            ) : (
+            {!isAstGrain && (
               <Tile
                 className="microbiology-worklist__summary-card microbiology-worklist__summary-card--static"
                 data-testid="microbiology-worklist-summary-critical"
@@ -958,15 +929,21 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 </p>
               </div>
             </div>
-            <>
-              <MicrobiologySurveillanceFilters
-                state={filters}
-                filterOptions={worklist.filterOptions}
-                onChange={(changes) => updateFilters(changes)}
-                now={referenceNow}
-                idPrefix="microbiology-worklist-surveillance"
-              />
-            </>
+            {!["reviewed", "all"].includes(filters.status) && (
+              <p>
+                {intl.formatMessage({
+                  id: "microbiology.worklist.surveillance.activePeriodHint",
+                })}
+              </p>
+            )}
+            <MicrobiologySurveillanceFilters
+              state={filters}
+              filterOptions={worklist.filterOptions}
+              onChange={(changes) => updateFilters(changes)}
+              now={referenceNow}
+              idPrefix="microbiology-worklist-surveillance"
+              showPeriod={["reviewed", "all"].includes(filters.status)}
+            />
           </section>
         )}
         <section
@@ -1475,15 +1452,8 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                                             <span>{cell.value}</span>
                                             {row.lastActivityAt && (
                                               <span>
-                                                {intl.formatDate(
+                                                {labTimestamp(
                                                   row.lastActivityAt,
-                                                  {
-                                                    month: "short",
-                                                    day: "2-digit",
-                                                    hour: "2-digit",
-                                                    minute: "2-digit",
-                                                    timeZone: labTimeZone(),
-                                                  },
                                                 )}
                                               </span>
                                             )}
@@ -1720,15 +1690,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                         </div>
                         <div className="microbiology-worklist__activity-meta">
                           <span>{activity.performedByDisplay}</span>
-                          <span>
-                            {intl.formatDate(activity.occurredAt, {
-                              month: "short",
-                              day: "2-digit",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              timeZone: labTimeZone(),
-                            })}
-                          </span>
+                          <span>{labTimestamp(activity.occurredAt)}</span>
                         </div>
                       </li>
                     ))}

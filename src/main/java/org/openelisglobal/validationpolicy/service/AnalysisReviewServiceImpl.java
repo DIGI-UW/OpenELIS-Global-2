@@ -188,6 +188,21 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
         return signers;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, List<String>> analysisIdsSignedBy(Collection<Long> signatureIds) {
+        Map<Long, List<String>> signed = new HashMap<>();
+        for (AnalysisReviewSignOff signOff : signOffDAO.findByElectronicSignatureIds(signatureIds)) {
+            List<String> analysisIds = signed.computeIfAbsent(signOff.getElectronicSignatureId(),
+                    id -> new ArrayList<>());
+            String analysisId = String.valueOf(signOff.getAnalysisId());
+            if (!analysisIds.contains(analysisId)) {
+                analysisIds.add(analysisId);
+            }
+        }
+        return signed;
+    }
+
     private boolean canSign(String userId, String labUnitId, Role role, Lookups lookups) {
         if (!covers(labUnitAccess.permittedLabUnitIds(userId, Constants.ROLE_VALIDATION), labUnitId)) {
             return false;

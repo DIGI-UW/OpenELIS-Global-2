@@ -70,7 +70,7 @@ const DEFAULT_WORKLIST_STATE = {
 
 const WORKLIST_STATUSES = {
   cultures: ["incubating", "positive", "growth", "ready"],
-  ast: ["pending-setup", "in-progress", "results-in", "reviewed"],
+  ast: ["pending-setup", "in-progress", "results-in", "reviewed", "all"],
 };
 
 const textValue = (value) => (typeof value === "string" ? value.trim() : "");

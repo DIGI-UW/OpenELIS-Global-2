@@ -72,9 +72,6 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
 
     protected PatientService patientService = SpringContext.getBean(PatientService.class);
 
-    private static final String configName = ConfigurationProperties.getInstance()
-            .getPropertyValue(Property.configurationName);
-
     protected SampleService sampleService = SpringContext.getBean(SampleService.class);
 
     protected SampleHumanService sampleHumanService = SpringContext.getBean(SampleHumanService.class);
@@ -190,7 +187,7 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
         errorFound = false;
         createReportParameters();
         innitializeSample(form);
-        analyses = analysisService.getAnalysesBySampleId(sample.getId());
+        analyses = analysisService.withoutReorderedCancellations(analysisService.getAnalysesBySampleId(sample.getId()));
         if (analyses != null) {
             if (!analyses.isEmpty()) {
                 currentAnalysis = analyses.get(0);
@@ -235,7 +232,7 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
         reportParameters.put("billingNumberLabel",
                 SpringContext.getBean(LocalizationService.class).getLocalizedValueById(ConfigurationProperties
                         .getInstance().getPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL)));
-        reportParameters.put("footerName", getFooterName());
+        reportParameters.put("footerName", cilnspFooterName());
         Optional<Image> labDirectorSignature = imageService.getImageBySiteInfoName("labDirectorSignature");
         reportParameters.put("useLabDirectorSignature", labDirectorSignature.isPresent());
         if (labDirectorSignature.isPresent()) {
@@ -251,14 +248,6 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
     }
 
     protected void createExtraReportParameters() {
-    }
-
-    private Object getFooterName() {
-        if (configName.equals("CI IPCI") || configName.equals("CI LNSP")) {
-            return "CILNSPFooter.jasper";
-        } else {
-            return "";
-        }
     }
 
     protected void initializeReportItems() {

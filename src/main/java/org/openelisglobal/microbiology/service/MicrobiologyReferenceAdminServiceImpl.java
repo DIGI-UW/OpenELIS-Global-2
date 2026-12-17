@@ -39,7 +39,6 @@ import org.openelisglobal.microbiology.form.MicroReferenceOptionForm;
 import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanelAntibiotic;
-import org.openelisglobal.microbiology.valueholder.MicroAstPanelAssignment;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroPatientOrigin;
@@ -66,13 +65,16 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     private final MicroWhonetOrganismDAO whonetOrganismDAO;
     private final MethodService methodService;
     private final TypeOfSampleService typeOfSampleService;
+    private final MicroAstPanelAssignmentService panelAssignments;
 
     public MicrobiologyReferenceAdminServiceImpl(MicroOrganismDAO organismDAO, MicroAntibioticDAO antibioticDAO,
             MicroAstPanelDAO panelDAO, MicroAstPanelAntibioticDAO panelAntibioticDAO,
             MicroPatientOriginDAO patientOriginDAO, MethodService methodService,
             TypeOfSampleService typeOfSampleService, MicroAstPanelAssignmentDAO assignmentDAO,
-            MicroBreakpointRuleDAO breakpointRuleDAO, MicroWhonetOrganismDAO whonetOrganismDAO) {
+            MicroBreakpointRuleDAO breakpointRuleDAO, MicroWhonetOrganismDAO whonetOrganismDAO,
+            MicroAstPanelAssignmentService panelAssignments) {
         this.organismDAO = organismDAO;
+        this.panelAssignments = panelAssignments;
         this.whonetOrganismDAO = whonetOrganismDAO;
         this.antibioticDAO = antibioticDAO;
         this.panelDAO = panelDAO;
@@ -109,9 +111,15 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
             throw new IllegalArgumentException("Organism is required");
         }
         String name = maxLength(requireText(request.displayName, "Name"), 255, "Name");
-        String code = normalizeOrganismCode(request.whonetCode);
+        String code = id != null && trimToNull(request.whonetCode) == null
+                && organismDAO.get(id).map(MicroOrganism::getWhonetCode).filter(stored -> !stored.isBlank()).isEmpty()
+                        ? null
+                        : normalizeOrganismCode(request.whonetCode);
+        String protocol = requireProtocol(request.susceptibilityProtocol);
         assertAvailable(organismDAO.findByDisplayNameIgnoreCase(name), id, "Organism name is already in use");
-        assertAvailable(organismDAO.findByWhonetCodeIgnoreCase(code), id, "WHONET code is already in use");
+        if (code != null) {
+            assertAvailable(organismDAO.findByWhonetCodeIgnoreCase(code), id, "WHONET code is already in use");
+        }
 
         MicroOrganism organism = id == null ? new MicroOrganism()
                 : organismDAO.get(id).orElseThrow(() -> new IllegalArgumentException("Organism not found: " + id));
@@ -120,8 +128,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         organism.setWhonetCode(code);
         organism.setOclCode(maxLength(trimToNull(request.oclCode), 100, "OCL code"));
         organism.setOrganismGroup(maxLength(trimToNull(request.organismGroup), 100, "Organism group"));
-        organism.setSusceptibilityProtocol(
-                MicroTbResistanceClassifier.Protocol.valueOf(request.susceptibilityProtocol).name());
+        organism.setSusceptibilityProtocol(protocol);
         organism.setGramStain(maxLength(trimToNull(request.gramStain), 20, "Gram stain"));
         String significance = trimToNull(request.initialSignificance);
         significance = significance == null ? null : significance.toUpperCase(Locale.ROOT);
@@ -251,7 +258,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         panelDAO.insert(panel);
         savePanelRows(panel.getId(), request.antibiotics);
         if (defaultsChanged) {
-            assignPanelDefaults(Map.of(), Set.of(panel.getId()), actorId);
+            assignPanelDefaults(Map.of(), Set.of(panel.getId()), actorId, true);
         }
         return toPanelForm(panel);
     }
@@ -267,6 +274,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         if (current == null || !current.getId().equals(currentPanelId)) {
             throw new MicroReferenceConflictException("A newer AST panel version already exists");
         }
+        Map<String, String> claimedBefore = getClaimedPanelDefaults();
         current.setIsCurrent("N");
         panelDAO.update(current);
 
@@ -282,17 +290,15 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         panelDAO.insert(published);
         savePanelRows(published.getId(), request.antibiotics);
         for (MicroOrganism organism : organismDAO.getByDefaultAstPanelId(current.getId())) {
-            organism.setDefaultAstPanelId(published.getId());
+            organism.setDefaultAstPanelId("Y".equals(published.getIsActive()) ? published.getId() : null);
             organism.setLastUpdatedBy(actorId);
             organismDAO.update(organism);
         }
-        for (MicroAstPanelAssignment assignment : assignmentDAO.getOpenByPanelId(current.getId())) {
-            assignment.setPanelId(published.getId());
-            assignmentDAO.update(assignment);
+        if (defaultsChanged || !Objects.equals(current.getIsActive(), published.getIsActive())) {
+            releaseClaims(claimedBefore, assignPanelDefaults(Map.of(), Set.of(published.getId()), actorId, true),
+                    actorId);
         }
-        if (defaultsChanged) {
-            assignPanelDefaults(Map.of(), Set.of(published.getId()), actorId);
-        }
+        panelAssignments.followRepublish(assignmentDAO.getOpenByPanelId(current.getId()), published, actorId);
         return toPanelForm(published);
     }
 
@@ -370,11 +376,39 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
 
     @Override
     @Transactional
-    public void assignPanelDefaults(Map<String, Integer> lines, String actorId) {
-        assignPanelDefaults(lines, lines.keySet(), actorId);
+    public void assignPanelDefaults(Map<String, Integer> lines, Map<String, String> claimedBefore, String actorId) {
+        releaseClaims(claimedBefore, assignPanelDefaults(lines, lines.keySet(), actorId, true), actorId);
     }
 
-    private void assignPanelDefaults(Map<String, Integer> lines, Set<String> checkedPanelIds, String actorId) {
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, String> getClaimedPanelDefaults() {
+        Map<String, String> claimed = new HashMap<>();
+        assignPanelDefaults(Map.of(), Set.of(), null, false)
+                .forEach((organism, panel) -> claimed.put(organism.getId(), panel.getLogicalKey()));
+        return claimed;
+    }
+
+    private void releaseClaims(Map<String, String> claimedBefore, Map<MicroOrganism, MicroAstPanel> winners,
+            String actorId) {
+        Set<String> stillClaimed = winners.keySet().stream().map(MicroOrganism::getId).collect(Collectors.toSet());
+        claimedBefore.forEach((organismId, panelKey) -> {
+            if (stillClaimed.contains(organismId)) {
+                return;
+            }
+            organismDAO.get(organismId).filter(organism -> organism.getDefaultAstPanelId() != null)
+                    .filter(organism -> panelDAO.get(organism.getDefaultAstPanelId()).map(MicroAstPanel::getLogicalKey)
+                            .filter(panelKey::equals).isPresent())
+                    .ifPresent(organism -> {
+                        organism.setDefaultAstPanelId(null);
+                        organism.setLastUpdatedBy(actorId);
+                        organismDAO.update(organism);
+                    });
+        });
+    }
+
+    private Map<MicroOrganism, MicroAstPanel> assignPanelDefaults(Map<String, Integer> lines,
+            Set<String> checkedPanelIds, String actorId, boolean write) {
         List<MicroAstPanel> claimants = panelDAO.getAll().stream()
                 .filter(p -> "Y".equals(p.getIsCurrent()) && "Y".equals(p.getIsActive())
                         && !defaultForEntries(p.getDefaultFor()).isEmpty())
@@ -401,10 +435,17 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 for (String entry : defaultForEntries(panel.getDefaultFor())) {
                     int rank = specificity(entry, organism.getDisplayName(), organism.getLabGroups());
                     if (organism.getId().equals(whonetSpecies.get(entry))) {
-                        rank = 3;
-                    } else if (rank < 2 && whonetOrganism != null
-                            && whonetGenus.get(entry).contains(whonetOrganism.getGenusCode())) {
-                        rank = 2;
+                        rank = 6;
+                    } else if (whonetOrganism != null) {
+                        if (whonetCode("SPECIES_GROUP", entry, whonetOrganism)) {
+                            rank = Math.max(rank, 4);
+                        }
+                        if (whonetGenus.get(entry).contains(whonetOrganism.getGenusCode())) {
+                            rank = Math.max(rank, 3);
+                        }
+                        if (whonetCode("FAMILY_CODE", entry, whonetOrganism)) {
+                            rank = Math.max(rank, 2);
+                        }
                     }
                     if (rank > 0) {
                         matched.add(panel.getId() + "\n" + entry);
@@ -454,6 +495,9 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 }
             }
         }
+        if (!write) {
+            return winners;
+        }
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException(String.join("; ", errors));
         }
@@ -464,6 +508,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 organismDAO.update(organism);
             }
         });
+        return winners;
     }
 
     private Map<String, MicroWhonetOrganism> currentWhonetOrganisms() {
@@ -493,20 +538,23 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
                 : (numbers.size() == 1 ? "Line " : "Lines ") + String.join(" and ", numbers) + ": ";
     }
 
-    /**
-     * 3 for the species itself, 2 for its genus, 1 for one of its laboratory
-     * groups, 0 otherwise.
-     */
+    private static boolean whonetCode(String codeType, String entry, MicroWhonetOrganism organism) {
+        return MicroBreakpointServiceImpl.level(codeType, entry, organism) < MicroBreakpointServiceImpl.NO_LEVEL;
+    }
+
+    /** 6 organism, 5 species, 3 genus, 1 lab group; WHONET codes take 4 and 2. */
     static int specificity(String entry, String organismName, Set<String> labGroups) {
         if (entry.isBlank() || organismName == null) {
             return 0;
         }
         String name = organismName.trim();
         if (name.equalsIgnoreCase(entry)) {
-            return 3;
+            return 6;
         }
-        if (name.toLowerCase(Locale.ROOT).startsWith(entry.toLowerCase(Locale.ROOT) + " ")) {
-            return 2;
+        String start = entry.toLowerCase(Locale.ROOT);
+        if (name.toLowerCase(Locale.ROOT).startsWith(start + " ")
+                || name.toLowerCase(Locale.ROOT).startsWith(start + ",")) {
+            return entry.trim().contains(" ") ? 5 : 3;
         }
         return labGroups.stream().anyMatch(entry::equalsIgnoreCase) ? 1 : 0;
     }
@@ -551,14 +599,21 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         throw new IllegalArgumentException("Unsupported option resource: " + resource);
     }
 
+    private String requireProtocol(String value) {
+        String protocol = requireText(value, "Susceptibility protocol");
+        if (Stream.of(MicroTbResistanceClassifier.Protocol.values()).map(Enum::name).noneMatch(protocol::equals)) {
+            throw new IllegalArgumentException("Susceptibility protocol must be GENERAL, TB or NTM");
+        }
+        return protocol;
+    }
+
     private void applyPanel(MicroAstPanel panel, MicroAstPanelAdminForm request, String actorId) {
         if (request == null) {
             throw new IllegalArgumentException("AST panel is required");
         }
         panel.setName(requireText(request.name, "name"));
         panel.setOrganismGroup(trimToNull(request.organismGroup));
-        panel.setSusceptibilityProtocol(
-                MicroTbResistanceClassifier.Protocol.valueOf(request.susceptibilityProtocol).name());
+        panel.setSusceptibilityProtocol(requireProtocol(request.susceptibilityProtocol));
         panel.setSpecimenTypeId(trimToNull(request.specimenTypeId));
         panel.setIsActive(request.active ? "Y" : "N");
         panel.setIsCurrent("Y");

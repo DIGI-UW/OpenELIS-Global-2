@@ -14,4 +14,6 @@ public class MicroCaseReadinessForm {
     public int astRunsTotal;
     public int significantIsolatesAwaitingAstSetup;
     public int isolatesPendingIdentification;
+    public int astResultsNotSelected;
+    public List<String> astNewerAttemptReadingIds = new ArrayList<>();
 }

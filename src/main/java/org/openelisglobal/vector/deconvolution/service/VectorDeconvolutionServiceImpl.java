@@ -149,6 +149,7 @@ public class VectorDeconvolutionServiceImpl implements VectorDeconvolutionServic
         List<Long> createdChildIds = new ArrayList<>(requested);
         List<String> createdExternalIds = new ArrayList<>(requested);
         List<Long> createdSubPoolIds = new ArrayList<>(request.getPoolCount());
+        List<String> createdSubPoolExternalIds = new ArrayList<>(request.getPoolCount());
         int testOrdersCreated = 0;
 
         java.util.Map<Integer, Long> locationOverrides = request.getSubPoolLocationIds() == null ? java.util.Map.of()
@@ -230,19 +231,22 @@ public class VectorDeconvolutionServiceImpl implements VectorDeconvolutionServic
             subPool.setExternalId(poolLabelService.subPoolLabel(parentBase, s));
             VectorPool persistedSubPool = vectorPoolService.createPoolWithMembers(subPool, subPoolMembers, sysUserId);
             createdSubPoolIds.add(persistedSubPool.getId().longValue());
+            createdSubPoolExternalIds.add(persistedSubPool.getExternalId());
 
             Long locOverride = locationOverrides.get(s);
             String notesOverride = notesOverrides.get(s);
+            boolean memberOverride = locOverride != null || (notesOverride != null && !notesOverride.isBlank());
             for (SampleItem member : subPoolMembers) {
+                SampleItem storedMember = memberOverride ? sampleItemService.getStoredCopy(member.getId()) : null;
                 if (locOverride != null) {
                     member.setCollectionLocationId(String.valueOf(locOverride));
                 }
                 if (notesOverride != null && !notesOverride.isBlank()) {
                     member.setCollectionNotes(notesOverride);
                 }
-                if (locOverride != null || (notesOverride != null && !notesOverride.isBlank())) {
+                if (memberOverride) {
                     member.setSysUserId(sysUserId);
-                    sampleItemService.update(member);
+                    sampleItemService.updateAgainst(member, storedMember);
                 }
                 createdChildIds.add(parseLong(member.getId()));
                 createdExternalIds.add(member.getExternalId());
@@ -304,6 +308,7 @@ public class VectorDeconvolutionServiceImpl implements VectorDeconvolutionServic
         DeconvolutionResult result = new DeconvolutionResult(parseLong(parentSample.getId()), request.getVectorPoolId(),
                 createdChildIds, createdExternalIds, testOrdersCreated, STATUS_IN_PROGRESS);
         result.setChildPoolIds(createdSubPoolIds);
+        result.setChildPoolExternalIds(createdSubPoolExternalIds);
         return result;
     }
 

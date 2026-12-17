@@ -94,6 +94,8 @@ import org.openelisglobal.resultvalidation.action.util.ResultValidationItem;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.bean.QcFailureItem;
 import org.openelisglobal.resultvalidation.bean.ValidationQueueFilter;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.spring.util.SpringContext;
@@ -148,6 +150,8 @@ public class ResultsValidationUtility {
     protected org.openelisglobal.analysis.service.AnalysisAnchorService analysisAnchorService;
     @Autowired
     protected org.openelisglobal.samplehuman.service.SampleHumanService sampleHumanService;
+    @Autowired
+    protected org.openelisglobal.sample.override.service.SampleOrderOverrideService sampleOrderOverrideService;
     @Autowired
     protected org.openelisglobal.testresultcomponent.service.TestResultComponentService testResultComponentService;
     @Autowired
@@ -449,6 +453,9 @@ public class ResultsValidationUtility {
         List<ResultValidationItem> selectedTestList = new ArrayList<>();
         Dictionary dictionary;
 
+        // Cache patient info per sample to avoid repeated DB lookups (N+1 prevention)
+        Map<String, String[]> samplePatientInfoCache = new HashMap<>();
+
         for (Analysis analysis : filteredAnalysisList) {
             // Use AnalysisAnchorService — same pattern as ResultsLoadUtility — so both
             // sampleItem-anchored and vectorPoolId-anchored analyses resolve correctly.
@@ -484,12 +491,69 @@ public class ResultsValidationUtility {
                     validationItem.setAnalysis(analysis);
                     validationItem.setNonconforming(QAService.isAnalysisParentNonConforming(analysis) || StatusService
                             .getInstance().matches(analysis.getStatusId(), AnalysisStatus.TechnicalRejected));
+
+                    populatePatientInfo(validationItem, analysis, samplePatientInfoCache);
+
                     selectedTestList.add(validationItem);
                 }
             }
         }
 
         return selectedTestList;
+    }
+
+    /**
+     * Populates patientName and patientInfo on the given validation item, using a
+     * per-sample cache to avoid N+1 DB lookups. Respects the depersonalize flag. An
+     * order taken without a patient carries its no-patient decision instead, so the
+     * row can say why there is no patient (OGC-1239).
+     *
+     * <p>
+     * Uses {@link StringUtil#joinNonBlank} so a missing sex or birth date does not
+     * leave empty "{@code , ,}" segments in the displayed string.
+     */
+    private void populatePatientInfo(ResultValidationItem validationItem, Analysis analysis,
+            Map<String, String[]> samplePatientInfoCache) {
+        org.openelisglobal.analysis.service.AnalysisAnchor anchor = analysisAnchorService.resolveAnchor(analysis);
+        if (anchor == null || anchor.getSample() == null) {
+            return;
+        }
+        Sample sample = anchor.getSample();
+        String sampleId = sample.getId();
+
+        String[] cached = samplePatientInfoCache.get(sampleId);
+        if (cached == null) {
+            Patient patient = sampleHumanService.getPatientForSample(sample);
+            String patientName = "";
+            String patientInfo = "";
+            String noPatientReasonCode = null;
+            String noPatientReason = null;
+            if (patient == null) {
+                SampleOrderOverride decision = sampleOrderOverrideService
+                        .findBySampleIdAndType(Long.valueOf(sampleId), OverrideType.NO_PATIENT).orElse(null);
+                if (decision != null) {
+                    noPatientReasonCode = decision.getReasonCode() == null ? null : decision.getReasonCode().name();
+                    noPatientReason = decision.getReason();
+                }
+            } else {
+                if (depersonalize) {
+                    String nationalId = patientService.getNationalId(patient);
+                    patientInfo = GenericValidator.isBlankOrNull(nationalId) ? patientService.getExternalId(patient)
+                            : nationalId;
+                } else {
+                    patientName = patientService.getLastFirstName(patient);
+                    patientInfo = StringUtil.joinNonBlank(", ", patientService.getNationalId(patient),
+                            patientService.getGender(patient), patientService.getBirthdayForDisplay(patient));
+                }
+            }
+            cached = new String[] { patientName, patientInfo, noPatientReasonCode, noPatientReason };
+            samplePatientInfoCache.put(sampleId, cached);
+        }
+
+        validationItem.setPatientName(cached[0]);
+        validationItem.setPatientInfo(cached[1]);
+        validationItem.setNoPatientReasonCode(cached[2]);
+        validationItem.setNoPatientReason(cached[3]);
     }
 
     public final int getCountGroupedTestsForAnalysisList(Collection<Analysis> filteredAnalysisList,
@@ -809,7 +873,7 @@ public class ResultsValidationUtility {
         Dictionary dictionary;
 
         if (testResults != null) {
-            for (TestResult testResult : testResults) {
+            for (TestResult testResult : StoredDictionaryResult.inConfiguredOrder(testResults)) {
                 // Note: result group use to be a criteria but was removed, if
                 // results are not as expected investigate
                 // A multi-component test mixes row types, so dictionary options
@@ -876,6 +940,9 @@ public class ResultsValidationUtility {
                 condensedItem.setHasQualifiedResult(true);
                 condensedItem.setNormalRange(testResultItem.getNormalRange());
                 condensedItem.setPatientName(testResultItem.getPatientName());
+                condensedItem.setPatientInfo(testResultItem.getPatientInfo());
+                condensedItem.setNoPatientReasonCode(testResultItem.getNoPatientReasonCode());
+                condensedItem.setNoPatientReason(testResultItem.getNoPatientReason());
             }
         }
 
@@ -1168,6 +1235,9 @@ public class ResultsValidationUtility {
         analysisResultItem.setResultFlag(testResultItem.getResultFlag());
         analysisResultItem.setNormalRange(testResultItem.getNormalRange());
         analysisResultItem.setPatientName(testResultItem.getPatientName());
+        analysisResultItem.setPatientInfo(testResultItem.getPatientInfo());
+        analysisResultItem.setNoPatientReasonCode(testResultItem.getNoPatientReasonCode());
+        analysisResultItem.setNoPatientReason(testResultItem.getNoPatientReason());
         analysisResultItem.setTestName(testName);
         analysisResultItem.setUnits(testUnits);
         analysisResultItem.setAnalysisId(testResultItem.getAnalysis().getId());
@@ -1328,8 +1398,7 @@ public class ResultsValidationUtility {
             }
             boolean signedByValidator;
             try {
-                signedByValidator = !signatures
-                        .getSignaturesForRecord("VALIDATION_BATCH", Long.parseLong(analysis.getId())).isEmpty();
+                signedByValidator = !signatures.getValidationSignatures(Long.parseLong(analysis.getId())).isEmpty();
             } catch (RuntimeException e) {
                 signedByValidator = false;
             }

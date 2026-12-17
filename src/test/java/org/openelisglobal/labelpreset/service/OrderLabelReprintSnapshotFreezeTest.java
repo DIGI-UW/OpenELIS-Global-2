@@ -4,10 +4,22 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.DecodeHintType;
+import com.google.zxing.MultiFormatReader;
+import com.google.zxing.Result;
+import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
+import com.google.zxing.common.HybridBinarizer;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.rendering.ImageType;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -36,10 +48,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * PDF page must reflect the snapshot's 25, NOT the mutated 50.
  *
  * <p>
- * Math: width is held at 50; the maker hardcodes {@code pdfWidth = 350} and
- * derives {@code pdfHeight = 350 * (height/width)}. Snapshot 25/50 → page
- * height 175; the bug (live 50/50) → page height 350. Distinct and observable
- * through the production {@code createLabelsAsStream} path.
+ * Math: the page is the preset's size in points (mm * 72 / 25.4, OGC-1445) and
+ * width is held at 50 mm. Snapshot 25 mm → page height 70.9; the bug (live 50
+ * mm) → page height 141.7. Distinct and observable through the production
+ * {@code createLabelsAsStream} path.
  *
  * <p>
  * Real DB ({@link BaseWebContextSensitiveTest}, {@code NOT_SUPPORTED} — writes
@@ -52,13 +64,14 @@ public class OrderLabelReprintSnapshotFreezeTest extends BaseWebContextSensitive
 
     private static final String ACCESSION = "OLR-T163-A";
     private static final String SPECIMEN_PRESET = "T163-FreezeSpecimen";
+    private static final String DATAMATRIX_PRESET = "T163-FreezeDataMatrix";
 
     private static final float SNAPSHOT_HEIGHT_MM = 25f;
     private static final float MUTATED_HEIGHT_MM = 50f;
     private static final float WIDTH_MM = 50f;
-    // pdfWidth (350) * (height/width). Snapshot path: 350 * (25/50) = 175.
-    private static final float EXPECTED_PAGE_HEIGHT = 175f;
-    private static final float BUGGY_PAGE_HEIGHT = 350f;
+    private static final float POINTS_PER_MM = 72f / 25.4f;
+    private static final float EXPECTED_PAGE_HEIGHT = SNAPSHOT_HEIGHT_MM * POINTS_PER_MM;
+    private static final float BUGGY_PAGE_HEIGHT = MUTATED_HEIGHT_MM * POINTS_PER_MM;
 
     @Autowired
     private DataSource dataSource;
@@ -171,17 +184,88 @@ public class OrderLabelReprintSnapshotFreezeTest extends BaseWebContextSensitive
         assertEquals("SnapshotLabel width unchanged", WIDTH_MM, label.getWidth(), 0.001f);
 
         // 4b) Output-level proof: render through the production path and read the
-        // PDF page height. Snapshot 25/50 -> 175; the bug (live 50) -> 350.
+        // PDF page height. Snapshot 25 mm -> 70.9 pt; the bug (live 50 mm) -> 141.7.
         ByteArrayOutputStream pdf = orderLabelReprintService.renderFromSnapshot(sampleId, preset.getId());
         assertTrue("reprint produced a non-empty PDF", pdf.size() > 0);
 
         byte[] bytes = pdf.toByteArray();
         assertEquals("PDF has one label page", 1, PdfText.pageCount(bytes));
         float pageHeight = PdfText.pageHeight(bytes, 1);
-        assertEquals("rendered page height reflects the SNAPSHOT's 25 (page height 175), not the live 50 (350)",
-                EXPECTED_PAGE_HEIGHT, pageHeight, 1.0f);
-        assertTrue("page height must NOT be the buggy live-preset value (350)",
+        assertEquals("rendered page height reflects the SNAPSHOT's 25 mm, not the live 50 mm", EXPECTED_PAGE_HEIGHT,
+                pageHeight, 0.5f);
+        assertTrue("page height must NOT be the buggy live-preset value (50 mm)",
                 Math.abs(pageHeight - BUGGY_PAGE_HEIGHT) > 1.0f);
+        assertEquals("rendered page width is the preset's 50 mm", WIDTH_MM * POINTS_PER_MM, PdfText.pageWidth(bytes, 1),
+                0.5f);
+    }
+
+    @Test
+    public void reprintPrintsTheSnapshotsDataMatrix_notTheLivePresetsCode128() throws Exception {
+        LabelPreset dataMatrix = labelPresetDAO.get(preset.getId()).orElseThrow();
+        dataMatrix.setBarcodeType(BarcodeType.DATAMATRIX);
+        dataMatrix.setSysUserId(TEST_SYS_USER_ID);
+        labelPresetDAO.update(dataMatrix);
+        OrderLabelPersistRequest payload = new OrderLabelPersistRequest();
+        OrderLabelPersistRequest.PersistSampleRow row = new OrderLabelPersistRequest.PersistSampleRow("S1");
+        row.getCells().add(new OrderLabelPersistRequest.PersistCell(preset.getId(), 1));
+        payload.getSampleRows().add(row);
+        orderLabelRequestService.persistRequest(sampleId, Map.of("S1", sampleItemId), payload, TEST_SYS_USER_ID,
+                Map.of("S1", List.of()));
+
+        LabelPreset live = labelPresetDAO.get(preset.getId()).orElseThrow();
+        live.setBarcodeType(BarcodeType.CODE_128);
+        live.setSysUserId(TEST_SYS_USER_ID);
+        labelPresetDAO.update(live);
+
+        byte[] pdf = orderLabelReprintService.renderFromSnapshot(sampleId, preset.getId()).toByteArray();
+        Result decoded = decodePage(pdf, 0, 0.4f);
+
+        assertEquals(BarcodeFormat.DATA_MATRIX, decoded.getBarcodeFormat());
+        assertTrue("the symbol carries the tube's lab number", decoded.getText().startsWith(ACCESSION));
+    }
+
+    @Test
+    public void printingAllLabelsPrintsEachPresetInItsOwnSymbology() throws Exception {
+        LabelPreset dataMatrix = new LabelPreset();
+        dataMatrix.setName(DATAMATRIX_PRESET);
+        dataMatrix.setHeightMm(15);
+        dataMatrix.setWidthMm(40);
+        dataMatrix.setBarcodeType(BarcodeType.DATAMATRIX);
+        dataMatrix.setPrintsPerOrder(false);
+        dataMatrix.setPrintsPerSample(true);
+        dataMatrix.setDefaultPerOrder(0);
+        dataMatrix.setMaxPerOrder(10);
+        dataMatrix.setDefaultPerSample(1);
+        dataMatrix.setMaxPerSample(5);
+        dataMatrix.setIsSystem(false);
+        dataMatrix.setIsActive(true);
+        labelPresetDAO.insert(dataMatrix);
+        OrderLabelPersistRequest payload = new OrderLabelPersistRequest();
+        OrderLabelPersistRequest.PersistSampleRow row = new OrderLabelPersistRequest.PersistSampleRow("S1");
+        row.getCells().add(new OrderLabelPersistRequest.PersistCell(preset.getId(), 1));
+        row.getCells().add(new OrderLabelPersistRequest.PersistCell(dataMatrix.getId(), 1));
+        payload.getSampleRows().add(row);
+        orderLabelRequestService.persistRequest(sampleId, Map.of("S1", sampleItemId), payload, TEST_SYS_USER_ID,
+                Map.of("S1", List.of()));
+
+        byte[] pdf = orderLabelReprintService.renderFromSnapshot(sampleId, null).toByteArray();
+
+        assertEquals(2, PdfText.pageCount(pdf));
+        List<BarcodeFormat> formats = List.of(decodePage(pdf, 0, 1f).getBarcodeFormat(),
+                decodePage(pdf, 1, 0.4f).getBarcodeFormat());
+        assertTrue(formats.toString(),
+                formats.contains(BarcodeFormat.CODE_128) && formats.contains(BarcodeFormat.DATA_MATRIX));
+    }
+
+    private static Result decodePage(byte[] pdf, int pageIndex, float widthShare) throws Exception {
+        BufferedImage page;
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            page = new PDFRenderer(document).renderImageWithDPI(pageIndex, 300, ImageType.GRAY);
+        }
+        BufferedImage part = page.getSubimage(0, 0, Math.round(page.getWidth() * widthShare), page.getHeight());
+        return new MultiFormatReader().decode(
+                new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(part))),
+                Map.of(DecodeHintType.TRY_HARDER, Boolean.TRUE));
     }
 
     private void cleanTestData() {

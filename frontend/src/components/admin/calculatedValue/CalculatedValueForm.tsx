@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React from "react";
 import { useContext, useState, useEffect, useRef } from "react";
 import {
   Form,
@@ -11,7 +11,6 @@ import {
   Toggle,
   Loading,
   Checkbox,
-  ModalWrapper,
   Grid,
   Column,
   Section,
@@ -144,12 +143,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       if (calculations.length > 0) {
         setCalculationList(calculations);
 
-        calculations.forEach((calculation, index) => {
+        calculations.forEach((calculation, _index) => {
           if (calculation.sampleId) {
             sampleList.push(calculation.sampleId);
           }
 
-          calculation.operations.forEach((operation, opeartionIdex) => {
+          calculation.operations.forEach((operation, _operationIndex) => {
             if (operation.sampleId) {
               sampleList.push(operation.sampleId);
             }
@@ -753,7 +752,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                 required
               >
                 <SelectItem text="" value="" />
-                <SelectItem text="Patient Age(Years)" value="AGE" />
+                <SelectItem
+                  text={intl.formatMessage({
+                    id: "testcalculation.label.patientAgeYears",
+                  })}
+                  value="AGE"
+                />
               </Select>
             </Column>
             <Column lg={5}> </Column>
@@ -905,7 +909,9 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                     <div>
                       <Toggle
                         toggled={!!calculation.active}
-                        aria-label="toggle button"
+                        aria-label={intl.formatMessage({
+                          id: "rulebuilder.label.toggleRule",
+                        })}
                         id={index + "_toggle"}
                         labelText={intl.formatMessage({
                           id: "rulebuilder.label.toggleRule",
@@ -916,7 +922,16 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                     <div>&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;</div>
                     <div>
                       <Checkbox
-                        labelText={"Active: " + calculation.active}
+                        labelText={intl.formatMessage(
+                          { id: "rulebuilder.label.activeState" },
+                          {
+                            state: intl.formatMessage({
+                              id: calculation.active
+                                ? "true.label"
+                                : "false.label",
+                            }),
+                          },
+                        )}
                         name="active"
                         id={index + "_active"}
                         checked={!!calculation.active}
@@ -1168,15 +1183,21 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                   >
                                     <SelectItem text="" value="" />
                                     <SelectItem
-                                      text="Test Result"
+                                      text={intl.formatMessage({
+                                        id: "testcalculation.label.testResult",
+                                      })}
                                       value="TEST_RESULT"
                                     />
                                     <SelectItem
-                                      text="Mathematical Function"
+                                      text={intl.formatMessage({
+                                        id: "testcalculation.label.mathFucntion",
+                                      })}
                                       value="MATH_FUNCTION"
                                     />
                                     <SelectItem
-                                      text="Integer"
+                                      text={intl.formatMessage({
+                                        id: "testcalculation.label.integer",
+                                      })}
                                       value="INTEGER"
                                     />
                                     <SelectItem
@@ -1186,7 +1207,9 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                       value="ANSWER"
                                     />
                                     <SelectItem
-                                      text="Patient Attribute"
+                                      text={intl.formatMessage({
+                                        id: "testcalculation.label.patientAttribute",
+                                      })}
                                       value="PATIENT_ATTRIBUTE"
                                     />
                                   </Select>

@@ -16,8 +16,13 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.storage.dao.StorageDeviceDAO;
 import org.openelisglobal.storage.service.LabelManagementService;
 import org.openelisglobal.storage.valueholder.StorageDevice;
+import org.openelisglobal.systemuser.service.SystemUserService;
+import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -34,6 +39,9 @@ public class LabelManagementRestControllerTest extends BaseWebContextSensitiveTe
 
     @Autowired
     private StorageDeviceDAO storageDeviceDAO;
+
+    @Autowired
+    private SystemUserService systemUserService;
 
     private MockMvc mockMvc;
     private ObjectMapper objectMapper;
@@ -142,6 +150,35 @@ public class LabelManagementRestControllerTest extends BaseWebContextSensitiveTe
         Integer count = countRowsInTable("storage_location_print_history");
         assertNotNull("Print history should be recorded", count);
         assertTrue("Print history count should be > 0", count > 0);
+    }
+
+    @Test
+    public void printHistory_ShouldRecordAuthenticatedUserId_WhenSecurityContextPresentWithoutSession()
+            throws Exception {
+        String deviceId = String.valueOf(TEST_STORAGE_DEVICE_ID);
+        SystemUser adminUser = systemUserService.getDataForLoginUser("admin");
+        assertNotNull("Admin SystemUser must exist", adminUser);
+        String expectedUserId = adminUser.getId();
+
+        SecurityContext previousContext = SecurityContextHolder.getContext();
+        try {
+            SecurityContext ctx = SecurityContextHolder.createEmptyContext();
+            ctx.setAuthentication(new UsernamePasswordAuthenticationToken("admin", "pass",
+                    AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
+            SecurityContextHolder.setContext(ctx);
+
+            int beforeCount = countRowsInTableWhere("storage_location_print_history",
+                    "location_id = '" + deviceId + "' AND printed_by = '" + expectedUserId + "'");
+
+            mockMvc.perform(post("/rest/storage/device/" + deviceId + "/print-label")).andExpect(status().isOk());
+
+            int afterCount = countRowsInTableWhere("storage_location_print_history",
+                    "location_id = '" + deviceId + "' AND printed_by = '" + expectedUserId + "'");
+            assertEquals("Print history count should increase by exactly one for SecurityContext user", beforeCount + 1,
+                    afterCount);
+        } finally {
+            SecurityContextHolder.setContext(previousContext);
+        }
     }
 
     @Test

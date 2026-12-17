@@ -1,6 +1,7 @@
 package org.openelisglobal.result.service;
 
 import java.sql.Date;
+import java.util.Collection;
 import java.util.List;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.service.BaseObjectService;
@@ -17,6 +18,15 @@ public interface ResultService extends BaseObjectService<Result, String> {
     void getResultByAnalysisAndAnalyte(Result result, Analysis analysis, TestAnalyte ta);
 
     List<Result> getResultsByAnalysis(Analysis analysis);
+
+    List<String> getReplaceableInstrumentResultIds(String analysisId, Collection<Long> exceptRunIds);
+
+    /**
+     * A copy of the result as stored, to pass to {@code updateAgainst} after
+     * changing the loaded result in place. Take it before the first change: in the
+     * same session the audit's own re-read returns the changed instance.
+     */
+    Result getStoredCopy(String resultId);
 
     List<Result> getResultsForAnalysisIdList(List<String> analysisIdList);
 
