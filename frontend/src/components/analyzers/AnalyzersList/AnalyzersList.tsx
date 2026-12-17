@@ -151,6 +151,9 @@ const AnalyzersList = () => {
     string,
     string
   > | null>(null);
+  const [latestRevisions, setLatestRevisions] = useState<
+    Record<string, { displayName: string; revision: number }>
+  >({});
   const [labUnitNames, setLabUnitNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [setupNotice, setSetupNotice] = useState<AnalyzerSetupNotice | null>(
@@ -363,6 +366,20 @@ const AnalyzersList = () => {
           type.displayName,
         ]),
       );
+      const latest: Record<string, { displayName: string; revision: number }> =
+        {};
+      (data?.types || []).forEach((type) => {
+        if (
+          !latest[type.profileId] ||
+          latest[type.profileId].revision < type.revision
+        ) {
+          latest[type.profileId] = {
+            displayName: type.displayName,
+            revision: type.revision,
+          };
+        }
+      });
+      setLatestRevisions(latest);
       setProfileNames(names);
     }, controller.signal);
     getAnalyzerLabUnits((units) => {
@@ -510,6 +527,22 @@ const AnalyzersList = () => {
               profileRevisionKey(analyzer.profileId, analyzer.profileRevision)
             ]
           : undefined;
+      const newerRevision =
+        !profileName && analyzer.profileId
+          ? latestRevisions[analyzer.profileId]
+          : undefined;
+      const olderRevisionName =
+        newerRevision &&
+        Number(analyzer.profileRevision) < newerRevision.revision
+          ? intl.formatMessage(
+              { id: "analyzer.table.type.olderRevision" },
+              {
+                name: newerRevision.displayName,
+                revision: analyzer.profileRevision,
+                latest: newerRevision.revision,
+              },
+            )
+          : undefined;
 
       return {
         id: analyzer.id || "",
@@ -523,6 +556,7 @@ const AnalyzersList = () => {
             : "-",
         type:
           profileName ||
+          olderRevisionName ||
           (analyzer.profileId
             ? intl.formatMessage({
                 id:

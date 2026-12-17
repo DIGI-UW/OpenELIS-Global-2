@@ -27,6 +27,7 @@ import {
   getAnalyzerLabUnits,
   applyAnalyzerMapping,
   getAnalyzerTypeCatalog,
+  getAnalyzerTypeRevision,
   updateAnalyzer,
 } from "../../../services/analyzerService";
 import { analyzerErrorText } from "../analyzerErrors";
@@ -125,18 +126,42 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     [profileCatalog],
   );
 
+  const [pinnedType, setPinnedType] = useState(null);
+
   const selectedType = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const profileId = candidate?.profileId || params.get("profile");
     const revision = Number(
       candidate?.profileRevision || params.get("revision"),
     );
-    return (
-      (profileCatalog?.types || []).find(
-        (type) => type.profileId === profileId && type.revision === revision,
-      ) || null
+    const listed = (profileCatalog?.types || []).find(
+      (type) => type.profileId === profileId && type.revision === revision,
     );
-  }, [candidate, location.search, profileCatalog]);
+    if (listed) {
+      return listed;
+    }
+    return pinnedType?.profileId === profileId &&
+      Number(pinnedType.revision) === revision
+      ? pinnedType
+      : null;
+  }, [candidate, location.search, pinnedType, profileCatalog]);
+
+  const newerRevision = useMemo(() => {
+    if (!selectedType || selectedType !== pinnedType) {
+      return null;
+    }
+    return (profileCatalog?.types || [])
+      .filter(
+        (type) =>
+          type.profileId === selectedType.profileId &&
+          type.revision > selectedType.revision,
+      )
+      .reduce(
+        (latest, type) =>
+          !latest || type.revision > latest.revision ? type : latest,
+        null,
+      );
+  }, [pinnedType, profileCatalog, selectedType]);
 
   const selectedLabUnits = useMemo(
     () =>
@@ -150,6 +175,41 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     Boolean(candidate?.profileId) &&
     Number.isInteger(Number(candidate?.profileRevision)) &&
     Number(candidate?.profileRevision) >= 1;
+
+  useEffect(() => {
+    if (!profileCatalog || !candidateProfileValid) {
+      return undefined;
+    }
+    const profileId = candidate.profileId;
+    const revision = Number(candidate.profileRevision);
+    const revisions = (profileCatalog.types || []).filter(
+      (type) => type.profileId === profileId,
+    );
+    if (
+      revisions.length === 0 ||
+      revisions.some((type) => type.revision === revision)
+    ) {
+      return undefined;
+    }
+    let current = true;
+    getAnalyzerTypeRevision(profileId, revision, (type) => {
+      if (
+        current &&
+        type?.profileId === profileId &&
+        Number(type.revision) === revision
+      ) {
+        setPinnedType(type);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [
+    candidate?.profileId,
+    candidate?.profileRevision,
+    candidateProfileValid,
+    profileCatalog,
+  ]);
 
   useEffect(() => {
     if (!candidateProfileValid) {
@@ -539,6 +599,21 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                   id: "analyzer.setup.instrument.type.required",
                 })}
               />
+              {newerRevision && (
+                <InlineNotification
+                  kind="info"
+                  lowContrast
+                  hideCloseButton
+                  title={intl.formatMessage(
+                    { id: "analyzer.setup.instrument.olderRevision" },
+                    {
+                      name: selectedType.displayName,
+                      revision: selectedType.revision,
+                      latest: newerRevision.revision,
+                    },
+                  )}
+                />
+              )}
               <TextInput
                 id="analyzer-setup-name"
                 labelText={intl.formatMessage({
