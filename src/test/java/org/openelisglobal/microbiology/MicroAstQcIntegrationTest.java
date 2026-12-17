@@ -78,6 +78,10 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroBreakpointRuleDAO rules;
     @Autowired
+    private MicroBreakpointStandardDAO standards;
+    @Autowired
+    private MicroWhonetBreakpointDAO whonetBreakpoints;
+    @Autowired
     private MicroBreakpointAdminService breakpointAdminService;
     @Autowired
     private MicroAstPanelAssignmentService assignments;
@@ -522,6 +526,54 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
                 qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, "30 mcg", reference.standard().getId()).isPresent());
         assertTrue(qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, "10 mcg", reference.standard().getId()).isEmpty());
         assertTrue(qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, null, reference.standard().getId()).isEmpty());
+    }
+
+    @Test
+    public void aControlMaterialTypedWithATrailingSpaceStillFindsItsRanges() {
+        var padded = benchLot(STRAIN + " ", qcTest.getId());
+        var run = start(isolate("ISO-1"), List.of());
+
+        assertTrue(offered(qc.getView(c.getId(), run.getId(), writer)).contains(padded.getId()));
+        assertTrue(qc.recordControl(run.getId(), request(padded.getId()), writer).passed);
+    }
+
+    @Test
+    public void aLotNamedAfterAStrainFromWhonetsQcTableIsOfferedAndRecords() throws Exception {
+        reference.standard().setAuthority("CLSI");
+        reference.standard().setVersion("2026-" + UUID.randomUUID().toString().substring(0, 8));
+        em.merge(reference.standard());
+        String drugA = reference.antibiotic().getWhonetCode();
+        String drugBCode = antibiotics.get(drugB).orElseThrow().getWhonetCode();
+        String file = "GUIDELINE\tYEAR\tSTRAIN\tREFERENCE_TABLE\tWHONET_ORG_CODE\tANTIBIOTIC\tABX_TEST\t"
+                + "WHONET_ABX_CODE\tMETHOD\tMEDIUM\tMINIMUM\tMAXIMUM\tDATE_ENTERED\tDATE_MODIFIED\tCOMMENTS\r\n"
+                + "CLSI\t2026\tatcc25922\tTable 5A-1\teco\tA\t" + drugA + "_NM\t" + drugA + "\tMIC\tMH\t1\t4\t\t\t\r\n"
+                + "CLSI\t2026\tatcc25922\tTable 5A-1\teco\tB\t" + drugBCode + "_NM\t" + drugBCode
+                + "\tMIC\tMH\t2\t8\t\t\t\r\n";
+        new MicroWhonetQcRangeConfigurationHandler(qcRanges, standards, antibiotics, whonetBreakpoints)
+                .processConfiguration(
+                        new java.io.ByteArrayInputStream(file.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                        "QC_Ranges.txt");
+        var whonetStrain = benchLot("atcc25922", qcTest.getId());
+        var run = start(isolate("ISO-1"), List.of());
+
+        MicroAstQcViewForm view = qc.getView(c.getId(), run.getId(), writer);
+
+        assertTrue(view.qcStrains.contains("atcc25922"));
+        assertTrue(offered(view).contains(whonetStrain.getId()));
+        assertTrue(qc.recordControl(run.getId(), request(whonetStrain.getId()), writer).passed);
+    }
+
+    @Test
+    public void theQcStrainsEndpointListsAStrainOnceWhateverItsRangeCount() throws Exception {
+        String body = mockMvc
+                .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/rest/microbiology/reference/qc-strains"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<String> strains = new com.fasterxml.jackson.databind.ObjectMapper().readValue(body,
+                new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {
+                });
+        assertEquals(1, java.util.Collections.frequency(strains, STRAIN));
     }
 
     @Test
