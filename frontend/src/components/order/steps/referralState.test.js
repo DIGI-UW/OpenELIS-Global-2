@@ -22,6 +22,29 @@ describe("referralState", () => {
     expect(hasReferral(tube())).toBe(false);
   });
 
+  test("a tube with a cancelled referral beside an open one is still referred", () => {
+    expect(
+      hasReferral(
+        tube({
+          referralItems: [
+            { referralStatus: "CANCELLED" },
+            { referralStatus: "REQUESTED" },
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      hasReferral(
+        tube({
+          referralItems: [
+            { referralStatus: "CANCELLED" },
+            { referralStatus: "REJECTED" },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
   test("an order is fully referred only when every tube with a test is referred", () => {
     const referred = tube({ referralItems: [{ referralStatus: "DRAFT" }] });
     const inHouse = tube({ sampleItemId: "502" });
