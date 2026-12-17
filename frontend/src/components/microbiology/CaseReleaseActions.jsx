@@ -11,6 +11,10 @@ import {
 import { returnFocus } from "./returnFocus";
 import { useOnline } from "./OfflineNotice";
 import { serverUnreachable } from "../utils/requestOutcome";
+import ReleaseWithoutAstFields, {
+  astReasonComplete,
+  astReasonPayload,
+} from "./ReleaseWithoutAstFields";
 
 export default function CaseReleaseActions({
   detail,
@@ -27,13 +31,19 @@ export default function CaseReleaseActions({
   const [confirmIncoming, setConfirmIncoming] = useState(false);
   const [confirmUnselected, setConfirmUnselected] = useState(false);
   const [confirmNewer, setConfirmNewer] = useState(false);
+  const [astReasons, setAstReasons] = useState({});
+  const [labs, setLabs] = useState([]);
+  const [labsFailed, setLabsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const shown = current || readiness;
   const pendingIncomingIds = shown?.pendingIncomingIds || [];
   const unselected = shown?.astResultsNotSelected || 0;
   const newerIds = shown?.astNewerAttemptReadingIds || [];
-  const blocked = !readiness || !readiness.finalReleaseReady;
+  const astMissing = shown?.astMissingIsolates || [];
+  const blocked =
+    !readiness ||
+    (!readiness.finalReleaseReady && !readiness.releasableWithReason);
   const finalLabel = detail.amendmentOpen
     ? intl.formatMessage({ id: "microbiology.m6.amendedRelease" })
     : blocked && readiness
@@ -63,7 +73,9 @@ export default function CaseReleaseActions({
   const failureTitle = intl.formatMessage({
     id: serverUnreachable(error?.response)
       ? "microbiology.case.serverUnreachable"
-      : "microbiology.release.failed",
+      : error?.response?.message === "MICROBIOLOGY_AST_NOT_PERFORMED_INVALID"
+        ? "microbiology.release.astNotPerformed.invalid"
+        : "microbiology.release.failed",
   });
 
   const load = () =>
@@ -88,7 +100,21 @@ export default function CaseReleaseActions({
     setConfirmIncoming(false);
     setConfirmUnselected(false);
     setConfirmNewer(false);
+    const missing = readiness?.astMissingIsolates || [];
+    setAstReasons(
+      Object.fromEntries(
+        missing
+          .filter((isolate) => isolate.previous)
+          .map((isolate) => [isolate.id, isolate.previous]),
+      ),
+    );
+    setLabsFailed(false);
     setError(null);
+    if (missing.length > 0)
+      service
+        .getIsolateOptions(detail.id)
+        .then((options) => setLabs(options.referralOrganizations || []))
+        .catch(() => setLabsFailed(true));
     load();
   };
 
@@ -102,6 +128,7 @@ export default function CaseReleaseActions({
         type,
         type === "preliminary" ? [] : pendingIncomingIds,
         type === "preliminary" ? [] : newerIds,
+        type === "preliminary" ? [] : astReasonPayload(astMissing, astReasons),
       );
       await onReleased?.();
       return true;
@@ -176,7 +203,8 @@ export default function CaseReleaseActions({
               !summary ||
               (pendingIncomingIds.length > 0 && !confirmIncoming) ||
               (unselected > 0 && !confirmUnselected) ||
-              (newerIds.length > 0 && !confirmNewer)
+              (newerIds.length > 0 && !confirmNewer) ||
+              !astMissing.every((i) => astReasonComplete(astReasons[i.id]))
             }
             onRequestClose={() => setOpen(false)}
             onSecondarySubmit={() => setOpen(false)}
@@ -192,6 +220,23 @@ export default function CaseReleaseActions({
             ) : (
               <InlineLoading
                 description={intl.formatMessage({ id: "common.loading" })}
+              />
+            )}
+            {astMissing.length > 0 && (
+              <ReleaseWithoutAstFields
+                isolates={astMissing}
+                labs={labs}
+                value={astReasons}
+                onChange={setAstReasons}
+              />
+            )}
+            {labsFailed && (
+              <InlineNotification
+                kind="error"
+                title={intl.formatMessage({
+                  id: "microbiology.case.loadError",
+                })}
+                hideCloseButton
               />
             )}
             {pendingIncomingIds.length > 0 && (
