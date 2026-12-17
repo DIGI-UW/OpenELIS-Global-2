@@ -13,7 +13,8 @@ import {
  * OGC-1754: a result validated and released on its own is signed as a
  * validation of that result, so the Electronic Signature Log names its test
  * and lab number; a Release all clear records every result it releases, so
- * the log counts them. The orders carry White Blood Cells Count (test 13)
+ * the log counts them, or names the one result it released. The orders
+ * carry White Blood Cells Count (test 13)
  * and Red Blood Cells Count (test 14); the patient is male, so 5.2 is in
  * range for both and each result is clear to release either way.
  */
@@ -99,7 +100,8 @@ async function signRelease(page: Page, releaseUrl: string) {
   await expect(modal).toBeHidden({ timeout: LONG_TIMEOUT });
 }
 
-async function subjectInLog(page: Page, accession: string) {
+/** The log's rows for the order, once it lists the expected number. */
+async function rowsInLog(page: Page, accession: string, count: number) {
   const loaded = page.waitForRequest(
     (request) =>
       request.url().includes("/rest/esig/log?") &&
@@ -108,10 +110,40 @@ async function subjectInLog(page: Page, accession: string) {
   await page.goto("/qa/qms/e-signature-log", { timeout: NAV_TIMEOUT });
   await page.getByRole("searchbox", { name: "Search the log" }).fill(accession);
   await loaded;
-  const row = page.getByRole("row").filter({ hasText: accession });
-  await expect(row).toHaveCount(1, { timeout: UI_TIMEOUT });
+  const rows = page.getByRole("row").filter({ hasText: accession });
+  await expect(rows).toHaveCount(count, { timeout: UI_TIMEOUT });
+  return rows;
+}
+
+async function subjectInLog(page: Page, accession: string) {
+  const row = await rowsInLog(page, accession, 1);
   await expect(row.getByRole("cell").nth(2)).toHaveText("Validated & Released");
   return row.getByRole("cell").nth(3);
+}
+
+/** Validate & release of the queue's first row, signed. */
+async function validateFirstRow(page: Page) {
+  const main = page.getByRole("main");
+  await main
+    .getByRole("button", { name: /expand row/i })
+    .first()
+    .click();
+  const panel = main.locator('[data-testid^="validation-review-panel-"]');
+  await expect(panel).toBeVisible({ timeout: UI_TIMEOUT });
+  await panel.getByRole("button", { name: "Validate & release" }).click();
+  await signRelease(page, "/release");
+}
+
+/** Release all clear of the queue, confirmed and signed. */
+async function releaseAllClear(page: Page, accession: string, count: number) {
+  const label = `Release all clear (${count})`;
+  await page.getByRole("main").getByRole("button", { name: label }).click();
+  const confirm = page.getByRole("dialog", {
+    name: "Release all clear results",
+  });
+  await expect(confirm).toContainText(accession, { timeout: UI_TIMEOUT });
+  await confirm.getByRole("button", { name: label }).click();
+  await signRelease(page, "/release-clear");
 }
 
 test.describe.serial("A result validated on its own (OGC-1754)", () => {
@@ -165,15 +197,7 @@ test.describe.serial("A result validated on its own (OGC-1754)", () => {
     await signingOn(page);
 
     await openValidation(page, accession);
-    const main = page.getByRole("main");
-    await main
-      .getByRole("button", { name: /expand row/i })
-      .first()
-      .click();
-    const panel = main.locator('[data-testid^="validation-review-panel-"]');
-    await expect(panel).toBeVisible({ timeout: UI_TIMEOUT });
-    await panel.getByRole("button", { name: "Validate & release" }).click();
-    await signRelease(page, "/release");
+    await validateFirstRow(page);
 
     const subject = await subjectInLog(page, accession);
     await expect(subject).toHaveText(
@@ -190,22 +214,53 @@ test.describe.serial("A result validated on its own (OGC-1754)", () => {
     await signingOn(page);
 
     await openValidation(page, accession);
-    await page
-      .getByRole("main")
-      .getByRole("button", { name: "Release all clear (2)" })
-      .click();
-    const confirm = page.getByRole("dialog", {
-      name: "Release all clear results",
-    });
-    await expect(confirm).toContainText(accession, { timeout: UI_TIMEOUT });
-    await confirm
-      .getByRole("button", { name: "Release all clear (2)" })
-      .click();
-    await signRelease(page, "/release-clear");
+    await releaseAllClear(page, accession, 2);
 
     const subject = await subjectInLog(page, accession);
     await expect(subject).toHaveText(
       `Validation batch: 2 results on ${accession}`,
     );
+  });
+
+  /**
+   * The page signs a Release all clear for its first row. When another page
+   * released that row first, the batch releases only the other result, and
+   * the log names that one rather than the row it was signed for.
+   */
+  test("A Release all clear after another page released its first row names the result it released", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await setSetting(page, "electronicSignatureEnabled", false);
+    const accession = await orderAwaitingValidation(page, "13,14");
+    await signingOn(page);
+
+    await openValidation(page, accession);
+    const other = await page.context().newPage();
+    try {
+      await openValidation(other, accession);
+      await validateFirstRow(other);
+    } finally {
+      await other.close();
+    }
+    await releaseAllClear(page, accession, 2);
+
+    const rows = await rowsInLog(page, accession, 2);
+    const subjects: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      subjects.push(
+        (await rows.nth(i).getByRole("cell").nth(3).textContent()) ?? "",
+      );
+    }
+    const alone = subjects
+      .map((text) => text.match(/^Result validation: (.+) on /)?.[1])
+      .find(Boolean);
+    expect(alone, "the row released on its own is named").toBeTruthy();
+    const batch = subjects.find((text) => text.startsWith("Validation batch"));
+    expect(batch).toMatch(new RegExp(`^Validation batch: .+ on ${accession}$`));
+    expect(batch, "the batch names the result it released").not.toContain(
+      alone!,
+    );
+    expect(batch).not.toContain("2 results");
   });
 });

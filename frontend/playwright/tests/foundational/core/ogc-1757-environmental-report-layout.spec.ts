@@ -88,8 +88,39 @@ async function releaseSigned(page: Page, labNo: string) {
   await reread;
 }
 
-/** An environmental order with one sample and one numeric test, released. */
-async function seedReleasedOrder(page: Page): Promise<Seeded> {
+/** Enters the order's one result on the Results page and signs the save. */
+async function enterResultSigned(page: Page, labNo: string, value: string) {
+  await page.goto(`/Results?accessionNumber=${encodeURIComponent(labNo)}`, {
+    waitUntil: "domcontentloaded",
+    timeout: NAV_TIMEOUT,
+  });
+  const main = page.getByRole("main");
+  const field = main.locator('input[id^="unifiedResultValue-"]');
+  await expect(field).toHaveCount(1, { timeout: NAV_TIMEOUT });
+  await field.fill(value);
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes("/rest/results-entry/analysis/") &&
+      response.request().method() === "POST",
+    { timeout: LONG_TIMEOUT },
+  );
+  await main
+    .getByRole("button", { name: /^save$/i })
+    .first()
+    .click();
+  await sign(page);
+  expect((await saved).status(), "the result is saved").toBe(200);
+  await expect(field).toHaveCount(0, { timeout: LONG_TIMEOUT });
+}
+
+/**
+ * An environmental order with one sample and one numeric test, released. Its
+ * result is entered through the API, or on the Results page under signature.
+ */
+async function seedReleasedOrder(
+  page: Page,
+  { signedEntry = false } = {},
+): Promise<Seeded> {
   await page.goto("/", { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
   const run = suffix();
   const [seeded] = await seedNumericTests(
@@ -172,7 +203,11 @@ async function seedReleasedOrder(page: Page): Promise<Seeded> {
     saved.ok(),
     `order saved: ${saved.status()} ${(await saved.text()).slice(0, 250)}`,
   ).toBeTruthy();
-  await enterResults(page, labNo, "7.25");
+  if (signedEntry) {
+    await enterResultSigned(page, labNo, "7.25");
+  } else {
+    await enterResults(page, labNo, "7.25");
+  }
   await releaseSigned(page, labNo);
   return { labNo, testName: seeded.name, run };
 }
@@ -323,6 +358,41 @@ test.describe("OGC-1757 environmental test results report", () => {
         "the release is signed, so e-signatures are on",
       ).toBe(true);
       await printAndReissue(page, testInfo);
+    } finally {
+      if (!esigWasOn) {
+        await setSetting(page, ESIG, false);
+      }
+    }
+  });
+
+  /**
+   * OGC-1754: Results entry signs each result as its author, so the report
+   * names that person as the Lab Analyst beside the validator who released it.
+   */
+  test("names the analyst who entered the result under signature", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const esigWasOn = await isSettingOn(page, ESIG);
+    if (!esigWasOn) {
+      await setSetting(page, ESIG, true);
+    }
+    try {
+      const order = await seedReleasedOrder(page, { signedEntry: true });
+      const row = await findOrder(page, order.labNo);
+      await row
+        .getByRole("button", { name: /expand/i })
+        .first()
+        .click();
+      const manager = page.locator(".cds--tile", { hasText: "Lab Manager" });
+      await expect(manager).toBeVisible({ timeout: LONG_TIMEOUT });
+      const validator = (await manager.locator("p").nth(1).textContent()) ?? "";
+      expect(validator.trim(), "the validator is named").not.toMatch(/^–?$/);
+      const analyst = page.locator(".cds--tile", { hasText: "Lab Analyst" });
+      await expect(
+        analyst.locator("p").nth(1),
+        "the same user entered the result",
+      ).toHaveText(validator.trim());
     } finally {
       if (!esigWasOn) {
         await setSetting(page, ESIG, false);
