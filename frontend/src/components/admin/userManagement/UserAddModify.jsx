@@ -60,6 +60,13 @@ const SHIPPED_LOGIN_NAME_CHARSET = "a-zàâçéèêëîïôûùüÿñæœ ._@-";
 const LOGIN_NAME_MAX_LENGTH = 30;
 
 /**
+ * The saved notice the last save left up (OGC-1786), with the queue's remove
+ * function. It outlives the form: the notice follows the admin to the user
+ * list, and the save of the next form opened must still take it back.
+ */
+let savedNotice = null;
+
+/**
  * The site's login name characters (OGC-1786) and the pattern the server
  * checks them with on save: its userNameCharset as a case-insensitive
  * character class. A form stricter than the server refused logins the site
@@ -259,19 +266,18 @@ function UserAddModify() {
   const loadedUserFor = useRef(null);
   const reloadUser = useRef(false);
   const savingUser = useRef(false);
-  const savedNotice = useRef(null);
 
   /**
    * The saved notice stays until it is closed (OGC-1786), so the form takes it
    * back itself once it no longer applies: when the next save starts and when
    * the form hides the notices. Left queued, it showed again beside the next
-   * notice and followed the admin to the user list.
+   * notice. It is taken back only through the queue that holds it.
    */
   const dropSavedNotice = () => {
-    if (savedNotice.current != null) {
-      removeNotification?.(savedNotice.current);
-      savedNotice.current = null;
+    if (savedNotice && removeNotification === savedNotice.remove) {
+      removeNotification(savedNotice.id);
     }
+    savedNotice = null;
   };
 
   const hideNotices = () => {
@@ -555,7 +561,7 @@ function UserAddModify() {
     const saved =
       res && responseStatus < 400 && res.forward === SAVED_USER_FORWARD;
     if (saved) {
-      savedNotice.current = addNotification({
+      const savedNoticeId = addNotification({
         title: intl.formatMessage({
           id: "notification.title",
         }),
@@ -571,6 +577,7 @@ function UserAddModify() {
         kind: NotificationKinds.success,
         timeout: 0,
       });
+      savedNotice = { id: savedNoticeId, remove: removeNotification };
       setNotificationVisible(true);
       reloadUser.current = true;
       invalidateServerData();

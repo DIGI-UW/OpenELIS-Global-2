@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.StaleObjectStateException;
 import org.openelisglobal.common.constants.Constants;
@@ -78,6 +79,18 @@ public class SiteInformationController extends BaseController {
     }
 
     private static final String ACCESSION_NUMBER_PREFIX = "Accession number prefix";
+
+    /**
+     * The title of the list each setting page belongs to, by the page's form
+     * action. Only Site Information and Result Configuration titled their setting
+     * pages; every other setting page showed the site's name.
+     */
+    private static final Map<String, String> LIST_TITLE_KEYS = Map.of("NonConformityConfiguration",
+            "nonConformityConfiguration.browse.title", "WorkplanConfiguration", "workplanConfiguration.browse.title",
+            "PrintedReportsConfiguration", "printedReportsConfiguration.browse.title", "SampleEntryConfig",
+            "sample.entry.browse.title", "MenuStatementConfig", "MenuStatementConfig.browse.title",
+            "PatientConfiguration", "patientEntryConfiguration.browse.title", "ValidationConfiguration",
+            "validationconfiguration.browse.title");
     private SiteInformationDomain SITE_IDENTITY_DOMAIN;
     private SiteInformationDomain RESULT_CONFIG_DOMAIN;
 
@@ -158,6 +171,8 @@ public class SiteInformationController extends BaseController {
             } else {
                 request.setAttribute("key", "resultConfiguration.edit.title");
             }
+        } else {
+            request.setAttribute("key", LIST_TITLE_KEYS.get(newForm.getFormAction()));
         }
 
         return findForward(FWD_SUCCESS, newForm);

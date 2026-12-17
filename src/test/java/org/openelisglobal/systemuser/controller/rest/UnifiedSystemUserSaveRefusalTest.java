@@ -127,10 +127,10 @@ public class UnifiedSystemUserSaveRefusalTest extends BaseWebContextSensitiveTes
      * OGC-1786: a stored list of allowed login characters that cannot be read (a
      * range written high to low, put there before the settings page refused it, or
      * by SQL or a configuration file) made every user save answer a bare 500. The
-     * shipped characters apply instead.
+     * built-in default applies instead, as for a missing setting.
      */
     @Test
-    public void anUnreadableLoginCharacterSettingFallsBackToTheShippedCharacters() throws Exception {
+    public void anUnreadableLoginCharacterSettingFallsBackToTheBuiltInDefault() throws Exception {
         List<String> before = jdbcTemplate.queryForList(
                 "SELECT value FROM clinlims.site_information WHERE name = 'userNameCharset'", String.class);
         ensureSiteInformation("userNameCharset", "z-a");

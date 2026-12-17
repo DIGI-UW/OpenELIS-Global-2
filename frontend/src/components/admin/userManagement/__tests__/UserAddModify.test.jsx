@@ -90,6 +90,7 @@ describe("UserAddModify", () => {
   let addNotification;
   let configurationProperties;
   let queue;
+  let routerHistory;
 
   const MockNotices = ({ children }) => (
     <NotificationContext.Provider
@@ -151,6 +152,12 @@ describe("UserAddModify", () => {
                 <Route exact path="/MasterListsPage/userManagement">
                   <div>user list</div>
                 </Route>
+                <Route
+                  render={({ history }) => {
+                    routerHistory = history;
+                    return null;
+                  }}
+                />
               </Notices>
             </ConfigurationContext.Provider>
           </QueryClientProvider>
@@ -682,6 +689,38 @@ describe("UserAddModify", () => {
 
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(savedNotices()).toHaveLength(1));
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(2),
+      );
+
+      expect(savedNotices()).toHaveLength(1);
+    });
+
+    /**
+     * OGC-1786 review round 2: the saved notice follows the admin out of the
+     * form, so the next form's save must take it back too. Kept by one form,
+     * it could not: leaving and saving from a new form showed both.
+     */
+    it("keeps one saved notice when a new form saves after an earlier one (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] }, QueuedNotices);
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(savedNotices()).toHaveLength(1));
+
+      act(() => routerHistory.push("/MasterListsPage/elsewhere"));
+      expect(document.getElementById("login-name")).toBeNull();
+      act(() =>
+        routerHistory.push("/MasterListsPage/userEdit?ID=5-5&startingRecNo=1"),
+      );
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() =>
         expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(2),

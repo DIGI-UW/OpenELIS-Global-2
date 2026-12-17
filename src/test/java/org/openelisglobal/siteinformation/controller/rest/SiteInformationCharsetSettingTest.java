@@ -1,6 +1,7 @@
 package org.openelisglobal.siteinformation.controller.rest;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +12,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.hamcrest.CoreMatchers;
@@ -20,6 +22,7 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.siteinformation.controller.SiteInformationController;
 import org.openelisglobal.siteinformation.controller.SiteInformationMenuController;
@@ -191,6 +194,36 @@ public class SiteInformationCharsetSettingTest extends BaseWebContextSensitiveTe
         assertEquals(200, result.getResponse().getStatus());
         assertEquals("Field Validation Configuration",
                 result.getRequest().getAttribute(IActionConstants.PAGE_TITLE_KEY));
+    }
+
+    /**
+     * A legacy setting page outside Site Information and Result Configuration had
+     * no title, so the browser showed the site's name; it now carries the title of
+     * the list it belongs to.
+     */
+    @Test
+    public void theLegacySettingPageShowsTheTitleOfItsList() throws Exception {
+        MvcResult result = mockMvc.perform(get("/ValidationConfiguration").servletPath("/ValidationConfiguration")
+                .param("ID", settingId).session(session)).andReturn();
+
+        assertEquals(200, result.getResponse().getStatus());
+        assertEquals("Field Validation Configuration",
+                result.getRequest().getAttribute(IActionConstants.PAGE_TITLE_KEY));
+    }
+
+    /**
+     * The legacy list describes each name-character setting through the row's
+     * description key. The seeded rows name keys that no message file defined, so
+     * the list showed the keys themselves.
+     */
+    @Test
+    public void theLegacyListDescribesEachNameCharacterSetting() {
+        for (String key : List.of("siteInfo.validationConfig.firstname", "siteInfo.validationConfig.lastname",
+                "siteInfo.validationConfig.patientid", "siteInfo.validationConfig.username")) {
+            String english = MessageUtil.getMessage(key, Locale.ENGLISH);
+            assertNotEquals(key, english);
+            assertNotEquals(key + " in French", english, MessageUtil.getMessage(key, Locale.FRENCH));
+        }
     }
 
     private org.springframework.test.web.servlet.RequestBuilder save(String value) throws Exception {

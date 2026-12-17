@@ -21,6 +21,7 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
         USERNAME, FIRST_NAME, LAST_NAME, FULL_NAME
     }
 
+    /** The characters allowed when a site has no usable setting of its own. */
     private static final String DEFAULT_REGEX = "0-9a-z .'_@-";
     private static final Set<String> CHARACTER_SETTINGS = Set.of("firstNameCharset", "lastNameCharset",
             "userNameCharset");
@@ -76,8 +77,10 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
      * regular-expression character class such as {@code a-z ._@-}), for messages
      * that tell the user what to type. A setting that is missing, empty or cannot
      * be read as a character class (OGC-1786: a range written high to low such as
-     * {@code z-a} made every user save fail) gives way to the shipped characters,
-     * so the characters named are always the ones checked.
+     * {@code z-a} made every user save fail) gives way to the built-in default,
+     * {@value #DEFAULT_REGEX}, so the characters named are always the ones checked.
+     * That default is what applied to a missing setting before; it is not the list
+     * installs seed (letters with accents, no digits).
      */
     public static String allowedCharacters(NameType nameType) {
         String setting;
