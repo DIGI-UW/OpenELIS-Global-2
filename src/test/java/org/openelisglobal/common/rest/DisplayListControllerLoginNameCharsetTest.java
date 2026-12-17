@@ -45,6 +45,8 @@ public class DisplayListControllerLoginNameCharsetTest extends BaseWebContextSen
 
     private List<String> charsetBefore;
 
+    private Long bannerLocalizationAdded;
+
     @Autowired
     private DataSource dataSource;
 
@@ -74,7 +76,8 @@ public class DisplayListControllerLoginNameCharsetTest extends BaseWebContextSen
 
     /**
      * Puts the setting back as it was found: an earlier test in the suite can
-     * truncate site_information, and then the row this test added is removed again.
+     * truncate site_information, and then the row this test added is removed again,
+     * as is the banner heading row when this test added it.
      */
     @After
     public void tearDown() {
@@ -82,6 +85,9 @@ public class DisplayListControllerLoginNameCharsetTest extends BaseWebContextSen
             jdbc.update("DELETE FROM clinlims.site_information WHERE name = 'userNameCharset'");
         } else {
             setUserNameCharset(charsetBefore.get(0));
+        }
+        if (bannerLocalizationAdded != null) {
+            jdbc.update("DELETE FROM clinlims.localization WHERE id = ?", bannerLocalizationAdded);
         }
         if (controllerContext != null) {
             controllerContext.close();
@@ -103,6 +109,18 @@ public class DisplayListControllerLoginNameCharsetTest extends BaseWebContextSen
     }
 
     /**
+     * A stored list that cannot be read (a range written high to low) is not what
+     * the server checks: it applies its own default list, and the browser is told
+     * that list.
+     */
+    @Test
+    public void anUnreadableSettingSendsTheCharactersTheServerApplies() throws Exception {
+        setUserNameCharset("z-a");
+
+        assertEquals("0-9a-z .'_@-", configs().get(DisplayListController.USER_NAME_CHARSET));
+    }
+
+    /**
      * The endpoint also returns the banner heading by its localization id; an
      * earlier test in the suite can leave that row missing, so it is put back.
      */
@@ -118,6 +136,7 @@ public class DisplayListControllerLoginNameCharsetTest extends BaseWebContextSen
         }
         jdbc.update("INSERT INTO clinlims.localization (id, description, lastupdated) VALUES (?, ?, NOW())",
                 Long.valueOf(id), "banner heading");
+        bannerLocalizationAdded = Long.valueOf(id);
     }
 
     private void setUserNameCharset(String value) {

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
@@ -20,6 +20,7 @@ import {
   NotificationContext,
   ConfigurationContext,
 } from "../../../layout/Layout";
+import { useNotificationList } from "../../../layout/notificationList";
 import UserAddModify from "../UserAddModify";
 
 vi.mock("../../../utils/Utils", async () => {
@@ -88,8 +89,45 @@ describe("UserAddModify", () => {
   let assign;
   let addNotification;
   let configurationProperties;
+  let queue;
 
-  const renderAt = (path, client = createQueryClient(), locale = "en") =>
+  const MockNotices = ({ children }) => (
+    <NotificationContext.Provider
+      value={{
+        notificationVisible: false,
+        setNotificationVisible: vi.fn(),
+        addNotification,
+        removeNotification: vi.fn(),
+      }}
+    >
+      {children}
+    </NotificationContext.Provider>
+  );
+
+  /** The page's own notification queue, for checks on what stays queued. */
+  const QueuedNotices = ({ children }) => {
+    const list = useNotificationList();
+    const [visible, setVisible] = useState(false);
+    queue = list;
+    return (
+      <NotificationContext.Provider
+        value={{
+          ...list,
+          notificationVisible: visible,
+          setNotificationVisible: setVisible,
+        }}
+      >
+        {children}
+      </NotificationContext.Provider>
+    );
+  };
+
+  const renderAt = (
+    path,
+    client = createQueryClient(),
+    locale = "en",
+    Notices = MockNotices,
+  ) =>
     render(
       <MemoryRouter initialEntries={[path]}>
         <IntlProvider
@@ -103,13 +141,7 @@ describe("UserAddModify", () => {
                 configurationProperties,
               }}
             >
-              <NotificationContext.Provider
-                value={{
-                  notificationVisible: false,
-                  setNotificationVisible: vi.fn(),
-                  addNotification,
-                }}
-              >
+              <Notices>
                 <Route path="/MasterListsPage/userManagement/:ID?">
                   <UserAddModify />
                 </Route>
@@ -119,21 +151,26 @@ describe("UserAddModify", () => {
                 <Route exact path="/MasterListsPage/userManagement">
                   <div>user list</div>
                 </Route>
-              </NotificationContext.Provider>
+              </Notices>
             </ConfigurationContext.Provider>
           </QueryClientProvider>
         </IntlProvider>
       </MemoryRouter>,
     );
 
-  const renderExisting = (loginName, grants) => {
+  const renderExisting = (loginName, grants, Notices = MockNotices) => {
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url.startsWith("/rest/UnifiedSystemUser"))
         return callback(user(loginName, grants));
       if (url.startsWith("/rest/users")) return callback([]);
       return callback(undefined);
     });
-    return renderAt("/MasterListsPage/userEdit?ID=5-5&startingRecNo=1");
+    return renderAt(
+      "/MasterListsPage/userEdit?ID=5-5&startingRecNo=1",
+      createQueryClient(),
+      "en",
+      Notices,
+    );
   };
 
   beforeEach(() => {
@@ -557,11 +594,31 @@ describe("UserAddModify", () => {
       ).toBeVisible();
     });
 
-    it("falls back to the shipped characters when the site setting is not a pattern (OGC-1786)", async () => {
+    /**
+     * OGC-1786 review: Java reads an escaped character such as \_ in the
+     * site setting; the browser's unicode mode refuses it, and the form used
+     * to apply and name the shipped characters instead of the site's.
+     */
+    it("applies a site setting with an escaped character as the server does (OGC-1786)", async () => {
+      configurationProperties = { USER_NAME_CHARSET: "a-z0-9 .\\_@-" };
+      await openWithLogin();
+
+      expect(
+        screen.getByText(helper(0, "a-z 0-9 . _ @ - and spaces")),
+      ).toBeVisible();
+      await userEvent.type(loginName(), "lab_user1");
+      expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
+
+      await userEvent.clear(loginName());
+      await userEvent.type(loginName(), "lab#user");
+      expect(loginName()).toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("leaves a site setting the browser cannot read to the server (OGC-1786)", async () => {
       configurationProperties = { USER_NAME_CHARSET: "z-a" };
       await openWithLogin();
 
-      expect(screen.getByText(helper(0, SHIPPED_ALLOWED))).toBeVisible();
+      expect(screen.getByText(helper(0, "z-a"))).toBeVisible();
       await userEvent.type(loginName(), "Amina Kato");
       expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
     });
@@ -606,6 +663,49 @@ describe("UserAddModify", () => {
   });
 
   describe("save", () => {
+    const savedNotices = () =>
+      queue.notifications.filter((notice) => notice.kind === "success");
+
+    /**
+     * OGC-1786 review: the saved notice stays until it is closed, so it stayed
+     * queued after the dialog hid; a second save showed both, and they
+     * followed the admin to the user list.
+     */
+    it("keeps one saved notice when the admin saves twice (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] }, QueuedNotices);
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(savedNotices()).toHaveLength(1));
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(2),
+      );
+
+      expect(savedNotices()).toHaveLength(1);
+    });
+
+    it("takes the saved notice back when the form hides the notices (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] }, QueuedNotices);
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(savedNotices()).toHaveLength(1));
+
+      await userEvent.type(document.getElementById("login-name"), "x");
+
+      expect(savedNotices()).toHaveLength(0);
+    });
+
     const save = async () => {
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(addNotification).toHaveBeenCalled());

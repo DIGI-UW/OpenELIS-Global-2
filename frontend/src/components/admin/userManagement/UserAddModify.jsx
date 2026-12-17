@@ -63,33 +63,40 @@ const LOGIN_NAME_MAX_LENGTH = 30;
  * The site's login name characters (OGC-1786) and the pattern the server
  * checks them with on save: its userNameCharset as a case-insensitive
  * character class. A form stricter than the server refused logins the site
- * allows (digits, for one) and marked stored ones such as qa_recept invalid. A
- * setting the browser cannot read as a pattern falls back to the shipped one;
- * the server's refusal still names the site's own.
+ * allows (digits, for one) and marked stored ones such as qa_recept invalid.
+ * The site's setting is always the one named; one the browser cannot read
+ * gets no pattern, so the server alone checks it on save.
  */
-const loginNameRule = (siteCharset) => {
-  const sitePattern = siteCharset ? charsetPattern(siteCharset) : null;
-  return sitePattern
-    ? { charset: siteCharset, pattern: sitePattern }
+const loginNameRule = (siteCharset) =>
+  siteCharset
+    ? { charset: siteCharset, pattern: charsetPattern(siteCharset) }
     : {
         charset: SHIPPED_LOGIN_NAME_CHARSET,
         pattern: charsetPattern(SHIPPED_LOGIN_NAME_CHARSET),
       };
-};
 
-/** A character class as a whole-value pattern, or null if it is not one. */
-const charsetPattern = (charset) => {
+const compiledOrNull = (source, flags) => {
   try {
-    return new RegExp(`^[${charset}]+$`, "iu");
+    return new RegExp(source, flags);
   } catch {
     return null;
   }
 };
 
 /**
+ * A character class as a whole-value pattern, or null if the browser cannot
+ * read it. Unicode mode refuses escapes Java reads (\_ for one), so the class
+ * is read without it when it must be.
+ */
+const charsetPattern = (charset) =>
+  compiledOrNull(`^[${charset}]+$`, "iu") ??
+  compiledOrNull(`^[${charset}]+$`, "i");
+
+/**
  * The allowed characters as a reader sees them: ranges and runs of letters
- * kept together, each other character on its own, and whether a space is
- * allowed, since a space does not show in a list.
+ * kept together, each other character on its own (an escaped one without its
+ * backslash), and whether a space is allowed, since a space does not show in a
+ * list.
  */
 const describeLoginNameCharset = (charset) => {
   const chars = Array.from(charset);
@@ -104,7 +111,11 @@ const describeLoginNameCharset = (charset) => {
   };
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i];
-    if (chars[i + 1] === "-" && i + 2 < chars.length) {
+    if (c === "\\" && i + 1 < chars.length) {
+      endLetters();
+      parts.push(chars[i + 1]);
+      i += 1;
+    } else if (chars[i + 1] === "-" && i + 2 < chars.length) {
       endLetters();
       parts.push(`${c}-${chars[i + 2]}`);
       i += 2;
@@ -134,7 +145,7 @@ const loginNameProblem = (loginName, rule) => {
       values: { count: value.length, max: LOGIN_NAME_MAX_LENGTH },
     };
   }
-  if (!rule.pattern.test(value)) {
+  if (rule.pattern && !rule.pattern.test(value)) {
     return {
       id: "systemuser.loginName.charset",
       values: { allowed: rule.allowed },
@@ -167,8 +178,12 @@ const toggleEveryLabUnitRole = (selectedRoles, roleIds) => {
 };
 
 function UserAddModify() {
-  const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+  const {
+    notificationVisible,
+    setNotificationVisible,
+    addNotification,
+    removeNotification,
+  } = useContext(NotificationContext);
   const { configurationProperties } = useContext(ConfigurationContext);
 
   const componentMounted = useRef(false);
@@ -244,6 +259,25 @@ function UserAddModify() {
   const loadedUserFor = useRef(null);
   const reloadUser = useRef(false);
   const savingUser = useRef(false);
+  const savedNotice = useRef(null);
+
+  /**
+   * The saved notice stays until it is closed (OGC-1786), so the form takes it
+   * back itself once it no longer applies: when the next save starts and when
+   * the form hides the notices. Left queued, it showed again beside the next
+   * notice and followed the admin to the user list.
+   */
+  const dropSavedNotice = () => {
+    if (savedNotice.current != null) {
+      removeNotification?.(savedNotice.current);
+      savedNotice.current = null;
+    }
+  };
+
+  const hideNotices = () => {
+    dropSavedNotice();
+    setNotificationVisible(false);
+  };
 
   // The form is seeded once per user from a read made after mount (never from
   // the cached copy of an earlier visit) and again after a save. Every other
@@ -498,6 +532,7 @@ function UserAddModify() {
       return;
     }
     savingUser.current = true;
+    dropSavedNotice();
     setIsLoading(true);
     const savedLoginName = (userDataPost?.userLoginName || "").trim();
     postToOpenElisServerJsonResponse(
@@ -520,7 +555,7 @@ function UserAddModify() {
     const saved =
       res && responseStatus < 400 && res.forward === SAVED_USER_FORWARD;
     if (saved) {
-      addNotification({
+      savedNotice.current = addNotification({
         title: intl.formatMessage({
           id: "notification.title",
         }),
@@ -582,7 +617,7 @@ function UserAddModify() {
       setSaveButton(true);
       setValidation((prev) => ({ ...prev, loginName: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setSaveButton(false);
       setValidation((prev) => ({ ...prev, loginName: true }));
       setUserDataPost((prevUserDataPost) => ({
@@ -627,7 +662,7 @@ function UserAddModify() {
       setSaveButton(true);
       setValidation((prev) => ({ ...prev, password: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setSaveButton(false);
       setValidation((prev) => ({ ...prev, password: true }));
       setUserDataPost((prevUserDataPost) => ({
@@ -664,7 +699,7 @@ function UserAddModify() {
       setSaveButton(true);
       setValidation((prev) => ({ ...prev, password2: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setSaveButton(false);
       setValidation((prev) => ({ ...prev, password2: true }));
       setUserDataPost((prevUserDataPost) => ({
@@ -697,7 +732,7 @@ function UserAddModify() {
       setSaveButton(true);
       setValidation((prev) => ({ ...prev, firstName: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setSaveButton(false);
       setValidation((prev) => ({ ...prev, firstName: true }));
       setUserDataPost((prevUserDataPost) => ({
@@ -730,7 +765,7 @@ function UserAddModify() {
       setSaveButton(true);
       setValidation((prev) => ({ ...prev, secondName: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setUserDataPost((prevUserDataPost) => ({
         ...prevUserDataPost,
         userLastName: value,

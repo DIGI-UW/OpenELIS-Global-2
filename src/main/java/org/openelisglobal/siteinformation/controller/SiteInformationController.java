@@ -5,11 +5,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.lang.reflect.InvocationTargetException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.StaleObjectStateException;
+import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.controller.BaseController;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.services.DisplayListService;
@@ -30,6 +33,7 @@ import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.validator.SiteInformationFormValidator;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.siteinformation.valueholder.SiteInformationDomain;
+import org.openelisglobal.validation.constraintvalidator.NameValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindingResult;
@@ -103,6 +107,7 @@ public class SiteInformationController extends BaseController {
         // not checked at this stage)
         SiteInformationForm newForm = resetSessionFormToType(oldForm, SiteInformationForm.class);
         setupFormForRequest(newForm, request);
+        addFlashMsgsToRequest(request);
 
         String id = request.getParameter(ID);
 
@@ -235,6 +240,7 @@ public class SiteInformationController extends BaseController {
         formValidator.validate(form, result);
         if (result.hasErrors()) {
             saveErrors(result);
+            redirectAttributes.addFlashAttribute(Constants.REQUEST_ERRORS, result);
             return findForward(FWD_FAIL_INSERT, form);
         }
         String forward;
@@ -262,6 +268,9 @@ public class SiteInformationController extends BaseController {
             redirectAttributes.addFlashAttribute(FWD_SUCCESS, true);
             // signal to remove form from session
             status.setComplete();
+        } else if (FWD_FAIL_INSERT.equals(forward)) {
+            redirectAttributes.addFlashAttribute(Constants.REQUEST_ERRORS,
+                    request.getAttribute(Constants.REQUEST_ERRORS));
         }
         return findForward(forward, form);
     }
@@ -351,6 +360,14 @@ public class SiteInformationController extends BaseController {
     private boolean isValid(HttpServletRequest request, String name, String value, Errors errors) {
         if (GenericValidator.isBlankOrNull(name)) {
             errors.reject("error.SiteInformation.name.required");
+            saveErrors(errors);
+
+            return false;
+        }
+
+        if (NameValidator.isCharacterListSetting(name) && !NameValidator.isReadableCharacterList(value)) {
+            errors.reject("error.SiteInformation.charset.unreadable", new Object[] { value == null ? "" : value },
+                    "error.SiteInformation.charset.unreadable");
             saveErrors(errors);
 
             return false;
@@ -473,8 +490,7 @@ public class SiteInformationController extends BaseController {
             String url = pathNoSuffix + "Menu";
             return "redirect:" + url;
         } else if (FWD_FAIL_INSERT.equals(forward)) {
-            String url = pathNoSuffix;
-            return "redirect:" + url;
+            return "redirect:" + pathNoSuffix + settingQuery();
         } else if (FWD_CANCEL.equals(forward)) {
             String prefix = "Cancel";
             String url = pathNoSuffix.substring(pathNoSuffix.indexOf(prefix) + prefix.length()) + "Menu";
@@ -482,6 +498,16 @@ public class SiteInformationController extends BaseController {
         } else {
             return "PageNotFound";
         }
+    }
+
+    /**
+     * The query that reopens the setting a refused save was for. The refusal used
+     * to redirect to the page with no setting, so the admin saw an empty form and
+     * not the reason, which the redirect now carries as a flash attribute.
+     */
+    private String settingQuery() {
+        String id = request.getParameter(ID);
+        return GenericValidator.isBlankOrNull(id) ? "" : "?" + ID + "=" + URLEncoder.encode(id, StandardCharsets.UTF_8);
     }
 
     @Override

@@ -23,6 +23,7 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.validation.constraintvalidator.NameValidator;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -120,6 +121,42 @@ public class UnifiedSystemUserSaveRefusalTest extends BaseWebContextSensitiveTes
                 jdbcTemplate.queryForObject(
                         "SELECT count(*) FROM clinlims.system_user WHERE first_name = 'Jane' AND last_name = 'Roe'",
                         Integer.class));
+    }
+
+    /**
+     * OGC-1786: a stored list of allowed login characters that cannot be read (a
+     * range written high to low, put there before the settings page refused it, or
+     * by SQL or a configuration file) made every user save answer a bare 500. The
+     * shipped characters apply instead.
+     */
+    @Test
+    public void anUnreadableLoginCharacterSettingFallsBackToTheShippedCharacters() throws Exception {
+        List<String> before = jdbcTemplate.queryForList(
+                "SELECT value FROM clinlims.site_information WHERE name = 'userNameCharset'", String.class);
+        ensureSiteInformation("userNameCharset", "z-a");
+        jdbcTemplate.update("UPDATE clinlims.site_information SET value = 'z-a' WHERE name = 'userNameCharset'");
+        new NameValidator().refreshConfiguration();
+        try {
+            mockMvc.perform(post("/rest/UnifiedSystemUser").session(session).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(newUser("jzeta", "Jane", "Zeta"))))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/rest/UnifiedSystemUser").session(session).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(newUser("<b>x", "Jane", "Roe"))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorKey").value("errors.loginName.charset"))
+                    .andExpect(jsonPath("$.error").value(CoreMatchers.containsString("0-9a-z")));
+        } finally {
+            if (before.isEmpty()) {
+                jdbcTemplate.update("DELETE FROM clinlims.site_information WHERE name = 'userNameCharset'");
+            } else {
+                jdbcTemplate.update("UPDATE clinlims.site_information SET value = ? WHERE name = 'userNameCharset'",
+                        before.get(0));
+            }
+            new NameValidator().refreshConfiguration();
+        }
+
+        assertEquals(Integer.valueOf(1), jdbcTemplate
+                .queryForObject("SELECT count(*) FROM clinlims.login_user WHERE login_name = 'jzeta'", Integer.class));
     }
 
     @Test
