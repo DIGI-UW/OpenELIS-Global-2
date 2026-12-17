@@ -49,6 +49,10 @@ vi.mock("../esignature/ESignatureButton", () => ({
   },
 }));
 
+vi.mock("../common/textMacro/TextMacroService", () => ({
+  getTextMacros: vi.fn(),
+}));
+
 vi.mock("../nonconform/common/InlineNceForm", () => ({
   default: ({ onSubmitSuccess, onClose, resultRow }) => (
     <div data-testid="mock-nce-form">
@@ -71,6 +75,8 @@ import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
 } from "../utils/Utils";
+import { getTextMacros } from "../common/textMacro/TextMacroService";
+import userEvent from "@testing-library/user-event";
 
 const row = (overrides = {}) => ({
   id: 0,
@@ -946,5 +952,95 @@ describe("ValidationReviewPanel: an order taken without a patient (OGC-1239)", (
     renderPanel(row({ patientName: "Doe, Jane" }));
 
     expect(screen.queryByTestId("no-patient-tag")).not.toBeInTheDocument();
+  });
+});
+
+describe("ValidationReviewPanel phrases (OGC-1684)", () => {
+  beforeEach(() => {
+    postToOpenElisServerJsonResponse.mockReset();
+    getTextMacros.mockReset();
+    getTextMacros.mockImplementation((context) =>
+      Promise.resolve(
+        {
+          VALIDATION_NOTE: [
+            {
+              id: "rev",
+              code: ".rev",
+              expansionText: "Reviewed against the previous result.",
+              category: "VALIDATION_NOTES",
+            },
+          ],
+          VALIDATION_RETEST_NOTE: [
+            {
+              id: "dil",
+              code: ".dil",
+              expansionText: "Repeat with a fresh dilution.",
+              category: "VALIDATION_NOTES",
+            },
+          ],
+          VALIDATION_MODIFY_REASON: [
+            {
+              id: "tx",
+              code: ".tx",
+              expansionText: "Transcription error corrected.",
+              category: "JUSTIFICATION",
+            },
+          ],
+        }[context] || [],
+      ),
+    );
+  });
+
+  it("offers validation phrases in the note, bench phrases for a retest and reasons for a change", async () => {
+    const user = userEvent.setup();
+    renderPanel(row());
+
+    expect(screen.getByText("Type . for phrases")).toBeInTheDocument();
+    await user.click(
+      screen.getByTestId("review-note-composer").querySelector("textarea"),
+    );
+    expect(getTextMacros).toHaveBeenLastCalledWith(
+      "VALIDATION_NOTE",
+      expect.any(AbortSignal),
+    );
+
+    await user.click(screen.getByTestId("review-retest"));
+    await user.click(screen.getByLabelText("Note for the bench"));
+    expect(getTextMacros).toHaveBeenLastCalledWith(
+      "VALIDATION_RETEST_NOTE",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("a required reason for a change is satisfied by an inserted phrase, and the text is what is sent", async () => {
+    const user = userEvent.setup();
+    renderPanel(row(), {
+      configurationProperties: { notesRequiredForModifyResults: "true" },
+    });
+
+    fireEvent.click(screen.getByTestId("review-modify"));
+    const save = screen.getByTestId("review-save-modification");
+    fireEvent.change(screen.getByLabelText("New result"), {
+      target: { value: "16" },
+    });
+    expect(save).toBeDisabled();
+
+    const reason = screen.getByLabelText("Reason for modification");
+    await user.click(reason);
+    await user.type(reason, ".tx");
+    expect(
+      await screen.findByRole("group", { name: "Justification" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+
+    expect(reason).toHaveValue("Transcription error corrected.");
+    expect(save).not.toBeDisabled();
+    fireEvent.click(save);
+    const payload = JSON.parse(lastPost()[1]);
+    expect(payload.note).toBe("Transcription error corrected.");
+    expect(getTextMacros).toHaveBeenLastCalledWith(
+      "VALIDATION_MODIFY_REASON",
+      expect.any(AbortSignal),
+    );
   });
 });

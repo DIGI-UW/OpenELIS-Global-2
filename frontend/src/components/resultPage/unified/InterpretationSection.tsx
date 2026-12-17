@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Tag, TextArea } from "@carbon/react";
+import { Tag } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ReferenceSection from "./ReferenceSection";
+import MacroTextArea from "../../common/textMacro/MacroTextArea";
 import { DictionaryOption } from "./PolymorphicResultCell";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import {
@@ -162,8 +163,9 @@ const InterpretationSection: React.FC<InterpretationSectionProps> = ({
           </div>
         )}
         <div className="unifiedInterpretationText">
-          <TextArea
+          <MacroTextArea
             id={`interpretation-${testId}-${componentId || "primary"}`}
+            context="RESULT_INTERPRETATION"
             labelText={intl.formatMessage({
               id: "label.results.interpretation.freeText",
             })}

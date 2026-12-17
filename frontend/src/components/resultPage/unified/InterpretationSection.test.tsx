@@ -1,11 +1,16 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../languages/en.json";
+import { getTextMacros } from "../../common/textMacro/TextMacroService";
 
 vi.mock("../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
+}));
+vi.mock("../../common/textMacro/TextMacroService", () => ({
+  getTextMacros: vi.fn(),
 }));
 // eslint-disable-next-line import/first
 import { getFromOpenElisServer } from "../../utils/Utils";
@@ -293,5 +298,48 @@ describe("InterpretationSection on a select-list result", () => {
 
     const bucketBtn = await screen.findByTestId("bucket-1958");
     expect(bucketBtn).toHaveClass("unifiedBucket--applied");
+  });
+});
+
+describe("InterpretationSection phrases", () => {
+  it("offers interpretation phrases in the free-text interpretation", async () => {
+    getMock.mockReset();
+    getMock.mockImplementation((_url: string, cb: (body: unknown) => void) =>
+      cb([]),
+    );
+    const macros = getTextMacros as ReturnType<typeof vi.fn>;
+    macros.mockReset();
+    macros.mockResolvedValue([
+      {
+        id: "rpt",
+        code: ".rpt",
+        expansionText: "Repeated and confirmed.",
+        category: "RESULT_NOTES",
+      },
+    ]);
+    const onDraftChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <InterpretationSection
+          testId="7"
+          componentId="A"
+          draft=""
+          onDraftChange={onDraftChange}
+          editable
+          openOverride={true}
+          onToggle={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+
+    const field = screen.getByLabelText("Interpretation (free text)");
+    expect(screen.getByText("Type . for phrases")).toBeInTheDocument();
+    await user.click(field);
+
+    expect(macros).toHaveBeenCalledWith(
+      "RESULT_INTERPRETATION",
+      expect.any(AbortSignal),
+    );
   });
 });

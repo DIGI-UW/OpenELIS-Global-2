@@ -7,9 +7,9 @@ import {
   Select,
   SelectItem,
   Tag,
-  TextArea,
   TextInput,
 } from "@carbon/react";
+import MacroTextArea from "../common/textMacro/MacroTextArea";
 import { WarningAltFilled } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ESignatureButton, {
@@ -650,8 +650,15 @@ const ValidationReviewPanel = ({
         )}
 
         <div className="unifiedNoteComposer" data-testid="review-note-composer">
-          <TextArea
+          <MacroTextArea
             id={`review-note-${row.id}`}
+            context={
+              modifying
+                ? "VALIDATION_MODIFY_REASON"
+                : retesting
+                  ? "VALIDATION_RETEST_NOTE"
+                  : "VALIDATION_NOTE"
+            }
             labelText={intl.formatMessage({
               id: modifying
                 ? "label.validation.review.modify.reason"

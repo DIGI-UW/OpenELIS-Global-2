@@ -3,7 +3,7 @@ vi.mock("./TextMacroService", () => ({
 }));
 
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { Modal } from "@carbon/react";
@@ -28,14 +28,18 @@ const macros = [
   },
 ];
 
-const renderField = ({ initialValue = "", maxLength } = {}) => {
+const renderField = ({
+  initialValue = "",
+  maxLength,
+  context = "MICROBIOLOGY_CULTURE_READING",
+} = {}) => {
   const Harness = () => {
     const [value, setValue] = React.useState(initialValue);
     return (
       <MacroTextArea
         id="reading-note"
         labelText="Reading note"
-        context="MICROBIOLOGY_CULTURE_READING"
+        context={context}
         maxLength={maxLength}
         value={value}
         onChange={(event) => setValue(event.target.value)}
@@ -92,8 +96,9 @@ describe("MacroTextArea", () => {
     const field = screen.getByLabelText("Reading note");
     await user.click(field);
     await user.type(field, ".ng");
-    const option = await screen.findByRole("option", {
-      name: /\.ng24.*No growth.*Culture/,
+    const group = await screen.findByRole("group", { name: "Culture" });
+    const option = within(group).getByRole("option", {
+      name: /\.ng24.*No growth/,
     });
     expect(option).toBeInTheDocument();
     expect(field).toHaveAttribute(
@@ -119,9 +124,10 @@ describe("MacroTextArea", () => {
     const field = screen.getByLabelText("Reading note");
     await user.click(field);
     await user.type(field, ".gp");
+    const gramStain = await screen.findByRole("group", { name: "Gram stain" });
     await user.click(
-      await screen.findByRole("option", {
-        name: /\.gpc.*Gram-positive cocci.*Gram stain/,
+      within(gramStain).getByRole("option", {
+        name: /\.gpc.*Gram-positive cocci/,
       }),
     );
 
@@ -195,5 +201,233 @@ describe("MacroTextArea", () => {
         ".gpc was not inserted because the text would be longer than this field allows.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("tells the user to type a period for phrases", () => {
+    renderField();
+
+    expect(screen.getByText("Type . for phrases")).toBeInTheDocument();
+  });
+
+  it("lists phrases under a heading per category, with its helper text and no tooltip", async () => {
+    getTextMacros.mockResolvedValue([
+      {
+        id: "rpt",
+        code: ".rpt",
+        expansionText: "Repeated and confirmed.",
+        category: "RESULT_NOTES",
+      },
+      {
+        id: "dil",
+        code: ".dil",
+        expansionText: "Result from a diluted sample.",
+        category: "RESULT_NOTES",
+      },
+      {
+        id: "haem",
+        code: ".haem",
+        expansionText: "Haemolysed sample, interpret with caution.",
+        category: "SAMPLE_QUALITY",
+      },
+    ]);
+    const user = userEvent.setup();
+    renderField({ context: "RESULT_NOTE" });
+
+    const field = screen.getByLabelText("Reading note");
+    await user.click(field);
+    await user.type(field, ".");
+
+    const groups = await screen.findAllByRole("group");
+    expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
+      "Result notes",
+      "Sample quality",
+    ]);
+    expect(
+      within(groups[0])
+        .getAllByRole("option")
+        .map((option) => option.id),
+    ).toEqual([
+      "reading-note-macro-options-rpt",
+      "reading-note-macro-options-dil",
+    ]);
+    expect(
+      within(groups[0]).getByText(
+        "Notes on a result: repeats, dilutions, and checks done.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(groups[1]).getByText(
+        "The state of the sample and how it limits the result.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      document.querySelector(".text-macro-field__popover [title]"),
+    ).toBeNull();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("moves through the list in the order the headings show it", async () => {
+    getTextMacros.mockResolvedValue([
+      { id: "a", code: ".a1", expansionText: "Alpha", category: "CULTURE" },
+      { id: "b", code: ".b1", expansionText: "Beta", category: "GRAM_STAIN" },
+      { id: "c", code: ".c1", expansionText: "Gamma", category: "CULTURE" },
+    ]);
+    const user = userEvent.setup();
+    renderField();
+
+    const field = screen.getByLabelText("Reading note");
+    await user.click(field);
+    await user.type(field, ".");
+    const culture = await screen.findByRole("group", { name: "Culture" });
+    expect(
+      within(culture)
+        .getAllByRole("option")
+        .map((option) => option.id),
+    ).toEqual(["reading-note-macro-options-a", "reading-note-macro-options-c"]);
+
+    await user.keyboard("{ArrowDown}");
+    expect(field).toHaveAttribute(
+      "aria-activedescendant",
+      "reading-note-macro-options-c",
+    );
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(field).toHaveValue("Beta");
+  });
+
+  it("opens the list for a code two of the field's categories share instead of expanding it", async () => {
+    getTextMacros.mockResolvedValue([
+      {
+        id: "rc-result",
+        code: ".rc",
+        expansionText: "Repeated and confirmed.",
+        category: "RESULT_NOTES",
+      },
+      {
+        id: "rc-report",
+        code: ".rc",
+        expansionText: "Recollection recommended.",
+        category: "REPORTING",
+      },
+      {
+        id: "rcx",
+        code: ".rcx",
+        expansionText: "Recheck after calibration.",
+        category: "RESULT_NOTES",
+      },
+    ]);
+    const user = userEvent.setup();
+    renderField({ context: "RESULT_NOTE" });
+
+    const field = screen.getByLabelText("Reading note");
+    await user.click(field);
+    await user.type(field, ".rc ");
+
+    expect(field).toHaveValue(".rc");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.id)).toEqual([
+      "reading-note-macro-options-rc-result",
+      "reading-note-macro-options-rc-report",
+    ]);
+    expect(
+      screen.getByText("2 phrases use .rc. Choose one."),
+    ).toBeInTheDocument();
+
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(field).toHaveValue("Recollection recommended.");
+  });
+
+  it("still expands a code that only one of the field's phrases uses", async () => {
+    getTextMacros.mockResolvedValue([
+      {
+        id: "rc-result",
+        code: ".rc",
+        expansionText: "Repeated and confirmed.",
+        category: "RESULT_NOTES",
+      },
+      {
+        id: "rcx",
+        code: ".rcx",
+        expansionText: "Recheck after calibration.",
+        category: "RESULT_NOTES",
+      },
+    ]);
+    const user = userEvent.setup();
+    renderField({ context: "RESULT_NOTE" });
+
+    const field = screen.getByLabelText("Reading note");
+    await user.click(field);
+    await user.type(field, ".rc ");
+
+    expect(field).toHaveValue("Repeated and confirmed. ");
+  });
+
+  describe("when a code and Space come before the phrases have loaded", () => {
+    const deferredLoad = () => {
+      let settle;
+      getTextMacros.mockReturnValue(
+        new Promise((resolve, reject) => {
+          settle = { resolve, reject };
+        }),
+      );
+      return () => settle;
+    };
+
+    it("expands the code once the phrases arrive", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc ");
+      expect(field).toHaveValue("Seen .gpc");
+
+      await act(async () => settle().resolve(macros));
+
+      expect(field).toHaveValue("Seen Gram-positive cocci ");
+    });
+
+    it("types the held space when no phrase uses the code", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .zz ");
+
+      await act(async () => settle().resolve(macros));
+
+      expect(field).toHaveValue("Seen .zz ");
+    });
+
+    it("types a second Space at once while the phrases are still loading", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc  ");
+      expect(field).toHaveValue("Seen .gpc ");
+
+      await act(async () => settle().resolve(macros));
+
+      expect(field).toHaveValue("Seen .gpc ");
+    });
+
+    it("types the held space when the phrases cannot load", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc ");
+
+      await act(async () => settle().reject(new Error("offline")));
+
+      expect(field).toHaveValue("Seen .gpc ");
+    });
   });
 });

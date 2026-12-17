@@ -16,8 +16,27 @@ import {
 } from "./macroTextEngine";
 import "./textMacro.scss";
 
+const groupByCategory = (items) => {
+  const groups = [];
+  items.forEach((macro) => {
+    const group = groups.find((entry) => entry.category === macro.category);
+    if (group) {
+      group.items.push(macro);
+    } else {
+      groups.push({ category: macro.category, items: [macro] });
+    }
+  });
+  return groups;
+};
+
+const sameCode = (macro, code) =>
+  macro.code.toLowerCase() === code.toLowerCase();
+
 const MacroTextArea = forwardRef(
-  ({ context, value = "", onChange, onKeyDown, ...textAreaProps }, ref) => {
+  (
+    { context, value = "", onChange, onKeyDown, helperText, ...textAreaProps },
+    ref,
+  ) => {
     const intl = useIntl();
     const inputRef = useRef(null);
     const [macros, setMacros] = useState([]);
@@ -26,13 +45,16 @@ const MacroTextArea = forwardRef(
     const [open, setOpen] = useState(false);
     const [token, setToken] = useState(null);
     const [activeIndex, setActiveIndex] = useState(0);
+    const [sharedCode, setSharedCode] = useState(null);
     const [announcement, setAnnouncement] = useState("");
     const requestRef = useRef(null);
+    const heldKeyRef = useRef(null);
 
     useImperativeHandle(ref, () => inputRef.current);
 
     useEffect(() => {
       requestRef.current?.abort();
+      heldKeyRef.current = null;
       setMacros([]);
       setLoaded(false);
       setLoading(false);
@@ -62,19 +84,27 @@ const MacroTextArea = forwardRef(
         });
     };
 
-    const suggestions = useMemo(() => {
-      return filterMacroSuggestions(macros, token?.token);
-    }, [macros, token]);
+    const groups = useMemo(() => {
+      const matches = sharedCode
+        ? macros.filter((macro) => sameCode(macro, sharedCode))
+        : filterMacroSuggestions(macros, token?.token);
+      return groupByCategory(matches);
+    }, [macros, token, sharedCode]);
+
+    const suggestions = useMemo(
+      () => groups.flatMap((group) => group.items),
+      [groups],
+    );
 
     useEffect(() => {
-      if (!open) return;
+      if (!open || sharedCode) return;
       setAnnouncement(
         intl.formatMessage(
           { id: "textMacro.runtime.resultCount" },
           { count: suggestions.length },
         ),
       );
-    }, [intl, open, suggestions.length]);
+    }, [intl, open, sharedCode, suggestions.length]);
 
     const listVisible = open && (loading || suggestions.length > 0);
 
@@ -85,6 +115,7 @@ const MacroTextArea = forwardRef(
         event.stopPropagation();
         event.preventDefault();
         setOpen(false);
+        setSharedCode(null);
       };
       // Carbon Modal closes on Escape from a document capture listener; only a window capture listener runs first.
       window.addEventListener("keydown", closeList, true);
@@ -119,6 +150,7 @@ const MacroTextArea = forwardRef(
       }
       emitValue(expansion.value);
       setOpen(false);
+      setSharedCode(null);
       setAnnouncement(
         intl.formatMessage(
           { id: "textMacro.runtime.inserted" },
@@ -139,9 +171,50 @@ const MacroTextArea = forwardRef(
       );
       setToken(nextToken);
       setActiveIndex(0);
+      setSharedCode(null);
       setOpen(Boolean(nextToken?.token?.startsWith(".")));
       onChange(event);
     };
+
+    const expandExactCode = (currentToken, key) => {
+      const exact = currentToken
+        ? macros.filter((macro) => sameCode(macro, currentToken.token))
+        : [];
+      if (exact.length > 1 && !sharedCode) {
+        setSharedCode(currentToken.token);
+        setActiveIndex(0);
+        setOpen(true);
+        setAnnouncement(
+          intl.formatMessage(
+            { id: "textMacro.runtime.sharedCode" },
+            { count: exact.length, code: exact[0].code },
+          ),
+        );
+        return true;
+      }
+      return (
+        exact.length === 1 &&
+        replaceToken(exact[0], key === " " ? " " : "", currentToken)
+      );
+    };
+
+    useEffect(() => {
+      const held = heldKeyRef.current;
+      if (loading || !held) return;
+      heldKeyRef.current = null;
+      const { token: heldToken, key } = held;
+      if (value.slice(heldToken.start, heldToken.end) !== heldToken.token) {
+        return;
+      }
+      if (expandExactCode(heldToken, key) || key !== " ") return;
+      const caret = heldToken.end + 1;
+      emitValue(
+        `${value.slice(0, heldToken.end)} ${value.slice(heldToken.end)}`,
+      );
+      requestAnimationFrame(() => {
+        inputRef.current?.setSelectionRange(caret, caret);
+      });
+    });
 
     const handleKeyDown = (event) => {
       const currentToken = getMacroToken(
@@ -149,18 +222,16 @@ const MacroTextArea = forwardRef(
         event.currentTarget.selectionStart ?? value.length,
       );
       setToken(currentToken);
-      const exact = currentToken
-        ? macros.find(
-            (macro) =>
-              macro.code.toLowerCase() === currentToken.token.toLowerCase(),
-          )
-        : null;
+      const expandKey = event.key === " " || event.key === "Tab";
 
-      if (
-        (event.key === " " || event.key === "Tab") &&
-        exact &&
-        replaceToken(exact, event.key === " " ? " " : "", currentToken)
-      ) {
+      if (expandKey && loading && heldKeyRef.current) {
+        heldKeyRef.current = null;
+      } else if (expandKey && loading && currentToken?.token.length > 1) {
+        event.preventDefault();
+        heldKeyRef.current = { token: currentToken, key: event.key };
+        return;
+      }
+      if (expandKey && expandExactCode(currentToken, event.key)) {
         event.preventDefault();
         return;
       }
@@ -187,6 +258,7 @@ const MacroTextArea = forwardRef(
       }
       if (event.key === "Escape") {
         setOpen(false);
+        setSharedCode(null);
       }
       onKeyDown?.(event);
     };
@@ -197,6 +269,9 @@ const MacroTextArea = forwardRef(
       <div className="text-macro-field">
         <TextArea
           {...textAreaProps}
+          helperText={
+            helperText ?? intl.formatMessage({ id: "textMacro.runtime.helper" })
+          }
           ref={inputRef}
           value={value}
           onFocus={(event) => {
@@ -228,26 +303,53 @@ const MacroTextArea = forwardRef(
                   {intl.formatMessage({ id: "textMacro.runtime.loading" })}
                 </div>
               ) : (
-                suggestions.map((macro, index) => (
-                  <button
-                    id={`${listboxId}-${macro.id}`}
-                    type="button"
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    className="text-macro-field__option"
-                    key={macro.id}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => replaceToken(macro)}
-                  >
-                    <span className="text-macro-field__code">{macro.code}</span>
-                    <span>{macro.expansionText}</span>
-                    <span className="text-macro-field__category">
-                      {intl.formatMessage({
-                        id: `textMacro.category.${macro.category}`,
+                groups.map((group) => {
+                  const label = intl.formatMessage({
+                    id: `textMacro.category.${group.category}`,
+                  });
+                  return (
+                    <div
+                      role="group"
+                      aria-label={label}
+                      key={group.category}
+                      className="text-macro-field__group"
+                    >
+                      <div
+                        className="text-macro-field__heading"
+                        role="presentation"
+                      >
+                        <span className="text-macro-field__category">
+                          {label}
+                        </span>
+                        <span className="text-macro-field__category-helper">
+                          {intl.formatMessage({
+                            id: `textMacro.category.${group.category}.helper`,
+                          })}
+                        </span>
+                      </div>
+                      {group.items.map((macro) => {
+                        const index = suggestions.indexOf(macro);
+                        return (
+                          <button
+                            id={`${listboxId}-${macro.id}`}
+                            type="button"
+                            role="option"
+                            aria-selected={index === activeIndex}
+                            className="text-macro-field__option"
+                            key={macro.id}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => replaceToken(macro)}
+                          >
+                            <span className="text-macro-field__code">
+                              {macro.code}
+                            </span>
+                            <span>{macro.expansionText}</span>
+                          </button>
+                        );
                       })}
-                    </span>
-                  </button>
-                ))
+                    </div>
+                  );
+                })
               )}
             </div>
           </Layer>

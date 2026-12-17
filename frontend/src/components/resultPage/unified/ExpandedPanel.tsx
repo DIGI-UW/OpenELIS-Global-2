@@ -7,7 +7,6 @@ import {
   Select,
   SelectItem,
   Tag,
-  TextArea,
   TextInput,
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -39,6 +38,7 @@ import ReferralAction, {
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import InlineNceForm from "../../nonconform/common/InlineNceForm";
+import MacroTextArea from "../../common/textMacro/MacroTextArea";
 import { FlagChip, accentClass } from "./flags";
 import { resultFlagFor } from "./resultFlagFor";
 import SampleKindTag from "../SampleKindTag";
@@ -586,9 +586,11 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
                   value="E"
                 />
               </RadioButtonGroup>
-              <TextArea
+              <MacroTextArea
                 id={`note-text-${rowKey}`}
-                labelText=""
+                context="RESULT_NOTE"
+                labelText={intl.formatMessage({ id: "label.results.notes" })}
+                hideLabel
                 rows={2}
                 placeholder={intl.formatMessage({
                   id: "label.results.note.placeholder",
