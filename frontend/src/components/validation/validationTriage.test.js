@@ -14,6 +14,7 @@ import {
 /** A row the server holds clear, with every signal input clean. */
 const clearRow = (overrides = {}) => ({
   analysisId: "1",
+  result: "15",
   normalRange: "10 - 20",
   normal: true,
   qcStatus: QC_PASS,
@@ -100,6 +101,47 @@ describe("validationTriage — lanes (OGC-1226 FR-5, FR-6)", () => {
       deriveSignals(clearRow({ normalRange: "", normal: false })).abnormal,
     ).toBe(false);
     expect(deriveSignals(clearRow({ normal: false })).abnormal).toBe(true);
+  });
+
+  it("a row with no value yet, such as a test referred out, is neither in range nor abnormal", () => {
+    const awaiting = deriveSignals(
+      heldRow({ result: "", multiSelectResultValues: "{}", normal: false }),
+    );
+    expect(awaiting.abnormal).toBe(false);
+    expect(awaiting.inRange).toBe(false);
+    expect(awaiting.rangeKnown).toBe(true);
+    expect(
+      deriveSignals(
+        heldRow({
+          result: "4.2",
+          multiSelectResultValues: "{}",
+          normal: false,
+        }),
+      ).abnormal,
+    ).toBe(true);
+  });
+
+  it("a multi-select row is answered once something is chosen", () => {
+    expect(
+      deriveSignals(
+        heldRow({
+          resultType: "M",
+          result: "",
+          multiSelectResultValues: '{"1":"12,13"}',
+          normal: false,
+        }),
+      ).abnormal,
+    ).toBe(true);
+    expect(
+      deriveSignals(
+        heldRow({
+          resultType: "M",
+          result: "",
+          multiSelectResultValues: '{"1":""}',
+          normal: false,
+        }),
+      ).abnormal,
+    ).toBe(false);
   });
 });
 
