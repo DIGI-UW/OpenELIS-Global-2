@@ -510,6 +510,80 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void onAMixedPlateOfAReceivedTubeOnlyTheIsolateCarryingTheSenderDetailsNeedsThem() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        var plate = culture("GROWTH");
+        String carrier = pick(plate);
+        String contaminant = pick(plate);
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), contaminant, "identify", identification(contaminant, organismB), writer))
+                .getMessage());
+        assertTrue(reload().isolates.stream().allMatch(i -> i.received()));
+
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+        reload();
+        workspace.act(c.getId(), contaminant, "identify", identification(contaminant, organismB), writer);
+
+        var form = reload();
+        var other = form.isolates.stream().filter(i -> i.id().equals(contaminant)).findFirst().orElseThrow();
+        assertTrue(form.isolates.stream().filter(i -> i.id().equals(carrier)).findFirst().orElseThrow().received());
+        assertFalse(other.received());
+        assertNull(other.sendingOrganizationId());
+        assertEquals(organismB, other.organismId());
+        assertFalse(other.mismatch());
+    }
+
+    @Test
+    public void senderDetailsCannotBeRecordedOnASecondIsolateOfTheSameReceivedTube() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        var plate = culture("GROWTH");
+        String carrier = pick(plate);
+        String contaminant = pick(plate);
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+        reload();
+
+        assertEquals("MICROBIOLOGY_ISOLATE_RECEIVED_ORIGIN_LOCKED",
+                assertThrows(IllegalArgumentException.class,
+                        () -> workspace.act(c.getId(), contaminant, "received-origin", senderDetails(), writer))
+                        .getMessage());
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+    }
+
+    @Test
+    public void anOldStyleReceivedIsolateCarryingTheSenderDetailsCoversAnotherPlateOfItsTube() {
+        existingReceivedCulture();
+        String carrier = workspace.get(c.getId(), writer).isolates.getFirst().id();
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+        String picked = pick(culture("GROWTH"));
+
+        workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer);
+
+        var isolate = reload().isolates.stream().filter(i -> i.id().equals(picked)).findFirst().orElseThrow();
+        assertFalse(isolate.received());
+        assertEquals(organismB, isolate.organismId());
+    }
+
+    private MicroIsolateWorkspaceRequestForm senderDetails() {
+        var facility = new org.openelisglobal.organization.valueholder.Organization();
+        facility.setOrganizationName("M5 sender " + UUID.randomUUID());
+        facility.setIsActive("Y");
+        facility.setMlsSentinelLabFlag("N");
+        facility.setSysUserId(writer);
+        organizations.insert(facility);
+        var origin = new MicroIsolateWorkspaceRequestForm();
+        origin.originalSpecimenTypeId = c.getSampleTypeId();
+        origin.sendingOrganizationId = facility.getId();
+        origin.reportedOrganismId = organismA;
+        return origin;
+    }
+
+    @Test
     public void receivedIsolateHasNoCultureOutcomeAndNoIsolateUntilItIsPlated() {
         String stage = cases.get(c.getId()).orElseThrow().getStage();
         source = sampleItems.get(source.getId());
