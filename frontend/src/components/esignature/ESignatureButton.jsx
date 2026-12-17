@@ -1,5 +1,5 @@
 import React, { useState, useContext } from "react";
-import { ActionableNotification, Button } from "@carbon/react";
+import { Button, InlineNotification } from "@carbon/react";
 import { useIntl } from "react-intl";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import ESignatureModal from "./ESignatureModal";
@@ -178,15 +178,17 @@ const ESignatureButton = ({
       </Button>
 
       {esigCheckFailed && (
-        <ActionableNotification
-          inline
-          kind="error"
-          lowContrast
-          hideCloseButton
-          title={intl.formatMessage({ id: "esig.error.enabledCheckFailed" })}
-          actionButtonLabel={intl.formatMessage({ id: "esig.button.retry" })}
-          onActionButtonClick={handleClick}
-        />
+        <>
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title={intl.formatMessage({ id: "esig.error.enabledCheckFailed" })}
+          />
+          <Button kind="tertiary" size="sm" onClick={handleClick}>
+            {intl.formatMessage({ id: "esig.button.retry" })}
+          </Button>
+        </>
       )}
 
       <ESignatureModal
