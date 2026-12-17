@@ -1043,9 +1043,7 @@ const AnalyzerTypeMappingEditor = ({
             })}
             subtitle={routeError || loadError?.cause || ""}
             actionButtonLabel={intl.formatMessage({
-              id: routeError
-                ? "analyzerType.mappingEditor.return"
-                : "common.retry",
+              id: routeError ? "common.back" : "common.retry",
             })}
             onActionButtonClick={
               routeError ? () => history.push(returnDestination) : retry
@@ -1946,7 +1944,7 @@ const AnalyzerTypeMappingEditor = ({
                 renderIcon={ArrowLeft}
                 to={returnDestination}
               >
-                <FormattedMessage id="analyzerType.mappingEditor.return" />
+                <FormattedMessage id="common.back" />
               </Button>
               {readOnly && (
                 <Button
