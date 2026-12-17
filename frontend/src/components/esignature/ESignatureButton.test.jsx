@@ -61,6 +61,16 @@ describe("ESignatureButton when the signatures-enabled check fails", () => {
     expect(onSign).not.toHaveBeenCalled();
   });
 
+  it("reports the failed check without a dialog that holds keyboard focus", async () => {
+    isEsigEnabled.mockRejectedValue(new Error("network"));
+    renderButton(vi.fn());
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("checks again on retry and saves once the server says signatures are off", async () => {
     isEsigEnabled
       .mockRejectedValueOnce(new Error("network"))
