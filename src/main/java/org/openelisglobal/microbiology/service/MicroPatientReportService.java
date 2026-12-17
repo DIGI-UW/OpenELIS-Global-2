@@ -267,6 +267,7 @@ public class MicroPatientReportService {
 
     private MicroPatientReportForm issued(MicroReportVersion version) {
         var report = decode(version.getStructuredContent());
+        report.caseId = version.getCaseId();
         report.releaseType = version.getReleaseType();
         report.reportVersion = version.getVersionNumber();
         report.releasedAt = version.getReleasedAt();
