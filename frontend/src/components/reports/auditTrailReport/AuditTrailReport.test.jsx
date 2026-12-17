@@ -20,7 +20,8 @@ import AuditTrailReport from "./AuditTrailReport";
 /**
  * OGC-1448: the order audit trail names its columns in their sort
  * descriptions, reports a missing or unknown lab number with its own message,
- * and survives a failed request.
+ * and survives a failed request. OGC-1738: a failed request says so rather
+ * than calling the lab number invalid.
  */
 const intlErrors = [];
 
@@ -90,15 +91,46 @@ describe("AuditTrailReport", () => {
     });
   });
 
-  it("reports an unknown lab number when the request fails", () => {
-    getFromOpenElisServer.mockImplementation((url, callback) =>
-      callback(undefined),
-    );
+  it("reports an unknown lab number when the server finds no order", () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => callback({}));
     renderReport();
 
     viewReport("DEV99");
 
     expect(screen.getByText("Invalid Lab Number")).toBeInTheDocument();
+    expect(intlErrors).toEqual([]);
+  });
+
+  it("says the audit trail could not be loaded when the request fails, without blaming the lab number (OGC-1738)", () => {
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(undefined),
+    );
+    renderReport();
+
+    viewReport("DEV01");
+
+    expect(
+      screen.getByText(
+        "The audit trail could not be loaded. Try again, and tell your administrator if it keeps happening.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Invalid Lab Number")).not.toBeInTheDocument();
+    expect(intlErrors).toEqual([]);
+  });
+
+  it("calls a lab number the server would refuse invalid without asking the server (OGC-1738)", () => {
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(undefined),
+    );
+    renderReport();
+
+    viewReport("DEV 0126");
+
+    expect(screen.getByText("Invalid Lab Number")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/The audit trail could not be loaded/),
+    ).not.toBeInTheDocument();
+    expect(getFromOpenElisServer).not.toHaveBeenCalled();
     expect(intlErrors).toEqual([]);
   });
 });
