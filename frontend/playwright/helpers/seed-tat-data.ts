@@ -263,6 +263,8 @@ export interface SampleConfig {
   sampleTypeId?: string;
   /** Comma-separated test ids for that sample type. */
   testIds?: string;
+  /** Comma-separated panel ids those tests were ordered through. */
+  panelIds?: string;
   /** Provider person id; defaults to the id seeded with the TAT data. */
   providerPersonId?: string;
   /** Referring site (organization) id; defaults to the TAT-seeded site. */
@@ -387,7 +389,7 @@ export async function createSampleOrder(
       `<?xml version="1.0" encoding="utf-8"?>` +
       `<samples><sample sampleID='${sampleTypeId}' date='' time='' ` +
       `collector='' quantity='' uom='' tests='${testIds}' testSectionMap='' testSampleTypeMap='' ` +
-      `panels='' rejected='false' rejectReasonId='' initialConditionIds='' ` +
+      `panels='${config.panelIds || ""}' rejected='false' rejectReasonId='' initialConditionIds='' ` +
       `storageLocationId='' storageLocationType='' storagePositionCoordinate='' ` +
       `gpsLatitude='' gpsLongitude='' gpsAccuracy='' gpsCaptureMethod='' ` +
       `numOrderLabels='1' numSpecimenLabels='1'/></samples>`,

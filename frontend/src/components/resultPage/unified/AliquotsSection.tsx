@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Button, NumberInput, TextInput } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ReferenceSection from "./ReferenceSection";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
@@ -22,18 +23,6 @@ interface AliquotSummary {
   remainingQuantity?: number;
   createdDate?: string | number;
 }
-
-/** the API serializes createdDate as epoch millis; render a local date */
-const displayDate = (value?: string | number): string => {
-  if (value === undefined || value === null || value === "") {
-    return "";
-  }
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) {
-    return String(value);
-  }
-  return new Date(numeric).toLocaleDateString();
-};
 
 interface SampleItemDTO {
   id?: string;
@@ -63,6 +52,7 @@ const AliquotsSection: React.FC<AliquotsSectionProps> = ({
   onCreated,
 }) => {
   const intl = useIntl();
+  const { formatDay } = useSiteDateFormat();
   const [item, setItem] = useState<SampleItemDTO | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [count, setCount] = useState(1);
@@ -170,7 +160,7 @@ const AliquotsSection: React.FC<AliquotsSectionProps> = ({
                 {aliquot.remainingQuantity ?? aliquot.quantity ?? ""}
               </span>
               <span className="unifiedHistoryDetail">
-                {displayDate(aliquot.createdDate)}
+                {formatDay(aliquot.createdDate)}
               </span>
             </div>
           ))}

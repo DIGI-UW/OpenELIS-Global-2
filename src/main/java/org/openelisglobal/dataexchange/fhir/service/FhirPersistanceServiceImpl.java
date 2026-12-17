@@ -232,15 +232,21 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
         if (noStore() || StringUtils.isBlank(orgName)) {
             return Optional.empty();
         }
-        Bundle bundle = localFhirClient.search() //
-                .forResource(Organization.class) //
-                .returnBundle(Bundle.class) //
-                .where(Organization.NAME.matchesExactly().value(orgName)) //
-                .execute();
-        if (bundle.hasEntry()) {
-            return Optional.of((Organization) bundle.getEntryFirstRep().getResource());
+        try {
+            Bundle bundle = localFhirClient.search() //
+                    .forResource(Organization.class) //
+                    .returnBundle(Bundle.class) //
+                    .where(Organization.NAME.matchesExactly().value(orgName)) //
+                    .execute();
+            if (bundle.hasEntry()) {
+                return Optional.of((Organization) bundle.getEntryFirstRep().getResource());
+            }
+            return Optional.empty();
+        } catch (RuntimeException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "getFhirOrganizationByName",
+                    "the FHIR store could not be searched for organization " + orgName + ": " + e.getMessage());
+            return Optional.empty();
         }
-        return Optional.empty();
     }
 
     @Override
