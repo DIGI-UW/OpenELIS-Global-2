@@ -37,8 +37,8 @@ public class LhuAmendmentServiceImpl implements LhuAmendmentService {
         for (SampleItem item : items) {
             List<Analysis> analyses = analysisService.getAnalysesBySampleItem(item);
             for (Analysis analysis : analyses) {
-                List<ElectronicSignature> sigs = electronicSignatureService.getSignaturesForRecord("VALIDATION_BATCH",
-                        Long.parseLong(analysis.getId()));
+                List<ElectronicSignature> sigs = electronicSignatureService
+                        .getValidationSignatures(Long.parseLong(analysis.getId()));
                 for (ElectronicSignature sig : sigs) {
                     if (sig.getSignatureMeaning() == SignatureMeaning.VALIDATED_AND_RELEASED) {
                         return true;

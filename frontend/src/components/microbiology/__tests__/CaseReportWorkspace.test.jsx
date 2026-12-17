@@ -158,7 +158,12 @@ it("allows partial release by a results technician without final-release rights"
     await screen.findByRole("button", { name: t("partialRelease") }),
   );
   await waitFor(() =>
-    expect(service.releaseReport).toHaveBeenCalledWith("c1", "preliminary", []),
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "preliminary",
+      [],
+      [],
+    ),
   );
   expect(
     screen.queryByRole("button", { name: t("finalRelease") }),
@@ -263,9 +268,12 @@ it("asks to confirm the exact waiting incoming results in the final release dial
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() =>
-    expect(service.releaseReport).toHaveBeenCalledWith("c1", "final", [
-      "incoming-1",
-    ]),
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "final",
+      ["incoming-1"],
+      [],
+    ),
   );
 });
 

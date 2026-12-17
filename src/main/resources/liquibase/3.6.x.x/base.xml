@@ -120,5 +120,7 @@
   <include relativeToChangelogFile="true" file="066-tb-classic-report-menu-hint.xml"/>
   <!-- OGC-1738: ci_TB turned on late gets the TB rows the data migrations gave a fresh TB install -->
   <include relativeToChangelogFile="true" file="067-tb-late-enable-backfills.xml"/>
+  <!-- OGC-1754: the results a validation e-signature released -->
+  <include relativeToChangelogFile="true" file="068-electronic-signature-result.xml"/>
   <include relativeToChangelogFile="true" file="068-analyzer-multiple-bridges.xml"/>
 </databaseChangeLog>

@@ -78,13 +78,12 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
             addBlocker(readiness, "CULTURE_OUTCOME_REQUIRED");
         boolean reportableAnalysis = caseAnalyses.stream()
                 .anyMatch(analysis -> links.getByCaseAndAnalysis(caseId, analysis.getId()).getCancelledAt() == null
-                        && !analysis.getTest().isInLabOnly() && !"N".equals(analysis.getIsReportable()));
+                        && MicroPatientReportService.onPatientReport(analysis));
         if (!reportableAnalysis && cultureRows.isEmpty() && isolates.isEmpty())
             addBlocker(readiness, "REPORTABLE_WORK_REQUIRED");
         for (var analysis : caseAnalyses) {
             var link = links.getByCaseAndAnalysis(caseId, analysis.getId());
-            if (MicroPatientReportService.selected(link) && !analysis.getTest().isInLabOnly()
-                    && !"N".equals(analysis.getIsReportable())
+            if (MicroPatientReportService.selected(link) && MicroPatientReportService.onPatientReport(analysis)
                     && !"Finalized".equals(statuses.getAnalysisStatusForID(analysis.getStatusId()).name()))
                 addBlocker(readiness, "SELECTED_RESULT_VALIDATION_REQUIRED");
         }
@@ -94,7 +93,7 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
             if (analysis == null)
                 return false;
             var link = links.getByCaseAndAnalysis(caseId, analysis.getId());
-            return link != null && !analysis.getTest().isInLabOnly() && !"N".equals(analysis.getIsReportable())
+            return link != null && MicroPatientReportService.onPatientReport(analysis)
                     && (link.getCaseRole() == org.openelisglobal.microbiology.valueholder.MicroCaseRole.CULTURE
                             || MicroPatientReportService.selected(link));
         }).anyMatch(referral -> referral.getStatus() == null || !java.util.Set
@@ -139,6 +138,7 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                 var chosen = choices.getChoices(isolate.getId()).stream().map(c -> c.getAntibioticId()).toList();
                 readiness.astResultsNotSelected += (int) choices.getValidatedAntibioticIds(isolate.getId()).stream()
                         .filter(id -> !chosen.contains(id)).count();
+                readiness.astNewerAttemptReadingIds.addAll(choices.newerAttemptReadingIds(isolate.getId()));
             }
             boolean unreviewedWork = activeRuns.stream()
                     .anyMatch(run -> "QC_FAILED".equals(run.getStatus()) || "FAILED".equals(run.getQcState()));
