@@ -46,6 +46,7 @@ public class SamplePatientEntryFormValidatorTest {
         ReflectionTestUtils.setField(parties, "personService", personService);
         ReflectionTestUtils.setField(parties, "providerService", providerService);
         ReflectionTestUtils.setField(validator, "orderPartiesValidator", parties);
+        ReflectionTestUtils.setField(validator, "sampleItemMeasureValidator", new SampleItemMeasureValidator());
         when(organizationService.getOrganizationById("12")).thenReturn(new Organization());
         Person requester = new Person();
         requester.setId("31");
