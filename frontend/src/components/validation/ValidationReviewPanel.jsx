@@ -766,7 +766,7 @@ const ValidationReviewPanel = ({
                     : SignatureMeaning.REVIEWED
                 }
                 context={signContext}
-                recordType="VALIDATION_BATCH"
+                recordType="VALIDATION"
                 recordId={Number(row.analysisId)}
                 onBeforeSign={qcAck?.beforeSign}
                 onSign={release}
