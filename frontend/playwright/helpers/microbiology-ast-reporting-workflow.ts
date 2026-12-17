@@ -24,6 +24,9 @@ export async function startAstRun(
   await dialog
     .getByRole("combobox", { name: "Clinical indication", exact: true })
     .selectOption("NOT_STATED");
+  await dialog
+    .getByRole("combobox", { name: "Technique", exact: true })
+    .selectOption("BROTH_MICRODILUTION");
   await expect(dialog.getByLabel(/Reason/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
 }
@@ -97,7 +100,7 @@ export async function runMicrobiologyAstReportingWorkflow(
   );
   await firstRun.getByRole("button", { name: "Repeat", exact: true }).click();
   await dialog
-    .getByLabel("Reason", { exact: true })
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Confirm increased resistance");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(runs).toHaveCount(2, { timeout: LONG_TIMEOUT });
@@ -110,7 +113,7 @@ export async function runMicrobiologyAstReportingWorkflow(
     .getByRole("button", { name: "Use for report", exact: true })
     .click();
   await dialog
-    .getByLabel("Reason", { exact: true })
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Repeat confirmed for this agent only");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: LONG_TIMEOUT });

@@ -22,12 +22,22 @@ vi.mock("../utils/Utils", async (importOriginal) => {
 });
 
 vi.mock("../esignature/ESignatureButton", () => ({
-  default: ({ children, onSign, disabled, ariaDescribedBy, meaning }) => (
+  default: ({
+    children,
+    onSign,
+    disabled,
+    ariaDescribedBy,
+    meaning,
+    recordType,
+    recordId,
+  }) => (
     <button
       type="button"
       disabled={disabled}
       aria-describedby={ariaDescribedBy}
       data-meaning={meaning}
+      data-record-type={recordType}
+      data-record-id={recordId}
       onClick={() => onSign && onSign(globalThis.__nextSignature)}
     >
       {children}
@@ -808,6 +818,7 @@ describe("ValidationReviewPanel sequential sign-off (OGC-1364 v2)", () => {
 
     const sign = screen.getByRole("button", { name: "Sign level 1 of 2" });
     expect(sign).toHaveAttribute("data-meaning", "REVIEWED");
+    expect(sign).toHaveAttribute("data-record-type", "VALIDATION");
     expect(screen.getByTestId("review-sign-offs")).toHaveTextContent(
       "No levels signed in this pass.",
     );
@@ -816,6 +827,16 @@ describe("ValidationReviewPanel sequential sign-off (OGC-1364 v2)", () => {
     const [url, body] = lastPost();
     expect(url).toBe("/rest/AccessionValidation/analysis/100/release");
     expect(JSON.parse(body).signatureId).toBe(55);
+  });
+
+  it("signs a release of one result as a validation of that result, not a batch", () => {
+    renderPanel(row());
+
+    const release = screen.getByRole("button", {
+      name: "Validate & release",
+    });
+    expect(release).toHaveAttribute("data-record-type", "VALIDATION");
+    expect(release).toHaveAttribute("data-record-id", "100");
   });
 
   it("the last level validates and releases, and lists who signed before", () => {
