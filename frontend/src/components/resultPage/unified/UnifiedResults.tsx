@@ -203,6 +203,11 @@ interface SaveResponse {
   reflex?: string[];
   calculated?: string[];
   analysisNotes?: AnalysisNote[];
+  /**
+   * the test is at a reference laboratory once the save is done, so every row
+   * of it shows the referral and none offers to refer it again (OGC-1750)
+   */
+  referredOut?: boolean;
 }
 
 /**
@@ -387,6 +392,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     alerts: ResultAlert[];
     phase: "entry" | "beforeSign" | "refusal";
     customCriticalMessage?: string;
+    signatureId?: number | null;
   } | null>(null);
   const confirmedRef = useRef<
     Record<string, { value: string; kinds: string[] }>
@@ -1256,6 +1262,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
           ) {
             updated.analysisStatusId = response.analysisStatusId;
           }
+          if (response.referredOut) {
+            updated.referredOut = true;
+          }
           if (response.analysisNotes) {
             updated.analysisNotes = response.analysisNotes;
           } else if (
@@ -1334,6 +1343,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         critical: false,
         invalid: false,
       },
+      signatureId: number | null = null,
     ) => {
       // FR-O1: the payload names and carries exactly this analysis — never
       // the page. Untouched rows cannot be re-submitted or defaulted.
@@ -1434,13 +1444,16 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         item.interpretation = interpretation.trim();
       }
       const entry = runEntryRef.current;
+      const payload: Record<string, unknown> = { testResult: item };
+      if (entry?.runRowId) {
+        payload.runRowId = entry.runRowId;
+      }
+      if (signatureId != null) {
+        payload.signatureId = signatureId;
+      }
       postToOpenElisServerJsonResponse(
         `/rest/results-entry/analysis/${row.analysisId}/result`,
-        JSON.stringify(
-          entry?.runRowId
-            ? { testResult: item, runRowId: entry.runRowId }
-            : { testResult: item },
-        ),
+        JSON.stringify(payload),
         (response: SaveResponse | undefined) => {
           const refusal = acknowledgementRefusal(response);
           if (!mountedRef.current) {
@@ -1475,6 +1488,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
               alerts: refusal.alerts,
               phase: "refusal",
               customCriticalMessage: refusal.customCriticalMessage,
+              signatureId,
             });
             return;
           }
@@ -1758,16 +1772,25 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     ],
   );
 
+  /**
+   * The row's save, given under the signature just signed for it (null with
+   * electronic signatures off): the server records the signature against the
+   * result only if this save commits (OGC-1754).
+   */
   const handleSave = useCallback(
-    (row: WorklistRow) => {
+    (row: WorklistRow, signature?: { signatureId?: number } | null) => {
       const key = worklistRowKey(row);
       const confirmed = owedAlerts(row).filter((alert) =>
         isConfirmed(key, alert),
       );
-      saveRow(row, {
-        critical: confirmed.some((alert) => alert.kind === "CRITICAL"),
-        invalid: confirmed.some((alert) => alert.kind === "INVALID"),
-      });
+      saveRow(
+        row,
+        {
+          critical: confirmed.some((alert) => alert.kind === "CRITICAL"),
+          invalid: confirmed.some((alert) => alert.kind === "INVALID"),
+        },
+        signature?.signatureId ?? null,
+      );
     },
     [owedAlerts, saveRow],
   );
@@ -1786,10 +1809,14 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       const latest =
         rows.find((candidate) => worklistRowKey(candidate) === key) ||
         resultAlert.row;
-      saveRow(latest, {
-        critical: alerts.some((alert) => alert.kind === "CRITICAL"),
-        invalid: alerts.some((alert) => alert.kind === "INVALID"),
-      });
+      saveRow(
+        latest,
+        {
+          critical: alerts.some((alert) => alert.kind === "CRITICAL"),
+          invalid: alerts.some((alert) => alert.kind === "INVALID"),
+        },
+        resultAlert.signatureId ?? null,
+      );
     }
   };
 
@@ -2441,7 +2468,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               recordType="RESULT"
                               recordId={row.analysisId}
                               onBeforeSign={() => beforeSign(row)}
-                              onSign={() => handleSave(row)}
+                              onSign={(signature) => handleSave(row, signature)}
                               size="sm"
                             >
                               <FormattedMessage
@@ -2605,7 +2632,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                                       recordType="RESULT"
                                       recordId={row.analysisId}
                                       onBeforeSign={() => beforeSign(row)}
-                                      onSign={() => handleSave(row)}
+                                      onSign={(signature) =>
+                                        handleSave(row, signature)
+                                      }
                                       size="sm"
                                     >
                                       <FormattedMessage
