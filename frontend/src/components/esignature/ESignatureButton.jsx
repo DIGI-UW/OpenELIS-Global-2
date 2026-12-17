@@ -1,5 +1,5 @@
 import React, { useState, useContext } from "react";
-import { Button } from "@carbon/react";
+import { ActionableNotification, Button } from "@carbon/react";
 import { useIntl } from "react-intl";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import ESignatureModal from "./ESignatureModal";
@@ -67,6 +67,7 @@ const ESignatureButton = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEsigEnabledState, setIsEsigEnabledState] = useState(null);
   const [isCheckingEsig, setIsCheckingEsig] = useState(false);
+  const [esigCheckFailed, setEsigCheckFailed] = useState(false);
 
   // Default label based on meaning
   const getDefaultLabel = () => {
@@ -111,13 +112,13 @@ const ESignatureButton = ({
         esigEnabled = result.enabled;
         setIsEsigEnabledState(esigEnabled);
       } catch {
-        // On error, assume e-signatures are enabled for safety.
-        esigEnabled = true;
-        setIsEsigEnabledState(true);
+        setEsigCheckFailed(true);
+        return;
       } finally {
         setIsCheckingEsig(false);
       }
     }
+    setEsigCheckFailed(false);
 
     // Run onBeforeSign for both the E-Sign-on and E-Sign-off paths so any
     // pre-signature persistence (e.g. a QC acknowledgment that gates release)
@@ -175,6 +176,18 @@ const ESignatureButton = ({
       >
         {children || buttonLabel}
       </Button>
+
+      {esigCheckFailed && (
+        <ActionableNotification
+          inline
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: "esig.error.enabledCheckFailed" })}
+          actionButtonLabel={intl.formatMessage({ id: "esig.button.retry" })}
+          onActionButtonClick={handleClick}
+        />
+      )}
 
       <ESignatureModal
         open={isModalOpen}
