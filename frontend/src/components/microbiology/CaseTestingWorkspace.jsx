@@ -579,7 +579,9 @@ export default function CaseTestingWorkspace({
         test.analysisId,
         test.version,
       );
-      if (mounted.current) setTests(saved);
+      if (!mounted.current) return;
+      setTests(saved);
+      onCaseChanged?.();
     } catch {
       if (mounted.current) setError(true);
     }
@@ -671,7 +673,7 @@ export default function CaseTestingWorkspace({
                           size="sm"
                           kind="ghost"
                           meaning="VALIDATED_AND_RELEASED"
-                          recordType="VALIDATION_BATCH"
+                          recordType="VALIDATION"
                           recordId={Number(test.analysisId)}
                           context={t("microbiology.testing.validateContext", {
                             test: test.testName,
@@ -711,6 +713,7 @@ export default function CaseTestingWorkspace({
                           onSaved={(data, close) => {
                             setTests(data);
                             if (close) setEditor(null);
+                            onCaseChanged?.();
                           }}
                         />
                       </TableCell>
