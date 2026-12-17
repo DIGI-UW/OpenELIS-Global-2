@@ -46,7 +46,7 @@ export const REFERENCE_DEFINITIONS = {
       {
         key: "whonetCode",
         label: "microbiology.admin.field.whonetCode",
-        required: true,
+        required: (stored) => !stored.id || Boolean(stored.whonetCode),
       },
       { key: "oclCode", label: "microbiology.admin.field.oclCode" },
       { key: "organismGroup", label: "microbiology.admin.field.group" },
