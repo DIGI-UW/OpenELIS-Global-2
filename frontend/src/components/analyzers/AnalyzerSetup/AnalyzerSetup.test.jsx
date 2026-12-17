@@ -458,6 +458,42 @@ describe("AnalyzerSetup Instrument step", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows an existing analyzer's type without offering another", async () => {
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        id: "42",
+        name: "GeneXpert bench 1",
+        profileId: activeType.profileId,
+        profileRevision: 3,
+        profileFingerprint: activeType.revisionFingerprint,
+        bridgeConnectionId: null,
+        testUnitIds: ["7"],
+        status: "SETUP",
+      }),
+    );
+    renderSetupWithHistory(
+      `/analyzers?setup=instrument&analyzerId=42&profile=${activeType.profileId}&revision=3`,
+    );
+
+    const typePicker = await screen.findByRole("combobox", {
+      name: "Analyzer type",
+    });
+    await waitFor(() =>
+      expect(typePicker).toHaveValue(
+        "GeneXpert MTB/RIF · Cepheid · ASTM · revision 3",
+      ),
+    );
+    expect(typePicker).toHaveAttribute("readonly");
+    expect(
+      screen.getByText(
+        "An analyzer keeps its type. A newer revision of the type is adopted from Analyzer Types.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Choose the listed type for your analyzer/),
+    ).not.toBeInTheDocument();
+  });
+
   it("does not ask the Bridge for a type its catalog no longer serves", async () => {
     getAnalyzer.mockImplementation((_id, callback) =>
       callback({
@@ -482,6 +518,19 @@ describe("AnalyzerSetup Instrument step", () => {
       "",
     );
     expect(getAnalyzerTypeRevision).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Continue to Connect" }),
+    );
+    expect(
+      await screen.findByText(
+        "This analyzer's type is no longer available. Open Configure connection and reset the analyzer type to choose another.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Select an analyzer type"),
+    ).not.toBeInTheDocument();
+    expect(updateAnalyzer).not.toHaveBeenCalled();
   });
 
   it("selects an active Analyzer Type through a searchable, URL-backed lab form", async () => {
@@ -494,6 +543,7 @@ describe("AnalyzerSetup Instrument step", () => {
       name: "Analyzer type",
     });
     expect(screen.getByRole("combobox", { name: /^Lab units/ })).toBeVisible();
+    expect(typePicker).not.toHaveAttribute("readonly");
 
     await userEvent.click(typePicker);
     await userEvent.type(typePicker, "GeneXpert");

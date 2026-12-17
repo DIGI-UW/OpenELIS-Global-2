@@ -255,7 +255,9 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
                     "The analyzer type is still available. Adopt a newer revision to move this analyzer to it.");
         }
         analyzer.setMapping(null);
-        analyzer.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
+        if (analyzer.getStatus() != Analyzer.AnalyzerStatus.RETIRED) {
+            analyzer.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
+        }
         analyzer.setActive(false);
         analyzer.setSysUserId(exactActor);
         analyzerService.update(analyzer);

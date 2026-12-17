@@ -12,8 +12,9 @@ import {
 /**
  * OGC-1793: the analyzer type catalog lists only the latest revision of each
  * type. An analyzer that has not adopted a newer revision yet keeps its own,
- * so the Analyzers list names its type with the revision waiting for it, and
- * Edit setup shows the analyzer's revision and saves without moving it.
+ * so the Analyzers list names its type by that revision's own name with the
+ * revision waiting for it, and Edit setup shows the analyzer's revision, read
+ * only, and saves without moving it.
  */
 test.describe("An analyzer on an older revision of its type", () => {
   test("is named in the list and keeps its revision through Edit setup", async ({
@@ -42,10 +43,20 @@ test.describe("An analyzer on an older revision of its type", () => {
       `/analyzer-types/${encodeURIComponent(profileId)}/update`,
       { sourceRevision: 1 },
     );
-    await publish(page, second, [
-      numeric("OLDREV-1", "94500-6"),
-      numeric("OLDREV-2", "94309-2"),
-    ]);
+    await publish(
+      page,
+      {
+        ...second,
+        profile: {
+          ...second.profile,
+          profileMeta: {
+            ...second.profile.profileMeta,
+            displayName: `${typeName} v2`,
+          },
+        },
+      },
+      [numeric("OLDREV-1", "94500-6"), numeric("OLDREV-2", "94309-2")],
+    );
 
     await page.goto(`/analyzers?search=${encodeURIComponent(analyzerName)}`, {
       waitUntil: "domcontentloaded",
@@ -58,11 +69,12 @@ test.describe("An analyzer on an older revision of its type", () => {
     await page.goto(`/analyzers?setup=instrument&analyzerId=${analyzer.id}`, {
       waitUntil: "domcontentloaded",
     });
-    await expect(
-      page.getByRole("combobox", { name: "Analyzer type" }),
-    ).toHaveValue(new RegExp(`^${typeName} · .* · revision 1$`), {
-      timeout: 60_000,
-    });
+    const typePicker = page.getByRole("combobox", { name: "Analyzer type" });
+    await expect(typePicker).toHaveValue(
+      new RegExp(`^${typeName} · .* · revision 1$`),
+      { timeout: 60_000 },
+    );
+    await expect(typePicker).toHaveJSProperty("readOnly", true);
     await expect(
       page.getByText(
         `This analyzer uses revision 1 of ${typeName}. Revision 2 is available: adopt it from Analyzer Types.`,

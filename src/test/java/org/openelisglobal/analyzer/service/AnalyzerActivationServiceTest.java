@@ -476,6 +476,23 @@ public class AnalyzerActivationServiceTest {
     }
 
     @Test
+    public void resettingARetiredAnalyzerLeavesItRetired() {
+        connection.putObject("readiness").put("ready", false).putArray("blockers").addObject()
+                .put("key", "profile-unavailable")
+                .put("messageKey", "analyzer.connection.readiness.profileUnavailable");
+        analyzer.setStatus(Analyzer.AnalyzerStatus.RETIRED);
+        analyzer.setActive(false);
+
+        service.resetUnavailableProfile(ANALYZER_ID, ACTOR);
+
+        assertNull(analyzer.getMapping());
+        assertEquals(Analyzer.AnalyzerStatus.RETIRED, analyzer.getStatus());
+        assertFalse(analyzer.isActive());
+        assertEquals(ACTOR, analyzer.getSysUserId());
+        verify(analyzerService).update(analyzer);
+    }
+
+    @Test
     public void refusesToResetAnAnalyzerWhoseProfileIsStillAvailable() {
         AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
                 () -> service.resetUnavailableProfile(ANALYZER_ID, ACTOR));

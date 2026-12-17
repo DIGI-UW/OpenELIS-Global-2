@@ -586,7 +586,9 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                   id: "analyzer.setup.instrument.type.placeholder",
                 })}
                 helperText={intl.formatMessage({
-                  id: "analyzer.setup.instrument.type.helper",
+                  id: candidate?.profileId
+                    ? "analyzer.setup.instrument.type.helper.existing"
+                    : "analyzer.setup.instrument.type.helper",
                 })}
                 items={activeTypes}
                 selectedItem={selectedType}
@@ -594,11 +596,22 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                 itemToElement={typeOption}
                 shouldFilterItem={includesComboBoxText}
                 onChange={({ selectedItem }) => selectType(selectedItem)}
+                readOnly={Boolean(candidate?.profileId)}
                 invalid={submitAttempted && !selectedType}
                 invalidText={intl.formatMessage({
                   id: "analyzer.setup.instrument.type.required",
                 })}
               />
+              {submitAttempted && !selectedType && candidate?.profileId && (
+                <InlineNotification
+                  kind="error"
+                  lowContrast
+                  hideCloseButton
+                  title={intl.formatMessage({
+                    id: "analyzer.setup.instrument.type.unavailable",
+                  })}
+                />
+              )}
               {newerRevision && (
                 <InlineNotification
                   kind="info"

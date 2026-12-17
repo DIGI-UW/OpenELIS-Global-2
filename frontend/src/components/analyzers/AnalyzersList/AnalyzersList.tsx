@@ -34,6 +34,7 @@ import {
   getAnalyzers,
   getAnalyzerLabUnits,
   getAnalyzerTypeCatalog,
+  getAnalyzerTypeRevision,
   type AnalyzerFilters,
   type AnalyzersResponse,
   type AnalyzerTypeCatalog,
@@ -154,6 +155,17 @@ const AnalyzersList = () => {
   const [latestRevisions, setLatestRevisions] = useState<
     Record<string, { displayName: string; revision: number }>
   >({});
+  const [pinnedRevisionNames, setPinnedRevisionNames] = useState<
+    Record<string, string | null>
+  >({});
+  const requestedRevisions = useRef(new Set<string>());
+  const listMounted = useRef(true);
+  useEffect(
+    () => () => {
+      listMounted.current = false;
+    },
+    [],
+  );
   const [labUnitNames, setLabUnitNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [setupNotice, setSetupNotice] = useState<AnalyzerSetupNotice | null>(
@@ -396,6 +408,34 @@ const AnalyzersList = () => {
   }, []);
 
   useEffect(() => {
+    analyzers.forEach((analyzer) => {
+      const profileId = analyzer.profileId;
+      const latest = profileId ? latestRevisions[profileId] : undefined;
+      const revision = Number(analyzer.profileRevision);
+      if (!profileId || !latest || !(revision < latest.revision)) {
+        return;
+      }
+      const key = profileRevisionKey(profileId, revision);
+      if (profileNames?.[key] || requestedRevisions.current.has(key)) {
+        return;
+      }
+      requestedRevisions.current.add(key);
+      getAnalyzerTypeRevision(profileId, revision, (type) => {
+        if (!listMounted.current) {
+          return;
+        }
+        const name =
+          type &&
+          type.profileId === profileId &&
+          Number(type.revision) === revision
+            ? type.displayName
+            : null;
+        setPinnedRevisionNames((names) => ({ ...names, [key]: name }));
+      });
+    });
+  }, [analyzers, latestRevisions, profileNames]);
+
+  useEffect(() => {
     const controller = new AbortController();
     setSearchTerm(listSearch);
     const initialFilters = {
@@ -531,13 +571,24 @@ const AnalyzersList = () => {
         !profileName && analyzer.profileId
           ? latestRevisions[analyzer.profileId]
           : undefined;
+      const onOlderRevision =
+        !!newerRevision &&
+        Number(analyzer.profileRevision) < newerRevision.revision;
+      const pinnedName =
+        onOlderRevision && analyzer.profileId
+          ? pinnedRevisionNames[
+              profileRevisionKey(
+                analyzer.profileId,
+                Number(analyzer.profileRevision),
+              )
+            ]
+          : undefined;
       const olderRevisionName =
-        newerRevision &&
-        Number(analyzer.profileRevision) < newerRevision.revision
+        onOlderRevision && pinnedName !== undefined
           ? intl.formatMessage(
               { id: "analyzer.table.type.olderRevision" },
               {
-                name: newerRevision.displayName,
+                name: pinnedName ?? newerRevision.displayName,
                 revision: analyzer.profileRevision,
                 latest: newerRevision.revision,
               },
@@ -560,7 +611,7 @@ const AnalyzersList = () => {
           (analyzer.profileId
             ? intl.formatMessage({
                 id:
-                  profileNames === null
+                  profileNames === null || onOlderRevision
                     ? "analyzer.table.type.loading"
                     : "analyzer.table.type.unavailable",
               })

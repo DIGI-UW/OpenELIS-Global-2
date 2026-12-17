@@ -8,6 +8,7 @@ import messages from "../../../languages/en.json";
 import {
   getAnalyzers,
   getAnalyzerTypeCatalog,
+  getAnalyzerTypeRevision,
 } from "../../../services/analyzerService";
 import AnalyzersList from "./AnalyzersList";
 
@@ -20,6 +21,7 @@ vi.mock("../../../services/analyzerService", () => ({
   getAnalyzerLabUnits: vi.fn(),
   getAnalyzerTypeCatalog: vi.fn(),
   getAnalyzerTypeMapping: vi.fn(),
+  getAnalyzerTypeRevision: vi.fn(),
   updateAnalyzer: vi.fn(),
 }));
 
@@ -98,6 +100,7 @@ describe("AnalyzersList profile-backed presentation", () => {
     expect(screen.getByTestId("analyzer-type-2")).toHaveTextContent(
       "Cepheid GeneXpert ASTM",
     );
+    expect(getAnalyzerTypeRevision).not.toHaveBeenCalled();
 
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
@@ -158,19 +161,25 @@ describe("AnalyzersList profile-backed presentation", () => {
         types,
       });
 
-    it("names the type and the revision waiting for the analyzer", async () => {
-      getAnalyzerTypeCatalog.mockImplementation(
-        catalogWith([
-          {
-            profileId: "genexpert-astm",
-            revision: 2,
-            revisionFingerprint: `sha256:${"c".repeat(64)}`,
+    const revisionTwo = {
+      profileId: "genexpert-astm",
+      revision: 2,
+      revisionFingerprint: `sha256:${"c".repeat(64)}`,
+      displayName: "Cepheid GeneXpert ASTM v2",
+      source: "SHIPPED",
+      status: "ACTIVE",
+      protocol: "ASTM",
+    };
+
+    it("names the analyzer's own revision and the one waiting for it", async () => {
+      getAnalyzerTypeCatalog.mockImplementation(catalogWith([revisionTwo]));
+      getAnalyzerTypeRevision.mockImplementation(
+        (_profileId, _revision, callback) =>
+          callback({
+            ...revisionTwo,
+            revision: 1,
             displayName: "Cepheid GeneXpert ASTM",
-            source: "SHIPPED",
-            status: "ACTIVE",
-            protocol: "ASTM",
-          },
-        ]),
+          }),
       );
 
       renderList();
@@ -179,7 +188,55 @@ describe("AnalyzersList profile-backed presentation", () => {
       expect(typeCell).toHaveTextContent(
         "Cepheid GeneXpert ASTM (revision 1, revision 2 available)",
       );
-      expect(typeCell).not.toHaveTextContent("Analyzer type unavailable");
+      expect(typeCell).not.toHaveTextContent("v2");
+      expect(screen.getByTestId("analyzer-type-2")).toHaveTextContent(
+        "Cepheid GeneXpert ASTM (revision 1, revision 2 available)",
+      );
+      expect(getAnalyzerTypeRevision).toHaveBeenCalledTimes(1);
+      expect(getAnalyzerTypeRevision).toHaveBeenCalledWith(
+        "genexpert-astm",
+        1,
+        expect.any(Function),
+      );
+    });
+
+    it("says the type is loading until the analyzer's revision is read", async () => {
+      let resolveRevision;
+      getAnalyzerTypeCatalog.mockImplementation(catalogWith([revisionTwo]));
+      getAnalyzerTypeRevision.mockImplementation(
+        (_profileId, _revision, callback) => {
+          resolveRevision = callback;
+        },
+      );
+
+      renderList();
+
+      const typeCell = await screen.findByTestId("analyzer-type-1");
+      expect(typeCell).toHaveTextContent("Loading analyzer type");
+
+      await act(async () => {
+        resolveRevision({
+          ...revisionTwo,
+          revision: 1,
+          displayName: "Cepheid GeneXpert ASTM",
+        });
+      });
+      expect(typeCell).toHaveTextContent(
+        "Cepheid GeneXpert ASTM (revision 1, revision 2 available)",
+      );
+    });
+
+    it("names the newest revision when the analyzer's revision cannot be read", async () => {
+      getAnalyzerTypeCatalog.mockImplementation(catalogWith([revisionTwo]));
+      getAnalyzerTypeRevision.mockImplementation(
+        (_profileId, _revision, callback) => callback(undefined),
+      );
+
+      renderList();
+
+      expect(await screen.findByTestId("analyzer-type-1")).toHaveTextContent(
+        "Cepheid GeneXpert ASTM v2 (revision 1, revision 2 available)",
+      );
     });
 
     it("still says unavailable for a type the catalog does not serve", async () => {
@@ -202,6 +259,7 @@ describe("AnalyzersList profile-backed presentation", () => {
       expect(await screen.findByTestId("analyzer-type-1")).toHaveTextContent(
         "Analyzer type unavailable",
       );
+      expect(getAnalyzerTypeRevision).not.toHaveBeenCalled();
     });
   });
 });
