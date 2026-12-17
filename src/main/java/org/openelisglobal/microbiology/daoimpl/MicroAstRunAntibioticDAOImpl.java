@@ -52,4 +52,15 @@ public class MicroAstRunAntibioticDAOImpl extends BaseDAOImpl<MicroAstRunAntibio
         query.setParameter("antibioticId", antibioticId);
         return query.list();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MicroAstRunAntibiotic> getNotTestedByRunIds(List<String> runIds) {
+        if (runIds.isEmpty())
+            return List.of();
+        return entityManager.createQuery(
+                "from MicroAstRunAntibiotic r where r.astRunId in (:runIds)"
+                        + " and r.notTestedReason is not null order by r.astRunId, r.displayOrder",
+                MicroAstRunAntibiotic.class).setParameter("runIds", runIds).getResultList();
+    }
 }

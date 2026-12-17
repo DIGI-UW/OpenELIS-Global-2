@@ -16,10 +16,12 @@ public class MicroAstReportChoiceService {
     private final MicroIsolateDAO isolates;
     private final MicroCaseActivityDAO activities;
     private final MicroCaseAuthorizationService authorization;
+    private final MicroAstRunAntibioticDAO orderedAgents;
 
     public MicroAstReportChoiceService(MicroAstReportChoiceDAO choices, MicroAstReadingDAO readings,
             MicroAstRunDAO runs, MicroIsolateDAO isolates, MicroCaseActivityDAO activities,
-            MicroCaseAuthorizationService authorization) {
+            MicroCaseAuthorizationService authorization, MicroAstRunAntibioticDAO orderedAgents) {
+        this.orderedAgents = orderedAgents;
         this.choices = choices;
         this.readings = readings;
         this.runs = runs;
@@ -48,6 +50,18 @@ public class MicroAstReportChoiceService {
             if (MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()))
                 latest(run.getId()).forEach(r -> ids.add(r.getAntibioticId()));
         return ids;
+    }
+
+    public Map<String, MicroAstRunAntibiotic> getNotTested(String isolateId) {
+        var chosen = getChoices(isolateId).stream().map(MicroAstReportChoice::getAntibioticId).toList();
+        var reviewed = runs.getByIsolateId(isolateId).stream()
+                .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())).map(MicroAstRun::getId)
+                .toList();
+        Map<String, MicroAstRunAntibiotic> notTested = new HashMap<>();
+        for (var agent : orderedAgents.getNotTestedByRunIds(reviewed))
+            if (!chosen.contains(agent.getAntibioticId()))
+                notTested.put(agent.getAntibioticId(), agent);
+        return notTested;
     }
 
     public List<MicroAstReading> getSelectedReadings(String isolateId) {
