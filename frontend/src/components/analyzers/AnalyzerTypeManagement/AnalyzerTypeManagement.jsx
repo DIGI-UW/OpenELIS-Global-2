@@ -101,7 +101,8 @@ const AnalyzerTypeManagement = () => {
     [location.search],
   );
   const [bridges, setBridges] = useState([]);
-  const [catalog, setCatalog] = useState(null);
+  const [loaded, setLoaded] = useState(null);
+  const catalog = loaded?.bridgeId === bridgeId ? loaded.data : null;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   // A draft published on its own page comes back here with what it did.
@@ -128,25 +129,28 @@ const AnalyzerTypeManagement = () => {
     };
   }, [location.search]);
 
-  const fetchAnalyzerTypes = useCallback(() => {
+  const [refresh, setRefresh] = useState(0);
+  const fetchAnalyzerTypes = useCallback(() => setRefresh((n) => n + 1), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoadError(false);
     getAnalyzerTypeCatalog(
       (data) => {
+        if (controller.signal.aborted) return;
         if (!data || !Array.isArray(data.types) || !data.summary) {
-          setCatalog(null);
+          setLoaded(null);
           setLoadError(true);
         } else {
-          setCatalog(data);
+          setLoaded({ bridgeId, data });
         }
         setLoading(false);
       },
-      null,
+      controller.signal,
       bridgeId,
     );
-  }, [bridgeId]);
-
-  useEffect(() => {
-    fetchAnalyzerTypes();
-  }, [fetchAnalyzerTypes]);
+    return () => controller.abort();
+  }, [bridgeId, refresh]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -466,7 +470,7 @@ const AnalyzerTypeManagement = () => {
                 onChange={(event) => {
                   setLoading(true);
                   setLoadError(false);
-                  setCatalog(null);
+                  setLoaded(null);
                   updateQuery("bridgeId", event.target.value);
                 }}
               >

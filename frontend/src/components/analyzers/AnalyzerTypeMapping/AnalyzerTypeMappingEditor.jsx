@@ -53,6 +53,7 @@ import {
   adoptAnalyzerRevision,
   applyAnalyzerMapping,
   confirmAnalyzerMapping,
+  getAnalyzer,
   getAnalyzerAdoption,
   getAnalyzerMapping,
   getAnalyzerMappingComponents,
@@ -344,6 +345,40 @@ const listChanges = (savedTests = [], draftTests = []) => {
   return changes;
 };
 
+// A worklist link identifies the analyzer, not its Bridge. Only offer a
+// catalog correction once the saved owner is known.
+const ReviewTypeLink = ({ analyzerId, bridgeId, displayName }) => {
+  const [owner, setOwner] = useState(null);
+  useEffect(() => {
+    if (!analyzerId) return;
+    const controller = new AbortController();
+    getAnalyzer(
+      analyzerId,
+      (analyzer) => {
+        if (
+          !controller.signal.aborted &&
+          String(analyzer?.id) === String(analyzerId)
+        ) {
+          setOwner(analyzer);
+        }
+      },
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [analyzerId]);
+  if (analyzerId && String(owner?.id) !== String(analyzerId)) return null;
+  const selected = analyzerId ? owner.bridgeId : bridgeId;
+  const params = new URLSearchParams({
+    q: displayName || "",
+    ...(selected ? { bridgeId: selected } : {}),
+  });
+  return (
+    <CarbonLink as={Link} to={`/analyzers/types?${params.toString()}`}>
+      <FormattedMessage id="analyzerType.mappingEditor.received.reviewType" />
+    </CarbonLink>
+  );
+};
+
 /**
  * The mapping editor page. Embedded (in setup's Verify step) it edits the named
  * analyzer's mapping without page chrome, shows only the assays the instrument
@@ -379,7 +414,7 @@ const AnalyzerTypeMappingEditor = ({
   // editor's: it always edits the analyzer's newest mapping.
   const revision = embedded ? null : Number(query.get("revision"));
   // The Bridge whose type this is: the analyzer's, or the one in the address.
-  const bridgeId = analyzerBridgeId || query.get("bridgeId") || null;
+  const bridgeId = embedded ? analyzerBridgeId : query.get("bridgeId") || null;
   const returnTo = safeInternalPath(
     query.get("returnTo"),
     readOnly ? "/analyzers/types" : "/analyzers",
@@ -1370,15 +1405,11 @@ const AnalyzerTypeMappingEditor = ({
               id: "analyzerType.mappingEditor.received.numericCorrection",
             })}
           />
-          <CarbonLink
-            as={Link}
-            to={`/analyzers/types?${new URLSearchParams({
-              q: mapping?.displayName || "",
-              ...(bridgeId ? { bridgeId } : {}),
-            }).toString()}`}
-          >
-            <FormattedMessage id="analyzerType.mappingEditor.received.reviewType" />
-          </CarbonLink>
+          <ReviewTypeLink
+            analyzerId={embedded ? null : analyzerId}
+            bridgeId={bridgeId}
+            displayName={mapping?.displayName}
+          />
           {!readOnly && (
             <CarbonLink
               as={Link}

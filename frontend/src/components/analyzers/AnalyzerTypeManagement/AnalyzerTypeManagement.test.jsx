@@ -594,6 +594,24 @@ describe("AnalyzerTypeManagement", () => {
     );
   });
 
+  it("ignores a late catalog response after switching Bridges", async () => {
+    getRemoteBridges.mockImplementation((callback) =>
+      callback([{ id: "2", name: "Lab East" }]),
+    );
+    let finishFirst;
+    getAnalyzerTypeCatalog.mockImplementationOnce((callback) => {
+      finishFirst = callback;
+    });
+    renderPage();
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Bridge" }),
+      "2",
+    );
+    await screen.findByText("Cepheid GeneXpert MTB/RIF");
+    act(() => finishFirst({ ...catalog, types: [] }));
+    expect(screen.getByText("Cepheid GeneXpert MTB/RIF")).toBeVisible();
+  });
+
   it("lists and edits the types of the Bridge chosen above the list", async () => {
     getRemoteBridges.mockImplementation((callback) =>
       callback([
@@ -611,7 +629,7 @@ describe("AnalyzerTypeManagement", () => {
     await waitFor(() =>
       expect(getAnalyzerTypeCatalog).toHaveBeenLastCalledWith(
         expect.any(Function),
-        null,
+        expect.any(AbortSignal),
         "2",
       ),
     );

@@ -10,6 +10,7 @@ import messages from "../../../languages/en.json";
 import {
   applyAnalyzerMapping,
   confirmAnalyzerMapping,
+  getAnalyzer,
   getAnalyzerMapping,
   getAnalyzerMappingComponents,
   getAnalyzerMappingResultOptions,
@@ -24,6 +25,7 @@ import AnalyzerTypeMappingEditor from "./AnalyzerTypeMappingEditor";
 vi.mock("../../../services/analyzerService", () => ({
   applyAnalyzerMapping: vi.fn(),
   confirmAnalyzerMapping: vi.fn(),
+  getAnalyzer: vi.fn(),
   getAnalyzerMapping: vi.fn(),
   getAnalyzerMappingComponents: vi.fn(),
   getAnalyzerMappingResultOptions: vi.fn(),
@@ -341,6 +343,9 @@ describe("AnalyzerTypeMappingEditor", () => {
   });
 
   it("explains text delivered to a numeric test without asking for categorical options", async () => {
+    getAnalyzer.mockImplementation((id, callback) =>
+      callback({ id, bridgeId: "2" }),
+    );
     const row = {
       ...mapping.tests[0],
       resultType: "quantitative",
@@ -378,8 +383,8 @@ describe("AnalyzerTypeMappingEditor", () => {
       screen.getByRole("table", { name: "Received values for RAW-A" }),
     ).toHaveTextContent("1,4");
     expect(
-      screen.getByRole("link", { name: "Review analyzer type" }),
-    ).toHaveAttribute("href", expect.stringContaining("/analyzers/types?"));
+      await screen.findByRole("link", { name: "Review analyzer type" }),
+    ).toHaveAttribute("href", expect.stringContaining("bridgeId=2"));
     expect(
       screen.getByRole("link", { name: "Review connection number format" }),
     ).toHaveAttribute("href", expect.stringContaining("setup=connect"));
