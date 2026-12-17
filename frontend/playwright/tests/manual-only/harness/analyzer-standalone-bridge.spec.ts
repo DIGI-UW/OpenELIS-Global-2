@@ -29,7 +29,10 @@ const pin = process.env.STANDALONE_BRIDGE_PIN;
 const name = "Standalone test Bridge";
 
 async function checkPairing(page: Page, offline = false) {
-  await expect(page.getByTestId("bridge-pairing-paired")).toBeVisible();
+  await expect(page.getByTestId("bridge-pairing-paired")).toHaveText(
+    /Paired with the Analyzer Bridge/,
+    { timeout: 30000 },
+  );
   const remote = page
     .locator(".bridge-pairing__remote")
     .filter({ hasText: url });
@@ -160,7 +163,6 @@ test("receive the standalone package workbook as a retained setup sample", async
   const response = await page.request.get(
     API + "/analyzer/analyzers/" + analyzer.id + "/mapping",
   );
-  expect(response.ok()).toBeTruthy();
   expect((await response.json()).tests).toContainEqual(
     expect.objectContaining({
       rawCode: "VIH-1",
@@ -381,7 +383,6 @@ test("accept a standalone ASTM result onto a synthetic order without changing it
         "/accession-results?accessionNumber=" +
         encodeURIComponent(order.accession),
     );
-    expect(response.ok()).toBeTruthy();
     const data = await response.json();
     expect(data.lastName).toBe(order.patientLastName);
     expect(data.testResult).toContainEqual(

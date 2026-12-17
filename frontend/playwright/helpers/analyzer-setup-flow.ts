@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { AnalyzerListPage } from "../fixtures/analyzer-list";
 import { AnalyzerSetupPage } from "../fixtures/analyzer-setup";
 import { analyzerByName, type Analyzer } from "./analyzer-api";
-import { API } from "./analyzer-profile-api";
+import { confirmMapping } from "./analyzer-mapping-page";
 import { BC5380, GENEXPERT, type ShippedProfile } from "./shipped-profiles";
 
 /** How the instrument reaches the Bridge: a sender on the shared listener, or a watched directory. */
@@ -46,23 +46,20 @@ export async function activateShippedAnalyzer(
     await setup.fillImportDirectory(connection.importDirectory);
   }
   await setup.continueToVerify(options);
-  const id = new URL(page.url()).searchParams.get("analyzerId");
-  const response = await page.request.get(
-    API + "/analyzer/analyzers/" + id + "/mapping",
+  const confirmed = page.getByText(/^Confirmed by .+ on /);
+  const needsConfirmation = page.getByText(
+    /^(Not confirmed yet|Changed since it was last confirmed)/,
   );
-  expect(response.ok()).toBeTruthy();
-  const mapping = (await response.json()) as {
-    confirmation: { state: string };
-  };
-  if (mapping.confirmation.state !== "CURRENT") {
-    const confirm = page.getByRole("button", {
-      name: "Confirm mapping",
-    });
-    await expect(confirm).toBeEnabled();
-    await confirm.click();
-    await expect(page.getByText("Mappings confirmed")).toBeVisible();
+  const loadError = page.getByText("Analyzer mappings could not be loaded");
+  await expect(confirmed.or(needsConfirmation).or(loadError)).toBeVisible();
+  await expect(loadError).toBeHidden();
+  if (await needsConfirmation.isVisible()) {
+    await confirmMapping(page);
   }
-  await page.getByRole("button", { name: "Finish and activate" }).click();
+  await expect(confirmed).toBeVisible();
+  const finish = page.getByRole("button", { name: "Finish and activate" });
+  await expect(finish).toBeEnabled();
+  await finish.click();
   const analyzer = await analyzerByName(page, name, profile.profileId);
   await expect(page.getByTestId(`analyzer-row-${analyzer.id}`)).toContainText(
     "Active",
