@@ -105,6 +105,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
     private org.openelisglobal.audittrail.dao.HistoryDAO historyDAO;
     @Autowired
     private org.openelisglobal.validationpolicy.service.AnalysisReviewService analysisReviewService;
+    @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
     @Autowired(required = false)
     private TestAlertEvaluationService testAlertEvaluationService;
 
@@ -347,6 +349,12 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         return validationStatus;
     }
 
+    /**
+     * The classic form save of the validation page, which no screen calls any more
+     * (the page saves row by row and with {@link #releaseAllClear}). Its rows carry
+     * their own signatures, so it records no results under a batch signature
+     * (OGC-1754): a batch is recorded by Release all clear.
+     */
     @PostMapping(value = "AccessionValidation", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public org.springframework.http.ResponseEntity<?> showAccessionValidationRangeSave(HttpServletRequest request,
@@ -1337,6 +1345,9 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         } catch (org.openelisglobal.validationpolicy.service.ReviewSignRefusedException e) {
             return reviewRefusal(e);
         }
+        updaters.add(electronicSignatureService.releasedResultsRecorder(body.getSignatureId(), getSysUserId(request),
+                body.getRows().stream().map(AnalysisItem::getAnalysisId).filter(java.util.Objects::nonNull).toList(),
+                released));
         ArrayList<Sample> sampleUpdateList = new ArrayList<>();
         try {
             resultValidationService.persistdata(deletableList, analysisUpdateList, resultUpdateList, serverRows,
