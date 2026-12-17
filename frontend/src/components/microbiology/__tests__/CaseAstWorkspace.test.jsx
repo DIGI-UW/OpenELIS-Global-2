@@ -1438,12 +1438,10 @@ it("names a susceptible-dose dependent reading and keeps the override choices to
     (await screen.findAllByRole("button", { name: t("action.override") }))[0],
   );
   expect(
-    within(
-      within(screen.getByRole("dialog")).getByLabelText(t("interpretation")),
-    )
+    within(within(screen.getByRole("dialog")).getByLabelText(/^Interpretation/))
       .getAllByRole("option")
       .map((option) => option.value),
-  ).toEqual(["SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"]);
+  ).toEqual(["", "SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"]);
 });
 
 it("marks a manual reading entered in error with a required reason", async () => {
