@@ -80,16 +80,7 @@ public class PatientReportReferredComponentsTest extends BaseWebContextSensitive
 
     @Test
     public void aTestReferredFromResultsEntryPrintsEveryComponentPerformedByTheReferenceLab() throws Exception {
-        jdbcTemplate.update("UPDATE clinlims.result SET test_result_id = 9321, value = '42', validated_date = now()"
-                + " WHERE id = 9302");
-        addInterpretation();
-        jdbcTemplate.update("UPDATE clinlims.analysis SET referred_out = true WHERE id = 9302");
-        jdbcTemplate.update("INSERT INTO clinlims.referral (id, analysis_id, organization_id, organization_name,"
-                + " referral_type_id, status, referral_request_date, canceled, lastupdated)"
-                + " VALUES (9321, 9302, 9321, ?, (SELECT min(id) FROM clinlims.referral_type), 'SENT', now(),"
-                + " false, now())", REFERENCE_LAB);
-        jdbcTemplate.update("INSERT INTO clinlims.referral_result (id, referral_id, test_id, result_id, lastupdated)"
-                + " VALUES (9321, 9321, 9302, 9302, now())");
+        referFromResultsEntry();
 
         PatientCILNSPClinical_vreduit report = statusReport();
         ClinicalPatientData row = ureaRow(report);
@@ -101,6 +92,36 @@ public class PatientReportReferredComponentsTest extends BaseWebContextSensitive
         String text = PdfText.of(report.renderReport());
         assertTrue(text, text.contains("Positive"));
         assertTrue(text, text.contains("Performed by Queen"));
+    }
+
+    @Test
+    public void theClinicalReportPrintsEveryComponentOfATestReferredFromResultsEntry() {
+        referFromResultsEntry();
+
+        ClinicalPatientData row = ureaRow(built(new PatientClinicalReport() {
+            @Override
+            protected List<Analysis> filterAnalysesForReportUser(List<Analysis> analyses) {
+                return analyses;
+            }
+        }));
+
+        assertEquals(List.of("Value", "Interpretation"), labels(row));
+        assertTrue(row.getNote(), row.getNote().contains(REFERENCE_LAB));
+    }
+
+    @Test
+    public void theCilnspReportPrintsEveryComponentOfATestReferredFromResultsEntry() {
+        referFromResultsEntry();
+
+        ClinicalPatientData row = ureaRow(built(new PatientCILNSPClinical() {
+            @Override
+            protected List<Analysis> filterAnalysesForReportUser(List<Analysis> analyses) {
+                return analyses;
+            }
+        }));
+
+        assertEquals(List.of("Value", "Interpretation"), labels(row));
+        assertTrue(row.getNote(), row.getNote().contains(REFERENCE_LAB));
     }
 
     @Test
@@ -125,8 +146,22 @@ public class PatientReportReferredComponentsTest extends BaseWebContextSensitive
     private void component(String id, String code, String label, int order, String type, boolean primary) {
         jdbcTemplate.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, display_order,"
                 + " result_type, display_log10, allow_multiple_readings, is_primary, show_on_report, is_required,"
-                + " is_active, last_updated, lastupdated) VALUES (?, 9302, ?, ?, ?, ?, false, false, ?, true, false, 'Y', now(), now())",
-                id, code, label, order, type, primary);
+                + " is_active, last_updated, lastupdated)"
+                + " VALUES (?, 9302, ?, ?, ?, ?, false, false, ?, true, false, 'Y', now(), now())", id, code, label,
+                order, type, primary);
+    }
+
+    private void referFromResultsEntry() {
+        jdbcTemplate.update("UPDATE clinlims.result SET test_result_id = 9321, value = '42', validated_date = now()"
+                + " WHERE id = 9302");
+        addInterpretation();
+        jdbcTemplate.update("UPDATE clinlims.analysis SET referred_out = true WHERE id = 9302");
+        jdbcTemplate.update("INSERT INTO clinlims.referral (id, analysis_id, organization_id, organization_name,"
+                + " referral_type_id, status, referral_request_date, canceled, lastupdated)"
+                + " VALUES (9321, 9302, 9321, ?, (SELECT min(id) FROM clinlims.referral_type), 'SENT', now(),"
+                + " false, now())", REFERENCE_LAB);
+        jdbcTemplate.update("INSERT INTO clinlims.referral_result (id, referral_id, test_id, result_id, lastupdated)"
+                + " VALUES (9321, 9321, 9302, 9302, now())");
     }
 
     private void addInterpretation() {
@@ -147,9 +182,9 @@ public class PatientReportReferredComponentsTest extends BaseWebContextSensitive
         return ureaRow(statusReport());
     }
 
-    private static ClinicalPatientData ureaRow(PatientCILNSPClinical_vreduit report) {
-        List<ClinicalPatientData> rows = report.reportItems.stream().filter(item -> "9302".equals(item.getAnalysisId()))
-                .toList();
+    private static ClinicalPatientData ureaRow(PatientReport report) {
+        List<ClinicalPatientData> rows = report.reportItems.stream()
+                .filter(item -> item.getTestName() != null && item.getTestName().contains("Urea")).toList();
         assertEquals(1, rows.size());
         return rows.get(0);
     }
@@ -159,12 +194,15 @@ public class PatientReportReferredComponentsTest extends BaseWebContextSensitive
     }
 
     private PatientCILNSPClinical_vreduit statusReport() {
-        PatientCILNSPClinical_vreduit report = new PatientCILNSPClinical_vreduit() {
+        return built(new PatientCILNSPClinical_vreduit() {
             @Override
             protected List<Analysis> filterAnalysesForReportUser(List<Analysis> analyses) {
                 return analyses;
             }
-        };
+        });
+    }
+
+    private static <T extends PatientReport> T built(T report) {
         ReportForm form = new ReportForm();
         form.setAnalysisIds(List.of("9301"));
         report.initializeReport(form);
