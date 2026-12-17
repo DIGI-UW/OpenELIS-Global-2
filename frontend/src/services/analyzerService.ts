@@ -18,6 +18,7 @@ import type {
   AnalyzerProtocol,
   AnalyzerProfileRef,
 } from "../components/analyzers/types";
+import { withQueryParam } from "../components/utils/UrlUtils";
 import config from "../config.json";
 
 type ExtraParams = unknown;
@@ -841,19 +842,27 @@ export const createField = (
 export const getAnalyzerTypeCatalog = (
   callback: DataCallback<AnalyzerTypeCatalog | undefined>,
   signal: AbortSignal | null = null,
-  bridgeId?: string,
+  bridgeId?: string | null,
 ) => {
-  const suffix = bridgeId ? "?bridgeId=" + encodeURIComponent(bridgeId) : "";
-  getFromOpenElisServer("/rest/analyzer-types" + suffix, callback, signal);
+  getFromOpenElisServer(
+    withQueryParam("/rest/analyzer-types", "bridgeId", bridgeId),
+    callback,
+    signal,
+  );
 };
 
 export const getAnalyzerTypeRevision = (
   profileId: string,
   revision: number,
   callback: DataCallback<AnalyzerTypeSummary | undefined>,
+  bridgeId?: string | null,
 ) => {
   getFromOpenElisServer(
-    `/rest/analyzer-types/${encodeURIComponent(profileId)}?revision=${revision}`,
+    withQueryParam(
+      `/rest/analyzer-types/${encodeURIComponent(profileId)}?revision=${revision}`,
+      "bridgeId",
+      bridgeId,
+    ),
     callback,
   );
 };
@@ -863,9 +872,14 @@ export const getAnalyzerTypeDefaults = (
   profileId: string,
   revision: number,
   callback: DataCallback<AnalyzerTypeMappingView | undefined>,
+  bridgeId?: string | null,
 ) => {
   getFromOpenElisServer(
-    `/rest/analyzer-types/${encodeURIComponent(profileId)}/mapping?revision=${revision}`,
+    withQueryParam(
+      `/rest/analyzer-types/${encodeURIComponent(profileId)}/mapping?revision=${revision}`,
+      "bridgeId",
+      bridgeId,
+    ),
     callback,
   );
 };
@@ -1052,9 +1066,10 @@ export const confirmAnalyzerMapping = (
 export const createAnalyzerTypeDraft = (
   displayName: string,
   callback: ApiCallback<AnalyzerProfileDraftResponse>,
+  bridgeId?: string | null,
 ) => {
   postToOpenElisServerJsonResponse(
-    "/rest/analyzer-types/drafts",
+    withQueryParam("/rest/analyzer-types/drafts", "bridgeId", bridgeId),
     JSON.stringify({ displayName }),
     callback,
   );
@@ -1063,9 +1078,14 @@ export const createAnalyzerTypeDraft = (
 export const getAnalyzerTypeDraft = (
   draftId: string,
   callback: DataCallback<AnalyzerProfileDraftResponse | undefined>,
+  bridgeId?: string | null,
 ) => {
   getFromOpenElisServer(
-    `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}`,
+    withQueryParam(
+      `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}`,
+      "bridgeId",
+      bridgeId,
+    ),
     callback,
   );
 };
@@ -1074,9 +1094,14 @@ export const updateAnalyzerTypeDraft = (
   draftId: string,
   profile: JsonObject,
   callback: ApiCallback<AnalyzerProfileDraftResponse>,
+  bridgeId?: string | null,
 ) => {
   mutateAnalyzerType(
-    `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}`,
+    withQueryParam(
+      `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}`,
+      "bridgeId",
+      bridgeId,
+    ),
     "PUT",
     { profile },
     callback,
@@ -1086,9 +1111,14 @@ export const updateAnalyzerTypeDraft = (
 export const getAnalyzerTypeControlRecognition = (
   draftId: string,
   callback: DataCallback<AnalyzerControlRecognitionDraft | undefined>,
+  bridgeId?: string | null,
 ) => {
   getFromOpenElisServer(
-    `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}/control-recognition`,
+    withQueryParam(
+      `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}/control-recognition`,
+      "bridgeId",
+      bridgeId,
+    ),
     callback,
   );
 };
@@ -1097,9 +1127,14 @@ export const updateAnalyzerTypeControlRecognition = (
   draftId: string,
   update: AnalyzerControlRecognitionUpdate,
   callback: ApiCallback<AnalyzerControlRecognitionDraft>,
+  bridgeId?: string | null,
 ) => {
   mutateAnalyzerType(
-    `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}/control-recognition`,
+    withQueryParam(
+      `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}/control-recognition`,
+      "bridgeId",
+      bridgeId,
+    ),
     "PUT",
     update as unknown as JsonObject,
     callback,
@@ -1111,9 +1146,14 @@ export const duplicateAnalyzerType = (
   sourceRevision: number,
   displayName: string,
   callback: ApiCallback<AnalyzerProfileDraftResponse>,
+  bridgeId?: string | null,
 ) => {
   postToOpenElisServerJsonResponse(
-    `/rest/analyzer-types/${encodeURIComponent(profileId)}/duplicate`,
+    withQueryParam(
+      `/rest/analyzer-types/${encodeURIComponent(profileId)}/duplicate`,
+      "bridgeId",
+      bridgeId,
+    ),
     JSON.stringify({ sourceRevision, displayName }),
     callback,
   );
@@ -1123,9 +1163,14 @@ export const updateSharedAnalyzerType = (
   profileId: string,
   sourceRevision: number,
   callback: ApiCallback<AnalyzerProfileDraftResponse>,
+  bridgeId?: string | null,
 ) => {
   postToOpenElisServerJsonResponse(
-    `/rest/analyzer-types/${encodeURIComponent(profileId)}/update`,
+    withQueryParam(
+      `/rest/analyzer-types/${encodeURIComponent(profileId)}/update`,
+      "bridgeId",
+      bridgeId,
+    ),
     JSON.stringify({ sourceRevision }),
     callback,
   );
@@ -1134,9 +1179,14 @@ export const updateSharedAnalyzerType = (
 export const publishAnalyzerTypeDraft = (
   draftId: string,
   callback: ApiCallback<AnalyzerProfileDraftResponse>,
+  bridgeId?: string | null,
 ) => {
   postToOpenElisServerJsonResponse(
-    `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}/publish`,
+    withQueryParam(
+      `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}/publish`,
+      "bridgeId",
+      bridgeId,
+    ),
     "{}",
     callback,
   );

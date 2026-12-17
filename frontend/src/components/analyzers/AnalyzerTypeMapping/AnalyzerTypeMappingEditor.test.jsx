@@ -1893,6 +1893,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       "shipped.genexpert",
       2,
       expect.any(Function),
+      null,
     );
     expect(
       await screen.findByText(/Defaults for new analyzers of this type/),
@@ -1931,6 +1932,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       "shipped.genexpert",
       2,
       expect.any(Function),
+      null,
     );
     expect(getAnalyzerMapping).not.toHaveBeenCalled();
     expect(screen.getByText("GeneXpert - Main Lab")).toBeVisible();

@@ -352,9 +352,11 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     }
   }
   const returnTo = `${location.pathname}?${returnParams.toString()}`;
-  const createTypeTarget = `/analyzers/types?action=create&returnTo=${encodeURIComponent(
+  const createTypeTarget = `/analyzers/types?${new URLSearchParams({
+    action: "create",
+    ...(bridgeId ? { bridgeId } : {}),
     returnTo,
-  )}`;
+  }).toString()}`;
 
   const finishSetup = () => {
     if (!verification.complete || selectingBinding) {
@@ -715,6 +717,7 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                 <>
                   <AnalyzerTypeMappingEditor
                     analyzerId={String(candidate.id)}
+                    bridgeId={bridgeId || undefined}
                     embedded
                     onMappingChange={reportVerifyMapping}
                     statusText={

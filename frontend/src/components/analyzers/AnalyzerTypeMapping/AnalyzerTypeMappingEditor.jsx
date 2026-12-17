@@ -353,6 +353,7 @@ const listChanges = (savedTests = [], draftTests = []) => {
  */
 const AnalyzerTypeMappingEditor = ({
   analyzerId: embeddedAnalyzerId,
+  bridgeId: analyzerBridgeId,
   embedded = false,
   onMappingChange,
   nextAction,
@@ -377,6 +378,8 @@ const AnalyzerTypeMappingEditor = ({
   // Embedded, the page's own query (setup's profile and revision) is not this
   // editor's: it always edits the analyzer's newest mapping.
   const revision = embedded ? null : Number(query.get("revision"));
+  // The Bridge whose type this is: the analyzer's, or the one in the address.
+  const bridgeId = analyzerBridgeId || query.get("bridgeId") || null;
   const returnTo = safeInternalPath(
     query.get("returnTo"),
     readOnly ? "/analyzers/types" : "/analyzers",
@@ -429,23 +432,28 @@ const AnalyzerTypeMappingEditor = ({
     if (!resolvingRevision) {
       return;
     }
-    getAnalyzerTypeCatalog((catalog) => {
-      const type = (catalog?.types || []).find(
-        (candidate) => candidate.profileId === profileId,
-      );
-      if (!type) {
-        setRevisionUnknown(true);
-        return;
-      }
-      const params = new URLSearchParams(location.search);
-      params.set("revision", String(type.revision));
-      history.replace({
-        pathname: location.pathname,
-        search: `?${params.toString()}`,
-        state: location.state,
-      });
-    });
+    getAnalyzerTypeCatalog(
+      (catalog) => {
+        const type = (catalog?.types || []).find(
+          (candidate) => candidate.profileId === profileId,
+        );
+        if (!type) {
+          setRevisionUnknown(true);
+          return;
+        }
+        const params = new URLSearchParams(location.search);
+        params.set("revision", String(type.revision));
+        history.replace({
+          pathname: location.pathname,
+          search: `?${params.toString()}`,
+          state: location.state,
+        });
+      },
+      null,
+      bridgeId,
+    );
   }, [
+    bridgeId,
     history,
     location.pathname,
     location.search,
@@ -465,7 +473,8 @@ const AnalyzerTypeMappingEditor = ({
       return;
     }
     const load = readOnly
-      ? (callback) => getAnalyzerTypeDefaults(profileId, revision, callback)
+      ? (callback) =>
+          getAnalyzerTypeDefaults(profileId, revision, callback, bridgeId)
       : adopting
         ? (callback) =>
             getAnalyzerAdoption(analyzerId, revision, (response) => {
@@ -493,11 +502,16 @@ const AnalyzerTypeMappingEditor = ({
       applyMapping(response);
     });
     if (readOnly) {
-      getAnalyzerTypeRevision(profileId, revision, (response) => {
-        if (!hasApiError(response)) {
-          setTypeSummary(response);
-        }
-      });
+      getAnalyzerTypeRevision(
+        profileId,
+        revision,
+        (response) => {
+          if (!hasApiError(response)) {
+            setTypeSummary(response);
+          }
+        },
+        bridgeId,
+      );
     }
     getAnalyzerMappingTests((response) => {
       if (Array.isArray(response)) {
@@ -507,6 +521,7 @@ const AnalyzerTypeMappingEditor = ({
   }, [
     adopting,
     applyMapping,
+    bridgeId,
     intl,
     analyzerId,
     profileId,
@@ -1078,6 +1093,7 @@ const AnalyzerTypeMappingEditor = ({
     action: "duplicate",
     profile: mapping.profileId,
     revision: String(mapping.profileRevision),
+    ...(bridgeId ? { bridgeId } : {}),
     returnTo: currentUrl,
   });
   const confirmation = mapping.confirmation || { state: "UNCONFIRMED" };
@@ -1356,7 +1372,10 @@ const AnalyzerTypeMappingEditor = ({
           />
           <CarbonLink
             as={Link}
-            to={`/analyzers/types?q=${encodeURIComponent(mapping?.displayName || "")}`}
+            to={`/analyzers/types?${new URLSearchParams({
+              q: mapping?.displayName || "",
+              ...(bridgeId ? { bridgeId } : {}),
+            }).toString()}`}
           >
             <FormattedMessage id="analyzerType.mappingEditor.received.reviewType" />
           </CarbonLink>
