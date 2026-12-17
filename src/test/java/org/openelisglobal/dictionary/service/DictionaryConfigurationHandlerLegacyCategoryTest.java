@@ -75,4 +75,18 @@ public class DictionaryConfigurationHandlerLegacyCategoryTest extends BaseWebCon
                 .count();
         assertEquals("CSV import must not create a duplicate category with the same name", 1L, matchingCategoryCount);
     }
+
+    @Test
+    public void aQuotedEntryKeepsItsEscapedQuotesAndCommas() throws Exception {
+        String csv = "category,dictEntry,localAbbreviation,isActive,sortOrder\n"
+                + "Category Name 1,\"Tube 5\"\"\",,Y,\n" + "Category Name 1,\"Swab, \"\"dry\"\"\",,Y,\n";
+
+        handler.processConfiguration(new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)),
+                "test-escaped-quotes.csv");
+
+        assertEquals("Tube 5\"", dictionaryService
+                .getDictionaryEntryByNameAndCategoryName("Tube 5\"", "Category Name 1").getDictEntry());
+        assertEquals("Swab, \"dry\"", dictionaryService
+                .getDictionaryEntryByNameAndCategoryName("Swab, \"dry\"", "Category Name 1").getDictEntry());
+    }
 }
