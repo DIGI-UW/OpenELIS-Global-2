@@ -162,13 +162,14 @@ const ESignatureButton = ({
 
   // Check if user is logged in
   const isLoggedIn = !!userSessionDetails?.userId;
+  const isButtonDisabled = disabled || !isLoggedIn || isCheckingEsig;
 
   return (
     <>
       <Button
         kind={kind}
         size={size}
-        disabled={disabled || !isLoggedIn || isCheckingEsig}
+        disabled={isButtonDisabled}
         onClick={handleClick}
         aria-describedby={ariaDescribedBy}
         style={style}
@@ -185,7 +186,12 @@ const ESignatureButton = ({
             hideCloseButton
             title={intl.formatMessage({ id: "esig.error.enabledCheckFailed" })}
           />
-          <Button kind="tertiary" size="sm" onClick={handleClick}>
+          <Button
+            kind="tertiary"
+            size="sm"
+            disabled={isButtonDisabled}
+            onClick={handleClick}
+          >
             {intl.formatMessage({ id: "esig.button.retry" })}
           </Button>
         </>
