@@ -397,6 +397,18 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCancelledRunOffersNoControlAndRefusesOne() {
+        var run = start(isolate("ISO-1"), List.of(selection(lot(QCStatus.PASSED))));
+        ast.cancelRun(run.getId(), "Wrong isolate", writer);
+        em.flush();
+
+        assertFalse(qc.getView(c.getId(), run.getId(), writer).canRecord);
+        var refused = assertThrows(MicroAstConflictException.class,
+                () -> qc.recordControl(run.getId(), request(List.of(), "2", "8"), writer));
+        assertEquals("AST_RUN_NOT_EDITABLE", refused.getMessage());
+    }
+
+    @Test
     public void controlRefusesALotThatIsNeitherTheRunsNorAPendingLotOfTheSameReagent() {
         var run = start(isolate("ISO-1"), List.of(selection(lot(QCStatus.PASSED))));
         InventoryLot otherReagent = lot(cardItem(), QCStatus.PENDING);
