@@ -73,6 +73,7 @@ import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.test.service.TestServiceImpl;
 import org.openelisglobal.test.valueholder.Test;
+import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.springframework.context.i18n.LocaleContextHolder;
 
 /**
@@ -550,6 +551,12 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         data.setAnalysisStatus(messages.get("dashboard.in.progress.label"));
     }
 
+    @Override
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return SpringContext.getBean(TestResultComponentService.class).getActiveComponentsByTestId(test.getId())
+                .size() > 1;
+    }
+
     // addReferredTests method in both PatientClinical and PatientCILNSPClinical are
     // nearly identical and
     // should be refactored to use the same code.
@@ -561,6 +568,14 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         String performingLab = referral.getOrganization() == null ? null
                 : referral.getOrganization().getOrganizationName();
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>();
+        if (reportsReferredTestFromItsOwnResults(currentAnalysis.getTest())) {
+            if (!parentData.getComponents().isEmpty()) {
+                parentData.setPerformingLabName(performingLab);
+            }
+            reportItems.add(parentData);
+            currentSampleReportItems.add(parentData);
+            return currentSampleReportItems;
+        }
 
         if (!referralResults.isEmpty()) {
             boolean referralTestAssigned = false;
