@@ -15,6 +15,7 @@ import {
   Button,
   TableHead,
   Loading,
+  InlineNotification,
 } from "@carbon/react";
 import "../../Style.css";
 
@@ -25,9 +26,13 @@ import { getFromOpenElisServer } from "../../utils/Utils";
 import { auditTrailHeaderData } from "./AuditTrailTableHeader";
 import config from "../../../config.json";
 
+/** The lab numbers the audit trail endpoint accepts; it refuses others with 400. */
+const LAB_NUMBER_PATTERN = /^[a-zA-Z0-9-]+$/;
+
 const AuditTrailReport = ({ id }) => {
   const [labNo, setLabNo] = useState("");
   const [isLabNoError, setIsLabNoError] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [showNotification, setShowNotification] = useState(false);
   const [auditTrailItems, setAuditTrailItems] = useState([]);
@@ -42,12 +47,27 @@ const AuditTrailReport = ({ id }) => {
       setAuditTrailItems([]);
       return;
     }
+    if (!LAB_NUMBER_PATTERN.test(labNo)) {
+      setIsLabNoError("label.audittrail.labNo.invalidaccessionnumber");
+      setLoadFailed(false);
+      setData(null);
+      setAuditTrailItems([]);
+      return;
+    }
     setIsLabNoError(null);
+    setLoadFailed(false);
     setIsLoading(true);
 
     getFromOpenElisServer(
-      "/rest/AuditTrailReport?accessionNumber=" + labNo,
+      "/rest/AuditTrailReport?accessionNumber=" + encodeURIComponent(labNo),
       (data) => {
+        if (data === undefined) {
+          setLoadFailed(true);
+          setData(null);
+          setAuditTrailItems([]);
+          setIsLoading(false);
+          return;
+        }
         if (!data?.log) {
           setIsLabNoError("label.audittrail.labNo.invalidaccessionnumber");
           setData(null);
@@ -138,6 +158,14 @@ const AuditTrailReport = ({ id }) => {
           </Column>
         </Grid>
       </Form>
+      {loadFailed && (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: "label.audittrail.loadFailed" })}
+        />
+      )}
       <br />
       {auditTrailItems.length > 0 && data && (
         <Grid fullWidth={true}>
@@ -148,7 +176,7 @@ const AuditTrailReport = ({ id }) => {
                 window.open(
                   config.serverBaseUrl +
                     "/rest/AuditTrailReport/exportCsv?accessionNumber=" +
-                    labNo,
+                    encodeURIComponent(labNo),
                   "_blank",
                 )
               }
@@ -162,7 +190,7 @@ const AuditTrailReport = ({ id }) => {
                 window.open(
                   config.serverBaseUrl +
                     "/rest/AuditTrailReport/exportPdf?accessionNumber=" +
-                    labNo,
+                    encodeURIComponent(labNo),
                   "_blank",
                 )
               }

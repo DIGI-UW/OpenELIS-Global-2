@@ -27,12 +27,20 @@ public interface FhirPersistanceService {
 
     List<ServiceRequest> getAllServiceRequestByAccessionNumber(String accessionNumber);
 
+    /**
+     * The first organization the store holds under exactly this name. A store that
+     * cannot be reached finds nothing, as {@link #getFhirOrganizationByUuid} does:
+     * sending a referral resolves its reference laboratory this way inside the save
+     * that records the referral, and a failed lookup must not fail that save
+     * (OGC-1750).
+     */
     Optional<Organization> getFhirOrganizationByName(String orgName);
 
     /**
      * The organization as its own uuid identifies it. A peer addresses this
      * installation's organizations by that uuid, so it is the identity to resolve
-     * on; the name is only a fallback for rows that predate one.
+     * on; the name is only a fallback for rows that predate one. A store that
+     * cannot be reached finds nothing.
      */
     Optional<Organization> getFhirOrganizationByUuid(String uuid);
 
