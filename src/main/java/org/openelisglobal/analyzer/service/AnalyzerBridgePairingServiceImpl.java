@@ -59,7 +59,8 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
     // The WAR runs in two web contexts, each with its own copy of this service, and
     // either may pair. The stored pairing is the only shared state, so the pin is
     // read from it; only the TLS context built for a pin is kept.
-    private volatile PairedBridge pairedBridge;
+    /** The TLS context for each paired Bridge, by its certificate fingerprint. */
+    private final Map<String, PairedBridge> pairedBridges = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile String unreadablePairingLogged;
     // A code the Bridge refused will be refused again; retrying it would use up the
     // Bridge's attempts before the right code is entered on the Analyzers page.
@@ -184,7 +185,7 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
         } else {
             dao.update(row);
         }
-        pairedBridge = null;
+        pairedBridges.clear();
         LogEvent.logInfo(getClass().getSimpleName(), "pairRemote",
                 "Paired remote Bridge " + row.getId() + " by user " + actor);
         return remote(row);
@@ -221,7 +222,7 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
         }
         savePairing(record, served, bridgeUrl, expected, sysUserId);
         dao.update(record);
-        pairedBridge = null;
+        pairedBridges.clear();
         LogEvent.logInfo(getClass().getSimpleName(), "pair",
                 "Paired with the Analyzer Bridge at " + bridgeUrl + ", certificate " + expected);
         return getStatus();
@@ -253,19 +254,18 @@ public class AnalyzerBridgePairingServiceImpl implements AnalyzerBridgePairingSe
 
     private Optional<PairedBridge> credentials(Optional<AnalyzerBridgePairing> record) {
         if (record.isEmpty()) {
-            pairedBridge = null;
             return Optional.empty();
         }
         String fingerprint = record.get().getBridgeCertificateSha256();
-        PairedBridge cached = pairedBridge;
-        if (cached != null && cached.bridgeCertificateSha256().equals(fingerprint)) {
+        PairedBridge cached = pairedBridges.get(fingerprint);
+        if (cached != null) {
             return Optional.of(cached);
         }
         try {
             SSLContext context = BridgeTls.context(clientIdentity(record.get()),
                     new BridgeTls.PinnedServerTrustManager(fingerprint));
             cached = new PairedBridge(fingerprint, context);
-            pairedBridge = cached;
+            pairedBridges.put(fingerprint, cached);
             return Optional.of(cached);
         } catch (GeneralSecurityException e) {
             if (!fingerprint.equals(unreadablePairingLogged)) {
