@@ -44,17 +44,21 @@ public class AnalyzerDeliveryIssueServiceTest {
     @Mock
     private AnalyzerDeliveryActionService deliveryActionService;
 
+    @Mock
+    private AnalyzerBridgePairingService pairingService;
+
     private AnalyzerDeliveryIssueService service;
 
     @Before
     public void setUp() {
-        service = new AnalyzerDeliveryIssueServiceImpl(outboxClient, analyzerService, deliveryActionService);
+        service = new AnalyzerDeliveryIssueServiceImpl(outboxClient, analyzerService, deliveryActionService,
+                pairingService);
     }
 
     @Test
     public void theSameReceiptOnTwoBridgesCanOnlyBeRetriedOnItsOwnBridge() throws Exception {
         var remote = org.mockito.Mockito.mock(BridgeOutboxClient.class);
-        when(outboxClient.remotes())
+        when(pairingService.remotes())
                 .thenReturn(List.of(new AnalyzerBridgePairingService.Remote("2", "Lab", "https://lab", "pin")));
         when(outboxClient.remote("2")).thenReturn(remote);
         var local = analyzer("12", "Local", "conn-7");

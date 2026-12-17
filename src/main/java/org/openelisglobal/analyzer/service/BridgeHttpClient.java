@@ -42,10 +42,6 @@ public class BridgeHttpClient {
         this.pairing = pairing;
     }
 
-    public java.util.List<AnalyzerBridgePairingService.Remote> remotes() {
-        return pairing.remotes();
-    }
-
     /**
      * The client for a named Bridge. One client is kept per Bridge so its
      * connections are reused; a new address or a new pairing replaces it.

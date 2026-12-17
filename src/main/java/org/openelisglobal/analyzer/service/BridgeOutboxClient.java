@@ -36,10 +36,6 @@ public class BridgeOutboxClient {
         this.bridgeBaseUrl = bridgeBaseUrl == null ? "" : bridgeBaseUrl.trim().replaceAll("/+$", "");
     }
 
-    public List<AnalyzerBridgePairingService.Remote> remotes() {
-        return httpClient.remotes();
-    }
-
     public BridgeOutboxClient remote(String id) {
         try {
             BridgeHttpClient client = httpClient.remote(id);

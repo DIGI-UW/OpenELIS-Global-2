@@ -20,9 +20,11 @@ public class AnalyzerDeliveryIssueServiceImpl implements AnalyzerDeliveryIssueSe
     private final BridgeOutboxClient outboxClient;
     private final AnalyzerService analyzerService;
     private final AnalyzerDeliveryActionService deliveryActionService;
+    private final AnalyzerBridgePairingService pairingService;
 
     public AnalyzerDeliveryIssueServiceImpl(BridgeOutboxClient outboxClient, AnalyzerService analyzerService,
-            AnalyzerDeliveryActionService deliveryActionService) {
+            AnalyzerDeliveryActionService deliveryActionService, AnalyzerBridgePairingService pairingService) {
+        this.pairingService = pairingService;
         this.outboxClient = outboxClient;
         this.analyzerService = analyzerService;
         this.deliveryActionService = deliveryActionService;
@@ -33,7 +35,7 @@ public class AnalyzerDeliveryIssueServiceImpl implements AnalyzerDeliveryIssueSe
         List<Analyzer> analyzers = analyzerService.getAllWithMapping();
         List<AnalyzerDeliveryIssue> issues = new ArrayList<>();
         List<String> unavailable = new ArrayList<>();
-        var remotes = outboxClient.remotes();
+        var remotes = pairingService.remotes();
         try {
             issues.addAll(read(outboxClient, null, null, analyzers));
         } catch (BridgeAnalyzerConnectionException failure) {
