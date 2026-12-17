@@ -73,7 +73,6 @@ import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.test.service.TestServiceImpl;
 import org.openelisglobal.test.valueholder.Test;
-import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.springframework.context.i18n.LocaleContextHolder;
 
 /**
@@ -553,8 +552,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
 
     @Override
     protected boolean reportsReferredTestFromItsOwnResults(Test test) {
-        return SpringContext.getBean(TestResultComponentService.class).getActiveComponentsByTestId(test.getId())
-                .size() > 1;
+        return hasSeveralComponents(test);
     }
 
     // addReferredTests method in both PatientClinical and PatientCILNSPClinical are

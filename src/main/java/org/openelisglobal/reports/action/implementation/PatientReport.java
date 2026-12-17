@@ -806,6 +806,11 @@ public abstract class PatientReport extends Report {
         return false;
     }
 
+    protected static boolean hasSeveralComponents(Test test) {
+        return SpringContext.getBean(TestResultComponentService.class).getActiveComponentsByTestId(test.getId())
+                .size() > 1;
+    }
+
     /**
      * A result that came back from a reference laboratory prints on the patient
      * report like any other, so the clinician has the value, but the report has to
