@@ -12,7 +12,8 @@ public class MicroCultureOptionsForm {
     public IdValuePair gramStainTest;
     public List<String> gramStainSampleTypeIds;
 
-    public record Source(String sampleItemId, String label, String sampleTypeId, String specimenType) {
+    public record Source(String sampleItemId, String label, String sampleTypeId, String specimenType,
+            java.sql.Timestamp receivedAt) {
     }
 
     public List<Medium> media;
