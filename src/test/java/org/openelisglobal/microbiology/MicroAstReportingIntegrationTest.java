@@ -1734,7 +1734,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    public void aCaseWhoseOnlyAnalysisIsNotReportableHasNothingToReport() {
+    public void aCaseWhoseOnlyAnalysisIsKeptInTheLabHasNothingToReport() {
         var source = fixtures.createSampleWithSampleItem("M6");
         var onlyInternal = new MicroCase();
         onlyInternal.setSampleId(source.getSample().getId());
@@ -1751,11 +1751,13 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.persist(link);
         em.find(org.openelisglobal.analysis.valueholder.Analysis.class, analysis.getId()).setIsReportable("N");
         em.flush();
-        assertTrue(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
-
-        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, analysis.getId()).setIsReportable("Y");
-        em.flush();
+        em.clear();
         assertFalse(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
+
+        em.find(org.openelisglobal.test.valueholder.Test.class, analysis.getTest().getId()).setInLabOnly(true);
+        em.flush();
+        em.clear();
+        assertTrue(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
     }
 
     @Test

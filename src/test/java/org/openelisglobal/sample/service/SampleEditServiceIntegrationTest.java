@@ -1,6 +1,7 @@
 package org.openelisglobal.sample.service;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,6 +54,7 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
     private static final String SECOND_ANALYSIS_ON_SAME_ITEM_ID = "2";
     private static final String OTHER_SAMPLE_ITEM_ID = "2";
     private static final String ANALYSIS_ON_OTHER_ITEM_ID = "3";
+    private static final long CANCELLED_RESULT_ID = 1745L;
 
     @Autowired
     private SampleEditService sampleEditService;
@@ -436,6 +438,58 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals("the cancelled Glucose is not revived next to the live one", 1, live.size());
         assertEquals(reordered, live.get(0).getId());
         assertEquals(canceledStatus, analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
+    }
+
+    /**
+     * OGC-1745: a resulted test cancelled in one edit and ordered again in a later
+     * one starts as a new analysis with no result. The cancelled analysis keeps its
+     * status and its result; reviving it put the old value back on the Results page
+     * as if it were the new work. A lookup of the test on the specimen (the parent
+     * value a QC duplicate is compared with) finds the new analysis.
+     */
+    @Test
+    public void editSample_reAddingACancelledResultedTest_startsANewAnalysisWithoutTheOldResult() {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.result (id, analysis_id, value, result_type, lastupdated)"
+                        + " VALUES (?, ?, '22', 'N', now())",
+                CANCELLED_RESULT_ID, Long.parseLong(EXISTING_ANALYSIS_ID));
+        try {
+            SampleEditForm cancel = createBaseForm();
+            SampleEditItem cancelItem = new SampleEditItem();
+            cancelItem.setCanceled(true);
+            cancelItem.setAnalysisId(EXISTING_ANALYSIS_ID);
+            cancelItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+            cancel.getExistingTests().add(cancelItem);
+            sampleEditService.editSample(cancel, new MockHttpServletRequest(),
+                    sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+            assertTrue("the cancel leaves no live Glucose", liveAnalysesOf(TEST_ID).isEmpty());
+
+            SampleEditForm reAdd = createBaseForm();
+            reAdd.getPossibleTests().add(addOf(TEST_ID));
+            sampleEditService.editSample(reAdd, new MockHttpServletRequest(),
+                    sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+            IStatusService statusService = SpringContext.getBean(IStatusService.class);
+            List<Analysis> live = liveAnalysesOf(TEST_ID);
+            assertEquals("the re-added Glucose is one live analysis", 1, live.size());
+            Analysis reAdded = live.get(0);
+            assertNotEquals("the re-added Glucose is a new analysis", EXISTING_ANALYSIS_ID, reAdded.getId());
+            assertEquals(statusService.getStatusID(AnalysisStatus.NotStarted), reAdded.getStatusId());
+            assertTrue("the new analysis has no result", resultValuesOf(reAdded.getId()).isEmpty());
+            assertEquals("the cancelled Glucose stays cancelled", statusService.getStatusID(AnalysisStatus.Canceled),
+                    analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
+            assertEquals("the old result stays with the cancelled Glucose", List.of("22"),
+                    resultValuesOf(EXISTING_ANALYSIS_ID));
+            assertEquals("Glucose on the specimen is the live analysis, not the cancelled one", reAdded.getId(),
+                    analysisService.getAnalysisBySampleItemAndTest(EXISTING_SAMPLE_ITEM_ID, TEST_ID).getId());
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.result WHERE id = ?", CANCELLED_RESULT_ID);
+        }
+    }
+
+    private List<String> resultValuesOf(String analysisId) {
+        return jdbcTemplate.queryForList("SELECT value FROM clinlims.result WHERE analysis_id = ?", String.class,
+                Long.parseLong(analysisId));
     }
 
     private SampleEditItem addOf(String testId) {
