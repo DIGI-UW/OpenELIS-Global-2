@@ -130,9 +130,15 @@ export const selectReportResult = (id, analysisId, selected) =>
     `${caseUrl(id)}/analyses/${encodeURIComponent(analysisId)}/report-selection`,
     { selected },
   );
-export const releaseReport = (id, type, confirmedIncomingIds = []) =>
+export const releaseReport = (
+  id,
+  type,
+  confirmedIncomingIds = [],
+  confirmedNewerReadingIds = [],
+) =>
   mutate(`${caseUrl(id)}/release/${encodeURIComponent(type)}`, {
     confirmedIncomingIds,
+    confirmedNewerReadingIds,
   });
 export const getIncoming = (id) => read(`${caseUrl(id)}/incoming`);
 export const placeIncoming = (id, item, body) =>
