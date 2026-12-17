@@ -90,6 +90,10 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     private FhirPersistanceService fhirPersistanceService;
     @Autowired
     private ReferralService referralService;
+    @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
+
+    private static final String ENTRY_SIGNER = "Entry Signer 1754";
 
     private JdbcTemplate jdbc;
     private MockHttpSession session;
@@ -98,6 +102,13 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     public void resetResultConfiguration() {
         ConfigurationProperties.getInstance().setPropertyValue(Property.ALERT_FOR_INVALID_RESULTS, "false");
         ConfigurationProperties.getInstance().setPropertyValue(Property.customCriticalMessage, "");
+    }
+
+    /** Signatures are immutable row by row, so they are cleared as a table. */
+    @After
+    public void removeEntrySignatures() {
+        jdbc.execute("TRUNCATE TABLE clinlims.electronic_signature_result");
+        jdbc.execute("TRUNCATE TABLE clinlims.electronic_signature");
     }
 
     @Before
@@ -329,6 +340,98 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
 
         // FR-O2: the stale editor loses — nothing was merged or overwritten.
         assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    private long entrySignature(String meaning, long recordId, long signerId, int minutesAgo) {
+        return jdbc.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
+                + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
+                + " VALUES (nextval('clinlims.electronic_signature_seq'), ?, ?, ?, now() - make_interval(mins => ?),"
+                + " 'RESULT', ?, 1, 'LOCAL') RETURNING id", Long.class, signerId, ENTRY_SIGNER, meaning, minutesAgo,
+                recordId);
+    }
+
+    private String signedSaveBody(String value, String token, long signatureId) {
+        return saveBody("1", "3", "1", value, token).replaceFirst("\\}$", ",\"signatureId\":" + signatureId + "}");
+    }
+
+    private void saveSigned(String value, String token, long signatureId, int expectedStatus) throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(signedSaveBody(value, token, signatureId)).session(session))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    private List<Integer> recordedBy(long signatureId) {
+        return jdbc.queryForList(
+                "SELECT analysis_id FROM clinlims.electronic_signature_result" + " WHERE electronic_signature_id = ?",
+                Integer.class, signatureId);
+    }
+
+    private Long analystOfAnalysis1() {
+        return electronicSignatureService.getResultEntrySignature(1L)
+                .map(org.openelisglobal.esig.valueholder.ElectronicSignature::getId).orElse(null);
+    }
+
+    /**
+     * OGC-1754: Results entry signs before it saves, so the save records the
+     * signature it was given under, and that signature names the result's analyst.
+     */
+    @Test
+    public void save_underItsEntrySignature_recordsItAsTheResultsAnalyst() throws Exception {
+        long signature = entrySignature("AUTHORED", 1, 1, 0);
+
+        saveSigned("90.0", currentToken("1"), signature, 200);
+
+        assertEquals(List.of(1), recordedBy(signature));
+        assertEquals(Long.valueOf(signature), analystOfAnalysis1());
+    }
+
+    /**
+     * A correction signed and then refused as stale stored nothing, so the newer
+     * signature is not the analyst: the one the last committed save recorded is.
+     */
+    @Test
+    public void save_refusedAsStale_leavesTheLastSavedSignatureTheAnalyst() throws Exception {
+        long saved = entrySignature("AUTHORED", 1, 1, 2);
+        saveSigned("90.0", currentToken("1"), saved, 200);
+        String staleToken = String.valueOf(analysisService.get("1").getLastupdated().getTime() - 60_000L);
+        long refused = entrySignature("MODIFIED", 1, 1, 0);
+
+        saveSigned("95.0", staleToken, refused, 409);
+
+        assertTrue(recordedBy(refused).isEmpty());
+        assertEquals(Long.valueOf(saved), analystOfAnalysis1());
+    }
+
+    @Test
+    public void save_underASignatureGivenForAnotherEntryRecordsNothing() throws Exception {
+        long anotherResults = entrySignature("AUTHORED", 2, 1, 0);
+        long someoneElses = entrySignature("AUTHORED", 1, 2, 0);
+        long notAnEntry = entrySignature("REVIEWED", 1, 1, 0);
+
+        saveSigned("90.0", currentToken("1"), anotherResults, 200);
+        saveSigned("91.0", currentToken("1"), someoneElses, 200);
+        saveSigned("92.0", currentToken("1"), notAnEntry, 200);
+
+        assertEquals("92.0", resultService.get("3").getValue());
+        assertTrue(recordedBy(anotherResults).isEmpty());
+        assertTrue(recordedBy(someoneElses).isEmpty());
+        assertTrue(recordedBy(notAnEntry).isEmpty());
+        assertNull(analystOfAnalysis1());
+    }
+
+    /**
+     * A signature already recorded by one save records no other: a later save sent
+     * under it goes through, and the signature still names one save.
+     */
+    @Test
+    public void save_underASignatureAnEarlierSaveRecorded_savesAndRecordsItOnce() throws Exception {
+        long signature = entrySignature("AUTHORED", 1, 1, 0);
+        saveSigned("90.0", currentToken("1"), signature, 200);
+
+        saveSigned("93.0", currentToken("1"), signature, 200);
+
+        assertEquals("93.0", resultService.get("3").getValue());
+        assertEquals(List.of(1), recordedBy(signature));
     }
 
     /**

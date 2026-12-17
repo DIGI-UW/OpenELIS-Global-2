@@ -167,6 +167,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     @Autowired
     private ResultEntryAcknowledgementService acknowledgementService;
     @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
+    @Autowired
     private TestResultComponentService testResultComponentService;
     @Autowired
     private TestResultInterpretationService interpretationService;
@@ -454,6 +456,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                         : ResultEntryAcknowledgement.SOURCE_RESULTS_ENTRY,
                 getSysUserId(request)));
         runValue.ifPresent(staged -> updaters.add(leavesStaging(staged, getSysUserId(request))));
+        updaters.add(electronicSignatureService.enteredResultRecorder(form.getSignatureId(), getSysUserId(request),
+                analysisId));
         try {
             List<Analysis> reflexAnalyses = logbookPersistService.persistDataSet(dataSet, updaters,
                     getSysUserId(request));
