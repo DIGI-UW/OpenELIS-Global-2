@@ -2,6 +2,7 @@ package org.openelisglobal.esig;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.sql.Timestamp;
@@ -69,6 +70,13 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
     }
 
     @Test
+    public void aValidationOfOneResultNamesTheTestAndLabNumber() {
+        ElectronicSignature signature = signature("VALIDATION", 100L);
+
+        assertEquals("Result validation: " + testName + " on " + ACCESSION, subjectOf(signature));
+    }
+
+    @Test
     public void aValidationWithoutSignOffsNamesOnlyTheOrderItReleasedFrom() {
         ElectronicSignature signature = signature("VALIDATION_BATCH", 102L);
 
@@ -76,15 +84,148 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
     }
 
     @Test
+    public void aBatchReleasedWithoutSignOffsCountsTheResultsItReleased() {
+        ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
+        recordRelease(signature, "1", "100", "102");
+
+        assertEquals("Validation batch: 2 results on " + ACCESSION, subjectOf(signature));
+    }
+
+    /**
+     * With multi-level validation on, a Release all clear signs off each result at
+     * its final level and also records it as released under the same signature.
+     */
+    @Test
+    public void aBatchSignedOffAndRecordedForTheSameResultsCountsEachOnce() {
+        ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
+        signOff(100, signature.getId());
+        signOff(102, signature.getId());
+        recordRelease(signature, "1", "100", "102");
+
+        assertEquals("Validation batch: 2 results on " + ACCESSION, subjectOf(signature));
+    }
+
+    @Test
+    public void eachResultOfABatchFindsTheSignatureThatReleasedIt() {
+        ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
+        recordRelease(signature, "1", "100", "102");
+
+        assertEquals(List.of(signature.getId()), validationSignatureIds(102L));
+        assertEquals(List.of(signature.getId()), validationSignatureIds(100L));
+    }
+
+    @Test
+    public void theSearchFindsABatchByAResultItReleased() {
+        ElectronicSignature batch = signature("VALIDATION_BATCH", 999_999L);
+        recordRelease(batch, "1", "102");
+
+        assertTrue(search(ACCESSION.toLowerCase()).contains(batch.getId()));
+        assertTrue(search(testName).contains(batch.getId()));
+    }
+
+    /**
+     * A batch signature that recorded one release records no other, even sent with
+     * its own record among the rows: the page signs afresh for every release
+     * (OGC-1754 review).
+     */
+    @Test
+    public void aSignatureThatRecordedAReleaseRecordsNoOther() {
+        ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
+        recordRelease(signature, "1", "100");
+        recordRelease(signature, "1", "100", "102");
+
+        assertEquals(1, released(signature));
+        assertTrue(validationSignatureIds(102L).isEmpty());
+        assertEquals("Validation batch: " + testName + " on " + ACCESSION, subjectOf(signature));
+    }
+
+    @Test
+    public void onlyTheSignersOwnReleaseSignatureRecordsResults() {
+        ElectronicSignature someoneElses = signature("VALIDATION_BATCH", 100L);
+        recordRelease(someoneElses, "2", "102");
+        ElectronicSignature review = signature("VALIDATION_BATCH", 100L, "REVIEWED");
+        recordRelease(review, "1", "102");
+        ElectronicSignature result = signature("RESULT", 100L);
+        recordRelease(result, "1", "102");
+
+        assertEquals(0, released(someoneElses) + released(review) + released(result));
+        assertTrue(validationSignatureIds(102L).isEmpty());
+    }
+
+    /**
+     * A second tab released the batch's first row on its own, so the batch released
+     * only the other result: the log names that one, and the first row neither
+     * finds the batch nor is found by it.
+     */
+    @Test
+    public void aBatchThatSkippedItsRecordIsKnownByTheResultItReleased() {
+        String copper = secondTestOn102();
+        ElectronicSignature batch = signature("VALIDATION_BATCH", 100L);
+        recordRequest(batch, "1", List.of("100", "102"), List.of("102"));
+
+        assertEquals("Validation batch: " + copper + " on " + ACCESSION, subjectOf(batch));
+        assertEquals(List.of(batch.getId()), validationSignatureIds(102L));
+        assertTrue(validationSignatureIds(100L).isEmpty());
+        assertTrue(search(copper).contains(batch.getId()));
+        assertFalse(search(testName).contains(batch.getId()));
+    }
+
+    @Test
+    public void aSignatureGivenForAnotherReleaseRecordsNothing() {
+        ElectronicSignature batch = signature("VALIDATION_BATCH", 100L);
+        recordRequest(batch, "1", List.of("102"), List.of("102"));
+        ElectronicSignature single = signature("VALIDATION", 102L);
+        recordRelease(single, "1", "102");
+
+        assertEquals(0, released(batch) + released(single));
+        assertEquals("Validation batch on " + ACCESSION, subjectOf(batch));
+    }
+
+    /**
+     * The analyst is the latest author or modifier whose save of the result
+     * committed: a newer signature whose save was refused, a rejection, a batch
+     * type and another result's entry do not count.
+     */
+    @Test
+    public void theResultIsEnteredByTheLatestAuthorOrModifierWhoseSaveLanded() {
+        recordSave(signatureAt("RESULT", 100L, "AUTHORED", "2 hours"), "1", "100");
+        ElectronicSignature modified = signatureAt("RESULT", 100L, "MODIFIED", "1 hour");
+        recordSave(modified, "1", "100");
+        signatureAt("RESULT", 100L, "MODIFIED", "30 minutes");
+        recordSave(signatureAt("RESULT", 100L, "REJECTED", "1 minute"), "1", "100");
+        recordSave(signatureAt("RESULT_BATCH", 100L, "AUTHORED", "1 minute"), "1", "100");
+        signatureAt("VALIDATION", 100L, "VALIDATED_AND_RELEASED", "1 minute");
+        recordSave(signatureAt("RESULT", 102L, "AUTHORED", "1 minute"), "1", "102");
+
+        assertEquals(modified.getId(), analystOf(100L));
+    }
+
+    @Test
+    public void aResultEnteredUnsignedHasNoEntrySignature() {
+        signatureAt("VALIDATION", 100L, "VALIDATED_AND_RELEASED", "1 minute");
+
+        assertTrue(electronicSignatureService.getResultEntrySignature(100L).isEmpty());
+    }
+
+    @Test
+    public void aSaveUnderAnotherUsersOrAnotherResultsSignatureRecordsNoAnalyst() {
+        recordSave(signatureAt("RESULT", 100L, "AUTHORED", "1 hour"), "2", "100");
+        recordSave(signatureAt("RESULT", 102L, "AUTHORED", "1 hour"), "1", "100");
+
+        assertNull(analystOf(100L));
+    }
+
+    @Test
     public void theSearchFindsTheLabNumberTestAndKindThatTheSubjectShows() {
         ElectronicSignature result = signature("RESULT", 100L);
         ElectronicSignature batch = signature("VALIDATION_BATCH", 999_999L);
         signOff(102, batch.getId());
+        ElectronicSignature single = signature("VALIDATION", 102L);
         ElectronicSignature qcResult = signature("QC_RESULT", 42L);
         ElectronicSignature unknownResult = signature("RESULT", 999_998L);
 
         List<Long> byLabNumber = search(ACCESSION.substring(0, 6).toLowerCase());
-        assertTrue(byLabNumber.containsAll(List.of(result.getId(), batch.getId())));
+        assertTrue(byLabNumber.containsAll(List.of(result.getId(), batch.getId(), single.getId())));
         assertFalse(byLabNumber.contains(qcResult.getId()));
         assertFalse(byLabNumber.contains(unknownResult.getId()));
 
@@ -154,11 +295,72 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
         return electronicSignatureService.describeSubjects(List.of(signature)).get(signature.getId());
     }
 
+    /** A release that asked for the signature's record and released these. */
+    private void recordRelease(ElectronicSignature signature, String sysUserId, String... analysisIds) {
+        List<String> requested = new ArrayList<>(List.of(analysisIds));
+        requested.add(String.valueOf(signature.getRecordId()));
+        recordRequest(signature, sysUserId, requested, List.of(analysisIds));
+    }
+
+    private void recordRequest(ElectronicSignature signature, String sysUserId, List<String> requested,
+            List<String> released) {
+        electronicSignatureService.releasedResultsRecorder(signature.getId(), sysUserId, requested, released)
+                .transactionalUpdate(null);
+    }
+
+    /** A result save of the analysis, committed under the signature. */
+    private void recordSave(ElectronicSignature signature, String sysUserId, String analysisId) {
+        electronicSignatureService.enteredResultRecorder(signature.getId(), sysUserId, analysisId)
+                .transactionalUpdate(null);
+    }
+
+    private Long analystOf(Long analysisId) {
+        return electronicSignatureService.getResultEntrySignature(analysisId).map(ElectronicSignature::getId)
+                .orElse(null);
+    }
+
+    /** Analysis 102 becomes a test of its own, so the two results read apart. */
+    private String secondTestOn102() {
+        Long localizationId = jdbcTemplate.queryForObject("SELECT nextval('clinlims.localization_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.localization (id, description) VALUES (?, 'Test Name')",
+                localizationId);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.localization_value (id, localization_id, locale, value)"
+                        + " VALUES (nextval('clinlims.localization_value_seq'), ?, 'en', 'Copper (Cu)')",
+                localizationId);
+        Long testId = jdbcTemplate.queryForObject("SELECT nextval('clinlims.test_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated,"
+                + " name_localization_id) VALUES (?, 'Copper', 'Copper (Cu)', 'Y', 'test-copper-1754', now(), ?)",
+                testId, localizationId);
+        jdbcTemplate.update("UPDATE clinlims.analysis SET test_id = ? WHERE id = 102", testId);
+        return "Copper (Cu)";
+    }
+
+    private int released(ElectronicSignature signature) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM clinlims.electronic_signature_result WHERE electronic_signature_id = ?",
+                Integer.class, signature.getId());
+    }
+
+    private List<Long> validationSignatureIds(Long analysisId) {
+        return electronicSignatureService.getValidationSignatures(analysisId).stream().map(ElectronicSignature::getId)
+                .toList();
+    }
+
     private ElectronicSignature signature(String recordType, Long recordId) {
+        return signature(recordType, recordId, "VALIDATED_AND_RELEASED");
+    }
+
+    private ElectronicSignature signature(String recordType, Long recordId, String meaning) {
+        return signatureAt(recordType, recordId, meaning, "0 seconds");
+    }
+
+    private ElectronicSignature signatureAt(String recordType, Long recordId, String meaning, String ago) {
         Long id = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
                 + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
                 + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
-                + " 'VALIDATED_AND_RELEASED', now(), ?, ?, 1, 'LOCAL') RETURNING id", Long.class, recordType, recordId);
+                + " ?, now() - CAST(? AS interval), ?, ?, 1, 'LOCAL') RETURNING id", Long.class, meaning, ago,
+                recordType, recordId);
         ElectronicSignature signature = new ElectronicSignature();
         signature.setId(id);
         signature.setRecordType(recordType);

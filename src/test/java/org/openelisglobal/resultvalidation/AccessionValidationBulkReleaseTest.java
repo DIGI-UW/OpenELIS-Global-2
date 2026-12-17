@@ -358,6 +358,85 @@ public class AccessionValidationBulkReleaseTest extends BaseWebContextSensitiveT
         assertEquals("Batch reviewed", notes.get(0).get("text"));
     }
 
+    /**
+     * OGC-1754: both clear results are released under one signature, and each is
+     * recorded against it. A third result stays unreleased so the order is not
+     * finished: the fixture holds no order status for that.
+     */
+    @Test
+    public void bulkRelease_recordsEveryResultItReleasesUnderItsSignature() throws Exception {
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '10.5' WHERE id = 102");
+        jdbcTemplate.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision,"
+                + " status_id, started_date, lastupdated, analysis_type, is_reportable)"
+                + " VALUES (106, 100, 1, 1, 0, 2, now(), now(), 'MANUAL', 'Y')");
+        Long signatureId = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
+                + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
+                + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
+                + " 'VALIDATED_AND_RELEASED', now(), 'VALIDATION_BATCH', 100, 1, 'LOCAL') RETURNING id", Long.class);
+
+        mockMvc.perform(post("/rest/AccessionValidation/release-clear").session(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"accessionNumber\":\"" + ACCESSION + "\",\"doRange\":false,\"signatureId\":" + signatureId
+                        + ",\"rows\":[" + rowJson(CLEAR_ID, "", "") + "," + rowJson(ABNORMAL_ID, "", "") + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.released.length()").value(2));
+
+        assertEquals(List.of(100, 102),
+                jdbcTemplate.queryForList(
+                        "SELECT analysis_id FROM clinlims.electronic_signature_result"
+                                + " WHERE electronic_signature_id = ? ORDER BY analysis_id",
+                        Integer.class, signatureId));
+    }
+
+    /**
+     * A signature given for other results (here a batch whose record is not among
+     * the rows asked for) still lets the release through, as before, but records
+     * nothing under it (OGC-1754 review).
+     */
+    @Test
+    public void bulkRelease_aSignatureGivenForOtherResultsRecordsNothing() throws Exception {
+        Long signatureId = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
+                + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
+                + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
+                + " 'VALIDATED_AND_RELEASED', now(), 'VALIDATION_BATCH', 102, 1, 'LOCAL') RETURNING id", Long.class);
+
+        mockMvc.perform(
+                post("/rest/AccessionValidation/release-clear").session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accessionNumber\":\"" + ACCESSION + "\",\"doRange\":false,\"signatureId\":"
+                                + signatureId + ",\"rows\":[" + rowJson(CLEAR_ID, "", "") + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.released[0]").value(CLEAR_ID));
+
+        assertEquals(0,
+                (int) jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM clinlims.electronic_signature_result WHERE electronic_signature_id = ?",
+                        Integer.class, signatureId));
+    }
+
+    /**
+     * The batch is signed on the page's first clear row; when the server skips that
+     * row (released from another page, or no longer clear), the signature still
+     * records the results it did release, because it is bound to the rows the page
+     * asked for, not to the ones released (OGC-1754 review).
+     */
+    @Test
+    public void bulkRelease_aBatchWhoseFirstRowIsSkippedRecordsTheResultsItReleased() throws Exception {
+        Long signatureId = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
+                + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
+                + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
+                + " 'VALIDATED_AND_RELEASED', now(), 'VALIDATION_BATCH', 102, 1, 'LOCAL') RETURNING id", Long.class);
+
+        mockMvc.perform(post("/rest/AccessionValidation/release-clear").session(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"accessionNumber\":\"" + ACCESSION + "\",\"doRange\":false,\"signatureId\":" + signatureId
+                        + ",\"rows\":[" + rowJson(ABNORMAL_ID, "", "") + "," + rowJson(CLEAR_ID, "", "") + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.released.length()").value(1))
+                .andExpect(jsonPath("$.released[0]").value(CLEAR_ID))
+                .andExpect(jsonPath("$.skipped[0].analysisId").value(ABNORMAL_ID));
+
+        assertEquals(List.of(100), jdbcTemplate.queryForList(
+                "SELECT analysis_id FROM clinlims.electronic_signature_result" + " WHERE electronic_signature_id = ?",
+                Integer.class, signatureId));
+    }
+
     @Test
     public void bulkRelease_theReleasedRowsAreNotListedAsAutoValidated() throws Exception {
         mockMvc.perform(post("/rest/AccessionValidation/release-clear").session(session)
