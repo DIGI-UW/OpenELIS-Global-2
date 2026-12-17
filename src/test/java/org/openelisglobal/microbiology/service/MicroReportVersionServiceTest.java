@@ -45,7 +45,7 @@ public class MicroReportVersionServiceTest {
     @Before
     public void setUp() {
         service = new MicroReportVersionServiceImpl(reportVersionDAO, caseAnalysisDAO, projectionService,
-                reportVersionSourceDAO, patientReports);
+                reportVersionSourceDAO, patientReports, null);
     }
 
     @Test

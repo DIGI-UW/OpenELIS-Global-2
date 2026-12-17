@@ -27,6 +27,8 @@ const KNOWN_ERRORS = new Set([
   ...CODE_ERRORS,
   "analyzer.bridgePairing.error.certificateMismatch",
   "analyzer.bridgePairing.error.closed",
+  "analyzer.bridgePairing.error.fingerprintRequired",
+  "analyzer.bridgePairing.error.bundledCertificate",
   "analyzer.bridgePairing.error.identity",
   "analyzer.bridgePairing.error.invalidAnswer",
   "analyzer.bridgePairing.error.notConfigured",
@@ -38,14 +40,18 @@ const KNOWN_ERRORS = new Set([
 const PairingForm = ({
   code,
   errorKey,
-  submitting,
+  disabled,
+  fingerprint,
+  onFingerprint,
   onCode,
   onSubmit,
   withSubmit,
 }: {
   code: string;
   errorKey: string | null;
-  submitting: boolean;
+  disabled: boolean;
+  fingerprint: string | undefined;
+  onFingerprint: (value: string) => void;
   onCode: (code: string) => void;
   onSubmit: (event: React.FormEvent) => void;
   withSubmit: boolean;
@@ -75,6 +81,22 @@ const PairingForm = ({
             onCode(event.target.value)
           }
         />
+        {fingerprint !== undefined && (
+          <TextInput
+            id="bridge-pairing-fingerprint"
+            labelText={intl.formatMessage({
+              id: "analyzer.bridgePairing.fingerprint.label",
+            })}
+            helperText={intl.formatMessage({
+              id: "analyzer.bridgePairing.fingerprint.help",
+            })}
+            value={fingerprint}
+            autoComplete="off"
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              onFingerprint(event.target.value)
+            }
+          />
+        )}
       </Layer>
       {errorKey && !codeError && (
         <InlineNotification
@@ -90,7 +112,7 @@ const PairingForm = ({
           type="submit"
           kind="primary"
           size="md"
-          disabled={submitting || !code.trim()}
+          disabled={disabled}
           data-testid="bridge-pairing-submit"
         >
           {intl.formatMessage({ id: "analyzer.bridgePairing.pair" })}
@@ -108,6 +130,7 @@ const BridgePairing = () => {
   const intl = useIntl();
   const [status, setStatus] = useState<BridgePairingStatus | undefined>();
   const [pairingAgain, setPairingAgain] = useState(false);
+  const [fingerprint, setFingerprint] = useState("");
   const [code, setCode] = useState("");
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -137,20 +160,22 @@ const BridgePairing = () => {
     );
   }
 
+  const disabled =
+    submitting ||
+    !code.trim() ||
+    (!status.bundledCertificate && !fingerprint.trim());
   const submit = (event?: React.FormEvent) => {
     event?.preventDefault();
-    if (!code.trim()) {
-      setErrorKey("analyzer.bridgePairing.error.codeRequired");
-      return;
-    }
+    if (disabled) return;
     setSubmitting(true);
     setErrorKey(null);
-    pairBridge(code, (response) => {
+    pairBridge(code, fingerprint, (response) => {
       setSubmitting(false);
       if (response && response.paired && !response.errorKey) {
         setStatus(response);
         setPairingAgain(false);
         setCode("");
+        setFingerprint("");
       } else {
         setErrorKey(
           response?.errorKey && KNOWN_ERRORS.has(response.errorKey)
@@ -206,15 +231,19 @@ const BridgePairing = () => {
               fingerprint: (status.bridgeCertificateSha256 || "").slice(0, 16),
             },
           )} ${intl.formatMessage({
-            id: status.pairsAutomatically
-              ? "analyzer.bridgePairing.automatic"
-              : "analyzer.bridgePairing.unpaired.subtitle",
+            id:
+              status.pairsAutomatically &&
+              status.pinCheck !== "OTHER_CERTIFICATE"
+                ? "analyzer.bridgePairing.automatic"
+                : "analyzer.bridgePairing.unpaired.subtitle",
           })}`}
         />
         <PairingForm
           code={code}
           errorKey={errorKey}
-          submitting={submitting}
+          disabled={disabled}
+          fingerprint={status.bundledCertificate ? undefined : fingerprint}
+          onFingerprint={setFingerprint}
           onCode={onCode}
           onSubmit={submit}
           withSubmit
@@ -245,7 +274,9 @@ const BridgePairing = () => {
         <PairingForm
           code={code}
           errorKey={errorKey}
-          submitting={submitting}
+          disabled={disabled}
+          fingerprint={status.bundledCertificate ? undefined : fingerprint}
+          onFingerprint={setFingerprint}
           onCode={onCode}
           onSubmit={submit}
           withSubmit
@@ -254,7 +285,10 @@ const BridgePairing = () => {
     );
   }
 
-  const fingerprint = (status.bridgeCertificateSha256 || "").slice(0, 16);
+  const displayedFingerprint = (status.bridgeCertificateSha256 || "").slice(
+    0,
+    16,
+  );
   return (
     <div className="bridge-pairing" data-testid="bridge-pairing">
       <div className="bridge-pairing__row" data-testid="bridge-pairing-paired">
@@ -279,7 +313,7 @@ const BridgePairing = () => {
               {intl.formatMessage({ id: "analyzer.bridgePairing.certificate" })}
             </dt>
             <dd>
-              <code>{fingerprint}</code>
+              <code>{displayedFingerprint}</code>
               {status.bridgeCertificateSha256 && (
                 <CopyButton
                   size="sm"
@@ -338,18 +372,21 @@ const BridgePairing = () => {
           secondaryButtonText={intl.formatMessage({
             id: "analyzer.bridgePairing.cancel",
           })}
-          primaryButtonDisabled={submitting || !code.trim()}
+          primaryButtonDisabled={disabled}
           onRequestSubmit={() => submit()}
           onRequestClose={() => {
             setPairingAgain(false);
             setErrorKey(null);
             setCode("");
+            setFingerprint("");
           }}
         >
           <PairingForm
             code={code}
             errorKey={errorKey}
-            submitting={submitting}
+            disabled={disabled}
+            fingerprint={status.bundledCertificate ? undefined : fingerprint}
+            onFingerprint={setFingerprint}
             onCode={onCode}
             onSubmit={submit}
             withSubmit={false}
