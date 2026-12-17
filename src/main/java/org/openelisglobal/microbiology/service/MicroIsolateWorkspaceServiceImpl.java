@@ -88,7 +88,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         var sources = cultures.getSources(caseId);
         var names = new HashMap<String, String>();
         var form = new MicroIsolateWorkspaceForm();
-        form.isolates = isolates.getWorkspace(caseId).stream().map(i -> {
+        var all = isolates.getWorkspace(caseId);
+        form.isolates = all.stream().map(i -> {
             var sample = sources.stream().filter(s -> s.getId().equals(i.getSampleItemId())).findFirst().orElse(null);
             var history = i.getIdentificationHistory().stream()
                     .map(e -> new MicroIsolateWorkspaceForm.Identification(e.getId(), e.getNewOrganismId(),
@@ -104,7 +105,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     i.getGramStain(), i.getColonyMorphology(), significance(i.getSignificance()), i.getOrganismId(),
                     organismName(i.getOrganismId(), i.getPreliminaryOrganismText()),
                     status(i.getIdentificationStatus()), i.getIdentificationMethod(), i.getIdentificationConfidence(),
-                    i.getIdentifiedAt(), i.getCreatedBy(), i.getCreatedAt(), received(i, sources),
+                    i.getIdentifiedAt(), i.getCreatedBy(), i.getCreatedAt(),
+                    received(i, sources)
+                            && senderCarrier(i, all, sources).map(j -> j.getId().equals(i.getId())).orElse(true),
                     i.getReceivedFromOrganizationId(), organizationName(i.getReceivedFromOrganizationId()),
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(), mismatch(i),
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
@@ -238,9 +241,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     && (r.confidence.signum() < 0 || r.confidence.compareTo(new java.math.BigDecimal("100")) > 0
                             || r.confidence.stripTrailingZeros().scale() > 2))
                 bad("CONFIDENCE");
-            if (received(i, cultures.getSources(caseId))
-                    && (i.getOriginalSpecimenTypeId() == null || i.getReceivedFromOrganizationId() == null
-                            || (i.getReportedOrganismId() == null && i.getReportedOrganismText() == null)))
+            var sources = cultures.getSources(caseId);
+            if (received(i, sources) && senderCarrier(i, isolates.getWorkspace(caseId), sources).isEmpty())
                 bad("SENDER_REQUIRED");
             identification.updateIdentification(isolateId, r.organismId, null, parseSignificance(r.significance),
                     "FINAL".equals(r.identificationStatus) ? MicroIsolateIdentificationStatus.CONFIRMED
@@ -249,7 +251,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         }
         case "sample-item" -> ensureSampleItem(c, i, r.sampleTypeId, r.purpose, actor);
         case "received-origin" -> {
-            if (!received(i, cultures.getSources(caseId)) || identified(i))
+            var sources = cultures.getSources(caseId);
+            if (!received(i, sources) || identified(i) || senderCarrier(i, isolates.getWorkspace(caseId), sources)
+                    .filter(j -> !j.getId().equals(i.getId())).isPresent())
                 bad("RECEIVED_ORIGIN_LOCKED");
             if (r.sendingOrganizationId == null)
                 bad("ORGANIZATION");
@@ -452,6 +456,16 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                 && ("RECEIVED_ISOLATE".equals(culture.getPositiveSource()) || culture.getSourceInoculationId() == null
                         && sources.stream().anyMatch(s -> s.getId().equals(i.getSourceSampleItemId())
                                 && MicroReceivedIsolateService.receivedIsolate(s)));
+    }
+
+    private static Optional<MicroIsolate> senderCarrier(MicroIsolate i, List<MicroIsolate> all,
+            List<SampleItem> sources) {
+        return all.stream()
+                .filter(j -> Objects.equals(j.getSourceSampleItemId(), i.getSourceSampleItemId())
+                        && received(j, sources) && j.getOriginalSpecimenTypeId() != null
+                        && j.getReceivedFromOrganizationId() != null
+                        && (j.getReportedOrganismId() != null || j.getReportedOrganismText() != null))
+                .findFirst();
     }
 
     static boolean identified(MicroIsolate i) {
