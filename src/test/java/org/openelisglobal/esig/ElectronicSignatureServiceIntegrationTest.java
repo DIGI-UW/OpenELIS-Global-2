@@ -447,6 +447,36 @@ public class ElectronicSignatureServiceIntegrationTest extends BaseWebContextSen
     }
 
     @Test
+    public void testExecuteSignature_aValidationOfOneResultIsStoredUnderItsOwnType() {
+        certifyTestUser();
+
+        ElectronicSignature signature = electronicSignatureService.executeSignature(TEST_USERNAME, TEST_PASSWORD,
+                SignatureMeaning.VALIDATED_AND_RELEASED, "VALIDATION", Long.valueOf(457L), null, null, null);
+
+        assertEquals("VALIDATION", electronicSignatureService.get(signature.getId()).getRecordType());
+    }
+
+    @Test
+    public void testGetValidationSignatures_findsAResultReleasedAloneOrAtTheHeadOfABatch() {
+        certifyTestUser();
+        Long alone = Long.valueOf(System.currentTimeMillis());
+        Long head = alone + 1;
+
+        electronicSignatureService.executeSignature(TEST_USERNAME, TEST_PASSWORD,
+                SignatureMeaning.VALIDATED_AND_RELEASED, "VALIDATION", alone, null, null, null);
+        electronicSignatureService.executeSignature(TEST_USERNAME, TEST_PASSWORD,
+                SignatureMeaning.VALIDATED_AND_RELEASED, "VALIDATION_BATCH", head, null, null, null);
+        electronicSignatureService.executeSignature(TEST_USERNAME, TEST_PASSWORD, SignatureMeaning.AUTHORED, "RESULT",
+                alone, null, null, null);
+
+        assertEquals(List.of("VALIDATION"), electronicSignatureService.getValidationSignatures(alone).stream()
+                .map(ElectronicSignature::getRecordType).toList());
+        assertEquals(List.of("VALIDATION_BATCH"), electronicSignatureService.getValidationSignatures(head).stream()
+                .map(ElectronicSignature::getRecordType).toList());
+        assertTrue(electronicSignatureService.getValidationSignatures(head + 1).isEmpty());
+    }
+
+    @Test
     public void testGetSignaturesForRecord_EmptyForNonExistent() {
         List<ElectronicSignature> signatures = electronicSignatureService.getSignaturesForRecord("RESULT",
                 Long.valueOf(999999999L));
