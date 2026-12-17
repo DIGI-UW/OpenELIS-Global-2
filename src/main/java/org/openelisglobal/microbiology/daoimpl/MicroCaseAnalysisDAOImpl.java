@@ -1,6 +1,7 @@
 package org.openelisglobal.microbiology.daoimpl;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -81,7 +82,7 @@ public class MicroCaseAnalysisDAOImpl extends BaseDAOImpl<MicroCaseAnalysis, Str
     @Transactional(readOnly = true)
     public Map<String, String> getCultureOrderCaseIds(Collection<String> analysisIds) {
         if (analysisIds.isEmpty())
-            return Map.of();
+            return new HashMap<>();
         return entityManager.unwrap(Session.class)
                 .createQuery(
                         "select c.analysisId, c.caseId from MicroCaseAnalysis c where c.analysisId in (:ids)"

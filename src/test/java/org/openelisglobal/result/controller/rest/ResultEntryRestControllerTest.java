@@ -1751,6 +1751,26 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         }
     }
 
+    @Test
+    public void patientWorklist_ofAUserWhoMayViewNoneOfItsTests_listsNoTest() throws Exception {
+        jdbc.update("UPDATE clinlims.sample SET status_id = 9109 WHERE id = 1");
+        jdbc.update("UPDATE clinlims.analysis SET status_id = 9103 WHERE id = 1");
+        List<Long> roles = jdbc.queryForList(
+                "SELECT lab_unit_role_map_id FROM clinlims.lab_unit_roles WHERE system_user_id = 1", Long.class);
+        jdbc.update("DELETE FROM clinlims.lab_unit_roles WHERE system_user_id = 1");
+        try {
+            mockMvc.perform(get("/rest/LogbookResults").param("patientPK", "1").param("doRange", "false")
+                    .param("finished", "false").session(session)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult.length()").value(1))
+                    .andExpect(jsonPath("$.testResult[0].isGroupSeparator").value(true))
+                    .andExpect(jsonPath("$.testResult[0].accessionNumber").value("12345"))
+                    .andExpect(jsonPath("$.testResult[0].analysisId").doesNotExist());
+        } finally {
+            roles.forEach(role -> jdbc.update(
+                    "INSERT INTO clinlims.lab_unit_roles (system_user_id, lab_unit_role_map_id) VALUES (1, ?)", role));
+        }
+    }
+
     private String releasedCaseLinkedTo(String analysisId) {
         return caseLinkedTo(analysisId, MicroCaseRole.DIRECT, "FINAL_RELEASED");
     }
