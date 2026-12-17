@@ -107,8 +107,9 @@ const SUMMARY = {
       timestamp: HOUR_AGO_ISO,
       actor: "L. Tran",
       meaning: "VALIDATED_AND_RELEASED",
-      recordType: "RESULT",
+      recordType: "VALIDATION",
       recordId: 44196,
+      subject: "Result validation: Glucose on DEV01260000000000101",
     },
     {
       type: "QC_VIOLATION",
@@ -523,7 +524,7 @@ describe("QAOverview", () => {
     expect(rows.length).toBe(3);
     expect(rows[0]).toHaveTextContent("Sara Chen resolved NCE-0004");
     expect(rows[1]).toHaveTextContent(
-      "L. Tran validated & released RESULT #44196",
+      "L. Tran validated & released Result validation: Glucose on DEV01260000000000101",
     );
     expect(rows[2]).toHaveTextContent(
       "QC alert: 1-2s (WARNING) on Architect ci8200",
@@ -532,6 +533,47 @@ describe("QAOverview", () => {
     expect(
       within(activity).getByRole("link", { name: /View full audit trail/ }),
     ).toHaveAttribute("href", "/qa/qms/audit-trail");
+  });
+
+  test("recent activity words a corrected result and a review level, not their raw codes", async () => {
+    const read = fetchFromOpenElisServer.getMockImplementation();
+    fetchFromOpenElisServer.mockImplementation((url) =>
+      url.includes("/rest/qa/overview/summary")
+        ? Promise.resolve({
+            ...SUMMARY,
+            activity: [
+              {
+                type: "ESIG",
+                timestamp: HOUR_AGO_ISO,
+                actor: "L. Tran",
+                meaning: "MODIFIED",
+                recordType: "QC_RESULT",
+                recordId: 7,
+                subject: "QC result 7",
+              },
+              {
+                type: "ESIG",
+                timestamp: HOUR_AGO_ISO,
+                actor: "K. Obi",
+                meaning: "REVIEWED",
+                recordType: "VALIDATION",
+                recordId: 8,
+                subject: "Result validation: Glucose on DEV01260000000000101",
+              },
+            ],
+          })
+        : read(url),
+    );
+    await renderPage();
+    const activity = screen.getByRole("region", { name: "Recent Activity" });
+
+    expect(activity).toHaveTextContent(
+      "L. Tran modified results for QC result 7",
+    );
+    expect(activity).toHaveTextContent(
+      "K. Obi reviewed results for Result validation: Glucose on DEV01260000000000101",
+    );
+    expect(activity).not.toHaveTextContent(/MODIFIED|REVIEWED/);
   });
 
   test("inspector readiness answers Q1/Q3/Q4/Q5 and keeps the Q2 placeholder; open state sticks", async () => {

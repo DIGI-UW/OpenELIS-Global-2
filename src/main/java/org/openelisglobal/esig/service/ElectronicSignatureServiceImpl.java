@@ -5,12 +5,15 @@ import java.text.Normalizer;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,11 +22,15 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
+import org.openelisglobal.common.services.IResultSaveService;
+import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.esig.dao.ElectronicSignatureDAO;
+import org.openelisglobal.esig.dao.ElectronicSignatureResultDAO;
 import org.openelisglobal.esig.valueholder.AuthMethod;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
+import org.openelisglobal.esig.valueholder.ElectronicSignatureResult;
 import org.openelisglobal.esig.valueholder.EsigFirstUseCertification;
 import org.openelisglobal.esig.valueholder.SignatureMeaning;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -47,6 +54,9 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
 
     @Autowired
     private ElectronicSignatureDAO electronicSignatureDAO;
+
+    @Autowired
+    private ElectronicSignatureResultDAO electronicSignatureResultDAO;
 
     @Autowired
     private SystemUserService systemUserService;
@@ -89,16 +99,26 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
     // ========================
 
     private static final java.util.Set<String> VALID_RECORD_TYPES = java.util.Set.of("RESULT", "RESULT_BATCH",
-            "ANALYSIS", "VALIDATION_BATCH", "QC_RESULT", "REPORT");
+            "ANALYSIS", "VALIDATION", "VALIDATION_BATCH", "QC_RESULT", "REPORT");
 
     /** Record types whose record id is an analysis id. */
-    private static final Set<String> ANALYSIS_RECORD_TYPES = Set.of("RESULT", "ANALYSIS", "VALIDATION_BATCH");
+    private static final Set<String> ANALYSIS_RECORD_TYPES = Set.of("RESULT", "ANALYSIS", "VALIDATION",
+            "VALIDATION_BATCH");
 
     /**
      * Signed once for every result released together; record_id holds only the
      * first, so without sign-offs the batch is named by its order alone.
      */
     private static final Set<String> BATCH_RECORD_TYPES = Set.of("VALIDATION_BATCH");
+
+    /**
+     * A validator's signature: on one result (OGC-1754), or on a batch whose record
+     * names its first.
+     */
+    private static final List<String> VALIDATION_RECORD_TYPES = List.of("VALIDATION", "VALIDATION_BATCH");
+
+    /** Results entry signs each save of one result under this type. */
+    private static final String RESULT_RECORD_TYPE = "RESULT";
 
     private static final int IN_LIST_CHUNK = 1000;
 
@@ -193,6 +213,108 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
 
     @Override
     @Transactional(readOnly = true)
+    public List<ElectronicSignature> getValidationSignatures(Long analysisId) {
+        return electronicSignatureDAO.getSignaturesOnResult(VALIDATION_RECORD_TYPES, analysisId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ElectronicSignature> getResultEntrySignature(Long analysisId) {
+        List<ElectronicSignature> entries = electronicSignatureDAO.getSignaturesByRecord(RESULT_RECORD_TYPE, analysisId)
+                .stream().filter(this::entersAResult).toList();
+        if (entries.isEmpty()) {
+            return Optional.empty();
+        }
+        Set<Long> saved = electronicSignatureResultDAO
+                .findBySignatureIds(entries.stream().map(ElectronicSignature::getId).toList()).stream()
+                .filter(link -> Objects.equals(Long.valueOf(link.getAnalysisId()), analysisId))
+                .map(ElectronicSignatureResult::getElectronicSignatureId).collect(Collectors.toSet());
+        return entries.stream().filter(signature -> saved.contains(signature.getId()))
+                .max(Comparator
+                        .comparing(ElectronicSignature::getSignedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(ElectronicSignature::getId));
+    }
+
+    private boolean entersAResult(ElectronicSignature signature) {
+        return signature.getSignatureMeaning() == SignatureMeaning.AUTHORED
+                || signature.getSignatureMeaning() == SignatureMeaning.MODIFIED;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public IResultUpdate enteredResultRecorder(Long signatureId, String sysUserId, String analysisId) {
+        if (signatureId == null || analysisId == null) {
+            return NO_STEP;
+        }
+        ElectronicSignature signature = electronicSignatureDAO.get(signatureId).orElse(null);
+        if (signature == null || !Objects.equals(String.valueOf(signature.getSignerId()), sysUserId)
+                || !entersAResult(signature) || !RESULT_RECORD_TYPE.equals(signature.getRecordType())
+                || !Objects.equals(String.valueOf(signature.getRecordId()), analysisId)) {
+            LogEvent.logWarn(getClass().getSimpleName(), "enteredResultRecorder",
+                    "signature " + signatureId + " is not a result entry signed by user " + sysUserId + " for analysis "
+                            + analysisId + ": the save is not recorded under it");
+            return NO_STEP;
+        }
+        Integer analysis = Integer.valueOf(analysisId);
+        return new Step(() -> {
+            if (!electronicSignatureResultDAO.findBySignatureIds(List.of(signatureId)).isEmpty()) {
+                LogEvent.logWarn(getClass().getSimpleName(), "enteredResultRecorder",
+                        "signature " + signatureId + " already recorded a save: this save of analysis " + analysisId
+                                + " is not recorded under it");
+                return;
+            }
+            electronicSignatureResultDAO.insert(new ElectronicSignatureResult(signatureId, analysis));
+        });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public IResultUpdate releasedResultsRecorder(Long signatureId, String sysUserId, Collection<String> requestedIds,
+            Collection<String> releasedIds) {
+        if (signatureId == null || releasedIds == null || releasedIds.isEmpty()) {
+            return NO_STEP;
+        }
+        ElectronicSignature signature = electronicSignatureDAO.get(signatureId).orElse(null);
+        if (signature == null || !Objects.equals(String.valueOf(signature.getSignerId()), sysUserId)
+                || signature.getSignatureMeaning() != SignatureMeaning.VALIDATED_AND_RELEASED
+                || !BATCH_RECORD_TYPES.contains(signature.getRecordType()) || requestedIds == null
+                || !requestedIds.contains(String.valueOf(signature.getRecordId()))) {
+            LogEvent.logWarn(getClass().getSimpleName(), "releasedResultsRecorder",
+                    "signature " + signatureId + " is not a batch validation signed by user " + sysUserId
+                            + " for the results requested: the results released are not recorded");
+            return NO_STEP;
+        }
+        List<Integer> released = releasedIds.stream().filter(Objects::nonNull).map(Integer::valueOf).distinct()
+                .toList();
+        return new Step(() -> {
+            if (!electronicSignatureResultDAO.findBySignatureIds(List.of(signatureId)).isEmpty()) {
+                LogEvent.logWarn(getClass().getSimpleName(), "releasedResultsRecorder", "signature " + signatureId
+                        + " already recorded a release: the results released now are not recorded under it");
+                return;
+            }
+            released.forEach(analysisId -> electronicSignatureResultDAO
+                    .insert(new ElectronicSignatureResult(signatureId, analysisId)));
+        });
+    }
+
+    private static final IResultUpdate NO_STEP = new Step(() -> {
+    });
+
+    /** Work done inside the result save's transaction, as its other updaters. */
+    private record Step(Runnable run) implements IResultUpdate {
+
+        @Override
+        public void transactionalUpdate(IResultSaveService resultService) {
+            run.run();
+        }
+
+        @Override
+        public void postTransactionalCommitUpdate(IResultSaveService resultService) {
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<ElectronicSignature> getSignaturesByUser(Long userId) {
         return electronicSignatureDAO.getSignaturesBySigner(userId);
     }
@@ -270,7 +392,16 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
         List<ElectronicSignature> onAnalyses = signatures.stream().filter(this::recordsAnalysis).toList();
         Map<Long, List<String>> signedOff = new HashMap<>();
         for (List<Long> ids : chunks(onAnalyses.stream().map(ElectronicSignature::getId).toList())) {
-            signedOff.putAll(analysisReviewService.analysisIdsSignedBy(ids));
+            analysisReviewService.analysisIdsSignedBy(ids)
+                    .forEach((signatureId, analysisIds) -> signedOff.put(signatureId, new ArrayList<>(analysisIds)));
+            for (ElectronicSignatureResult released : electronicSignatureResultDAO.findBySignatureIds(ids)) {
+                List<String> analysisIds = signedOff.computeIfAbsent(released.getElectronicSignatureId(),
+                        id -> new ArrayList<>());
+                String analysisId = String.valueOf(released.getAnalysisId());
+                if (!analysisIds.contains(analysisId)) {
+                    analysisIds.add(analysisId);
+                }
+            }
         }
         Set<String> analysisIds = new LinkedHashSet<>();
         for (ElectronicSignature signature : onAnalyses) {
@@ -300,6 +431,10 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
                 && recordId <= Integer.MAX_VALUE;
     }
 
+    /**
+     * A batch of one names the one result it signed off or released, which need not
+     * be its record: a batch skips a row that was released elsewhere first.
+     */
     private String describe(ElectronicSignature signature, List<String> signedOff, Map<String, Analysis> analyses) {
         String type = signature.getRecordType();
         if (type == null) {
@@ -312,7 +447,8 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
                 return MessageUtil.getMessage("esig.subject.many",
                         new String[] { recordTypeLabel(type), String.valueOf(signedOff.size()), labNumbers });
             }
-            Analysis analysis = analyses.get(String.valueOf(signature.getRecordId()));
+            Analysis analysis = analyses
+                    .get(signedOff.size() == 1 ? signedOff.get(0) : String.valueOf(signature.getRecordId()));
             String labNumber = labNumber(analysis);
             if (labNumber != null && signedOff.isEmpty() && BATCH_RECORD_TYPES.contains(type)) {
                 return MessageUtil.getMessage("esig.subject.batch", new String[] { recordTypeLabel(type), labNumber });
