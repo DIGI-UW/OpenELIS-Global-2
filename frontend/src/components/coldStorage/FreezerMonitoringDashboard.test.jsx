@@ -1,7 +1,8 @@
 import React from "react";
 import { vi } from "vitest";
-import { fireEvent, render, screen, wait } from "@testing-library/react";
+import { act, fireEvent, render, screen, wait } from "@testing-library/react";
 import "@testing-library/jest-dom";
+import { MemoryRouter, Route } from "react-router-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
 import { NotificationContext } from "../layout/Layout";
@@ -75,24 +76,84 @@ const SECOND_OPEN_ALERT = {
   freezer: { id: 48, name: "Demo Blood Bank Freezer", code: "Demo Lab" },
 };
 
-const renderDashboard = () =>
+let testHistory;
+
+const renderDashboard = (initialPath = "/FreezerMonitoring") =>
   render(
-    <IntlProvider locale="en" messages={messages}>
-      <UserSessionDetailsContext.Provider
-        value={{ userSessionDetails: { roles: ["Global Administrator"] } }}
-      >
-        <NotificationContext.Provider
-          value={{
-            notificationVisible: false,
-            setNotificationVisible: vi.fn(),
-            addNotification: vi.fn(),
-          }}
+    <MemoryRouter initialEntries={[initialPath]}>
+      <Route
+        render={({ history }) => {
+          testHistory = history;
+          return null;
+        }}
+      />
+      <IntlProvider locale="en" messages={messages}>
+        <UserSessionDetailsContext.Provider
+          value={{ userSessionDetails: { roles: ["Global Administrator"] } }}
         >
-          <FreezerMonitoringDashboard />
-        </NotificationContext.Provider>
-      </UserSessionDetailsContext.Provider>
-    </IntlProvider>,
+          <NotificationContext.Provider
+            value={{
+              notificationVisible: false,
+              setNotificationVisible: vi.fn(),
+              addNotification: vi.fn(),
+            }}
+          >
+            <FreezerMonitoringDashboard />
+          </NotificationContext.Provider>
+        </UserSessionDetailsContext.Provider>
+      </IntlProvider>
+    </MemoryRouter>,
   );
+
+/**
+ * The sidebar's Cold Storage sub-items link to /FreezerMonitoring?tab=0..4.
+ * Picking one only changes the query string, so the page must follow the URL
+ * rather than keep its own tab state, or the sidebar click does nothing.
+ */
+describe("FreezerMonitoringDashboard tab follows the URL", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchFreezerStatus.mockResolvedValue([]);
+    fetchOpenAlerts.mockResolvedValue([]);
+  });
+
+  const selectedTab = () =>
+    screen
+      .getAllByRole("tab")
+      .find((tab) => tab.getAttribute("aria-selected") === "true");
+
+  it("opens the tab named by ?tab= on a deep link", async () => {
+    renderDashboard("/FreezerMonitoring?tab=3");
+
+    await wait(() => expect(selectedTab()).toHaveTextContent("Reports"));
+  });
+
+  it("switches tab when only the query string changes, as a sidebar click does", async () => {
+    renderDashboard("/FreezerMonitoring?tab=0");
+    await wait(() => expect(selectedTab()).toHaveTextContent("Dashboard"));
+
+    act(() => testHistory.push("/FreezerMonitoring?tab=1"));
+
+    await wait(() =>
+      expect(selectedTab()).toHaveTextContent("Corrective Actions"),
+    );
+  });
+
+  it("puts the clicked tab in the URL", async () => {
+    renderDashboard("/FreezerMonitoring");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
+
+    await wait(() => expect(testHistory.location.search).toBe("?tab=4"));
+    expect(selectedTab()).toHaveTextContent("Settings");
+  });
+
+  it("falls back to the Dashboard tab for an unknown ?tab= value", async () => {
+    renderDashboard("/FreezerMonitoring?tab=9");
+
+    await wait(() => expect(selectedTab()).toHaveTextContent("Dashboard"));
+  });
+});
 
 /**
  * Deleting an alert from the detail modal has to clear it from the Active
