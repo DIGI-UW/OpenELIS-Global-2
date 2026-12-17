@@ -72,7 +72,8 @@ import org.springframework.transaction.PlatformTransactionManager;
  * <p>
  * Optional columns: {@code loinc}; {@code isActive} (default Y);
  * {@code isOrderable} (default Y); {@code sortOrder} (auto-assigned);
- * {@code unitOfMeasure} (see below); {@code isReportable} (default Y);
+ * {@code unitOfMeasure} (see below); {@code isReportable} (default Y; stored
+ * with the test, while the patient reports leave out only in-lab-only tests);
  * {@code notifyResults}; {@code localCode} (at most 10 characters);
  * {@code reportingName} (the name printed on reports); {@code domain}
  * (CLINICAL, ENVIRONMENTAL, ...; defaults to the lab unit's); {@code amr}
