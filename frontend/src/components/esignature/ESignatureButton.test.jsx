@@ -89,4 +89,23 @@ describe("ESignatureButton when the signatures-enabled check fails", () => {
       ),
     ).toBeNull();
   });
+
+  it("saves once when Try again is clicked twice while the check is pending", async () => {
+    let resolveCheck;
+    isEsigEnabled
+      .mockRejectedValueOnce(new Error("network"))
+      .mockReturnValue(new Promise((resolve) => (resolveCheck = resolve)));
+    const onSign = vi.fn();
+    renderButton(onSign);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    resolveCheck({ enabled: false });
+
+    await waitFor(() => expect(onSign).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(onSign).toHaveBeenCalledTimes(1);
+  });
 });
