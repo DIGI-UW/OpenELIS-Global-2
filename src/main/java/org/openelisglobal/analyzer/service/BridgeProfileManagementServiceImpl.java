@@ -29,6 +29,16 @@ public class BridgeProfileManagementServiceImpl implements BridgeProfileManageme
     }
 
     @Override
+    public BridgeProfileManagementService remote(String bridgeId) {
+        try {
+            BridgeHttpClient client = bridgeHttpClient.remote(bridgeId);
+            return new BridgeProfileManagementServiceImpl(client, client.remoteUrl());
+        } catch (BridgePairingException e) {
+            throw new BridgeProfileManagementException(502, "Bridge is not paired", e);
+        }
+    }
+
+    @Override
     public JsonNode createDraft(String displayName, String actor) {
         ObjectNode request = actorRequest(actor);
         request.put("displayName", requireText(displayName, "Display name"));

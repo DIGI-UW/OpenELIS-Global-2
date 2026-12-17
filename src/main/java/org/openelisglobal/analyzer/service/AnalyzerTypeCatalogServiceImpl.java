@@ -85,11 +85,12 @@ public class AnalyzerTypeCatalogServiceImpl implements AnalyzerTypeCatalogServic
     }
 
     @Override
-    public AnalyzerTypeCatalogView.TypeSummary getType(String profileId, int revision) {
-        BridgeProfileCatalog.ProfileRevision profileRevision = bridgeCatalogService.getProfile(profileId, revision);
+    public AnalyzerTypeCatalogView.TypeSummary getType(String profileId, int revision, String bridgeId) {
+        BridgeProfileCatalog.ProfileRevision profileRevision = (bridgeId == null ? bridgeCatalogService
+                : bridgeCatalogService.remote(bridgeId)).getProfile(profileId, revision);
         BridgeAnalyzerProfile profile = BridgeAnalyzerProfile.from(profileRevision.profile());
         List<AnalyzerMappingCatalogService.TestOption> activeTests = mappingCatalogService.searchActiveTests(null);
-        return summarize(profileRevision, affectedAnalyzers(profile.profileId(), null), activeTests,
+        return summarize(profileRevision, affectedAnalyzers(profile.profileId(), bridgeId), activeTests,
                 AnalyzerMappingCatalogState.load(mappingCatalogService, activeTests));
     }
 

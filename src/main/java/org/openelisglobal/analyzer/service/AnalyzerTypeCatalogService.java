@@ -6,5 +6,5 @@ public interface AnalyzerTypeCatalogService {
 
     AnalyzerTypeCatalogView getCatalog(String bridgeId);
 
-    AnalyzerTypeCatalogView.TypeSummary getType(String profileId, int revision);
+    AnalyzerTypeCatalogView.TypeSummary getType(String profileId, int revision, String bridgeId);
 }

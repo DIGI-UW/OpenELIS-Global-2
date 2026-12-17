@@ -78,9 +78,31 @@ public class AnalyzerTypeRestControllerTest {
                 null, new AnalyzerTypeCatalogView.MappingSummary(0, 0, 1, "NOT_STARTED"),
                 new AnalyzerTypeCatalogView.MappingSummary(0, 0, 0, "NOT_APPLICABLE"), 1, "NEEDS_LOCAL_MAPPING",
                 "PUBLISHED", "17", "2026-08-18T12:00:00Z");
-        when(catalogService.getType("site.mock", 2)).thenReturn(expected);
+        when(catalogService.getType("site.mock", 2, null)).thenReturn(expected);
 
-        assertSame(expected, controller.getAnalyzerType("site.mock", 2).getBody());
+        assertSame(expected, controller.getAnalyzerType("site.mock", 2, null).getBody());
+    }
+
+    @Test
+    public void aLabBridgesTypesAreReadAndEditedOnThatBridge() throws Exception {
+        BridgeProfileManagementService lab = org.mockito.Mockito.mock(BridgeProfileManagementService.class);
+        when(managementService.remote("2")).thenReturn(lab);
+        MockHttpServletRequest request = authenticatedRequest(17);
+
+        controller.getAnalyzerType("site.mock", 2, "2");
+        controller.getDefaults("site.mock", 2, "2");
+        controller.getDraft("draft-7", "2");
+        controller.publishDraft("draft-7", "2", request);
+        controller.duplicate("site.mock", "2", new AnalyzerTypeRestController.DuplicateProfileRequest(2, "Copy"),
+                request);
+
+        verify(catalogService).getType("site.mock", 2, "2");
+        verify(mappingService).getDefaults("site.mock", 2, "2");
+        verify(lab).getDraft("draft-7");
+        verify(lab).publishDraft("draft-7", "17");
+        verify(lab).duplicate("site.mock", 2, "Copy", "17");
+        org.mockito.Mockito.verify(managementService, org.mockito.Mockito.never())
+                .getDraft(org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -109,10 +131,10 @@ public class AnalyzerTypeRestControllerTest {
                 "NONE", "This analyzer interface transports no control results.", true, List.of());
         AnalyzerMappingView expected = new AnalyzerMappingView(null, "site.mock", 2, "sha256:test", "Mock Analyzer",
                 "FILE", null, 0, null, List.of(), recognition, null);
-        when(mappingService.getDefaults("site.mock", 2)).thenReturn(expected);
+        when(mappingService.getDefaults("site.mock", 2, null)).thenReturn(expected);
 
-        assertSame(expected, controller.getDefaults("site.mock", 2).getBody());
-        verify(mappingService).getDefaults("site.mock", 2);
+        assertSame(expected, controller.getDefaults("site.mock", 2, null).getBody());
+        verify(mappingService).getDefaults("site.mock", 2, null);
     }
 
     @Test
@@ -153,7 +175,7 @@ public class AnalyzerTypeRestControllerTest {
         AnalyzerTypeRestController.DuplicateProfileRequest request = new AnalyzerTypeRestController.DuplicateProfileRequest(
                 3, "Mock Analyzer -1");
 
-        ResponseEntity<JsonNode> result = controller.duplicate("site.mock", request, authenticatedRequest(17));
+        ResponseEntity<JsonNode> result = controller.duplicate("site.mock", null, request, authenticatedRequest(17));
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
         assertSame(response, result.getBody());
@@ -165,7 +187,7 @@ public class AnalyzerTypeRestControllerTest {
         JsonNode response = objectMapper.readTree("{\"draftId\":\"draft-1\",\"kind\":\"CREATE\"}");
         when(managementService.createDraft("Site Mock Analyzer", "17")).thenReturn(response);
 
-        ResponseEntity<JsonNode> result = controller.createDraft(
+        ResponseEntity<JsonNode> result = controller.createDraft(null,
                 new AnalyzerTypeRestController.CreateDraftRequest("Site Mock Analyzer"), authenticatedRequest(17));
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
@@ -178,7 +200,7 @@ public class AnalyzerTypeRestControllerTest {
         JsonNode response = objectMapper.readTree("{\"draftId\":\"draft-2\",\"kind\":\"UPDATE\"}");
         when(managementService.updateShared("site.mock", 3, "17")).thenReturn(response);
 
-        ResponseEntity<JsonNode> result = controller.updateShared("site.mock",
+        ResponseEntity<JsonNode> result = controller.updateShared("site.mock", null,
                 new AnalyzerTypeRestController.SourceRevisionRequest(3), authenticatedRequest(17));
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
@@ -191,7 +213,7 @@ public class AnalyzerTypeRestControllerTest {
         JsonNode response = objectMapper.readTree("{\"draftId\":\"draft-1\",\"kind\":\"DUPLICATE\"}");
         when(managementService.getDraft("draft-1")).thenReturn(response);
 
-        ResponseEntity<JsonNode> result = controller.getDraft("draft-1");
+        ResponseEntity<JsonNode> result = controller.getDraft("draft-1", null);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertSame(response, result.getBody());
@@ -206,8 +228,9 @@ public class AnalyzerTypeRestControllerTest {
         when(managementService.getControlRecognition("draft-1")).thenReturn(current);
         when(managementService.updateControlRecognition("draft-1", update, "17")).thenReturn(changed);
 
-        assertSame(current, controller.getControlRecognition("draft-1").getBody());
-        assertSame(changed, controller.updateControlRecognition("draft-1", update, authenticatedRequest(17)).getBody());
+        assertSame(current, controller.getControlRecognition("draft-1", null).getBody());
+        assertSame(changed,
+                controller.updateControlRecognition("draft-1", null, update, authenticatedRequest(17)).getBody());
 
         verify(managementService).getControlRecognition("draft-1");
         verify(managementService).updateControlRecognition("draft-1", update, "17");
