@@ -20,6 +20,7 @@ import org.openelisglobal.microbiology.dao.MicroCaseActivityDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseAmendmentDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroIsolateDAO;
+import org.openelisglobal.microbiology.dao.MicroReportVersionDAO;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
 import org.openelisglobal.microbiology.valueholder.MicroAstRunStatus;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
@@ -29,6 +30,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCaseAmendmentStatus;
 import org.openelisglobal.microbiology.valueholder.MicroCaseFinalReleaseState;
 import org.openelisglobal.microbiology.valueholder.MicroCaseStage;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
+import org.openelisglobal.microbiology.valueholder.MicroReportVersion;
 
 @RunWith(MockitoJUnitRunner.class)
 public class MicroCaseAmendmentServiceTest {
@@ -54,14 +56,16 @@ public class MicroCaseAmendmentServiceTest {
     @Mock
     private MicroIdentificationHistoryService identificationHistoryService;
 
+    @Mock
+    private MicroReportVersionDAO versions;
+
     private MicroCaseAmendmentService service;
 
     @Before
     public void setUp() {
         service = new MicroCaseAmendmentServiceImpl(caseDAO, amendmentDAO, activityDAO, reportVersionService, astRunDAO,
                 isolateDAO, identificationHistoryService);
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "versions",
-                org.mockito.Mockito.mock(org.openelisglobal.microbiology.dao.MicroReportVersionDAO.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versions", versions);
     }
 
     @Test
@@ -180,12 +184,18 @@ public class MicroCaseAmendmentServiceTest {
         amendmentIsolate.setCaseId("case-1");
         amendmentIsolate.setAmendmentId("amendment-2");
         when(isolateDAO.getByAmendmentId("amendment-2")).thenReturn(List.of(amendmentIsolate));
+        MicroReportVersion release = new MicroReportVersion();
+        release.setReleasedAt(java.sql.Timestamp.valueOf("2026-12-03 14:11:00"));
+        release.setReleasedBy("7");
+        when(versions.getLatestByCaseId("case-1")).thenReturn(release);
 
         MicroCaseAmendment cancelled = service.cancelAmendment("case-1", "Correction no longer required", "9");
 
         assertEquals(MicroCaseAmendmentStatus.CANCELLED.name(), cancelled.getStatus());
         assertEquals("Correction no longer required", cancelled.getClosingReason());
         assertEquals(MicroCaseStage.FINAL_RELEASED.name(), microCase.getStage());
+        assertEquals(release.getReleasedAt(), microCase.getClosedAt());
+        assertEquals("7", microCase.getClosedBy());
         assertEquals(true, source.isReportable());
         assertEquals(false, repeat.isReportable());
         assertEquals(MicroAstRunStatus.CANCELLED.name(), repeat.getStatus());

@@ -39,4 +39,11 @@ public interface HistoryService extends BaseObjectService<History, String> {
     long getSystemEventHistoryCount(Timestamp startDate, Timestamp endDate, String sysUserId,
             List<String> referenceTableIds, String activity, String search, String referenceId)
             throws LIMSRuntimeException;
+
+    List<History> getSystemEventHistory(Timestamp startDate, Timestamp endDate, String sysUserId,
+            Map<String, String> referenceTargets, String activity, String search, int page, int pageSize)
+            throws LIMSRuntimeException;
+
+    long getSystemEventHistoryCount(Timestamp startDate, Timestamp endDate, String sysUserId,
+            Map<String, String> referenceTargets, String activity, String search) throws LIMSRuntimeException;
 }

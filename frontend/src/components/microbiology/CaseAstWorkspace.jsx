@@ -43,6 +43,7 @@ const validationActions = [
 ];
 const reasons = [
   "cancel",
+  "entered-in-error",
   "override",
   "revert",
   "select",
@@ -53,6 +54,19 @@ const reasons = [
   "qc-override",
   "resolve",
 ];
+const panelsWithRuns = (isolate) =>
+  new Set(
+    (isolate?.runs || [])
+      .filter(
+        (run) =>
+          !["CANCELLED", "INVALIDATED", "RERUN_REQUIRED"].includes(run.status),
+      )
+      .map((run) => run.panelId),
+  );
+const runEditable = (run) =>
+  !["REVIEWED", "INVALIDATED", "CANCELLED", "RERUN_REQUIRED"].includes(
+    run.status,
+  );
 const techniques = [
   "BROTH_MICRODILUTION",
   "DISK_DIFFUSION",
@@ -160,6 +174,8 @@ export default function CaseAstWorkspace({
       ? "confirmIdentification"
       : action;
   const open = (action, isolate, run, reading, antibioticId) => {
+    const defaultPanel =
+      isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "";
     setError(false);
     setSelectedLots({});
     setDraft({
@@ -170,7 +186,9 @@ export default function CaseAstWorkspace({
       readingId: reading?.id,
       antibioticId: antibioticId || reading?.antibioticId,
       panelId:
-        isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "",
+        action === "start" && panelsWithRuns(isolate).has(defaultPanel)
+          ? ""
+          : defaultPanel,
       breakpointStandardId: data.defaultStandard?.configured
         ? data.defaultStandard.available
           ? data.defaultStandard.standardId
@@ -178,7 +196,7 @@ export default function CaseAstWorkspace({
         : data.standards?.length === 1
           ? data.standards[0].id
           : "",
-      technique: run?.technique || techniques[0],
+      technique: run?.technique || "",
       clinicalContext: run?.clinicalContext || "",
       rawValue: "",
       orderedAntibioticIds: null,
@@ -284,6 +302,7 @@ export default function CaseAstWorkspace({
       setBusy(false);
     }
   };
+  // i18n-keys: microbiology.m6.action.*
   const button = (action, isolate, run, reading, antibioticId) => (
     <Button
       key={action}
@@ -295,9 +314,11 @@ export default function CaseAstWorkspace({
     </Button>
   );
   const activeIsolate = data?.isolates?.find((i) => i.id === draft?.isolateId);
+  const takenPanels = panelsWithRuns(activeIsolate);
   const panelChanged =
     draft?.action === "start" &&
-    (draft.adjustPanel || draft.panelId !== activeIsolate?.defaultPanelId);
+    (draft.adjustPanel ||
+      (!!draft.panelId && draft.panelId !== activeIsolate?.defaultPanelId));
   const needsReason = draft && (reasons.includes(draft.action) || panelChanged);
   const invalid =
     draft &&
@@ -309,6 +330,8 @@ export default function CaseAstWorkspace({
         (draft.rawValue === "" ||
           !Number.isFinite(Number(draft.rawValue)) ||
           Number(draft.rawValue) < 0)) ||
+      (["start", "repeat", "retest"].includes(draft.action) &&
+        !techniques.includes(draft.technique)) ||
       (draft.action === "start" &&
         (!draft.panelId ||
           !draft.breakpointStandardId ||
@@ -318,6 +341,7 @@ export default function CaseAstWorkspace({
         draft.analyzerInstrumentId &&
         !draft.analyzerCardId.trim()));
   const errorKey =
+    // i18n-keys: microbiology.m6.error.*
     typeof error === "string" ? `microbiology.m6.error.${error}` : "";
   const errorMessage =
     errorKey && intl.messages[errorKey]
@@ -492,12 +516,7 @@ export default function CaseAstWorkspace({
                               !isolate.choices.some(
                                 (c) => c.antibioticId === agent.antibioticId,
                               );
-                            const editable = ![
-                              "REVIEWED",
-                              "INVALIDATED",
-                              "CANCELLED",
-                              "RERUN_REQUIRED",
-                            ].includes(run.status);
+                            const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
                                 <TableCell>
@@ -636,6 +655,15 @@ export default function CaseAstWorkspace({
                                       reading,
                                       agent.antibioticId,
                                     )}
+                                  {canEnter &&
+                                    reading?.source === "MANUAL_ENTRY" &&
+                                    editable &&
+                                    button(
+                                      "entered-in-error",
+                                      isolate,
+                                      run,
+                                      reading,
+                                    )}
                                   {canValidate &&
                                     reading &&
                                     editable &&
@@ -673,7 +701,6 @@ export default function CaseAstWorkspace({
                         ["IN_PROGRESS", "AWAITING_RESULTS"].includes(
                           run.status,
                         ) &&
-                        run.readings.length === 0 &&
                         button("cancel", isolate, run)}
                       {canValidate &&
                         run.status === "QC_FAILED" &&
@@ -693,9 +720,9 @@ export default function CaseAstWorkspace({
                           )}
                         </p>
                         {run.attemptReason && <p>{run.attemptReason}</p>}
-                        {run.readings.map((reading) => (
-                          <div key={reading.id}>
-                            <p>
+                        {(run.history || []).map((reading) => {
+                          const value = (
+                            <>
                               {
                                 run.orderedAntibiotics.find(
                                   (a) =>
@@ -703,23 +730,67 @@ export default function CaseAstWorkspace({
                                 )?.antibioticName
                               }
                               : {reading.rawText ?? reading.rawValue}{" "}
-                              {reading.units} ·{" "}
-                              {t(`interpretation.${reading.interpretation}`)} ·{" "}
-                              {labTimestamp(reading.createdAt)}
+                              {reading.units}
+                            </>
+                          );
+                          const superseded = ["REPLACED", "VOIDED"].includes(
+                            reading.historyStatus,
+                          );
+                          const Interpretation = superseded ? "small" : "span";
+                          return reading.enteredInErrorAt ? (
+                            <p key={reading.id}>
+                              <s>{value}</s> · {labTimestamp(reading.createdAt)}{" "}
+                              · {t("enteredInError")}:{" "}
+                              {reading.enteredInErrorReason} ·{" "}
+                              {reading.enteredInErrorByDisplay} ·{" "}
+                              {labTimestamp(reading.enteredInErrorAt)}
                             </p>
-                            {reading.overrideHistory.map((event) => (
-                              <p key={event.id}>
-                                {event.performedByDisplay} ·{" "}
-                                {t(
-                                  `interpretation.${event.fromInterpretation}`,
-                                )}{" "}
-                                →{" "}
-                                {t(`interpretation.${event.toInterpretation}`)}:{" "}
-                                {event.reason}
+                          ) : (
+                            <div key={reading.id}>
+                              <p>
+                                {superseded && (
+                                  <>
+                                    <strong>
+                                      {t(
+                                        `historyStatus.${reading.historyStatus}`,
+                                      )}
+                                    </strong>{" "}
+                                    ·{" "}
+                                  </>
+                                )}
+                                {value} ·{" "}
+                                <Interpretation>
+                                  {t(
+                                    `interpretation.${reading.interpretation}`,
+                                  )}
+                                </Interpretation>{" "}
+                                · {labTimestamp(reading.createdAt)}
                               </p>
-                            ))}
-                          </div>
-                        ))}
+                              {reading.overrideHistory.map((event) => (
+                                <p key={event.id}>
+                                  {event.performedByDisplay} ·{" "}
+                                  {t(
+                                    `interpretation.${event.fromInterpretation}`,
+                                  )}{" "}
+                                  →{" "}
+                                  {t(
+                                    `interpretation.${event.toInterpretation}`,
+                                  )}
+                                  : {event.reason}
+                                </p>
+                              ))}
+                              {canEnter &&
+                                reading.source === "MANUAL_ENTRY" &&
+                                runEditable(run) &&
+                                button(
+                                  "entered-in-error",
+                                  isolate,
+                                  run,
+                                  reading,
+                                )}
+                            </div>
+                          );
+                        })}
                       </AccordionItem>
                     </Accordion>
                   </Stack>
@@ -948,9 +1019,25 @@ export default function CaseAstWorkspace({
                 }
               >
                 <SelectItem value="" text={t("choose")} />
-                {activeIsolate.panels.map((p) => (
-                  <SelectItem key={p.id} value={p.id} text={p.label} />
-                ))}
+                {activeIsolate.panels.map((p) => {
+                  const taken =
+                    draft.action === "start" && takenPanels.has(p.id);
+                  return (
+                    <SelectItem
+                      key={p.id}
+                      value={p.id}
+                      disabled={taken}
+                      text={
+                        taken
+                          ? intl.formatMessage(
+                              { id: "microbiology.ast.panelHasRun" },
+                              { panel: p.label },
+                            )
+                          : p.label
+                      }
+                    />
+                  );
+                })}
               </Select>
             )}
             {draft.action === "start" && (
@@ -1053,12 +1140,19 @@ export default function CaseAstWorkspace({
             {["start", "repeat", "retest"].includes(draft.action) && (
               <Select
                 id="ast-technique"
-                labelText={t("technique")}
+                {...requiredProps()}
+                labelText={
+                  <>
+                    {t("technique")}
+                    <RequiredMarker />
+                  </>
+                }
                 value={draft.technique}
                 onChange={(e) =>
                   setDraft({ ...draft, technique: e.target.value })
                 }
               >
+                <SelectItem value="" text={t("choose")} />
                 {techniques.map((value) => (
                   <SelectItem
                     key={value}
@@ -1144,12 +1238,16 @@ export default function CaseAstWorkspace({
               <MacroTextArea
                 id="ast-reason"
                 context="MICROBIOLOGY_OVERRIDE_REASON"
+                {...requiredProps()}
                 labelText={
-                  panelChanged
-                    ? intl.formatMessage({
-                        id: "microbiology.ast.panelAdjustmentReason",
-                      })
-                    : t("reason")
+                  <>
+                    {panelChanged
+                      ? intl.formatMessage({
+                          id: "microbiology.ast.panelAdjustmentReason",
+                        })
+                      : t("reason")}
+                    <RequiredMarker />
+                  </>
                 }
                 value={draft.reason}
                 maxLength={4000}
