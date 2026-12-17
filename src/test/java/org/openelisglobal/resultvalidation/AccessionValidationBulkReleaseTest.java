@@ -411,6 +411,32 @@ public class AccessionValidationBulkReleaseTest extends BaseWebContextSensitiveT
                         Integer.class, signatureId));
     }
 
+    /**
+     * The batch is signed on the page's first clear row; when the server skips that
+     * row (released from another page, or no longer clear), the signature still
+     * records the results it did release, because it is bound to the rows the page
+     * asked for, not to the ones released (OGC-1754 review).
+     */
+    @Test
+    public void bulkRelease_aBatchWhoseFirstRowIsSkippedRecordsTheResultsItReleased() throws Exception {
+        Long signatureId = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
+                + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
+                + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
+                + " 'VALIDATED_AND_RELEASED', now(), 'VALIDATION_BATCH', 102, 1, 'LOCAL') RETURNING id", Long.class);
+
+        mockMvc.perform(post("/rest/AccessionValidation/release-clear").session(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"accessionNumber\":\"" + ACCESSION + "\",\"doRange\":false,\"signatureId\":" + signatureId
+                        + ",\"rows\":[" + rowJson(ABNORMAL_ID, "", "") + "," + rowJson(CLEAR_ID, "", "") + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.released.length()").value(1))
+                .andExpect(jsonPath("$.released[0]").value(CLEAR_ID))
+                .andExpect(jsonPath("$.skipped[0].analysisId").value(ABNORMAL_ID));
+
+        assertEquals(List.of(100), jdbcTemplate.queryForList(
+                "SELECT analysis_id FROM clinlims.electronic_signature_result" + " WHERE electronic_signature_id = ?",
+                Integer.class, signatureId));
+    }
+
     @Test
     public void bulkRelease_theReleasedRowsAreNotListedAsAutoValidated() throws Exception {
         mockMvc.perform(post("/rest/AccessionValidation/release-clear").session(session)

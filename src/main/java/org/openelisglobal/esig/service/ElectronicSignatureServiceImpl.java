@@ -18,7 +18,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
@@ -117,6 +116,9 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
      * names its first.
      */
     private static final List<String> VALIDATION_RECORD_TYPES = List.of("VALIDATION", "VALIDATION_BATCH");
+
+    /** Results entry signs each save of one result under this type. */
+    private static final String RESULT_RECORD_TYPE = "RESULT";
 
     private static final int IN_LIST_CHUNK = 1000;
 
@@ -218,13 +220,51 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
     @Override
     @Transactional(readOnly = true)
     public Optional<ElectronicSignature> getResultEntrySignature(Long analysisId) {
-        return Stream.of("RESULT", "RESULT_BATCH")
-                .flatMap(type -> electronicSignatureDAO.getSignaturesByRecord(type, analysisId).stream())
-                .filter(signature -> signature.getSignatureMeaning() == SignatureMeaning.AUTHORED
-                        || signature.getSignatureMeaning() == SignatureMeaning.MODIFIED)
+        List<ElectronicSignature> entries = electronicSignatureDAO.getSignaturesByRecord(RESULT_RECORD_TYPE, analysisId)
+                .stream().filter(this::entersAResult).toList();
+        if (entries.isEmpty()) {
+            return Optional.empty();
+        }
+        Set<Long> saved = electronicSignatureResultDAO
+                .findBySignatureIds(entries.stream().map(ElectronicSignature::getId).toList()).stream()
+                .filter(link -> Objects.equals(Long.valueOf(link.getAnalysisId()), analysisId))
+                .map(ElectronicSignatureResult::getElectronicSignatureId).collect(Collectors.toSet());
+        return entries.stream().filter(signature -> saved.contains(signature.getId()))
                 .max(Comparator
                         .comparing(ElectronicSignature::getSignedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
                         .thenComparing(ElectronicSignature::getId));
+    }
+
+    private boolean entersAResult(ElectronicSignature signature) {
+        return signature.getSignatureMeaning() == SignatureMeaning.AUTHORED
+                || signature.getSignatureMeaning() == SignatureMeaning.MODIFIED;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public IResultUpdate enteredResultRecorder(Long signatureId, String sysUserId, String analysisId) {
+        if (signatureId == null || analysisId == null) {
+            return NO_STEP;
+        }
+        ElectronicSignature signature = electronicSignatureDAO.get(signatureId).orElse(null);
+        if (signature == null || !Objects.equals(String.valueOf(signature.getSignerId()), sysUserId)
+                || !entersAResult(signature) || !RESULT_RECORD_TYPE.equals(signature.getRecordType())
+                || !Objects.equals(String.valueOf(signature.getRecordId()), analysisId)) {
+            LogEvent.logWarn(getClass().getSimpleName(), "enteredResultRecorder",
+                    "signature " + signatureId + " is not a result entry signed by user " + sysUserId + " for analysis "
+                            + analysisId + ": the save is not recorded under it");
+            return NO_STEP;
+        }
+        Integer analysis = Integer.valueOf(analysisId);
+        return new Step(() -> {
+            if (!electronicSignatureResultDAO.findBySignatureIds(List.of(signatureId)).isEmpty()) {
+                LogEvent.logWarn(getClass().getSimpleName(), "enteredResultRecorder",
+                        "signature " + signatureId + " already recorded a save: this save of analysis " + analysisId
+                                + " is not recorded under it");
+                return;
+            }
+            electronicSignatureResultDAO.insert(new ElectronicSignatureResult(signatureId, analysis));
+        });
     }
 
     @Override
@@ -247,11 +287,13 @@ public class ElectronicSignatureServiceImpl extends AuditableBaseObjectServiceIm
         List<Integer> released = releasedIds.stream().filter(Objects::nonNull).map(Integer::valueOf).distinct()
                 .toList();
         return new Step(() -> {
-            Set<Integer> recorded = electronicSignatureResultDAO.findBySignatureIds(List.of(signatureId)).stream()
-                    .map(ElectronicSignatureResult::getAnalysisId).collect(Collectors.toSet());
-            released.stream().filter(analysisId -> !recorded.contains(analysisId))
-                    .forEach(analysisId -> electronicSignatureResultDAO
-                            .insert(new ElectronicSignatureResult(signatureId, analysisId)));
+            if (!electronicSignatureResultDAO.findBySignatureIds(List.of(signatureId)).isEmpty()) {
+                LogEvent.logWarn(getClass().getSimpleName(), "releasedResultsRecorder", "signature " + signatureId
+                        + " already recorded a release: the results released now are not recorded under it");
+                return;
+            }
+            released.forEach(analysisId -> electronicSignatureResultDAO
+                    .insert(new ElectronicSignatureResult(signatureId, analysisId)));
         });
     }
 

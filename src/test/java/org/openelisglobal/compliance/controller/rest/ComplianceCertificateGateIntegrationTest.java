@@ -54,6 +54,7 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
 
     @After
     public void removeSignaturesAndSecondStandard() {
+        jdbcTemplate.execute("TRUNCATE TABLE clinlims.electronic_signature_result");
         jdbcTemplate.execute("TRUNCATE TABLE clinlims.electronic_signature");
         jdbcTemplate.update("DELETE FROM clinlims.sample_compliance_standards WHERE id = 9102");
         jdbcTemplate.update("DELETE FROM clinlims.compliance_threshold WHERE id = 9102");
@@ -98,15 +99,18 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
     }
 
     /**
-     * Results entry signs each result as RESULT, Authored or Modified (OGC-1754
-     * review): the analyst is whoever entered the value the certificate prints.
+     * Results entry signs each result as RESULT, Authored or Modified, and the save
+     * records the signature it was given under (OGC-1754 review): the analyst is
+     * whoever entered the value the certificate prints, not a later correction
+     * whose save never landed.
      */
     @Test
     public void theAnalystIsWhoeverEnteredTheResultValue() throws Exception {
         setStatus("9101, 9102, 9103, 9104, 9109", AnalysisStatus.Finalized);
-        resultSignature("Ann Entered", "AUTHORED", "2 hours");
-        resultSignature("Mo Corrected", "MODIFIED", "1 hour");
-        resultSignature("Rita Rejected", "REJECTED", "1 minute");
+        resultSignature("Ann Entered", "AUTHORED", "2 hours", true);
+        resultSignature("Mo Corrected", "MODIFIED", "1 hour", true);
+        resultSignature("Ivy Refused", "MODIFIED", "10 minutes", false);
+        resultSignature("Rita Rejected", "REJECTED", "1 minute", true);
 
         String body = mockMvc.perform(get("/rest/complianceReport").param("labNumber", "CD-9101")).andReturn()
                 .getResponse().getContentAsString();
@@ -114,13 +118,21 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
 
         String text = pdfText(exportPdf());
         assertTrue(text, text.contains("Mo Corrected"));
+        assertFalse(text, text.contains("Ivy Refused"));
     }
 
-    private void resultSignature(String signer, String meaning, String ago) {
-        jdbcTemplate.update("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
-                + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
-                + " VALUES (nextval('clinlims.electronic_signature_seq'), 1, ?, ?, NOW() - CAST(? AS interval),"
-                + " 'RESULT', 9102, 1, 'LOCAL')", signer, meaning, ago);
+    private void resultSignature(String signer, String meaning, String ago, boolean saved) {
+        Long id = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
+                + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
+                + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, ?, ?,"
+                + " NOW() - CAST(? AS interval), 'RESULT', 9102, 1, 'LOCAL') RETURNING id", Long.class, signer, meaning,
+                ago);
+        if (saved) {
+            jdbcTemplate.update(
+                    "INSERT INTO clinlims.electronic_signature_result (id, electronic_signature_id,"
+                            + " analysis_id) VALUES (nextval('clinlims.electronic_signature_result_seq'), ?, 9102)",
+                    id);
+        }
     }
 
     @Test

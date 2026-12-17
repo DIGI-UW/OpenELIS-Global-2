@@ -2,6 +2,7 @@ package org.openelisglobal.esig;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.sql.Timestamp;
@@ -122,13 +123,20 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
         assertTrue(search(testName).contains(batch.getId()));
     }
 
+    /**
+     * A batch signature that recorded one release records no other, even sent with
+     * its own record among the rows: the page signs afresh for every release
+     * (OGC-1754 review).
+     */
     @Test
-    public void aSignatureSentAgainRecordsEachResultOnce() {
+    public void aSignatureThatRecordedAReleaseRecordsNoOther() {
         ElectronicSignature signature = signature("VALIDATION_BATCH", 100L);
         recordRelease(signature, "1", "100");
         recordRelease(signature, "1", "100", "102");
 
-        assertEquals(2, released(signature));
+        assertEquals(1, released(signature));
+        assertTrue(validationSignatureIds(102L).isEmpty());
+        assertEquals("Validation batch: " + testName + " on " + ACCESSION, subjectOf(signature));
     }
 
     @Test
@@ -173,17 +181,23 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
         assertEquals("Validation batch on " + ACCESSION, subjectOf(batch));
     }
 
+    /**
+     * The analyst is the latest author or modifier whose save of the result
+     * committed: a newer signature whose save was refused, a rejection, a batch
+     * type and another result's entry do not count.
+     */
     @Test
-    public void theResultIsEnteredByTheLatestAuthorOrModifier() {
-        signatureAt("RESULT_BATCH", 100L, "AUTHORED", "3 hours");
-        signatureAt("RESULT", 100L, "AUTHORED", "2 hours");
+    public void theResultIsEnteredByTheLatestAuthorOrModifierWhoseSaveLanded() {
+        recordSave(signatureAt("RESULT", 100L, "AUTHORED", "2 hours"), "1", "100");
         ElectronicSignature modified = signatureAt("RESULT", 100L, "MODIFIED", "1 hour");
-        signatureAt("RESULT", 100L, "REJECTED", "1 minute");
+        recordSave(modified, "1", "100");
+        signatureAt("RESULT", 100L, "MODIFIED", "30 minutes");
+        recordSave(signatureAt("RESULT", 100L, "REJECTED", "1 minute"), "1", "100");
+        recordSave(signatureAt("RESULT_BATCH", 100L, "AUTHORED", "1 minute"), "1", "100");
         signatureAt("VALIDATION", 100L, "VALIDATED_AND_RELEASED", "1 minute");
-        signatureAt("RESULT", 102L, "AUTHORED", "1 minute");
+        recordSave(signatureAt("RESULT", 102L, "AUTHORED", "1 minute"), "1", "102");
 
-        assertEquals(modified.getId(),
-                electronicSignatureService.getResultEntrySignature(100L).map(ElectronicSignature::getId).orElse(null));
+        assertEquals(modified.getId(), analystOf(100L));
     }
 
     @Test
@@ -191,6 +205,14 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
         signatureAt("VALIDATION", 100L, "VALIDATED_AND_RELEASED", "1 minute");
 
         assertTrue(electronicSignatureService.getResultEntrySignature(100L).isEmpty());
+    }
+
+    @Test
+    public void aSaveUnderAnotherUsersOrAnotherResultsSignatureRecordsNoAnalyst() {
+        recordSave(signatureAt("RESULT", 100L, "AUTHORED", "1 hour"), "2", "100");
+        recordSave(signatureAt("RESULT", 102L, "AUTHORED", "1 hour"), "1", "100");
+
+        assertNull(analystOf(100L));
     }
 
     @Test
@@ -284,6 +306,17 @@ public class ElectronicSignatureSubjectTest extends BaseWebContextSensitiveTest 
             List<String> released) {
         electronicSignatureService.releasedResultsRecorder(signature.getId(), sysUserId, requested, released)
                 .transactionalUpdate(null);
+    }
+
+    /** A result save of the analysis, committed under the signature. */
+    private void recordSave(ElectronicSignature signature, String sysUserId, String analysisId) {
+        electronicSignatureService.enteredResultRecorder(signature.getId(), sysUserId, analysisId)
+                .transactionalUpdate(null);
+    }
+
+    private Long analystOf(Long analysisId) {
+        return electronicSignatureService.getResultEntrySignature(analysisId).map(ElectronicSignature::getId)
+                .orElse(null);
     }
 
     /** Analysis 102 becomes a test of its own, so the two results read apart. */

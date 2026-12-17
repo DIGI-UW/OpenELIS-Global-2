@@ -74,20 +74,37 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
 
     /**
      * The signature of whoever entered the result's current value: the latest
-     * Authored or Modified signature on the result (RESULT, as Results entry signs
-     * it, or RESULT_BATCH).
+     * Authored or Modified result signature that a save of the result recorded (see
+     * {@link #enteredResultRecorder}). Results entry signs before it saves, so a
+     * signature whose save was refused or rolled back is never the analyst.
      *
      * @param analysisId ID of the result's analysis
-     * @return the signature, or empty when the result was entered unsigned
+     * @return the signature, or empty when no signed save of the result recorded
+     *         one
      */
     Optional<ElectronicSignature> getResultEntrySignature(Long analysisId);
+
+    /**
+     * The step that records, inside the result save's own transaction, the result
+     * an entry signature was given for (OGC-1754). Only the saving user's own
+     * Authored or Modified RESULT signature on that result, not yet recorded by
+     * another save, records anything; any other signature id, or none, records
+     * nothing and the save goes ahead as before.
+     *
+     * @param signatureId the signature the save was given under, or null
+     * @param sysUserId   the saving user
+     * @param analysisId  the analysis of the result saved
+     * @return the step to run with the save
+     */
+    IResultUpdate enteredResultRecorder(Long signatureId, String sysUserId, String analysisId);
 
     /**
      * The step that records, inside the release's own transaction, every result a
      * batch validation signature released (OGC-1754). Only the releasing user's own
      * Validated & Released batch signature whose record is one of the results
-     * requested records anything, so a signature given for another release is never
-     * attached to this one; any other signature id, or none, records nothing.
+     * requested, and which has recorded no earlier release, records anything, so a
+     * signature given for another release is never attached to this one; any other
+     * signature id, or none, records nothing.
      *
      * @param signatureId  the signature the release was given under, or null
      * @param sysUserId    the releasing user
