@@ -410,8 +410,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     @Test
     public void tbIsolateSusceptibleToFirstLineDrugsWithNoFluoroquinoloneIsReportedThatWay() {
         var tb = tbCaseWithXpert("RIF_NOT_DETECTED");
-        em.createQuery("update Result set isReportable = 'N' where analysis.id = :analysisId")
-                .setParameter("analysisId", tb.xpert().getAnalysisId()).executeUpdate();
+        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, tb.xpert().getAnalysisId()).getTest()
+                .setInLabOnly(true);
         var isoniazid = antibiotics.get(drugB).orElseThrow();
         isoniazid.setResistanceRole("ISONIAZID");
         antibiotics.update(isoniazid);
@@ -473,8 +473,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
 
     private String tbCaseRead(String fluoroquinolone, String extra, String extraValue) {
         var tb = tbCaseWithXpert("RIF_NOT_DETECTED");
-        em.createQuery("update Result set isReportable = 'N' where analysis.id = :analysisId")
-                .setParameter("analysisId", tb.xpert().getAnalysisId()).executeUpdate();
+        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, tb.xpert().getAnalysisId()).getTest()
+                .setInLabOnly(true);
         var ordered = new ArrayList<>(List.of(reference.antibiotic().getId(), drugB, fluoroquinolone));
         if (extraValue != null)
             ordered.add(extra);
