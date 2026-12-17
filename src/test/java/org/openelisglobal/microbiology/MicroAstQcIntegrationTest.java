@@ -72,6 +72,8 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroAstPanelAntibioticDAO panelDrugs;
     @Autowired
+    private MicroAstRunAntibioticDAO runDrugs;
+    @Autowired
     private MicroAntibioticDAO antibiotics;
     @Autowired
     private MicroBreakpointRuleDAO rules;
@@ -397,6 +399,18 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCancelledRunOffersNoControlAndRefusesOne() {
+        var run = start(isolate("ISO-1"), List.of(selection(lot(QCStatus.PASSED))));
+        ast.cancelRun(run.getId(), "Wrong isolate", writer);
+        em.flush();
+
+        assertFalse(qc.getView(c.getId(), run.getId(), writer).canRecord);
+        var refused = assertThrows(MicroAstConflictException.class,
+                () -> qc.recordControl(run.getId(), request(List.of(), "2", "8"), writer));
+        assertEquals("AST_RUN_NOT_EDITABLE", refused.getMessage());
+    }
+
+    @Test
     public void controlRefusesALotThatIsNeitherTheRunsNorAPendingLotOfTheSameReagent() {
         var run = start(isolate("ISO-1"), List.of(selection(lot(QCStatus.PASSED))));
         InventoryLot otherReagent = lot(cardItem(), QCStatus.PENDING);
@@ -480,6 +494,34 @@ public class MicroAstQcIntegrationTest extends BaseWebContextSensitiveTest {
 
         assertTrue(offered(qc.getView(c.getId(), run.getId(), writer)).contains(shouted.getId()));
         assertTrue(qc.recordControl(run.getId(), request(shouted.getId()), writer).passed);
+    }
+
+    @Test
+    public void aMicRunFindsItsRangesWhenThePanelGivesItsDrugsADiskContent() {
+        for (MicroAstPanelAntibiotic row : panelDrugs.getByPanelId(reference.panel().getId())) {
+            row.setDiskContent("100 mcg");
+            panelDrugs.update(row);
+        }
+        em.flush();
+        var run = start(isolate("ISO-1"), List.of());
+        assertTrue(runDrugs.getByRunId(run.getId()).stream().allMatch(drug -> "100 mcg".equals(drug.getDiskContent())));
+
+        var lot = qc.getView(c.getId(), run.getId(), writer).controlLots.stream()
+                .filter(offered -> controlLot.getId().equals(offered.id)).findFirst().orElseThrow();
+
+        assertEquals(0, new BigDecimal("8").compareTo(lot.ranges.get(drugB).high));
+        assertTrue(qc.recordControl(run.getId(), request(controlLot.getId()), writer).passed);
+    }
+
+    @Test
+    public void aZoneRangeIsFoundOnlyForItsOwnDiskContent() {
+        qcRanges.upsert(STRAIN, drugB, MicroAstMethod.ZONE, "30 mcg", reference.standard().getId(),
+                new BigDecimal("19"), new BigDecimal("26"));
+
+        assertTrue(
+                qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, "30 mcg", reference.standard().getId()).isPresent());
+        assertTrue(qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, "10 mcg", reference.standard().getId()).isEmpty());
+        assertTrue(qcRanges.find(STRAIN, drugB, MicroAstMethod.ZONE, null, reference.standard().getId()).isEmpty());
     }
 
     @Test

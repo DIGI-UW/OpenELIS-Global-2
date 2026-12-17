@@ -1,6 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
 import java.util.*;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.microbiology.dao.*;
@@ -89,14 +90,14 @@ public class MicroPatientReportService {
         form.labUnitName = units.get(c.getLabUnitId()).getLocalizedName();
         for (var a : links.getAnalyses(caseId)) {
             var link = links.getByCaseAndAnalysis(caseId, a.getId());
-            if (!selected(link) || a.getTest().isInLabOnly() || "N".equals(a.getIsReportable())
+            if (!selected(link) || !onPatientReport(a)
                     || !"Finalized".equals(statuses.getAnalysisStatusForID(a.getStatusId()).name()))
                 continue;
             var definitions = components.getComponentsByTestId(a.getTest().getId());
             var values = new LinkedHashMap<String, MicroPatientReportForm.Value>();
             var analysisResults = results.getResultsByAnalysis(a);
             for (var result : analysisResults) {
-                if ("N".equals(result.getIsReportable()) || result.getParentResult() != null)
+                if (result.getParentResult() != null)
                     continue;
                 var componentId = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
                 var component = definitions.stream()
@@ -113,7 +114,7 @@ public class MicroPatientReportService {
                     var quantified = analysisResults.stream()
                             .filter(child -> child.getParentResult() != null
                                     && result.getId().equals(child.getParentResult().getId())
-                                    && "A".equals(child.getResultType()) && !"N".equals(child.getIsReportable()))
+                                    && "A".equals(child.getResultType()))
                             .map(results::formatSimpleResultForDisplay).filter(v -> v != null && !v.isBlank()).toList();
                     if (!quantified.isEmpty())
                         value += " " + String.join(" ", quantified);
@@ -147,9 +148,9 @@ public class MicroPatientReportService {
             var rows = new ArrayList<MicroPatientReportForm.Susceptibility>();
             var selectedReadings = choices.getSelectedReadings(isolate.getId());
             for (var reading : selectedReadings) {
-                var agent = runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId());
-                if (agent.isPresent() && !agent.get().isReported())
+                if (!choices.printed(reading))
                     continue;
+                var agent = runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId());
                 var run = runs.get(reading.getAstRunId()).orElseThrow();
                 var standard = standards.get(run.getBreakpointStandardId()).orElseThrow();
                 var antibiotic = antibiotics.get(reading.getAntibioticId()).orElseThrow();
@@ -195,6 +196,18 @@ public class MicroPatientReportService {
         };
     }
 
+    /**
+     * A case analysis goes on the patient report unless its test is kept in the lab
+     * ("In Lab Only" in the test catalog editor), the same rule the clinical
+     * patient report follows. The {@code is_reportable} copies on the analysis and
+     * its results are not consulted: every test screen wrote 'N' there without
+     * offering a choice, so a finalized result of a test made in the catalog editor
+     * never reached the report (OGC-1749).
+     */
+    public static boolean onPatientReport(Analysis analysis) {
+        return !analysis.getTest().isInLabOnly();
+    }
+
     public static boolean selected(MicroCaseAnalysis link) {
         return !link.isCultureOrder() && link.getCancelledAt() == null
                 && (link.getSelectedForReport() != null ? link.getSelectedForReport()
@@ -209,7 +222,7 @@ public class MicroPatientReportService {
             throw new IllegalArgumentException("Case analysis not found");
         var analysis = links.getAnalyses(caseId).stream().filter(a -> a.getId().equals(analysisId)).findFirst()
                 .orElseThrow();
-        if (selected && (analysis.getTest().isInLabOnly() || "N".equals(analysis.getIsReportable())))
+        if (selected && !onPatientReport(analysis))
             throw new IllegalArgumentException("RESULT_NOT_REPORTABLE");
         boolean before = selected(link);
         link.setSelectedForReport(selected);

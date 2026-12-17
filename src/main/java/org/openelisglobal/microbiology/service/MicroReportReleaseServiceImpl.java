@@ -71,12 +71,13 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     @Override
     @Transactional
     public MicroCase releaseFinal(String caseId, String performedBy) {
-        return releaseFinal(caseId, performedBy, java.util.List.of(), java.util.List.of());
+        return releaseFinal(caseId, performedBy, java.util.List.of(), java.util.List.of(), java.util.List.of());
     }
 
     @Override
     @Transactional
     public MicroCase releaseFinal(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
+            java.util.List<String> confirmedNewerReadingIds,
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed) {
         var current = authorization.requireWrite(caseId, performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
@@ -86,6 +87,9 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
                 astNotPerformed, performedBy);
         if (confirmedIncomingIds == null || !confirmedIncomingIds.containsAll(readiness.pendingIncomingIds))
             throw new IllegalArgumentException("MICROBIOLOGY_INCOMING_CONFIRM_RELEASE");
+        if (confirmedNewerReadingIds == null
+                || !confirmedNewerReadingIds.containsAll(readiness.astNewerAttemptReadingIds))
+            throw new IllegalArgumentException("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE");
         if (!readiness.finalReleaseReady) {
             throw new MicroReleaseBlockedException("Final release is blocked: " + String.join(", ", readiness.blockers),
                     readiness.blockers);
@@ -109,18 +113,22 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     @Override
     @Transactional
     public MicroCase releaseAmended(String caseId, String performedBy) {
-        return releaseAmended(caseId, performedBy, java.util.List.of(), java.util.List.of());
+        return releaseAmended(caseId, performedBy, java.util.List.of(), java.util.List.of(), java.util.List.of());
     }
 
     @Override
     @Transactional
     public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
+            java.util.List<String> confirmedNewerReadingIds,
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed) {
         authorization.requireWrite(caseId, performedBy, org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
                 astNotPerformed, performedBy);
         if (confirmedIncomingIds == null || !confirmedIncomingIds.containsAll(readiness.pendingIncomingIds))
             throw new IllegalArgumentException("MICROBIOLOGY_INCOMING_CONFIRM_RELEASE");
+        if (confirmedNewerReadingIds == null
+                || !confirmedNewerReadingIds.containsAll(readiness.astNewerAttemptReadingIds))
+            throw new IllegalArgumentException("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE");
         if (!readiness.finalReleaseReady) {
             throw new MicroReleaseBlockedException(
                     "Amended release is blocked: " + String.join(", ", readiness.blockers), readiness.blockers);

@@ -27,16 +27,20 @@ export default function CaseReleaseActions({
   const online = useOnline();
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState(null);
+  const [current, setCurrent] = useState(null);
   const [confirmIncoming, setConfirmIncoming] = useState(false);
   const [confirmUnselected, setConfirmUnselected] = useState(false);
+  const [confirmNewer, setConfirmNewer] = useState(false);
   const [astReasons, setAstReasons] = useState({});
   const [labs, setLabs] = useState([]);
   const [labsFailed, setLabsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const pendingIncomingIds = readiness?.pendingIncomingIds || [];
-  const unselected = readiness?.astResultsNotSelected || 0;
-  const astMissing = readiness?.astMissingIsolates || [];
+  const shown = current || readiness;
+  const pendingIncomingIds = shown?.pendingIncomingIds || [];
+  const unselected = shown?.astResultsNotSelected || 0;
+  const newerIds = shown?.astNewerAttemptReadingIds || [];
+  const astMissing = shown?.astMissingIsolates || [];
   const blocked =
     !readiness ||
     (!readiness.finalReleaseReady && !readiness.releasableWithReason);
@@ -74,36 +78,44 @@ export default function CaseReleaseActions({
         : "microbiology.release.failed",
   });
 
+  const load = () =>
+    Promise.all([
+      service.getReport(detail.id),
+      service.getReportVersions(detail.id),
+      service.getReadiness(detail.id),
+    ])
+      .then(([report, versions, fresh]) => {
+        setSummary({
+          count: report.validatedResults + (report.cultures || []).length,
+          version: versions.length + 1,
+        });
+        setCurrent(fresh);
+      })
+      .catch((loadError) => setError(loadError));
+
   const openDialog = () => {
     setOpen(true);
     setSummary(null);
+    setCurrent(null);
     setConfirmIncoming(false);
     setConfirmUnselected(false);
+    setConfirmNewer(false);
+    const missing = readiness?.astMissingIsolates || [];
     setAstReasons(
       Object.fromEntries(
-        astMissing
+        missing
           .filter((isolate) => isolate.previous)
           .map((isolate) => [isolate.id, isolate.previous]),
       ),
     );
     setLabsFailed(false);
     setError(null);
-    if (astMissing.length > 0)
+    if (missing.length > 0)
       service
         .getIsolateOptions(detail.id)
         .then((options) => setLabs(options.referralOrganizations || []))
         .catch(() => setLabsFailed(true));
-    Promise.all([
-      service.getReport(detail.id),
-      service.getReportVersions(detail.id),
-    ])
-      .then(([report, versions]) =>
-        setSummary({
-          count: report.validatedResults,
-          version: versions.length + 1,
-        }),
-      )
-      .catch((loadError) => setError(loadError));
+    load();
   };
 
   const release = async (type) => {
@@ -115,12 +127,21 @@ export default function CaseReleaseActions({
         detail.id,
         type,
         type === "preliminary" ? [] : pendingIncomingIds,
+        type === "preliminary" ? [] : newerIds,
         type === "preliminary" ? [] : astReasonPayload(astMissing, astReasons),
       );
       await onReleased?.();
       return true;
     } catch (releaseError) {
       setError(releaseError);
+      if (
+        releaseError?.response?.message ===
+        "MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE"
+      ) {
+        setSummary(null);
+        setConfirmNewer(false);
+        load();
+      }
       return false;
     } finally {
       setBusy(false);
@@ -182,6 +203,7 @@ export default function CaseReleaseActions({
               !summary ||
               (pendingIncomingIds.length > 0 && !confirmIncoming) ||
               (unselected > 0 && !confirmUnselected) ||
+              (newerIds.length > 0 && !confirmNewer) ||
               !astMissing.every((i) => astReasonComplete(astReasons[i.id]))
             }
             onRequestClose={() => setOpen(false)}
@@ -239,6 +261,17 @@ export default function CaseReleaseActions({
                 )}
                 checked={confirmUnselected}
                 onChange={(_, { checked }) => setConfirmUnselected(checked)}
+              />
+            )}
+            {newerIds.length > 0 && (
+              <Checkbox
+                id="confirm-newer-ast-release"
+                labelText={intl.formatMessage(
+                  { id: "microbiology.release.astNewerAttempt" },
+                  { count: newerIds.length },
+                )}
+                checked={confirmNewer}
+                onChange={(_, { checked }) => setConfirmNewer(checked)}
               />
             )}
             {error && (

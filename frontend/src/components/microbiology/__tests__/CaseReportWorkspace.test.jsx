@@ -181,6 +181,7 @@ it("allows partial release by a results technician without final-release rights"
       "preliminary",
       [],
       [],
+      [],
     ),
   );
   expect(
@@ -290,6 +291,7 @@ it("asks to confirm the exact waiting incoming results in the final release dial
       "c1",
       "final",
       ["incoming-1"],
+      [],
       [],
     ),
   );

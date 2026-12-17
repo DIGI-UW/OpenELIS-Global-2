@@ -54,6 +54,15 @@ const reasons = [
   "qc-override",
   "resolve",
 ];
+const panelsWithRuns = (isolate) =>
+  new Set(
+    (isolate?.runs || [])
+      .filter(
+        (run) =>
+          !["CANCELLED", "INVALIDATED", "RERUN_REQUIRED"].includes(run.status),
+      )
+      .map((run) => run.panelId),
+  );
 const runEditable = (run) =>
   !["REVIEWED", "INVALIDATED", "CANCELLED", "RERUN_REQUIRED"].includes(
     run.status,
@@ -165,6 +174,8 @@ export default function CaseAstWorkspace({
       ? "confirmIdentification"
       : action;
   const open = (action, isolate, run, reading, antibioticId) => {
+    const defaultPanel =
+      isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "";
     setError(false);
     setSelectedLots({});
     setDraft({
@@ -175,7 +186,9 @@ export default function CaseAstWorkspace({
       readingId: reading?.id,
       antibioticId: antibioticId || reading?.antibioticId,
       panelId:
-        isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "",
+        action === "start" && panelsWithRuns(isolate).has(defaultPanel)
+          ? ""
+          : defaultPanel,
       breakpointStandardId: data.defaultStandard?.configured
         ? data.defaultStandard.available
           ? data.defaultStandard.standardId
@@ -183,7 +196,7 @@ export default function CaseAstWorkspace({
         : data.standards?.length === 1
           ? data.standards[0].id
           : "",
-      technique: run?.technique || techniques[0],
+      technique: run?.technique || "",
       clinicalContext: run?.clinicalContext || "",
       rawValue: "",
       orderedAntibioticIds: null,
@@ -301,9 +314,11 @@ export default function CaseAstWorkspace({
     </Button>
   );
   const activeIsolate = data?.isolates?.find((i) => i.id === draft?.isolateId);
+  const takenPanels = panelsWithRuns(activeIsolate);
   const panelChanged =
     draft?.action === "start" &&
-    (draft.adjustPanel || draft.panelId !== activeIsolate?.defaultPanelId);
+    (draft.adjustPanel ||
+      (!!draft.panelId && draft.panelId !== activeIsolate?.defaultPanelId));
   const needsReason = draft && (reasons.includes(draft.action) || panelChanged);
   const invalid =
     draft &&
@@ -315,6 +330,8 @@ export default function CaseAstWorkspace({
         (draft.rawValue === "" ||
           !Number.isFinite(Number(draft.rawValue)) ||
           Number(draft.rawValue) < 0)) ||
+      (["start", "repeat", "retest"].includes(draft.action) &&
+        !techniques.includes(draft.technique)) ||
       (draft.action === "start" &&
         (!draft.panelId ||
           !draft.breakpointStandardId ||
@@ -494,11 +511,17 @@ export default function CaseAstWorkspace({
                               isolate.choices.some(
                                 (c) => c.readingId === reading.id,
                               );
-                            const showTick =
-                              selected ||
-                              !isolate.choices.some(
-                                (c) => c.antibioticId === agent.antibioticId,
-                              );
+                            const choice = isolate.choices.find(
+                              (c) => c.antibioticId === agent.antibioticId,
+                            );
+                            const reportedAttempt =
+                              choice &&
+                              isolate.runs.findIndex((other) =>
+                                other.readings.some(
+                                  (r) => r.id === choice.readingId,
+                                ),
+                              ) + 1;
+                            const showTick = selected || !choice;
                             const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
@@ -568,6 +591,11 @@ export default function CaseAstWorkspace({
                                 <TableCell>
                                   {selected ? (
                                     <Tag type="green">{t("selected")}</Tag>
+                                  ) : reportedAttempt ? (
+                                    intl.formatMessage(
+                                      { id: "microbiology.ast.attemptNumber" },
+                                      { number: reportedAttempt },
+                                    )
                                   ) : (
                                     t("none")
                                   )}
@@ -1002,9 +1030,25 @@ export default function CaseAstWorkspace({
                 }
               >
                 <SelectItem value="" text={t("choose")} />
-                {activeIsolate.panels.map((p) => (
-                  <SelectItem key={p.id} value={p.id} text={p.label} />
-                ))}
+                {activeIsolate.panels.map((p) => {
+                  const taken =
+                    draft.action === "start" && takenPanels.has(p.id);
+                  return (
+                    <SelectItem
+                      key={p.id}
+                      value={p.id}
+                      disabled={taken}
+                      text={
+                        taken
+                          ? intl.formatMessage(
+                              { id: "microbiology.ast.panelHasRun" },
+                              { panel: p.label },
+                            )
+                          : p.label
+                      }
+                    />
+                  );
+                })}
               </Select>
             )}
             {draft.action === "start" && (
@@ -1107,12 +1151,19 @@ export default function CaseAstWorkspace({
             {["start", "repeat", "retest"].includes(draft.action) && (
               <Select
                 id="ast-technique"
-                labelText={t("technique")}
+                {...requiredProps()}
+                labelText={
+                  <>
+                    {t("technique")}
+                    <RequiredMarker />
+                  </>
+                }
                 value={draft.technique}
                 onChange={(e) =>
                   setDraft({ ...draft, technique: e.target.value })
                 }
               >
+                <SelectItem value="" text={t("choose")} />
                 {techniques.map((value) => (
                   <SelectItem
                     key={value}
@@ -1198,20 +1249,16 @@ export default function CaseAstWorkspace({
               <MacroTextArea
                 id="ast-reason"
                 context="MICROBIOLOGY_OVERRIDE_REASON"
-                {...requiredProps(draft.action === "entered-in-error")}
+                {...requiredProps()}
                 labelText={
-                  panelChanged ? (
-                    intl.formatMessage({
-                      id: "microbiology.ast.panelAdjustmentReason",
-                    })
-                  ) : (
-                    <>
-                      {t("reason")}
-                      <RequiredMarker
-                        required={draft.action === "entered-in-error"}
-                      />
-                    </>
-                  )
+                  <>
+                    {panelChanged
+                      ? intl.formatMessage({
+                          id: "microbiology.ast.panelAdjustmentReason",
+                        })
+                      : t("reason")}
+                    <RequiredMarker />
+                  </>
                 }
                 value={draft.reason}
                 maxLength={4000}

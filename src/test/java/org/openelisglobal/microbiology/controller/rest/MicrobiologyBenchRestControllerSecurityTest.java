@@ -75,7 +75,7 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
     public void validationRoleReleasesFinalWithSessionActor() throws Exception {
         MicroCase microCase = new MicroCase();
         microCase.setId("case-1");
-        when(releaseService.releaseFinal("case-1", "42", List.of(), List.of())).thenReturn(microCase);
+        when(releaseService.releaseFinal("case-1", "42", List.of(), List.of(), List.of())).thenReturn(microCase);
 
         mockMvc.perform(
                 post("/rest/microbiology/cases/case-1/release/final").with(user("validator").roles("VALIDATION"))
@@ -83,7 +83,7 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
                         .contentType(MediaType.APPLICATION_JSON).content("{\"performedBy\":\"999\"}"))
                 .andExpect(status().isOk());
 
-        verify(releaseService).releaseFinal("case-1", "42", List.of(), List.of());
+        verify(releaseService).releaseFinal("case-1", "42", List.of(), List.of(), List.of());
     }
 
     @Test
@@ -91,24 +91,28 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
         MicroCase microCase = new MicroCase();
         microCase.setId("case-confirmed");
         List<String> confirmed = List.of("incoming-1", "incoming-2");
+        List<String> newer = List.of("reading-2");
         List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed = List
                 .of(new MicroReportReleaseRequestForm.AstNotPerformed("isolate-1", "REFERENCE_LAB", "7", null));
-        when(releaseService.releaseFinal("case-confirmed", "42", confirmed, astNotPerformed)).thenReturn(microCase);
-        when(releaseService.releaseAmended("case-confirmed", "42", confirmed, astNotPerformed)).thenReturn(microCase);
+        when(releaseService.releaseFinal("case-confirmed", "42", confirmed, newer, astNotPerformed))
+                .thenReturn(microCase);
+        when(releaseService.releaseAmended("case-confirmed", "42", confirmed, newer, astNotPerformed))
+                .thenReturn(microCase);
 
         for (String endpoint : List.of("final", "amended")) {
             mockMvc.perform(post("/rest/microbiology/cases/case-confirmed/release/" + endpoint)
                     .with(user("validator").roles("VALIDATION"))
                     .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionFor(42))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"confirmedIncomingIds\":[\"incoming-1\",\"incoming-2\"],\"performedBy\":\"999\","
+                    .content("{\"confirmedIncomingIds\":[\"incoming-1\",\"incoming-2\"],"
+                            + "\"confirmedNewerReadingIds\":[\"reading-2\"],\"performedBy\":\"999\","
                             + "\"astNotPerformed\":[{\"isolateId\":\"isolate-1\",\"reason\":\"REFERENCE_LAB\","
                             + "\"organizationId\":\"7\"}]}"))
                     .andExpect(status().isOk());
         }
 
-        verify(releaseService).releaseFinal("case-confirmed", "42", confirmed, astNotPerformed);
-        verify(releaseService).releaseAmended("case-confirmed", "42", confirmed, astNotPerformed);
+        verify(releaseService).releaseFinal("case-confirmed", "42", confirmed, newer, astNotPerformed);
+        verify(releaseService).releaseAmended("case-confirmed", "42", confirmed, newer, astNotPerformed);
     }
 
     private UserSessionData sessionFor(int userId) {
