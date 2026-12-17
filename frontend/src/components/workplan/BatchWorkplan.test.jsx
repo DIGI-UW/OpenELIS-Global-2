@@ -380,4 +380,90 @@ describe("BatchWorkplan", () => {
       ),
     );
   });
+
+  it("transitions an active batch to COMPLETED and reloads batches on success", async () => {
+    putToOpenElisServerFullResponse.mockImplementation(
+      (_url, _body, callback) =>
+        callback({
+          ok: true,
+          json: async () => ({ ...batches[1], status: "COMPLETED" }),
+        }),
+    );
+    renderWithIntl();
+    fireEvent.click(screen.getByRole("tab", { name: "Batches (2)" }));
+
+    const initialBatchLoads = getFromOpenElisServer.mock.calls.filter(([url]) =>
+      url.endsWith("/batches"),
+    ).length;
+
+    const tile = screen.getByTestId("batch-tile-8");
+    const menuButton = tile.querySelector("button.cds--overflow-menu");
+    fireEvent.click(menuButton);
+    fireEvent.click(
+      await screen.findByText(messages["workplan.batch.action.complete"], {
+        selector: ".cds--overflow-menu-options__option-content",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalledWith(
+        "/rest/batch-workplans/batches/8/status",
+        JSON.stringify({ status: "COMPLETED" }),
+        expect.any(Function),
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        getFromOpenElisServer.mock.calls.filter(([url]) =>
+          url.endsWith("/batches"),
+        ).length,
+      ).toBeGreaterThan(initialBatchLoads),
+    );
+    expect(
+      await screen.findByText(messages["workplan.batch.status.success"]),
+    ).toBeInTheDocument();
+  });
+
+  it("shows an error and keeps displayed status unchanged when status transition fails", async () => {
+    putToOpenElisServerFullResponse.mockImplementation(
+      (_url, _body, callback) =>
+        callback({
+          ok: false,
+          status: 409,
+          json: async () => ({ message: "Cannot complete batch yet" }),
+        }),
+    );
+    renderWithIntl();
+    fireEvent.click(screen.getByRole("tab", { name: "Batches (2)" }));
+
+    const initialBatchLoads = getFromOpenElisServer.mock.calls.filter(([url]) =>
+      url.endsWith("/batches"),
+    ).length;
+
+    const tile = screen.getByTestId("batch-tile-8");
+    const menuButton = tile.querySelector("button.cds--overflow-menu");
+    fireEvent.click(menuButton);
+    fireEvent.click(
+      await screen.findByText(messages["workplan.batch.action.complete"], {
+        selector: ".cds--overflow-menu-options__option-content",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalledWith(
+        "/rest/batch-workplans/batches/8/status",
+        JSON.stringify({ status: "COMPLETED" }),
+        expect.any(Function),
+      ),
+    );
+    expect(
+      await screen.findByText("Cannot complete batch yet"),
+    ).toBeInTheDocument();
+    expect(
+      getFromOpenElisServer.mock.calls.filter(([url]) =>
+        url.endsWith("/batches"),
+      ).length,
+    ).toBe(initialBatchLoads);
+    expect(tile).toHaveTextContent(messages["workplan.batch.status.ACTIVE"]);
+  });
 });
