@@ -3,6 +3,10 @@ import { Button, Select, SelectItem, Tag, TextInput } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ReferenceSection from "./ReferenceSection";
 import useSiteDateFormat from "../../common/useSiteDateFormat";
+import ReagentFallbackPicker, {
+  type ReagentSyncFailure,
+  type ReagentUsageEntryDraft,
+} from "./ReagentFallbackPicker";
 import RowRunSummary from "./runs/RowRunSummary";
 import type { WaitingRun } from "./runs/WaitingTag";
 import {
@@ -82,6 +86,16 @@ interface ReagentsQcSectionProps {
    * row, or null once the run no longer holds its test.
    */
   onRowHoldChange?: (waitingRun: WaitingRun | null) => void;
+  /** #3530 fallback reagent usage entries for unlinked tests. */
+  reagentEntries?: ReagentUsageEntryDraft[];
+  onReagentEntriesChange?: (
+    entries: ReagentUsageEntryDraft[],
+    validationError: string | null,
+    isUserEdit?: boolean,
+    hasSavedUsage?: boolean,
+  ) => void;
+  reagentSyncFailures?: ReagentSyncFailure[];
+  reagentReloadVersion?: number;
 }
 
 interface QcCaptureDraft {
@@ -134,6 +148,10 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
   hasSavedResult,
   runOfOneOpen,
   onRowHoldChange,
+  reagentEntries,
+  onReagentEntriesChange,
+  reagentSyncFailures,
+  reagentReloadVersion,
 }) => {
   const intl = useIntl();
   const { formatDay } = useSiteDateFormat();
@@ -393,6 +411,18 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
     ? intl.formatMessage({ id: "label.results.reagents.summary.analyzer" })
     : intl.formatMessage({ id: "label.results.reagents.summary.manual" });
 
+  const fallbackPicker =
+    !fromAnalyzer && links !== null && links.length === 0 ? (
+      <ReagentFallbackPicker
+        analysisId={analysisId}
+        editable={editable}
+        entries={reagentEntries}
+        onEntriesChange={onReagentEntriesChange}
+        syncFailures={reagentSyncFailures}
+        reloadVersion={reagentReloadVersion}
+      />
+    ) : null;
+
   return (
     <ReferenceSection
       sectionId="combo"
@@ -425,6 +455,7 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
               {qcMessage.text}
             </div>
           )}
+          {fallbackPicker}
         </>
       ) : (
         <>
@@ -452,9 +483,12 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
             <FormattedMessage id="label.results.reagents.lotsUsed" />
           </div>
           {links !== null && links.length === 0 && (
-            <div className="unifiedHistoryFootnote">
-              <FormattedMessage id="label.results.reagents.noneLinked" />
-            </div>
+            <>
+              <div className="unifiedHistoryFootnote">
+                <FormattedMessage id="label.results.reagents.noneLinked" />
+              </div>
+              {fallbackPicker}
+            </>
           )}
           {(links || []).map((link) => {
             const key = String(link.reagentId ?? "");

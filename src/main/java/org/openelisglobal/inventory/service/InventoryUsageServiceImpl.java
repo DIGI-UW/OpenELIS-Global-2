@@ -61,6 +61,12 @@ public class InventoryUsageServiceImpl extends AuditableBaseObjectServiceImpl<In
 
     @Override
     @Transactional(readOnly = true)
+    public List<InventoryUsage> getByAnalysisIdChronological(Long analysisId) {
+        return inventoryUsageDAO.getByAnalysisIdChronological(analysisId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<InventoryUsage> getByDateRange(Timestamp startDate, Timestamp endDate) {
         return inventoryUsageDAO.getByDateRange(startDate, endDate);
     }
@@ -86,12 +92,22 @@ public class InventoryUsageServiceImpl extends AuditableBaseObjectServiceImpl<In
     @Transactional
     public InventoryUsage recordUsage(InventoryLot lot, Double quantityUsed, Long testResultId, Long analysisId,
             String sysUserId) {
+        if (quantityUsed == null || quantityUsed <= 0) {
+            throw new IllegalArgumentException("Quantity used must be greater than 0");
+        }
+        return recordUsageEvent(lot, quantityUsed, testResultId, analysisId, null, null, null, null, sysUserId);
+    }
+
+    @Override
+    @Transactional
+    public InventoryUsage recordUsageEvent(InventoryLot lot, Double quantityUsed, Long testResultId, Long analysisId,
+            String sourceType, String sourceTestId, String unit, String voidedEventIds, String sysUserId) {
         if (lot == null || lot.getInventoryItem() == null) {
             throw new IllegalArgumentException("Managed inventory lot is required");
         }
 
-        if (quantityUsed == null || quantityUsed <= 0) {
-            throw new IllegalArgumentException("Quantity used must be greater than 0");
+        if (quantityUsed == null || quantityUsed == 0.0) {
+            throw new IllegalArgumentException("Quantity used must be non-zero");
         }
 
         InventoryUsage usage = new InventoryUsage();
@@ -100,6 +116,10 @@ public class InventoryUsageServiceImpl extends AuditableBaseObjectServiceImpl<In
         usage.setQuantityUsed(quantityUsed);
         usage.setTestResultId(testResultId);
         usage.setAnalysisId(analysisId);
+        usage.setSourceType(sourceType);
+        usage.setSourceTestId(sourceTestId);
+        usage.setUnit(unit != null ? unit : lot.getInventoryItem().getUnits());
+        usage.setVoidedEventIds(voidedEventIds);
         usage.setUsageDate(new Timestamp(System.currentTimeMillis()));
         usage.setSysUserId(sysUserId);
         usage.setPerformedByUser(Integer.valueOf(sysUserId));
