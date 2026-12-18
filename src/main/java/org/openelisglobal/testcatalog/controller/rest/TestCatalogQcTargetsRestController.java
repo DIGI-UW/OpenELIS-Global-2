@@ -423,7 +423,7 @@ public class TestCatalogQcTargetsRestController {
             option.lotNumber = lot.getLotNumber();
             option.productName = lot.getProductName();
             option.controlLevel = lot.getControlLevel();
-            option.status = lot.getStatus();
+            option.status = lot.getStatus() == null ? null : lot.getStatus().name();
             option.activationDate = lot.getActivationDate();
             option.expirationDate = lot.getExpirationDate();
             option.label = lotLabel(lot);
