@@ -167,7 +167,7 @@ test.describe("Provider titles (OGC-1223)", () => {
       timeout: LONG_TIMEOUT,
     });
 
-    await page.locator(".cds--modal.is-visible #telephone").fill("556");
+    await page.locator(".cds--modal.is-visible #updateTelephone").fill("556");
     await page
       .locator(
         ".cds--modal.is-visible .cds--modal-footer button.cds--btn--primary",
