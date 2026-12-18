@@ -4,7 +4,8 @@
 // A walkthrough that leaves the browser (a vendor program on a remote desktop,
 // a terminal) is recorded in pieces. A storyboard file lists them in order;
 // this script captions and masks each piece, cuts its still stretches like the
-// evidence clips, and joins them into one video and one clip per chapter.
+// evidence clips, and joins them into one video and one clip per chapter. A
+// screen that cannot be recorded is shown as a series of screenshots.
 //
 // Usage:
 //   node scripts/video-storyboard.mjs devices
@@ -26,13 +27,18 @@
 //         { "video": "raw/install.mkv", "from": 2.5, "to": 61,
 //           "captions": [ { "from": 0, "to": 6, "text": "..." } ],
 //           "masks": [ { "x": 40, "y": 300, "w": 420, "h": 30, "from": 10, "to": 20 } ],
-//           "keepStills": false } ] } ] }
+//           "keepStills": false },
+//         { "image": "shots/settings.png", "seconds": 5,
+//           "crop": { "x": 180, "y": 120, "w": 820, "h": 550 },
+//           "captions": [ { "text": "..." } ] } ] } ] }
 //
 // Caption and mask times are seconds from the piece's "from". Mask boxes are
 // in the recording's own pixels; "from" and "to" are optional and default to
 // the whole piece. A browser clip that already carries its captions needs
 // neither. "keepStills": true leaves still stretches in, for a piece that is
-// a deliberate pause.
+// a deliberate pause. An image piece holds one screenshot for its seconds;
+// "crop", in the source's pixels, keeps only that part of a recording or
+// screenshot; mask boxes are then in the cropped picture's pixels.
 //
 // Writes <out>/walkthrough.mp4 and <out>/chapters/<nn>-<title>.mp4.
 // Requires ffmpeg on PATH and the Playwright browser (npm run pw:install).
@@ -180,11 +186,22 @@ async function cardSegment(browser, frame, base, segment, work, target) {
 }
 
 async function videoSegment(browser, frame, base, segment, work, target) {
-  const source = path.resolve(base, segment.video);
-  if (!fs.existsSync(source)) fail(`missing recording ${segment.video}`);
+  const file = segment.video ?? segment.image;
+  const source = path.resolve(base, file);
+  if (!fs.existsSync(source)) fail(`missing recording ${file}`);
   const captions = segment.captions ?? [];
-  const inputs = ["-ss", String(segment.from ?? 0)];
-  if (segment.to !== undefined) inputs.push("-to", String(segment.to));
+  const inputs = segment.image
+    ? [
+        "-loop",
+        "1",
+        "-framerate",
+        String(FPS),
+        "-t",
+        String(segment.seconds ?? 4),
+      ]
+    : ["-ss", String(segment.from ?? 0)];
+  if (!segment.image && segment.to !== undefined)
+    inputs.push("-to", String(segment.to));
   inputs.push("-i", source);
   const pngs = [];
   for (const [i, caption] of captions.entries()) {
@@ -202,7 +219,9 @@ async function videoSegment(browser, frame, base, segment, work, target) {
         `drawbox=x=${m.x}:y=${m.y}:w=${m.w}:h=${m.h}:color=${BACKGROUND.replace("#", "0x")}:t=fill${between(m)}`,
     )
     .join(",");
-  let graph = `[0:v]setpts=PTS-STARTPTS,fps=${FPS}${masks ? `,${masks}` : ""},${fitToFrame(frame)}[v0]`;
+  const { crop } = segment;
+  const cropped = crop ? `,crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}` : "";
+  let graph = `[0:v]setpts=PTS-STARTPTS,fps=${FPS}${cropped}${masks ? `,${masks}` : ""},${fitToFrame(frame)}[v0]`;
   captions.forEach((caption, i) => {
     graph += `;[v${i}][${i + 1}:v]overlay=0:0${between(caption)}[v${i + 1}]`;
   });
@@ -219,7 +238,7 @@ async function videoSegment(browser, frame, base, segment, work, target) {
     ...H264,
     captioned,
   ]);
-  if (segment.keepStills) {
+  if (segment.keepStills || segment.image) {
     fs.renameSync(captioned, target);
     return;
   }
@@ -270,10 +289,12 @@ async function assemble(args) {
         );
         if (segment.card)
           await cardSegment(browser, frame, base, segment, work, target);
-        else if (segment.video)
+        else if (segment.video || segment.image)
           await videoSegment(browser, frame, base, segment, work, target);
         else
-          fail(`chapter ${c + 1} piece ${s + 1} is neither a card nor a video`);
+          fail(
+            `chapter ${c + 1} piece ${s + 1} is not a card, a video or an image`,
+          );
         parts.push(target);
       }
       const clip = path.join(
