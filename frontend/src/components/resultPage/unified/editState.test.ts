@@ -14,6 +14,17 @@ import {
  * EMPTY → DIRTY → SAVED(read-only) → (Edit) → EDITING → SAVED.
  */
 describe("editState machine", () => {
+  it("keeps a row resulted in its microbiology case closed to entry", () => {
+    const inCase = initialRowState(false, false, false, true);
+    expect(inCase).toBe("IN_CASE");
+    expect(initialRowState(true, false, false, true)).toBe("IN_CASE");
+    expect(isRowEditable(inCase)).toBe(false);
+    expect(showSave(inCase)).toBe(false);
+    expect(showEdit(inCase)).toBe(false);
+    expect(nextRowState(inCase, { type: "VALUE_CHANGED" })).toBe("IN_CASE");
+    expect(nextRowState(inCase, { type: "EDIT_CLICKED" })).toBe("IN_CASE");
+  });
+
   it("starts SAVED for a row with a stored value, EMPTY otherwise", () => {
     expect(initialRowState(true)).toBe("SAVED");
     expect(initialRowState(false)).toBe("EMPTY");
