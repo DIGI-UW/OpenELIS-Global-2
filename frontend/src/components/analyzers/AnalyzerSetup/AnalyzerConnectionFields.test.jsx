@@ -403,4 +403,26 @@ describe("profile-defined connection choices", () => {
       ).toBe(visible);
     },
   );
+
+  it("updates a NUMBER field when the NumberInput stepper button is clicked", async () => {
+    const onSave = vi.fn();
+    const numericField = {
+      key: "port",
+      labelKey: "test.setting",
+      inputKind: "NUMBER",
+      defaultValue: 5000,
+    };
+    renderFields([numericField], onSave);
+
+    const input = screen.getByLabelText("Synthetic setting");
+    const upBtn = input.closest(".cds--number").querySelector(".up-icon");
+
+    await userEvent.click(upBtn);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save settings" }),
+    );
+
+    expect(input).toHaveValue(5001);
+    expect(onSave).toHaveBeenLastCalledWith({ port: 5001 });
+  });
 });
