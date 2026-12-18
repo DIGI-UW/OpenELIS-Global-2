@@ -94,9 +94,12 @@ const RunQcItemForm: React.FC<RunQcItemFormProps> = ({
   };
 
   const record = () => {
+    // A test with coded answers is read through its answer list only; a number
+    // typed for a test picked earlier is hidden and must not be sent with it.
+    const readValue = answers.length > 0 ? "" : value.trim();
     if (
       !testId ||
-      (!value.trim() && !outcome.trim()) ||
+      (!readValue && !outcome.trim()) ||
       (kind === "DUPLICATE" && !parent)
     ) {
       setMessage({
@@ -112,7 +115,7 @@ const RunQcItemForm: React.FC<RunQcItemFormProps> = ({
       JSON.stringify({
         testId,
         kind,
-        value: value.trim() || null,
+        value: readValue || null,
         outcome: outcome.trim() || null,
         parentAnalysisId: kind === "DUPLICATE" ? parent : null,
       }),
@@ -177,7 +180,9 @@ const RunQcItemForm: React.FC<RunQcItemFormProps> = ({
         onChange={(event) => {
           setTestId(event.target.value);
           setParent("");
+          setValue("");
           setOutcome("");
+          setAnswers([]);
         }}
       >
         {tests.map((test) => (
