@@ -10,6 +10,8 @@ import java.sql.ResultSet;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.Test;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.ExternalOrderStatus;
 import org.openelisglobal.inventory.service.InventoryItemService;
 import org.openelisglobal.inventory.valueholder.InventoryItem;
 import org.openelisglobal.observationhistorytype.service.ObservationHistoryTypeService;
@@ -62,6 +64,9 @@ public class FixtureLoaderProtectedSeedsTest extends BaseWebContextSensitiveTest
 
     @Autowired
     private InventoryItemService inventoryItemService;
+
+    @Autowired
+    private IStatusService statusService;
 
     /**
      * Seed tables that should survive any fixture load. Mirrors the constant on
@@ -171,6 +176,36 @@ public class FixtureLoaderProtectedSeedsTest extends BaseWebContextSensitiveTest
                 observationHistoryTypeService.getByName("PatientRecordStatus"));
         assertTrue("Observation history type seed shrank after fixture load",
                 observationHistoryTypeService.getAll().size() >= seedSizeBefore);
+    }
+
+    @Test
+    public void loadingStatusFixture_preservesExternalOrderStatusesAndAdvancesSequence() throws Exception {
+        for (ExternalOrderStatus status : ExternalOrderStatus.values()) {
+            String id = statusService.getStatusID(status);
+            assertNotNull("Status ID missing before fixture load: " + status, id);
+            assertTrue("Status ID was -1 before fixture load: " + status, !"-1".equals(id));
+        }
+
+        // Load two fixtures that declare <status_of_sample> without EXTERNAL_ORDER
+        // rows to verify restoration is idempotent across consecutive loads.
+        executeDataSetWithStateManagement("testdata/result.xml");
+        executeDataSetWithStateManagement("testdata/status-of-sample.xml");
+
+        for (ExternalOrderStatus status : ExternalOrderStatus.values()) {
+            String id = statusService.getStatusID(status);
+            assertNotNull("ExternalOrderStatus missing from cache after fixture load: " + status, id);
+            assertTrue("ExternalOrderStatus resolved to -1 after fixture load: " + status, !"-1".equals(id));
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM clinlims.status_of_sample WHERE status_type = 'EXTERNAL_ORDER' AND name = ?",
+                    Integer.class, status.name());
+            assertEquals("Expected one row for ExternalOrderStatus " + status, Integer.valueOf(1), count);
+        }
+
+        Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM clinlims.status_of_sample",
+                Long.class);
+        long seqLastValue = readSequenceLastValue("status_of_sample_seq");
+        assertTrue("status_of_sample_seq (" + seqLastValue + ") must not trail MAX(id) (" + maxId + ")",
+                seqLastValue >= maxId);
     }
 
     private int countReferenceTables() throws Exception {

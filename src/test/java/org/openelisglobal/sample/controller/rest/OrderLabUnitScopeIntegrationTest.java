@@ -103,10 +103,13 @@ public class OrderLabUnitScopeIntegrationTest extends BaseWebContextSensitiveTes
         // result.xml replaces status_of_sample with its own rows; the next test
         // class in the JVM must still resolve every analysis status by name.
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.queryForObject("SELECT setval('clinlims.status_of_sample_seq', CAST(GREATEST("
+                + "(SELECT COALESCE(MAX(id), 1) FROM clinlims.status_of_sample),"
+                + " (SELECT last_value FROM clinlims.status_of_sample_seq)) AS BIGINT))", Long.class);
         for (String name : new String[] { "Not Tested", "Test Canceled", "Technical Acceptance", "Technical Rejected",
                 "Biologist Rejection", "Finalized" }) {
             jdbc.update("INSERT INTO clinlims.status_of_sample (id, description, code, status_type, name, is_active,"
-                    + " lastupdated) SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM clinlims.status_of_sample), ?, '1',"
+                    + " lastupdated) SELECT nextval('clinlims.status_of_sample_seq'), ?, '1',"
                     + " 'ANALYSIS', ?, 'Y', NOW() WHERE NOT EXISTS (SELECT 1 FROM clinlims.status_of_sample WHERE"
                     + " status_type = 'ANALYSIS' AND name = ?)", name, name, name);
         }

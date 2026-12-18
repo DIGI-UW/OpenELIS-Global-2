@@ -9,7 +9,9 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.address.service.AddressPartService;
 import org.openelisglobal.address.valueholder.AddressPart;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
+@Transactional
 public class AddressPartServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired

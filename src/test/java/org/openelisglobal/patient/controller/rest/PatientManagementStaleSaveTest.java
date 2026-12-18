@@ -13,6 +13,7 @@ import org.openelisglobal.person.valueholder.Person;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.BeanPropertyBindingResult;
 
 /**
@@ -21,6 +22,7 @@ import org.springframework.validation.BeanPropertyBindingResult;
  * The save is refused first with a 409 naming who saved and when, and nothing
  * is written.
  */
+@Transactional
 public class PatientManagementStaleSaveTest extends BaseWebContextSensitiveTest {
 
     @Autowired

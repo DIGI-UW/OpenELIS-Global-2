@@ -13,6 +13,7 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.analyzer.service.AnalyzerService;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Tests persistence of Analysis.analyzerId and generation/persistence of
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  *
  * OGC-530: Analyzer metadata not flowing through FHIR Observation
  */
+@Transactional
 public class FhirDeviceTransformTest extends BaseWebContextSensitiveTest {
 
     @Autowired
