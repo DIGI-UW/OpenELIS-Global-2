@@ -31,7 +31,6 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
     private static final String MAPPINGS_BLOCKER = "analyzer.activation.blocker.mappings";
     private static final String CONNECTION_BLOCKER = "analyzer.activation.blocker.connection";
     private static final String BRIDGE_PROFILE_UNAVAILABLE = "analyzer.connection.readiness.profileUnavailable";
-    private static final String BRIDGE_CONNECTION_NOT_FOUND = "analyzer.bridge.connection.notFound";
     /**
      * The Bridge could not restore the connection at start; an activate command
      * restores it.
@@ -269,10 +268,8 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
     }
 
     /**
-     * The Bridge answered that it holds no connection under the saved ID, and the
-     * answer came from the Bridge itself: its profile catalog reads at the same
-     * address. Such a connection can never run again, so the analyzer is set up on
-     * a new one.
+     * The Bridge holds no connection under the saved ID (see
+     * {@link BridgeConnectionLoss}), so the analyzer is set up on a new one.
      */
     private boolean connectionLost(Analyzer analyzer) {
         String connectionId = analyzer.getBridgeConnectionId();
@@ -283,15 +280,7 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
             bridgeClient.getConnection(connectionId);
             return false;
         } catch (BridgeAnalyzerConnectionException exception) {
-            if (!BRIDGE_CONNECTION_NOT_FOUND.equals(exception.messageKey())) {
-                return false;
-            }
-        }
-        try {
-            profileCatalogService.getCatalog();
-            return true;
-        } catch (BridgeProfileCatalogException | IllegalArgumentException exception) {
-            return false;
+            return BridgeConnectionLoss.confirmed(exception, profileCatalogService);
         }
     }
 
