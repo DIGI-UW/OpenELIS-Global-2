@@ -119,10 +119,12 @@ public class PatientDashBoardProvider {
     @Lazy
     private ElectronicOrderLabUnitScope electronicOrderLabUnitScope;
 
-    private long calculateAverageReceptionToValidationTime() {
-        List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
+    private List<Analysis> getFinalizedAnalysesToday() {
+        return analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
+    }
 
+    private long calculateAverageReceptionToValidationTime(List<Analysis> analyses) {
         List<Long> hours = new ArrayList<>();
         analyses.forEach(analysis -> {
             if (analysis.getStartedDate() != null && analysis.getReleasedDate() != null) {
@@ -167,10 +169,7 @@ public class PatientDashBoardProvider {
         return hours.isEmpty() ? 0L : Math.round((double) sum / hours.size());
     }
 
-    private long calculateAverageResultToValidationTime() {
-        List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
-                iStatusService.getStatusID(AnalysisStatus.Finalized));
-
+    private long calculateAverageResultToValidationTime(List<Analysis> analyses) {
         List<Long> hours = new ArrayList<>();
         analyses.forEach(analysis -> {
             if (analysis.getCompletedDate() != null && analysis.getReleasedDate() != null) {
@@ -190,10 +189,7 @@ public class PatientDashBoardProvider {
         return hours.isEmpty() ? 0L : Math.round((double) sum / hours.size());
     }
 
-    private List<Analysis> analysesWithDelayedTurnAroundTime() {
-        List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
-                iStatusService.getStatusID(AnalysisStatus.Finalized));
-
+    private List<Analysis> analysesWithDelayedTurnAroundTime(List<Analysis> analyses) {
         List<Analysis> delayedAnalyses = new ArrayList<>();
         Duration threshold = Duration.ofHours(96);
         analyses.forEach(analysis -> {
@@ -372,6 +368,7 @@ public class PatientDashBoardProvider {
         LogEvent.logInfo(this.getClass().getSimpleName(), "getDasBoardTiles",
                 "sysUserId=" + sysUserId + " restricted=" + restricted + " sectionIds=" + userSectionIds);
 
+        List<Analysis> finalizedAnalyses = getFinalizedAnalysesToday();
         DashBoardTile.TileType.stream().forEach(type -> {
             List<String> statusIdList;
             Set<String> statusIdSet;
@@ -439,12 +436,11 @@ public class PatientDashBoardProvider {
                 metrics.setIncomigOrders(incomingOrders(sysUserId).size());
                 break;
             case AVERAGE_TURN_AROUND_TIME:
-                metrics.setAverageTurnAroudTime(calculateAverageReceptionToValidationTime());
+                metrics.setAverageTurnAroudTime(calculateAverageReceptionToValidationTime(finalizedAnalyses));
                 break;
             case DELAYED_TURN_AROUND:
-                metrics.setDelayedTurnAround(
-                        restrictToSections(analysesWithDelayedTurnAroundTime(), restricted ? userSectionIds : null)
-                                .size());
+                metrics.setDelayedTurnAround(restrictToSections(analysesWithDelayedTurnAroundTime(finalizedAnalyses),
+                        restricted ? userSectionIds : null).size());
                 break;
             default:
                 break;
@@ -653,8 +649,7 @@ public class PatientDashBoardProvider {
                     .getAnalysesForStatusIdExcludingQc(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
             return convertAnalysesToOrderBean(restrictToSections(analyses, sectionIds));
         case ORDERS_COMPLETED_TODAY:
-            analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
-                    iStatusService.getStatusID(AnalysisStatus.Finalized));
+            analyses = getFinalizedAnalysesToday();
             return convertAnalysesToOrderBean(restrictToSections(analyses, sectionIds));
         case ORDERS_PARTIALLY_COMPLETED_TODAY:
         case ORDERS_PATIALLY_COMPLETED_TODAY: // OGC-742 legacy spelling — deprecated, kept for back-compat
@@ -681,7 +676,8 @@ public class PatientDashBoardProvider {
         case AVERAGE_TURN_AROUND_TIME:
             return new ArrayList<>();
         case DELAYED_TURN_AROUND:
-            return convertAnalysesToOrderBean(restrictToSections(analysesWithDelayedTurnAroundTime(), sectionIds));
+            analyses = analysesWithDelayedTurnAroundTime(getFinalizedAnalysesToday());
+            return convertAnalysesToOrderBean(restrictToSections(analyses, sectionIds));
         case ORDERS_FOR_USER:
             if (StringUtils.isNotBlank(systemUserId)) {
                 statusIdSet = new HashSet<>();
@@ -699,8 +695,9 @@ public class PatientDashBoardProvider {
     public AverageTimeDisplayBean getDasBoardAverageTurnAroundTime() {
         AverageTimeDisplayBean timeBean = new AverageTimeDisplayBean();
         timeBean.setReceptionToResult(calculateAverageReceptionToResultTime());
-        timeBean.setReceptionToValidation(calculateAverageReceptionToValidationTime());
-        timeBean.setResultToValidation(calculateAverageResultToValidationTime());
+        List<Analysis> finalizedAnalyses = getFinalizedAnalysesToday();
+        timeBean.setReceptionToValidation(calculateAverageReceptionToValidationTime(finalizedAnalyses));
+        timeBean.setResultToValidation(calculateAverageResultToValidationTime(finalizedAnalyses));
         return timeBean;
     }
 }
