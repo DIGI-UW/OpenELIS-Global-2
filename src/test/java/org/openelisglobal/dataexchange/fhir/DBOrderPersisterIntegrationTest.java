@@ -18,12 +18,17 @@ import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.patient.service.PatientService;
+import org.openelisglobal.patient.service.PatientServiceImpl;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.patientidentity.service.PatientIdentityService;
 import org.openelisglobal.patientidentity.valueholder.PatientIdentity;
+import org.openelisglobal.patientidentitytype.service.PatientIdentityTypeService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -36,12 +41,30 @@ public class DBOrderPersisterIntegrationTest extends BaseWebContextSensitiveTest
     private PatientService patientService;
     @Autowired
     private PatientIdentityService identityService;
+    @Autowired
+    private PatientIdentityTypeService identityTypeService;
     @PersistenceContext
     private EntityManager entityManager;
+
+    private String originalGuidTypeId;
+    private String guidTypeId;
+
+    // PatientServiceImpl caches this ID separately from PatientIdentityTypeMap.
+    @BeforeTransaction
+    public void rememberGuidType() {
+        originalGuidTypeId = (String) ReflectionTestUtils.getField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY");
+    }
+
+    @AfterTransaction
+    public void restoreGuidType() {
+        ReflectionTestUtils.setField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY", originalGuidTypeId);
+    }
 
     @Before
     public void loadPatients() throws Exception {
         executeDataSetWithStateManagement("testdata/db-order-persister.xml");
+        guidTypeId = identityTypeService.getNamedIdentityType("GUID").getId();
+        ReflectionTestUtils.setField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY", guidTypeId);
     }
 
     @Test
@@ -110,7 +133,7 @@ public class DBOrderPersisterIntegrationTest extends BaseWebContextSensitiveTest
     }
 
     private List<String> guidOwners(String guid) {
-        return identityService.getPatientIdentitiesByValueAndType(guid, "14").stream()
+        return identityService.getPatientIdentitiesByValueAndType(guid, guidTypeId).stream()
                 .map(PatientIdentity::getPatientId).toList();
     }
 }
