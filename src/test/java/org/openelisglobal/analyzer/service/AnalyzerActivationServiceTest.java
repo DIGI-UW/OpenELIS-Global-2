@@ -516,6 +516,58 @@ public class AnalyzerActivationServiceTest {
     }
 
     @Test
+    public void resetsAnAnalyzerWhoseConnectionTheBridgeNoLongerHasAndLetsItConnectAgain() {
+        when(bridgeClient.getConnection(CONNECTION_ID))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound"));
+        analyzer.setStatus(Analyzer.AnalyzerStatus.ACTIVE);
+        analyzer.setActive(true);
+        analyzer.setLatestActivationRecord(retained);
+        analyzer.setLastActivatedDate(java.util.Date.from(ACTIVATED_AT));
+
+        service.resetUnavailableProfile(ANALYZER_ID, ACTOR);
+
+        assertNull(analyzer.getMapping());
+        assertNull("a new connection is made when a type is chosen", analyzer.getBridgeConnectionId());
+        assertEquals(Analyzer.AnalyzerStatus.INACTIVE, analyzer.getStatus());
+        assertFalse(analyzer.isActive());
+        assertEquals("Lab analyzer", analyzer.getName());
+        assertEquals(List.of("4"), analyzer.getTestUnitIds());
+        assertEquals(retained, analyzer.getLatestActivationRecord());
+        verify(profileCatalogService).getCatalog();
+        verify(analyzerService).update(analyzer);
+        verify(bridgeClient, never()).applyRuntimeCommand(any(), any(Integer.class), any(), any());
+    }
+
+    @Test
+    public void resettingARetiredAnalyzerWhoseConnectionIsGoneLeavesItRetired() {
+        when(bridgeClient.getConnection(CONNECTION_ID))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound"));
+        analyzer.setStatus(Analyzer.AnalyzerStatus.RETIRED);
+        analyzer.setActive(false);
+
+        service.resetUnavailableProfile(ANALYZER_ID, ACTOR);
+
+        assertNull(analyzer.getMapping());
+        assertNull(analyzer.getBridgeConnectionId());
+        assertEquals(Analyzer.AnalyzerStatus.RETIRED, analyzer.getStatus());
+    }
+
+    @Test
+    public void refusesToResetForAMissingConnectionUnlessTheBridgeAnswersOtherwise() {
+        when(bridgeClient.getConnection(CONNECTION_ID))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound"));
+        when(profileCatalogService.getCatalog()).thenThrow(new BridgeProfileCatalogException("Bridge is down"));
+
+        AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
+                () -> service.resetUnavailableProfile(ANALYZER_ID, ACTOR));
+
+        assertEquals("analyzer.reset.error.profileAvailable", refused.messageKey());
+        assertEquals(snapshot.mapping(), analyzer.getMapping());
+        assertEquals(CONNECTION_ID, analyzer.getBridgeConnectionId());
+        verify(analyzerService, never()).update(any());
+    }
+
+    @Test
     public void resettingAnAnalyzerThatWasAlreadyResetChangesNothing() {
         analyzer.setMapping(null);
         analyzer.setStatus(Analyzer.AnalyzerStatus.INACTIVE);

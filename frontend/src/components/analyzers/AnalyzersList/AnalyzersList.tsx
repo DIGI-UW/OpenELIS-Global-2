@@ -153,7 +153,10 @@ const AnalyzersList = () => {
     string
   > | null>(null);
   const [latestRevisions, setLatestRevisions] = useState<
-    Record<string, { displayName: string; revision: number }>
+    Record<
+      string,
+      { displayName: string; revision: number; adoptable?: number }
+    >
   >({});
   const [pinnedRevisionNames, setPinnedRevisionNames] = useState<
     Record<string, string | null>
@@ -378,18 +381,25 @@ const AnalyzersList = () => {
           type.displayName,
         ]),
       );
-      const latest: Record<string, { displayName: string; revision: number }> =
-        {};
+      const latest: Record<
+        string,
+        { displayName: string; revision: number; adoptable?: number }
+      > = {};
       (data?.types || []).forEach((type) => {
-        if (
-          !latest[type.profileId] ||
-          latest[type.profileId].revision < type.revision
-        ) {
-          latest[type.profileId] = {
-            displayName: type.displayName,
-            revision: type.revision,
-          };
-        }
+        const known = latest[type.profileId];
+        const adoptable =
+          type.status === "ACTIVE" &&
+          (known?.adoptable === undefined || known.adoptable < type.revision)
+            ? type.revision
+            : known?.adoptable;
+        latest[type.profileId] =
+          !known || known.revision < type.revision
+            ? {
+                displayName: type.displayName,
+                revision: type.revision,
+                adoptable,
+              }
+            : { ...known, adoptable };
       });
       setLatestRevisions(latest);
       setProfileNames(names);
@@ -583,14 +593,24 @@ const AnalyzersList = () => {
               )
             ]
           : undefined;
+      const adoptableRevision =
+        newerRevision?.adoptable !== undefined &&
+        Number(analyzer.profileRevision) < newerRevision.adoptable
+          ? newerRevision.adoptable
+          : undefined;
       const olderRevisionName =
         onOlderRevision && pinnedName !== undefined
           ? intl.formatMessage(
-              { id: "analyzer.table.type.olderRevision" },
+              {
+                id:
+                  adoptableRevision === undefined
+                    ? "analyzer.table.type.pinnedRevision"
+                    : "analyzer.table.type.olderRevision",
+              },
               {
                 name: pinnedName ?? newerRevision.displayName,
                 revision: analyzer.profileRevision,
-                latest: newerRevision.revision,
+                latest: adoptableRevision,
               },
             )
           : undefined;

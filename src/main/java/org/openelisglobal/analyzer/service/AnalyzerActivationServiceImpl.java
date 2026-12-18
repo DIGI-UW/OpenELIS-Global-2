@@ -31,6 +31,7 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
     private static final String MAPPINGS_BLOCKER = "analyzer.activation.blocker.mappings";
     private static final String CONNECTION_BLOCKER = "analyzer.activation.blocker.connection";
     private static final String BRIDGE_PROFILE_UNAVAILABLE = "analyzer.connection.readiness.profileUnavailable";
+    private static final String BRIDGE_CONNECTION_NOT_FOUND = "analyzer.bridge.connection.notFound";
     /**
      * The Bridge could not restore the connection at start; an activate command
      * restores it.
@@ -248,19 +249,50 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
         }
         // Only the Bridge's own report counts: an unreachable Bridge also fails the
         // profile lookup, and a reset must not follow a passing outage.
-        boolean unavailable = validateActivation(analyzer).blockers().stream()
+        boolean connectionLost = connectionLost(analyzer);
+        boolean unavailable = connectionLost || validateActivation(analyzer).blockers().stream()
                 .anyMatch(blocker -> BRIDGE_PROFILE_UNAVAILABLE.equals(blocker.code()));
         if (!unavailable) {
             throw new AnalyzerRequestException("analyzer.reset.error.profileAvailable",
                     "The analyzer type is still available. Adopt a newer revision to move this analyzer to it.");
         }
         analyzer.setMapping(null);
+        if (connectionLost) {
+            analyzer.setBridgeConnectionId(null);
+        }
         if (analyzer.getStatus() != Analyzer.AnalyzerStatus.RETIRED) {
             analyzer.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
         }
         analyzer.setActive(false);
         analyzer.setSysUserId(exactActor);
         analyzerService.update(analyzer);
+    }
+
+    /**
+     * The Bridge answered that it holds no connection under the saved ID, and the
+     * answer came from the Bridge itself: its profile catalog reads at the same
+     * address. Such a connection can never run again, so the analyzer is set up on
+     * a new one.
+     */
+    private boolean connectionLost(Analyzer analyzer) {
+        String connectionId = analyzer.getBridgeConnectionId();
+        if (connectionId == null || connectionId.isBlank()) {
+            return false;
+        }
+        try {
+            bridgeClient.getConnection(connectionId);
+            return false;
+        } catch (BridgeAnalyzerConnectionException exception) {
+            if (!BRIDGE_CONNECTION_NOT_FOUND.equals(exception.messageKey())) {
+                return false;
+            }
+        }
+        try {
+            profileCatalogService.getCatalog();
+            return true;
+        } catch (BridgeProfileCatalogException | IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     private ActivationContext validateActivation(Analyzer analyzer) {

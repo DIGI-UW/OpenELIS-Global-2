@@ -239,6 +239,55 @@ describe("AnalyzersList profile-backed presentation", () => {
       );
     });
 
+    it("does not offer a deactivated newer revision as available", async () => {
+      getAnalyzerTypeCatalog.mockImplementation(
+        catalogWith([{ ...revisionTwo, status: "INACTIVE" }]),
+      );
+      getAnalyzerTypeRevision.mockImplementation(
+        (_profileId, _revision, callback) =>
+          callback({
+            ...revisionTwo,
+            revision: 1,
+            displayName: "Cepheid GeneXpert ASTM",
+          }),
+      );
+
+      renderList();
+
+      const typeCell = await screen.findByTestId("analyzer-type-1");
+      expect(typeCell).toHaveTextContent("Cepheid GeneXpert ASTM (revision 1)");
+      expect(typeCell).not.toHaveTextContent("available");
+    });
+
+    it("offers the newest active revision when a later one is deactivated", async () => {
+      getAnalyzerTypeCatalog.mockImplementation(
+        catalogWith([
+          revisionTwo,
+          {
+            ...revisionTwo,
+            revision: 3,
+            revisionFingerprint: `sha256:${"e".repeat(64)}`,
+            displayName: "Cepheid GeneXpert ASTM v3",
+            status: "INACTIVE",
+          },
+        ]),
+      );
+      getAnalyzerTypeRevision.mockImplementation(
+        (_profileId, _revision, callback) =>
+          callback({
+            ...revisionTwo,
+            revision: 1,
+            displayName: "Cepheid GeneXpert ASTM",
+          }),
+      );
+
+      renderList();
+
+      expect(await screen.findByTestId("analyzer-type-1")).toHaveTextContent(
+        "Cepheid GeneXpert ASTM (revision 1, revision 2 available)",
+      );
+    });
+
     it("still says unavailable for a type the catalog does not serve", async () => {
       getAnalyzerTypeCatalog.mockImplementation(
         catalogWith([

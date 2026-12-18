@@ -154,6 +154,7 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
       .filter(
         (type) =>
           type.profileId === selectedType.profileId &&
+          type.status === "ACTIVE" &&
           type.revision > selectedType.revision,
       )
       .reduce(
@@ -689,11 +690,13 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                 </div>
               )}
               <div className="analyzer-setup__instrument-actions">
-                <CarbonLink as={RouterLink} to={createTypeTarget}>
-                  {intl.formatMessage({
-                    id: "analyzer.setup.instrument.notListed",
-                  })}
-                </CarbonLink>
+                {!candidate?.profileId && (
+                  <CarbonLink as={RouterLink} to={createTypeTarget}>
+                    {intl.formatMessage({
+                      id: "analyzer.setup.instrument.notListed",
+                    })}
+                  </CarbonLink>
+                )}
                 <Button
                   type="button"
                   renderIcon={ArrowRight}

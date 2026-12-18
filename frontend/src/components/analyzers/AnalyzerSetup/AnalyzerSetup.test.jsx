@@ -492,6 +492,53 @@ describe("AnalyzerSetup Instrument step", () => {
     expect(
       screen.queryByText(/Choose the listed type for your analyzer/),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Analyzer not listed?" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer a deactivated newer revision for adoption", async () => {
+    getAnalyzerTypeCatalog.mockImplementation((callback) =>
+      callback({
+        schemaVersion: "1.0",
+        catalogFingerprint: `sha256:${"b".repeat(64)}`,
+        summary: { total: 1, inUse: 1, needsAttention: 0, deactivated: 1 },
+        types: [{ ...activeType, status: "INACTIVE" }],
+      }),
+    );
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        id: "42",
+        name: "GeneXpert bench 1",
+        profileId: activeType.profileId,
+        profileRevision: 2,
+        profileFingerprint: `sha256:${"e".repeat(64)}`,
+        bridgeConnectionId: null,
+        testUnitIds: ["7"],
+        status: "SETUP",
+      }),
+    );
+    getAnalyzerTypeRevision.mockImplementation(
+      (profileId, revision, callback) =>
+        callback({
+          ...activeType,
+          profileId,
+          revision,
+          revisionFingerprint: `sha256:${"e".repeat(64)}`,
+        }),
+    );
+    renderSetupWithHistory(
+      `/analyzers?setup=instrument&analyzerId=42&profile=${activeType.profileId}&revision=2`,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Analyzer type" }),
+      ).toHaveValue("GeneXpert MTB/RIF · Cepheid · ASTM · revision 2"),
+    );
+    expect(
+      screen.queryByText(/is available: adopt it/),
+    ).not.toBeInTheDocument();
   });
 
   it("does not ask the Bridge for a type its catalog no longer serves", async () => {
