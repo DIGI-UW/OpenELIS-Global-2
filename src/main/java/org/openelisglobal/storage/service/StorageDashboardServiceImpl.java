@@ -126,7 +126,9 @@ public class StorageDashboardServiceImpl implements StorageDashboardService {
         for (Map<String, Object> device : allDevices) {
             boolean matchesType = true;
             if (deviceType != null) {
-                String typeStr = (String) device.get("type");
+                // getDevicesForAPI stores the hierarchy level under "type" ("device") and the
+                // physical type under "deviceType" ("freezer", "refrigerator", etc.)
+                String typeStr = (String) device.get("deviceType");
                 if (typeStr == null) {
                     matchesType = false;
                 } else {
