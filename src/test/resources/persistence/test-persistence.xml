@@ -43,6 +43,7 @@
         <class>org.openelisglobal.testreagentlink.valueholder.TestReagentLink</class>
         <class>org.openelisglobal.testalertrule.valueholder.TestAlertRule</class>
         <class>org.openelisglobal.testsamplehandling.valueholder.TestSampleHandlingHistory</class>
+        <class>org.openelisglobal.patienttype.valueholder.PatientType</class>
         <!-- Batch Workplan foundation (OGC-427) -->
         <class>org.openelisglobal.batchworkplan.valueholder.BatchWorkplan</class>
         <class>org.openelisglobal.batchworkplan.valueholder.BatchWorkplanItem</class>
