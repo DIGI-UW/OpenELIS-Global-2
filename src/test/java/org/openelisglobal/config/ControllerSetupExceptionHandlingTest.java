@@ -1,10 +1,14 @@
 package org.openelisglobal.config;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.coldstorage.controller.FreezerMonitoringExceptionHandler;
@@ -39,12 +43,23 @@ public class ControllerSetupExceptionHandlingTest {
         public OrderPriority priority;
     }
 
+    static class MultiConstraintForm {
+        @NotBlank(message = "value is required")
+        @Size(min = 3, message = "value must be at least 3 characters")
+        public String code;
+    }
+
     @RestController
     static class ThrowingController {
 
         @PostMapping("/priority")
         public String priority(@RequestBody PriorityForm form) {
             return form.priority.name();
+        }
+
+        @PostMapping("/multi-constraint")
+        public String multiConstraint(@Valid @RequestBody MultiConstraintForm form) {
+            return form.code;
         }
 
         @GetMapping("/denied")
@@ -132,6 +147,14 @@ public class ControllerSetupExceptionHandlingTest {
     public void readableBody_isNotRefused() throws Exception {
         mockMvc.perform(post("/priority").contentType(MediaType.APPLICATION_JSON).content("{\"priority\":\"ROUTINE\"}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    public void multipleFieldErrorsOnSameField_answers400WithMergedMessages() throws Exception {
+        mockMvc.perform(post("/multi-constraint").contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors.code", containsString("value is required")))
+                .andExpect(jsonPath("$.errors.code", containsString("value must be at least 3 characters")));
     }
 
     /**
