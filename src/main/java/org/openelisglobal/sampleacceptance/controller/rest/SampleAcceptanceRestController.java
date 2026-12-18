@@ -264,6 +264,8 @@ public class SampleAcceptanceRestController extends BaseRestController {
             response.put("newAccessionNumber", result.getNewAccessionNumber());
             response.put("nceId", result.getNceId());
             return ResponseEntity.ok(response);
+        } catch (SampleAcceptanceBlockedException e) {
+            return error(HttpStatus.CONFLICT, e.getMessage());
         } catch (Exception e) {
             logger.error("Error resampling specimen: {}", sampleItemId, e);
             return error(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to resample");
@@ -289,6 +291,8 @@ public class SampleAcceptanceRestController extends BaseRestController {
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("rejected", true);
             return ResponseEntity.ok(response);
+        } catch (SampleAcceptanceBlockedException e) {
+            return error(HttpStatus.CONFLICT, e.getMessage());
         } catch (IllegalArgumentException e) {
             return error(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (Exception e) {
@@ -319,6 +323,8 @@ public class SampleAcceptanceRestController extends BaseRestController {
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("rejected", true);
             return ResponseEntity.ok(response);
+        } catch (SampleAcceptanceBlockedException e) {
+            return error(HttpStatus.CONFLICT, e.getMessage());
         } catch (IllegalArgumentException e) {
             return error(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (Exception e) {

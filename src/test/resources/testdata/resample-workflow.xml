@@ -72,6 +72,9 @@
     <status_of_sample id="3" name="SampleEntered" code="3"
         status_type="SAMPLE" description="Order entered, awaiting collection"
         is_active="Y" lastupdated="2023-11-01 12:00:00" />
+    <status_of_sample id="7" name="Finalized" code="7"
+        status_type="ANALYSIS" description="Released analysis" is_active="Y"
+        lastupdated="2024-02-12 10:00:00" />
     <status_of_sample id="4" name="Not Tested" code="4"
         status_type="ANALYSIS" description="Analysis not started"
         is_active="Y" lastupdated="2023-11-01 12:00:00" />
@@ -157,6 +160,26 @@
         test_section_id="1" is_active="Y" is_reportable="Y"
         name_localization_id="2" guid="glucose-test-guid"
         lastupdated="2024-02-12 10:00:00" />
+    <sample id="1005" accession_number="SAR-VEC-POOL-001" domain="V"
+        is_confirmation="false" entered_date="2026-01-01 09:00:00.0"
+        received_date="2026-01-01 09:00:00.0"
+        lastupdated="2026-01-01 09:00:00.0" />
+    <sample_item id="2010" samp_id="1005" sort_order="1"
+        status_id="1" lastupdated="2026-01-01 09:00:00.0" />
+    <sample_item id="2011" samp_id="1005" sort_order="2"
+        status_id="1" lastupdated="2026-01-01 09:00:00.0" />
+    <sample_item id="2012" samp_id="1005" sort_order="3"
+        status_id="1" lastupdated="2026-01-01 09:00:00.0" />
+    <vector_pool id="5001" sample_id="1005" active="true"
+        deconvolution_status="NOT_APPLICABLE"
+        lastupdated="2026-01-01 09:00:00.0" />
+    <vector_pool_member vector_pool_id="5001"
+        sample_item_id="2010" lastupdated="2026-01-01 09:00:00.0" />
+    <vector_pool_member vector_pool_id="5001"
+        sample_item_id="2011" lastupdated="2026-01-01 09:00:00.0" />
+    <vector_pool_member vector_pool_id="5001"
+        sample_item_id="2012" lastupdated="2026-01-01 09:00:00.0" />
+
     <analysis id="1" sampitem_id="1" test_id="1" status_id="1"
         analysis_type="NORMAL" is_reportable="Y"
         lastupdated="2024-02-12 10:00:00" />
@@ -164,4 +187,11 @@
     <system_user_section id="1" has_view="Y"
         has_assign="Y" has_complete="Y" has_release="Y" has_cancel="Y"
         system_user_id="1" test_section_id="1" />
+
+    <analysis id="5010" vector_pool_id="5001" test_id="1"
+        status_id="4" analysis_type="NORMAL" is_reportable="Y"
+        lastupdated="2026-01-01 09:00:00" />
+    <analysis id="5011" vector_pool_id="5001" test_id="1"
+        status_id="7" analysis_type="NORMAL" is_reportable="Y"
+        released_date="2026-01-02 10:00:00" lastupdated="2026-01-02 10:00:00" />
 </dataset>
