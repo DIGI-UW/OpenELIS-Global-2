@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <dataset>
     <referral_reason id="1" name="Follow-up"
-        description="Follow-up visit" display_key="referral.reason.followup"
+        description="Follow-up visit" display_key="referral.reason.other"
         lastupdated="2024-07-01 09:00:00" />
 
     <referral_reason id="2" name="New Case"
