@@ -12,7 +12,9 @@ import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.form.MicroAstWorkspaceForm;
+import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
 import org.openelisglobal.microbiology.form.MicroDstForm;
+import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm.AstNotPerformed;
 import org.openelisglobal.microbiology.service.*;
 import org.openelisglobal.microbiology.valueholder.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,6 +81,14 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     private MicroDstService dst;
     @Autowired
     private MicroCaseReadinessService readiness;
+    @Autowired
+    private MicroReportReleaseService releases;
+    @Autowired
+    private MicroCaseAmendmentService amendments;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizationService;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
     @Autowired
     private MicroAstWorkspaceService workspace;
     @Autowired
@@ -372,6 +382,236 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var row = reports.preview(c.getId()).isolates.get(0);
         int notSelected = readiness.getReadiness(c.getId()).astResultsNotSelected;
         assertEquals(1, notSelected);
+    }
+
+    private MicroCaseReadinessForm significantReadiness(String isolateId) {
+        var row = isolates.get(isolateId).orElseThrow();
+        row.setSignificance("CLINICALLY_SIGNIFICANT");
+        isolates.update(row);
+        fixtures.prepareFinalCase(c, writer);
+        em.flush();
+        em.clear();
+        return readiness.getReadiness(c.getId());
+    }
+
+    private static void assertHardAstBlock(MicroCaseReadinessForm state) {
+        assertTrue(state.blockers.toString(), state.blockers.contains("AST_REVIEW_REQUIRED"));
+        assertFalse(state.blockers.contains("AST_RESULTS_MISSING"));
+        assertTrue(state.astMissingIsolates.isEmpty());
+        assertFalse(state.releasableWithReason);
+    }
+
+    @Test
+    public void aSignificantIsolateWithNoAstIsTheOnlyBlockerAndCanBeReleasedWithAReason() {
+        var state = significantReadiness(isolate);
+        assertEquals(List.of("AST_RESULTS_MISSING"), state.blockers);
+        assertEquals(List.of(isolate), state.astMissingIsolates.stream().map(i -> i.id()).toList());
+        assertEquals("ISO-1", state.astMissingIsolates.get(0).label());
+        assertTrue(state.releasableWithReason);
+        assertFalse(state.finalReleaseReady);
+    }
+
+    @Test
+    public void anOpenRunOnASignificantIsolateStaysAHardBlock() {
+        start(isolate);
+        var state = significantReadiness(isolate);
+        assertTrue(state.blockers.contains("AST_RUN_OPEN"));
+        assertHardAstBlock(state);
+    }
+
+    @Test
+    public void aFailedQcRunOnASignificantIsolateStaysAHardBlock() {
+        var run = start(isolate);
+        run.setStatus("QC_FAILED");
+        runs.update(run);
+        assertHardAstBlock(significantReadiness(isolate));
+    }
+
+    @Test
+    public void anUnidentifiedSignificantIsolateStaysAHardBlock() {
+        var row = isolates.get(isolate).orElseThrow();
+        row.setIdentificationStatus("PENDING");
+        isolates.update(row);
+        var state = significantReadiness(isolate);
+        assertTrue(state.blockers.contains("ISOLATE_IDENTIFICATION_REQUIRED"));
+        assertHardAstBlock(state);
+    }
+
+    @Test
+    public void validatedAgentsWithNoReportChoiceStayAHardBlock() {
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
+                .executeUpdate();
+        assertHardAstBlock(significantReadiness(isolate));
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization referenceLab() {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName("Reference laboratory " + UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(writer);
+        organizationService.insert(lab);
+        var type = organizationTypes.getOrganizationTypeByName("referralLab");
+        if (type == null) {
+            type = new org.openelisglobal.organization.valueholder.OrganizationType();
+            type.setName("referralLab");
+            type.setDescription("Referral laboratory");
+            type.setSysUserId(writer);
+            organizationTypes.insert(type);
+        }
+        organizationService.linkOrganizationAndType(lab, type.getId());
+        return lab;
+    }
+
+    private static List<AstNotPerformed> reason(String isolateId, String reason, String labId, String note) {
+        return List.of(new AstNotPerformed(isolateId, reason, labId, note));
+    }
+
+    @Test
+    public void finalReleaseWithoutAReasonStaysBlocked() {
+        significantReadiness(isolate);
+        assertThrows(MicroReleaseBlockedException.class,
+                () -> releases.releaseFinal(c.getId(), validator, List.of(), List.of(), List.of()));
+    }
+
+    @Test
+    public void aReferenceLaboratoryReasonReleasesTheCaseAndRecordsWhoWhenAndWhy() throws Exception {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        var before = new Timestamp(System.currentTimeMillis());
+        var released = releases.releaseFinal(c.getId(), validator, List.of(), List.of(),
+                reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        assertEquals("FINAL_RELEASED", released.getFinalReleaseState());
+        var recorded = activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "AST_NOT_PERFORMED_RECORDED".equals(a.getActivityType())).toList();
+        assertEquals(1, recorded.size());
+        assertEquals(validator, recorded.get(0).getPerformedBy());
+        assertFalse(recorded.get(0).getOccurredAt().before(before));
+        var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(recorded.get(0).getStructuredData());
+        assertEquals(isolate, data.get("isolateId").asText());
+        assertEquals("REFERENCE_LAB", data.get("reason").asText());
+        assertEquals(lab.getId(), data.get("organizationId").asText());
+        assertEquals("Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".", recorded.get(0).getNote());
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+    }
+
+    @Test
+    public void anIncompleteOrMisdirectedReasonIsRefused() {
+        significantReadiness(isolate);
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "OTHER", null, " ")));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "REFERENCE_LAB", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "REFERENCE_LAB", "-1", null)));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "NOT_DONE", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate("ISO-2"), "NOT_REQUESTED", null, null)));
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .noneMatch(a -> "AST_NOT_PERFORMED_RECORDED".equals(a.getActivityType())));
+    }
+
+    @Test
+    public void aReasonDoesNotReleaseACaseWithAnOpenRun() {
+        start(isolate);
+        significantReadiness(isolate);
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "NOT_REQUESTED", null, null)));
+        assertNotEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+    }
+
+    @Test
+    public void theReportStatesWhyAnIsolateHasNoSusceptibilityUntilAnAmendmentAddsResults() {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(),
+                reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        String statement = "Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".";
+        var report = reports.preview(c.getId());
+        assertTrue(report.notes.stream().anyMatch(n -> "AST".equals(n.targetType()) && isolate.equals(n.targetId())
+                && statement.equals(n.text()) && n.fromRule()));
+        var rows = MicroPatientReportRows.of(report);
+        int at = rows.stream().map(r -> r.getText()).toList().indexOf(statement);
+        var headings = rows.subList(0, at).stream().filter(r -> r.getHeading() != null).toList();
+        assertEquals(3, headings.size());
+        assertEquals(0, rows.stream().filter(r -> r.isGrid()).count());
+
+        amendments.openAmendment(c.getId(), "Results returned by the reference laboratory", validator);
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        releases.releaseAmended(c.getId(), validator);
+        em.flush();
+        em.clear();
+        var amended = reports.preview(c.getId());
+        assertEquals(2, amended.isolates.get(0).susceptibilities().size());
+        assertEquals(3, MicroPatientReportRows.of(amended).stream().filter(r -> r.isGrid()).count());
+        assertTrue(amended.notes.stream().noneMatch(n -> "AST".equals(n.targetType())));
+        var issued = versions.getVersions(c.getId());
+        assertTrue(issued.get(0).getContent().contains(statement));
+        assertFalse(issued.get(1).getContent().contains(statement));
+    }
+
+    @Test
+    public void anAmendmentAsksForTheReasonAgainAndPrintsTheNewStatementWithoutATable() {
+        significantReadiness(isolate);
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(), reason(isolate, "NOT_REQUESTED", null, null));
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+        amendments.openAmendment(c.getId(), "The isolate was referred", validator);
+        em.flush();
+        em.clear();
+        var amending = readiness.getReadiness(c.getId());
+        assertEquals(List.of("AST_RESULTS_MISSING"), amending.blockers);
+        assertEquals(new AstNotPerformed(isolate, "NOT_REQUESTED", null, null),
+                amending.astMissingIsolates.get(0).previous());
+        assertThrows(MicroReleaseBlockedException.class,
+                () -> releases.releaseAmended(c.getId(), validator, List.of(), List.of(), List.of()));
+        releases.releaseAmended(c.getId(), validator, List.of(), List.of(), reason(isolate, "REFERRED", null, null));
+        em.flush();
+        em.clear();
+        var rows = MicroPatientReportRows.of(reports.preview(c.getId()));
+        assertEquals(
+                List.of("Susceptibility testing not performed in this laboratory: isolate referred for"
+                        + " susceptibility testing."),
+                rows.stream().map(r -> r.getText())
+                        .filter(text -> text != null && text.startsWith("Susceptibility testing not performed"))
+                        .toList());
+        assertEquals(0, rows.stream().filter(r -> r.isGrid()).count());
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+    }
+
+    @Test
+    public void anAmendmentThatReidentifiesTheIsolateAsNonSignificantDropsTheOldStatement() {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(),
+                reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        String statement = "Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".";
+        amendments.openAmendment(c.getId(), "Reidentified as a skin contaminant", validator);
+        isolateService.updateIdentification(isolate,
+                fixtures.createOrganism("Staphylococcus " + UUID.randomUUID(), "Staphylococci", null).getId(), null,
+                MicroIsolateSignificance.CONTAMINANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                fixtures.createMethodId(), null, "Skin contaminant", new Timestamp(System.currentTimeMillis() - 1000),
+                validator);
+        em.flush();
+        em.clear();
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+
+        releases.releaseAmended(c.getId(), validator, List.of(), List.of(), List.of());
+        em.flush();
+        em.clear();
+
+        assertTrue(reports.preview(c.getId()).notes.stream().noneMatch(n -> "AST".equals(n.targetType())));
+        var issued = versions.getVersions(c.getId());
+        assertTrue(issued.get(0).getContent().contains(statement));
+        assertFalse(issued.get(1).getContent().contains(statement));
     }
 
     @Test
@@ -759,6 +999,21 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 assertThrows(IllegalStateException.class, () -> start(isolate)).getMessage());
     }
 
+    @Test
+    public void anNtmIsolateWithNoPanelReleasesAsSusceptibilityNotIndicated() {
+        ntmReferenceOrganism();
+        assertNull(ast.getSetup(isolate).orderedPanelId);
+        significantReadiness(isolate);
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(), reason(isolate, "NOT_INDICATED", null, null));
+        em.flush();
+        em.clear();
+        assertEquals(
+                List.of("Susceptibility testing not performed in this laboratory: not indicated for this organism."),
+                MicroPatientReportRows.of(reports.preview(c.getId())).stream().map(r -> r.getText())
+                        .filter(text -> text != null && text.startsWith("Susceptibility testing not performed"))
+                        .toList());
+    }
+
     private void ntmReferenceOrganism() {
         reference.organism().setSusceptibilityProtocol("NTM");
         organisms.update(reference.organism());
@@ -939,6 +1194,22 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         cases.update(c);
         em.flush();
         assertThrows(MicroCaseLockedException.class, () -> ast.setReported(run.getId(), drugB, false, writer));
+    }
+
+    @Test
+    public void newerAttemptWarningCountsOnlyAgentsThePatientReportPrints() {
+        var first = start(isolate);
+        enter(first, "4");
+        ast.setReported(first.getId(), drugB, false, writer);
+        ast.reviewRun(first.getId(), validator);
+        var repeat = ast.startRepeatRun(first.getId(), MicroAstAttemptType.REPEAT, "Confirm both agents",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        var repeated = enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        em.flush();
+        em.clear();
+
+        assertEquals(List.of(repeated.get(0).getId()), readiness.getReadiness(c.getId()).astNewerAttemptReadingIds);
     }
 
     private MicroAstRunAntibiotic agent(MicroAstRun run, String antibioticId) {
@@ -1820,7 +2091,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    public void aCaseWhoseOnlyAnalysisIsNotReportableHasNothingToReport() {
+    public void aCaseWhoseOnlyAnalysisIsKeptInTheLabHasNothingToReport() {
         var source = fixtures.createSampleWithSampleItem("M6");
         var onlyInternal = new MicroCase();
         onlyInternal.setSampleId(source.getSample().getId());
@@ -1837,11 +2108,13 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.persist(link);
         em.find(org.openelisglobal.analysis.valueholder.Analysis.class, analysis.getId()).setIsReportable("N");
         em.flush();
-        assertTrue(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
-
-        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, analysis.getId()).setIsReportable("Y");
-        em.flush();
+        em.clear();
         assertFalse(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
+
+        em.find(org.openelisglobal.test.valueholder.Test.class, analysis.getTest().getId()).setInLabOnly(true);
+        em.flush();
+        em.clear();
+        assertTrue(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
     }
 
     @Test
