@@ -19,8 +19,12 @@ package org.openelisglobal.common.services;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
@@ -187,12 +191,7 @@ public class ResultSaveService {
             }
         }
 
-        Collections.sort(deletableResults, new Comparator<Result>() {
-            @Override
-            public int compare(Result o1, Result o2) {
-                return (o1.getParentResult() != null && o2.getId().equals(o1.getParentResult().getId())) ? -1 : 0;
-            }
-        });
+        sortDeletableResults(deletableResults);
 
         if (!deletableResults.isEmpty()) {
             updatedResult = true;
@@ -403,6 +402,55 @@ public class ResultSaveService {
 
     public boolean isUpdatedResult() {
         return updatedResult;
+    }
+
+    static void sortDeletableResults(List<Result> deletableResults) {
+        if (deletableResults == null || deletableResults.size() < 2) {
+            return;
+        }
+        Map<String, Result> byId = new HashMap<>();
+        Set<Result> listed = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Result result : deletableResults) {
+            if (result != null && result.getId() != null) {
+                byId.put(result.getId(), result);
+            }
+            listed.add(result);
+        }
+        IdentityHashMap<Result, Integer> depths = new IdentityHashMap<>();
+        for (Result result : deletableResults) {
+            depths.put(result, computeParentDepth(result, byId, listed));
+        }
+        deletableResults.sort((o1, o2) -> Integer.compare(depths.getOrDefault(o2, 0), depths.getOrDefault(o1, 0)));
+    }
+
+    /**
+     * The number of ancestors a result has among the results being deleted. The
+     * walk stops at a parent that is not being deleted: its order does not matter,
+     * and outside a session reading its own parent would load a lazy proxy.
+     */
+    private static int computeParentDepth(Result result, Map<String, Result> byId, Set<Result> listed) {
+        int depth = 0;
+        Set<Result> visitedRefs = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<String> visitedIds = new HashSet<>();
+        Result current = result;
+        while (current != null && visitedRefs.add(current)) {
+            if (current.getId() != null && !visitedIds.add(current.getId())) {
+                break;
+            }
+            Result parent = current.getParentResult();
+            if (parent == null) {
+                break;
+            }
+            depth++;
+            if (parent.getId() != null && byId.containsKey(parent.getId())) {
+                current = byId.get(parent.getId());
+            } else if (listed.contains(parent)) {
+                current = parent;
+            } else {
+                current = null;
+            }
+        }
+        return depth;
     }
 
     public static void removeDeletedResultsInTransaction(List<Result> deletableResults, String currentUserId) {
