@@ -17,6 +17,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroAstReadingDAO;
+import org.openelisglobal.microbiology.dao.MicroAstRunAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroAstRunDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseOrderDetailDAO;
@@ -34,6 +35,7 @@ import org.openelisglobal.microbiology.form.MicroWhonetWarningForm;
 import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
+import org.openelisglobal.microbiology.valueholder.MicroAstRunAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstRunStatus;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseOrderDetail;
@@ -82,11 +84,13 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     private final MicroPatientOriginDAO patientOriginDAO;
     private final MicroAntibioticDAO antibioticDAO;
     private final MicroWorklistContextDAO worklistContextDAO;
+    private final MicroAstRunAntibioticDAO orderedAgentDAO;
 
     public MicroWhonetDatasetServiceImpl(MicroCaseDAO caseDAO, MicroCaseOrderDetailDAO caseOrderDetailDAO,
             MicroIsolateDAO isolateDAO, MicroAstRunDAO astRunDAO, MicroAstReadingDAO astReadingDAO,
             MicroOrganismDAO organismDAO, MicroPatientOriginDAO patientOriginDAO, MicroAntibioticDAO antibioticDAO,
-            MicroWorklistContextDAO worklistContextDAO) {
+            MicroWorklistContextDAO worklistContextDAO, MicroAstRunAntibioticDAO orderedAgentDAO) {
+        this.orderedAgentDAO = orderedAgentDAO;
         this.caseDAO = caseDAO;
         this.caseOrderDetailDAO = caseOrderDetailDAO;
         this.isolateDAO = isolateDAO;
@@ -226,8 +230,24 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                             antibiotic.get().getDisplayName(), 1);
                     continue;
                 }
-                exportRows.add(toWhonetRow(candidate, organism.get(), antibiotic.get(), reading, interpretation));
-                previewRows.add(toPreviewRow(candidate, organism.get(), antibiotic.get(), reading, interpretation));
+                exportRows.add(
+                        toWhonetRow(candidate, organism.get(), antibiotic.get(), reading.getMethod(), interpretation));
+                previewRows.add(
+                        toPreviewRow(candidate, organism.get(), antibiotic.get(), reading.getMethod(), interpretation));
+            }
+            var listed = readings.stream().map(MicroAstReading::getAntibioticId).collect(Collectors.toSet());
+            for (var agent : notTestedFor(candidate, astData)) {
+                if (!listed.add(agent.getAntibioticId()))
+                    continue;
+                Optional<MicroAntibiotic> antibiotic = optionalReference(agent.getAntibioticId(), antibioticDAO::get);
+                if (antibiotic.isEmpty() || !hasText(antibiotic.get().getWhonetCode())) {
+                    excludedRows++;
+                    addWarning(warnings, "ANTIBIOTIC_MAPPING_REQUIRED", "antibiotics", agent.getAntibioticId(),
+                            antibiotic.map(MicroAntibiotic::getDisplayName).orElse(agent.getAntibioticId()), 1);
+                    continue;
+                }
+                exportRows.add(toWhonetRow(candidate, organism.get(), antibiotic.get(), "", ""));
+                previewRows.add(toPreviewRow(candidate, organism.get(), antibiotic.get(), "", ""));
             }
             if (exportRows.size() > rowsBefore) {
                 exportableIsolates++;
@@ -635,7 +655,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     private AstData loadReportableAstData(List<Candidate> candidates) {
         List<String> isolateIds = candidates.stream().map(value -> value.isolate.getId()).distinct().toList();
         if (isolateIds.isEmpty()) {
-            return new AstData(Map.of(), Map.of());
+            return new AstData(Map.of(), Map.of(), Map.of());
         }
         Map<String, List<MicroAstRun>> runsByIsolate = groupBy(astRunDAO.getByIsolateIds(isolateIds),
                 MicroAstRun::getIsolateId);
@@ -645,12 +665,18 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         List<String> runIds = reportableRuns.stream().map(MicroAstRun::getId).toList();
         Map<String, List<MicroAstReading>> readingsByRun = groupBy(astReadingDAO.getSelectedByRunIds(runIds),
                 MicroAstReading::getAstRunId);
-        return new AstData(groupBy(reportableRuns, MicroAstRun::getIsolateId), readingsByRun);
+        return new AstData(groupBy(reportableRuns, MicroAstRun::getIsolateId), readingsByRun,
+                groupBy(orderedAgentDAO.getNotTestedByRunIds(runIds), MicroAstRunAntibiotic::getAstRunId));
     }
 
     private List<MicroAstReading> readingsFor(Candidate candidate, AstData astData) {
         return valuesFor(astData.reportableRunsByIsolate, candidate.isolate.getId()).stream()
                 .flatMap(run -> valuesFor(astData.readingsByRun, run.getId()).stream()).toList();
+    }
+
+    private List<MicroAstRunAntibiotic> notTestedFor(Candidate candidate, AstData astData) {
+        return valuesFor(astData.reportableRunsByIsolate, candidate.isolate.getId()).stream()
+                .flatMap(run -> valuesFor(astData.notTestedByRun, run.getId()).stream()).toList();
     }
 
     private PatientContext patientContext(MicroWhonetPatientContext source, MicroCaseOrderDetail orderDetail) {
@@ -680,12 +706,12 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     }
 
     private WHONetRow toWhonetRow(Candidate candidate, MicroOrganism organism, MicroAntibiotic antibiotic,
-            MicroAstReading reading, String interpretation) {
+            String method, String interpretation) {
         PatientContext context = candidate.context;
         return new WHONetRow(context.nationalId, context.firstName, context.lastName, context.gender, context.birthDate,
                 context.enteredDate, context.accessionNumber, context.collectionDate, candidate.specimenType(),
-                antibiotic.getWhonetCode(), organism.getWhonetCode(), interpretation, safe(reading.getMethod()),
-                context.latitude, context.longitude)
+                antibiotic.getWhonetCode(), organism.getWhonetCode(), interpretation, safe(method), context.latitude,
+                context.longitude)
                 .microbiologyContext(context.originCode, context.culturePurpose,
                         candidate.external ? "EXTERNAL"
                                 : candidate.isolate.getReceivedFromOrganizationId() != null ? "REFERRED_IN" : "LOCAL",
@@ -693,7 +719,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     }
 
     private MicroWhonetPreviewRowForm toPreviewRow(Candidate candidate, MicroOrganism organism,
-            MicroAntibiotic antibiotic, MicroAstReading reading, String interpretation) {
+            MicroAntibiotic antibiotic, String method, String interpretation) {
         MicroWhonetPreviewRowForm row = new MicroWhonetPreviewRowForm();
         row.caseId = candidate.microCase.getId();
         row.isolateId = candidate.isolate.getId();
@@ -702,7 +728,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         row.organismCode = organism.getWhonetCode();
         row.antibioticCode = antibiotic.getWhonetCode();
         row.interpretation = interpretation;
-        row.method = reading.getMethod();
+        row.method = method;
         return row;
     }
 
@@ -824,7 +850,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     }
 
     private record AstData(Map<String, List<MicroAstRun>> reportableRunsByIsolate,
-            Map<String, List<MicroAstReading>> readingsByRun) {
+            Map<String, List<MicroAstReading>> readingsByRun, Map<String, List<MicroAstRunAntibiotic>> notTestedByRun) {
     }
 
     private static class PatientContext {

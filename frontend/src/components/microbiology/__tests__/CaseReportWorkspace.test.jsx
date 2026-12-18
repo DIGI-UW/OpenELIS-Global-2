@@ -103,6 +103,24 @@ it("downloads a released environmental case's test results under its lab number"
   );
 });
 
+it("states why an isolate released without susceptibility has none, with no table and no rule tag", async () => {
+  const statement =
+    "Susceptibility testing not performed in this laboratory: not requested.";
+  const data = report();
+  data.isolates = [{ ...data.isolates[0], tested: 0, susceptibilities: [] }];
+  data.notes = [
+    { text: statement, targetType: "AST", targetId: "i1", fromRule: true },
+  ];
+  show(undefined, {}, data);
+  expect(await screen.findByText(statement)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("table", { name: "ISO-1: E. coli" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("columnheader", { name: t("agent") }),
+  ).not.toBeInTheDocument();
+  expect(screen.getAllByText("ISO-1: E. coli")).toHaveLength(2);
+});
 it("shows four ordered sections and the chosen raw drug reading with its standard", async () => {
   show();
   await screen.findByText("Microbiology unit");
@@ -161,6 +179,7 @@ it("allows partial release by a results technician without final-release rights"
     expect(service.releaseReport).toHaveBeenCalledWith(
       "c1",
       "preliminary",
+      [],
       [],
       [],
     ),
@@ -273,6 +292,7 @@ it("asks to confirm the exact waiting incoming results in the final release dial
       "final",
       ["incoming-1"],
       [],
+      [],
     ),
   );
 });
@@ -350,8 +370,8 @@ it("prints each count under its own isolate's heading, not the previous isolate'
     await screen.findByRole("table", { name: "ISO-7: K. pneumoniae" }),
   ).toHaveAccessibleDescription("3 of 3 antibiotics reported");
   expect(
-    screen.getByRole("table", { name: "ISO-6: E. coli" }),
-  ).toHaveAccessibleDescription("");
+    screen.queryByRole("table", { name: "ISO-6: E. coli" }),
+  ).not.toBeInTheDocument();
 });
 it("prints a rule note under its drug without an author", async () => {
   const data = report();
