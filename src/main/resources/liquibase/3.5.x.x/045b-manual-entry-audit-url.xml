@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+  <changeSet author="openelis" id="045b-manual-entry-helper-url-audit">
+    <preConditions onFail="MARK_RAN">
+      <tableExists tableName="system_module_url" schemaName="clinlims"/>
+      <sqlCheck expectedResult="1">SELECT COUNT(*) FROM clinlims.system_module WHERE name = 'VectorManualEntryHelper'</sqlCheck>
+    </preConditions>
+    <insert tableName="system_module_url" schemaName="clinlims">
+      <column name="id" valueSequenceNext="system_module_url_seq"/>
+      <column name="url_path" value="/rest/reports/vector-surveillance/manual-entry/audit"/>
+      <column name="system_module_id" valueComputed="(SELECT id FROM clinlims.system_module WHERE name = 'VectorManualEntryHelper')"/>
+    </insert>
+    <rollback>
+      <delete tableName="system_module_url" schemaName="clinlims">
+        <where>url_path = '/rest/reports/vector-surveillance/manual-entry/audit'</where>
+      </delete>
+    </rollback>
+  </changeSet>
+
+</databaseChangeLog>

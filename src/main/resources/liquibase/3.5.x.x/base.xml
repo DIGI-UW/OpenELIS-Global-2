@@ -169,6 +169,7 @@
   <include relativeToChangelogFile="true" file="044-manual-entry-submission-audit.xml"/>
   <!-- Vector Surveillance M3: Manual Entry Helper + field-map admin permissions -->
   <include relativeToChangelogFile="true" file="045-manual-entry-permissions.xml"/>
+  <include relativeToChangelogFile="true" file="045b-manual-entry-audit-url.xml"/>
 
   <!-- Expanded measurement uncertainty + coverage factor on result -->
   <include relativeToChangelogFile="true" file="040-add-expanded-uncertainty-to-result.xml"/>
