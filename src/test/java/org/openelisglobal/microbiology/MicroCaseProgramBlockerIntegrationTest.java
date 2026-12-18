@@ -2,6 +2,8 @@ package org.openelisglobal.microbiology;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import jakarta.persistence.EntityManager;
@@ -14,11 +16,13 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
+import org.openelisglobal.microbiology.form.MicroCaseContextRequestForm;
 import org.openelisglobal.microbiology.form.MicroCaseShellForm;
 import org.openelisglobal.microbiology.service.MicroCaseContextService;
 import org.openelisglobal.microbiology.service.MicroCaseFinalRequirementsService;
 import org.openelisglobal.microbiology.service.MicroOrderRoutingService;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroCulturePurpose;
 import org.openelisglobal.program.service.ProgramSampleService;
 import org.openelisglobal.program.service.ProgramService;
 import org.openelisglobal.program.valueholder.Program;
@@ -117,6 +121,75 @@ public class MicroCaseProgramBlockerIntegrationTest extends BaseWebContextSensit
         assertFalse(picker(c).isEmpty());
         assertTrue(requirements.blockers(c.getId()).contains("PROGRAM_REQUIRED"));
         assertFalse(requirements.blockers(c.getId()).contains("PROGRAM_UNAVAILABLE"));
+    }
+
+    @Test
+    public void anEnvironmentalOrderProgramHiddenAtRoutingIsOnTheCaseAndStopsBlockingOnceShown() {
+        order.setDomain("E");
+        test.getTestSection().setDomain("ENVIRONMENTAL");
+        Program program = program(false, "ENVIRONMENTAL");
+        orderProgram(program);
+        MicroCase c = route(site());
+        show(program);
+
+        assertEquals(program.getId(), cases.get(c.getId()).orElseThrow().getProgramId());
+        assertTrue(requirements.blockers(c.getId()).isEmpty());
+    }
+
+    @Test
+    public void aShownClinicalProgramIsNotCopiedOntoAnEnvironmentalCase() {
+        order.setDomain("E");
+        test.getTestSection().setDomain("ENVIRONMENTAL");
+        orderProgram(program(true, "CLINICAL"));
+        MicroCase c = route(site());
+
+        assertNull(cases.get(c.getId()).orElseThrow().getProgramId());
+    }
+
+    @Test
+    public void aCasePickerOffersTheCasesHiddenProgram() {
+        Program hidden = program(false, "CLINICAL");
+        orderProgram(hidden);
+        MicroCase c = route(null);
+
+        assertEquals(hidden.getId(), cases.get(c.getId()).orElseThrow().getProgramId());
+        assertTrue(picker(c).stream().anyMatch(choice -> hidden.getId().equals(choice.getId())));
+    }
+
+    @Test
+    public void anEnvironmentalOrderIsNeverToldToShowItsClinicalProgram() {
+        em.createQuery("update Program set showOnMicroCase = false").executeUpdate();
+        order.setDomain("E");
+        test.getTestSection().setDomain("ENVIRONMENTAL");
+        Program program = program(false, "CLINICAL");
+        orderProgram(program);
+        MicroCase c = route(site());
+
+        assertEquals(java.util.List.of("PROGRAM_UNAVAILABLE"), requirements.blockers(c.getId()));
+        assertTrue(requirements.labels(c.getId()).isEmpty());
+        show(program);
+
+        assertNull(cases.get(c.getId()).orElseThrow().getProgramId());
+        assertEquals(java.util.List.of("PROGRAM_UNAVAILABLE"), requirements.blockers(c.getId()));
+        assertTrue(requirements.labels(c.getId()).isEmpty());
+        assertTrue(picker(c).isEmpty());
+        program(true, "ENVIRONMENTAL");
+
+        assertEquals(java.util.List.of("PROGRAM_REQUIRED"), requirements.blockers(c.getId()));
+        assertTrue(requirements.labels(c.getId()).isEmpty());
+        var request = new MicroCaseContextRequestForm();
+        request.programId = program.getId();
+        request.culturePurpose = MicroCulturePurpose.defaultFor(true);
+        String writer = fixtures.createScenarioActor();
+        var rejected = assertThrows(IllegalArgumentException.class, () -> context.update(c.getId(), request, writer));
+        assertEquals("MICROBIOLOGY_PROGRAM_INVALID", rejected.getMessage());
+    }
+
+    private void show(Program program) {
+        var stored = programs.get(program.getId());
+        stored.setShowOnMicroCase(true);
+        programs.update(stored);
+        em.flush();
     }
 
     private java.util.List<org.openelisglobal.common.util.IdValuePair> picker(MicroCase c) {

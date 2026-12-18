@@ -437,6 +437,27 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCaseWhoseProgramIsHiddenFromMicrobiologyNeedsAttention() {
+        var program = new org.openelisglobal.program.valueholder.Program();
+        program.setCode("BENCH_" + UUID.randomUUID().toString().substring(0, 8));
+        program.setProgramName("Bench hidden fixture");
+        program.setManuallyChanged(true);
+        program.setShowOnMicroCase(false);
+        em.persist(program);
+        microCase.setProgramId(program.getId());
+        cases.update(microCase);
+        em.flush();
+        var query = new MicroBenchQueryForm();
+        query.needsAttention = true;
+        var units = Set.of(microCase.getLabUnitId());
+        var now = new Timestamp(System.currentTimeMillis());
+        assertEquals(1, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+        program.setShowOnMicroCase(true);
+        em.flush();
+        assertEquals(0, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+    }
+
+    @Test
     public void uuidCultureNotesSurviveFlushAndStayOffReportsUnlessExternal() {
         String caseId = microCase.getId();
         String cultureId = create().id;
