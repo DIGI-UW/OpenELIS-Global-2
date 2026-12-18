@@ -1424,6 +1424,26 @@ it("words an expert rule override from the rule, not from the stored audit reaso
     screen.queryByText("Expert rule: Klebsiella, Ampicillin always R"),
   ).not.toBeInTheDocument();
 });
+it("names a susceptible-dose dependent reading and keeps the override choices to S, I and R", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].runs[0].readings[0].interpretation =
+    "SUSCEPTIBLE_DOSE_DEPENDENT";
+  data.isolates[0].runs[0].readings[0].instrumentInterpretation =
+    "SUSCEPTIBLE_DOSE_DEPENDENT";
+  show(data);
+  expect(
+    (await screen.findAllByText(/Susceptible-dose dependent/)).length,
+  ).toBeGreaterThan(0);
+  expect(document.body).not.toHaveTextContent(/SUSCEPTIBLE_DOSE_DEPENDENT/);
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: t("action.override") }))[0],
+  );
+  expect(
+    within(within(screen.getByRole("dialog")).getByLabelText(/^Interpretation/))
+      .getAllByRole("option")
+      .map((option) => option.value),
+  ).toEqual(["", "SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"]);
+});
 
 it("marks a manual reading entered in error with a required reason", async () => {
   const data = workspace("IN_PROGRESS");

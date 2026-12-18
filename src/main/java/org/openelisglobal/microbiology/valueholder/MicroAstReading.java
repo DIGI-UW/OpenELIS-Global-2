@@ -261,7 +261,7 @@ public class MicroAstReading extends BaseObject<String> {
     }
 
     public boolean contradictsExpertRule() {
-        return overrideRuleId != null
-                && ("SUSCEPTIBLE".equals(interpretation) || "INTERMEDIATE".equals(interpretation));
+        return overrideRuleId != null && ("SUSCEPTIBLE".equals(interpretation)
+                || "SUSCEPTIBLE_DOSE_DEPENDENT".equals(interpretation) || "INTERMEDIATE".equals(interpretation));
     }
 }
