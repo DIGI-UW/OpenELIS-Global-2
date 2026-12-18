@@ -13896,6 +13896,7 @@
   "microbiology.m6.classification.INCOMPLETE": "Incomplete evidence",
   "microbiology.m6.classification.DISCORDANT": "Unresolved discordance",
   "microbiology.m6.classification.PAN_SUSCEPTIBLE": "Pan-susceptible",
+  "microbiology.m6.classification.FIRST_LINE_SUSCEPTIBLE": "Susceptible to first-line drugs tested",
   "microbiology.m6.classification.MONO_RESISTANT": "Mono-resistant",
   "microbiology.m6.classification.POLY_RESISTANT": "Poly-resistant",
   "microbiology.m6.classification.RR": "Rifampicin resistant",

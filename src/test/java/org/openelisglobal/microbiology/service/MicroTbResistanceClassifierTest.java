@@ -8,7 +8,7 @@ import org.junit.Test;
 
 public class MicroTbResistanceClassifierTest {
     private Drug drug(Role role, String value) {
-        return new Drug(UUID.randomUUID().toString(), role, value);
+        return new Drug(UUID.randomUUID().toString(), role, value, !"INDETERMINATE".equals(value));
     }
 
     private Category classify(String rif, String inh, String other, String fq, String groupA) {
@@ -19,7 +19,7 @@ public class MicroTbResistanceClassifierTest {
     @Test
     public void firstLineCategoriesRequireCompleteEvidenceAndCountDistinctDrugs() {
         assertEquals(Category.PAN_SUSCEPTIBLE,
-                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "INDETERMINATE", "INDETERMINATE"));
+                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "INDETERMINATE"));
         assertEquals(Category.MONO_RESISTANT,
                 classify("SUSCEPTIBLE", "RESISTANT", "SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE"));
         assertEquals(Category.POLY_RESISTANT,
@@ -27,6 +27,32 @@ public class MicroTbResistanceClassifierTest {
         assertEquals(Category.INCOMPLETE,
                 classify("SUSCEPTIBLE", "SUSCEPTIBLE", "INDETERMINATE", "SUSCEPTIBLE", "SUSCEPTIBLE"));
         assertEquals(Category.INCOMPLETE, MicroTbResistanceClassifier.classify(List.of()));
+    }
+
+    @Test
+    public void firstLineSusceptibleWithNoFluoroquinoloneResultIsNotPanSusceptible() {
+        assertEquals("FIRST_LINE_SUSCEPTIBLE",
+                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "INDETERMINATE", "INDETERMINATE").name());
+    }
+
+    @Test
+    public void firstLineSusceptibleWithAResistantSecondLineDrugIsFirstLineSusceptibleNotPan() {
+        assertEquals("FIRST_LINE_SUSCEPTIBLE",
+                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "RESISTANT", "INDETERMINATE").name());
+        assertEquals("FIRST_LINE_SUSCEPTIBLE",
+                classify("SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "SUSCEPTIBLE", "RESISTANT").name());
+    }
+
+    @Test
+    public void anIntermediateDrugIsTestedButNotSusceptible() {
+        var firstLineAndFluoroquinolone = List.of(drug(Role.RIFAMPICIN, "SUSCEPTIBLE"),
+                drug(Role.ISONIAZID, "SUSCEPTIBLE"), drug(Role.FLUOROQUINOLONE, "SUSCEPTIBLE"));
+        var untested = new ArrayList<>(firstLineAndFluoroquinolone);
+        untested.add(new Drug("amikacin", Role.NONE, "INDETERMINATE", false));
+        var intermediate = new ArrayList<>(firstLineAndFluoroquinolone);
+        intermediate.add(new Drug("amikacin", Role.NONE, "INDETERMINATE", true));
+        assertEquals(Category.PAN_SUSCEPTIBLE, MicroTbResistanceClassifier.classify(untested));
+        assertEquals(Category.FIRST_LINE_SUSCEPTIBLE, MicroTbResistanceClassifier.classify(intermediate));
     }
 
     @Test
