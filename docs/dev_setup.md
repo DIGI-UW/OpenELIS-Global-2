@@ -142,6 +142,13 @@ in parallel, and retains logs and browser reports. Each E2E job gets a fresh
 isolated database and reuses the candidate images. Use `--base REF` when the PR
 base is not `develop`.
 
+Docker image tags and Compose projects belong to one invocation. Jobs in that
+invocation can reuse the images. The runner releases its tags, containers,
+networks and volumes after all jobs exit. After a forced shutdown, the next run
+checks for abandoned resources on the same Docker engine and retries cleanup.
+The artifact directory records the run identifier in `docker-run.txt` and
+cleanup errors in `cleanup.log`. Docker's build cache is managed separately.
+
 A failed job stops its dependent steps, while independent jobs still run. Each
 job keeps its own log and result; the overall command fails if any required job
 fails or does not run.
