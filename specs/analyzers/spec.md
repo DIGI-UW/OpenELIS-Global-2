@@ -129,9 +129,14 @@ specification is not a claim that the new boundary has shipped.
     revision is `(profileId, revision)`. The Bridge computes a fingerprint of
     the file's content when it publishes or loads a revision, and reports it
     so OpenELIS can tell cheaply that a file changed; nobody writes it by
-    hand, and nothing is refused because it changed. A copied file is the same
-    revision as its source. Profiles a lab authors in the UI are the site's
-    own, under `site.` ids, in the Bridge's revision store, and enter a shipped
+    hand, and nothing is refused because it changed. A file may state an
+    answer's codes and translations, the vendor citation and the common
+    connection fields once; the Bridge expands them as it loads the file,
+    before it computes the fingerprint, so a shortened file and its
+    written-out twin are the same revision
+    ([profiles say each thing once](profile-write-once.md)). A copied file is
+    the same revision as its source. Profiles a lab authors in the UI are the
+    site's own, under `site.` ids, in the Bridge's revision store, and enter a shipped
     set only when a distro takes them in under an id of its own.
 13. **The Bridge interprets once; OpenELIS maps and places the outcome.**
     The Bridge resolves the sender, decodes the message and decides what the
