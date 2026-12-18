@@ -17,7 +17,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
-import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.*;
 import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.Coding;
@@ -1526,13 +1525,14 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
 
     private ParseResult parseFile(InputStream inputStream, String fileName, String contentType)
             throws IOException, CsvException {
-        if (fileName.toLowerCase().endsWith(".csv") || (contentType != null && contentType.contains("text/csv"))) {
+        String lowerFileName = fileName != null ? fileName.toLowerCase() : "";
+        if (lowerFileName.endsWith(".csv") || (contentType != null && contentType.contains("text/csv"))) {
             return parseCSV(inputStream);
-        } else if (fileName.toLowerCase().endsWith(".xls")
+        } else if (lowerFileName.endsWith(".xls") || lowerFileName.endsWith(".xlsx")
                 || (contentType != null && (contentType.contains("spreadsheet") || contentType.contains("excel")))) {
             return parseExcel(inputStream, fileName);
         } else {
-            throw new IOException("Unsupported file type. Please use CSV or Excel (.xls) files.");
+            throw new IOException("Unsupported file type. Please use CSV or Excel (.xls, .xlsx) files.");
         }
     }
 
@@ -1575,47 +1575,49 @@ public class GenericSampleOrderServiceImpl implements GenericSampleOrderService 
         List<String> headers = new ArrayList<>();
         List<Map<String, String>> dataRows = new ArrayList<>();
 
-        Workbook workbook = new HSSFWorkbook(inputStream);
+        try (Workbook workbook = WorkbookFactory.create(inputStream)) {
+            if (workbook.getNumberOfSheets() == 0) {
+                return new ParseResult(headers, dataRows);
+            }
 
-        Sheet sheet = workbook.getSheetAt(0);
+            Sheet sheet = workbook.getSheetAt(0);
 
-        // Get header row
-        Row headerRow = sheet.getRow(0);
-        if (headerRow == null) {
-            workbook.close();
+            // Get header row
+            Row headerRow = sheet.getRow(0);
+            if (headerRow == null) {
+                return new ParseResult(headers, dataRows);
+            }
+
+            for (Cell cell : headerRow) {
+                String headerValue = getCellValueAsString(cell).trim();
+                headers.add(headerValue);
+            }
+            String[] headerArray = headers.toArray(new String[0]);
+            normalizeHeaders(headerArray);
+            headers.clear();
+            for (String header : headerArray) {
+                headers.add(header);
+            }
+
+            // Process data rows
+            for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+                Row row = sheet.getRow(i);
+                if (row == null) {
+                    continue;
+                }
+
+                Map<String, String> rowData = new HashMap<>();
+                for (int j = 0; j < headers.size(); j++) {
+                    Cell cell = row.getCell(j);
+                    String value = getCellValueAsString(cell);
+                    rowData.put(headers.get(j), value != null ? value.trim() : "");
+                }
+
+                dataRows.add(rowData);
+            }
+
             return new ParseResult(headers, dataRows);
         }
-
-        for (Cell cell : headerRow) {
-            String headerValue = getCellValueAsString(cell).trim();
-            headers.add(headerValue);
-        }
-        String[] headerArray = headers.toArray(new String[0]);
-        normalizeHeaders(headerArray);
-        headers.clear();
-        for (String header : headerArray) {
-            headers.add(header);
-        }
-
-        // Process data rows
-        for (int i = 1; i <= sheet.getLastRowNum(); i++) {
-            Row row = sheet.getRow(i);
-            if (row == null) {
-                continue;
-            }
-
-            Map<String, String> rowData = new HashMap<>();
-            for (int j = 0; j < headers.size(); j++) {
-                Cell cell = row.getCell(j);
-                String value = getCellValueAsString(cell);
-                rowData.put(headers.get(j), value != null ? value.trim() : "");
-            }
-
-            dataRows.add(rowData);
-        }
-
-        workbook.close();
-        return new ParseResult(headers, dataRows);
     }
 
     private String getCellValueAsString(Cell cell) {

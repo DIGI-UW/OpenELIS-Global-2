@@ -9,11 +9,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -395,6 +401,47 @@ public class GenericSampleOrderServiceTest extends BaseWebContextSensitiveTest {
                 TEST_SYS_USER_ID);
 
         assertEquals(Boolean.FALSE, result.get("success"));
+    }
+
+    @Test
+    public void validateImportFile_withValidXlsxContent_returnsExpectedRowCount() throws Exception {
+        byte[] bytes = createWorkbookBytes(new XSSFWorkbook());
+        GenericSampleImportResult result = genericSampleOrderService.validateImportFile(new ByteArrayInputStream(bytes),
+                "test.xlsx", "application/octet-stream");
+
+        assertEquals(2, result.getTotalRows());
+    }
+
+    @Test
+    public void validateImportFile_withValidXlsContent_returnsExpectedRowCount() throws Exception {
+        byte[] bytes = createWorkbookBytes(new HSSFWorkbook());
+        GenericSampleImportResult result = genericSampleOrderService.validateImportFile(new ByteArrayInputStream(bytes),
+                "test.xls", "application/vnd.ms-excel");
+
+        assertEquals(2, result.getTotalRows());
+    }
+
+    private byte[] createWorkbookBytes(Workbook workbook) throws Exception {
+        try (Workbook wb = workbook; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("Samples");
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("SampleType");
+            header.createCell(1).setCellValue("Collector");
+            header.createCell(2).setCellValue("CollectionDate");
+
+            Row row1 = sheet.createRow(1);
+            row1.createCell(0).setCellValue("Serum");
+            row1.createCell(1).setCellValue("Dr. Smith");
+            row1.createCell(2).setCellValue("11/01/2023");
+
+            Row row2 = sheet.createRow(2);
+            row2.createCell(0).setCellValue("Serum");
+            row2.createCell(1).setCellValue("Dr. Jones");
+            row2.createCell(2).setCellValue("11/02/2023");
+
+            wb.write(out);
+            return out.toByteArray();
+        }
     }
 
     private void clearUpdateHistory(String table, String referenceId) {
