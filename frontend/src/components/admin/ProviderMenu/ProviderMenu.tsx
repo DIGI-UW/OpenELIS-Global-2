@@ -681,21 +681,21 @@ function ProviderMenu() {
             />
           )}
           <TextInput
-            id="lastName"
+            id="updateLastName"
             labelText={intl.formatMessage({ id: "provider.providerLastName" })}
             value={lastName}
             onChange={(e) => handleLastNameChange(e)}
             required
           />
           <TextInput
-            id="firstName"
+            id="updateFirstName"
             labelText={intl.formatMessage({ id: "provider.providerFirstName" })}
             value={firstName}
             onChange={(e) => handleFirstNameChange(e)}
             required
           />
           <TextInput
-            id="telephone"
+            id="updateTelephone"
             labelText={intl.formatMessage(
               {
                 id: "patient.label.primaryphone",
@@ -720,7 +720,7 @@ function ProviderMenu() {
             invalidText={emailValidation.status ? "" : emailValidation.body}
           />
           <Dropdown
-            id="isActive"
+            id="updateIsActive"
             titleText={intl.formatMessage({ id: "label.active" })}
             label={intl.formatMessage({ id: "provider.select" })}
             items={yesOrNo}
@@ -737,7 +737,7 @@ function ProviderMenu() {
             }
           />
           <TextInput
-            id="fax"
+            id="updateFax"
             labelText={intl.formatMessage({ id: "provider.fax" })}
             value={fax}
             onChange={(e) => setFax(e.target.value)}
