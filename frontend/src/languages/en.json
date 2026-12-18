@@ -3541,6 +3541,7 @@
   "header.icon.menu.pin": "Pin menu",
   "header.icon.menu.unpin": "Unpin menu",
   "header.icon.notifications": "Notifications",
+  "header.icon.notifications.unread": "Notifications, {count} unread",
   "header.icon.search": "Search",
   "header.icon.user": "User",
   "header.label.ARV": "ARV-initial",
