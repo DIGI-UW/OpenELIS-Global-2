@@ -17,6 +17,10 @@ vi.mock("../../utils/Utils", async (importOriginal) => ({
   postToOpenElisServerJsonResponse: vi.fn(),
 }));
 
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
 it("does not submit the previous event's corrective action when switching events", async () => {
   const events = {
     "NCE-1": { id: "1", discussionDate: "01/02/2026" },
@@ -96,4 +100,62 @@ it("does not submit the previous event's corrective action when switching events
   expect(document.getElementById("capa-due-date")).toHaveValue("");
   expect(screen.getByTestId("nce-action-checkbox")).not.toBeChecked();
   expect(document.getElementById("tdiscussionDate")).toHaveValue("");
+});
+
+it("keeps every discussion date added before submitting", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) => {
+    callback({
+      id: "1",
+      nceNumber: "NCE-1",
+      discussionDate: "01/02/2026",
+      cancelAction: true,
+      reportDate: "01/01/2026",
+      actionLog: [],
+      severityConsequencesList: [],
+      reportingUnits: [],
+      labComponentList: [],
+    });
+  });
+
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <NotificationContext.Provider value={{ notificationVisible: false }}>
+        <MemoryRouter initialEntries={["/NCECorrectiveAction?nceNumber=NCE-1"]}>
+          <NCECorrectiveAction />
+        </MemoryRouter>
+      </NotificationContext.Provider>
+    </IntlProvider>,
+  );
+
+  expect(await screen.findByTestId("nce-number-result")).toHaveTextContent(
+    "NCE-1",
+  );
+
+  const addButton = screen.getByRole("button", {
+    name: messages["nonconform.add.new.date"],
+  });
+
+  fireEvent.input(document.getElementById("tdiscussionDate"), {
+    target: { value: "01/06/2026" },
+  });
+  fireEvent.click(addButton);
+
+  fireEvent.input(document.getElementById("tdiscussionDate"), {
+    target: { value: "01/07/2026" },
+  });
+  fireEvent.click(addButton);
+
+  expect(screen.getByText(/01\/02\/2026/)).toBeInTheDocument();
+  expect(screen.getByText(/01\/06\/2026/)).toBeInTheDocument();
+  expect(screen.getByText(/01\/07\/2026/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("radio", { name: "No" }));
+  fireEvent.click(screen.getByTestId("nce-submit-button"));
+
+  expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(1);
+  const [url, body] = postToOpenElisServerJsonResponse.mock.calls[0];
+  expect(url).toBe("/rest/NCECorrectiveAction");
+  expect(JSON.parse(body).discussionDate).toBe(
+    "01/02/2026,01/06/2026,01/07/2026",
+  );
 });
