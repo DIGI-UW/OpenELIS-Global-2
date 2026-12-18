@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -429,7 +430,7 @@ public class StorageLocationRestController extends BaseRestController {
             if (hasType || hasRoomId || hasStatus) {
                 // Apply filters - service returns Maps with all data resolved
                 StorageDevice.DeviceType deviceType = hasType
-                        ? StorageDevice.DeviceType.valueOf(type.trim().toUpperCase())
+                        ? StorageDevice.DeviceType.valueOf(type.trim().toUpperCase(Locale.ROOT))
                         : null;
                 Integer roomIdInt = hasRoomId ? Integer.parseInt(roomId.trim()) : null;
                 Boolean activeStatus = hasStatus ? ("active".equalsIgnoreCase(status) ? true

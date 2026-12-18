@@ -3,6 +3,7 @@ package org.openelisglobal.storage.service;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.openelisglobal.common.services.IStatusService;
@@ -134,7 +135,7 @@ public class StorageDashboardServiceImpl implements StorageDashboardService {
                 } else {
                     try {
                         StorageDevice.DeviceType deviceTypeFromMap = StorageDevice.DeviceType
-                                .valueOf(typeStr.toUpperCase());
+                                .valueOf(typeStr.toUpperCase(Locale.ROOT));
                         matchesType = deviceTypeFromMap.equals(deviceType);
                     } catch (IllegalArgumentException e) {
                         matchesType = false;
