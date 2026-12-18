@@ -55,6 +55,13 @@ import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.testsupport.PdfText;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * The Report Print Queue on one clinical order (FRS OGC-1031 r4, AC-2 to AC-6,
@@ -136,6 +143,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     @After
     public void revokeAdminRole() {
         jdbcTemplate.update("DELETE FROM clinlims.system_user_role WHERE system_user_id = 9301");
+        RequestContextHolder.resetRequestAttributes();
     }
 
     /**
@@ -542,6 +550,42 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
                 "Version 4. Corrected report. Replaces the report issued " + reportTime("2026-12-17 18:09:00") + "."));
         assertTrue(fourth, fourth.contains("Tom Bench, " + reportTime("2026-12-17 18:15:00")));
         assertFalse(fourth, fourth.contains(reportTime("2026-12-17 17:48:00")));
+    }
+
+    @Test
+    public void anOrderMixingACultureWithAnotherTestKeepsNumberingByPrintedCopies() throws Exception {
+        signIn();
+        release("9302");
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        releasedAt(culture, 1, "2026-12-17 17:48:00");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        issuedAt(1, "2026-12-17 17:52:00");
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
+        releasedAt(culture, 2, "2026-12-17 17:59:00");
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Gentamicin"), ADMIN);
+        releasedAt(culture, 3, "2026-12-17 18:09:00");
+
+        String second = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf()).replaceAll("\\s+",
+                " ");
+
+        assertTrue(second, second.contains("Urea (Urine)"));
+        assertTrue(second, second.contains(
+                "Version 2. Corrected report. Replaces the report issued " + reportTime("2026-12-17 17:52:00") + "."));
+        assertFalse(second, second.contains("Version 3."));
+        assertFalse(second, second.contains(reportTime("2026-12-17 17:59:00")));
+    }
+
+    // Regular tests reach the PDF only through the signed-in user's lab units.
+    private void signIn() {
+        SecurityContextImpl context = new SecurityContextImpl(new UsernamePasswordAuthenticationToken(
+                User.withUsername("v1-" + ADMIN).password("N/A").roles("ADMIN").build(), "N/A"));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.getSession(true).setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
+                context);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
     private void releasedAt(MicroCase microCase, int version, String at) {
