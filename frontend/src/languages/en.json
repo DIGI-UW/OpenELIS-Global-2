@@ -13819,6 +13819,7 @@
   "microbiology.m6.additional": "Additional testing",
   "microbiology.m6.incubation": "Incubation",
   "microbiology.m6.hours": "hours",
+  "microbiology.m6.performedAt": "Performed at {lab}",
   "microbiology.m6.sendWithResult": "Send with Result",
   "microbiology.m6.version": "Report version",
   "microbiology.m6.preview": "Current preview",

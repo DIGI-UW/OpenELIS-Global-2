@@ -65,7 +65,7 @@ public class MicroPatientReportServiceTest {
     public void reportNotesCannotExposeExcludedResultsOrUnselectedDrugReadings() {
         var report = new org.openelisglobal.microbiology.form.MicroPatientReportForm();
         report.initial.add(new org.openelisglobal.microbiology.form.MicroPatientReportForm.Test("selected", "Reported",
-                List.of()));
+                List.of(), null));
         assertTrue(MicroPatientReportService.includedNoteTarget(report, null, null));
         assertTrue(MicroPatientReportService.includedNoteTarget(report, "RESULT", "selected"));
         assertFalse(MicroPatientReportService.includedNoteTarget(report, "RESULT", "hidden"));
