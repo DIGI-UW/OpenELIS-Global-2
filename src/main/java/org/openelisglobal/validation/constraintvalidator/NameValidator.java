@@ -3,6 +3,11 @@ package org.openelisglobal.validation.constraintvalidator;
 import jakarta.annotation.PostConstruct;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.ConfigurationListener;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
@@ -35,16 +40,13 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
      */
     private static final String DEFAULT_USERNAME_CHARSET = "0-9a-z .'_@-";
 
+    private static final Set<String> CHARACTER_SETTINGS = Set.of("firstNameCharset", "lastNameCharset",
+            "userNameCharset");
     private static String FIRST_NAME_REGEX;
     private static String LAST_NAME_REGEX;
     private static String USER_NAME_REGEX;
     private static String FULL_NAME_REGEX;
     private NameType nameType;
-
-    private String escapeRegexChars(String regex) {
-        // TODO Auto-generated method stub
-        return regex;
-    }
 
     @PostConstruct
     public void initSpring() {
@@ -73,7 +75,7 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
 
     @Override
     public boolean isValid(String value, ConstraintValidatorContext context) {
-        if (org.apache.commons.validator.GenericValidator.isBlankOrNull(value)) {
+        if (GenericValidator.isBlankOrNull(value)) {
             return true;
         }
         switch (nameType) {
@@ -91,6 +93,14 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
      * The characters the site allows in a name of this type, as configured (a
      * regular-expression character class such as {@code a-z ._@-}), for messages
      * that tell the user what to type.
+     *
+     * <p>A setting that is missing, empty or cannot be read as a character class
+     * (OGC-1786: a range written high to low such as {@code z-a} made every user
+     * save fail) gives way to the built-in default for that name type, so the
+     * characters named are always the ones checked: {@value #DEFAULT_NAME_CHARSET}
+     * for a first, last or full name, and {@value #DEFAULT_USERNAME_CHARSET} for a
+     * username. An empty person-name setting is how #5487 lets the wider default
+     * apply, so empty is not an error there.
      */
     public static String allowedCharacters(NameType nameType) {
         switch (nameType) {
@@ -107,23 +117,59 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
 
     /** Whether the value uses only the characters the site allows for that name. */
     public static boolean usesAllowedCharacters(NameType nameType, String value) {
-        return org.apache.commons.validator.GenericValidator.isBlankOrNull(value)
-                || value.matches("(?iu)^[" + allowedCharacters(nameType) + "]*$");
+        return GenericValidator.isBlankOrNull(value) || value.matches(onlyThese(allowedCharacters(nameType)));
     }
 
-    /** The site's value for a charset setting, or the default when it is unset. */
+    /** Whether this site setting is a list of the characters allowed in a name. */
+    public static boolean isCharacterListSetting(String name) {
+        return CHARACTER_SETTINGS.contains(name);
+    }
+
+    /**
+     * Whether the value can be used as a list of allowed characters: not empty, and
+     * readable as the inside of a regular-expression character class.
+     */
+    public static boolean isReadableCharacterList(String characters) {
+        if (GenericValidator.isBlankOrNull(characters)) {
+            return false;
+        }
+        try {
+            Pattern.compile(onlyThese(characters));
+            return true;
+        } catch (PatternSyntaxException e) {
+            return false;
+        }
+    }
+
+    private static String onlyThese(String characters) {
+        return "(?iu)^[" + characters + "]*$";
+    }
+
+    /**
+     * The site's value for a charset setting, or the fallback when it is missing,
+     * empty, or unreadable as a character class.
+     */
     private static String charset(String setting, String fallback) {
-        return SpringContext.getBean(SiteInformationService.class).getMatch("name", setting)
-                .map(SiteInformation::getValue)
-                .filter(value -> !org.apache.commons.validator.GenericValidator.isBlankOrNull(value)).orElse(fallback);
+        String configured = SpringContext.getBean(SiteInformationService.class).getMatch("name", setting)
+                .map(SiteInformation::getValue).orElse(null);
+        if (GenericValidator.isBlankOrNull(configured)) {
+            return fallback;
+        }
+        if (isReadableCharacterList(configured)) {
+            return configured;
+        }
+        LogEvent.logWarn(NameValidator.class.getSimpleName(), "allowedCharacters",
+                "site setting " + setting + " is not a readable list of characters, using " + fallback);
+        return fallback;
     }
 
     @Override
     public void refreshConfiguration() {
-        FIRST_NAME_REGEX = "(?iu)^[" + escapeRegexChars(charset("firstNameCharset", DEFAULT_NAME_CHARSET)) + "]*$";
-        LAST_NAME_REGEX = "(?iu)^[" + escapeRegexChars(charset("lastNameCharset", DEFAULT_NAME_CHARSET)) + "]*$";
-        FULL_NAME_REGEX = "(?iu)^[" + escapeRegexChars(charset("firstNameCharset", DEFAULT_NAME_CHARSET)) + "]*([ ]*["
-                + escapeRegexChars(charset("lastNameCharset", DEFAULT_NAME_CHARSET)) + "])?$";
-        USER_NAME_REGEX = "(?iu)^[" + escapeRegexChars(charset("userNameCharset", DEFAULT_USERNAME_CHARSET)) + "]*$";
+        String firstName = allowedCharacters(NameType.FIRST_NAME);
+        String lastName = allowedCharacters(NameType.LAST_NAME);
+        FIRST_NAME_REGEX = onlyThese(firstName);
+        LAST_NAME_REGEX = onlyThese(lastName);
+        FULL_NAME_REGEX = "(?iu)^[" + firstName + "]*([ ]*[" + lastName + "])?$";
+        USER_NAME_REGEX = onlyThese(allowedCharacters(NameType.USERNAME));
     }
 }

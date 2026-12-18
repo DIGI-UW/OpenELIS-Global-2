@@ -83,6 +83,13 @@ import org.springframework.web.bind.annotation.ResponseBody;
 @Controller
 @RequestMapping(value = "/rest/")
 public class DisplayListController extends BaseRestController {
+    /**
+     * The characters the site allows in a login name (site information
+     * userNameCharset, a regular-expression character class), as the server checks
+     * it on save, so the user form states and checks the same rule (OGC-1786).
+     */
+    static final String USER_NAME_CHARSET = "USER_NAME_CHARSET";
+
     @Value("${org.itech.login.saml:false}")
     private Boolean useSAML;
 
@@ -381,6 +388,7 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"));
         configs.put("FIRST_NAME_REGEX", FIRST_NAME_REGEX);
         configs.put("LAST_NAME_REGEX", LAST_NAME_REGEX);
+        configs.put(USER_NAME_CHARSET, NameValidator.allowedCharacters(NameType.USERNAME));
         configs.put(Property.USE_NEW_ADDRESS_HIERARCHY.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.USE_NEW_ADDRESS_HIERARCHY));
         configs.put(Property.PATIENT_NATIONAL_ID_REQUIRED.toString(),
