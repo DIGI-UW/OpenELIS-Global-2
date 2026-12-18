@@ -184,6 +184,13 @@ test that fails only in reverse order depends on another class and should seed
 its own data. Locally, `mvn test` and `mvn clean install` still run every test
 in one JVM, as before.
 
+Running `scripts/run-ci-checks.sh --job backend-tests` also summarizes JaCoCo
+instruction coverage by architectural layer (`controller`, `service`, `dao`,
+`valueholder`, `form`, `other`, `all`) via
+`.github/scripts/backend_layer_coverage.py` and saves the JaCoCo report under
+`--artifact-dir`. The same script summarizes merged shard coverage in
+`.github/workflows/backend.yml`.
+
 Run one shard locally:
 
 ```bash

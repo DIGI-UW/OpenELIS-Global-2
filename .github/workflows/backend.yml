@@ -207,6 +207,12 @@ jobs:
           path: target/surefire-reports/
           if-no-files-found: warn
 
+      - name: Summarize backend layer instruction coverage
+        run: |
+          if [[ -f target/site/jacoco/jacoco.csv ]]; then
+            python3 .github/scripts/backend_layer_coverage.py --csv target/site/jacoco/jacoco.csv --summary "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Generate JaCoCo Badge
         if: github.event_name == 'push'
         uses: cicirello/jacoco-badge-generator@v2
@@ -379,6 +385,9 @@ jobs:
           mvn -B dependency:get -Dartifact=org.jacoco:org.jacoco.cli:0.8.12:jar:nodeps -Dtransitive=false
           java -jar ~/.m2/repository/org/jacoco/org.jacoco.cli/0.8.12/org.jacoco.cli-0.8.12-nodeps.jar merge coverage/*/jacoco.exec --destfile target/jacoco.exec
           mvn -B jacoco:report
+
+      - name: Summarize backend layer instruction coverage
+        run: python3 .github/scripts/backend_layer_coverage.py --csv target/site/jacoco/jacoco.csv --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Generate JaCoCo Badge
         uses: cicirello/jacoco-badge-generator@v2
