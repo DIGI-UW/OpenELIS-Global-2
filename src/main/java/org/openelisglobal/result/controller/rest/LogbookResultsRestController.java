@@ -88,6 +88,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
+import org.springframework.validation.ObjectError;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -486,11 +487,12 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
 
         if (result.hasErrors()) {
             saveErrors(result);
+            return ResponseEntity.badRequest().body(validationErrorBody(result));
         }
 
         List<Result> checkPagedResults = new PagingUtility<Result>().getLoadedPages(request.getSession());
         List<Result> checkResults = (List<Result>) checkPagedResults.get(0);
-        if (checkResults.size() == 0) {
+        if (checkResults.size() == 0 && form.getTestResult() != null && !form.getTestResult().isEmpty()) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "LogbookResults()", "Attempted save of stale page.");
 
             List<TestResultItem> resultList = form.getTestResult();
@@ -503,10 +505,9 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             actionDataSet.filterModifiedItems(form.getTestResult());
 
             Errors errors = actionDataSet.validateModifiedItems();
-
-            if (true) {
-                saveErrors(errors);
-            }
+            saveErrors(errors);
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", MessageUtil.getMessage("error.results.staleSave")));
         }
 
         List<IResultUpdate> updaters = ResultUpdateRegister.getRegisteredUpdaters();
@@ -522,6 +523,7 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
 
         if (errors.hasErrors()) {
             saveErrors(errors);
+            return ResponseEntity.badRequest().body(validationErrorBody(errors));
         }
 
         rejectEqaRowsMissingAnalyst(tests);
@@ -667,6 +669,23 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             params.put("type", form.getType());
         }
         return ResponseEntity.ok(reflexMap);
+    }
+
+    private Map<String, Object> validationErrorBody(Errors errors) {
+        List<String> messages = new ArrayList<>();
+        for (ObjectError err : errors.getAllErrors()) {
+            String msg = err.getCode() == null ? null : MessageUtil.getMessage(err.getCode(), err.getArguments());
+            if (GenericValidator.isBlankOrNull(msg) || msg.equals(err.getCode())) {
+                msg = err.getDefaultMessage();
+            }
+            if (!GenericValidator.isBlankOrNull(msg)) {
+                messages.add(msg.trim());
+            }
+        }
+        Map<String, Object> body = new HashMap<>();
+        body.put("error", messages.isEmpty() ? "Validation failed" : String.join(" ", messages));
+        body.put("errors", messages);
+        return body;
     }
 
     /**
