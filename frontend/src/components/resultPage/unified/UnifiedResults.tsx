@@ -15,6 +15,7 @@ import {
   DatePickerInput,
   Grid,
   Heading,
+  Link,
   Loading,
   Pagination,
   Search,
@@ -94,6 +95,7 @@ import Avatar from "./Avatar";
 // @ts-ignore
 import PageBreadCrumb from "../../common/PageBreadCrumb";
 import EQABadge from "../../eqa/EQABadge";
+import { getMicrobiologyCaseUrl } from "../../microbiology/MicrobiologyRoutes";
 import NoPatientTag from "../../common/NoPatientTag";
 import config from "../../../config.json";
 import SearchPatientForm from "../../patient/SearchPatientForm";
@@ -160,6 +162,7 @@ interface WorklistRow extends ResultCellRow, PanelRow {
   nonconforming?: boolean;
   /** OGC-1200 FR-D3: the run this pending test's analyzer value waits in. */
   waitingRun?: WaitingRun | null;
+  microbiologyCaseId?: string | null;
   [key: string]: unknown;
 }
 
@@ -544,6 +547,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             ),
           blocksEntry(row.waitingRun),
           Boolean(row.waitingRun?.held),
+          Boolean(row.microbiologyCaseId),
         );
         if (unsaved[worklistRowKey(row)]) {
           states[worklistRowKey(row)] =
@@ -1109,6 +1113,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
               ),
             blocksEntry(waitingRun),
             Boolean(waitingRun?.held),
+            Boolean(row.microbiologyCaseId),
           );
         }
         return next;
@@ -2191,6 +2196,16 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                             <Tag type="cyan" size="sm">
                               <FormattedMessage id="label.results.referredOut" />
                             </Tag>
+                          )}
+                          {row.microbiologyCaseId && (
+                            <Link
+                              size="sm"
+                              href={getMicrobiologyCaseUrl(
+                                row.microbiologyCaseId,
+                              )}
+                            >
+                              <FormattedMessage id="label.results.resultedInMicrobiologyCase" />
+                            </Link>
                           )}
                           {row.waitingRun &&
                             (state === "WAITING" ||

@@ -148,7 +148,7 @@ public class SiteInformationMenuRestController extends BaseMenuController<SiteIn
             request.setAttribute(TITLE_KEY, "MenuStatementConfig.browse.title");
         } else if ("validationConfig".equals(domainName)) {
             dbDomainName = "validationConfig";
-            request.setAttribute(TITLE_KEY, "validationConfig.browse.title");
+            request.setAttribute(TITLE_KEY, "validationconfiguration.browse.title");
         }
 
         request.setAttribute("menuDefinition", "SiteInformationMenuDefinition");

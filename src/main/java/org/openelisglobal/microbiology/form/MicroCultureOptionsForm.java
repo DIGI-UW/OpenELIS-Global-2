@@ -13,7 +13,7 @@ public class MicroCultureOptionsForm {
     public List<String> gramStainSampleTypeIds;
 
     public record Source(String sampleItemId, String label, String sampleTypeId, String specimenType,
-            java.sql.Timestamp receivedAt) {
+            java.sql.Timestamp receivedAt, boolean receivedIsolate) {
     }
 
     public List<Medium> media;
