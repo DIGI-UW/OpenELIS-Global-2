@@ -860,9 +860,14 @@ public class MicroAstServiceImpl implements MicroAstService {
         for (MicroAstReading reading : reportChoices.latest(runId))
             reportChoices.select(selected.getIsolateId(), reading.getAntibioticId(), reading.getId(),
                     "Select validated attempt", performedBy);
+        List<String> notTested = reportChoices.dropNotTested(selected);
         synchronizeReportableRuns(selected.getIsolateId());
-        recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy,
-                "Reportable AST attempt selected", "{\"astRunId\":\"" + selected.getId() + "\"}");
+        String note = notTested.isEmpty() ? "Reportable AST attempt selected"
+                : "Reportable AST attempt selected; not tested: "
+                        + notTested.stream().map(this::agentName).collect(Collectors.joining(", "));
+        recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy, note,
+                "{\"astRunId\":\"" + selected.getId() + "\",\"notTestedAntibioticIds\":["
+                        + notTested.stream().map(id -> "\"" + id + "\"").collect(Collectors.joining(",")) + "]}");
         return selected;
     }
 

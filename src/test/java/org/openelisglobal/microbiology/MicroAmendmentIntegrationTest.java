@@ -253,6 +253,27 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void amendedReleaseWaitsWhenANewerValidatedRepeatMarksThePrintedAgentNotTested() {
+        FinalCase fixture = createFinalCase();
+        amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+        validatedAttempt(fixture, "repeat", (attemptRunId, agent) -> {
+            var notTested = astAction(fixture, "not-tested");
+            notTested.runId = attemptRunId;
+            notTested.antibioticId = agent;
+            notTested.reason = "CONTAMINATED";
+            astWorkspace.act(fixture.caseId(), notTested, fixture.userId(), false);
+        });
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId()));
+        assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", refused.getMessage());
+        List<String> newer = readinessService.getReadiness(fixture.caseId()).astNewerAttemptReadingIds;
+        reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), newer, List.of());
+        assertEquals(MicroReportVersionType.AMENDED.name(),
+                reportVersionService.getVersions(fixture.caseId()).getLast().getReleaseType());
+    }
+
+    @Test
     public void amendedReleaseAsksAgainWhenAnotherSessionValidatesANewerAttempt() {
         FinalCase fixture = createFinalCase();
         String originalReadingId = printedReadingId(fixture);
@@ -323,6 +344,16 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     private String validatedAttempt(FinalCase fixture, String attemptType) {
+        return validatedAttempt(fixture, attemptType, (attemptRunId, agent) -> {
+            var reading = astAction(fixture, "reading");
+            reading.runId = attemptRunId;
+            reading.antibioticId = agent;
+            reading.rawValue = new BigDecimal("64");
+            astWorkspace.act(fixture.caseId(), reading, fixture.userId(), false);
+        });
+    }
+
+    private String validatedAttempt(FinalCase fixture, String attemptType, BiConsumer<String, String> entry) {
         List<MicroAstRun> before = astService.getRunsForIsolate(fixture.isolateId());
         MicroAstRun original = before.getFirst();
         String agent = astService.getReadingsForRun(original.getId()).getFirst().getAntibioticId();
@@ -335,11 +366,7 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         String attemptRunId = astService.getRunsForIsolate(fixture.isolateId()).stream()
                 .filter(run -> before.stream().noneMatch(earlier -> earlier.getId().equals(run.getId()))).findFirst()
                 .orElseThrow().getId();
-        var reading = astAction(fixture, "reading");
-        reading.runId = attemptRunId;
-        reading.antibioticId = agent;
-        reading.rawValue = new BigDecimal("64");
-        astWorkspace.act(fixture.caseId(), reading, fixture.userId(), false);
+        entry.accept(attemptRunId, agent);
         var review = astAction(fixture, "review");
         review.runId = attemptRunId;
         astWorkspace.act(fixture.caseId(), review, fixture.userId(), true);
