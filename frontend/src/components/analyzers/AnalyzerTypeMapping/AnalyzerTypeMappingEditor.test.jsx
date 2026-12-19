@@ -1241,6 +1241,54 @@ describe("AnalyzerTypeMappingEditor", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks for the test of a record the profile ships with no code, and offers the catalog for it", async () => {
+    const shippedWithoutCode = {
+      sourceRowKey: "MGIT",
+      rawCode: "MGIT",
+      aliases: [],
+      testNameHint: "MGIT culture",
+      loinc: null,
+      unit: null,
+      resultType: "qualitative",
+      codings: [],
+      mappingState: "UNRESOLVED",
+      unresolvedReason: "NO_MATCH",
+      enabled: true,
+      testId: null,
+      selectedTest: null,
+      suggestedTest: null,
+      results: [],
+    };
+    const coded = {
+      ...shippedWithoutCode,
+      sourceRowKey: "FLU",
+      rawCode: "FLU",
+      testNameHint: "Influenza",
+      loinc: "92142-9",
+      codings: [{ system: "http://loinc.org", code: "92142-9" }],
+    };
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({ ...mapping, tests: [shippedWithoutCode, coded] }),
+    );
+    renderEditor();
+
+    const rows = await screen.findAllByTestId("analyzer-type-mapping-row");
+    const mgit = rows.find((row) => within(row).queryByText("MGIT"));
+    const flu = rows.find((row) => within(row).queryByText("FLU"));
+    expect(
+      within(mgit).getByText(
+        "Not mapped: the profile gives it no standard code. Choose the test in this lab that receives it.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(mgit).queryByText(/LOINC/)).not.toBeInTheDocument();
+    expect(within(mgit).getByRole("combobox")).toBeEnabled();
+    expect(
+      within(flu).getByText(
+        "Not mapped: no test in this lab's catalog carries its code.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("embedded in Verify, shows only the assays this instrument runs and reports its mapping", async () => {
     getAnalyzerMapping.mockImplementation((_id, callback) =>
       callback({
