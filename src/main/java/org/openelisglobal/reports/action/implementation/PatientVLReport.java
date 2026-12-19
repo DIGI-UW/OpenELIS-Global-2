@@ -3,8 +3,7 @@ package org.openelisglobal.reports.action.implementation;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
-import net.sf.jasperreports.engine.JRDataSource;
-import net.sf.jasperreports.engine.data.JRBeanCollectionDataSource;
+import java.util.Objects;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -56,12 +55,12 @@ public abstract class PatientVLReport extends RetroCIPatientReport {
     }
 
     @Override
-    public JRDataSource getReportDataSource() throws IllegalStateException {
-        if (!initialized) {
-            throw new IllegalStateException("initializeReport not called first");
-        }
-
-        return errorFound ? new JRBeanCollectionDataSource(errorMsgs) : new JRBeanCollectionDataSource(reportItems);
+    protected byte[] renderReport() {
+        return StudyVlResultsPdf.render(reportItems,
+                new StudyVlResultsPdf.Settings(Objects.toString(reportParameters.get("studyName"), ""),
+                        new StudyVlResultsPdf.Images(reportImage("VL_LaboRef.jpg"), reportImage("EXAMEN_VL.jpg"),
+                                reportImage("RESULTATS.jpg"), reportImage("INTERPRETATIONS.jpg"),
+                                reportImage("RefVal.jpg"))));
     }
 
     @Override
@@ -75,7 +74,8 @@ public abstract class PatientVLReport extends RetroCIPatientReport {
 
     protected void setTestInfo(VLReportData data) {
         boolean atLeastOneAnalysisNotValidated = false;
-        List<Analysis> analysisList = analysisService.getAnalysesBySampleId(reportSample.getId());
+        List<Analysis> analysisList = analysisService
+                .withoutReorderedCancellations(analysisService.getAnalysesBySampleId(reportSample.getId()));
         Timestamp lastReport = SpringContext.getBean(IReportTrackingService.class)
                 .getTimeOfLastNamedReport(reportSample, ReportTrackingService.ReportType.PATIENT, requestedReport);
         Boolean mayBeDuplicate = lastReport != null;
@@ -186,7 +186,7 @@ public abstract class PatientVLReport extends RetroCIPatientReport {
         data.setReceptiondate(DateUtil.convertTimestampToStringDateAndTime(reportSample.getReceivedTimestamp()));
         Timestamp collectionDate = reportSample.getCollectionDate();
 
-        if (collectionDate != null) {
+        if (collectionDate != null && reportPatient.getBirthDate() != null) {
             long collectionTime = collectionDate.getTime() - reportPatient.getBirthDate().getTime();
 
             if (collectionTime < THREE_YEARS) {

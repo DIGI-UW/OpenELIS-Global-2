@@ -3,14 +3,17 @@ package org.openelisglobal.config.task;
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.parser.DataFormatException;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
-import ca.uhn.fhir.rest.server.exceptions.UnprocessableEntityException;
+import ca.uhn.fhir.rest.server.exceptions.BaseServerResponseException;
+import ca.uhn.fhir.util.HapiExtensions;
 import jakarta.annotation.PostConstruct;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
+import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryRequestComponent;
@@ -71,18 +74,58 @@ public class RegisterFhirHooksTask {
         if (!fhirSubscriber.isPresent() || GenericValidator.isBlankOrNull(fhirSubscriber.get())) {
             return;
         }
-        if (!allowHTTP && fhirSubscriber.get().startsWith("http://")) {
-            fhirSubscriber = Optional.of("https://" + fhirSubscriber.get().substring("http://".length()));
+        // Registration and the scheduled exporter consume the same configured URL.
+        // Never rewrite it here: that would secure only the subscription path.
+        URI subscriber;
+        try {
+            subscriber = URI.create(fhirSubscriber.get());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("FHIR subscriber must be an absolute HTTPS URL");
         }
-
-        if (!(allowHTTP && fhirSubscriber.get().startsWith("http://"))
-                && !fhirSubscriber.get().startsWith("https://")) {
-            fhirSubscriber = Optional.of("https://" + fhirSubscriber.get());
+        boolean https = "https".equalsIgnoreCase(subscriber.getScheme());
+        boolean permittedHttp = Boolean.TRUE.equals(allowHTTP) && "http".equalsIgnoreCase(subscriber.getScheme());
+        if ((!https && !permittedHttp) || subscriber.getHost() == null || subscriber.getUserInfo() != null
+                || subscriber.getFragment() != null || subscriber.getQuery() != null) {
+            throw new IllegalArgumentException(
+                    "FHIR subscriber must be an absolute HTTPS URL without credentials, query or fragment. "
+                            + "HTTP requires org.openelisglobal.fhir.subscriber.allowHTTP=true for isolated testing.");
         }
         if (GenericValidator.isBlankOrNull(localFhirStorePath)) {
             return;
         }
 
+        try {
+            registerSubscriptions();
+        } catch (BaseServerResponseException | DataFormatException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "startTask",
+                    "the FHIR subscriptions for " + fhirSubscriber.get() + " could not be registered on the local FHIR"
+                            + " store " + localFhirStorePath + " (" + describe(e) + "). OpenELIS starts without them;"
+                            + " the scheduled export to the subscriber still runs. Restart once the store answers.");
+            LogEvent.logError(e);
+        }
+
+        DataExportTask dataExportTask = dataExportTaskService.getDAO().findByEndpoint(fhirSubscriber.get())
+                .orElse(new DataExportTask());
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Server-Name", ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName));
+        headers.put("Server-Code", ConfigurationProperties.getInstance().getPropertyValue(Property.SiteCode));
+
+        dataExportTask.setFhirResources(Arrays.asList(fhirSubscriptionResources).stream().map(ResourceType::fromCode)
+                .collect(Collectors.toList()));
+        dataExportTask.setHeaders(headers);
+        dataExportTask.setMaxDataExportInterval(backupInterval); // minutes
+        dataExportTask.setDataRequestAttemptTimeout(backupTimeout); // seconds // currently unused
+        dataExportTask.setEndpoint(fhirSubscriber.get());
+        dataExportTaskService.getDAO().save(dataExportTask);
+    }
+
+    /**
+     * Replaces this server's subscriptions on the local FHIR store. A store that
+     * answers an error or cannot be reached throws, and the caller logs it: the
+     * subscriptions are a push optimisation over the scheduled export, so they must
+     * never keep OpenELIS from starting.
+     */
+    private void registerSubscriptions() {
         IGenericClient fhirClient = fhirUtil.getFhirClient(localFhirStorePath);
 
         removeOldSubscription();
@@ -100,28 +143,16 @@ public class RegisterFhirHooksTask {
 
             subscriptionBundle.addEntry(bundleEntry);
         }
-        try {
-            Bundle returnedBundle = fhirClient.transaction().withBundle(subscriptionBundle).encodedJson().execute();
-            LogEvent.logDebug(this.getClass().getSimpleName(), "startTask", "subscription bundle returned:\n"
-                    + fhirContext.newJsonParser().encodeResourceToString(returnedBundle));
-        } catch (UnprocessableEntityException | DataFormatException e) {
-            LogEvent.logError("error while communicating subscription bundle to " + localFhirStorePath + " for "
-                    + fhirSubscriber.get(), e);
+        Bundle returnedBundle = fhirClient.transaction().withBundle(subscriptionBundle).encodedJson().execute();
+        LogEvent.logDebug(this.getClass().getSimpleName(), "registerSubscriptions",
+                "subscription bundle returned:\n" + fhirContext.newJsonParser().encodeResourceToString(returnedBundle));
+    }
+
+    private static String describe(RuntimeException e) {
+        if (e instanceof BaseServerResponseException && ((BaseServerResponseException) e).getStatusCode() > 0) {
+            return "HTTP " + ((BaseServerResponseException) e).getStatusCode() + ": " + e.getMessage();
         }
-
-        DataExportTask dataExportTask = dataExportTaskService.getDAO().findByEndpoint(fhirSubscriber.get())
-                .orElse(new DataExportTask());
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Server-Name", ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName));
-        headers.put("Server-Code", ConfigurationProperties.getInstance().getPropertyValue(Property.SiteCode));
-
-        dataExportTask.setFhirResources(Arrays.asList(fhirSubscriptionResources).stream().map(ResourceType::fromCode)
-                .collect(Collectors.toList()));
-        dataExportTask.setHeaders(headers);
-        dataExportTask.setMaxDataExportInterval(backupInterval); // minutes
-        dataExportTask.setDataRequestAttemptTimeout(backupTimeout); // seconds // currently unused
-        dataExportTask.setEndpoint(fhirSubscriber.get());
-        dataExportTaskService.getDAO().save(dataExportTask);
+        return e.getMessage();
     }
 
     private void removeOldSubscription() {
@@ -150,6 +181,16 @@ public class RegisterFhirHooksTask {
         return fhirSubscriptionIdPrefix + resourceType.toString();
     }
 
+    /**
+     * A rest-hook subscription forwarding every create and update of the resource
+     * type to the subscriber. The store sends the latest version without its
+     * version id: a PUT carrying the local version id reads as "update only if this
+     * is your current version", and the subscriber numbers its own history, so
+     * every update after the first was refused with 409 and only arrived with the
+     * next scheduled export (OGC-1239: a validated result stayed preliminary at the
+     * EMR until then). Taking the latest version also keeps a retried older version
+     * from overwriting a newer one.
+     */
     private Subscription createSubscriptionForResource(ResourceType resourceType) {
         Subscription subscription = new Subscription();
         subscription.setText(new Narrative().setStatus(NarrativeStatus.GENERATED).setDiv(new XhtmlNode(NodeType.Text)));
@@ -162,6 +203,8 @@ public class RegisterFhirHooksTask {
         channel.addHeader("Server-Name: " + ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName));
         channel.addHeader("Server-Code: " + ConfigurationProperties.getInstance().getPropertyValue(Property.SiteCode));
         channel.setPayload("application/fhir+json");
+        channel.addExtension(HapiExtensions.EXT_SUBSCRIPTION_RESTHOOK_STRIP_VERSION_IDS, new BooleanType(true));
+        channel.addExtension(HapiExtensions.EXT_SUBSCRIPTION_RESTHOOK_DELIVER_LATEST_VERSION, new BooleanType(true));
         subscription.setChannel(channel);
 
         subscription.setCriteria(createCriteriaString(resourceType));

@@ -1,4 +1,5 @@
 import { Page, expect } from "@playwright/test";
+import { chooseCarbonOption } from "./carbon-select";
 
 /** API context path — the JSESSIONID is scoped to the /api/OpenELIS-Global webapp. */
 const API_PREFIX = "/api/OpenELIS-Global";
@@ -113,7 +114,8 @@ export async function seedVectorPositivity(
 
   // 1. Order a Mosquito collection with both pathogen tests (creates analyses).
   await page.goto("/order/vector/enter");
-  await page.locator(".generate-link").click();
+  // New orders generate their number automatically. Do not request a second
+  // number while capturing the accession that the saved order will use.
   await expect(page.locator("#labNumber")).not.toHaveValue("", {
     timeout: 15_000,
   });
@@ -124,7 +126,7 @@ export async function seedVectorPositivity(
     .locator(".search-results tr", { hasText: siteCode })
     .getByRole("button", { name: "Select" })
     .click();
-  await page.locator("#sampleType-0").selectOption({ label: "Mosquito" });
+  await chooseCarbonOption(page.locator("#sampleType-0"), "Mosquito");
 
   // Order both pathogen tests. Filter the test list, then click the (Carbon
   // visually-hidden) checkbox via its label.
@@ -137,7 +139,7 @@ export async function seedVectorPositivity(
   await addRequestingOrganization(page, `E2E Positivity Org ${stamp}`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
-    page.getByText("Sample Order Entry has been saved successfully").first(),
+    page.getByText(/Order \S+ has been saved\./).first(),
   ).toBeVisible({ timeout: 20_000 });
 
   // 2. Identify the pool's specimens as Anopheles (CONFIRMED) — MIR is by species.
@@ -250,6 +252,51 @@ interface Lane {
 }
 
 /**
+ * The order endpoints parse dates with a locale-dependent DateFormat.SHORT
+ * (keyed off DEFAULT_DATE_LOCALE, or the JVM default locale when unset), not
+ * ISO. Rather than assume a locale, ask the server how it renders today and
+ * reorder any ISO date into that same field order: the server is the oracle.
+ *
+ * The server's today is matched against UTC's yesterday, today and tomorrow:
+ * a server ahead of UTC (Africa/Nairobi on the dev stack) is already on the
+ * next day from 21:00 UTC, so matching UTC's today alone found no day and sent
+ * day-first dates to a month-first server, refused with "Invalid date format".
+ * The formatter carries the server's today as `todayIso`, so an order dated
+ * today is dated by the server's calendar, not UTC's.
+ */
+export async function serverDateFormatter(
+  page: Page,
+): Promise<((iso: string) => string) & { todayIso: string }> {
+  const { currentDate = "" } = await apiGet<{ currentDate?: string }>(
+    page,
+    "/rest/SamplePatientEntry",
+  );
+  const sep = currentDate.includes("/") ? "/" : "-";
+  const srv = currentDate.split(sep);
+  const utcDay = (offset: number) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const todayIso =
+    [0, 1, -1]
+      .map(utcDay)
+      .find((iso) => iso.split("-").every((part) => srv.includes(part))) ??
+    utcDay(0);
+  const [ty, tm, td] = todayIso.split("-");
+  const at = { y: srv.indexOf(ty), m: srv.indexOf(tm), d: srv.indexOf(td) };
+  const format = (iso: string) => {
+    const [y, m, d] = iso.split("-");
+    if (at.y < 0 || at.m < 0 || at.d < 0 || at.m === at.d) {
+      return `${d}/${m}/${y}`; // server unreachable or today's day==month: day-first
+    }
+    const out: string[] = [];
+    out[at.d] = d;
+    out[at.m] = m;
+    out[at.y] = y;
+    return out.join(sep);
+  };
+  return Object.assign(format, { todayIso });
+}
+
+/**
  * Create a vector collection via the REST API — modeled on seed-tat-data's
  * createSampleOrder (same /rest/SamplePatientEntry endpoint + accession-gen).
  * A vector order is the clinical order minus the patient (orderEntryOnly:true,
@@ -277,33 +324,11 @@ export async function createVectorOrder(
     timeout: 15_000,
   });
 
-  // The order endpoints parse dates with a locale-dependent DateFormat.SHORT
-  // (keyed off DEFAULT_DATE_LOCALE, or the JVM default locale when unset), not
-  // ISO. Rather than assume a locale, ask the server how it renders today and
-  // reorder any ISO date into that same field order — the server is the oracle.
-  const { currentDate = "" } = await apiGet<{ currentDate?: string }>(
-    page,
-    "/rest/SamplePatientEntry",
-  );
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const tomorrowIso = new Date(Date.now() + 86_400_000)
+  const fmt = await serverDateFormatter(page);
+  const todayIso = fmt.todayIso;
+  const tomorrowIso = new Date(Date.parse(todayIso) + 86_400_000)
     .toISOString()
     .slice(0, 10);
-  const sep = currentDate.includes("/") ? "/" : "-";
-  const srv = currentDate.split(sep);
-  const [ty, tm, td] = todayIso.split("-");
-  const at = { y: srv.indexOf(ty), m: srv.indexOf(tm), d: srv.indexOf(td) };
-  const fmt = (iso: string) => {
-    const [y, m, d] = iso.split("-");
-    if (at.y < 0 || at.m < 0 || at.d < 0 || at.m === at.d) {
-      return `${d}/${m}/${y}`; // server unreachable or today's day==month: day-first
-    }
-    const out: string[] = [];
-    out[at.d] = d;
-    out[at.m] = m;
-    out[at.y] = y;
-    return out.join(sep);
-  };
 
   // Look up the Mosquito sample-type id + the orderable pathogen test id.
   const sampleTypes = await apiGet<Array<{ id: string; value: string }>>(
@@ -449,6 +474,7 @@ async function enterResult(
   const isNeg = (v: string) =>
     /^(not detected|negative)$/i.test((v || "").trim());
   for (const item of body.testResult ?? []) {
+    item.reportable = item.reportable === "N" ? false : true;
     const dict = (item.dictionaryResults ?? []) as Array<{
       id: string;
       value: string;
@@ -457,7 +483,6 @@ async function enterResult(
       ? dict.find((d) => isPos(d.value))
       : dict.find((d) => isNeg(d.value));
     if (!opt) continue;
-    item.reportable = item.reportable === "N" ? false : true;
     item.resultValue = opt.id;
     item.shadowResultValue = opt.id;
     item.isModified = true;

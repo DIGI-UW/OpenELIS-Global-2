@@ -1,5 +1,6 @@
 package org.openelisglobal.storage.controller;
 
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -10,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
+import java.util.Map;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -23,12 +26,25 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.junit4.SpringRunner;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Controller integration tests for Storage Location CRUD endpoints.
  */
 @RunWith(SpringRunner.class)
 public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTest {
+
+    // Matches CodeValidationServiceImpl: starts alphanumeric, at most 10 chars.
+    private static final String VALID_CODE = "^[A-Z0-9][A-Z0-9_-]{0,9}$";
+
+    private static ResultMatcher validGeneratedCode() {
+        return result -> {
+            String code = JsonPath.read(result.getResponse().getContentAsString(), "$.code");
+            assertTrue("generated code '" + code + "' must match " + VALID_CODE, code.matches(VALID_CODE));
+        };
+    }
 
     @Autowired
     private StorageLocationService storageLocationService;
@@ -56,6 +72,12 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
         usd.setSytemUserId(1);
         when(userRoleServiceMock.userInRole(anyString(), anyString())).thenReturn(true);
         executeDataSetWithStateManagement("testdata/storage-location-controller.xml");
+    }
+
+    @Test
+    public void testGetRoomById_WithNonNumericId_Returns400() throws Exception {
+        this.mockMvc.perform(get("/rest/storage/rooms/abc").sessionAttr("userSessionData", usd))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -95,6 +117,58 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
         // Act & Assert
         this.mockMvc.perform(delete("/rest/storage/racks/20000").contentType(MediaType.APPLICATION_JSON)
                 .sessionAttr("userSessionData", usd)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    @Transactional
+    public void testUpdateShelf_CodeUsedInAnotherDevice_IsAllowed() throws Exception {
+        String shelves = "/rest/storage/shelves";
+        createLocationWithCode(shelves, Map.of("label", "Shelf-X", "parentDeviceId", "20002"), "SHELF-X");
+        int shelfId = createLocationWithCode(shelves, Map.of("label", "Shelf-X", "parentDeviceId", "20003"), "SHELF-X");
+        String shelf = shelves + "/" + shelfId;
+
+        updateLocation(shelf, Map.of("label", "Edited shelf", "code", "SHELF-X")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.label").value("Edited shelf")).andExpect(jsonPath("$.code").value("SHELF-X"));
+        updateLocation(shelf, Map.of("label", "Edited shelf", "code", "SHELF-Y")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("SHELF-Y"));
+        updateLocation(shelf, Map.of("label", "Edited shelf", "code", "SHELF-X")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("SHELF-X")).andExpect(jsonPath("$.deviceId").value(20003));
+        updateLocation(shelf, Map.of("label", "Edited shelf", "code", "SHELF-B")).andExpect(status().isConflict());
+    }
+
+    @Test
+    @Transactional
+    public void testUpdateRack_CodeUsedInAnotherShelf_IsAllowed() throws Exception {
+        String racks = "/rest/storage/racks";
+        createLocationWithCode(racks, Map.of("label", "Rack-X", "code", "RACK-X", "parentShelfId", "20000"), "RACK-X");
+        int rackId = createLocationWithCode(racks,
+                Map.of("label", "Rack-X", "code", "RACK-X", "parentShelfId", "20001"), "RACK-X");
+        String rack = racks + "/" + rackId;
+
+        updateLocation(rack, Map.of("label", "Edited rack", "code", "RACK-X", "parentShelfId", "20001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.label").value("Edited rack"))
+                .andExpect(jsonPath("$.code").value("RACK-X"));
+        updateLocation(rack, Map.of("label", "Edited rack", "code", "RACK-Y", "parentShelfId", "20001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("RACK-Y"));
+        updateLocation(rack, Map.of("label", "Edited rack", "code", "RACK-X", "parentShelfId", "20001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("RACK-X"))
+                .andExpect(jsonPath("$.parentShelfId").value(20001));
+        updateLocation(rack, Map.of("label", "Edited rack", "code", "RACK-01", "parentShelfId", "20001"))
+                .andExpect(status().isConflict());
+    }
+
+    private int createLocationWithCode(String path, Map<String, String> fields, String expectedCode) throws Exception {
+        String response = mockMvc
+                .perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fields)).sessionAttr("userSessionData", usd))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.code").value(expectedCode)).andReturn()
+                .getResponse().getContentAsString();
+        return JsonPath.<Integer>read(response, "$.id");
+    }
+
+    private ResultActions updateLocation(String path, Map<String, String> fields) throws Exception {
+        return mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(fields)).sessionAttr("userSessionData", usd));
     }
 
     @Test
@@ -145,6 +219,39 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.ipAddress").value("192.168.1.100"))
                 .andExpect(jsonPath("$.port").value(502))
                 .andExpect(jsonPath("$.communicationProtocol").value("BACnet"));
+    }
+
+    @Test
+    public void testCreateRoom_WithLongNameAndNoCode_GeneratesCodeWithinLimit() throws Exception {
+        String roomJson = "{\"name\":\"Reagent Cold Room North\"}";
+
+        this.mockMvc
+                .perform(post("/rest/storage/rooms").contentType(MediaType.APPLICATION_JSON).content(roomJson)
+                        .sessionAttr("userSessionData", usd))
+                .andExpect(status().isCreated()).andExpect(validGeneratedCode());
+    }
+
+    @Test
+    public void testCreateRoom_WhenGeneratedCodeTaken_AddsSuffixWithinLimit() throws Exception {
+        this.mockMvc
+                .perform(post("/rest/storage/rooms").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Reagent Cold Room North\"}").sessionAttr("userSessionData", usd))
+                .andExpect(status().isCreated());
+
+        this.mockMvc
+                .perform(post("/rest/storage/rooms").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Reagent Cold Room South\"}").sessionAttr("userSessionData", usd))
+                .andExpect(status().isCreated()).andExpect(validGeneratedCode());
+    }
+
+    @Test
+    public void testCreateDevice_WithLongNameAndNoCode_GeneratesCodeWithinLimit() throws Exception {
+        String deviceJson = "{\"name\":\"Reagent Freezer Alpha\",\"type\":\"freezer\",\"parentRoomId\":20005}";
+
+        this.mockMvc
+                .perform(post("/rest/storage/devices").contentType(MediaType.APPLICATION_JSON).content(deviceJson)
+                        .sessionAttr("userSessionData", usd))
+                .andExpect(status().isCreated()).andExpect(validGeneratedCode());
     }
 
     @Test

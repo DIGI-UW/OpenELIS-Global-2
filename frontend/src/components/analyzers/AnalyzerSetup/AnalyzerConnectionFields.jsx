@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  Button,
   Checkbox,
   NumberInput,
   PasswordInput,
@@ -8,6 +9,7 @@ import {
   TextInput,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import isEqual from "lodash-es/isEqual";
 
 const hasMessage = (intl, id) =>
   Boolean(id) && Object.prototype.hasOwnProperty.call(intl.messages, id);
@@ -35,7 +37,7 @@ export const initializeConnectionValues = (fields = []) =>
   );
 
 const conditionIncludes = (expected, actual) =>
-  Array.isArray(expected) && expected.some((value) => value === actual);
+  Array.isArray(expected) && expected.some((value) => isEqual(value, actual));
 
 export const isConnectionFieldVisible = (
   field,
@@ -64,13 +66,16 @@ export const isConnectionFieldVisible = (
   const actual = values[condition.fieldKey];
   switch (condition.operator) {
     case "EQUALS":
-      return actual === condition.value;
+      return isEqual(actual, condition.value);
     case "NOT_EQUALS":
-      return actual !== condition.value;
+      return !isEqual(actual, condition.value);
     case "IN":
       return conditionIncludes(condition.value, actual);
     case "NOT_IN":
-      return !conditionIncludes(condition.value, actual);
+      return (
+        Array.isArray(condition.value) &&
+        !conditionIncludes(condition.value, actual)
+      );
     default:
       return false;
   }
@@ -89,6 +94,46 @@ const isMissing = (field, value, changedSecrets) => {
   return value === null || value === undefined || String(value).trim() === "";
 };
 
+const allowedRoots = (field) =>
+  Array.isArray(field.allowedRoots) ? field.allowedRoots : [];
+
+/** The path with "." and ".." resolved, or null when it is not absolute. */
+const absolutePath = (value) => {
+  if (!value.startsWith("/")) {
+    return null;
+  }
+  const parts = [];
+  value.split("/").forEach((part) => {
+    if (part === "..") {
+      parts.pop();
+    } else if (part !== "" && part !== ".") {
+      parts.push(part);
+    }
+  });
+  return `/${parts.join("/")}`;
+};
+
+// The Bridge decides with links resolved; this catches what can be told from
+// the text alone, so the step names the folders before a save is refused.
+const isOutsideAllowedRoots = (field, value) => {
+  const roots = allowedRoots(field);
+  const text = value === null || value === undefined ? "" : String(value);
+  if (roots.length === 0 || text.trim() === "") {
+    return false;
+  }
+  const path = absolutePath(text.trim());
+  return (
+    path === null ||
+    !roots.some((root) => {
+      const base = absolutePath(root);
+      return (
+        base !== null &&
+        (path === base || path.startsWith(base === "/" ? "/" : `${base}/`))
+      );
+    })
+  );
+};
+
 export const invalidConnectionFields = (
   fields = [],
   values = {},
@@ -97,7 +142,8 @@ export const invalidConnectionFields = (
   fields.filter(
     (field) =>
       isConnectionFieldVisible(field, values, fields) &&
-      isMissing(field, values[field.key], changedSecrets),
+      (isMissing(field, values[field.key], changedSecrets) ||
+        isOutsideAllowedRoots(field, values[field.key])),
   );
 
 export const serializeConnectionValues = (
@@ -123,21 +169,39 @@ export const serializeConnectionValues = (
         }
         return;
       }
-      serialized[field.key] = typeof value === "string" ? value.trim() : value;
+      serialized[field.key] =
+        typeof value === "string" && field.inputKind !== "SELECT"
+          ? value.trim()
+          : value;
     });
   return serialized;
 };
 
+const REQUIRED = "analyzer.connection.validation.required";
+
 const fieldError = (intl, field, value, submitAttempted, changedSecrets) => {
   if (submitAttempted && isMissing(field, value, changedSecrets)) {
-    return intl.formatMessage({
-      id: "analyzer.connection.validation.required",
-    });
+    return intl.formatMessage({ id: REQUIRED });
   }
-  const errorKey = field.validationErrors?.[0];
-  return errorKey
-    ? translated(intl, errorKey, "analyzer.connection.validation.invalid")
-    : null;
+  if (submitAttempted && isOutsideAllowedRoots(field, value)) {
+    return intl.formatMessage(
+      { id: "analyzer.connection.validation.outsideAllowedRoots" },
+      {
+        folders: intl.formatList(allowedRoots(field), { type: "disjunction" }),
+      },
+    );
+  }
+  // The Bridge judged the saved value. Whether the field is filled in is
+  // judged above from what is typed now, and an edited value has no verdict yet.
+  const errorKey = field.validationErrors?.find((key) => key !== REQUIRED);
+  const edited =
+    field.inputKind === "SECRET"
+      ? changedSecrets.has(field.key)
+      : !isEqual(value, initialValue(field));
+  if (!errorKey || edited) {
+    return null;
+  }
+  return translated(intl, errorKey, "analyzer.connection.validation.invalid");
 };
 
 const AnalyzerConnectionFields = ({
@@ -146,6 +210,7 @@ const AnalyzerConnectionFields = ({
   changedSecrets,
   submitAttempted,
   onChange,
+  suggestions = {},
 }) => {
   const intl = useIntl();
 
@@ -160,9 +225,19 @@ const AnalyzerConnectionFields = ({
             field.labelKey,
             "analyzer.connection.field.unavailable",
           );
-          const helperText = hasMessage(intl, field.helpTextKey)
-            ? intl.formatMessage({ id: field.helpTextKey })
-            : undefined;
+          const helperText =
+            allowedRoots(field).length > 0
+              ? intl.formatMessage(
+                  { id: "analyzer.connection.field.allowedRoots.help" },
+                  {
+                    folders: intl.formatList(allowedRoots(field), {
+                      type: "disjunction",
+                    }),
+                  },
+                )
+              : hasMessage(intl, field.helpTextKey)
+                ? intl.formatMessage({ id: field.helpTextKey })
+                : undefined;
           const error = fieldError(
             intl,
             field,
@@ -177,18 +252,27 @@ const AnalyzerConnectionFields = ({
           };
 
           if (field.inputKind === "SELECT") {
+            const choices = field.choices || [];
+            const selectedIndex = choices.findIndex((choice) =>
+              isEqual(choice.value, values[field.key]),
+            );
+            // DOM option values are strings; indexes preserve the profile's JSON
+            // values, including distinct choices such as false and "false".
             return (
               <Select
                 {...common}
                 key={field.key}
                 labelText={label}
                 helperText={helperText}
-                value={values[field.key] ?? ""}
-                onChange={(event) => onChange(field, event.target.value)}
+                value={selectedIndex < 0 ? "" : String(selectedIndex)}
+                onChange={(event) => {
+                  const choice = choices[Number(event.target.value)];
+                  if (event.target.value !== "" && choice) {
+                    onChange(field, choice.value);
+                  }
+                }}
               >
-                {(values[field.key] === "" ||
-                  values[field.key] === null ||
-                  values[field.key] === undefined) && (
+                {selectedIndex < 0 && (
                   <SelectItem
                     disabled
                     value=""
@@ -197,10 +281,10 @@ const AnalyzerConnectionFields = ({
                     })}
                   />
                 )}
-                {(field.choices || []).map((choice) => (
+                {choices.map((choice, index) => (
                   <SelectItem
-                    key={choice.value}
-                    value={choice.value}
+                    key={index}
+                    value={String(index)}
                     text={
                       hasMessage(intl, choice.labelKey)
                         ? intl.formatMessage({ id: choice.labelKey })
@@ -253,15 +337,39 @@ const AnalyzerConnectionFields = ({
             );
           }
 
+          const offered = suggestions[field.key] || [];
           return (
-            <TextInput
-              {...common}
-              key={field.key}
-              labelText={label}
-              helperText={helperText}
-              value={values[field.key] ?? ""}
-              onChange={(event) => onChange(field, event.target.value)}
-            />
+            <div key={field.key}>
+              <TextInput
+                {...common}
+                labelText={label}
+                helperText={helperText}
+                value={values[field.key] ?? ""}
+                onChange={(event) => onChange(field, event.target.value)}
+              />
+              {offered.length > 0 && (
+                <div
+                  className="analyzer-setup__connect-suggestions"
+                  data-testid={`analyzer-connection-${field.key}-received`}
+                >
+                  <span>
+                    {intl.formatMessage({
+                      id: "analyzer.connection.field.received",
+                    })}
+                  </span>
+                  {offered.map((value) => (
+                    <Button
+                      key={value}
+                      kind="ghost"
+                      size="sm"
+                      onClick={() => onChange(field, value)}
+                    >
+                      {value}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
           );
         })}
     </div>

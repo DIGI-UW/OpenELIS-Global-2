@@ -43,15 +43,23 @@ public class MicroReportReleaseRestController extends MicrobiologyRestController
     @PostMapping("/final")
     @PreAuthorize(MicrobiologyRestControllerSupport.SUPERVISOR_ACCESS)
     public ResponseEntity<MicroReportReleaseForm> releaseFinal(@PathVariable String caseId,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm body,
             HttpServletRequest httpRequest) {
-        return ResponseEntity.ok(toForm(releaseService.releaseFinal(caseId, authenticatedUserId(httpRequest))));
+        return ResponseEntity.ok(toForm(releaseService.releaseFinal(caseId, authenticatedUserId(httpRequest),
+                body == null ? java.util.List.of() : body.confirmedIncomingIds,
+                body == null ? java.util.List.of() : body.confirmedNewerReadingIds,
+                body == null ? java.util.List.of() : body.astNotPerformed)));
     }
 
     @PostMapping("/amended")
     @PreAuthorize(MicrobiologyRestControllerSupport.SUPERVISOR_ACCESS)
     public ResponseEntity<MicroReportReleaseForm> releaseAmended(@PathVariable String caseId,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm body,
             HttpServletRequest httpRequest) {
-        return ResponseEntity.ok(toForm(releaseService.releaseAmended(caseId, authenticatedUserId(httpRequest))));
+        return ResponseEntity.ok(toForm(releaseService.releaseAmended(caseId, authenticatedUserId(httpRequest),
+                body == null ? java.util.List.of() : body.confirmedIncomingIds,
+                body == null ? java.util.List.of() : body.confirmedNewerReadingIds,
+                body == null ? java.util.List.of() : body.astNotPerformed)));
     }
 
     private MicroReportReleaseForm toForm(MicroCase microCase) {
@@ -66,7 +74,8 @@ public class MicroReportReleaseRestController extends MicrobiologyRestController
 
     private MicroReportProjectionForm toProjectionForm(MicroReportProjectionResult projection) {
         MicroReportProjectionForm form = new MicroReportProjectionForm();
-        form.content = projection.getContent();
+        form.content = projection.structuredContent == null ? projection.getContent() : "";
+        form.report = projection.report;
         form.reportableContent = projection.hasReportableContent();
         form.mappingConfigured = projection.isMappingConfigured();
         form.projectedResultIds.addAll(projection.getProjectedResultIds());

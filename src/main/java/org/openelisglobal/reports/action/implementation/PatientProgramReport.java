@@ -72,9 +72,6 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
 
     protected PatientService patientService = SpringContext.getBean(PatientService.class);
 
-    private static final String configName = ConfigurationProperties.getInstance()
-            .getPropertyValue(Property.configurationName);
-
     protected SampleService sampleService = SpringContext.getBean(SampleService.class);
 
     protected SampleHumanService sampleHumanService = SpringContext.getBean(SampleHumanService.class);
@@ -190,7 +187,7 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
         errorFound = false;
         createReportParameters();
         innitializeSample(form);
-        analyses = analysisService.getAnalysesBySampleId(sample.getId());
+        analyses = analysisService.withoutReorderedCancellations(analysisService.getAnalysesBySampleId(sample.getId()));
         if (analyses != null) {
             if (!analyses.isEmpty()) {
                 currentAnalysis = analyses.get(0);
@@ -202,6 +199,16 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
         findContactInfo();
         findPatientInfo();
         createReportItems();
+        // OGC-686: the case-view family extends Report directly and never passes
+        // through PatientReport, so it records its own tests. Its report covers the
+        // whole sample, hence every analysis on it; the recorder filters to claimable
+        // statuses.
+        if (analyses != null) {
+            for (Analysis analysis : analyses) {
+                recordAccreditationCandidate(analysis, analysisService.getTest(analysis));
+            }
+        }
+        addAccreditationParameters();
     }
 
     protected void createReportItems() {
@@ -225,7 +232,7 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
         reportParameters.put("billingNumberLabel",
                 SpringContext.getBean(LocalizationService.class).getLocalizedValueById(ConfigurationProperties
                         .getInstance().getPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL)));
-        reportParameters.put("footerName", getFooterName());
+        reportParameters.put("footerName", cilnspFooterName());
         Optional<Image> labDirectorSignature = imageService.getImageBySiteInfoName("labDirectorSignature");
         reportParameters.put("useLabDirectorSignature", labDirectorSignature.isPresent());
         if (labDirectorSignature.isPresent()) {
@@ -241,14 +248,6 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
     }
 
     protected void createExtraReportParameters() {
-    }
-
-    private Object getFooterName() {
-        if (configName.equals("CI IPCI") || configName.equals("CI LNSP")) {
-            return "CILNSPFooter.jasper";
-        } else {
-            return "";
-        }
     }
 
     protected void initializeReportItems() {
@@ -490,7 +489,7 @@ public abstract class PatientProgramReport extends Report implements IReportCrea
                     }
                 } else {
                     ResultService resultResultService = SpringContext.getBean(ResultService.class);
-                    reportResult = resultResultService.getResultValue(result, true);
+                    reportResult = resultResultService.formatResultForDisplay(result, true);
                 }
             } else {
                 // If multiple results it can be a quantified result, multiple

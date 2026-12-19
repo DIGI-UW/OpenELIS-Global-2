@@ -1,9 +1,13 @@
 package org.openelisglobal.analyzerresults.service;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -17,17 +21,21 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.RecordStatus;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.valueholder.Note;
+import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultrun.service.ResultRunService;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.testanalyte.valueholder.TestAnalyte;
+import org.openelisglobal.testcalculated.action.util.TestCalculatedUtil;
 import org.openelisglobal.testreflex.action.util.TestReflexBean;
 import org.openelisglobal.testreflex.action.util.TestReflexUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +57,9 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
     private AnalysisService analysisService;
     @Autowired
     private ResultService resultService;
+    @Autowired
+    @Lazy
+    private ResultRunService resultRunService;
 
     AnalyzerResultsServiceImpl() {
         super(AnalyzerResults.class);
@@ -73,8 +84,8 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
 
     @Override
     @Transactional(readOnly = true)
-    public List<AnalyzerResults> findHeldResultValuesByProfile(String profileId, int profileRevision) {
-        return getBaseObjectDAO().findHeldResultValuesByProfile(profileId, profileRevision);
+    public List<AnalyzerResults> findHeldMappingResultsByAnalyzer(String analyzerId) {
+        return getBaseObjectDAO().findHeldMappingResultsByAnalyzer(analyzerId);
     }
 
     @Override
@@ -84,119 +95,204 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
     }
 
     /**
-     * Persists normalized Bridge results in the OpenELIS review queue. A matching
-     * held row advances in place once its local binding can resolve the same raw
-     * observation. Exact replays are ignored, while a genuinely changed observation
-     * remains linked for explicit review instead of silently replacing clinical
-     * data.
+     * Stage each distinct delivery. The importer owns replay prevention through
+     * durable receipts; similar results remain visible for explicit local review.
+     * Held recovery updates its retained row by ID, never by value or timestamp.
      */
     @Override
     @Transactional
     public void insertAnalyzerResults(List<AnalyzerResults> results, String sysUserId) {
         try {
             for (AnalyzerResults result : results) {
-                boolean duplicateByAccessionAndTestOnly = false;
-                List<AnalyzerResults> previousResults = baseObjectDAO.getDuplicateResultByAccessionAndTest(result);
-                AnalyzerResults previousResult = null;
-
-                AnalyzerResults heldResult = findMatchingHeldResult(previousResults, result);
-                if (heldResult != null && isActionable(result)) {
-                    result.setId(heldResult.getId());
-                    result.setLastupdated(heldResult.getLastupdated());
-                    result.setDuplicateAnalyzerResultId(null);
-                    result.setSysUserId(sysUserId);
-                    update(result);
-                    continue;
-                }
-
-                // Duplicate detection: skip insert if an existing staging entry matches.
-                // Match on timestamp (instrument date) OR result value (re-import of same
-                // data).
-                // This makes re-importing the same file idempotent while still staging
-                // genuinely new results (corrections with different values) for user review.
-                if (previousResults != null) {
-                    duplicateByAccessionAndTestOnly = true;
-                    for (AnalyzerResults foundResult : previousResults) {
-                        previousResult = foundResult;
-                        if (foundResult.getCompleteDate() != null
-                                && foundResult.getCompleteDate().equals(result.getCompleteDate())) {
-                            duplicateByAccessionAndTestOnly = false;
-                            break;
-                        }
-                        if (foundResult.getResult() != null && foundResult.getResult().equals(result.getResult())) {
-                            duplicateByAccessionAndTestOnly = false;
-                            break;
-                        }
-                    }
-                }
-
-                if (duplicateByAccessionAndTestOnly && previousResult != null) {
-                    result.setDuplicateAnalyzerResultId(previousResult.getId());
+                // A control material is reused across independent runs. Delivery receipts
+                // reject retransmissions; patient duplicate review must not suppress QC.
+                List<AnalyzerResults> previous = result.getIsControl() ? List.of()
+                        : baseObjectDAO.getDuplicateResultByAccessionAndTest(result);
+                AnalyzerResults prior = previous == null || previous.isEmpty() ? null : previous.get(0);
+                AnalyzerResults earlierReading = prior != null || result.getIsControl() ? null
+                        : earlierReadingOf(result);
+                if (prior != null) {
+                    result.setDuplicateAnalyzerResultId(prior.getId());
+                    result.setReadOnly(true);
+                } else if (earlierReading != null) {
+                    result.setDuplicateAnalyzerResultId(earlierReading.getId());
                     result.setReadOnly(true);
                 }
-
-                if (previousResults == null || duplicateByAccessionAndTestOnly) {
-                    result.setSysUserId(sysUserId);
-                    String id = insert(result);
-                    result.setId(id);
-
-                    if (duplicateByAccessionAndTestOnly && previousResult != null) {
-                        previousResult.setDuplicateAnalyzerResultId(id);
-                        previousResult.setSysUserId(sysUserId);
-                    }
-
-                    if (duplicateByAccessionAndTestOnly) {
-                        update(previousResult);
-                    }
+                result.setSysUserId(sysUserId);
+                String id = insert(result);
+                result.setId(id);
+                if (prior != null) {
+                    prior.setDuplicateAnalyzerResultId(id);
+                    prior.setSysUserId(sysUserId);
+                    update(prior);
                 }
             }
-
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in AnalyzerResult insertAnalyzerResult()", e);
         }
     }
 
-    private AnalyzerResults findMatchingHeldResult(List<AnalyzerResults> previousResults, AnalyzerResults incoming) {
-        if (previousResults == null) {
-            return null;
-        }
-        return previousResults.stream()
-                .filter(previous -> previous.isReadOnly()
-                        && !GenericValidator.isBlankOrNull(previous.getImportIssueReason())
-                        && sameText(previous.getSourceConnectionId(), incoming.getSourceConnectionId())
-                        && sameText(previous.getSourceProfileId(), incoming.getSourceProfileId())
-                        && Objects.equals(previous.getSourceProfileRevision(), incoming.getSourceProfileRevision())
-                        && sameText(previous.getRawTestCode(), incoming.getRawTestCode())
-                        && sameText(previous.getRawResultValue(), incoming.getRawResultValue()))
-                .findFirst().orElse(null);
-    }
-
-    private boolean isActionable(AnalyzerResults result) {
-        return !result.isReadOnly() && GenericValidator.isBlankOrNull(result.getImportIssueReason());
-    }
-
-    private boolean sameText(String left, String right) {
-        return !GenericValidator.isBlankOrNull(left) && left.equals(right);
+    /**
+     * Every way a value leaves staging (accepted, rejected, ignored, dismissed or
+     * remapped away) passes here, so the run it came in is told once.
+     */
+    @Override
+    @Transactional
+    public void delete(AnalyzerResults analyzerResult) {
+        Long runId = analyzerResult.getRunId();
+        super.delete(analyzerResult);
+        resultRunService.rowLeftStaging(runId, analyzerResult.getSysUserId());
     }
 
     @Override
     @Transactional
-    public void persistAnalyzerResults(List<AnalyzerResults> deletableAnalyzerResults,
+    public List<Result> persistAnalyzerResults(List<AnalyzerResults> deletableAnalyzerResults,
             List<SampleGrouping> sampleGroupList, String sysUserId) {
-        removeHandledResultsFromAnalyzerResults(deletableAnalyzerResults, sysUserId);
+        removeFromReview(deletableAnalyzerResults, sysUserId);
 
-        insertResults(sampleGroupList, sysUserId);
+        return insertResults(sampleGroupList, sysUserId);
     }
 
-    private void removeHandledResultsFromAnalyzerResults(List<AnalyzerResults> deletableAnalyzerResults,
-            String sysUserId) {
-        for (AnalyzerResults currentAnalyzerResult : deletableAnalyzerResults) {
-            delete(currentAnalyzerResult.getId(), sysUserId);
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isCopyOfAStagedReading(AnalyzerResults row) {
+        return isUnheldCopy(row) && otherReadingsOf(row).stream().anyMatch(other -> stagedBefore(other, row));
+    }
+
+    @Override
+    @Transactional
+    public void removeFromReview(List<AnalyzerResults> rows, String sysUserId) {
+        Set<String> handledIds = new HashSet<>();
+        rows.forEach(row -> handledIds.add(row.getId()));
+        List<AnalyzerResults> handled = new ArrayList<>();
+        for (AnalyzerResults row : rows) {
+            AnalyzerResults staged = get(row.getId());
+            staged.setSysUserId(sysUserId);
+            handled.add(staged);
+        }
+        Map<String, List<AnalyzerResults>> readings = new LinkedHashMap<>();
+        handled.stream().filter(row -> !row.getIsControl())
+                .forEach(row -> readings.computeIfAbsent(readingKeyOf(row), key -> new ArrayList<>()).add(row));
+        readings.values().forEach(reading -> settleReadingsAfter(reading, handledIds, sysUserId));
+        handled.forEach(this::delete);
+    }
+
+    /**
+     * OGC-1667: the readings of a test staged after a decided one leave review with
+     * it, message by message, oldest first. A message whose every value, with its
+     * units, is a value of the decided reading is that reading sent again and is
+     * removed. The first message with another value is a different reading: it is
+     * reviewed as a reading of its own, whole, and the messages after it wait on
+     * it. Completion times cannot tell them apart: many instruments and parts carry
+     * none, so the receipt time stands in.
+     */
+    private void settleReadingsAfter(List<AnalyzerResults> reading, Set<String> handledIds, String sysUserId) {
+        long decidedUpTo = reading.stream().mapToLong(AnalyzerResultsServiceImpl::idOf).max().orElse(0);
+        Map<String, List<AnalyzerResults>> laterByMessage = new LinkedHashMap<>();
+        otherReadingsOf(reading.get(0)).stream()
+                .filter(row -> !handledIds.contains(row.getId()) && isUnheldCopy(row) && idOf(row) > decidedUpTo)
+                .sorted(Comparator.comparing(AnalyzerResultsServiceImpl::idOf))
+                .forEach(row -> laterByMessage.computeIfAbsent(readingKeyOf(row), key -> new ArrayList<>()).add(row));
+        for (List<AnalyzerResults> later : laterByMessage.values()) {
+            later.forEach(row -> row.setSysUserId(sysUserId));
+            if (later.stream().allMatch(row -> reading.stream().anyMatch(decided -> sameValue(row, decided)))) {
+                later.forEach(row -> {
+                    handledIds.add(row.getId());
+                    delete(row);
+                });
+                continue;
+            }
+            later.forEach(row -> {
+                row.setReadOnly(false);
+                row.setDuplicateAnalyzerResultId(null);
+                update(row);
+            });
+            return;
         }
     }
 
-    private boolean insertResults(List<SampleGrouping> sampleGroupList, String sysUserId) {
+    /**
+     * The staged rows of the other readings of this row's test on its tube: every
+     * part of the other messages. A row of no known message has only the rows of
+     * its own part as readings, as it was staged.
+     */
+    private List<AnalyzerResults> otherReadingsOf(AnalyzerResults row) {
+        String message = messageOf(row);
+        if (message == null) {
+            List<AnalyzerResults> samePart = baseObjectDAO.getDuplicateResultByAccessionAndTest(row);
+            return samePart == null ? List.of()
+                    : samePart.stream().filter(other -> !other.getId().equals(row.getId())).toList();
+        }
+        return baseObjectDAO.getStagedRowsOfTest(row).stream().filter(other -> !message.equals(messageOf(other)))
+                .toList();
+    }
+
+    /**
+     * OGC-1667: the reading a row of a later message follows, while another message
+     * of its test on its tube is still staged: the main row of the latest such
+     * message, else its first row.
+     */
+    private AnalyzerResults earlierReadingOf(AnalyzerResults row) {
+        if (messageOf(row) == null) {
+            return null;
+        }
+        List<AnalyzerResults> others = otherReadingsOf(row);
+        if (others.isEmpty()) {
+            return null;
+        }
+        String latest = readingKeyOf(others.get(others.size() - 1));
+        List<AnalyzerResults> reading = others.stream().filter(other -> latest.equals(readingKeyOf(other))).toList();
+        return reading.stream().filter(other -> other.getComponentId() == null).findFirst().orElse(reading.get(0));
+    }
+
+    /**
+     * The message a staged row arrived in: its run, one per message; else the
+     * message the instrument sent it in. Null when neither is known.
+     */
+    private static String messageOf(AnalyzerResults row) {
+        if (row.getRunId() != null) {
+            return "run:" + row.getRunId();
+        }
+        if (GenericValidator.isBlankOrNull(row.getSourceConnectionId())
+                || GenericValidator.isBlankOrNull(row.getSourceMessageId())) {
+            return null;
+        }
+        return "message:" + row.getSourceConnectionId() + "|" + row.getSourceMessageId();
+    }
+
+    /** One reading: the rows of one message, or a row of no known message alone. */
+    private static String readingKeyOf(AnalyzerResults row) {
+        String message = messageOf(row);
+        return message == null ? "row:" + row.getId() : message;
+    }
+
+    private static boolean isUnheldCopy(AnalyzerResults row) {
+        return row != null && row.isReadOnly() && !row.getIsControl()
+                && GenericValidator.isBlankOrNull(row.getImportIssueReason());
+    }
+
+    /** The same part with the same instrument value and units. */
+    private static boolean sameValue(AnalyzerResults row, AnalyzerResults other) {
+        return Objects.equals(row.getComponentId(), other.getComponentId())
+                && Objects.equals(row.getRawSubIdentity(), other.getRawSubIdentity())
+                && Objects.equals(instrumentValue(row), instrumentValue(other))
+                && Objects.equals(row.getUnits(), other.getUnits());
+    }
+
+    private static String instrumentValue(AnalyzerResults row) {
+        return GenericValidator.isBlankOrNull(row.getRawResultValue()) ? row.getResult() : row.getRawResultValue();
+    }
+
+    private static boolean stagedBefore(AnalyzerResults earlier, AnalyzerResults later) {
+        return idOf(earlier) < idOf(later);
+    }
+
+    private static long idOf(AnalyzerResults row) {
+        return Long.parseLong(row.getId());
+    }
+
+    private List<Result> insertResults(List<SampleGrouping> sampleGroupList, String sysUserId) {
         for (SampleGrouping grouping : sampleGroupList) {
             if (grouping.addSample) {
                 // try {
@@ -210,6 +306,8 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
                 // saveErrors(errors);
                 // return false;
                 // }
+            } else if (grouping.storedSample != null) {
+                sampleService.updateAgainst(grouping.sample, grouping.storedSample);
             } else if (grouping.updateSample) {
                 sampleService.update(grouping.sample);
             }
@@ -242,7 +340,12 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
                     analysis.setSampleItem(grouping.sampleItem);
                     analysisService.insert(analysis);
                 } else {
-                    analysisService.update(analysis);
+                    Analysis storedAnalysis = grouping.storedAnalyses.remove(analysis.getId());
+                    if (storedAnalysis == null) {
+                        analysisService.update(analysis);
+                    } else {
+                        analysisService.updateAgainst(analysis, storedAnalysis);
+                    }
                 }
 
                 Result result = grouping.resultList.get(i);
@@ -251,22 +354,64 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
                     setAnalyte(result);
                     resultService.insert(result);
                 } else {
-                    resultService.update(result);
+                    Result storedResult = grouping.storedResults.remove(result.getId());
+                    if (storedResult == null) {
+                        resultService.update(result);
+                    } else {
+                        resultService.updateAgainst(result, storedResult);
+                    }
                 }
 
-                Note note = grouping.noteList.get(i);
-
-                if (note != null) {
-                    note.setReferenceId(result.getId());
-                    noteService.insert(note);
+                // The note was made for the analysis (its reference table), which has an id
+                // only now.
+                for (Note note : grouping.noteList.get(i)) {
+                    note.setReferenceId(analysis.getId());
+                    if (!alreadyOnAnalysis(note)) {
+                        noteService.insert(note);
+                    }
                 }
             }
         }
 
         TestReflexUtil testReflexUtil = new TestReflexUtil();
         testReflexUtil.addNewTestsToDBForReflexTests(convertGroupListToTestReflexBeans(sampleGroupList), sysUserId);
+        List<ResultSet> accepted = acceptedResultSets(sampleGroupList);
+        TestCalculatedUtil calculations = new TestCalculatedUtil();
+        calculations.addNewTestsToDBForCalculatedTests(accepted, sysUserId);
 
-        return true;
+        List<Result> recorded = new ArrayList<>();
+        accepted.forEach(resultSet -> recorded.add(resultSet.result));
+        recorded.addAll(calculations.getCalculatedResults());
+        return recorded;
+    }
+
+    private List<ResultSet> acceptedResultSets(List<SampleGrouping> sampleGroupList) {
+        List<ResultSet> resultSets = new ArrayList<>();
+        for (SampleGrouping sampleGroup : sampleGroupList) {
+            if (sampleGroup.accepted) {
+                for (Result result : sampleGroup.resultList) {
+                    resultSets.add(new ResultSet(result, null, null, sampleGroup.patient, sampleGroup.sample,
+                            sampleGroup.triggersToSelectedReflexesMap, false));
+                }
+            }
+        }
+        return resultSets;
+    }
+
+    /**
+     * An analysis carries a note once: each part of a result, and a rerun, may
+     * bring the same one. Compared as the note service's duplicate rule compares
+     * them.
+     */
+    private boolean alreadyOnAnalysis(Note note) {
+        return noteService.getNotesByNoteTypeRefIdRefTable(note).stream()
+                .anyMatch(existing -> sameNoteText(existing.getText(), note.getText())
+                        && sameNoteText(existing.getSubject(), note.getSubject()));
+    }
+
+    private static boolean sameNoteText(String one, String other) {
+        return Objects.equals(one == null ? null : one.trim().toLowerCase(),
+                other == null ? null : other.trim().toLowerCase());
     }
 
     private List<TestReflexBean> convertGroupListToTestReflexBeans(List<SampleGrouping> sampleGroupList) {

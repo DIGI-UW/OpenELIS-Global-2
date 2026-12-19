@@ -7,6 +7,7 @@ import { MemoryRouter, Route } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../../../languages/en.json";
+import french from "../../../../../languages/fr.json";
 import {
   getFromOpenElisServer,
   postToOpenElisServer,
@@ -19,9 +20,15 @@ import {
 } from "../../../../layout/Layout";
 import ConfigMenuDisplay from "../ConfigMenuDisplay";
 
+/**
+ * The settings save reads the whole answer, so a refusal can name its reason;
+ * tests answer it through postToOpenElisServer with a status and, for a
+ * refusal, the body.
+ */
 vi.mock("../../../../utils/Utils", async () => {
   const actual = await vi.importActual("../../../../utils/Utils");
   const getFromOpenElisServer = vi.fn();
+  const postToOpenElisServer = vi.fn();
   return {
     ...actual,
     getFromOpenElisServer,
@@ -35,7 +42,21 @@ vi.mock("../../../../utils/Utils", async () => {
           ),
         ),
     ),
-    postToOpenElisServer: vi.fn(),
+    postToOpenElisServer,
+    postToOpenElisServerFullResponse: vi.fn(
+      (
+        url: string,
+        body: string,
+        callback: (response: Response | undefined) => void,
+      ) =>
+        postToOpenElisServer(url, body, (status: number, answer?: unknown) =>
+          callback(
+            new Response(answer === undefined ? null : JSON.stringify(answer), {
+              status,
+            }),
+          ),
+        ),
+    ),
     postToOpenElisServerFormData: vi.fn(),
   };
 });
@@ -55,25 +76,26 @@ const config = (value: string) => ({
 describe("ConfigMenuDisplay", () => {
   let onServer: { value: string };
   let reloadConfiguration: ReturnType<typeof vi.fn>;
+  let addNotification: ReturnType<typeof vi.fn>;
 
-  const renderScreen = () =>
+  const renderScreen = (
+    content = <ConfigMenuDisplay id="admin.formEntryConfig" menuType={MENU} />,
+    locale = "en",
+    catalogue: Record<string, string> = messages,
+  ) =>
     render(
       <MemoryRouter>
-        <IntlProvider locale="en" messages={messages}>
+        <IntlProvider locale={locale} messages={catalogue}>
           <QueryClientProvider client={createQueryClient()}>
             <NotificationContext.Provider
               value={{
                 notificationVisible: false,
                 setNotificationVisible: vi.fn(),
-                addNotification: vi.fn(),
+                addNotification,
               }}
             >
               <ConfigurationContext.Provider value={{ reloadConfiguration }}>
-                <ConfigMenuDisplay
-                  id="admin.formEntryConfig"
-                  label="Non Conformity"
-                  menuType={MENU}
-                />
+                {content}
               </ConfigurationContext.Provider>
             </NotificationContext.Provider>
           </QueryClientProvider>
@@ -83,7 +105,7 @@ describe("ConfigMenuDisplay", () => {
 
   const openTheEditor = async () => {
     renderScreen();
-    const row = await screen.findByLabelText("selectRow");
+    const row = await screen.findByLabelText("Select this setting");
     fireEvent.click(row);
     await userEvent.click(screen.getByRole("button", { name: "Modify" }));
     return screen.findByRole("heading", { name: "Edit Record" });
@@ -92,6 +114,7 @@ describe("ConfigMenuDisplay", () => {
   beforeEach(() => {
     onServer = { value: "false" };
     reloadConfiguration = vi.fn();
+    addNotification = vi.fn();
     (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockReset();
     (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
       (url: string, callback: (r: unknown) => void) => {
@@ -105,10 +128,210 @@ describe("ConfigMenuDisplay", () => {
     (postToOpenElisServer as ReturnType<typeof vi.fn>).mockReset();
   });
 
+  it.each([false, true])(
+    "clears old state while a different menu loads (editor open: %s)",
+    async (openEditor) => {
+      let completeRead: ((response: unknown) => void) | undefined;
+      (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+        (url: string, callback: (response: unknown) => void) => {
+          if (url === `/rest/${MENU}`)
+            return callback({ menuList: [config("false")] });
+          if (url.startsWith(`/rest/${CONFIG}?ID=`))
+            return callback(config("false"));
+          if (url === "/rest/SiteInformationMenu") completeRead = callback;
+        },
+      );
+      function Switcher() {
+        const [menu, setMenu] = React.useState(MENU);
+        return (
+          <>
+            <button onClick={() => setMenu("SiteInformationMenu")}>
+              Switch menu
+            </button>
+            <ConfigMenuDisplay id="admin.formEntryConfig" menuType={menu} />
+          </>
+        );
+      }
+      renderScreen(<Switcher />);
+      fireEvent.click(await screen.findByLabelText("Select this setting"));
+      expect(screen.getByRole("button", { name: "Modify" })).toBeEnabled();
+
+      if (openEditor) {
+        await userEvent.click(screen.getByRole("button", { name: "Modify" }));
+        await screen.findByRole("heading", { name: "Edit Record" });
+      }
+      await userEvent.click(
+        screen.getByRole("button", { name: "Switch menu" }),
+      );
+      expect(
+        screen.queryByRole("heading", { name: "Edit Record" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText("Results only")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Modify" })).toBeDisabled();
+      await waitFor(() => expect(completeRead).toBeDefined());
+      await act(async () =>
+        completeRead?.({
+          menuList: [
+            { ...config("true"), id: "8", description: "24 hour clock" },
+          ],
+        }),
+      );
+      expect(await screen.findByText("24 hour clock")).toBeInTheDocument();
+      expect(screen.getByLabelText("Select this setting")).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "Modify" })).toBeDisabled();
+    },
+  );
+
   it("lists the configuration values", async () => {
     renderScreen();
 
     expect(await screen.findByText("Results only")).toBeInTheDocument();
+  });
+
+  it("shows a stored setting key under its translated name and description (OGC-1547)", async () => {
+    (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, callback: (r: unknown) => void) =>
+        callback(
+          url === `/rest/${MENU}`
+            ? {
+                menuList: [
+                  {
+                    ...config("{part}{n}"),
+                    id: "8",
+                    name: "pathology.identifier.blockFormat",
+                    description: "stored English text",
+                    valueType: "text",
+                  },
+                  config("false"),
+                ],
+              }
+            : undefined,
+        ),
+    );
+    renderScreen();
+
+    expect(
+      await screen.findByText("Pathology: block designation pattern"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Pattern for a block designation; {part} is the part, {n} the block number within it",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("pathology.identifier.blockFormat"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("resultsOnly")).toBeInTheDocument();
+    expect(screen.getByText("Results only")).toBeInTheDocument();
+  });
+
+  it("edits a stored setting key under its translated name and description", async () => {
+    const translated = {
+      ...config("false"),
+      name: "useMultiLevelValidation",
+      paramName: "useMultiLevelValidation",
+      description: "stored English text",
+    };
+    (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, callback: (r: unknown) => void) => {
+        if (url === `/rest/${MENU}`)
+          return callback({ menuList: [translated] });
+        if (url.startsWith(`/rest/${CONFIG}?ID=`)) return callback(translated);
+        return callback(undefined);
+      },
+    );
+
+    await openTheEditor();
+
+    expect(screen.getByText("Use the validation policy")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        messages["siteInformation.description.useMultiLevelValidation"],
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("stored English text")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["fr", "keeps the server's French", "Trier par ordre alphabétique", true],
+    [
+      "fr",
+      "prefers the catalogue to the server's English",
+      "Turning on",
+      false,
+    ],
+    ["en", "shows the catalogue English", "Turning on", false],
+  ])(
+    "edits an untranslated setting in %s: %s (OGC-556)",
+    async (locale, _, fromServer, translated) => {
+      const sorting = {
+        ...config("false"),
+        name: "sortQaEvents",
+        paramName: "sortQaEvents",
+        description: fromServer,
+        descriptionTranslated: translated,
+      };
+      (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+        (url: string, callback: (r: unknown) => void) => {
+          if (url === `/rest/${MENU}`)
+            return callback({ menuList: [{ ...sorting, description: "x" }] });
+          if (url.startsWith(`/rest/${CONFIG}?ID=`)) return callback(sorting);
+          return callback(undefined);
+        },
+      );
+      const catalogue =
+        locale === "fr" ? { ...messages, ...french } : { ...messages };
+      renderScreen(
+        <ConfigMenuDisplay id="admin.formEntryConfig" menuType={MENU} />,
+        locale,
+        catalogue,
+      );
+      const english = messages["siteInformation.description.sortQaEvents"];
+      expect(
+        await screen.findByRole("cell", { name: catalogue["false.label"] }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(
+        await screen.findByLabelText(
+          catalogue["admin.page.configuration.formEntryConfigMenu.selectRow"],
+        ),
+      );
+      await userEvent.click(
+        screen.getByRole("button", {
+          name: catalogue[
+            "admin.page.configuration.formEntryConfigMenu.button.modify"
+          ],
+        }),
+      );
+      await screen.findByRole("heading", {
+        name: catalogue[
+          "admin.page.configuration.formEntryConfigMenu.editRecord"
+        ],
+      });
+
+      const shown = translated ? fromServer : english;
+      const hidden = translated ? english : fromServer;
+      expect(screen.getByText(shown)).toBeInTheDocument();
+      expect(screen.queryByText(hidden)).not.toBeInTheDocument();
+    },
+  );
+
+  it("names the menu in its breadcrumb with its translated title", async () => {
+    const errors = vi.spyOn(console, "error");
+    renderScreen();
+    await screen.findByText("Results only");
+
+    const crumbs = screen
+      .getByRole("navigation", { name: /breadcrumb/i })
+      .querySelectorAll("li");
+    const current = crumbs[crumbs.length - 1];
+    expect(current).toHaveTextContent(messages["admin.formEntryConfig"]);
+    expect(
+      errors.mock.calls.some(([message]) =>
+        String(message).includes("MISSING_TRANSLATION"),
+      ),
+    ).toBe(false);
+    errors.mockRestore();
   });
 
   it("returns to the list showing the saved value", async () => {
@@ -130,8 +353,36 @@ describe("ConfigMenuDisplay", () => {
         screen.queryByRole("heading", { name: "Edit Record" }),
       ).not.toBeInTheDocument(),
     );
-    expect(await screen.findByText("true")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("cell", { name: "True" }),
+    ).toBeInTheDocument();
     expect(reloadConfiguration).toHaveBeenCalledOnce();
+  });
+
+  it("reopens a just saved setting with the saved value", async () => {
+    await openTheEditor();
+    await userEvent.click(screen.getByLabelText("True"));
+    (postToOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, body: string, callback: (status: number) => void) => {
+        onServer = { value: "true" };
+        callback(200);
+      },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByRole("cell", { name: "True" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Select this setting"));
+    await userEvent.click(screen.getByRole("button", { name: "Modify" }));
+    await screen.findByRole("heading", { name: "Edit Record" });
+
+    await waitFor(() => expect(screen.getByLabelText("True")).toBeChecked());
+    (postToOpenElisServer as ReturnType<typeof vi.fn>).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const [, body] = (postToOpenElisServer as ReturnType<typeof vi.fn>).mock
+      .calls[0];
+    expect(JSON.parse(body).value).toBe("true");
   });
 
   it("does not refresh runtime configuration when saving fails", async () => {
@@ -145,6 +396,63 @@ describe("ConfigMenuDisplay", () => {
     expect(
       screen.getByRole("heading", { name: "Edit Record" }),
     ).toBeInTheDocument();
+  });
+
+  /**
+   * OGC-1786: a refused save answered 200 and the page said Saved; it now
+   * answers 400 naming why, and the page shows that reason.
+   */
+  it("shows the reason the server gives for refusing a save", async () => {
+    await openTheEditor();
+    const reason =
+      'The allowed characters "z-a" can not be read. List the characters, write each range low to high (a-z, 0-9) and put a hyphen last, for example a-z0-9 ._@-';
+    (postToOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (
+        url: string,
+        body: string,
+        callback: (status: number, answer?: unknown) => void,
+      ) =>
+        callback(400, {
+          errorKey: "error.SiteInformation.charset.unreadable",
+          error: reason,
+        }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "error", message: reason }),
+      ),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Edit Record" }),
+    ).toBeInTheDocument();
+    expect(reloadConfiguration).not.toHaveBeenCalled();
+  });
+
+  it("shows the latest value when someone else changed the setting since it was opened", async () => {
+    await openTheEditor();
+    await waitFor(() => expect(screen.getByLabelText("False")).toBeChecked());
+    onServer = { value: "true" };
+    (postToOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, body: string, callback: (status: number) => void) =>
+        callback(409),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.getByLabelText("True")).toBeChecked());
+    expect(
+      screen.getByRole("heading", { name: "Edit Record" }),
+    ).toBeInTheDocument();
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message:
+          "This setting was changed by someone else since you opened it. The form now shows the latest value: check it and save again.",
+      }),
+    );
+    expect(reloadConfiguration).not.toHaveBeenCalled();
   });
 
   it("returns to the list when the edit is abandoned", async () => {
@@ -229,11 +537,14 @@ describe("ConfigMenuDisplay with an image row", () => {
     (postToOpenElisServer as ReturnType<typeof vi.fn>).mockReset();
   });
 
-  const renderImageMenu = () =>
-    render(
+  let queryClient: ReturnType<typeof createQueryClient>;
+
+  const renderImageMenu = () => {
+    queryClient = createQueryClient();
+    return render(
       <MemoryRouter>
         <IntlProvider locale="en" messages={messages}>
-          <QueryClientProvider client={createQueryClient()}>
+          <QueryClientProvider client={queryClient}>
             <NotificationContext.Provider
               value={{
                 notificationVisible: false,
@@ -243,7 +554,6 @@ describe("ConfigMenuDisplay with an image row", () => {
             >
               <ConfigMenuDisplay
                 id="admin.formEntryConfig"
-                label="Printed Report"
                 menuType={IMAGE_MENU}
               />
             </NotificationContext.Provider>
@@ -251,9 +561,12 @@ describe("ConfigMenuDisplay with an image row", () => {
         </IntlProvider>
       </MemoryRouter>,
     );
+  };
 
   const openTheTextEditor = async () => {
-    fireEvent.click((await screen.findAllByLabelText("selectRow"))[0]);
+    fireEvent.click(
+      (await screen.findAllByLabelText("Select this setting"))[0],
+    );
     await userEvent.click(screen.getByRole("button", { name: "Modify" }));
     await screen.findByRole("heading", { name: "Edit Record" });
     return document.getElementById("textInput") as HTMLInputElement;
@@ -264,9 +577,9 @@ describe("ConfigMenuDisplay with an image row", () => {
     await waitFor(() => expect(pendingImages.length).toBeGreaterThan(0));
     act(() => pendingImages.splice(0).forEach((deliver) => deliver()));
     await waitFor(() =>
-      expect(screen.getAllByLabelText("selectRow")).toHaveLength(2),
+      expect(screen.getAllByLabelText("Select this setting")).toHaveLength(2),
     );
-    fireEvent.click(screen.getAllByLabelText("selectRow")[1]);
+    fireEvent.click(screen.getAllByLabelText("Select this setting")[1]);
     await userEvent.click(screen.getByRole("button", { name: "Modify" }));
     await screen.findByRole("heading", { name: "Edit Record" });
     await waitFor(() => expect(pendingImages.length).toBeGreaterThan(0));
@@ -275,11 +588,11 @@ describe("ConfigMenuDisplay with an image row", () => {
 
   it("keeps a removal decision when the stored logo arrives late", async () => {
     await openTheImageEditor();
-    fireEvent.click(screen.getByLabelText("Remove Image"));
+    fireEvent.click(screen.getByLabelText("Remove image"));
     await act(async () =>
       pendingImages.splice(0).forEach((deliver) => deliver()),
     );
-    expect(screen.getByLabelText("Remove Image")).toBeChecked();
+    expect(screen.getByLabelText("Remove image")).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     const [, body] = (postToOpenElisServerFormData as ReturnType<typeof vi.fn>)
       .mock.calls[0];
@@ -325,28 +638,46 @@ describe("ConfigMenuDisplay with an image row", () => {
       ).not.toBeInTheDocument(),
     );
 
-    // Cycle two: the record is served from the cache while it rereads.
-    input = await openTheTextEditor();
+    // Cycle two: the cached record is out of date, so the editor waits for
+    // the reread instead of offering the value it replaced.
+    fireEvent.click(
+      (await screen.findAllByLabelText("Select this setting"))[0],
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Modify" }));
+    await waitFor(() => expect(pendingRereads.length).toBeGreaterThan(0));
+    expect(document.getElementById("textInput")).toBeNull();
+    await act(async () =>
+      pendingRereads.splice(0).forEach((deliver) => deliver()),
+    );
+    input = (await screen.findByDisplayValue("Dr B")) as HTMLInputElement;
+
+    // A later reread answering mid-edit leaves what is typed alone.
     await userEvent.clear(input);
     await userEvent.type(input, "Dr C");
-    expect(pendingRereads.length).toBeGreaterThan(0);
-    pendingRereads.forEach((deliver) => deliver());
+    onServerValue = "Dr D";
+    await act(async () => {
+      queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(pendingRereads.length).toBeGreaterThan(0));
+    await act(async () =>
+      pendingRereads.splice(0).forEach((deliver) => deliver()),
+    );
 
-    await waitFor(() => expect(input.isConnected).toBe(true));
+    expect(input.isConnected).toBe(true);
     expect(input.value).toBe("Dr C");
   });
 
   it("keeps what is typed after an image record was edited first", async () => {
     renderImageMenu();
-    await screen.findAllByLabelText("selectRow");
+    await screen.findAllByLabelText("Select this setting");
     // Wait for the image row to join the list so it can be selected.
     pendingImages.forEach((deliver) => deliver());
     await waitFor(() =>
-      expect(screen.getAllByLabelText("selectRow").length).toBe(2),
+      expect(screen.getAllByLabelText("Select this setting").length).toBe(2),
     );
 
     // Edit the image record, then abandon it.
-    fireEvent.click(screen.getAllByLabelText("selectRow")[1]);
+    fireEvent.click(screen.getAllByLabelText("Select this setting")[1]);
     await userEvent.click(screen.getByRole("button", { name: "Modify" }));
     await screen.findByRole("heading", { name: "Edit Record" });
     await userEvent.click(screen.getByRole("button", { name: "Exit" }));
@@ -379,7 +710,6 @@ describe("ConfigMenuDisplay with an image row", () => {
             >
               <ConfigMenuDisplay
                 id="admin.formEntryConfig"
-                label="Printed Report"
                 menuType={IMAGE_MENU}
               />
             </NotificationContext.Provider>
@@ -388,7 +718,9 @@ describe("ConfigMenuDisplay with an image row", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click((await screen.findAllByLabelText("selectRow"))[0]);
+    fireEvent.click(
+      (await screen.findAllByLabelText("Select this setting"))[0],
+    );
     await userEvent.click(screen.getByRole("button", { name: "Modify" }));
     await screen.findByRole("heading", { name: "Edit Record" });
 
@@ -420,11 +752,7 @@ describe("ConfigMenuDisplay behind a route", () => {
   const RouteHost = ({ useRenderProp }: { useRenderProp: boolean }) => {
     const [, setTick] = React.useState(0);
     const screenEl = (
-      <ConfigMenuDisplay
-        id="admin.formEntryConfig"
-        label="Non Conformity"
-        menuType={MENU}
-      />
+      <ConfigMenuDisplay id="admin.formEntryConfig" menuType={MENU} />
     );
     return (
       <MemoryRouter initialEntries={["/menu"]}>
@@ -467,7 +795,7 @@ describe("ConfigMenuDisplay behind a route", () => {
 
   const openTheEditorBehind = async (useRenderProp: boolean) => {
     render(<RouteHost useRenderProp={useRenderProp} />);
-    fireEvent.click(await screen.findByLabelText("selectRow"));
+    fireEvent.click(await screen.findByLabelText("Select this setting"));
     await userEvent.click(screen.getByRole("button", { name: "Modify" }));
     await screen.findByRole("heading", { name: "Edit Record" });
     await userEvent.click(screen.getByRole("button", { name: "notify" }));
@@ -487,5 +815,95 @@ describe("ConfigMenuDisplay behind a route", () => {
     expect(
       screen.queryByRole("heading", { name: "Edit Record" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * OGC-1364: on Result Configuration the validation policy replaces "validate
+ * all results" once "Use the validation policy" is on.
+ */
+describe("ConfigMenuDisplay on Result Configuration", () => {
+  const RESULT_MENU = "ResultConfigurationMenu";
+  const rows = [
+    {
+      id: "56",
+      name: "validate all results",
+      description: "all results should be validated even if normal",
+      value: "true",
+      valueType: "boolean",
+    },
+    {
+      id: "190",
+      name: "blockSelfValidation",
+      description: "Block self-validation",
+      value: "false",
+      valueType: "boolean",
+    },
+  ];
+
+  const renderResultMenu = (enabled: boolean) => {
+    (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockReset();
+    (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, callback: (r: unknown) => void) => {
+        if (url === `/rest/${RESULT_MENU}`) return callback({ menuList: rows });
+        if (url === "/rest/validation-policy/default")
+          return callback({
+            trigger: "ALL",
+            levels: 1,
+            levelRoles: [{ level: 1, roleId: 10, roleName: "Validation" }],
+            enabled,
+            maxLevels: 1,
+            blockSelfValidation: false,
+          });
+        return callback(undefined);
+      },
+    );
+    render(
+      <MemoryRouter>
+        <IntlProvider locale="en" messages={messages}>
+          <QueryClientProvider client={createQueryClient()}>
+            <NotificationContext.Provider
+              value={{
+                notificationVisible: false,
+                setNotificationVisible: vi.fn(),
+                addNotification: vi.fn(),
+              }}
+            >
+              <ConfigurationContext.Provider
+                value={{ reloadConfiguration: vi.fn() }}
+              >
+                <ConfigMenuDisplay
+                  id="sidenav.label.admin.formEntry.resultConfig"
+                  menuType={RESULT_MENU}
+                />
+              </ConfigurationContext.Provider>
+            </NotificationContext.Provider>
+          </QueryClientProvider>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+  };
+
+  it("keeps validate all results while the policy is off", async () => {
+    renderResultMenu(false);
+
+    expect(await screen.findByText("Validate all results")).toBeInTheDocument();
+    expect(screen.queryByTestId("validation-policy")).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("result-validation-settings"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Modify" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the policy in place of validate all results while it is on", async () => {
+    renderResultMenu(true);
+
+    expect(await screen.findByTestId("validation-policy")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Block validating your own results"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Validate all results")).not.toBeInTheDocument();
   });
 });

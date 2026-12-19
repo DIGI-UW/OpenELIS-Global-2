@@ -1,10 +1,4 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl, FormattedMessage } from "react-intl";
 import {
   Tile,
@@ -18,10 +12,48 @@ import {
   Tag,
   OperationalTag,
   InlineNotification,
+  OverflowMenu,
+  OverflowMenuItem,
 } from "@carbon/react";
 import { Checkmark } from "@carbon/icons-react";
 import { getFromOpenElisServer } from "../../../utils/Utils";
 import TestAssignmentModal from "./TestAssignmentModal";
+import TestedElsewhereFields from "./TestedElsewhereFields";
+import { sampleObject } from "../../OrderContext";
+import { currentLocalTime, todayLocalIso } from "../../dateUtils";
+import {
+  listTestedElsewhere,
+  markTestedElsewhere,
+  unmarkTestedElsewhere,
+} from "../../api/orderEntryCleanupApi";
+
+const compatibilityMapKey = (id, isPanel) =>
+  `${isPanel ? "panel" : "test"}-${id}`;
+
+/**
+ * The tests a panel runs on one sample type, read from that type's
+ * sample-type-tests answer (whose panels list only the member tests the type
+ * carries). Falls back to the panel's own test ids when the answer does not
+ * list the panel, keeping only the tests the type carries.
+ */
+export const panelTestsForType = (response, panel) => {
+  const typeTests = response?.tests || [];
+  const typePanel = (response?.panels || []).find(
+    (candidate) => String(candidate.id) === String(panel.id),
+  );
+  const ids = (typePanel?.testIds || panel.testIds || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const tests = [];
+  ids.forEach((id) => {
+    const test = typeTests.find((candidate) => String(candidate.id) === id);
+    if (test && !tests.some((added) => added.id === test.id)) {
+      tests.push({ id: test.id, name: test.name });
+    }
+  });
+  return { testIds: tests.map((test) => test.id).join(","), tests };
+};
 
 export const getAssignableSamplesOfType = (samples = [], sampleTypeId) =>
   samples
@@ -49,9 +81,98 @@ const RequestedTestsSection = ({
   removeTestFromSample: _removeTestFromSample,
   sampleTypes,
   isReadOnly,
+  labNumber = "",
+  referringSite = null,
 }) => {
   const intl = useIntl();
-  const componentMounted = useRef(true);
+
+  // FR-B20: tests whose result another laboratory reported, by test id.
+  const [testedElsewhere, setTestedElsewhere] = useState({});
+  const [testedElsewhereError, setTestedElsewhereError] = useState("");
+
+  useEffect(() => {
+    if (!labNumber) {
+      return undefined;
+    }
+    let active = true;
+    listTestedElsewhere(labNumber)
+      .then((marks) => {
+        if (!active) return;
+        const byTest = {};
+        (marks || []).forEach((mark) => {
+          byTest[String(mark.testId)] = mark;
+        });
+        setTestedElsewhere(byTest);
+      })
+      .catch(() => {
+        if (active) setTestedElsewhere({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [labNumber]);
+
+  const saveTestedElsewhere = useCallback(
+    (testId, changes) => {
+      const current = testedElsewhere[String(testId)] || {};
+      const next = { ...current, ...changes };
+      setTestedElsewhereError("");
+      markTestedElsewhere({
+        labNumber,
+        testId,
+        performingLabId: next.performingLabId,
+        reportedValue: next.reportedValue,
+      })
+        .then((saved) =>
+          setTestedElsewhere((previous) => ({
+            ...previous,
+            [String(testId)]: saved,
+          })),
+        )
+        .catch((error) =>
+          setTestedElsewhereError(
+            intl.formatMessage(
+              { id: "order.tests.testedElsewhere.saveFailed" },
+              { reason: error.message },
+            ),
+          ),
+        );
+    },
+    [intl, labNumber, testedElsewhere],
+  );
+
+  const markTest = useCallback(
+    (testId) =>
+      saveTestedElsewhere(testId, {
+        performingLabId: referringSite?.id || "",
+        performingLabName: referringSite?.name || "",
+        reportedValue: "",
+      }),
+    [referringSite, saveTestedElsewhere],
+  );
+
+  const unmarkTest = useCallback(
+    (testId) => {
+      setTestedElsewhereError("");
+      unmarkTestedElsewhere(labNumber, testId)
+        .then(() =>
+          setTestedElsewhere((previous) => {
+            const next = { ...previous };
+            delete next[String(testId)];
+            return next;
+          }),
+        )
+        .catch((error) =>
+          setTestedElsewhereError(
+            intl.formatMessage(
+              { id: "order.tests.testedElsewhere.saveFailed" },
+              { reason: error.message },
+            ),
+          ),
+        );
+    },
+    [intl, labNumber],
+  );
 
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -97,37 +218,47 @@ const RequestedTestsSection = ({
         .join(","),
     [requestedItems],
   );
+  const panelIds = useMemo(
+    () =>
+      requestedItems
+        .filter((item) => item.isPanel)
+        .map((panel) => panel.id)
+        .join(","),
+    [requestedItems],
+  );
+  const compatibilityKey = `${testIds}|${panelIds}`;
   const isLoadingCompatibility =
-    Boolean(testIds) && loadedCompatibilityIds !== testIds;
+    Boolean(testIds || panelIds) && loadedCompatibilityIds !== compatibilityKey;
 
-  // Fetch test-sample-type compatibility when tests change
   useEffect(() => {
-    componentMounted.current = true;
+    if (!testIds && !panelIds) return;
 
-    if (!testIds) return;
-
+    let current = true;
     getFromOpenElisServer(
-      `/rest/test-sample-types?testIds=${testIds}`,
+      `/rest/test-sample-types?testIds=${testIds}&panelIds=${panelIds}`,
       (response) => {
-        if (componentMounted.current && response?.tests) {
-          const map = {};
-          response.tests.forEach((t) => {
-            map[t.testId] = t.compatibleSampleTypes || [];
-          });
-          setTestSampleTypeMap(map);
-          setLoadedCompatibilityIds(testIds);
-        }
+        if (!current) return;
+        const map = {};
+        (response?.tests || []).forEach((t) => {
+          map[compatibilityMapKey(t.testId, false)] =
+            t.compatibleSampleTypes || [];
+        });
+        (response?.panels || []).forEach((p) => {
+          map[compatibilityMapKey(p.panelId, true)] =
+            p.compatibleSampleTypes || [];
+        });
+        setTestSampleTypeMap(map);
+        setLoadedCompatibilityIds(compatibilityKey);
       },
     );
 
     return () => {
-      componentMounted.current = false;
+      current = false;
     };
-  }, [testIds]);
+  }, [testIds, panelIds]);
 
-  // Get compatible sample types for a test
   const getCompatibleSampleTypes = useCallback(
-    (testId) => testSampleTypeMap[testId] || [],
+    (id, isPanel) => testSampleTypeMap[compatibilityMapKey(id, isPanel)] || [],
     [testSampleTypeMap],
   );
 
@@ -165,50 +296,70 @@ const RequestedTestsSection = ({
     [isReadOnly],
   );
 
-  // Handle modal assignment
-  const handleAssign = (sampleIndex, createNew) => {
+  const [assignError, setAssignError] = useState("");
+
+  /**
+   * Puts a requested test or panel on a sample. A panel goes on with the
+   * tests it runs on that sample type, the same tests the Enter step adds
+   * when the panel is ticked there; the panel alone orders nothing, so a
+   * panel whose tests cannot be found for the type is not placed and the
+   * user is told why.
+   */
+  const placeOnSample = (item, sampleType, sampleIndex, createNew, members) => {
+    const panel = item.isPanel
+      ? { id: item.id, name: item.name, testIds: members.testIds }
+      : null;
     if (createNew) {
-      // Create a new sample with this sample type and test
-      const newSample = {
-        index: samples.length,
-        sampleRejected: false,
-        rejectionReason: "",
-        sampleTypeId: selectedSampleType.id,
-        sampleTypeName: selectedSampleType.name,
-        sampleXML: null,
-        panels: selectedTest.isPanel
-          ? [{ id: selectedTest.id, name: selectedTest.name }]
-          : [],
-        tests: selectedTest.isPanel
-          ? []
-          : [{ id: selectedTest.id, name: selectedTest.name }],
-        requestReferralEnabled: false,
-        referralItems: [],
-        quantity: "",
-        quantityUnit: "mL",
-        collectionConditions: "",
-        collectionDate: "",
-        collectionTime: "",
-        collectorId: "",
-        receivedDate: "",
-        receivedTime: "",
-        receivedBy: "",
-        hasNCE: false,
-        nceId: "",
-      };
-      setSamples([...samples, newSample]);
+      setSamples((previous) => [
+        ...previous,
+        {
+          ...sampleObject,
+          index: previous.length,
+          sampleTypeId: sampleType.id,
+          sampleTypeName: sampleType.name,
+          receivedDate: todayLocalIso(),
+          receivedTime: currentLocalTime(),
+          panels: panel ? [panel] : [],
+          tests: panel ? members.tests : [{ id: item.id, name: item.name }],
+        },
+      ]);
+    } else if (panel) {
+      assignTestToSample(item.id, item.name, true, sampleIndex, {
+        panel,
+        tests: members.tests,
+      });
     } else {
-      // Add test to existing sample
-      assignTestToSample(
-        selectedTest.id,
-        selectedTest.name,
-        selectedTest.isPanel,
-        sampleIndex,
-      );
+      assignTestToSample(item.id, item.name, false, sampleIndex);
     }
+  };
+
+  const handleAssign = (sampleIndex, createNew) => {
+    const item = selectedTest;
+    const sampleType = selectedSampleType;
     setIsModalOpen(false);
     setSelectedTest(null);
     setSelectedSampleType(null);
+    setAssignError("");
+    if (!item.isPanel) {
+      placeOnSample(item, sampleType, sampleIndex, createNew);
+      return;
+    }
+    getFromOpenElisServer(
+      `/rest/sample-type-tests?sampleType=${sampleType.id}`,
+      (response) => {
+        const members = panelTestsForType(response, item);
+        if (members.tests.length === 0) {
+          setAssignError(
+            intl.formatMessage(
+              { id: "collect.assign.panelTestsUnavailable" },
+              { panel: item.name, sampleType: sampleType.name },
+            ),
+          );
+          return;
+        }
+        placeOnSample(item, sampleType, sampleIndex, createNew, members);
+      },
+    );
   };
 
   // Get existing samples of a specific sample type
@@ -240,6 +391,7 @@ const RequestedTestsSection = ({
           defaultMessage: "Sample Assignment(s)",
         }),
       },
+      { key: "actions", header: "" },
     ],
     [intl],
   );
@@ -248,8 +400,9 @@ const RequestedTestsSection = ({
   const rows = useMemo(
     () =>
       requestedItems.map((item) => {
-        const compatibleTypes = getCompatibleSampleTypes(item.id);
+        const compatibleTypes = getCompatibleSampleTypes(item.id, item.isPanel);
         const assignments = getSampleAssignments(item.id, item.isPanel);
+        const mark = item.isPanel ? null : testedElsewhere[String(item.id)];
 
         return {
           id: `${item.isPanel ? "panel" : "test"}-${item.id}`,
@@ -265,9 +418,38 @@ const RequestedTestsSection = ({
               </span>
               {item.isPanel && item.testIds && (
                 <span className="panel-test-count">
-                  ({item.testIds.split(",").length}{" "}
-                  <FormattedMessage id="label.tests" defaultMessage="tests" />)
+                  (
+                  <FormattedMessage
+                    id="collect.panel.testCount"
+                    values={{ count: item.testIds.split(",").length }}
+                  />
+                  )
                 </span>
+              )}
+              {mark && (
+                <Tag
+                  type="purple"
+                  size="sm"
+                  data-testid={`tested-elsewhere-tag-${item.id}`}
+                >
+                  {mark.performingLabName ? (
+                    <FormattedMessage
+                      id="order.tests.testedElsewhereAt"
+                      values={{ lab: mark.performingLabName }}
+                    />
+                  ) : (
+                    <FormattedMessage id="order.tests.tag.testedElsewhere" />
+                  )}
+                </Tag>
+              )}
+              {mark && (
+                <TestedElsewhereFields
+                  key={`${item.id}-${mark.performingLabId || ""}`}
+                  testId={item.id}
+                  mark={mark}
+                  onSave={(changes) => saveTestedElsewhere(item.id, changes)}
+                  disabled={isReadOnly}
+                />
               )}
             </div>
           ),
@@ -282,27 +464,20 @@ const RequestedTestsSection = ({
                     type="green"
                     size="sm"
                     className="sample-type-tag clickable"
-                    text={`+ ${st.name}${st.code ? ` (${st.code})` : ""}`}
+                    text={`+ ${st.name}`}
                     onClick={() => handleSampleTypeClick(item, st)}
                   />
                 ))
               ) : (
-                // If no compatibility data, show all sample types as options
-                sampleTypes.slice(0, 5).map((st) => (
-                  <OperationalTag
-                    key={st.id}
-                    type="green"
-                    size="sm"
-                    className="sample-type-tag clickable"
-                    text={`+ ${st.value}`}
-                    onClick={() =>
-                      handleSampleTypeClick(item, {
-                        id: st.id,
-                        name: st.value,
-                      })
-                    }
+                <span
+                  className="no-compatible-types"
+                  data-testid={`no-compatible-types-${item.id}`}
+                >
+                  <FormattedMessage
+                    id="collect.noCompatibleSampleTypes"
+                    defaultMessage="No sample type is set up for this test in the test catalog"
                   />
-                ))
+                </span>
               )}
             </div>
           ),
@@ -320,6 +495,17 @@ const RequestedTestsSection = ({
                     {a.sampleTypeName} (Sample {a.sampleIndex + 1})
                   </Tag>
                 ))
+              ) : mark ? (
+                <span className="tested-elsewhere-at">
+                  <FormattedMessage
+                    id="order.tests.testedElsewhereAt"
+                    values={{
+                      lab:
+                        mark.performingLabName ||
+                        intl.formatMessage({ id: "common.notRecorded" }),
+                    }}
+                  />
+                </span>
               ) : (
                 <span className="no-assignment">
                   <FormattedMessage
@@ -330,15 +516,50 @@ const RequestedTestsSection = ({
               )}
             </div>
           ),
+          actions:
+            !item.isPanel && labNumber && !isReadOnly ? (
+              <OverflowMenu
+                size="sm"
+                flipped
+                aria-label={intl.formatMessage({ id: "common.moreActions" })}
+                iconDescription={intl.formatMessage({
+                  id: "common.moreActions",
+                })}
+                data-testid={`test-row-actions-${item.id}`}
+              >
+                {mark ? (
+                  <OverflowMenuItem
+                    itemText={intl.formatMessage({
+                      id: "order.tests.action.unmarkTestedElsewhere",
+                    })}
+                    onClick={() => unmarkTest(item.id)}
+                  />
+                ) : (
+                  <OverflowMenuItem
+                    itemText={intl.formatMessage({
+                      id: "order.tests.action.markTestedElsewhere",
+                    })}
+                    onClick={() => markTest(item.id)}
+                  />
+                )}
+              </OverflowMenu>
+            ) : null,
         };
       }),
     [
       getCompatibleSampleTypes,
       getSampleAssignments,
       handleSampleTypeClick,
+      intl,
       isLoadingCompatibility,
+      isReadOnly,
+      labNumber,
+      markTest,
       requestedItems,
       sampleTypes,
+      saveTestedElsewhere,
+      testedElsewhere,
+      unmarkTest,
     ],
   );
 
@@ -382,6 +603,26 @@ const RequestedTestsSection = ({
         />
       </p>
 
+      {testedElsewhereError && (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          title=""
+          subtitle={testedElsewhereError}
+          onCloseButtonClick={() => setTestedElsewhereError("")}
+          data-testid="tested-elsewhere-error"
+        />
+      )}
+      {assignError && (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          title=""
+          subtitle={assignError}
+          onCloseButtonClick={() => setAssignError("")}
+          data-testid="assign-error"
+        />
+      )}
       <DataTable rows={rows} headers={headers} size="lg">
         {({ rows, headers, getTableProps, getHeaderProps, getRowProps }) => (
           <Table {...getTableProps()}>
@@ -406,38 +647,6 @@ const RequestedTestsSection = ({
           </Table>
         )}
       </DataTable>
-
-      {/* Example multi-sample assignment note */}
-      <div className="multi-sample-example">
-        <h6>
-          <FormattedMessage
-            id="collect.multiSampleExample.title"
-            defaultMessage="Example: Multi-Sample Assignment"
-          />
-        </h6>
-        <p>
-          <FormattedMessage
-            id="collect.multiSampleExample.description"
-            defaultMessage="A test or panel can be assigned to multiple samples. The 'Sample Assignment(s)' column reflects all assignments."
-          />
-        </p>
-        <div className="example-tags">
-          <Tag type="purple" size="sm">
-            <Checkmark size={12} /> Plasma (Sample 1)
-          </Tag>
-          <span className="plus-sign">+</span>
-          <Tag type="purple" size="sm">
-            <Checkmark size={12} /> Plasma (Sample 2)
-          </Tag>
-          <span className="equals-sign">=</span>
-          <span className="example-text">
-            <FormattedMessage
-              id="collect.multiSampleExample.result"
-              defaultMessage="same test on two separate Plasma draws"
-            />
-          </span>
-        </div>
-      </div>
 
       {/* Assignment Modal */}
       <TestAssignmentModal

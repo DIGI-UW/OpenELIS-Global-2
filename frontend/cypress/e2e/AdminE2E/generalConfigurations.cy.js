@@ -25,7 +25,7 @@ describe("General Configurations", function () {
         generalConfigurationsPage.validatePageTitle("Edit Record");
         generalConfigurationsPage.checkValue("False");
         generalConfigurationsPage.saveChanges();
-        generalConfigurationsPage.validateStatus("false");
+        generalConfigurationsPage.validateStatus("False");
 
         // Test True
         generalConfigurationsPage.validatePageTitle(title);
@@ -34,7 +34,7 @@ describe("General Configurations", function () {
         generalConfigurationsPage.validatePageTitle("Edit Record");
         generalConfigurationsPage.checkValue("True");
         generalConfigurationsPage.saveChanges();
-        generalConfigurationsPage.validateStatus("true");
+        generalConfigurationsPage.validateStatus("True");
       });
     });
   };
@@ -72,7 +72,19 @@ describe("General Configurations", function () {
   testToggleConfiguration("NonConformity", "NonConformity Configuration");
   testToggleConfiguration("WorkPlan", "WorkPlan Configuration");
   testToggleConfiguration("SiteInformation", "Site Information");
-  testToggleConfiguration("ResultEntity", "Result Entry Configuration");
+
+  describe("Result & Validation Configuration", () => {
+    it("shows the result settings grouped by purpose, without the table", () => {
+      generalConfigurationsPage = adminPage.goToResultEntityConfig();
+      generalConfigurationsPage.validatePageTitle(
+        "Result & Validation Configuration",
+      );
+      cy.get("[data-testid='settings-group-validation']").should("be.visible");
+      cy.get("[data-testid='settings-group-resultEntry']").should("be.visible");
+      cy.get("[data-cy='modify-Button']").should("not.exist");
+    });
+  });
+
   testToggleConfiguration("PatientEntity", "Patient Entry Configuration");
   testToggleConfiguration("OrderEntity", "Order Entry Configuration");
   testTypeConfiguration("PrintedReport", "Printed Report Configuration");

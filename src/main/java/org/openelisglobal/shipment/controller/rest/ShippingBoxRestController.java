@@ -28,6 +28,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/shipping-box")
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
 public class ShippingBoxRestController extends BaseRestController {
 
     @Autowired
@@ -223,6 +225,7 @@ public class ShippingBoxRestController extends BaseRestController {
      * Update the box label prefix
      */
     @PutMapping("/box-label-prefix")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public ResponseEntity<String> updateBoxLabelPrefix(@RequestBody String newPrefix, HttpServletRequest request) {
         try {
             if (newPrefix == null || newPrefix.trim().isEmpty()) {
@@ -251,6 +254,7 @@ public class ShippingBoxRestController extends BaseRestController {
      * Get the FHIR UUID and org ID of the Organization representing this site.
      */
     @GetMapping("/site-organization-uuid")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public ResponseEntity<?> getSiteOrganizationUuid() {
         SiteInformation siteInfo = siteInformationService.getSiteInformationByName("siteOrganizationFhirUuid");
         String fhirUuid = (siteInfo != null && siteInfo.getValue() != null) ? siteInfo.getValue() : "";
@@ -283,6 +287,7 @@ public class ShippingBoxRestController extends BaseRestController {
      * UUID and stores it. Used to filter incoming FHIR shipments.
      */
     @PutMapping("/site-organization-uuid")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public ResponseEntity<?> setSiteOrganizationUuid(@RequestBody String orgId, HttpServletRequest request) {
         try {
             String trimmed = orgId != null ? orgId.trim() : "";
@@ -327,6 +332,7 @@ public class ShippingBoxRestController extends BaseRestController {
      * Get all FHIR mapping configuration values.
      */
     @GetMapping("/fhir-mapping-config")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public ResponseEntity<?> getFhirMappingConfig() {
         var config = new java.util.HashMap<String, String>();
         config.put("containerTypeCode", getSiteInfoValue("fhirContainerTypeCode", "434711009"));
@@ -342,6 +348,7 @@ public class ShippingBoxRestController extends BaseRestController {
      * Update FHIR mapping configuration values.
      */
     @PutMapping("/fhir-mapping-config")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public ResponseEntity<?> setFhirMappingConfig(@RequestBody java.util.Map<String, String> configMap,
             HttpServletRequest request) {
         try {
@@ -758,12 +765,16 @@ public class ShippingBoxRestController extends BaseRestController {
         form.setCapacity(box.getCapacity());
         form.setActualSampleCount(box.getActualSampleCount());
         form.setNotes(box.getNotes());
+        form.setImportedContents(box.getImportedContents());
         form.setCreatedDate(box.getCreatedDate());
         form.setSentDate(box.getSentDate());
         form.setReceivedDate(box.getReceivedDate());
         form.setReconciledDate(box.getReconciledDate());
         form.setArchived(box.getArchived());
         form.setArchivedDate(box.getArchivedDate());
+        // An EQA box is packed by the provider workbench and must not be offered as a
+        // destination for patient samples, which the client can only know from here.
+        form.setEqaCycleId(box.getEqaCycleId());
         form.setInbound(box.getInbound());
         form.setOriginFacilityName(box.getOriginFacilityName());
 

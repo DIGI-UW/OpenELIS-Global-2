@@ -1,6 +1,7 @@
 package org.openelisglobal.vector.service;
 
 import java.util.List;
+import java.util.Optional;
 import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.vector.dao.VectorSamplingSiteDAO;
@@ -16,8 +17,32 @@ public class VectorSamplingSiteServiceImpl extends AuditableBaseObjectServiceImp
     @Autowired
     protected VectorSamplingSiteDAO baseObjectDAO;
 
+    @Autowired
+    private SamplingSiteOrganizationSync organizationSync;
+
     public VectorSamplingSiteServiceImpl() {
         super(VectorSamplingSite.class);
+    }
+
+    @Override
+    @Transactional
+    public Integer insert(VectorSamplingSite site) {
+        organizationSync.syncFromSite(site, site.getSysUserId());
+        return super.insert(site);
+    }
+
+    @Override
+    @Transactional
+    public VectorSamplingSite updateWithOrganization(VectorSamplingSite site) {
+        organizationSync.syncFromSite(site, site.getSysUserId());
+        return super.update(site);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<VectorSamplingSite> otherSiteHolding(Integer siteId, String code) {
+        VectorSamplingSite holder = getByCode(code);
+        return holder != null && !holder.getId().equals(siteId) ? Optional.of(holder) : Optional.empty();
     }
 
     @Override
@@ -50,6 +75,18 @@ public class VectorSamplingSiteServiceImpl extends AuditableBaseObjectServiceImp
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public VectorSamplingSite getByOrganizationId(Integer organizationId) {
+        return getBaseObjectDAO().getByOrganizationId(organizationId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<VectorSamplingSite> getByOrganizationIds(List<Integer> organizationIds) {
+        return getBaseObjectDAO().getByOrganizationIds(organizationIds);
+    }
+
+    @Override
     @Transactional
     public VectorSamplingSite patchUpdate(Integer id, VectorSamplingSite patch, String sysUserId) {
         VectorSamplingSite existing = getBaseObjectDAO().get(id)
@@ -72,6 +109,7 @@ public class VectorSamplingSiteServiceImpl extends AuditableBaseObjectServiceImp
         if (patch.getActive() != null)
             existing.setActive(patch.getActive());
         existing.setSysUserId(sysUserId);
+        organizationSync.syncFromSite(existing, sysUserId);
         return getBaseObjectDAO().update(existing);
     }
 }

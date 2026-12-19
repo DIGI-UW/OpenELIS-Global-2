@@ -13,6 +13,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer, Roles } from "../../utils/Utils";
 import "../../Style.css";
 import config from "../../../config.json";
+import { labNow } from "../../utils/labClock";
 
 const timeFrames = [
   {
@@ -33,12 +34,12 @@ const StatisticsReport = () => {
   const [selectedPriorities, setSelectedPriorities] = useState([]);
   const [selectedTimeFrames, setSelectedTimeFrames] = useState([]);
   const [selectedYear, setSelectedYear] = useState({
-    value: new Date().getFullYear(),
-    label: new Date().getFullYear(),
+    value: labNow().getFullYear(),
+    label: labNow().getFullYear(),
   });
 
-  const [loading, setLoading] = useState(false);
-  const [notificationVisible, setNotificationVisible] = useState(false);
+  const [, setLoading] = useState(false);
+  const [, setNotificationVisible] = useState(false);
 
   useEffect(() => {
     getFromOpenElisServer(
@@ -47,9 +48,12 @@ const StatisticsReport = () => {
         setLabUnits(fetchedTestSections);
       },
     );
-    getFromOpenElisServer("/rest/displayList/ORDER_PRIORITY", (fetchedPriorities) => {
-      setPriorities(fetchedPriorities);
-    });
+    getFromOpenElisServer(
+      "/rest/displayList/ORDER_PRIORITY",
+      (fetchedPriorities) => {
+        setPriorities(fetchedPriorities);
+      },
+    );
   }, []);
 
   const handleSubmit = () => {
@@ -102,20 +106,11 @@ const StatisticsReport = () => {
     setSelectedTimeFrames(isChecked ? timeFrames.map((frame) => frame.id) : []);
   };
 
-  const currentYear = new Date().getFullYear();
+  const currentYear = labNow().getFullYear();
   const years = Array.from({ length: currentYear - 2008 }, (_, index) => ({
     value: currentYear - index,
     label: (currentYear - index).toString(),
   }));
-
-  const breadcrumbs = [
-    { label: "home.label", link: "/" },
-    { label: "routine.reports", link: "/RoutineReports" },
-    {
-      label: "openreports.stat.aggregate",
-      link: "/RoutineReport?type=indicator&report=statisticsReport",
-    },
-  ];
 
   return (
     <>

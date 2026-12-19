@@ -4,21 +4,21 @@ import {
   Button,
   Tag,
   InlineLoading,
-  ActionableNotification,
+  InlineNotification,
 } from "@carbon/react";
 import { Edit } from "@carbon/icons-react";
 import { useHistory, useLocation } from "react-router-dom";
 import { FormattedMessage, useIntl } from "react-intl";
 import PageBreadCrumb from "../common/PageBreadCrumb";
-import OrderStepper, {
-  CLINICAL_ORDER_STEPS,
-  ENVIRONMENTAL_ORDER_STEPS,
-  VECTOR_ORDER_STEPS,
-} from "./OrderStepper";
+import OrderStepper, { stepsForPath } from "./OrderStepper";
 import OrderContextCard from "./OrderContextCard";
+import RangeNotAppliedWarning from "./RangeNotAppliedWarning";
 import BarcodeScannerBar from "./BarcodeScannerBar";
 import SaveNavigationButtons from "./SaveNavigationButtons";
+import MicroCasesOpened from "./MicroCasesOpened";
+import ToContinueChecklist from "./ToContinueChecklist";
 import { useOrderContext, SaveStatus } from "./OrderContext";
+import CancelTestReasonDialog from "./CancelTestReasonDialog";
 import "./order-workflow.scss";
 
 /**
@@ -35,9 +35,20 @@ import "./order-workflow.scss";
  * - Save navigation buttons (NAV-4)
  */
 
+/**
+ * The save state of an order that exists. An order the user has not saved yet
+ * has no save state to report: saying "Saved" on an untouched new form claims
+ * something that never happened, and saying "Unsaved changes" invents changes
+ * the user has not made. Both were reported as defects; the indicator is
+ * simply absent until there is a saved order or an edit to describe.
+ */
 const SaveStatusIndicator = () => {
   const intl = useIntl();
-  const { saveStatus, isDirty } = useOrderContext();
+  const { saveStatus, isDirty, labNumber, orderId } = useOrderContext();
+
+  if (!orderId && !labNumber && !isDirty && saveStatus !== SaveStatus.SAVING) {
+    return null;
+  }
 
   if (saveStatus === SaveStatus.SAVING) {
     return (
@@ -99,24 +110,29 @@ const SavedNextAction = ({ steps, activeStep }) => {
   ) {
     return null;
   }
+  const nextLabel = intl.formatMessage({ id: next.label });
   return (
-    <ActionableNotification
-      kind="success"
-      lowContrast
-      hideCloseButton
-      inline
-      className="order-saved-next-action"
-      title={intl.formatMessage(
-        { id: "order.saved.title", defaultMessage: "Order {labNumber} saved" },
-        { labNumber },
-      )}
-      subtitle={intl.formatMessage(
-        { id: "order.saved.next", defaultMessage: "Next: {step}" },
-        { step: intl.formatMessage({ id: next.label }) },
-      )}
-      actionButtonLabel={intl.formatMessage({ id: next.label })}
-      onActionButtonClick={() => history.push(next.path)}
-    />
+    <div className="order-saved-next-action">
+      <InlineNotification
+        kind="success"
+        lowContrast
+        hideCloseButton
+        title={intl.formatMessage(
+          {
+            id: "order.saved.title",
+            defaultMessage: "Order {labNumber} saved",
+          },
+          { labNumber },
+        )}
+        subtitle={intl.formatMessage(
+          { id: "order.saved.next", defaultMessage: "Next: {step}" },
+          { step: nextLabel },
+        )}
+      />
+      <Button kind="tertiary" size="sm" onClick={() => history.push(next.path)}>
+        {nextLabel}
+      </Button>
+    </div>
   );
 };
 
@@ -128,21 +144,33 @@ const OrderWorkflowLayout = ({
   canSave = true,
   onSave,
   onSaveAndNext,
+  onDiscard,
+  toContinue = [],
+  primaryLabelId,
+  secondaryAction,
   extraButtons,
   showSaveButtons = true,
 }) => {
+  const intl = useIntl();
   const location = useLocation();
-  const { isReadOnly, isEditMode, enableEditMode, labNumber, orderData } =
-    useOrderContext();
+  const history = useHistory();
+  const {
+    isReadOnly,
+    isEditMode,
+    enableEditMode,
+    labNumber,
+    orderData,
+    rangeNotApplied,
+    sampleCheckEnabled,
+    progress,
+    awaitingAddressedOrder,
+    addressedOrderMissing,
+  } = useOrderContext();
+  const currentLabNumber = labNumber || orderData?.sampleOrderItems?.labNo;
 
-  // Infer step set from URL prefix — no workflowType context read needed.
-  const steps = (() => {
-    const path = location.pathname;
-    if (path.startsWith("/order/vector")) return VECTOR_ORDER_STEPS;
-    if (path.startsWith("/order/environmental"))
-      return ENVIRONMENTAL_ORDER_STEPS;
-    return CLINICAL_ORDER_STEPS;
-  })();
+  // The steps this workflow shows; the clinical Sample check exists only while
+  // the laboratory's acceptance setting is not Off (FR-F1).
+  const steps = stepsForPath(location.pathname, sampleCheckEnabled);
 
   // Determine current step from URL if not provided
   const activeStep =
@@ -172,28 +200,54 @@ const OrderWorkflowLayout = ({
     },
   ];
 
-  const handleOrderLoaded = () => {
-    // Order loaded via barcode scan - context is already updated
+  /**
+   * An order scanned on a step becomes the order the address names, on the same
+   * step, so a refresh or a shared link opens the scanned order rather than the
+   * one the step was opened on (OGC-1239).
+   */
+  const handleOrderLoaded = (loaded) => {
+    if (!loaded?.labNumber) return;
+    history.replace({
+      pathname: location.pathname,
+      search: "?labNumber=" + encodeURIComponent(loaded.labNumber),
+    });
   };
 
-  const canEdit = isReadOnly && !isEditMode;
+  // A cancelled order opens read-only and stays that way (FR-A4).
+  const cancelled = progress?.status === "CANCELLED";
+  const canEdit = isReadOnly && !isEditMode && !cancelled;
+  const nextStep = steps[activeStep + 1];
+  const nextStepLabel = intl.formatMessage({
+    id: nextStep ? nextStep.label : "order.status.complete",
+  });
+  const toContinueCount = toContinue.length;
+  const currentStepNote =
+    progress?.status === "CANCELLED"
+      ? undefined
+      : toContinueCount > 0
+        ? intl.formatMessage(
+            { id: "order.step.toDo" },
+            { count: toContinueCount },
+          )
+        : intl.formatMessage({ id: "order.step.ready" });
 
   return (
     <>
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
+      <CancelTestReasonDialog />
       <Stack gap={5}>
         <div className="order-workflow-container">
           {/* Header with title, save status, and edit button */}
           <div className="workflow-header">
             <div className="workflow-title-section">
               {title && (
-                <h2 className="order-step-title">
+                <h1 className="order-step-title">
                   {typeof title === "string" ? (
                     <FormattedMessage id={title} />
                   ) : (
                     title
                   )}
-                </h2>
+                </h1>
               )}
               <SaveStatusIndicator />
             </div>
@@ -231,31 +285,89 @@ const OrderWorkflowLayout = ({
           <OrderStepper
             currentStep={activeStep}
             className="order-stepper-section"
+            currentStepNote={showSaveButtons ? currentStepNote : undefined}
           />
 
-          {/* Persistent Order Context Card */}
-          {(labNumber || orderData?.sampleOrderItems?.labNo) && (
-            <OrderContextCard className="order-context-section" />
+          {progress?.status === "CANCELLED" && (
+            <InlineNotification
+              kind="warning"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage({ id: "order.status.cancelled" })}
+              subtitle={intl.formatMessage(
+                { id: "order.cancelled.notice" },
+                { reason: progress.cancelReason || "" },
+              )}
+            />
           )}
+
+          {awaitingAddressedOrder && (
+            <InlineLoading
+              className="order-content-section"
+              description={intl.formatMessage(
+                { id: "order.loading.addressed" },
+                { labNumber: awaitingAddressedOrder },
+              )}
+            />
+          )}
+
+          {addressedOrderMissing && (
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              className="order-content-section"
+              title={intl.formatMessage({ id: "order.load.error" })}
+              subtitle={addressedOrderMissing}
+            />
+          )}
+
+          {/* Persistent Order Context Card */}
+          {!awaitingAddressedOrder &&
+            (labNumber || orderData?.sampleOrderItems?.labNo) && (
+              <OrderContextCard className="order-context-section" />
+            )}
+
+          {rangeNotApplied?.labNumber &&
+            rangeNotApplied.labNumber === currentLabNumber && (
+              <RangeNotAppliedWarning
+                tests={rangeNotApplied.tests}
+                labNumber={currentLabNumber}
+              />
+            )}
 
           <SavedNextAction steps={steps} activeStep={activeStep} />
 
-          {/* Main Content Area */}
-          <div
-            className={`order-content-section ${isReadOnly && !isEditMode ? "readonly-mode" : ""}`}
-          >
-            {children}
-          </div>
+          <MicroCasesOpened />
 
-          {/* Save Navigation Buttons - NAV-4 */}
-          {showSaveButtons && (
+          {/* Main Content Area */}
+          {!awaitingAddressedOrder && (
+            <div
+              className={`order-content-section ${isReadOnly && !isEditMode ? "readonly-mode" : ""}`}
+            >
+              {children}
+            </div>
+          )}
+
+          {/* To continue checklist (FR-A9) and the footer (FR-A1) */}
+          {showSaveButtons && !awaitingAddressedOrder && (
             <div className="order-navigation-section">
+              {!(isReadOnly && !isEditMode) && (
+                <ToContinueChecklist
+                  nextStep={nextStepLabel}
+                  items={toContinue}
+                />
+              )}
               <SaveNavigationButtons
                 currentStep={activeStep}
                 canProceed={canProceed}
                 canSave={canSave}
                 onSave={onSave}
                 onSaveAndNext={onSaveAndNext}
+                onDiscard={onDiscard}
+                toContinueCount={toContinueCount}
+                primaryLabelId={primaryLabelId}
+                secondaryAction={secondaryAction}
               />
               {extraButtons && (
                 <div className="order-extra-buttons">{extraButtons}</div>

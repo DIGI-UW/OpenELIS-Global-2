@@ -1,13 +1,17 @@
 package org.openelisglobal.labelpreset.service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.openelisglobal.barcode.util.LabelQuantityPolicy;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.labelpreset.dao.LabelPresetDAO;
 import org.openelisglobal.labelpreset.dao.OrderLabelRequestDAO;
 import org.openelisglobal.labelpreset.dao.TestLabelPresetLinkDAO;
 import org.openelisglobal.labelpreset.dto.OrderLabelPersistRequest;
+import org.openelisglobal.labelpreset.valueholder.LabelFieldKey;
 import org.openelisglobal.labelpreset.valueholder.LabelPreset;
 import org.openelisglobal.labelpreset.valueholder.LabelPresetField;
 import org.openelisglobal.labelpreset.valueholder.OrderLabelRequest;
@@ -25,8 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Persistence implementation (OGC-285 M5). Writes one
  * {@code order_label_request} row per chosen per-order preset cell and one per
  * chosen (sample, preset) cell, each carrying a frozen
- * {@link PresetSnapshotDto} built from the <em>current</em> preset + link
- * state.
+ * {@link PresetSnapshotDto}: the one it was first saved with, or, for a label
+ * new to the order, one built from the <em>current</em> preset + link state.
  *
  * <p>
  * {@code @Transactional} — joins the caller's order-save transaction.
@@ -63,6 +67,10 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
             throw new IllegalArgumentException("Cannot persist label requests: no Sample with id " + orderId);
         }
 
+        validateQuantities(payload);
+        Map<String, PresetSnapshotDto> savedSnapshots = savedSnapshots(orderId);
+        orderLabelRequestDAO.deleteByParentSampleId(orderId);
+
         Map<String, String> resolvedSampleIds = sampleIdMap == null ? Map.of() : sampleIdMap;
         Map<String, List<String>> testIdsByLocal = testIdsBySampleLocal == null ? Map.of() : testIdsBySampleLocal;
 
@@ -73,7 +81,10 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
                 continue;
             }
             LabelPreset preset = requirePreset(cell.getPresetId());
-            PresetSnapshotDto snapshot = buildSnapshot(preset, null);
+            PresetSnapshotDto snapshot = savedSnapshots.get(cellKey(null, preset.getId()));
+            if (snapshot == null) {
+                snapshot = buildSnapshot(preset, null);
+            }
             persisted.add(insertRow(parentSample, null, preset, qty, snapshot, sysUserId));
         }
 
@@ -81,12 +92,10 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
         for (OrderLabelPersistRequest.PersistSampleRow row : payload.getSampleRows()) {
             String localId = row.getSampleIdLocal();
             String sampleItemId = resolvedSampleIds.get(localId);
-            if (sampleItemId == null) {
-                // No persisted sample item for this local id — skip (cannot anchor the row).
-                continue;
-            }
-            SampleItem sampleItem = sampleItemService.get(sampleItemId);
+            SampleItem sampleItem = sampleItemId != null ? sampleItemService.get(sampleItemId)
+                    : existingSampleItemOfOrder(orderId, localId);
             if (sampleItem == null) {
+                // No persisted sample item for this local id — skip (cannot anchor the row).
                 continue;
             }
             List<String> testIds = testIdsByLocal.getOrDefault(localId, List.of());
@@ -96,13 +105,74 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
                     continue;
                 }
                 LabelPreset preset = requirePreset(cell.getPresetId());
-                TestLabelPresetLink sourceLink = resolveSourceLink(preset.getId(), testIds);
-                PresetSnapshotDto snapshot = buildSnapshot(preset, sourceLink);
+                PresetSnapshotDto snapshot = savedSnapshots.get(cellKey(sampleItem.getId(), preset.getId()));
+                if (snapshot == null) {
+                    snapshot = buildSnapshot(preset, resolveSourceLink(preset.getId(), testIds));
+                }
                 persisted.add(insertRow(parentSample, sampleItem, preset, qty, snapshot, sysUserId));
             }
         }
 
         return persisted;
+    }
+
+    @Override
+    public void validateQuantities(OrderLabelPersistRequest payload) {
+        if (payload == null) {
+            return;
+        }
+        long total = 0;
+        for (OrderLabelPersistRequest.PersistCell cell : payload.getOrderCells()) {
+            LabelQuantityPolicy.require(normalizeQty(cell.getQty()), 0);
+            total += normalizeQty(cell.getQty());
+            LabelQuantityPolicy.requireTotal(total);
+        }
+        for (OrderLabelPersistRequest.PersistSampleRow row : payload.getSampleRows()) {
+            for (OrderLabelPersistRequest.PersistCell cell : row.getCells()) {
+                LabelQuantityPolicy.require(normalizeQty(cell.getQty()), 0);
+                total += normalizeQty(cell.getQty());
+                LabelQuantityPolicy.requireTotal(total);
+            }
+        }
+    }
+
+    /**
+     * A client that already holds the saved sample items (Prepare Samples on a
+     * saved order) may key a row by the sample item's own id instead of a
+     * positional local id. Only an item of this order is accepted.
+     */
+    private SampleItem existingSampleItemOfOrder(String orderId, String candidateId) {
+        if (candidateId == null) {
+            return null;
+        }
+        String id = candidateId.startsWith("item-") ? candidateId.substring("item-".length()) : candidateId;
+        if (!id.matches("\\d+")) {
+            return null;
+        }
+        return sampleItemService.getSampleItemsBySampleId(orderId).stream().filter(item -> id.equals(item.getId()))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * The snapshots of the labels already saved on the order, by sample item and
+     * preset. A re-save keeps each one, so a preset edited after the order was
+     * saved never changes that order's labels (OGC-285 US5); only a label new to
+     * the order takes its preset as it is now.
+     */
+    private Map<String, PresetSnapshotDto> savedSnapshots(String orderId) {
+        Map<String, PresetSnapshotDto> snapshots = new HashMap<>();
+        for (OrderLabelRequest saved : orderLabelRequestDAO.listByParentSampleId(orderId)) {
+            PresetSnapshotDto snapshot = saved.getPresetSnapshot();
+            if (snapshot != null && snapshot.getPreset() != null && saved.getPreset() != null) {
+                String sampleItemId = saved.getSampleItem() == null ? null : saved.getSampleItem().getId();
+                snapshots.putIfAbsent(cellKey(sampleItemId, saved.getPreset().getId()), snapshot);
+            }
+        }
+        return snapshots;
+    }
+
+    private static String cellKey(String sampleItemId, Integer presetId) {
+        return sampleItemId + "|" + presetId;
     }
 
     private OrderLabelRequest insertRow(Sample parentSample, SampleItem sampleItem, LabelPreset preset, int qty,
@@ -178,7 +248,7 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
         for (LabelPresetField field : preset.getFields()) {
             PresetSnapshotDto.PresetSnapshotField snapField = new PresetSnapshotDto.PresetSnapshotField();
             snapField.setFieldKey(field.getFieldKey());
-            snapField.setFieldLabel(field.getFieldKey());
+            snapField.setFieldLabel(fieldLabel(field.getFieldKey()));
             snapField.setIsRequired(field.getIsRequired());
             snapField.setDisplayOrder(field.getDisplayOrder());
             fields.add(snapField);
@@ -195,6 +265,20 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
         }
 
         return snapshot;
+    }
+
+    /**
+     * The name a field prints under, frozen into the snapshot in the language of
+     * the person saving the order; an unknown key keeps its raw name so nothing is
+     * hidden.
+     */
+    static String fieldLabel(String fieldKey) {
+        LabelFieldKey key = LabelFieldKey.fromKey(fieldKey);
+        if (key == null) {
+            return fieldKey;
+        }
+        String label = MessageUtil.getMessage(key.getMessageKey());
+        return label == null || label.isBlank() ? fieldKey : label;
     }
 
     /**

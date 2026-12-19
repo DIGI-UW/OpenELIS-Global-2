@@ -37,6 +37,7 @@ import {
   Pagination,
 } from "@carbon/react";
 import { View } from "@carbon/icons-react";
+import { useHistory, useLocation } from "react-router-dom";
 import "./FreezerMonitoringDashboard.scss";
 import CorrectiveActions from "./CorrectiveActions";
 import HistoricalTrends from "./HistoricalTrends";
@@ -263,7 +264,7 @@ const normalizeAlert = (alert) => {
   let contextData = {};
   try {
     contextData = alert.contextData ? JSON.parse(alert.contextData) : {};
-  } catch (e) {
+  } catch {
     console.warn("Failed to parse alert contextData:", alert.contextData);
   }
 
@@ -319,7 +320,13 @@ function FreezerMonitoringDashboard({ intl }) {
   const [actionInFlight, setActionInFlight] = useState(null);
   const [selectedAlertId, setSelectedAlertId] = useState(null);
   const [showAlertDetail, setShowAlertDetail] = useState(false);
-  const [selectedTabIndex, setSelectedTabIndex] = useState(0);
+  // The sidebar links to /FreezerMonitoring?tab=0..4 and only the query string
+  // changes between them, so the URL, not local state, picks the tab.
+  const history = useHistory();
+  const location = useLocation();
+  const tabParam = Number(new URLSearchParams(location.search).get("tab"));
+  const selectedTabIndex =
+    Number.isInteger(tabParam) && tabParam >= 0 && tabParam <= 4 ? tabParam : 0;
   const [preselectedFreezerId, setPreselectedFreezerId] = useState(null);
   const [expandedRowIds, setExpandedRowIds] = useState({});
   const [currentPage, setCurrentPage] = useState(1);
@@ -501,6 +508,8 @@ function FreezerMonitoringDashboard({ intl }) {
     [handleAlertAction],
   );
 
+  // Keep for the Active Alerts Clear button introduced by PR #4008.
+  // eslint-disable-next-line no-unused-vars
   const handleResolveAlert = useCallback(
     (alertId) => handleAlertAction(alertId, "resolve"),
     [handleAlertAction],
@@ -600,7 +609,7 @@ function FreezerMonitoringDashboard({ intl }) {
               <Tabs
                 selectedIndex={selectedTabIndex}
                 onChange={({ selectedIndex }) => {
-                  setSelectedTabIndex(selectedIndex);
+                  history.push(`/FreezerMonitoring?tab=${selectedIndex}`);
                   // Clear preselected freezer when switching away from Historical Trends tab
                   if (selectedIndex !== 2) {
                     setPreselectedFreezerId(null);
@@ -1185,6 +1194,25 @@ function FreezerMonitoringDashboard({ intl }) {
                                                       })}
                                                     </Button>
                                                   )}
+                                                  <Button
+                                                    kind="danger--ghost"
+                                                    size="sm"
+                                                    disabled={
+                                                      actionInFlight ===
+                                                      alert.id
+                                                    }
+                                                    onClick={(e) => {
+                                                      e.stopPropagation();
+                                                      handleResolveAlert(
+                                                        alert.id,
+                                                      );
+                                                    }}
+                                                  >
+                                                    {intl.formatMessage({
+                                                      id: "coldStorage.dashboard.clear",
+                                                      defaultMessage: "Clear",
+                                                    })}
+                                                  </Button>
                                                 </div>
                                               </TableCell>
                                             </TableRow>

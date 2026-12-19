@@ -161,9 +161,9 @@ const TestCatalog = () => {
       description: <FormattedMessage id="description.uom" />,
     },
     {
-      id: "significantDigits",
-      field: intl.formatMessage({ id: "field.significantDigits" }),
-      description: <FormattedMessage id="description.significantDigits" />,
+      id: "reportingDecimalPlaces",
+      field: intl.formatMessage({ id: "field.reportingDecimalPlaces" }),
+      description: <FormattedMessage id="description.reportingDecimalPlaces" />,
     },
     {
       id: "selectValues",
@@ -256,9 +256,9 @@ const TestCatalog = () => {
         value: item.uom,
       },
       item.resultType == "N" && {
-        id: `${item.id}-significantDigits`,
-        field: intl.formatMessage({ id: "field.significantDigits" }),
-        value: item.significantDigits,
+        id: `${item.id}-reportingDecimalPlaces`,
+        field: intl.formatMessage({ id: "field.reportingDecimalPlaces" }),
+        value: item.reportingDecimalPlaces,
       },
       item.loinc && {
         id: `${item.id}-loinc`,
@@ -419,7 +419,11 @@ const TestCatalog = () => {
         {showGuide && (
           <>
             <hr />
-            <StructuredListWrapper ariaLabel="Structured list">
+            <StructuredListWrapper
+              ariaLabel={intl.formatMessage({
+                id: "label.testCatalog.view.fields",
+              })}
+            >
               <StructuredListHead>
                 <StructuredListRow head>
                   <StructuredListCell head>
@@ -449,7 +453,11 @@ const TestCatalog = () => {
             <br />
             <br />
             <Tabs>
-              <TabList aria-label="List of tabs">
+              <TabList
+                aria-label={intl.formatMessage({
+                  id: "label.testCatalog.view.sections",
+                })}
+              >
                 {selectedSections
                   .sort((a, b) => (a === "All" ? -1 : b === "All" ? 1 : 0))
                   .map((section) => (

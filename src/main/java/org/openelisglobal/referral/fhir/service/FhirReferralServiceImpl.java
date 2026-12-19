@@ -1,5 +1,6 @@
 package org.openelisglobal.referral.fhir.service;
 
+import ca.uhn.fhir.rest.client.exceptions.FhirClientConnectionException;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,6 +26,7 @@ import org.hl7.fhir.r4.model.Practitioner;
 import org.hl7.fhir.r4.model.Quantity;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Resource;
+import org.hl7.fhir.r4.model.ResourceType;
 import org.hl7.fhir.r4.model.ServiceRequest;
 import org.hl7.fhir.r4.model.ServiceRequest.ServiceRequestStatus;
 import org.hl7.fhir.r4.model.Specimen;
@@ -43,12 +45,14 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.registration.ValidationUpdateRegister;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
+import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
 import org.openelisglobal.dataexchange.fhir.exception.FhirPersistanceException;
 import org.openelisglobal.dataexchange.fhir.exception.FhirTransformationException;
 import org.openelisglobal.dataexchange.fhir.service.FhirApiWorkFlowServiceImpl.ReferralResultsImportObjects;
+import org.openelisglobal.dataexchange.fhir.service.FhirFacilityOrganizationService;
 import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.dataexchange.orderresult.OrderResponseWorker.Event;
@@ -59,6 +63,7 @@ import org.openelisglobal.note.valueholder.Note;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.provider.valueholder.Provider;
 import org.openelisglobal.referencetables.service.ReferenceTablesService;
+import org.openelisglobal.referral.service.ReferenceLabResultsServiceImpl;
 import org.openelisglobal.referral.service.ReferralResultService;
 import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.referral.service.ReferralSetService;
@@ -71,6 +76,7 @@ import org.openelisglobal.reports.valueholder.DocumentTrack;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.openelisglobal.resultvalidation.util.ResultValidationSaveService;
@@ -84,6 +90,7 @@ import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -118,6 +125,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     @Autowired
     private ResultService resultService;
     @Autowired
+    @Lazy
+    private ResultLimitService resultLimitService;
+    @Autowired
     private ResultValidationService resultValidationService;
     @Autowired
     private DictionaryService dictionaryService;
@@ -129,6 +139,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     private FhirConfig fhirConfig;
     @Autowired
     private AlertService alertService;
+    @Autowired
+    @Lazy
+    private FhirFacilityOrganizationService facilityOrganizationService;
 
     private final String RESULT_SUBJECT = "Result Note";
     private String RESULT_TABLE_ID;
@@ -182,9 +195,16 @@ public class FhirReferralServiceImpl implements FhirReferralService {
                 .get(referralOrganizationId);
         Organization fhirOrg = getFhirOrganization(referralOrganization);
         if (fhirOrg == null) {
-            LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
-                    "no fhir organization provided");
-            // organization doesn't exist as fhir organization, cannot refer automatically
+            if (StringUtils.isBlank(fhirConfig.getLocalFhirStorePath())) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
+                        "no FHIR store is configured: referral " + referral.getId() + " to "
+                                + referralOrganization.getOrganizationName() + " is saved but not sent electronically");
+            } else {
+                LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
+                        "no FHIR Organization for reference laboratory " + referralOrganization.getOrganizationName()
+                                + " (not in the FHIR store, or the store could not be reached): referral "
+                                + referral.getId() + " is saved but not sent electronically");
+            }
             return new Bundle();
         }
         Map<String, Resource> updateResources = new HashMap<>();
@@ -461,28 +481,76 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         resources.put(resource.getResourceType().name() + "/" + resource.getIdElement().getIdPart(), resource);
     }
 
+    /**
+     * The reference laboratory's FHIR Organization. It is resolved on the
+     * organization's own uuid first: the receiving lab polls for Tasks owned by
+     * that uuid, so a resource found by name alone, an older one created under some
+     * other id, would address the referral to a lab that is not listening
+     * (OGC-1188). When neither lookup finds it, it is created and read back.
+     *
+     * <p>
+     * Best-effort: a missing or unreachable Organization is answered with null, not
+     * an error, and the Task build tolerates a null owner. A create that failed
+     * because the store could not be reached is not followed by more lookups: they
+     * could only fail the same way, and against a store that does not answer each
+     * one waits for its timeout (OGC-1750). Any other failed create is still read
+     * back, as the store may hold the Organization after all: written before a
+     * gateway answered with an error, or created by a concurrent save.
+     */
     private Organization getFhirOrganization(org.openelisglobal.organization.valueholder.Organization organization) {
-        Optional<Organization> fhiOrganization = fhirPersistanceService
-                .getFhirOrganizationByName(organization.getOrganizationName());
+        Optional<Organization> fhiOrganization = organization.getFhirUuid() == null ? Optional.empty()
+                : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
+        if (fhiOrganization.isEmpty()) {
+            fhiOrganization = fhirPersistanceService.getFhirOrganizationByName(organization.getOrganizationName());
+        }
         if (fhiOrganization.isPresent()) {
             return fhiOrganization.get();
-        } else {
-            try {
-                Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
-                fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
-            } catch (FhirTransformationException e) {
-                // TODO Auto-generated catch block
-                e.printStackTrace();
-            } catch (FhirPersistanceException e) {
-                // TODO Auto-generated catch block
-                e.printStackTrace();
+        }
+        try {
+            Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
+            fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
+        } catch (FhirTransformationException e) {
+            LogEvent.logError(e.getMessage(), e);
+        } catch (FhirPersistanceException e) {
+            LogEvent.logError(e.getMessage(), e);
+            if (storeUnreachable(e)) {
+                return null;
             }
         }
 
-        // Best-effort: a missing/unreachable FHIR Organization degrades to a null
-        // owner reference rather than throwing — the Task/SR build tolerates a null
-        // org.
-        return fhirPersistanceService.getFhirOrganizationByName(organization.getOrganizationName()).orElse(null);
+        Optional<Organization> created = organization.getFhirUuid() == null ? Optional.empty()
+                : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
+        return created.orElseGet(() -> fhirPersistanceService
+                .getFhirOrganizationByName(organization.getOrganizationName()).orElse(null));
+    }
+
+    /**
+     * Whether a store call failed because the store could not be reached (refused,
+     * unknown host, timed out), which HAPI reports as a
+     * {@link FhirClientConnectionException}, rather than answered with an error.
+     */
+    private static boolean storeUnreachable(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof FhirClientConnectionException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * This laboratory's facility Organization: the reference lab reads it as the
+     * referring laboratory and addresses the results back to it.
+     */
+    private Reference referringLaboratory() {
+        try {
+            String facilityUuid = facilityOrganizationService.getFacilityUuid();
+            return facilityUuid == null ? null : new Reference(ResourceType.Organization + "/" + facilityUuid);
+        } catch (RuntimeException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "referringLaboratory",
+                    "this facility's Organization id is not available: " + e.getMessage());
+            return null;
+        }
     }
 
     public Task createReferralTask(Organization referralOrganization, Patient patient, ServiceRequest serviceRequest,
@@ -499,9 +567,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         if (requester.isPresent()) {
             task.setRequester(fhirTransformService.createReferenceFor(requester.get()));
         }
-        if (!fhirConfig.getRemoteStoreIdentifier().isEmpty()) {
-            task.setRestriction(new TaskRestrictionComponent()
-                    .setRecipient(Arrays.asList(new Reference(fhirConfig.getRemoteStoreIdentifier().get(0)))));
+        Reference referringLab = referringLaboratory();
+        if (referringLab != null) {
+            task.setRestriction(new TaskRestrictionComponent().setRecipient(Arrays.asList(referringLab)));
         }
         task.setAuthoredOn(new Date());
         task.setStatus(TaskStatus.REQUESTED);
@@ -632,13 +700,25 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         try {
             String testCode = analysis.getTest() != null ? analysis.getTest().getId() : "";
             String value = result.getValue() == null ? "" : result.getValue();
-            String range = observation.hasReferenceRange() && observation.getReferenceRangeFirstRep().hasText()
-                    ? observation.getReferenceRangeFirstRep().getText()
-                    : "";
-            String deepLink = "/result?analysisId=" + analysis.getId();
-            String json = "{\"analysisId\":\"" + analysis.getId() + "\",\"testCode\":" + jsonStr(testCode)
-                    + ",\"value\":" + jsonStr(value) + ",\"range\":" + jsonStr(range) + ",\"deepLink\":"
-                    + jsonStr(deepLink) + "}";
+            // A range is usually sent as structured low/high with no text, so reading
+            // text alone reported the value as critical without saying critical
+            // against what. Same rendering as the result card on the dashboard.
+            String range = "";
+            if (observation.hasReferenceRange()) {
+                String rendered = ReferenceLabResultsServiceImpl
+                        .referenceRangeText(observation.getReferenceRangeFirstRep());
+                range = rendered == null ? "" : rendered;
+            }
+            // Without the patient, acting on a critical result needs a second lookup.
+            org.openelisglobal.patient.valueholder.Patient patient = analysis.getSampleItem() == null ? null
+                    : sampleHumanService.getPatientForSample(analysis.getSampleItem().getSample());
+            String patientId = patient == null ? "" : patient.getId();
+            String accessionNumber = analysis.getSampleItem() == null ? ""
+                    : analysis.getSampleItem().getSample().getAccessionNumber();
+            String deepLink = "/Results?accessionNumber=" + accessionNumber;
+            String json = "{\"analysisId\":\"" + analysis.getId() + "\",\"patientId\":" + jsonStr(patientId)
+                    + ",\"testCode\":" + jsonStr(testCode) + ",\"value\":" + jsonStr(value) + ",\"range\":"
+                    + jsonStr(range) + ",\"deepLink\":" + jsonStr(deepLink) + "}";
             Long entityId = result.getId() != null ? Long.valueOf(result.getId()) : Long.valueOf(analysis.getId());
             alertService.createAlert(AlertType.REFERRAL_CRITICAL_RESULT, "Result", entityId, AlertSeverity.CRITICAL,
                     "Critical/abnormal reference lab result for analysis " + analysis.getId(), json);
@@ -709,6 +789,7 @@ public class FhirReferralServiceImpl implements FhirReferralService {
             result.setValue(observationValueAsString(observation));
         }
 
+        resultLimitService.setNormalRangeWhereMissing(result);
         LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation", "result made from observation");
         return result;
     }
@@ -730,6 +811,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         }
         if (value instanceof Quantity) {
             java.math.BigDecimal q = ((Quantity) value).getValue();
+            if (q != null && !BoundedDecimal.isBounded(q)) {
+                throw new IllegalArgumentException("A referred result must be a bounded decimal");
+            }
             return q == null ? null : q.toPlainString();
         }
         if (value instanceof CodeableConcept) {

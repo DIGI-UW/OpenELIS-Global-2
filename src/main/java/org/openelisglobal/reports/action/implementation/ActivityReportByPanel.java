@@ -57,22 +57,11 @@ public class ActivityReportByPanel extends ActivityReport implements IReportCrea
         } else {
             panelName = panelSelection.getSelectionAsName();
         }
-        createReportParameters();
 
         List<Result> resultList = ResultServiceImpl.getResultsInTimePeriodInPanel(dateRange.getLowDate(),
                 dateRange.getHighDate(), panelSelection.getSelection());
-        ArrayList<ActivityReportBean> rawResults = new ArrayList<>(resultList.size());
+        List<ActivityReportBean> rawResults = new ArrayList<>(createActivityReportBeans(resultList, true));
         testsResults = new ArrayList<>();
-
-        String currentAnalysisId = "-1";
-        for (Result result : resultList) {
-            if (result.getAnalysis() != null && result.getAnalysis().getId() != null) {
-                if (!currentAnalysisId.equals(result.getAnalysis().getId())) {
-                    rawResults.add(createActivityReportBean(result, true));
-                    currentAnalysisId = result.getAnalysis().getId();
-                }
-            }
-        }
 
         Collections.sort(rawResults, new Comparator<ActivityReportBean>() {
             @Override

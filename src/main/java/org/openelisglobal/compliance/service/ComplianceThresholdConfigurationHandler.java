@@ -2,23 +2,25 @@ package org.openelisglobal.compliance.service;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.common.util.CsvParsingUtil;
 import org.openelisglobal.compliance.valueholder.ComplianceStandard;
 import org.openelisglobal.compliance.valueholder.ComplianceThreshold;
 import org.openelisglobal.compliance.valueholder.ParameterGroup;
 import org.openelisglobal.compliance.valueholder.ThresholdType;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Domain configuration handler for compliance <em>thresholds</em>.
@@ -71,6 +73,11 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
     @Autowired
     private TestService testService;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private volatile CsvLoadSummary lastSummary;
+
     @Override
     public String getDomainName() {
         return "compliance-standards";
@@ -92,9 +99,18 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
     }
 
     @Override
-    @Transactional
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    /**
+     * Loads each row in its own transaction, so a row the service or the database
+     * refuses is skipped with its reason and the other rows of the file are kept;
+     * the file closes with a SUMMARY line (FR-6-006, OGC-1751).
+     */
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
+        BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
         // Skip leading blank/# comment lines so the README's authoring rules
         // apply to the header position too.
@@ -108,37 +124,30 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
         Map<String, ComplianceStandard> standardCache = new HashMap<>();
         Map<String, ParameterGroup> groupCache = new HashMap<>();
 
-        int created = 0;
-        int updated = 0;
-        int skipped = 0;
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         String line;
         int lineNumber = header.lineNumber;
 
-        while ((line = reader.readLine()) != null) {
-            lineNumber++;
-            if (ComplianceCsvUtil.isSkippableLine(line)) {
-                continue;
-            }
-
-            try {
-                String[] values = ComplianceCsvUtil.parseCsvLine(line);
-                LineResult result = processLine(values, columnIndices, standardCache, groupCache, lineNumber, fileName);
-                if (result == LineResult.CREATED) {
-                    created++;
-                } else if (result == LineResult.UPDATED) {
-                    updated++;
-                } else {
-                    skipped++;
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (ComplianceCsvUtil.isSkippableLine(line)) {
+                    continue;
                 }
-            } catch (Exception e) {
-                skipped++;
-                LogEvent.logWarn(this.getClass().getSimpleName(), "processConfiguration",
-                        "Skipped row " + lineNumber + " in " + fileName + ": " + e.getMessage());
+
+                LoadedRow<ComplianceThreshold> result;
+                try {
+                    String[] values = ComplianceCsvUtil.parseCsvLine(line);
+                    result = rowTransaction.run(() -> processLine(values, columnIndices, standardCache, groupCache));
+                } catch (RuntimeException e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                summary.record(result, getClass().getSimpleName(), lineNumber);
             }
         }
 
-        LogEvent.logInfo(this.getClass().getSimpleName(), "processConfiguration", "Loaded thresholds from " + fileName
-                + " (created=" + created + ", updated=" + updated + ", skipped=" + skipped + ")");
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
     private void validateHeaders(Map<String, Integer> columnIndices, String fileName) {
@@ -151,9 +160,8 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
         }
     }
 
-    private LineResult processLine(String[] values, Map<String, Integer> columnIndices,
-            Map<String, ComplianceStandard> standardCache, Map<String, ParameterGroup> groupCache, int lineNumber,
-            String fileName) {
+    private LoadedRow<ComplianceThreshold> processLine(String[] values, Map<String, Integer> columnIndices,
+            Map<String, ComplianceStandard> standardCache, Map<String, ParameterGroup> groupCache) {
         String regulationNumber = ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("regulationnumber"));
         String standardName = ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("standardname"));
         String groupName = ComplianceCsvUtil.getValueOrEmpty(values, columnIndices.get("groupname"));
@@ -163,9 +171,7 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
 
         if (regulationNumber.isEmpty() || standardName.isEmpty() || groupName.isEmpty() || parameterCode.isEmpty()
                 || displayName.isEmpty() || thresholdTypeStr.isEmpty()) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processLine",
-                    "Skipping row " + lineNumber + " in " + fileName + ": one or more required fields are blank");
-            return LineResult.SKIPPED;
+            return LoadedRow.skipped("one or more required fields are blank");
         }
 
         ThresholdType thresholdType;
@@ -176,17 +182,13 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
             // every one of those silently.
             thresholdType = ThresholdType.fromImportToken(thresholdTypeStr);
         } catch (IllegalArgumentException e) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processLine", "Skipping row " + lineNumber + " in "
-                    + fileName + ": unknown thresholdType '" + thresholdTypeStr + "'");
-            return LineResult.SKIPPED;
+            return LoadedRow.skipped("unknown thresholdType '" + thresholdTypeStr + "'");
         }
 
         ParameterGroup group = resolveGroup(standardCache, groupCache, regulationNumber, standardName, groupName);
         if (group == null) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "processLine",
-                    "Skipping row " + lineNumber + " in " + fileName + ": no parameter group matches (" + standardName
-                            + " / " + groupName + "). Load standards and groups CSVs first.");
-            return LineResult.SKIPPED;
+            return LoadedRow.skipped("no parameter group matches (" + standardName + " / " + groupName
+                    + "). Load standards and groups CSVs first.");
         }
 
         ComplianceThreshold existing = findThreshold(group.getId(), parameterCode, thresholdType);
@@ -194,7 +196,7 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
             existing.setDisplayName(displayName);
             applyCsvFields(existing, values, columnIndices);
             complianceThresholdService.update(existing);
-            return LineResult.UPDATED;
+            return LoadedRow.updated(existing);
         }
 
         ComplianceThreshold threshold = new ComplianceThreshold();
@@ -204,7 +206,7 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
         threshold.setThresholdType(thresholdType);
         applyCsvFields(threshold, values, columnIndices);
         complianceThresholdService.insert(threshold);
-        return LineResult.CREATED;
+        return LoadedRow.created(threshold);
     }
 
     private ParameterGroup resolveGroup(Map<String, ComplianceStandard> standardCache,
@@ -336,7 +338,4 @@ public class ComplianceThresholdConfigurationHandler implements DomainConfigurat
         return "true".equalsIgnoreCase(value) || "1".equals(value) || "yes".equalsIgnoreCase(value);
     }
 
-    private enum LineResult {
-        CREATED, UPDATED, SKIPPED
-    }
 }

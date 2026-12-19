@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -38,12 +39,25 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/reports")
+@PreAuthorize("hasAnyRole('REPORTS', 'ADMIN')")
 public class ReportDefinitionRestController extends BaseRestController {
 
     private static final Logger logger = LoggerFactory.getLogger(ReportDefinitionRestController.class);
 
     @Autowired
     private ReportDefinitionService reportDefinitionService;
+
+    /**
+     * Report types owned by the configurable reporting module
+     * ({@code org.openelisglobal.reports.dataexport}). Those rows share this table
+     * but are governed by {@code ReportingAccess}, which requires the Reports role.
+     * Keep those rows behind the reporting module's own access checks.
+     */
+    private static final java.util.Set<String> REPORTING_MODULE_TYPES = java.util.Set.of("CSV_SAVED", "CSV_SOURCE");
+
+    private static boolean isReportingModuleOwned(ReportDefinition definition) {
+        return definition != null && REPORTING_MODULE_TYPES.contains(definition.getReportType());
+    }
 
     /**
      * Get all report definitions.
@@ -57,6 +71,9 @@ public class ReportDefinitionRestController extends BaseRestController {
             List<ReportDefinitionForm> forms = new ArrayList<>();
 
             for (ReportDefinition definition : definitions) {
+                if (isReportingModuleOwned(definition)) {
+                    continue;
+                }
                 forms.add(toForm(definition));
             }
 
@@ -79,6 +96,9 @@ public class ReportDefinitionRestController extends BaseRestController {
             List<ReportDefinitionForm> forms = new ArrayList<>();
 
             for (ReportDefinition definition : definitions) {
+                if (isReportingModuleOwned(definition)) {
+                    continue;
+                }
                 forms.add(toForm(definition));
             }
 
@@ -103,6 +123,9 @@ public class ReportDefinitionRestController extends BaseRestController {
             List<ReportDefinitionForm> forms = new ArrayList<>();
 
             for (ReportDefinition definition : definitions) {
+                if (isReportingModuleOwned(definition)) {
+                    continue;
+                }
                 forms.add(toForm(definition));
             }
 
@@ -123,7 +146,7 @@ public class ReportDefinitionRestController extends BaseRestController {
     public ResponseEntity<?> getDefinition(@PathVariable String id) {
         try {
             ReportDefinition definition = reportDefinitionService.get(id);
-            if (definition == null) {
+            if (definition == null || isReportingModuleOwned(definition)) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Report definition not found");
             }
             return ResponseEntity.ok(toForm(definition));

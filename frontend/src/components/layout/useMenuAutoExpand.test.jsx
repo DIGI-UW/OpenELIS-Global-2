@@ -100,6 +100,58 @@ describe("useMenuAutoExpand", () => {
     });
   });
 
+  describe("a group that shares its URL with its first child", () => {
+    /**
+     * Test: the child is the selected item and the group opens, since a
+     * group has no selected state of its own.
+     */
+    test("testAutoExpand_GroupAndChildShareUrl_ChildSelected", () => {
+      const menus = [
+        {
+          menu: {
+            id: "1",
+            displayKey: "menu.analyzers",
+            actionURL: "/analyzers",
+            isActive: true,
+          },
+          childMenus: [
+            {
+              menu: {
+                id: "1.1",
+                displayKey: "menu.analyzers.list",
+                actionURL: "/analyzers",
+                isActive: true,
+              },
+              childMenus: [],
+            },
+            {
+              menu: {
+                id: "1.2",
+                displayKey: "menu.analyzers.types",
+                actionURL: "/analyzers/types",
+                isActive: true,
+              },
+              childMenus: [],
+            },
+          ],
+          expanded: false,
+        },
+      ];
+
+      window.history.pushState({}, "", "/analyzers");
+
+      const { result } = renderHook(() => useMenuAutoExpand(menus), {
+        wrapper,
+      });
+
+      const [group] = result.current;
+      expect(group.routeActive).toBe(false);
+      expect(group.expanded).toBe(true);
+      expect(group.childMenus[0].routeActive).toBe(true);
+      expect(group.childMenus[1].routeActive).toBe(false);
+    });
+  });
+
   describe("nested expansion", () => {
     /**
      * Test: Expands multiple ancestors for deeply nested routes
@@ -299,6 +351,33 @@ describe("useMenuAutoExpand", () => {
   });
 
   describe("edge cases", () => {
+    test.each([false, true])(
+      "inactive menu branches do not select or expand destinations (inactive parent=%s)",
+      (inactiveParent) => {
+        const menus = [
+          {
+            menu: { id: "parent", actionURL: "", isActive: !inactiveParent },
+            childMenus: [
+              {
+                menu: {
+                  id: "child",
+                  actionURL: "/Storage/rooms",
+                  isActive: inactiveParent,
+                },
+                childMenus: [],
+              },
+            ],
+          },
+        ];
+        window.history.pushState({}, "", "/Storage/rooms");
+        const { result } = renderHook(() => useMenuAutoExpand(menus), {
+          wrapper,
+        });
+        expect(result.current[0].expanded).toBe(false);
+        expect(result.current[0].childMenus[0].routeActive).toBe(false);
+      },
+    );
+
     /**
      * Test: Handles empty menus array
      */

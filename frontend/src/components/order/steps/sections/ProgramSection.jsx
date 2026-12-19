@@ -8,19 +8,15 @@ import {
   TextInput,
   Select,
   SelectItem,
-  DatePicker,
   DatePickerInput,
   InlineNotification,
-  Modal,
 } from "@carbon/react";
+import { DatePicker } from "../../../common/DatePicker";
 import { getFromOpenElisServer } from "../../../utils/Utils";
+import { filterByTypedLabel } from "../../comboFilter";
 import Questionnaire from "../../../common/Questionnaire";
+import { questionnaireAnswer } from "../../../common/questionnaireAnswers";
 import VectorFieldSurveyPanel from "./VectorFieldSurveyPanel";
-import MicrobiologyOrderEntrySection from "../../../microbiology/MicrobiologyOrderEntrySection";
-import {
-  hasCultureWorkflowTest,
-  isMicrobiologyOrder,
-} from "../../orderDataUtils";
 
 /**
  * ProgramSection - Program selection with dynamic additional fields
@@ -30,52 +26,41 @@ import {
  * - Program-specific additional fields (VL, EID, TB, etc.)
  */
 
+/**
+ * `domain` is the order's domain (CLINICAL / ENVIRONMENTAL / VECTOR). When it
+ * is given the picker only offers active programs of that domain (OGC-781
+ * FR-6); without it every active program is offered.
+ *
+ * The program's questions, once loaded, go on the order through
+ * `seedOrderData`, which does not count as a change: picking the program
+ * already did, and opening an order saved under a program must not leave it
+ * "Unsaved changes" before anyone touches it (OGC-1239).
+ */
 const ProgramSection = ({
   orderData,
   setOrderData,
-  samples = [],
+  seedOrderData = setOrderData,
   isReadOnly,
+  domain,
 }) => {
   const intl = useIntl();
   const componentMounted = useRef(true);
   const questionnaireProgramIdRef = useRef(null);
+  const appendedProgramIdRef = useRef(null);
 
   const [programs, setPrograms] = useState([]);
   const [programsLoaded, setProgramsLoaded] = useState(false);
   const [questionnaire, setQuestionnaire] = useState(
     orderData?.sampleOrderItems?.questionnaire || null,
   );
-  const [pendingProgram, setPendingProgram] = useState(undefined);
-
-  const hasCultureWorkflow = hasCultureWorkflowTest(samples);
-  const microbiologyProgram = programs.find(
-    (program) => program.code?.toUpperCase() === "MICROBIOLOGY",
-  );
   const currentProgramId = orderData?.sampleOrderItems?.programId;
-  const effectiveProgramId =
-    hasCultureWorkflow && microbiologyProgram
-      ? microbiologyProgram.id
-      : currentProgramId;
   const selectedProgram =
     programs.find(
-      (program) => String(program.id) === String(effectiveProgramId || ""),
+      (program) => String(program.id) === String(currentProgramId || ""),
     ) || null;
-  const microbiologyProgramSelected =
-    selectedProgram?.code?.toUpperCase() === "MICROBIOLOGY";
-  // The shared rule reads the order, which only names the Microbiology program
-  // once a selection has been written back to it. This section has the resolved
-  // program list, so it also recognises a program selected or loaded by id.
-  const isMicroOrder =
-    isMicrobiologyOrder(orderData, samples) || microbiologyProgramSelected;
-  const displayedQuestionnaire = microbiologyProgramSelected
-    ? null
-    : questionnaire;
+  const displayedQuestionnaire = questionnaire;
   const questionnaireResponse =
     orderData?.sampleOrderItems?.additionalQuestions || null;
-  const hasMicrobiologyDetail = Object.values(
-    orderData?.microbiologyOrderDetail || {},
-  ).some((value) => value !== "" && value !== null && value !== false);
-
   // Convert questionnaire to response format
   const convertQuestionnaireToResponse = (questionnaireData) => {
     if (!questionnaireData || !questionnaireData.item) {
@@ -101,52 +86,59 @@ const ProgramSection = ({
   // Fetch programs on mount
   useEffect(() => {
     componentMounted.current = true;
-    getFromOpenElisServer("/rest/user-programs", (response) => {
-      if (componentMounted.current && response) {
-        setPrograms(response);
-        setProgramsLoaded(true);
+    const url = domain
+      ? `/rest/user-programs?domain=${encodeURIComponent(domain)}`
+      : "/rest/user-programs";
+    getFromOpenElisServer(url, (response) => {
+      if (!componentMounted.current) {
+        return;
       }
+      // Anything but a list leaves the section empty rather than letting a
+      // later find() throw and take the whole order page down with it.
+      setPrograms(Array.isArray(response) ? response : []);
+      setProgramsLoaded(true);
     });
     return () => {
       componentMounted.current = false;
     };
-  }, []);
+  }, [domain]);
 
+  // An order already filed under a program the picker no longer offers (it
+  // was deactivated, or belongs to another domain) must still show that
+  // program instead of a blank picker.
   useEffect(() => {
-    if (!hasCultureWorkflow || !microbiologyProgram) {
+    if (!programsLoaded || !currentProgramId) {
       return;
     }
-
-    if (
-      String(orderData?.sampleOrderItems?.programId || "") !==
-        String(microbiologyProgram.id) ||
-      String(orderData?.sampleOrderItems?.microbiologyProgramId || "") !==
-        String(microbiologyProgram.id)
-    ) {
-      setOrderData((previous) => ({
-        ...previous,
-        sampleOrderItems: {
-          ...previous.sampleOrderItems,
-          microbiologyPreviousProgramId:
-            previous.sampleOrderItems?.microbiologyPreviousProgramId ??
-            previous.sampleOrderItems?.programId ??
-            "",
-          programId: microbiologyProgram.id,
-          microbiologyProgramId: microbiologyProgram.id,
-          programCode: microbiologyProgram.code,
-          questionnaire: null,
-          additionalQuestions: null,
-        },
-      }));
-      setQuestionnaire(null);
+    const known = programs.some(
+      (program) => String(program.id) === String(currentProgramId),
+    );
+    if (known || appendedProgramIdRef.current === String(currentProgramId)) {
+      return;
     }
-  }, [
-    hasCultureWorkflow,
-    microbiologyProgram,
-    orderData?.sampleOrderItems?.programId,
-    orderData?.sampleOrderItems?.microbiologyProgramId,
-    setOrderData,
-  ]);
+    appendedProgramIdRef.current = String(currentProgramId);
+    getFromOpenElisServer(`/rest/program/${currentProgramId}`, (response) => {
+      if (!componentMounted.current || !response?.program?.programName) {
+        return;
+      }
+      setPrograms((previous) =>
+        previous.some(
+          (program) => String(program.id) === String(currentProgramId),
+        )
+          ? previous
+          : [
+              ...previous,
+              {
+                id: String(response.program.id || currentProgramId),
+                value: response.program.programName,
+                code: response.program.code,
+                domain: response.domain,
+                active: response.active,
+              },
+            ],
+      );
+    });
+  }, [programsLoaded, programs, currentProgramId]);
 
   // Fetch program-specific questionnaire. Saved responses remain canonical in
   // orderData; this component only owns the fetched questionnaire structure.
@@ -164,7 +156,7 @@ const ProgramSection = ({
             const convertedResponse = preserveResponses
               ? undefined
               : convertQuestionnaireToResponse(response);
-            setOrderData((prev) => ({
+            seedOrderData((prev) => ({
               ...prev,
               sampleOrderItems: {
                 ...prev.sampleOrderItems,
@@ -177,7 +169,7 @@ const ProgramSection = ({
           } else if (componentMounted.current) {
             setQuestionnaire(null);
             if (!preserveResponses) {
-              setOrderData((prev) => ({
+              seedOrderData((prev) => ({
                 ...prev,
                 sampleOrderItems: {
                   ...prev.sampleOrderItems,
@@ -190,15 +182,11 @@ const ProgramSection = ({
         },
       );
     },
-    [setOrderData],
+    [seedOrderData],
   );
 
   useEffect(() => {
-    if (
-      !programsLoaded ||
-      !selectedProgram ||
-      selectedProgram.code?.toUpperCase() === "MICROBIOLOGY"
-    ) {
+    if (!programsLoaded || !selectedProgram) {
       questionnaireProgramIdRef.current = null;
       return;
     }
@@ -220,10 +208,7 @@ const ProgramSection = ({
     selectedProgram,
   ]);
 
-  const applyProgramChange = (selectedItem, discardMicrobiologyDetail) => {
-    const discardedMicrobiologyDetail = discardMicrobiologyDetail
-      ? { microbiologyOrderDetail: undefined }
-      : {};
+  const applyProgramChange = (selectedItem) => {
     if (selectedItem) {
       setOrderData((prev) => ({
         ...prev,
@@ -231,16 +216,8 @@ const ProgramSection = ({
           ...prev.sampleOrderItems,
           programId: selectedItem.id,
           programCode: selectedItem.code,
-          microbiologyProgramId:
-            selectedItem.code?.toUpperCase() === "MICROBIOLOGY"
-              ? selectedItem.id
-              : undefined,
         },
-        ...discardedMicrobiologyDetail,
       }));
-      if (selectedItem.code?.toUpperCase() === "MICROBIOLOGY") {
-        setQuestionnaire(null);
-      }
     } else {
       setOrderData((prev) => ({
         ...prev,
@@ -250,74 +227,18 @@ const ProgramSection = ({
           programCode: undefined,
           questionnaire: null,
           additionalQuestions: null,
-          microbiologyProgramId: undefined,
         },
-        ...discardedMicrobiologyDetail,
       }));
       setQuestionnaire(null);
     }
   };
 
-  // Handle program selection. A typed culture test owns the derived Program,
-  // while the manual fallback can be changed after confirming data loss.
   const handleProgramChange = ({ selectedItem }) => {
-    const leavesManualMicrobiology =
-      microbiologyProgramSelected &&
-      !hasCultureWorkflow &&
-      selectedItem?.code?.toUpperCase() !== "MICROBIOLOGY";
-    if (leavesManualMicrobiology && hasMicrobiologyDetail) {
-      setPendingProgram(selectedItem ?? null);
-      return;
-    }
-    applyProgramChange(selectedItem, false);
+    applyProgramChange(selectedItem);
   };
 
-  const confirmProgramChange = () => {
-    applyProgramChange(pendingProgram ?? null, true);
-    setPendingProgram(undefined);
-  };
-
-  // Get answer for a questionnaire item
-  const getAnswer = (linkId) => {
-    if (!questionnaireResponse?.item || !questionnaire?.item) {
-      return "";
-    }
-
-    const responseItem = questionnaireResponse.item.find(
-      (item) => item.linkId === linkId,
-    );
-    const questionnaireItem = questionnaire.item.find(
-      (item) => item.linkId === linkId,
-    );
-
-    if (!responseItem || !questionnaireItem || !responseItem.answer?.length) {
-      return "";
-    }
-
-    switch (questionnaireItem.type) {
-      case "boolean":
-        return responseItem.answer[0]?.valueBoolean ?? "";
-      case "decimal":
-        return responseItem.answer[0]?.valueDecimal ?? "";
-      case "integer":
-        return responseItem.answer[0]?.valueInteger ?? "";
-      case "date":
-        return responseItem.answer[0]?.valueDate ?? "";
-      case "time":
-        return responseItem.answer[0]?.valueTime ?? "";
-      case "string":
-      case "text":
-        return responseItem.answer[0]?.valueString ?? "";
-      case "quantity":
-        return responseItem.answer[0]?.valueQuantity ?? "";
-      case "choice":
-        return responseItem.answer[0]?.valueCoding
-          ? responseItem.answer[0].valueCoding.code
-          : (responseItem.answer[0]?.valueString ?? "");
-      default:
-        return "";
-    }
-  };
+  const getAnswer = (linkId) =>
+    questionnaireAnswer(questionnaire, questionnaireResponse, linkId);
 
   // Handle questionnaire answer change
   const handleAnswerChange = (e) => {
@@ -565,37 +486,24 @@ const ProgramSection = ({
     </div>
   );
 
-  // Check if VL program is selected
+  // Identify the programme by its configured code.
+  // The name is only a fallback, and then only on a whole-word match:
+  // a bare "vl" substring also fires on names like Sylvatic or Salvador.
+  const programCode = selectedProgram?.code?.toUpperCase() || "";
+  const programName = selectedProgram?.value?.toLowerCase() || "";
   const isVLProgram =
-    selectedProgram?.value?.toLowerCase().includes("vl") ||
-    selectedProgram?.value?.toLowerCase().includes("viral load");
+    programCode === "VL" ||
+    programCode === "VIRAL_LOAD" ||
+    /\bvl\b/.test(programName) ||
+    programName.includes("viral load");
 
   // Check if the Vector Field Survey program is selected (custom larval/pupal panel)
-  const isVectorFieldSurvey = selectedProgram?.value
-    ?.toLowerCase()
-    .includes("vector field survey");
+  const isVectorFieldSurvey =
+    programCode === "VECTOR_FIELD_SURVEY" ||
+    programName.includes("vector field survey");
 
   return (
     <Tile className="order-section program-section">
-      <Modal
-        open={pendingProgram !== undefined}
-        modalHeading={intl.formatMessage({
-          id: "microbiology.orderEntry.programDiscardHeading",
-        })}
-        primaryButtonText={intl.formatMessage({
-          id: "microbiology.orderEntry.discardConfirm",
-        })}
-        secondaryButtonText={intl.formatMessage({ id: "button.cancel" })}
-        danger
-        onRequestSubmit={confirmProgramChange}
-        onRequestClose={() => setPendingProgram(undefined)}
-      >
-        <p>
-          {intl.formatMessage({
-            id: "microbiology.orderEntry.programDiscardMessage",
-          })}
-        </p>
-      </Modal>
       <h4 className="section-title">
         <FormattedMessage id="label.program" defaultMessage="Program" />
       </h4>
@@ -611,48 +519,43 @@ const ProgramSection = ({
             })}
             items={programs}
             itemToString={(item) => (item ? item.value : "")}
+            shouldFilterItem={filterByTypedLabel(selectedProgram?.value)}
             selectedItem={selectedProgram}
             onChange={handleProgramChange}
             placeholder={intl.formatMessage({
               id: "program.placeholder",
               defaultMessage: "Type to filter or select from the list",
             })}
-            disabled={isReadOnly || hasCultureWorkflow}
+            disabled={isReadOnly}
           />
           <p className="helper-text">
-            {hasCultureWorkflow ? (
-              <FormattedMessage id="microbiology.orderEntry.programDerived" />
-            ) : (
-              <FormattedMessage
-                id="program.helper"
-                defaultMessage="Type to filter or select from the list. Selecting a program displays its specific Additional Order Information fields below."
-              />
-            )}
+            <FormattedMessage
+              id="program.helper"
+              defaultMessage="Type to filter or select from the list. Selecting a program displays its specific Additional Order Information fields below."
+            />
           </p>
         </Column>
       </Grid>
 
-      {hasCultureWorkflow && programsLoaded && !microbiologyProgram && (
+      {programsLoaded && programs.length === 0 && (
         <InlineNotification
-          kind="error"
+          kind="info"
           lowContrast
           hideCloseButton
-          title={intl.formatMessage({
-            id: "microbiology.orderEntry.programMissingTitle",
-          })}
-          subtitle={intl.formatMessage({
-            id: "microbiology.orderEntry.programMissingMessage",
-          })}
+          title={
+            domain
+              ? intl.formatMessage(
+                  { id: "orderEntry.programPicker.empty.domain" },
+                  {
+                    domain: intl.formatMessage({
+                      id: `label.domain.${domain}`,
+                    }),
+                  },
+                )
+              : intl.formatMessage({ id: "orderEntry.programPicker.empty" })
+          }
         />
       )}
-
-      <MicrobiologyOrderEntrySection
-        samples={samples}
-        orderFormValues={orderData}
-        setOrderFormValues={setOrderData}
-        enabled={isMicroOrder}
-        isReadOnly={isReadOnly}
-      />
 
       {/* Additional Order Information - Program Specific */}
       {selectedProgram && (
@@ -672,10 +575,11 @@ const ProgramSection = ({
             />
           </p>
 
-          {/* Render program-specific fields or fall back to the generic Questionnaire */}
-          {isVLProgram ? (
-            renderVLProgramFields()
-          ) : isVectorFieldSurvey && displayedQuestionnaire ? (
+          {/* A configured questionnaire governs. The built-in VL panel used to
+              render instead of it, which made a VL programme's own
+              questionnaire — pregnancy included — unreachable; it is now the
+              fallback for VL programmes that have not configured one. */}
+          {isVectorFieldSurvey && displayedQuestionnaire ? (
             <VectorFieldSurveyPanel
               questionnaire={displayedQuestionnaire}
               getAnswer={getAnswer}
@@ -688,6 +592,8 @@ const ProgramSection = ({
               onAnswerChange={handleAnswerChange}
               getAnswer={getAnswer}
             />
+          ) : isVLProgram ? (
+            renderVLProgramFields()
           ) : null}
         </div>
       )}

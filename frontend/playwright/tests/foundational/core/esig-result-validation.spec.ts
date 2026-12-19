@@ -27,6 +27,14 @@ const password = process.env.TEST_PASS || "adminADMIN!";
  * No direct database access. All interactions through UI or REST API.
  */
 
+// Restore the site setting even when a step fails, so later specs in the run
+// do not meet signing dialogs they never asked for.
+test.afterEach(async ({ page }) => {
+  const siteInfo = new SiteInformationPage(page);
+  await siteInfo.goto();
+  await siteInfo.setBooleanSetting("electronicSignatureEnabled", false);
+});
+
 test("E-Signature — full result entry and validation flow", async ({
   page,
 }) => {
@@ -120,9 +128,13 @@ test("E-Signature — full result entry and validation flow", async ({
       await modal.getByRole("button", { name: /certify|continue/i }).click();
     }
 
-    // Now we should be on the signing step with AUTHORED meaning
-    await expect(modal.getByText("Authored")).toBeVisible({
+    // Now we should be on the signing step with AUTHORED meaning; the
+    // ceremony also lists the one result it signs, with that meaning.
+    await expect(modal.getByText(/Signature Meaning:\s*Authored/)).toBeVisible({
       timeout: UI_TIMEOUT,
+    });
+    await expect(modal.getByTestId("esig-results")).toHaveText(/: Authored$/, {
+      timeout: SHORT_TIMEOUT,
     });
     await expect(modal.getByText(/21 CFR Part 11/)).toBeVisible({
       timeout: SHORT_TIMEOUT,
@@ -179,12 +191,12 @@ test("E-Signature — full result entry and validation flow", async ({
       waitUntil: "domcontentloaded",
     });
 
-    // Search by accession number (scope to main to avoid header Search button)
+    // Search by accession number in the one Validation search (OGC-1418)
     const main = page.getByRole("main");
-    const searchInput = main.getByPlaceholder(/accession|lab no/i);
+    const searchInput = main.locator("#validationSearch");
     await expect(searchInput).toBeVisible({ timeout: NAV_TIMEOUT });
     await searchInput.fill(accessionNumber);
-    await main.getByRole("button", { name: /search/i }).click();
+    await main.getByTestId("validation-load").click();
 
     // OGC-1030: release is per row, from the review panel — the queue row's
     // expander is what appears once the search has loaded.
@@ -246,13 +258,5 @@ test("E-Signature — full result entry and validation flow", async ({
     await expect(modal).toBeHidden({ timeout: LONG_TIMEOUT });
     await queueReread;
     await expect(page).toHaveURL(/\/validation/);
-  });
-
-  // ── Cleanup: Restore original e-sig setting ───────────────────
-
-  await test.step("Disable e-signatures (cleanup)", async () => {
-    const siteInfo = new SiteInformationPage(page);
-    await siteInfo.goto();
-    await siteInfo.setBooleanSetting("electronicSignatureEnabled", false);
   });
 });

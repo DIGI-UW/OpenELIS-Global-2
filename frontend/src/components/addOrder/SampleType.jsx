@@ -1,6 +1,9 @@
 import {
+  Button,
   Checkbox,
   FormGroup,
+  InlineLoading,
+  InlineNotification,
   Layer,
   Loading,
   Search,
@@ -10,14 +13,20 @@ import {
   TextInput,
   Tile,
 } from "@carbon/react";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import UserSessionDetailsContext from "../../UserSessionDetailsContext";
-import OrderReferralRequest from "../addOrder/OrderReferralRequest";
 import CustomCheckBox from "../common/CustomCheckBox";
 import CustomDatePicker from "../common/CustomDatePicker";
 import { NotificationKinds } from "../common/CustomNotification";
 import CustomSelect from "../common/CustomSelect";
+import SearchableSelect from "../common/SearchableSelect";
 import CustomTextInput from "../common/CustomTextInput";
 import CustomTimePicker from "../common/CustomTimePicker";
 import { sampleTypeTestsStructure } from "../data/SampleEntryTestsForTypeProvider";
@@ -28,40 +37,42 @@ import { getFromOpenElisServer } from "../utils/Utils";
 import GpsCoordinatesCapture from "./GpsCoordinatesCapture";
 import LabelsSection from "../barcodeWorkflow/LabelsSection";
 
+/** The entries whose name contains the search term, ignoring case. */
+const matchingByName = (entries, term) => {
+  const query = (term || "").toLowerCase();
+  return (entries || []).filter((entry) =>
+    (entry?.name || "").toLowerCase().includes(query),
+  );
+};
+
 const SampleType = (props) => {
-  const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const { configurationProperties } = useContext(ConfigurationContext);
 
   const intl = useIntl();
 
   const componentMounted = useRef(false);
   const sampleTypesRef = useRef(null);
+  const sampleTypeTestsFetchRef = useRef(0);
 
-  const { index, rejectSampleReasons, removeSample, sample, domain } = props;
+  const { index, rejectSampleReasons, sample, domain } = props;
 
   const [sampleTypes, setSampleTypes] = useState([]);
   const [selectedSampleType, setSelectedSampleType] = useState({
-    id: null,
+    id: sample?.sampleTypeId || null,
     name: "",
     element_index: 0,
   });
   const [sampleTypeTests, setSampleTypeTests] = useState(
     sampleTypeTestsStructure,
   );
-  const [selectedTests, setSelectedTests] = useState([]);
-  const [searchBoxTests, setSearchBoxTests] = useState([]);
-  const [requestTestReferral, setRequestTestReferral] = useState(false);
-  const [referralReasons, setReferralReasons] = useState([]);
-  const [referralOrganizations, setReferralOrganizations] = useState([]);
-  const [testSearchTerm, setTestSearchTerm] = useState("");
-  const [referralRequests, setReferralRequests] = useState([]);
+  const [selectedTests, setSelectedTests] = useState(sample?.tests || []);
+  const [testsLoadState, setTestsLoadState] = useState("idle");
+  const [testsRetry, setTestsRetry] = useState(0);
   const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
-  const [rejectionReasonsDisabled, setRejectionReasonsDisabled] =
-    useState(true);
-  const [selectedPanels, setSelectedPanels] = useState([]);
+  const [testSearchTerm, setTestSearchTerm] = useState("");
+  const [selectedPanels, setSelectedPanels] = useState(sample?.panels || []);
   const [panelSearchTerm, setPanelSearchTerm] = useState("");
-  const [searchBoxPanels, setSearchBoxPanels] = useState([]);
   const [uomList, setUomList] = useState([]);
   const [sampleXml, setSampleXml] = useState(
     sample?.sampleXML != null
@@ -85,8 +96,6 @@ const SampleType = (props) => {
         },
   );
   const [loading, setLoading] = useState(true);
-
-  const defaultSelect = { id: "", value: "Choose Rejection Reason" };
 
   function handleCollectionDate(date) {
     setSampleXml({
@@ -219,32 +228,14 @@ const SampleType = (props) => {
     updateSampleXml(sampleXml, index);
   }, [sampleXml]);
 
-  const handleReferralRequest = () => {
-    setRequestTestReferral(!requestTestReferral);
-    if (selectedTests.length > 0) {
-      const defaultReferralRequest = [];
-      selectedTests.map((test) => {
-        defaultReferralRequest.push({
-          reasonForReferral: referralReasons[0].id,
-          referrer:
-            userSessionDetails.firstName + " " + userSessionDetails.lastName,
-          institute: referralOrganizations[0].id,
-          sentDate: "",
-          testId: test.id,
-        });
-      });
-      setReferralRequests(defaultReferralRequest);
-    }
+  const handleTestSearchChange = (event) => {
+    setTestSearchTerm(event.target.value);
   };
 
-  const handleTestSearchChange = (event) => {
-    const query = event.target.value;
-    setTestSearchTerm(query);
-    const results = sampleTypeTests.tests.filter((test) => {
-      return test.name.toLowerCase().includes(query.toLowerCase());
-    });
-    setSearchBoxTests(results);
-  };
+  const searchBoxTests = useMemo(
+    () => matchingByName(sampleTypeTests?.tests, testSearchTerm),
+    [sampleTypeTests, testSearchTerm],
+  );
 
   const handleRemoveSelectedTest = (test) => {
     removedTestFromSelectedTests(test);
@@ -264,11 +255,13 @@ const SampleType = (props) => {
   };
 
   function findTestById(testId) {
-    return sampleTypeTests.tests.find((test) => test.id === testId);
+    return (sampleTypeTests?.tests || []).find((test) => test.id === testId);
   }
 
   function findTestIndex(testId) {
-    return sampleTypeTests.tests.findIndex((test) => test.id === testId);
+    return (sampleTypeTests?.tests || []).findIndex(
+      (test) => test.id === testId,
+    );
   }
 
   const panelIsSelected = (panelId) => {
@@ -315,23 +308,17 @@ const SampleType = (props) => {
     );
   };
 
-  function removeReferralRequest(test) {
-    let index = 0;
-    for (let x in referralRequests) {
-      if (referralRequests[x].testId === test.id) {
-        const newReferralRequests = referralRequests;
-        newReferralRequests.splice(index, 1);
-        setReferralRequests([...newReferralRequests]);
-        break;
-      }
-      index++;
-    }
-  }
-
   const handleFetchSampleTypeTests = (e, index) => {
     setSelectedTests([]);
-    setReferralRequests([]);
+    setSelectedPanels([]);
+    setTestSearchTerm("");
+    setPanelSearchTerm("");
     const { value } = e.target;
+    if (value === "") {
+      sampleTypeTestsFetchRef.current += 1;
+      setSampleTypeTests(sampleTypeTestsStructure);
+      setTestsLoadState("idle");
+    }
     const selectedSampleTypeOption =
       sampleTypesRef.current.options[sampleTypesRef.current.selectedIndex].text;
     setSelectedSampleType({
@@ -354,46 +341,13 @@ const SampleType = (props) => {
     }
   };
 
-  const fetchSampleTypeTests = (res) => {
-    if (componentMounted.current) {
-      setSampleTypeTests(res);
-    }
-  };
-
-  useEffect(() => {
-    if (props.sample.referralItems?.length > 0 && referralReasons.length > 0) {
-      setRequestTestReferral(props.sample.requestReferralEnabled);
-      setReferralRequests(props.sample.referralItems);
-    }
-  }, [referralReasons]);
-
   useEffect(() => {
     props.sampleTypeObject({
-      requestReferralEnabled: requestTestReferral,
+      requestReferralEnabled: false,
+      referralItems: [],
       sampleObjectIndex: index,
     });
-    if (!requestTestReferral) {
-      setReferralRequests([]);
-    }
-  }, [requestTestReferral]);
-
-  useEffect(() => {
-    props.sampleTypeObject({
-      referralItems: referralRequests,
-      sampleObjectIndex: index,
-    });
-  }, [referralRequests]);
-
-  const displayReferralReasonsOptions = (res) => {
-    if (componentMounted.current) {
-      setReferralReasons(res);
-    }
-  };
-  const displayReferralOrgOptions = (res) => {
-    if (componentMounted.current) {
-      setReferralOrganizations(res);
-    }
-  };
+  }, []);
 
   function handleRejection(checked) {
     if (checked) {
@@ -408,7 +362,6 @@ const SampleType = (props) => {
       ...sampleXml,
       rejected: checked,
     });
-    setRejectionReasonsDisabled(!rejectionReasonsDisabled);
   }
 
   const removedPanelFromSelectedPanels = (panel) => {
@@ -425,14 +378,21 @@ const SampleType = (props) => {
     }
   };
 
+  const selectedSampleTypeName =
+    selectedSampleType.name ||
+    sampleTypes?.find(
+      (sampleType) => String(sampleType.id) === String(selectedSampleType.id),
+    )?.value ||
+    "";
+
   const handlePanelSearchChange = (event) => {
-    const query = event.target.value;
-    setPanelSearchTerm(query);
-    const results = sampleTypeTests.panels.filter((panel) => {
-      return panel.name.toLowerCase().includes(query.toLowerCase());
-    });
-    setSearchBoxPanels(results);
+    setPanelSearchTerm(event.target.value);
   };
+
+  const searchBoxPanels = useMemo(
+    () => matchingByName(sampleTypeTests?.panels, panelSearchTerm),
+    [sampleTypeTests, panelSearchTerm],
+  );
 
   const handleFilterSelectPanel = (panel) => {
     setPanelSearchTerm("");
@@ -467,32 +427,47 @@ const SampleType = (props) => {
   useEffect(() => {
     componentMounted.current = true;
     if (selectedSampleType.id !== "" && selectedSampleType.id != null) {
+      const fetchId = ++sampleTypeTestsFetchRef.current;
+      setTestsLoadState("loading");
       getFromOpenElisServer(
         `/rest/sample-type-tests?sampleType=${selectedSampleType.id}`,
-        fetchSampleTypeTests,
+        (res) => {
+          if (
+            componentMounted.current &&
+            fetchId === sampleTypeTestsFetchRef.current
+          ) {
+            if (res && Array.isArray(res.tests)) {
+              setSampleTypeTests(res);
+              setTestsLoadState("loaded");
+            } else {
+              setSampleTypeTests(sampleTypeTestsStructure);
+              setTestsLoadState("failed");
+            }
+          }
+        },
       );
     }
     return () => {
       componentMounted.current = false;
     };
-  }, [selectedSampleType.id]);
+  }, [selectedSampleType.id, testsRetry]);
 
   useEffect(() => {
-    getFromOpenElisServer(`/rest/UomCreate`, fetchUomCreate);
+    getFromOpenElisServer("/rest/uom", fetchUomList);
   }, []);
 
-  const fetchUomCreate = (res) => {
-    if (componentMounted.current && res) {
-      setUomList(res.existingUomList || []);
+  const fetchUomList = (res) => {
+    if (componentMounted.current) {
+      setUomList(Array.isArray(res) ? res : []);
     }
   };
 
   useEffect(() => {
     props.sampleTypeObject({
-      sampleRejected: rejectionReasonsDisabled,
+      sampleRejected: Boolean(sampleXml.rejected),
       sampleObjectIndex: index,
     });
-  }, [rejectionReasonsDisabled]);
+  }, [sampleXml.rejected]);
 
   useEffect(() => {
     props.sampleTypeObject({
@@ -511,27 +486,8 @@ const SampleType = (props) => {
     }
   }, [selectedPanels, sampleTypeTests]);
 
-  const repopulateUI = () => {
-    if (props.sample !== null) {
-      setSelectedTests(props.sample.tests);
-      setSelectedPanels(props.sample.panels);
-      setSelectedSampleType({
-        id: props.sample.sampleTypeId,
-      });
-    }
-  };
-
   useEffect(() => {
     componentMounted.current = true;
-    getFromOpenElisServer(
-      "/rest/displayList/REFERRAL_REASONS",
-      displayReferralReasonsOptions,
-    );
-    getFromOpenElisServer(
-      "/rest/displayList/REFERRAL_ORGANIZATIONS",
-      displayReferralOrgOptions,
-    );
-    repopulateUI();
     const sampleTypesEndpoint =
       domain === "E"
         ? "/rest/environmental-sample-types"
@@ -591,15 +547,22 @@ const SampleType = (props) => {
 
         <CustomCheckBox
           id={"reject_" + index}
+          checked={Boolean(sampleXml.rejected)}
           onChange={(value) => handleRejection(value)}
           label={intl.formatMessage({ id: "sample.reject.label" })}
         />
         {sampleXml.rejected && (
           <CustomSelect
             id={"rejectedReasonId_" + index}
+            labelText={intl.formatMessage({ id: "sample.reject.reason.label" })}
+            aria-required="true"
             options={rejectSampleReasons}
-            disabled={rejectionReasonsDisabled}
+            disabled={!sampleXml.rejected}
             value={sampleXml.rejectionReason}
+            invalid={!sampleXml.rejectionReason}
+            invalidText={intl.formatMessage({
+              id: "sample.reject.reasonRequired",
+            })}
             onChange={(e) => handleReasons(e)}
           />
         )}
@@ -619,11 +582,11 @@ const SampleType = (props) => {
             })}
           />
 
-          <CustomSelect
+          <SearchableSelect
             id={"uomId_" + index}
             labelText={intl.formatMessage({ id: "sample.uom.label" })}
+            placeholder={intl.formatMessage({ id: "sample.uom.search" })}
             options={uomList}
-            disabled={false}
             value={sampleXml.uom}
             onChange={(value) => handleUom(value)}
           />
@@ -786,10 +749,10 @@ const SampleType = (props) => {
               orderLabelText={intl.formatMessage({
                 id: "barcode.labels.order.row",
               })}
-              specimenLabelFormatter={(sampleNumber) =>
+              specimenLabelFormatter={() =>
                 intl.formatMessage(
                   { id: "barcode.labels.sample.row" },
-                  { sampleNumber },
+                  { sampleNumber: index + 1 },
                 )
               }
               runningTotalLabel={intl.formatMessage({
@@ -950,6 +913,15 @@ const SampleType = (props) => {
             <div>
               {(() => {
                 if (!testSearchTerm) return null;
+                if (testsLoadState === "loading") {
+                  return (
+                    <InlineLoading
+                      description={intl.formatMessage({
+                        id: "sample.tests.loading",
+                      })}
+                    />
+                  );
+                }
                 if (searchBoxTests && searchBoxTests.length) {
                   return (
                     <ul className={"searchTestsList"}>
@@ -981,6 +953,34 @@ const SampleType = (props) => {
               })()}
             </div>
           </FormGroup>
+          {testsLoadState === "loading" && !testSearchTerm && (
+            <InlineLoading
+              description={intl.formatMessage({ id: "sample.tests.loading" })}
+            />
+          )}
+          {testsLoadState === "failed" && (
+            <div data-testid={"sample-tests-load-failed-" + index}>
+              <InlineNotification
+                kind="error"
+                lowContrast
+                hideCloseButton
+                title={intl.formatMessage(
+                  { id: "sample.tests.loadFailed" },
+                  { sampleType: selectedSampleTypeName },
+                )}
+                subtitle={intl.formatMessage({
+                  id: "sample.tests.loadFailed.hint",
+                })}
+              />
+              <Button
+                kind="tertiary"
+                size="sm"
+                onClick={() => setTestsRetry((attempt) => attempt + 1)}
+              >
+                <FormattedMessage id="common.retry" />
+              </Button>
+            </div>
+          )}
           {sampleTypeTests.tests != null &&
             sampleTypeTests.tests.map((test) => {
               return test.name === "" ? (
@@ -998,26 +998,6 @@ const SampleType = (props) => {
                 />
               );
             })}
-        </div>
-
-        <div className="requestTestReferral">
-          <Checkbox
-            id={`useReferral_` + index}
-            labelText={intl.formatMessage({
-              id: "label.refertest.referencelab",
-            })}
-            onChange={handleReferralRequest}
-          />
-          {requestTestReferral === true && (
-            <OrderReferralRequest
-              index={index}
-              selectedTests={selectedTests}
-              referralReasons={referralReasons}
-              referralOrganizations={referralOrganizations}
-              referralRequests={referralRequests}
-              setReferralRequests={setReferralRequests}
-            />
-          )}
         </div>
       </div>
     </>

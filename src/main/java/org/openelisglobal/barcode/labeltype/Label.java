@@ -1,14 +1,15 @@
 package org.openelisglobal.barcode.labeltype;
 
-import com.itextpdf.text.Font;
-import com.itextpdf.text.Font.FontFamily;
 import java.util.ArrayList;
+import org.apache.commons.lang3.StringUtils;
+import org.openelisglobal.barcode.BarcodeLabelMaker;
 import org.openelisglobal.barcode.LabelField;
 import org.openelisglobal.barcode.service.BarcodeLabelInfoService;
 import org.openelisglobal.barcode.valueholder.BarcodeLabelInfo;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openpdf.text.Font;
 
 /**
  * Stores all the values, layout, and acts as a link to the persisted meta data
@@ -25,8 +26,8 @@ public abstract class Label {
     static int LARGE_BARCODE = 9; // most of the width
 
     // default fonts
-    private Font valueFont = new Font(FontFamily.HELVETICA, 9, Font.NORMAL);
-    private Font nameFont = new Font(FontFamily.HELVETICA, 9, Font.BOLD);
+    private Font valueFont = new Font(Font.HELVETICA, 9, Font.NORMAL);
+    private Font nameFont = new Font(Font.HELVETICA, 9, Font.BOLD);
 
     // default dimension (height width are used only as a ratio)
     // pdfWidth and pdfHeight used for actual pdfScaling
@@ -47,6 +48,7 @@ public abstract class Label {
     protected ArrayList<LabelField> belowFields;
     private String code;
     private String codeLabel;
+    private String orderLabNo;
 
     // information stored in/for database
     private BarcodeLabelInfo labelInfo;
@@ -156,6 +158,24 @@ public abstract class Label {
         this.width = width;
     }
 
+    /**
+     * The width in millimetres this label prints at, or null when width and height
+     * only give the label's shape. A label with a print width gets a PDF page of
+     * its real size (OGC-1445); the others keep a page 350 points wide.
+     */
+    public Float getPrintWidthMm() {
+        return null;
+    }
+
+    /**
+     * The symbology this label prints its code in, or null to use the one the maker
+     * prints every label in. A label printed from a preset carries its preset's, so
+     * labels of different presets can share one PDF.
+     */
+    public BarcodeLabelMaker.BarcodeType getBarcodeType() {
+        return null;
+    }
+
     public int getMargin() {
         return margin;
     }
@@ -226,6 +246,27 @@ public abstract class Label {
 
     public void setCode(String code) {
         this.code = code;
+    }
+
+    /**
+     * Prints a row's own barcode as the symbol, so a scan tells one row from
+     * another and from its order, and keeps the order's lab number for the print
+     * count. A row with no barcode still scans to its order.
+     *
+     * @param rowBarcode the barcode stored on the row
+     * @param labNo      the lab number of the order the row belongs to
+     */
+    protected void setRowCode(String rowBarcode, String labNo) {
+        this.orderLabNo = labNo;
+        setCode(StringUtils.isNotBlank(rowBarcode) ? rowBarcode.trim() : labNo);
+    }
+
+    /**
+     * @return the lab number of the order a row label belongs to, as given to
+     *         {@link #setRowCode}
+     */
+    protected String orderLabNo() {
+        return orderLabNo;
     }
 
     public String getCodeLabel() {
@@ -320,36 +361,68 @@ public abstract class Label {
     }
 
     /**
+     * The key the print count is stored under. Defaults to the printed code. A
+     * label kind overrides it when its limit is not per printed code: block and
+     * slide labels print each row's own barcode but count per order and per kind,
+     * so they key on the order's lab number with a suffix of their own, and neither
+     * uses up the order label's count.
+     *
+     * @return the code of this label's barcode_label_info row
+     */
+    protected String labelInfoCode() {
+        return getCode();
+    }
+
+    /**
+     * The type recorded on a new print-count row, or null to let the row derive it
+     * from its code.
+     *
+     * @return the type of this label's barcode_label_info row
+     */
+    protected String labelInfoType() {
+        return null;
+    }
+
+    /**
      * Link the meta data stored in the database to the label if it exists
      * Otherwise, create new meta data for the label
      */
     public void linkBarcodeLabelInfo() {
+        String key = code == null || code.trim().isEmpty() ? null : labelInfoCode();
         try {
-            if (code == null || code.trim().isEmpty()) {
+            if (key == null) {
                 // If code is not set, create a new label info without database lookup
                 labelInfo = new BarcodeLabelInfo("");
                 return;
             }
             BarcodeLabelInfoService service = getBarcodeLabelService();
             if (service != null) {
-                labelInfo = service.getDataByCode(code);
+                labelInfo = service.getDataByCode(key);
             }
             if (labelInfo == null) {
-                labelInfo = new BarcodeLabelInfo(code);
+                labelInfo = newLabelInfo(key);
             }
         } catch (LIMSRuntimeException e) {
             LogEvent.logError(e);
             // Create new label info if database lookup fails
             if (labelInfo == null) {
-                labelInfo = new BarcodeLabelInfo(code != null ? code : "");
+                labelInfo = newLabelInfo(key != null ? key : "");
             }
         } catch (Exception e) {
             LogEvent.logError("Label", "linkBarcodeLabelInfo", "Failed to link barcode label info: " + e.getMessage());
             // Create new label info if service is not available
             if (labelInfo == null) {
-                labelInfo = new BarcodeLabelInfo(code != null ? code : "");
+                labelInfo = newLabelInfo(key != null ? key : "");
             }
         }
+    }
+
+    private BarcodeLabelInfo newLabelInfo(String key) {
+        BarcodeLabelInfo info = new BarcodeLabelInfo(key);
+        if (labelInfoType() != null) {
+            info.setType(labelInfoType());
+        }
+        return info;
     }
 
     public BarcodeLabelInfo getLabelInfo() {

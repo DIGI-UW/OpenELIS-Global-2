@@ -44,6 +44,7 @@ import {
 } from "@carbon/react/icons";
 import "./NoteBook.css";
 
+import useInAppNavigation from "../common/useInAppNavigation";
 function NoteBookDashBoard() {
   const componentMounted = useRef(false);
 
@@ -73,6 +74,7 @@ function NoteBookDashBoard() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(100);
   const intl = useIntl();
+  const navigate = useInAppNavigation();
 
   const setStatusList = (statusList) => {
     if (componentMounted.current) {
@@ -166,23 +168,23 @@ function NoteBookDashBoard() {
   };
 
   const openNoteBookView = (id) => {
-    window.location.href = "/NoteBookEntryForm/" + id;
+    navigate("/NoteBookEntryForm/" + id)();
   };
 
   const openNoteBookEntryForm = () => {
-    window.location.href = "/NoteBookEntryForm";
+    navigate("/NoteBookEntryForm")();
   };
 
   const openNoteBookInstanceEntryForm = () => {
-    window.location.href = "/NoteBookInstanceEntryForm/" + selectedNoteBook.id;
+    navigate("/NoteBookInstanceEntryForm/" + selectedNoteBook.id)();
   };
 
   const openNoteBookInstanceView = (id) => {
-    window.location.href = "/NoteBookInstanceEditForm/" + id + "?mode=view";
+    navigate("/NoteBookInstanceEditForm/" + id + "?mode=view")();
   };
 
   const openNoteBookInstanceEdit = (id) => {
-    window.location.href = "/NoteBookInstanceEditForm/" + id + "?mode=edit";
+    navigate("/NoteBookInstanceEditForm/" + id + "?mode=edit")();
   };
 
   useEffect(() => {
@@ -199,31 +201,6 @@ function NoteBookDashBoard() {
 
   const loadCounts = (data) => {
     setCounts(data);
-  };
-
-  function formatDateToDDMMYYYY(date) {
-    var day = date.getDate();
-    var month = date.getMonth() + 1;
-    var year = date.getFullYear();
-
-    var formattedDay = (day < 10 ? "0" : "") + day;
-    var formattedMonth = (month < 10 ? "0" : "") + month;
-
-    var formattedDate = formattedDay + "/" + formattedMonth + "/" + year;
-    return formattedDate;
-  }
-
-  const getPastWeek = () => {
-    var currentDate = new Date();
-
-    var pastWeekDate = new Date(currentDate);
-    pastWeekDate.setDate(currentDate.getDate() - 7);
-
-    return (
-      formatDateToDDMMYYYY(pastWeekDate) +
-      " - " +
-      formatDateToDDMMYYYY(currentDate)
-    );
   };
 
   const tileList = [
@@ -316,12 +293,10 @@ function NoteBookDashBoard() {
 
       <Grid fullWidth={true}>
         <Column lg={16}>
-          <Section>
-            <Section>
-              <Heading>
-                <FormattedMessage id="notebook.page.title" />
-              </Heading>
-            </Section>
+          <Section level={1}>
+            <Heading className="page-heading-04">
+              <FormattedMessage id="notebook.page.title" />
+            </Heading>
           </Section>
         </Column>
       </Grid>
@@ -369,11 +344,13 @@ function NoteBookDashBoard() {
             headers={[
               {
                 key: "title",
-                header: <FormattedMessage id="notebook.label.title" />,
+                header: intl.formatMessage({ id: "notebook.label.title" }),
               },
               {
                 key: "entriesCount",
-                header: <FormattedMessage id="notebook.table.header.entries" />,
+                header: intl.formatMessage({
+                  id: "notebook.table.header.entries",
+                }),
               },
             ]}
             isSortable

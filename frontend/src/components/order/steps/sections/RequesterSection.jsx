@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useContext } from "react";
+import React, { useState, useEffect, useRef, useContext, useMemo } from "react";
 import { useIntl, FormattedMessage } from "react-intl";
 import {
   Grid,
@@ -17,9 +17,26 @@ import {
   TableCell,
   Tag,
   Link,
+  Checkbox,
 } from "@carbon/react";
 import { getFromOpenElisServer } from "../../../utils/Utils";
+import { providerDisplayName } from "../../../provider/providerDisplayName";
+import CustomDatePicker from "../../../common/CustomDatePicker";
+import {
+  formatIsoDateForBackend,
+  formatPickerDateForIso,
+} from "../../dateUtils";
 import { ConfigurationContext } from "../../../layout/Layout";
+import { priorities } from "../../../data/orderOptions";
+import {
+  forgetRequester,
+  holdsRequester,
+  readRememberedRequester,
+  rememberRequester,
+} from "../../rememberedRequester";
+import usePossibleMatchCheck from "../../possibleMatches/usePossibleMatchCheck";
+import { RECORD_KIND } from "../../api/orderEntryCleanupApi";
+import { RequiredMarker, requiredProps } from "../../../common/RequiredMarker";
 
 /**
  * RequesterSection - Site/Requesting-Organization, Requestor contact, and
@@ -32,13 +49,28 @@ import { ConfigurationContext } from "../../../layout/Layout";
  * - Requester element revamp — Env/Vector use the same
  *   Requesting-Organization + Requestor-contact element (Vector no longer
  *   hides the organization search); Provider (Clinical) surfaces Fax/Email.
+ *
+ * A new order starts from the remembered site and requester unless
+ * `restoreRemembered` is false: an existing order, and an order opened from an
+ * electronic order, carry their own. The step mounts after an existing order
+ * has loaded, so the section cannot tell it from a new one by itself. An order
+ * that already names a site or a requester is left as it is, so a saved
+ * requester is never renamed to the remembered one. They
+ * are put on through `seedOrderData` when the step passes it, since a default
+ * the form sets for itself leaves the order untouched: no "Unsaved changes"
+ * and no prompt on leaving it. An existing order leaves the stored copy alone
+ * unless the user ticks "Remember" on it.
  */
 
 const RequesterSection = ({
   orderData,
   setOrderData,
+  seedOrderData,
   isReadOnly,
   workflowType,
+  siteRequired = false,
+  providerRequired = false,
+  restoreRemembered = true,
 }) => {
   const intl = useIntl();
   const componentMounted = useRef(true);
@@ -51,12 +83,22 @@ const RequesterSection = ({
   // strictly against the "true" string rather than treating undefined as
   // restrictive.
   const { configurationProperties } = useContext(ConfigurationContext) || {};
+  const dateLocale = configurationProperties?.DEFAULT_DATE_LOCALE || "en-US";
   const isOrganizationAddNewRestricted =
     configurationProperties?.restrictFreeTextRefSiteEntry === "true";
   const isRequestorAddNewRestricted =
     configurationProperties?.restrictFreeTextRequestorEntry === "true";
   const isProviderAddNewRestricted =
     configurationProperties?.restrictFreeTextProviderEntry === "true";
+  // FR-B7, FR-B9: fax is rarely used, so its fields show only when the
+  // laboratory switches them on; a fax already saved on the order is kept.
+  const showFaxFields = configurationProperties?.SHOW_FAX_FIELDS === "true";
+  const {
+    check: checkPossibleMatches,
+    checking: checkingPossibleMatches,
+    dialog: possibleMatchesDialog,
+  } = usePossibleMatchCheck();
+  const [providerTitles, setProviderTitles] = useState([]);
 
   // Site/Requesting Organization search state
   const [siteSearchTerm, setSiteSearchTerm] = useState("");
@@ -91,13 +133,74 @@ const RequesterSection = ({
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [isProviderLocked, setIsProviderLocked] = useState(false);
   const sampleOrderItems = orderData?.sampleOrderItems || {};
+  const rememberChecked = Boolean(orderData?.rememberSiteAndRequester);
+  const restoredRef = useRef(false);
+
+  // Pre-fill a brand-new order from the last remembered site and requester.
+  useEffect(() => {
+    if (restoredRef.current || isReadOnly || !restoreRemembered) {
+      return;
+    }
+    restoredRef.current = true;
+    const remembered = readRememberedRequester(workflowType);
+    if (!remembered) {
+      return;
+    }
+    (seedOrderData || setOrderData)((prev) =>
+      holdsRequester(prev?.sampleOrderItems, workflowType)
+        ? prev
+        : {
+            ...prev,
+            rememberSiteAndRequester: true,
+            sampleOrderItems: { ...prev?.sampleOrderItems, ...remembered },
+          },
+    );
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep the stored copy in step with what is on the order right now, so the
+  // next order starts from what the user last actually used.
+  useEffect(() => {
+    if (rememberChecked) {
+      rememberRequester(orderData?.sampleOrderItems, workflowType);
+    }
+  }, [rememberChecked, orderData?.sampleOrderItems, workflowType]);
+
+  const handleRememberChange = (_event, { checked }) => {
+    if (!checked) {
+      forgetRequester();
+    }
+    setOrderData((prev) => ({ ...prev, rememberSiteAndRequester: checked }));
+  };
+
+  // V-7: the fax and email inputs existed with no validation at all, so a
+  // mistyped address was accepted and only failed later at report delivery.
+  const providerFax = sampleOrderItems.providerFax || "";
+  const providerEmail = sampleOrderItems.providerEmail || "";
+  const providerEmailInvalid =
+    providerEmail.length > 0 &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(providerEmail);
+  const providerFaxInvalid =
+    providerFax.length > 0 && !/^\+?[0-9().\-\s]{6,}$/.test(providerFax);
+
   const referringSiteId = sampleOrderItems.referringSiteId || "";
+  const newRequesterName = sampleOrderItems.newRequesterName || "";
+  /**
+   * The organization "+ Add new organization" put on the order, read from the
+   * order so it shows again when the step opens again on it.
+   */
+  const pendingNewSite = useMemo(
+    () =>
+      !referringSiteId && newRequesterName
+        ? { organizationName: newRequesterName, isNew: true }
+        : null,
+    [referringSiteId, newRequesterName],
+  );
   const effectiveSelectedSite =
     selectedSite?.isNew ||
     (selectedSite &&
       (!referringSiteId || String(selectedSite.id) === String(referringSiteId)))
       ? selectedSite
-      : null;
+      : pendingNewSite;
   const departmentOptions =
     departmentResponse.siteId === String(referringSiteId)
       ? departmentResponse.options
@@ -115,6 +218,8 @@ const RequesterSection = ({
           id: providerPersonId,
           firstName: sampleOrderItems.providerFirstName || "",
           lastName: sampleOrderItems.providerLastName || "",
+          titleCode: sampleOrderItems.providerTitleCode || "",
+          titleAbbreviation: sampleOrderItems.providerTitleAbbreviation || "",
           phone: sampleOrderItems.providerWorkPhone || "",
           fax: sampleOrderItems.providerFax || "",
           email: sampleOrderItems.providerEmail || "",
@@ -128,13 +233,22 @@ const RequesterSection = ({
       ? selectedProvider
       : savedProvider;
 
-  // Priority options - must match backend OrderPriority enum
-  const priorityOptions = [
-    { id: "ROUTINE", value: "Routine" },
-    { id: "STAT", value: "STAT (Urgent)" },
-    { id: "ASAP", value: "ASAP" },
-    { id: "TIMED", value: "Timed" },
-  ];
+  const priorityOptions = ["ROUTINE", "STAT", "ASAP", "TIMED"].map((code) =>
+    priorities.find((priority) => priority.value === code),
+  );
+
+  useEffect(() => {
+    let active = true;
+    getFromOpenElisServer(
+      "/rest/dictionary/categories/providerTitle/entries",
+      (entries) => {
+        if (active) setProviderTitles(Array.isArray(entries) ? entries : []);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Component mounted tracking
   useEffect(() => {
@@ -155,7 +269,7 @@ const RequesterSection = ({
 
     let active = true;
     getFromOpenElisServer(
-      `/rest/organization/${referringSiteId}`,
+      `/rest/organization/${encodeURIComponent(referringSiteId)}/summary`,
       (response) => {
         if (active && componentMounted.current && response) {
           setSelectedSite(response);
@@ -207,6 +321,9 @@ const RequesterSection = ({
         id: providerPersonId,
         firstName: orderData?.sampleOrderItems?.providerFirstName || "",
         lastName: orderData?.sampleOrderItems?.providerLastName || "",
+        titleCode: orderData?.sampleOrderItems?.providerTitleCode || "",
+        titleAbbreviation:
+          orderData?.sampleOrderItems?.providerTitleAbbreviation || "",
         phone: orderData?.sampleOrderItems?.providerWorkPhone || "",
         fax: orderData?.sampleOrderItems?.providerFax || "",
         email: orderData?.sampleOrderItems?.providerEmail || "",
@@ -283,6 +400,7 @@ const RequesterSection = ({
     setSelectedSite(site);
     setIsSiteLocked(true);
     setSiteResults([]);
+    setSiteSearchTerm(site.organizationName || "");
 
     setOrderData((prev) => ({
       ...prev,
@@ -333,6 +451,7 @@ const RequesterSection = ({
     }
     setSelectedSite({ organizationName: trimmedName, isNew: true });
     setSiteResults([]);
+    setSiteSearchTerm(trimmedName);
 
     setOrderData((prev) => ({
       ...prev,
@@ -345,6 +464,39 @@ const RequesterSection = ({
         newRequesterName: trimmedName,
       },
     }));
+  };
+
+  // FR-B6a: Add new organization first asks the server for facilities that
+  // look like it; Use this one selects the existing record instead.
+  const handleAddNewOrganization = (name) => {
+    const trimmedName = (name || "").trim();
+    if (!trimmedName) {
+      return;
+    }
+    checkPossibleMatches(
+      RECORD_KIND.FACILITY,
+      { name: trimmedName },
+      { name: trimmedName },
+      {
+        onCreate: () => handleUseAsNewOrganization(trimmedName),
+        onUse: (match) =>
+          getFromOpenElisServer(
+            `/rest/organization/search?search=${encodeURIComponent(match.name)}`,
+            (response) => {
+              const site = (response?.organizations || []).find(
+                (org) => String(org.id) === String(match.id),
+              );
+              handleSelectSite(
+                site || {
+                  id: match.id,
+                  organizationName: match.name,
+                  city: match.city,
+                },
+              );
+            },
+          ),
+      },
+    );
   };
 
   // Unlock an existing (search-selected/loaded) org's
@@ -425,6 +577,9 @@ const RequesterSection = ({
     setSelectedRequestor(requestor);
     setIsRequestorLocked(true);
     setRequestorResults([]);
+    setRequestorSearchTerm(
+      [requestor.lastName, requestor.firstName].filter(Boolean).join(", "),
+    );
 
     setOrderData((prev) => ({
       ...prev,
@@ -604,6 +759,12 @@ const RequesterSection = ({
     setSelectedProvider(provider);
     setIsProviderLocked(true);
     setProviderResults([]);
+    setProviderSearch((prev) => ({
+      ...prev,
+      name:
+        provider.name ||
+        [provider.lastName, provider.firstName].filter(Boolean).join(", "),
+    }));
 
     // If personId is already in the search results (after backend rebuild), use it directly
     if (provider.personId) {
@@ -615,6 +776,8 @@ const RequesterSection = ({
           providerPersonId: provider.personId,
           providerFirstName: provider.firstName,
           providerLastName: provider.lastName,
+          providerTitleCode: provider.titleCode || "",
+          providerTitleAbbreviation: provider.titleAbbreviation || "",
           providerWorkPhone: provider.phone,
           providerFax: provider.fax || "",
           providerEmail: provider.email || "",
@@ -672,6 +835,8 @@ const RequesterSection = ({
         providerPersonId: "",
         providerFirstName: "",
         providerLastName: "",
+        providerTitleCode: "",
+        providerTitleAbbreviation: "",
         providerWorkPhone: "",
         providerFax: "",
         providerEmail: "",
@@ -711,6 +876,55 @@ const RequesterSection = ({
         providerFirstName: firstName,
         providerLastName: lastName,
         providerWorkPhone: providerSearch.phone || "",
+      },
+    }));
+  };
+
+  // FR-B6a: Add new provider first asks the server for providers with a
+  // similar name; Use this one selects the existing provider instead.
+  const handleAddNewProvider = (name) => {
+    const trimmedName = (name || "").trim();
+    if (!trimmedName) {
+      return;
+    }
+    const lastSpaceIndex = trimmedName.lastIndexOf(" ");
+    const firstName =
+      lastSpaceIndex === -1 ? "" : trimmedName.slice(0, lastSpaceIndex);
+    const lastName =
+      lastSpaceIndex === -1
+        ? trimmedName
+        : trimmedName.slice(lastSpaceIndex + 1);
+    checkPossibleMatches(
+      RECORD_KIND.PROVIDER,
+      { firstName, lastName },
+      { firstName, lastName },
+      {
+        onCreate: () => handleUseAsNewProvider(trimmedName),
+        onUse: (match) =>
+          getFromOpenElisServer(
+            `/rest/provider/search?search=${encodeURIComponent(match.lastName || "")}`,
+            (response) => {
+              const provider = (response?.providers || []).find(
+                (row) => String(row.id) === String(match.id),
+              );
+              if (provider) {
+                handleSelectProvider(provider);
+              }
+            },
+          ),
+      },
+    );
+  };
+
+  const handleNewProviderTitleChange = (event) => {
+    const code = event.target.value;
+    const title = providerTitles.find((entry) => entry.code === code);
+    setOrderData((prev) => ({
+      ...prev,
+      sampleOrderItems: {
+        ...prev.sampleOrderItems,
+        providerTitleCode: code,
+        providerTitleAbbreviation: title ? title.code : "",
       },
     }));
   };
@@ -784,13 +998,17 @@ const RequesterSection = ({
         defaultMessage: "Phone",
       }),
     },
-    {
-      key: "fax",
-      header: intl.formatMessage({
-        id: "provider.fax",
-        defaultMessage: "Fax",
-      }),
-    },
+    ...(showFaxFields
+      ? [
+          {
+            key: "fax",
+            header: intl.formatMessage({
+              id: "provider.fax",
+              defaultMessage: "Fax",
+            }),
+          },
+        ]
+      : []),
     {
       key: "email",
       header: intl.formatMessage({
@@ -849,35 +1067,60 @@ const RequesterSection = ({
         />
       </p>
 
-      {/* Required By — order-level date, not tied to Organization/Site
-          selection; kept outside that subsection so it always renders. */}
+      {/* Required By and Priority are order-level, not tied to the site. */}
       <Grid>
         <Column lg={5} md={4} sm={4}>
-          <div className="cds--form-item">
-            <label htmlFor="requiredBy" className="cds--label">
-              {intl.formatMessage({
-                id: "sample.requiredBy",
-                defaultMessage: "Required By",
-              })}
-            </label>
-            <input
-              id="requiredBy"
-              type="date"
-              className="env-manifest-datetime"
-              min={new Date().toISOString().split("T")[0]}
-              value={orderData?.sampleOrderItems?.requiredBy || ""}
-              onChange={(e) => {
-                setOrderData((prev) => ({
-                  ...prev,
-                  sampleOrderItems: {
-                    ...prev.sampleOrderItems,
-                    requiredBy: e.target.value,
-                  },
-                }));
-              }}
-              disabled={isReadOnly}
-            />
-          </div>
+          <CustomDatePicker
+            id="requiredBy"
+            labelText={intl.formatMessage({
+              id: "sample.requiredBy",
+              defaultMessage: "Required By",
+            })}
+            value={formatIsoDateForBackend(
+              orderData?.sampleOrderItems?.requiredBy || "",
+              dateLocale,
+            )}
+            updateStateValue
+            disallowPastDate
+            onChange={(value) => {
+              const requiredBy = formatPickerDateForIso(value, dateLocale);
+              if (
+                requiredBy === (orderData?.sampleOrderItems?.requiredBy || "")
+              ) {
+                return;
+              }
+              setOrderData((prev) => ({
+                ...prev,
+                sampleOrderItems: { ...prev.sampleOrderItems, requiredBy },
+              }));
+            }}
+            disabled={isReadOnly}
+          />
+        </Column>
+        <Column lg={5} md={4} sm={4}>
+          <Select
+            id="priority"
+            labelText={intl.formatMessage({
+              id: "order.priority",
+              defaultMessage: "Priority",
+            })}
+            value={orderData?.sampleOrderItems?.priority || "ROUTINE"}
+            onChange={handlePriorityChange}
+            helperText={intl.formatMessage({
+              id: "order.priority.helper",
+              defaultMessage:
+                "ROUTINE: standard turnaround. STAT: process immediately.",
+            })}
+            disabled={isReadOnly}
+          >
+            {priorityOptions.map((opt) => (
+              <SelectItem
+                key={opt.value}
+                value={opt.value}
+                text={intl.formatMessage({ id: opt.labelId })}
+              />
+            ))}
+          </Select>
         </Column>
       </Grid>
 
@@ -902,8 +1145,12 @@ const RequesterSection = ({
             <TextInput
               id="siteName"
               labelText={
-                <FormattedMessage id="site.name" defaultMessage="Site Name" />
+                <span>
+                  <FormattedMessage id="site.name" defaultMessage="Site Name" />
+                  <RequiredMarker required={siteRequired} />
+                </span>
               }
+              {...requiredProps(siteRequired)}
               placeholder={intl.formatMessage({
                 id: "site.name.placeholder",
                 defaultMessage: "Enter site name",
@@ -913,31 +1160,10 @@ const RequesterSection = ({
                 defaultMessage:
                   "Type at least 2 characters to auto-search. Required for routing results back to the requesting site.",
               })}
-              value={siteSearchTerm}
+              value={effectiveSelectedSite?.organizationName || siteSearchTerm}
               onChange={(e) => setSiteSearchTerm(e.target.value)}
-              disabled={isReadOnly || effectiveSelectedSite}
+              disabled={isReadOnly || Boolean(effectiveSelectedSite)}
             />
-          </Column>
-          <Column lg={5} md={4} sm={4}>
-            <Select
-              id="priority"
-              labelText={intl.formatMessage({
-                id: "order.priority",
-                defaultMessage: "Priority",
-              })}
-              value={orderData?.sampleOrderItems?.priority || "ROUTINE"}
-              onChange={handlePriorityChange}
-              helperText={intl.formatMessage({
-                id: "order.priority.helper",
-                defaultMessage:
-                  "ROUTINE: standard turnaround. STAT: process immediately.",
-              })}
-              disabled={isReadOnly}
-            >
-              {priorityOptions.map((opt) => (
-                <SelectItem key={opt.id} value={opt.id} text={opt.value} />
-              ))}
-            </Select>
           </Column>
 
           {/* Search Buttons */}
@@ -948,7 +1174,9 @@ const RequesterSection = ({
                 size="md"
                 onClick={handleSiteSearch}
                 disabled={
-                  isSearchingSites || isReadOnly || effectiveSelectedSite
+                  isSearchingSites ||
+                  isReadOnly ||
+                  Boolean(effectiveSelectedSite)
                 }
               >
                 <FormattedMessage
@@ -1059,8 +1287,12 @@ const RequesterSection = ({
               <Button
                 kind="tertiary"
                 size="sm"
-                onClick={() => handleUseAsNewOrganization(siteSearchTerm)}
-                disabled={isReadOnly || isOrganizationAddNewRestricted}
+                onClick={() => handleAddNewOrganization(siteSearchTerm)}
+                disabled={
+                  isReadOnly ||
+                  isOrganizationAddNewRestricted ||
+                  checkingPossibleMatches
+                }
               >
                 <FormattedMessage
                   id="requester.organization.add.new"
@@ -1159,6 +1391,22 @@ const RequesterSection = ({
               ))}
             </Select>
           </Column>
+          <Column lg={6} md={8} sm={4}>
+            {/* V-5: a clinic entering a day's work from one referring site
+                re-typed it on every order. Kept per browser; it is a
+                data-entry convenience, not a property of the order. */}
+            <Checkbox
+              id="rememberSiteAndRequester"
+              labelText={intl.formatMessage({
+                id: "order.rememberSiteAndRequester",
+                defaultMessage:
+                  "Remember this site and requester for my next order",
+              })}
+              checked={rememberChecked}
+              onChange={handleRememberChange}
+              disabled={isReadOnly}
+            />
+          </Column>
         </Grid>
 
         {/* Requesting Organization contact info — its own phone/fax/email,
@@ -1203,23 +1451,27 @@ const RequesterSection = ({
                     disabled={isOrgContactFieldDisabled}
                   />
                 </Column>
-                <Column lg={5} md={4} sm={4}>
-                  <TextInput
-                    id="siteContactFax"
-                    labelText={intl.formatMessage({
-                      id: "requester.organization.fax",
-                      defaultMessage: "Organization Fax",
-                    })}
-                    value={orderData?.sampleOrderItems?.referringSiteFax || ""}
-                    onChange={(e) =>
-                      handleSiteContactFieldChange(
-                        "referringSiteFax",
-                        e.target.value,
-                      )
-                    }
-                    disabled={isOrgContactFieldDisabled}
-                  />
-                </Column>
+                {showFaxFields && (
+                  <Column lg={5} md={4} sm={4}>
+                    <TextInput
+                      id="siteContactFax"
+                      labelText={intl.formatMessage({
+                        id: "requester.organization.fax",
+                        defaultMessage: "Organization Fax",
+                      })}
+                      value={
+                        orderData?.sampleOrderItems?.referringSiteFax || ""
+                      }
+                      onChange={(e) =>
+                        handleSiteContactFieldChange(
+                          "referringSiteFax",
+                          e.target.value,
+                        )
+                      }
+                      disabled={isOrgContactFieldDisabled}
+                    />
+                  </Column>
+                )}
                 <Column lg={6} md={4} sm={4}>
                   <TextInput
                     id="siteContactEmail"
@@ -1297,7 +1549,9 @@ const RequesterSection = ({
                   size="md"
                   onClick={() => handleRequestorSearch()}
                   disabled={
-                    isSearchingRequestors || isReadOnly || selectedRequestor
+                    isSearchingRequestors ||
+                    isReadOnly ||
+                    Boolean(selectedRequestor)
                   }
                 >
                   <FormattedMessage
@@ -1309,7 +1563,7 @@ const RequesterSection = ({
                   kind="ghost"
                   size="md"
                   onClick={handleClearRequestorSearch}
-                  disabled={selectedRequestor}
+                  disabled={Boolean(selectedRequestor)}
                 >
                   <FormattedMessage
                     id="label.button.clear"
@@ -1649,10 +1903,16 @@ const RequesterSection = ({
             <Column lg={6} md={4} sm={4}>
               <TextInput
                 id="providerName"
-                labelText={intl.formatMessage({
-                  id: "provider.name",
-                  defaultMessage: "Provider Name",
-                })}
+                labelText={
+                  <span>
+                    <FormattedMessage
+                      id="provider.name"
+                      defaultMessage="Provider Name"
+                    />
+                    <RequiredMarker required={providerRequired} />
+                  </span>
+                }
+                {...requiredProps(providerRequired)}
                 placeholder={intl.formatMessage({
                   id: "provider.name.placeholder",
                   defaultMessage: "Enter provider name",
@@ -1661,7 +1921,7 @@ const RequesterSection = ({
                 onChange={(e) =>
                   handleProviderFieldChange("name", e.target.value)
                 }
-                disabled={isReadOnly || effectiveSelectedProvider}
+                disabled={isReadOnly || Boolean(effectiveSelectedProvider)}
               />
             </Column>
             <Column lg={6} md={4} sm={4}>
@@ -1676,7 +1936,7 @@ const RequesterSection = ({
                 onChange={(e) =>
                   handleProviderFieldChange("phone", e.target.value)
                 }
-                disabled={isReadOnly || effectiveSelectedProvider}
+                disabled={isReadOnly || Boolean(effectiveSelectedProvider)}
               />
             </Column>
 
@@ -1690,7 +1950,7 @@ const RequesterSection = ({
                   disabled={
                     isSearchingProviders ||
                     isReadOnly ||
-                    effectiveSelectedProvider
+                    Boolean(effectiveSelectedProvider)
                   }
                 >
                   <FormattedMessage
@@ -1737,6 +1997,33 @@ const RequesterSection = ({
             return (
               <>
                 <Grid>
+                  {effectiveSelectedProvider?.isNew && (
+                    <Column lg={4} md={4} sm={4}>
+                      <Select
+                        id="providerTitle"
+                        labelText={intl.formatMessage({
+                          id: "provider.title.field",
+                        })}
+                        value={sampleOrderItems.providerTitleCode || ""}
+                        onChange={handleNewProviderTitleChange}
+                        disabled={isProviderFieldDisabled}
+                      >
+                        <SelectItem
+                          value=""
+                          text={intl.formatMessage({
+                            id: "provider.title.none",
+                          })}
+                        />
+                        {providerTitles.map((title) => (
+                          <SelectItem
+                            key={title.code}
+                            value={title.code}
+                            text={title.label || title.code}
+                          />
+                        ))}
+                      </Select>
+                    </Column>
+                  )}
                   <Column lg={4} md={4} sm={4}>
                     <TextInput
                       id="providerFirstName"
@@ -1796,23 +2083,31 @@ const RequesterSection = ({
                   </Column>
                 </Grid>
                 <Grid>
-                  <Column lg={6} md={4} sm={4}>
-                    <TextInput
-                      id="providerFax"
-                      labelText={intl.formatMessage({
-                        id: "provider.fax.field",
-                        defaultMessage: "Provider Fax",
-                      })}
-                      value={orderData?.sampleOrderItems?.providerFax || ""}
-                      onChange={(e) =>
-                        handleProviderContactFieldChange(
-                          "providerFax",
-                          e.target.value,
-                        )
-                      }
-                      disabled={isProviderFieldDisabled}
-                    />
-                  </Column>
+                  {showFaxFields && (
+                    <Column lg={6} md={4} sm={4}>
+                      <TextInput
+                        id="providerFax"
+                        labelText={intl.formatMessage({
+                          id: "provider.fax.field",
+                          defaultMessage: "Provider Fax",
+                        })}
+                        value={orderData?.sampleOrderItems?.providerFax || ""}
+                        onChange={(e) =>
+                          handleProviderContactFieldChange(
+                            "providerFax",
+                            e.target.value,
+                          )
+                        }
+                        invalid={providerFaxInvalid}
+                        invalidText={intl.formatMessage({
+                          id: "provider.fax.invalid",
+                          defaultMessage:
+                            "Enter a valid fax number, digits and + ( ) - only.",
+                        })}
+                        disabled={isProviderFieldDisabled}
+                      />
+                    </Column>
+                  )}
                   <Column lg={6} md={4} sm={4}>
                     <TextInput
                       id="providerEmail"
@@ -1827,6 +2122,12 @@ const RequesterSection = ({
                           e.target.value,
                         )
                       }
+                      invalid={providerEmailInvalid}
+                      invalidText={intl.formatMessage({
+                        id: "provider.email.invalid",
+                        defaultMessage:
+                          "Enter a valid email address, for example lab@example.org.",
+                      })}
                       disabled={isProviderFieldDisabled}
                     />
                   </Column>
@@ -1937,8 +2238,12 @@ const RequesterSection = ({
                 <Button
                   kind="tertiary"
                   size="sm"
-                  onClick={() => handleUseAsNewProvider(providerSearch.name)}
-                  disabled={isReadOnly || isProviderAddNewRestricted}
+                  onClick={() => handleAddNewProvider(providerSearch.name)}
+                  disabled={
+                    isReadOnly ||
+                    isProviderAddNewRestricted ||
+                    checkingPossibleMatches
+                  }
                 >
                   <FormattedMessage
                     id="provider.add.new"
@@ -1987,10 +2292,7 @@ const RequesterSection = ({
                 </Link>
               </div>
               <div className="selected-card-content">
-                <h5>
-                  {effectiveSelectedProvider.firstName}{" "}
-                  {effectiveSelectedProvider.lastName}
-                </h5>
+                <h5>{providerDisplayName(effectiveSelectedProvider)}</h5>
                 <p>
                   {effectiveSelectedProvider.phone &&
                     `Phone: ${effectiveSelectedProvider.phone}`}
@@ -2012,6 +2314,7 @@ const RequesterSection = ({
           )}
         </div>
       )}
+      {possibleMatchesDialog}
     </Tile>
   );
 };

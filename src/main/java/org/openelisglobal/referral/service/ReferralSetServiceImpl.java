@@ -3,7 +3,6 @@ package org.openelisglobal.referral.service;
 import jakarta.annotation.PostConstruct;
 import java.sql.Timestamp;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -40,8 +39,10 @@ import org.openelisglobal.referral.valueholder.ReferralStatus;
 import org.openelisglobal.referral.valueholder.ReferralStatusHistory;
 import org.openelisglobal.referral.valueholder.ReferralSubcontract;
 import org.openelisglobal.referral.valueholder.ReferralType;
+import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -49,6 +50,7 @@ import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -83,6 +85,9 @@ public class ReferralSetServiceImpl implements ReferralSetService {
     private SampleHumanService sampleHumanService;
     @Autowired
     private NotificationTriggerDispatcher notificationTriggerDispatcher;
+    @Autowired
+    @Lazy
+    private ResultLimitService resultLimitService;
     private String REFERRAL_CONFORMATION_ID;
 
     @PostConstruct
@@ -259,46 +264,19 @@ public class ReferralSetServiceImpl implements ReferralSetService {
                 updateExistingReferralFromItem(referralItem, updateData.getCurrentUserId());
                 continue;
             }
-            Result result = new Result();
-
-            Referral referral = new Referral();
-            referral.setFhirUuid(UUID.randomUUID());
-            referral.setStatus(ReferralStatus.DRAFT);
-            referral.setSysUserId(updateData.getCurrentUserId());
-            referral.setReferralTypeId(REFERRAL_CONFORMATION_ID);
-
-            referral.setRequestDate(new Timestamp(new Date().getTime()));
-            referral.setSentDate(DateUtil.convertStringDateToTruncatedTimestamp(referralItem.getReferredSendDate()));
-            referral.setRequesterName(referralItem.getReferrer());
-            referral.setOrganization(organizationService.get(referralItem.getReferredInstituteId()));
-            referral.setSubcontract(buildSubcontractFromItem(referralItem, updateData.getCurrentUserId()));
+            Analysis selected = null;
             for (SampleTestCollection sampleItemTest : updateData.getSampleItemsTests()) {
                 for (Analysis analysis : sampleItemTest.analysises) {
-                    if (referralItem.getReferredTestId().equals(analysis.getTest().getId())) {
-                        referral.setAnalysis(analysis);
-
-                        String testResultType = testService.getResultType(analysis.getTest());
-                        result.setResultType(testResultType);
-                        result.setAnalysis(analysis);
-                    }
+                    if (referralItem.getReferredTestId().equals(analysis.getTest().getId()))
+                        selected = analysis;
                 }
             }
-            referral.setReferralReasonId(referralItem.getReferralReasonId());
-
-            referralService.insert(referral);
-            insertInitialDraftHistory(referral.getId(), updateData.getCurrentUserId());
-            resultService.insert(result);
-            fireReferralOutAfterCommit(referral, updateData.getCurrentUserId());
-            ReferralResult referralResult = new ReferralResult();
-            referralResult.setReferralId(referral.getId());
-            referralResult.setSysUserId(updateData.getCurrentUserId());
-            referralResult.setTestId(referralItem.getReferredTestId());
-            referralResult.setResult(result);
-            referralResultService.insert(referralResult);
-
+            Referral referral = createDraftForAnalysis(selected, referralItem, updateData.getCurrentUserId());
+            List<ReferralResult> referralResults = referralResultService
+                    .getReferralResultsForReferral(referral.getId());
             ReferralSet referralSet = new ReferralSet();
             referralSet.setReferral(referral);
-            referralSet.setExistingReferralResults(Arrays.asList(referralResult));
+            referralSet.setExistingReferralResults(referralResults);
             referralSets.add(referralSet);
         }
         return referralSets;
@@ -306,6 +284,48 @@ public class ReferralSetServiceImpl implements ReferralSetService {
 
     // Refer Out edit form re-submits the existing referralId; update in place to
     // avoid duplicate rows.
+    @Override
+    @org.springframework.transaction.annotation.Transactional
+    public Referral createDraftForAnalysis(Analysis analysis, ReferralItem referralItem, String actor) {
+        if (analysis == null || analysis.getId() == null)
+            throw new IllegalArgumentException("A persisted referral analysis is required");
+        Result result = new Result();
+
+        Referral referral = new Referral();
+        referral.setFhirUuid(UUID.randomUUID());
+        referral.setStatus(ReferralStatus.DRAFT);
+        referral.setSysUserId(actor);
+        referral.setReferralTypeId(REFERRAL_CONFORMATION_ID);
+
+        referral.setRequestDate(new Timestamp(new Date().getTime()));
+        referral.setSentDate(DateUtil.convertStringDateToTruncatedTimestamp(referralItem.getReferredSendDate()));
+        referral.setRequesterName(ResultUtil.requesterNameFor(referralItem.getReferrer(), null, actor));
+        referral.setOrganization(organizationService.get(referralItem.getReferredInstituteId()));
+        referral.setSubcontract(buildSubcontractFromItem(referralItem, actor));
+        referral.setAnalysis(analysis);
+        result.setResultType(testService.getResultType(analysis.getTest()));
+        result.setAnalysis(analysis);
+        resultLimitService.setNormalRangeWhereMissing(result);
+        referral.setReferralReasonId(referralItem.getReferralReasonId());
+
+        // Mark only the selected analysis: identical tests on other sample
+        // items can remain in-house.
+        markAnalysisReferredOut(referral.getAnalysis(), actor);
+
+        referralService.insert(referral);
+        insertInitialDraftHistory(referral.getId(), actor);
+        resultService.insert(result);
+        fireReferralOutAfterCommit(referral, actor);
+        ReferralResult referralResult = new ReferralResult();
+        referralResult.setReferralId(referral.getId());
+        referralResult.setSysUserId(actor);
+        referralResult.setTestId(referralItem.getReferredTestId());
+        referralResult.setResult(result);
+        referralResultService.insert(referralResult);
+
+        return referral;
+    }
+
     private void updateExistingReferralFromItem(ReferralItem referralItem, String currentUserId) {
         Referral existing = referralService.getReferralById(referralItem.getReferralId());
         if (existing == null) {
@@ -316,7 +336,11 @@ public class ReferralSetServiceImpl implements ReferralSetService {
             existing.setOrganization(organizationService.get(referralItem.getReferredInstituteId()));
         }
         existing.setReferralReasonId(referralItem.getReferralReasonId());
-        existing.setRequesterName(referralItem.getReferrer());
+        // Only when the form names someone: an edit that leaves the field empty
+        // must not erase who raised the referral in the first place.
+        if (!GenericValidator.isBlankOrNull(referralItem.getReferrer())) {
+            existing.setRequesterName(referralItem.getReferrer());
+        }
         if (!GenericValidator.isBlankOrNull(referralItem.getReferredSendDate())) {
             existing.setSentDate(DateUtil.convertStringDateToTruncatedTimestamp(referralItem.getReferredSendDate()));
         }
@@ -337,7 +361,8 @@ public class ReferralSetServiceImpl implements ReferralSetService {
         referralService.update(existing);
     }
 
-    private ReferralSubcontract buildSubcontractFromItem(ReferralItem referralItem, String currentUserId) {
+    @Override
+    public ReferralSubcontract buildSubcontractFromItem(ReferralItem referralItem, String currentUserId) {
         ReferralSubcontract subcontract = new ReferralSubcontract();
         subcontract.setSysUserId(currentUserId);
         subcontract.setAgreementReference(referralItem.getAgreementReference());
@@ -386,7 +411,7 @@ public class ReferralSetServiceImpl implements ReferralSetService {
 
         String accession = sample == null || sample.getAccessionNumber() == null ? "" : sample.getAccessionNumber();
         String testName = referral.getAnalysis() == null || referral.getAnalysis().getTest() == null ? ""
-                : referral.getAnalysis().getTest().getLocalizedTestName().getLocalizedValue();
+                : referral.getAnalysis().getTest().getName();
 
         Map<String, String> variables = new LinkedHashMap<>();
         variables.put("referralId", referral.getId() == null ? "" : referral.getId());
@@ -463,11 +488,29 @@ public class ReferralSetServiceImpl implements ReferralSetService {
     }
 
     /**
+     * Flag the analysis as referred out, the way the Result Entry route does. The
+     * analysis is already persisted by the time Order Entry raises its referrals,
+     * so the flag has to be written; when it is not yet persisted the caller's own
+     * insert carries it.
+     */
+    private void markAnalysisReferredOut(Analysis analysis, String currentUserId) {
+        if (analysis == null || analysis.isReferredOut()) {
+            return;
+        }
+        analysis.setReferredOut(true);
+        if (!GenericValidator.isBlankOrNull(analysis.getId())) {
+            analysis.setSysUserId(currentUserId);
+            analysisService.update(analysis);
+        }
+    }
+
+    /**
      * S-14 FR-02 audit-trail seed: pair every Refer Out save with a
      * {@code null -> DRAFT} history row, giving every subcontract a complete
      * lifecycle record from inception.
      */
-    private void insertInitialDraftHistory(String referralId, String actorUserId) {
+    @Override
+    public void insertInitialDraftHistory(String referralId, String actorUserId) {
         ReferralStatusHistory history = new ReferralStatusHistory();
         history.setReferralId(referralId);
         history.setFromStatus(null);

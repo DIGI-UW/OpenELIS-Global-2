@@ -2,6 +2,7 @@ package org.openelisglobal.qaevent.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.qaevent.dao.NceTypeDAO;
@@ -41,6 +42,19 @@ public class NceTypeServiceImpl extends AuditableBaseObjectServiceImpl<NceType, 
         for (NceType type : types) {
             if (type.getActive() == null || Boolean.TRUE.equals(type.getActive())) {
                 result.add(new IdValuePair(String.valueOf(type.getId()), type.getLocalizedName()));
+            }
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<IdValuePair> getSelectableTypesAsIdValuePairs(Integer savedTypeId) {
+        List<IdValuePair> result = new ArrayList<>();
+        for (NceType row : baseObjectDAO.getAllNceType()) {
+            if (row.getActive() == null || Boolean.TRUE.equals(row.getActive())
+                    || Objects.equals(row.getId(), savedTypeId)) {
+                result.add(new IdValuePair(String.valueOf(row.getId()), row.getLocalizedName()));
             }
         }
         return result;

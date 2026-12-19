@@ -15,6 +15,7 @@
  */
 package org.openelisglobal.resultvalidation.action.util;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +61,8 @@ public class ResultValidationItem implements ResultItem, Serializable {
     private boolean isModified = false;
     private boolean critical = false;
     private String criticalRange = "";
+    /** Message key saying why no reference range was applied, or null. */
+    private String rangeNotAppliedReason;
     private Analysis analysis;
     private String resultId;
     private Result result;
@@ -85,8 +88,12 @@ public class ResultValidationItem implements ResultItem, Serializable {
     private boolean normalResult;
     private String normalRange;
     private String patientName;
-    private double lowerCritical;
-    private double higherCritical;
+    private String patientInfo;
+    private String noPatientReasonCode;
+    private String noPatientReason;
+    private Double lowerCritical;
+    private Double higherCritical;
+    private String resultFlag;
     private String expandedUncertainty;
 
     @Override
@@ -481,6 +488,35 @@ public class ResultValidationItem implements ResultItem, Serializable {
         this.patientName = patientName;
     }
 
+    public String getPatientInfo() {
+        return patientInfo;
+    }
+
+    public void setPatientInfo(String patientInfo) {
+        this.patientInfo = patientInfo;
+    }
+
+    /**
+     * Why the order has no patient, when it was taken without one: the reason code
+     * of its no-patient decision (EQA or MANUAL), else null (OGC-1239).
+     */
+    public String getNoPatientReasonCode() {
+        return noPatientReasonCode;
+    }
+
+    public void setNoPatientReasonCode(String noPatientReasonCode) {
+        this.noPatientReasonCode = noPatientReasonCode;
+    }
+
+    /** The reason recorded with the order's no-patient decision, else null. */
+    public String getNoPatientReason() {
+        return noPatientReason;
+    }
+
+    public void setNoPatientReason(String noPatientReason) {
+        this.noPatientReason = noPatientReason;
+    }
+
     public String getNormalRange() {
         return normalRange;
     }
@@ -489,20 +525,28 @@ public class ResultValidationItem implements ResultItem, Serializable {
         this.normalRange = normalRange;
     }
 
-    public double getLowerCritical() {
+    public Double getLowerCritical() {
         return lowerCritical;
     }
 
-    public void setLowerCritical(double lowerCritical) {
+    public void setLowerCritical(Double lowerCritical) {
         this.lowerCritical = lowerCritical;
     }
 
-    public double getHigherCritical() {
+    public Double getHigherCritical() {
         return higherCritical;
     }
 
-    public void setHigherCritical(double higherCritical) {
+    public void setHigherCritical(Double higherCritical) {
         this.higherCritical = higherCritical;
+    }
+
+    public String getResultFlag() {
+        return resultFlag;
+    }
+
+    public void setResultFlag(String resultFlag) {
+        this.resultFlag = resultFlag;
     }
 
     public String getExpandedUncertainty() {
@@ -511,5 +555,18 @@ public class ResultValidationItem implements ResultItem, Serializable {
 
     public void setExpandedUncertainty(String expandedUncertainty) {
         this.expandedUncertainty = expandedUncertainty;
+    }
+
+    public String getRangeNotAppliedReason() {
+        return rangeNotAppliedReason;
+    }
+
+    public void setRangeNotAppliedReason(String rangeNotAppliedReason) {
+        this.rangeNotAppliedReason = rangeNotAppliedReason;
+    }
+
+    @JsonIgnore
+    public boolean isRangeNotApplied() {
+        return rangeNotAppliedReason != null;
     }
 }

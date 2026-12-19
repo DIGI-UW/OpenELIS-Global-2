@@ -23,13 +23,8 @@ import net.sf.jasperreports.engine.JRDataSource;
 import net.sf.jasperreports.engine.data.JRBeanCollectionDataSource;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.valueholder.Analysis;
-import org.openelisglobal.common.constants.Constants;
-import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
-import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
-import org.openelisglobal.common.util.ConfigurationProperties;
-import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.referral.valueholder.Referral;
@@ -45,23 +40,25 @@ import org.openelisglobal.test.valueholder.Test;
 
 public class PatientClinicalReport extends PatientReport implements IReportCreator, IReportParameterSetter {
 
-    private static Set<String> analysisStatusIds;
+    private static final AnalysisStatus[] REPORTED_ANALYSIS_STATUSES = { AnalysisStatus.BiologistRejected,
+            AnalysisStatus.Finalized, AnalysisStatus.NonConforming_depricated, AnalysisStatus.NotStarted,
+            AnalysisStatus.TechnicalAcceptance, AnalysisStatus.Canceled, AnalysisStatus.TechnicalRejected };
+
     private boolean isLNSP = false;
     protected List<ClinicalPatientData> clinicalReportItems;
 
-    static {
-        analysisStatusIds = new HashSet<>();
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.BiologistRejected));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NonConforming_depricated));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalRejected));
+    /**
+     * The ids of the analysis statuses the report prints, read when the report
+     * runs: a set read when the class loads keeps whatever the status service
+     * answered at that moment for the life of the JVM.
+     */
+    static Set<String> reportedAnalysisStatusIds() {
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        Set<String> ids = new HashSet<>();
+        for (AnalysisStatus status : REPORTED_ANALYSIS_STATUSES) {
+            ids.add(statusService.getStatusID(status));
+        }
+        return ids;
     }
 
     public PatientClinicalReport() {
@@ -80,11 +77,11 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
 
     @Override
     protected void createReportItems() {
-        List<Analysis> analysisList = analysisService
-                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), analysisStatusIds);
+        List<Analysis> analysisList = analysisService.withoutReorderedCancellations(analysisService
+                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), reportedAnalysisStatusIds()));
 
-        List<Analysis> filteredAnalysisList = userService.filterAnalysesByLabUnitRoles(systemUserId, analysisList,
-                Constants.ROLE_REPORTS);
+        analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
+        List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
         currentConclusion = null;
         Set<SampleItem> sampleSet = new HashSet<>();
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>(filteredAnalysisList.size());
@@ -95,6 +92,12 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
 
                 if (analysis.getTest() != null) {
                     currentAnalysis = analysis;
+                    var microReport = microbiologyReports().issuedForAnalysis(analysis.getId());
+                    if (microReport != null) {
+                        if (reportedMicroCases.add(microReport.caseId))
+                            currentSampleReportItems.add(buildMicrobiologyPatientData(microReport, hasParentResult));
+                        continue;
+                    }
                     ClinicalPatientData resultsData = buildClinicalPatientData(hasParentResult);
 
                     if (currentAnalysis.isReferredOut()) {
@@ -114,9 +117,21 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
         setCollectionTime(sampleSet, currentSampleReportItems, false);
     }
 
+    @Override
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return hasSeveralComponents(test);
+    }
+
     private List<ClinicalPatientData> addReferredTests(Referral referral, ClinicalPatientData parentData) {
 
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>();
+        if (reportsReferredTestFromItsOwnResults(currentAnalysis.getTest())) {
+            if (!parentData.getComponents().isEmpty()) {
+                parentData.setNote(noteWithReferralAttribution(parentData.getNote(), referral));
+            }
+            currentSampleReportItems.add(parentData);
+            return currentSampleReportItems;
+        }
         List<ReferralResult> referralResults = referralResultService.getReferralResultsForReferral(referral.getId());
         NoteService noteService = SpringContext.getBean(NoteService.class);
         String note = noteService.getNotesAsString(currentAnalysis, false, true, "<br/>", FILTER, true);
@@ -139,7 +154,7 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
 
         for (int i = 0; i < referralResults.size(); i++) {
             if (referralResults.get(i).getResult() == null) {
-                sampleCompleteMap.put(sampleService.getAccessionNumber(currentSample), Boolean.FALSE);
+                sampleCompleteMap.put(convertToAlphaNumericDisplay(currentSample), Boolean.FALSE);
             } else {
 
                 i = lastUsedReportReferralResultValue(referralResults, i);
@@ -149,7 +164,7 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
                 copyParentData(data, parentData);
 
                 data.setResult(reportReferralResultValue);
-                data.setNote(note);
+                data.setNote(noteWithReferralAttribution(note, referral));
                 String testId = referralResult.getTestId();
                 if (!GenericValidator.isBlankOrNull(testId)) {
                     Test test = new Test();
@@ -169,7 +184,7 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
                 }
 
                 if (GenericValidator.isBlankOrNull(reportReferralResultValue)) {
-                    sampleCompleteMap.put(sampleService.getAccessionNumber(currentSample), Boolean.FALSE);
+                    sampleCompleteMap.put(convertToAlphaNumericDisplay(currentSample), Boolean.FALSE);
                     data.setResult(MessageUtil.getMessage("report.test.status.inProgress"));
                 } else {
                     data.setResult(reportReferralResultValue);
@@ -184,23 +199,6 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
         }
 
         return currentSampleReportItems;
-    }
-
-    private void copyParentData(ClinicalPatientData data, ClinicalPatientData parentData) {
-        data.setContactInfo(parentData.getContactInfo());
-        data.setSiteInfo(parentData.getSiteInfo());
-        data.setReceivedDate(parentData.getReceivedDate());
-        data.setDob(parentData.getDob());
-        data.setAge(parentData.getAge());
-        data.setGender(parentData.getGender());
-        data.setNationalId(parentData.getNationalId());
-        data.setPatientName(parentData.getPatientName());
-        data.setFirstName(parentData.getFirstName());
-        data.setLastName(parentData.getLastName());
-        data.setDept(parentData.getDept());
-        data.setCommune(parentData.getCommune());
-        data.setStNumber(parentData.getStNumber());
-        data.setAccessionNumber(parentData.getAccessionNumber());
     }
 
     @Override
@@ -271,7 +269,7 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
                 ClinicalPatientData marker = new ClinicalPatientData(data);
                 ResultService resultResultService = SpringContext.getBean(ResultService.class);
                 Result result = data.getParentResult();
-                marker.setTestName(resultResultService.getSimpleResultValue(result));
+                marker.setTestName(resultResultService.formatSimpleResultForDisplay(result));
                 marker.setResult(null);
                 marker.setTestRefRange(null);
                 marker.setParentMarker(true);
@@ -293,22 +291,17 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
                 reportItem.setSeparator(true);
             }
 
-            if (AccessionFormat.ALPHANUM.toString()
-                    .equals(ConfigurationProperties.getInstance().getPropertyValue(Property.AccessionFormat))) {
-                reportItem.setAccessionNumber(AlphanumAccessionValidator
-                        .convertAlphaNumLabNumForDisplay(reportItem.getAccessionNumber().split("-")[0]));
-            } else {
-                reportItem.setAccessionNumber(reportItem.getAccessionNumber().split("-")[0]);
-            }
+            reportItem.setAccessionNumber(AccessionNumberUtil
+                    .getAccessionNumberFromSampleItemAccessionNumber(reportItem.getAccessionNumber()));
             reportItem.setCompleteFlag(MessageUtil
                     .getMessage(sampleCompleteMap.get(reportItem.getAccessionNumber()) ? "report.status.complete"
                             : "report.status.partial"));
             if (reportItem.isCorrectedResult()) {
-                // The report is French only
+                String correctedResult = MessageUtil.getMessage("report.corrected.result");
                 if (reportItem.getNote() != null && reportItem.getNote().length() > 0) {
-                    reportItem.setNote("Résultat corrigé<br/>" + reportItem.getNote());
+                    reportItem.setNote(correctedResult + "<br/>" + reportItem.getNote());
                 } else {
-                    reportItem.setNote("Résultat corrigé");
+                    reportItem.setNote(correctedResult);
                 }
             }
 

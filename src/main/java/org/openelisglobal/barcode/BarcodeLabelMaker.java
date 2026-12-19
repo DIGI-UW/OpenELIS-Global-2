@@ -1,30 +1,19 @@
 package org.openelisglobal.barcode;
 
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
+import com.google.zxing.datamatrix.DataMatrixWriter;
+import com.google.zxing.datamatrix.encoder.SymbolShapeHint;
 import com.google.zxing.qrcode.QRCodeWriter;
-import com.itextpdf.text.BadElementException;
-import com.itextpdf.text.Chunk;
-import com.itextpdf.text.Document;
-import com.itextpdf.text.DocumentException;
-import com.itextpdf.text.Image;
-import com.itextpdf.text.Paragraph;
-import com.itextpdf.text.Rectangle;
-import com.itextpdf.text.pdf.Barcode;
-import com.itextpdf.text.pdf.Barcode128;
-import com.itextpdf.text.pdf.PdfContentByte;
-import com.itextpdf.text.pdf.PdfPCell;
-import com.itextpdf.text.pdf.PdfPTable;
-import com.itextpdf.text.pdf.PdfTemplate;
-import com.itextpdf.text.pdf.PdfWriter;
-import com.itextpdf.text.pdf.draw.LineSeparator;
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import javax.imageio.ImageIO;
 import org.apache.commons.lang3.StringUtils;
@@ -37,6 +26,7 @@ import org.openelisglobal.barcode.labeltype.SlideLabel;
 import org.openelisglobal.barcode.labeltype.SpecimenLabel;
 import org.openelisglobal.barcode.service.BarcodeLabelInfoService;
 import org.openelisglobal.barcode.util.BarcodeConfigUtil;
+import org.openelisglobal.barcode.util.LabelQuantityPolicy;
 import org.openelisglobal.barcode.valueholder.BarcodeLabelInfo;
 import org.openelisglobal.common.exception.LIMSInvalidConfigurationException;
 import org.openelisglobal.common.log.LogEvent;
@@ -46,11 +36,13 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.program.service.PathologySampleService;
+import org.openelisglobal.program.util.DictionaryEntryNames;
 import org.openelisglobal.program.valueholder.pathology.PathologyBlock;
 import org.openelisglobal.program.valueholder.pathology.PathologySample;
 import org.openelisglobal.program.valueholder.pathology.PathologySlide;
@@ -61,6 +53,21 @@ import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.valueholder.Test;
+import org.openpdf.text.BadElementException;
+import org.openpdf.text.Chunk;
+import org.openpdf.text.Document;
+import org.openpdf.text.DocumentException;
+import org.openpdf.text.Image;
+import org.openpdf.text.Paragraph;
+import org.openpdf.text.Rectangle;
+import org.openpdf.text.pdf.Barcode;
+import org.openpdf.text.pdf.Barcode128;
+import org.openpdf.text.pdf.PdfContentByte;
+import org.openpdf.text.pdf.PdfPCell;
+import org.openpdf.text.pdf.PdfPTable;
+import org.openpdf.text.pdf.PdfTemplate;
+import org.openpdf.text.pdf.PdfWriter;
+import org.openpdf.text.pdf.draw.LineSeparator;
 
 /**
  * Class for taking lists of Label objects and turning them into a printable
@@ -71,7 +78,7 @@ import org.openelisglobal.test.valueholder.Test;
 public class BarcodeLabelMaker {
 
     public enum BarcodeType {
-        BARCODE, QR;
+        BARCODE, QR, DATAMATRIX;
 
         public static BarcodeType fromString(String value) {
             for (BarcodeType type : BarcodeType.values()) {
@@ -95,6 +102,16 @@ public class BarcodeLabelMaker {
 
     // number of columns for label layout grid
     private static int NUM_COLUMNS = 20;
+
+    /**
+     * Width of the canvas every label is laid out on; the fonts and the barcode are
+     * sized for it before the label is scaled to its page.
+     */
+    public static final float LAYOUT_WIDTH = 350;
+
+    private static final float BARCODE_CELL_PADDING = 1;
+
+    private static final int DATAMATRIX_QUIET_ZONE_MODULES = 2;
 
     // stores labels between generation and creating pdf
     private ArrayList<Label> labels;
@@ -202,6 +219,14 @@ public class BarcodeLabelMaker {
     public void generatePrePrintLabels(Integer numSetsOfLabels, Integer numOrderLabelsPerSet,
             Integer numSpecimenLabelsPerSet, String facilityName, List<Test> tests, String startingAt)
             throws LIMSInvalidConfigurationException {
+        LabelQuantityPolicy.require(numSetsOfLabels, 1);
+        LabelQuantityPolicy.require(numOrderLabelsPerSet, 0);
+        LabelQuantityPolicy.require(numSpecimenLabelsPerSet, 0);
+        if (numOrderLabelsPerSet == 0 && numSpecimenLabelsPerSet == 0) {
+            LabelQuantityPolicy.require(0, 1);
+        }
+        LabelQuantityPolicy
+                .requireTotal((long) numSetsOfLabels * ((long) numOrderLabelsPerSet + numSpecimenLabelsPerSet));
         IAccessionNumberGenerator accessionValidator = null;
         if (Boolean
                 .valueOf(ConfigurationProperties.getInstance().getPropertyValue(Property.USE_ALT_ACCESSION_PREFIX))) {
@@ -210,22 +235,16 @@ public class BarcodeLabelMaker {
         }
         for (int i = 0; i < numSetsOfLabels; ++i) {
             String accessionNumber = genNextPrePrintedAccessionNumber(accessionValidator, startingAt);
-            OrderLabel orderLabel = new OrderLabel(accessionNumber, facilityName);
-            orderLabel.setNumLabels(numOrderLabelsPerSet);
-            // orderLabel.linkBarcodeLabelInfo();
-            // get sysUserId from login module
-            // orderLabel.setSysUserId(sysUserId);
-            // if (orderLabel.checkIfPrintable() || "true".equals(override)) {
-            labels.add(orderLabel);
-
-            SpecimenLabel specimenLabel = new SpecimenLabel(accessionNumber, facilityName, tests);
-            specimenLabel.setNumLabels(numSpecimenLabelsPerSet);
-            // specimenLabel.linkBarcodeLabelInfo();
-            // get sysUserId from login module
-            // specimenLabel.setSysUserId(sysUserId);
-            // if (specimenLabel.checkIfPrintable() || "true".equals(override)) {
-            labels.add(specimenLabel);
-            // }
+            if (numOrderLabelsPerSet > 0) {
+                OrderLabel orderLabel = new OrderLabel(accessionNumber, facilityName);
+                orderLabel.setNumLabels(numOrderLabelsPerSet);
+                labels.add(orderLabel);
+            }
+            if (numSpecimenLabelsPerSet > 0) {
+                SpecimenLabel specimenLabel = new SpecimenLabel(accessionNumber, facilityName, tests);
+                specimenLabel.setNumLabels(numSpecimenLabelsPerSet);
+                labels.add(specimenLabel);
+            }
         }
     }
 
@@ -357,6 +376,9 @@ public class BarcodeLabelMaker {
             String specimenType = resolveSpecimenTypeContext(sampleItems);
             for (PathologySample pathologySample : pathologySamples) {
                 for (PathologyBlock block : pathologySample.getBlocks()) {
+                    if (!block.isActive()) {
+                        continue;
+                    }
                     BlockLabel label = new BlockLabel(sampleService.getPatient(sample), sample, pathologySample, block,
                             labNo, specimenType);
                     int requestedQuantity = BarcodeConfigUtil.parseIntSafe(quantity, 1);
@@ -373,12 +395,18 @@ public class BarcodeLabelMaker {
         } else if ("slideOrder".equals(type)) {
             Sample sample = sampleService.getSampleByAccessionNumber(labNo);
             List<PathologySample> pathologySamples = pathologySampleService.getAllMatching("sample.id", sample.getId());
+            // slides on one order mostly share a few stains, so each is looked up once
+            Map<String, String> stainNames = new HashMap<>();
             for (PathologySample pathologySample : pathologySamples) {
-                String blockId = resolveBlockIdContext(pathologySample);
                 String caseNumber = pathologySample.getId() != null ? String.valueOf(pathologySample.getId()) : "";
-                for (PathologySlide slide : pathologySample.getSlides()) {
+                // slides are lazy and this case was loaded in a transaction that has closed
+                for (PathologySlide slide : pathologySampleService.getSlides(pathologySample.getId())) {
+                    if (!slide.isActive()) {
+                        continue;
+                    }
+                    String blockId = blockContextFor(slide, pathologySample);
                     SlideLabel label = new SlideLabel(sampleService.getPatient(sample), sample, pathologySample, slide,
-                            labNo, "", blockId, caseNumber);
+                            labNo, stainNameOf(slide, stainNames), blockId, caseNumber);
                     int requestedQuantity = BarcodeConfigUtil.parseIntSafe(quantity, 1);
                     label.setNumLabels(requestedQuantity);
                     label.linkBarcodeLabelInfo();
@@ -470,12 +498,38 @@ public class BarcodeLabelMaker {
         return new SpecimenLabel(sampleService.getPatient(sample), sample, sampleItem, labNo);
     }
 
-    private String resolveBlockIdContext(PathologySample pathologySample) {
-        if (pathologySample == null || pathologySample.getBlocks() == null || pathologySample.getBlocks().isEmpty()
-                || pathologySample.getBlocks().get(0) == null || pathologySample.getBlocks().get(0).getId() == null) {
+    /**
+     * The stain a slide carries, by its dictionary name; a slide with no stain, or
+     * one whose entry is gone, prints a blank stain. Names already looked up for
+     * this request are reused from {@code stainNames}.
+     */
+    private String stainNameOf(PathologySlide slide, Map<String, String> stainNames) {
+        return stainNames.computeIfAbsent(slide.getStainId(), stainId -> DictionaryEntryNames
+                .localizedNameOf(SpringContext.getBean(DictionaryService.class), stainId).orElse(""));
+    }
+
+    /**
+     * Names the block a slide's label points to: the slide's own recorded block, or
+     * the case's first block in use for a slide that never recorded one.
+     */
+    private String blockContextFor(PathologySlide slide, PathologySample pathologySample) {
+        if (pathologySample == null || pathologySample.getBlocks() == null) {
             return "";
         }
-        return String.valueOf(pathologySample.getBlocks().get(0).getId());
+        Integer blockId = slide.getBlockId();
+        if (blockId != null) {
+            for (PathologyBlock block : pathologySample.getBlocks()) {
+                if (block != null && blockId.equals(block.getId())) {
+                    return block.displayIdentifier();
+                }
+            }
+        }
+        for (PathologyBlock block : pathologySample.getBlocks()) {
+            if (block != null && block.isActive()) {
+                return block.displayIdentifier();
+            }
+        }
+        return "";
     }
 
     private String resolvePatientIdentifier(Patient patient) {
@@ -491,12 +545,22 @@ public class BarcodeLabelMaker {
         return StringUtils.defaultString(patientIdentifier);
     }
 
+    private void validateRenderQuantities() {
+        long total = 0;
+        for (Label label : labels) {
+            LabelQuantityPolicy.require(label.getNumLabels(), 0);
+            total += label.getNumLabels();
+            LabelQuantityPolicy.requireTotal(total);
+        }
+    }
+
     /**
      * Creates a PDF as a stream of all the stored labels
      *
      * @return Stream of all labels that have been generated
      */
     public ByteArrayOutputStream createLabelsAsStream() {
+        validateRenderQuantities();
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
         if (labels.isEmpty()) {
             LogEvent.logError("BarcodeLabelMaker", "createLabelsAsStream", "Labels list is empty!");
@@ -512,7 +576,7 @@ public class BarcodeLabelMaker {
                     // a ratio is used with set width so that font size
                     // does not need to be adjusted
                     float ratio = label.getHeight() / label.getWidth();
-                    label.pdfWidth = 350;
+                    label.pdfWidth = LAYOUT_WIDTH;
                     label.pdfHeight = label.pdfWidth * ratio;
                     drawLabel(label, writer, document);
                     // label.incrementNumPrinted();
@@ -533,6 +597,7 @@ public class BarcodeLabelMaker {
      * @return Stream of all labels that have been generated
      */
     public ByteArrayOutputStream createLabelsAsStreamWithMaximumPrints() {
+        validateRenderQuantities();
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
         if (labels.isEmpty()) {
             return stream;
@@ -547,7 +612,7 @@ public class BarcodeLabelMaker {
                         // a ratio is used with set width so that font size
                         // does not need to be adjusted
                         float ratio = label.getHeight() / label.getWidth();
-                        label.pdfWidth = 350;
+                        label.pdfWidth = LAYOUT_WIDTH;
                         label.pdfHeight = label.pdfWidth * ratio;
                         drawLabel(label, writer, document);
                         label.incrementNumPrinted();
@@ -640,11 +705,13 @@ public class BarcodeLabelMaker {
      */
     private void drawLabel(Label label, PdfWriter writer, Document document) throws DocumentException, IOException {
         // set up document and grid
-        Rectangle rec = new Rectangle(label.pdfWidth, label.pdfHeight);
+        float pageScale = pageScale(label);
+        Rectangle rec = new Rectangle(label.pdfWidth * pageScale, label.pdfHeight * pageScale);
         document.setPageSize(rec);
         document.newPage();
 
-        if (barcodeType == BarcodeType.BARCODE) {
+        BarcodeType symbology = label.getBarcodeType() != null ? label.getBarcodeType() : barcodeType;
+        if (symbology == BarcodeType.BARCODE) {
             PdfPTable table = new PdfPTable(NUM_COLUMNS);
             table.getDefaultCell().setBorder(Rectangle.NO_BORDER);
             table.setTotalWidth(label.pdfWidth - (2 * label.getMargin()));
@@ -684,7 +751,7 @@ public class BarcodeLabelMaker {
             }
 
             // convert table to image, scale image, and center it on document
-            document.add(scaleCentreTableAsImage(label, writer, table));
+            document.add(scaleCentreTableAsImage(label, writer, table, false));
         } else {
             // QR code layout with QR on left, fields on right
             PdfPTable mainTable = new PdfPTable(2); // 2 columns for QR and fields
@@ -694,8 +761,8 @@ public class BarcodeLabelMaker {
             float[] columnWidths = { 0.4f, 0.6f }; // 40% for QR, 60% for fields
             mainTable.setWidths(columnWidths);
 
-            // Left column - QR Code
-            PdfPCell qrCell = createQRCode(label, writer, 1);
+            // Left column - QR or DataMatrix code
+            PdfPCell qrCell = createMatrixCode(label, symbology, 1);
             qrCell.setHorizontalAlignment(PdfPCell.ALIGN_CENTER);
             qrCell.setVerticalAlignment(PdfPCell.ALIGN_MIDDLE);
             mainTable.addCell(qrCell);
@@ -706,9 +773,9 @@ public class BarcodeLabelMaker {
             fieldsTable.setWidthPercentage(100);
 
             // Add code text in larger font and bold
-            com.itextpdf.text.Font boldFont = new com.itextpdf.text.Font(label.getValueFont());
+            org.openpdf.text.Font boldFont = new org.openpdf.text.Font(label.getValueFont());
             boldFont.setSize(15); // Larger font size
-            boldFont.setStyle(com.lowagie.text.Font.BOLD);
+            boldFont.setStyle(org.openpdf.text.Font.BOLD);
 
             String codeForText = label.getCode();
             if (codeForText == null) {
@@ -742,28 +809,55 @@ public class BarcodeLabelMaker {
             fieldsCell.setPadding(5);
             mainTable.addCell(fieldsCell);
 
-            document.add(scaleCentreTableAsImage(label, writer, mainTable));
+            document.add(scaleCentreTableAsImage(label, writer, mainTable, true));
         }
     }
 
     /**
      * Converts table to a scaled, centered image
      *
-     * @param label  The label to specify the dimensions
-     * @param writer For the stream
-     * @param table  The table to convert and scale
+     * @param label           The label to specify the dimensions
+     * @param writer          For the stream
+     * @param table           The table to convert and scale
+     * @param keepProportions Scale width and height together instead of only
+     *                        stretching the height to the label
      * @return An image representation of the table
      * @throws BadElementException
      */
-    private Image scaleCentreTableAsImage(Label label, PdfWriter writer, PdfPTable table) throws BadElementException {
+    private Image scaleCentreTableAsImage(Label label, PdfWriter writer, PdfPTable table, boolean keepProportions)
+            throws BadElementException {
         PdfContentByte cb = writer.getDirectContent();
         PdfTemplate template = cb.createTemplate(table.getTotalWidth(), table.getTotalHeight());
         table.writeSelectedRows(0, -1, 0, table.getTotalHeight(), template);
         Image labelAsImage = Image.getInstance(template);
-        labelAsImage.scaleAbsoluteHeight(label.pdfHeight - (2 * label.getMargin()));
-        labelAsImage.setAbsolutePosition(((label.pdfWidth) - labelAsImage.getScaledWidth()) / 2,
-                ((label.pdfHeight) - labelAsImage.getScaledHeight()) / 2);
+        if (keepProportions) {
+            // Scaling only the height stretches the content; a QR code with
+            // non-square modules does not scan.
+            labelAsImage.scaleToFit(label.pdfWidth - (2 * label.getMargin()),
+                    label.pdfHeight - (2 * label.getMargin()));
+        } else {
+            labelAsImage.scaleAbsoluteHeight(label.pdfHeight - (2 * label.getMargin()));
+        }
+        float pageScale = pageScale(label);
+        float width = labelAsImage.getScaledWidth() * pageScale;
+        float height = labelAsImage.getScaledHeight() * pageScale;
+        labelAsImage.scaleAbsolute(width, height);
+        labelAsImage.setAbsolutePosition((label.pdfWidth * pageScale - width) / 2,
+                (label.pdfHeight * pageScale - height) / 2);
         return labelAsImage;
+    }
+
+    /**
+     * Points per layout unit. Every label is laid out on a canvas 350 wide, which
+     * the fonts and barcode are sized for; a label that knows its print size is
+     * then drawn on a page of that size, the whole layout scaled to it (OGC-1445).
+     */
+    private static float pageScale(Label label) {
+        Float widthMm = label.getPrintWidthMm();
+        if (widthMm == null || widthMm <= 0 || label.pdfWidth <= 0) {
+            return 1f;
+        }
+        return widthMm * 72f / 25.4f / label.pdfWidth;
     }
 
     /**
@@ -778,7 +872,15 @@ public class BarcodeLabelMaker {
      */
     private PdfPCell create128Barcode(Label label, PdfWriter writer, int colspan)
             throws DocumentException, IOException {
+        Barcode128 barcode = code128(label);
+        PdfPCell cell = new PdfPCell(barcode.createImageWithBarcode(writer.getDirectContent(), null, null), true);
+        cell.setBorder(Rectangle.NO_BORDER);
+        cell.setColspan(colspan);
+        cell.setPadding(BARCODE_CELL_PADDING);
+        return cell;
+    }
 
+    private static Barcode128 code128(Label label) {
         Barcode128 barcode = new Barcode128();
         barcode.setCodeType(Barcode.CODE128);
         String code = label.getCode();
@@ -793,11 +895,25 @@ public class BarcodeLabelMaker {
         barcode.setAltText(codeLabel);
         // shrink bar code height inversely with number of text rows
         barcode.setBarHeight((10 - (label.getNumTextRowsBefore() + label.getNumTextRowsAfter())) * 30 / 10);
-        PdfPCell cell = new PdfPCell(barcode.createImageWithBarcode(writer.getDirectContent(), null, null), true);
-        cell.setBorder(Rectangle.NO_BORDER);
-        cell.setColspan(colspan);
-        cell.setPadding(1);
-        return cell;
+        return barcode;
+    }
+
+    /**
+     * The width in millimetres of the narrowest bar of this label's Code 128
+     * barcode as printed (OGC-1445): the barcode is stretched across its cell on
+     * the layout canvas, and the canvas is scaled to the label's print width.
+     *
+     * @return the bar width, or null when the label has no print width
+     */
+    public static Float narrowestCode128BarMm(Label label) {
+        Float widthMm = label.getPrintWidthMm();
+        if (widthMm == null || widthMm <= 0) {
+            return null;
+        }
+        Barcode128 barcode = code128(label);
+        float cellWidth = (LAYOUT_WIDTH - 2 * label.getMargin()) * label.getScaledBarcodeSpace() / NUM_COLUMNS
+                - 2 * BARCODE_CELL_PADDING;
+        return barcode.getX() * cellWidth / barcode.getBarcodeSize().getWidth() * widthMm / LAYOUT_WIDTH;
     }
 
     /**
@@ -898,35 +1014,25 @@ public class BarcodeLabelMaker {
         }
     }
 
-    private PdfPCell createQRCode(Label label, PdfWriter writer, int colspan) throws DocumentException, IOException {
+    private PdfPCell createMatrixCode(Label label, BarcodeType symbology, int colspan)
+            throws DocumentException, IOException {
         try {
-            // Increased base size for QR code
-            int qrSize = 1000; // Further increased for higher quality
+            int qrSize = 1000;
 
             String code = label.getCode();
             if (code == null || code.trim().isEmpty()) {
                 code = ""; // Use empty string if code is null
             }
 
-            QRCodeWriter qrCodeWriter = new QRCodeWriter();
-            BitMatrix bitMatrix = qrCodeWriter.encode(code, BarcodeFormat.QR_CODE, qrSize, qrSize);
-
-            BufferedImage qrImage = new BufferedImage(qrSize, qrSize, BufferedImage.TYPE_INT_RGB);
-            Graphics2D graphics = qrImage.createGraphics();
-            graphics.setColor(java.awt.Color.WHITE);
-            graphics.fillRect(0, 0, qrSize, qrSize);
-            graphics.setColor(java.awt.Color.BLACK);
-
-            for (int x = 0; x < qrSize; x++) {
-                for (int y = 0; y < qrSize; y++) {
-                    if (bitMatrix.get(x, y)) {
-                        graphics.fillRect(x, y, 1, 1);
-                    }
-                }
-            }
+            BitMatrix bitMatrix = symbology == BarcodeType.DATAMATRIX
+                    ? withQuietZone(
+                            new DataMatrixWriter().encode(code, BarcodeFormat.DATA_MATRIX, 0, 0,
+                                    Map.of(EncodeHintType.DATA_MATRIX_SHAPE, SymbolShapeHint.FORCE_SQUARE)),
+                            DATAMATRIX_QUIET_ZONE_MODULES, qrSize)
+                    : new QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, qrSize, qrSize);
 
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            ImageIO.write(qrImage, "png", baos);
+            ImageIO.write(MatrixToImageWriter.toBufferedImage(bitMatrix), "png", baos);
             Image qrCodeImage = Image.getInstance(baos.toByteArray());
 
             // Adjust cell to take up more space with minimal margins
@@ -952,8 +1058,27 @@ public class BarcodeLabelMaker {
 
         } catch (Exception e) {
             LogEvent.logError(e);
-            throw new DocumentException("Failed to create QR code: " + e.getMessage());
+            throw new DocumentException("Failed to create " + symbology + " code: " + e.getMessage());
         }
+    }
+
+    /**
+     * A DataMatrix symbol, which ZXing draws edge to edge, with a white border of
+     * {@code quietModules} modules on every side, drawn at a whole number of pixels
+     * per module so no module comes out wider than the others.
+     */
+    private static BitMatrix withQuietZone(BitMatrix symbol, int quietModules, int targetSize) {
+        int modules = Math.max(symbol.getWidth(), symbol.getHeight()) + 2 * quietModules;
+        int scale = Math.max(1, targetSize / modules);
+        BitMatrix padded = new BitMatrix(modules * scale, modules * scale);
+        for (int y = 0; y < symbol.getHeight(); y++) {
+            for (int x = 0; x < symbol.getWidth(); x++) {
+                if (symbol.get(x, y)) {
+                    padded.setRegion((x + quietModules) * scale, (y + quietModules) * scale, scale, scale);
+                }
+            }
+        }
+        return padded;
     }
 
     public String getOverride() {

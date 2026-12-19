@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
@@ -67,12 +67,42 @@ const noneDraft = {
   },
 };
 
+// Stands in for the draft's bar, which saves the recognition through the
+// editor's ref when it has valid, unsaved changes.
+const Host = ({ onStateChange, ...props }) => {
+  const editor = React.useRef(null);
+  const [state, setState] = React.useState({});
+  const report = React.useCallback(
+    (next) => {
+      setState(next);
+      onStateChange(next);
+    },
+    [onStateChange],
+  );
+  return (
+    <>
+      <ControlRecognitionDraftEditor
+        ref={editor}
+        onStateChange={report}
+        {...props}
+      />
+      <button
+        type="button"
+        disabled={!(state.dirty && state.valid && !state.saving)}
+        onClick={() => editor.current?.save()}
+      >
+        Save control recognition
+      </button>
+    </>
+  );
+};
+
 const renderEditor = (props = {}) => {
   const onStateChange = vi.fn();
   const onError = vi.fn();
-  render(
+  const view = render(
     <IntlProvider locale="en" messages={messages}>
-      <ControlRecognitionDraftEditor
+      <Host
         draftId="draft-1"
         onStateChange={onStateChange}
         onError={onError}
@@ -80,7 +110,7 @@ const renderEditor = (props = {}) => {
       />
     </IntlProvider>,
   );
-  return { onError, onStateChange };
+  return { ...view, onError, onStateChange };
 };
 
 describe("ControlRecognitionDraftEditor", () => {
@@ -130,7 +160,7 @@ describe("ControlRecognitionDraftEditor", () => {
     ).toBeVisible();
     expect(screen.getByText("Order field 12 equals Q")).toBeVisible();
     expect(
-      screen.getByText("Specimen ID matches a configured pattern"),
+      screen.getByText("Sample ID matches a configured pattern"),
     ).toBeVisible();
     expect(document.body).not.toHaveTextContent(
       "SERVER SUMMARY MUST NOT RENDER",
@@ -216,7 +246,7 @@ describe("ControlRecognitionDraftEditor", () => {
     });
     await userEvent.type(
       within(conditionGroup).getByRole("textbox", {
-        name: "Specimen ID prefix",
+        name: "Sample ID prefix",
       }),
       "QC-",
     );
@@ -280,4 +310,54 @@ describe("ControlRecognitionDraftEditor", () => {
       "SERVER NONE SUMMARY MUST NOT RENDER",
     );
   });
+});
+
+it("ignores an older draft load after navigating to another draft", async () => {
+  let finishFirst;
+  getAnalyzerTypeControlRecognition.mockImplementation((id, callback) => {
+    if (id === "draft-1") finishFirst = callback;
+    else callback({ ...noneDraft, draftId: "draft-2" });
+  });
+  const { rerender } = renderEditor();
+  rerender(
+    <IntlProvider locale="en" messages={messages}>
+      <ControlRecognitionDraftEditor draftId="draft-2" />
+    </IntlProvider>,
+  );
+  expect(
+    await screen.findByRole("checkbox", {
+      name: messages["analyzerType.recognition.none.affirmation"],
+    }),
+  ).toBeChecked();
+  act(() => finishFirst(rulesDraft));
+  expect(
+    screen.getByRole("checkbox", {
+      name: messages["analyzerType.recognition.none.affirmation"],
+    }),
+  ).toBeChecked();
+  expect(screen.queryByText("Order field 12 equals Q")).not.toBeInTheDocument();
+});
+
+it("does not notify a closed editor when its pending save completes", async () => {
+  getAnalyzerTypeControlRecognition.mockImplementation((id, callback) =>
+    callback(rulesDraft),
+  );
+  let finishSave;
+  updateAnalyzerTypeControlRecognition.mockImplementation(
+    (id, update, callback) => {
+      finishSave = callback;
+    },
+  );
+  const onSaved = vi.fn();
+  const { unmount } = renderEditor({ onSaved });
+  await userEvent.type(
+    await screen.findByRole("textbox", { name: "Order field 12 value" }),
+    "X",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save control recognition" }),
+  );
+  unmount();
+  act(() => finishSave(rulesDraft));
+  expect(onSaved).not.toHaveBeenCalled();
 });
