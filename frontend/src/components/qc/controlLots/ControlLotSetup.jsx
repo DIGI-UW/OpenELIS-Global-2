@@ -19,6 +19,7 @@ import {
   Form,
   FormGroup,
   TextInput,
+  ComboBox,
   Dropdown,
   Button,
   Loading,
@@ -69,6 +70,7 @@ const ControlLotSetup = () => {
   const [existingLot, setExistingLot] = useState(null);
   const [analyzers, setAnalyzers] = useState([]);
   const [tests, setTests] = useState([]);
+  const [qcStrains, setQcStrains] = useState([]);
   const [statisticsModalOpen, setStatisticsModalOpen] = useState(false);
   const [statisticsConfig, setStatisticsConfig] = useState({
     calculationMethod: "MANUFACTURER_FIXED",
@@ -223,6 +225,17 @@ const ControlLotSetup = () => {
         setAnalyzers(response);
       }
     });
+  }, []);
+
+  useEffect(() => {
+    getFromOpenElisServer(
+      "/rest/microbiology/reference/qc-strains",
+      (response) => {
+        if (Array.isArray(response)) {
+          setQcStrains(response);
+        }
+      },
+    );
   }, []);
 
   // Load all tests on mount
@@ -471,6 +484,7 @@ const ControlLotSetup = () => {
           handleBlur,
           handleSubmit,
           setFieldValue,
+          setFieldTouched,
           isSubmitting,
         }) => (
           <Form onSubmit={handleSubmit} data-testid="control-lot-setup-form">
@@ -500,24 +514,62 @@ const ControlLotSetup = () => {
               {/* Control Material */}
               <Column lg={8} md={4} sm={4}>
                 <FormGroup legendText="">
-                  <TextInput
-                    id="control-material"
-                    name="controlMaterial"
-                    labelText={intl.formatMessage({
-                      id: "qc.controlLot.field.material",
-                    })}
-                    placeholder={intl.formatMessage({
-                      id: "qc.controlLot.field.materialPlaceholder",
-                    })}
-                    value={values.controlMaterial}
-                    onChange={handleChange}
-                    onBlur={handleBlur}
-                    invalid={
-                      touched.controlMaterial && !!errors.controlMaterial
-                    }
-                    invalidText={errors.controlMaterial}
-                    data-testid="control-lot-material-input"
-                  />
+                  {qcStrains.length > 0 &&
+                  values.analyzerId === BENCH_ANALYZER_ID ? (
+                    <ComboBox
+                      id="control-material"
+                      titleText={intl.formatMessage({
+                        id: "qc.controlLot.field.material",
+                      })}
+                      placeholder={intl.formatMessage({
+                        id: "qc.controlLot.field.materialPlaceholder",
+                      })}
+                      helperText={intl.formatMessage({
+                        id: "qc.controlLot.field.materialQcStrainHelper",
+                      })}
+                      allowCustomValue
+                      items={qcStrains}
+                      selectedItem={values.controlMaterial || null}
+                      shouldFilterItem={({ item, inputValue }) =>
+                        item
+                          .toLowerCase()
+                          .includes((inputValue || "").toLowerCase())
+                      }
+                      onChange={({ selectedItem }) =>
+                        setFieldValue("controlMaterial", selectedItem || "")
+                      }
+                      onInputChange={(text) =>
+                        setFieldValue("controlMaterial", text || "")
+                      }
+                      inputProps={{
+                        onBlur: () => setFieldTouched("controlMaterial", true),
+                      }}
+                      invalid={
+                        touched.controlMaterial && !!errors.controlMaterial
+                      }
+                      invalidText={errors.controlMaterial}
+                      data-testid="control-lot-material-input"
+                    />
+                  ) : (
+                    <TextInput
+                      id="control-material"
+                      name="controlMaterial"
+                      labelText={intl.formatMessage({
+                        id: "qc.controlLot.field.material",
+                      })}
+                      placeholder={intl.formatMessage({
+                        id: "qc.controlLot.field.materialPlaceholder",
+                      })}
+                      value={values.controlMaterial}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      invalid={
+                        touched.controlMaterial && !!errors.controlMaterial
+                      }
+                      invalidText={errors.controlMaterial}
+                      data-testid="control-lot-material-input"
+                    />
+                  )}
                 </FormGroup>
               </Column>
 
@@ -618,6 +670,17 @@ const ControlLotSetup = () => {
                     }
                     onChange={({ selectedItem }) =>
                       setFieldValue("testId", selectedItem?.id || "")
+                    }
+                    helperText={
+                      qcStrains.some(
+                        (strain) =>
+                          strain.toLowerCase() ===
+                          values.controlMaterial.trim().toLowerCase(),
+                      )
+                        ? intl.formatMessage({
+                            id: "qc.controlLot.field.testAstQcHelper",
+                          })
+                        : undefined
                     }
                     invalid={touched.testId && !!errors.testId}
                     invalidText={errors.testId}

@@ -1058,6 +1058,17 @@ export default function CaseCultureWorkspace({
       {options && options.media.length === 0 && (
         <InlineNotification kind="info" title={t("noMedia")} hideCloseButton />
       )}
+      {options?.sources
+        .filter(
+          (source) =>
+            source.receivedIsolate &&
+            !rows.some((row) => row.sourceSampleItemId === source.sampleItemId),
+        )
+        .map((source) => (
+          <p key={source.sampleItemId}>
+            {t("receivedNotChecked", { label: source.label })}
+          </p>
+        ))}
       {options && rows.length === 0 && <p>{t("empty")}</p>}
       <Accordion>{tree()}</Accordion>
       {action && detail.canWrite && (
