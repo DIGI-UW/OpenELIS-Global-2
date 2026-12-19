@@ -23,10 +23,14 @@ export type RowEditState =
   | "DISPOSITION_PENDING"
   // OGC-1200 FR-D3: an analyzer value for this pending test is waiting in a
   // run. It is resulted from the run, never entered around it here.
-  | "WAITING";
+  | "WAITING"
+  | "IN_CASE";
 
 export type RowEditEvent =
   | { type: "VALUE_CHANGED" }
+  // The value was emptied and nothing else on the row was changed. A first
+  // entry is then untouched again; a saved result being edited is changed.
+  | { type: "VALUE_CLEARED" }
   // Something recorded about the analysis that is not its result: referring the
   // test out. Kept separate from a value change because a saved result must
   // stay read-only until Edit, and because signing this is not signing a
@@ -48,7 +52,11 @@ export function initialRowState(
   hasSavedValue: boolean,
   waitingInRun = false,
   heldInRun = false,
+  inCase = false,
 ): RowEditState {
+  if (inCase) {
+    return "IN_CASE";
+  }
   if (hasSavedValue) {
     return heldInRun ? "WAITING" : "SAVED";
   }
@@ -112,7 +120,7 @@ export function nextRowState(
   state: RowEditState,
   event: RowEditEvent,
 ): RowEditState {
-  if (state === "WAITING") {
+  if (state === "WAITING" || state === "IN_CASE") {
     return state;
   }
   switch (event.type) {
@@ -122,6 +130,11 @@ export function nextRowState(
       }
       // A row opened for editing becomes savable at the first actual change,
       // and not before.
+      return state === "EDITING" ? "EDITING_DIRTY" : state;
+    case "VALUE_CLEARED":
+      if (state === "DIRTY") {
+        return "EMPTY";
+      }
       return state === "EDITING" ? "EDITING_DIRTY" : state;
     case "DISPOSITION_CHANGED":
       // On a row still being entered, a referral is part of that entry. On one
