@@ -16,6 +16,7 @@ import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.eqa.valueholder.EQAPriority;
 import org.openelisglobal.eqa.valueholder.SampleEQA;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Lookups of {@link SampleEQAService} against the real schema: finding an EQA
@@ -35,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  * sample 3  not EQA  enrollment 9002  deadline EARLIER (before EARLY)
  * </pre>
  */
+@Transactional
 public class SampleEQAServiceIntegrationTest extends BaseWebContextSensitiveTest {
 
     private static final Long SAMPLE_LATE = 1L;
