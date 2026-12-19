@@ -62,7 +62,6 @@ function SampleTypeCheckboxes({ groups, selectedIds, onChange }) {
 }
 
 function TrapForm({ initial = emptyForm, groups, onSave, onCancel, isNew }) {
-  const intl = useIntl();
   const [form, setForm] = useState(initial);
   useEffect(() => setForm(initial), [initial]);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -193,7 +192,9 @@ function TrapRow({ trap, groups, onSaved }) {
             kind="ghost"
             size="sm"
             renderIcon={expanded ? ChevronUp : ChevronDown}
-            iconDescription="Toggle"
+            iconDescription={intl.formatMessage({
+              id: expanded ? "button.collapse" : "button.expand",
+            })}
             hasIconOnly
             onClick={() => setExpanded((v) => !v)}
           />

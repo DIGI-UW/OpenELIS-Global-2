@@ -1,10 +1,12 @@
 import {
   labDateTimeInput as localTime,
   labInputInstant,
-  labTimestamp,
+  useLabTimestamp,
   labTimeZone,
 } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
+import OrganismPicker, { OrganismName } from "./OrganismPicker";
+import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 import React, { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
@@ -48,7 +50,8 @@ const labels = {
   organismId: "microbiology.isolate.organism",
   identificationMethod: "microbiology.isolate.identificationMethod",
   confidence: "microbiology.isolate.identificationConfidence",
-  reason: "microbiology.isolate.identificationReason",
+  reason: "microbiology.isolate.reason",
+  reidentificationReason: "microbiology.isolate.identificationReason",
   identify: "microbiology.isolate.identify",
   reidentify: "microbiology.isolate.reidentify",
   history: "microbiology.isolate.identificationHistory",
@@ -72,6 +75,7 @@ function IsolateAction({
   cultures,
   saving,
   error,
+  amendmentOpen,
   onSave,
   onClose,
 }) {
@@ -84,6 +88,10 @@ function IsolateAction({
       values,
     );
   const isolate = action.isolate;
+  const methods =
+    isolate?.method && !options.methods.some((m) => m.value === isolate.method)
+      ? [...options.methods, { id: isolate.method, value: isolate.method }]
+      : options.methods;
   const [draft, setDraft] = useState(() => ({
     cultureId: action.cultureId || "",
     gramStain: "",
@@ -92,7 +100,7 @@ function IsolateAction({
     organismId: isolate?.organismId || "",
     identificationStatus: isolate?.status === "FINAL" ? "FINAL" : "PRELIMINARY",
     identificationMethod:
-      options.methods.find((m) => m.value === isolate?.method)?.id || "",
+      methods.find((m) => m.value === isolate?.method)?.id || "",
     confidence: isolate?.confidence ?? "",
     identifiedAt: localTime(),
     reason: "",
@@ -156,6 +164,15 @@ function IsolateAction({
       onChange={({ selectedItem }) => set(key, selectedItem?.id || "")}
     />
   );
+  const organism = (key) => (
+    <OrganismPicker
+      id={`isolate-${key}`}
+      key={key}
+      titleText={t(key)}
+      value={draft[key]}
+      onChange={(id) => set(key, id)}
+    />
+  );
   const needsSample =
     isolate &&
     !isolate.sampleItemId &&
@@ -169,6 +186,9 @@ function IsolateAction({
     .filter((test) => test.sampleTypeIds.includes(specimenType))
     .map((test) => ({ id: test.id, value: test.name }));
   const isIdentification = ["identify", "reidentify"].includes(action.kind);
+  const reasonRequired =
+    ["reidentify", "acknowledge"].includes(action.kind) ||
+    (action.kind === "identify" && !!amendmentOpen);
   const valid =
     action.kind === "pick"
       ? !!draft.cultureId
@@ -180,7 +200,7 @@ function IsolateAction({
             (Number.isFinite(Number(draft.confidence)) &&
               Number(draft.confidence) >= 0 &&
               Number(draft.confidence) <= 100)) &&
-          (action.kind !== "reidentify" || !!draft.reason.trim())
+          (!reasonRequired || !!draft.reason.trim())
         : action.kind === "received-origin"
           ? !!draft.originalSpecimenTypeId &&
             !!draft.sendingOrganizationId &&
@@ -254,8 +274,8 @@ function IsolateAction({
         )}
         {isIdentification && (
           <>
-            {combo("organismId", options.organisms)}
-            {select("identificationMethod", options.methods)}
+            {organism("organismId")}
+            {select("identificationMethod", methods)}
             {select(
               "identificationStatus",
               ["PRELIMINARY", "FINAL"].map((id) => ({ id, value: t(id) })),
@@ -277,7 +297,17 @@ function IsolateAction({
         {["identify", "reidentify", "acknowledge"].includes(action.kind) && (
           <TextArea
             id="isolate-reason"
-            labelText={t("reason")}
+            labelText={
+              <>
+                {t(
+                  action.kind === "reidentify"
+                    ? "reidentificationReason"
+                    : "reason",
+                )}
+                <RequiredMarker required={reasonRequired} />
+              </>
+            }
+            {...requiredProps(reasonRequired)}
             maxLength={2000}
             value={draft.reason}
             onChange={(e) => set("reason", e.target.value)}
@@ -290,7 +320,7 @@ function IsolateAction({
               options.originalSpecimenTypes || [],
             )}
             {combo("sendingOrganizationId", options.organizations)}
-            {combo("reportedOrganismId", options.organisms)}
+            {organism("reportedOrganismId")}
             {input("reportedOrganismText")}
           </>
         )}
@@ -331,6 +361,7 @@ export default function CaseIsolateWorkspace({
   onLogCritical,
 }) {
   const intl = useIntl();
+  const date = useLabTimestamp();
   const t = (key, values) =>
     intl.formatMessage(
       { id: labels[key] || `microbiology.isolateWorkspace.${key}` },
@@ -370,7 +401,6 @@ export default function CaseIsolateWorkspace({
       mounted.current = false;
     };
   }, [detail.id, detail.labUnitId, service]);
-  const date = (value) => labTimestamp(intl, value);
   const close = () => {
     setAction(null);
     onClosePick?.();
@@ -407,12 +437,15 @@ export default function CaseIsolateWorkspace({
       }
     } catch (failure) {
       if (!mounted.current) return;
+      const code = failure.response?.message;
       setError(
-        failure.response?.status === 409
-          ? "conflict"
-          : serverUnreachable(failure.response)
-            ? "unreachable"
-            : "saveError",
+        intl.messages[`microbiology.isolateWorkspace.${code}`]
+          ? code
+          : failure.response?.status === 409
+            ? "conflict"
+            : serverUnreachable(failure.response)
+              ? "unreachable"
+              : "saveError",
       );
     } finally {
       if (mounted.current) setSaving(false);
@@ -523,11 +556,12 @@ export default function CaseIsolateWorkspace({
                       </dd>
                       <dt>{t("reportedOrganismText")}</dt>
                       <dd>
-                        {options.organisms.find(
-                          (o) => o.id === isolate.reportedOrganismId,
-                        )?.value ||
-                          isolate.reportedOrganismText ||
-                          t("notAvailable")}
+                        <OrganismName
+                          id={isolate.reportedOrganismId}
+                          fallback={
+                            isolate.reportedOrganismText || t("notAvailable")
+                          }
+                        />
                       </dd>
                     </dl>
                   </>
@@ -732,6 +766,7 @@ export default function CaseIsolateWorkspace({
               cultures={cultures}
               saving={saving}
               error={error}
+              amendmentOpen={detail.amendmentOpen}
               onSave={save}
               onClose={close}
             />

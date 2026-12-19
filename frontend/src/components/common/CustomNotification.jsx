@@ -33,12 +33,15 @@ export const AlertDialog = () => {
             <ToastNotification
               key={notificationBody.id ?? index}
               title={notificationBody.title}
-              timeout={notificationTimeout(notificationBody.kind)}
-              onClose={(event) => {
+              timeout={notificationTimeout(
+                notificationBody.kind,
+                notificationBody.timeout,
+              )}
+              onClose={(_event) => {
                 // Remove notification from array when it closes automatically
                 removeNotification(notificationBody.id);
               }}
-              onCloseButtonClick={(event) => {
+              onCloseButtonClick={(_event) => {
                 removeNotification(notificationBody.id);
               }}
               lowContrast={true}

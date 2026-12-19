@@ -44,7 +44,7 @@ test("the reporting instance follows the mock sections with one Results Entry li
   ).toEqual(["Main Menu", "Patient & Orders", "Reports", "Administration"]);
   expect(
     screen.getByRole("link", { name: "Order Test", exact: true }),
-  ).toHaveAttribute("href", "/SamplePatientEntry");
+  ).toHaveAttribute("href", "/order/clinical/enter");
   expect(
     screen.getByRole("link", { name: "Results Entry", exact: true }),
   ).toHaveAttribute("href", "/Results");
@@ -320,5 +320,143 @@ describe("module menu entries", () => {
   it("shows the module entry once its label is known", () => {
     renderNav({ "mod.alpha.menu.title": "Specimen Follow-up" });
     expect(screen.getByText("Specimen Follow-up")).toBeInTheDocument();
+  });
+});
+
+describe("an entry without a page (OGC-1738)", () => {
+  const renderUnavailable = (toolTipKey) =>
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages} onError={() => {}}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_report_microbiology_classic",
+                    displayKey: "banner.menu.microbiology_classic",
+                    toolTipKey,
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+  it("says why it is unavailable when its hint has text", () => {
+    renderUnavailable("reporting.design.pending");
+    const entry = document.getElementById(
+      "menu_report_microbiology_classic_nav",
+    );
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    expect(entry).toHaveTextContent("Classic BacteriologyNot yet connected");
+  });
+
+  it("never shows a hint key that has no text", () => {
+    renderUnavailable("tooltip.bannner.menu.microbiology_classic");
+    const entry = document.getElementById(
+      "menu_report_microbiology_classic_nav",
+    );
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    expect(entry).toHaveTextContent(/^Classic Bacteriology$/);
+  });
+});
+
+describe("section boundary styling (#4817)", () => {
+  it("renders a divider before a top-level menu item that immediately follows a section heading", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_reports",
+                    displayKey: "sidenav.label.reports",
+                    presentationStyle: "section",
+                    childMenus: [
+                      {
+                        elementId: "menu_reports_routine",
+                        displayKey: "sidenav.label.reports.routine",
+                        actionURL: "/reports/routine",
+                      },
+                    ],
+                  },
+                  {
+                    elementId: "menu_admin",
+                    displayKey: "sidenav.label.admin",
+                    actionURL: "/MasterListsPage",
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    const items = container.querySelector(".cds--side-nav__items");
+    const children = [...items.children];
+
+    // Reports section: divider, then section heading, then child menu item
+    expect(children[0]).toHaveClass("cds--side-nav__divider");
+    expect(children[1]).toHaveClass("configured-nav-section");
+    expect(children[2].querySelector("#menu_reports_routine_nav")).toBeTruthy();
+
+    // Divider separating reports section from the following top-level Admin item
+    expect(children[3]).toHaveClass("cds--side-nav__divider");
+    expect(children[4].querySelector("#menu_admin_nav")).toBeTruthy();
+
+    expect(children.every((child) => child.tagName === "LI")).toBe(true);
+  });
+
+  it("does not render duplicate dividers between consecutive top-level items after a section", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_reports",
+                    displayKey: "sidenav.label.reports",
+                    presentationStyle: "section",
+                    childMenus: [
+                      {
+                        elementId: "menu_reports_routine",
+                        displayKey: "sidenav.label.reports.routine",
+                        actionURL: "/reports/routine",
+                      },
+                    ],
+                  },
+                  {
+                    elementId: "menu_admin",
+                    displayKey: "sidenav.label.admin",
+                    actionURL: "/MasterListsPage",
+                  },
+                  {
+                    elementId: "menu_help",
+                    displayKey: "banner.menu.help",
+                    actionURL: "/Help",
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    const items = container.querySelector(".cds--side-nav__items");
+    const children = [...items.children];
+
+    expect(children).toHaveLength(6);
+    expect(children[3]).toHaveClass("cds--side-nav__divider");
+    expect(children[4].querySelector("#menu_admin_nav")).toBeTruthy();
+    expect(children[5].querySelector("#menu_help_nav")).toBeTruthy();
   });
 });

@@ -728,6 +728,15 @@
   cursor: pointer;
 }
 
+// Save all sits above the worklist, at its right edge.
+.unifiedResultsPage .unifiedSaveAllBar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin: 1rem 0 0.5rem;
+}
+
 .unifiedContextSampleKind {
   display: inline-flex;
   align-items: center;
@@ -788,6 +797,32 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
+}
+
+.runBatchBar,
+.runLotActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin: 0.5rem 0;
+}
+
+.runBatchPicks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  flex-basis: 100%;
+}
+
+.runLotPicker {
+  max-width: 32rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.unifiedSelectHeader,
+.unifiedSelectCell {
+  width: 3rem;
 }
 
 .runRaw {

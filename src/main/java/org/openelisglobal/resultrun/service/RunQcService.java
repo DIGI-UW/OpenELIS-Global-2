@@ -1,6 +1,7 @@
 package org.openelisglobal.resultrun.service;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.openelisglobal.qc.valueholder.QCResult;
@@ -20,8 +21,30 @@ public interface RunQcService {
      */
     Map<String, RunTestVerdict> testVerdicts(Long runId);
 
+    /**
+     * For each test whose verdict is No control, the kinds it requires per run that
+     * the run lacks: CONTROL, BLANK, DUPLICATE (FR-H1).
+     */
+    Map<String, List<String>> missingQc(Long runId);
+
     /** The tests whose rows the run holds. */
     Set<String> heldTestIds(Long runId);
+
+    /**
+     * Why each test the run holds now is held: a failed control, or a required
+     * control missing under a Hold policy (FR-A3, FR-D4); a decided test is not
+     * held.
+     */
+    Map<String, org.openelisglobal.resultrun.form.RunHoldCause> holdCauses(Long runId);
+
+    /**
+     * Re-evaluates the open and held runs that cover the test, after its QC policy
+     * changed (FR-H1): their holds and state follow the new policy at once.
+     */
+    void refreshActiveRunsOfTest(String testId, String sysUserId);
+
+    /** Whether any test of the run was decided (FR-C5), closing its QC there. */
+    boolean hasDecisions(Long runId);
 
     /**
      * Of these analyses, those whose result was stored from a run that now holds
@@ -33,6 +56,13 @@ public interface RunQcService {
 
     /** As above, each held analysis with the run that holds it. */
     Map<String, Long> holdingRuns(Collection<String> analysisIds);
+
+    /**
+     * Of these analyses, those whose stored result came from a run, each with what
+     * that run says about the QC of the analysis's test (FR-G3). An analysis with
+     * results from several runs reads the latest run.
+     */
+    Map<String, org.openelisglobal.resultrun.form.RunQcFact> qcOfAnalyses(Collection<String> analysisIds);
 
     /**
      * Of these analyses, those whose stored result came from a run that holds the
@@ -84,6 +114,41 @@ public interface RunQcService {
     QCResult recordControl(Long runId, org.openelisglobal.qc.form.BenchQCCaptureForm capture, int sysUserId);
 
     /**
+     * FR-C10, FR-C11: records a lab blank, or a lab duplicate of a sample in the
+     * run, for one of the run's tests, evaluates it and refreshes the run's holds.
+     * Refused for a test not in the run or already decided, without a value, or for
+     * a duplicate whose sample is not one of the run's.
+     */
+    org.openelisglobal.resultrun.valueholder.ResultRunQcItem recordQcItem(Long runId,
+            org.openelisglobal.resultrun.form.RunQcItemForm form, String sysUserId);
+
+    /**
+     * The run's duplicates are evaluated again against their samples' results as
+     * they stand: a duplicate recorded before its sample's result is evaluated once
+     * that result is saved, and one whose sample's result was corrected follows the
+     * correction (FR-C11).
+     */
+    void reevaluateDuplicates(Long runId, String sysUserId);
+
+    /**
+     * Results saved on these analyses, wherever they were saved (the run, Results
+     * Entry, Validation): their duplicates on any run are evaluated again (FR-C11).
+     */
+    void parentResultsSaved(Collection<String> analysisIds, String sysUserId);
+
+    /**
+     * The run's samples of a test a duplicate may repeat: {analysisId, accession
+     * number}.
+     */
+    java.util.List<org.openelisglobal.common.util.IdValuePair> duplicateCandidates(Long runId, String testId);
+
+    /**
+     * A qualitative test's answers a blank or duplicate may read: {dictionary id,
+     * label}. Empty for a test that reads a number.
+     */
+    java.util.List<org.openelisglobal.common.util.IdValuePair> qcOutcomes(String testId);
+
+    /**
      * Decides a held test of a run (FR-C5): Retest and Reject take its values out
      * of review (Reject may file a non-conformity); Accept despite the QC failure
      * needs a reason and files a non-conformity linked to the test's analyses, and
@@ -93,4 +158,21 @@ public interface RunQcService {
     org.openelisglobal.resultrun.valueholder.ResultRunTestDisposition decide(Long runId, String testId,
             org.openelisglobal.resultrun.valueholder.RunTestAction action, String reason, boolean fileNce,
             String sysUserId);
+
+    /**
+     * Confirms this run as the retest of an earlier run's test (FR-C5): the earlier
+     * run's samples it set aside for that test and this run covers are linked, the
+     * earlier test reads superseded, and the earlier run is superseded once every
+     * test it covered was retested and linked (FR-A3). Nothing is accepted or
+     * released by the link. Refused when nothing is left to link.
+     */
+    void confirmRetest(Long runId, String testId, Long retestOfRunId, String sysUserId);
+
+    /**
+     * Supersedes the run when nothing is left in it to review and every test it
+     * covers was retested and all its retested samples linked (FR-A3). Called on a
+     * confirmed link, and when a run's last row leaves review after its retests
+     * were confirmed.
+     */
+    void supersedeIfRetested(Long runId, String sysUserId);
 }

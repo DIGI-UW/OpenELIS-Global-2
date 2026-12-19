@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import EQAParticipantsPage from "../EQAParticipantsPage";
@@ -152,6 +152,39 @@ describe("EQAParticipantsPage", () => {
     expect(screen.getByText("Hospital A")).toBeTruthy();
     expect(screen.getByText("Clinic B")).toBeTruthy();
     expect(screen.getByText("Lab C")).toBeTruthy();
+  });
+
+  test("ignores late enrollments and clears previous rows when switching programs", () => {
+    const enrollmentCallbacks = new Map();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/eqa/programs") {
+        callback(mockPrograms);
+      } else if (url.endsWith("/enrollments")) {
+        enrollmentCallbacks.set(url, callback);
+      }
+    });
+
+    renderPage();
+    chooseProgram("Chemistry PT");
+    chooseProgram("Hematology PT");
+
+    act(() => {
+      enrollmentCallbacks.get("/rest/eqa/programs/2/enrollments")([
+        mockEnrollments[1],
+      ]);
+    });
+    expect(screen.getByText("Clinic B")).toBeTruthy();
+
+    act(() => {
+      enrollmentCallbacks.get("/rest/eqa/programs/1/enrollments")([
+        mockEnrollments[0],
+      ]);
+    });
+    expect(screen.queryByText("Hospital A")).toBeNull();
+    expect(screen.getByText("Clinic B")).toBeTruthy();
+
+    chooseProgram("Chemistry PT");
+    expect(screen.queryByTestId("enrollments-table")).toBeNull();
   });
 
   test("renders (This Lab) tag for local organization", () => {

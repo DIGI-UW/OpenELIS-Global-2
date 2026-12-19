@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.util.IdValuePair;
@@ -22,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @Transactional(readOnly = true)
 public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceService {
+    private static final ObjectMapper JSON = new ObjectMapper();
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService displayUsers;
     private final org.openelisglobal.method.service.MethodService methods;
@@ -86,7 +88,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         var sources = cultures.getSources(caseId);
         var names = new HashMap<String, String>();
         var form = new MicroIsolateWorkspaceForm();
-        form.isolates = isolates.getWorkspace(caseId).stream().map(i -> {
+        var all = isolates.getWorkspace(caseId);
+        form.isolates = all.stream().map(i -> {
             var sample = sources.stream().filter(s -> s.getId().equals(i.getSampleItemId())).findFirst().orElse(null);
             var history = i.getIdentificationHistory().stream()
                     .map(e -> new MicroIsolateWorkspaceForm.Identification(e.getId(), e.getNewOrganismId(),
@@ -102,7 +105,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     i.getGramStain(), i.getColonyMorphology(), significance(i.getSignificance()), i.getOrganismId(),
                     organismName(i.getOrganismId(), i.getPreliminaryOrganismText()),
                     status(i.getIdentificationStatus()), i.getIdentificationMethod(), i.getIdentificationConfidence(),
-                    i.getIdentifiedAt(), i.getCreatedBy(), i.getCreatedAt(), received(i),
+                    i.getIdentifiedAt(), i.getCreatedBy(), i.getCreatedAt(),
+                    received(i, sources)
+                            && senderCarrier(i, all, sources).map(j -> j.getId().equals(i.getId())).orElse(true),
                     i.getReceivedFromOrganizationId(), organizationName(i.getReceivedFromOrganizationId()),
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(), mismatch(i),
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
@@ -131,8 +136,6 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         var c = requireCase(caseId);
         var f = new MicroIsolateWorkspaceForm.Options();
         f.methods = methods.getAllActiveMethods().stream().map(m -> new IdValuePair(m.getId(), m.getMethodName()))
-                .toList();
-        f.organisms = organisms.getActiveOrganisms().stream().map(o -> new IdValuePair(o.getId(), o.getDisplayName()))
                 .toList();
         f.sampleTypes = sampleTypes.getAll().stream().filter(t -> t.getIsActive() && t.isMicrobiologyIsolate())
                 .map(t -> new IdValuePair(t.getId(), t.getDescription())).toList();
@@ -196,7 +199,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         if (amendment != null)
             isolate.setAmendmentId(amendment.getId());
         isolates.insert(isolate);
-        audit(caseId, "ISOLATE_CREATED", isolate.getId(), actor);
+        audit(caseId, "ISOLATE_CREATED",
+                isolate.getGramStain() == null ? "Isolate " + isolate.getIsolateLabel() + " added"
+                        : "Gram stain for " + isolate.getIsolateLabel() + ": " + isolate.getGramStain(),
+                json("isolateId", isolate.getId()), actor);
         if (amendment == null)
             c.setStage(MicroCaseStage.IDENTIFICATION.name());
         c.setSysUserId(actor);
@@ -221,10 +227,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             if (identified(i) != "reidentify".equals(action))
                 bad("IDENTIFICATION_ACTION");
             requireVersion(i, r.version);
-            var method = methods.findById(r.identificationMethod);
-            if (method == null || !"Y".equals(method.getIsActive()))
-                bad("METHOD");
-            text(method.getMethodName(), 80, true);
+            String method = Objects.equals(r.identificationMethod, i.getIdentificationMethod())
+                    ? i.getIdentificationMethod()
+                    : activeMethodName(r.identificationMethod);
+            text(method, 80, true);
             text(r.reason, 2000, "reidentify".equals(action));
             if (r.identificationStatus == null || !List.of("PRELIMINARY", "FINAL").contains(r.identificationStatus))
                 bad("STATUS");
@@ -235,17 +241,19 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     && (r.confidence.signum() < 0 || r.confidence.compareTo(new java.math.BigDecimal("100")) > 0
                             || r.confidence.stripTrailingZeros().scale() > 2))
                 bad("CONFIDENCE");
-            if (received(i) && (i.getOriginalSpecimenTypeId() == null || i.getReceivedFromOrganizationId() == null
-                    || (i.getReportedOrganismId() == null && i.getReportedOrganismText() == null)))
+            var sources = cultures.getSources(caseId);
+            if (received(i, sources) && senderCarrier(i, isolates.getWorkspace(caseId), sources).isEmpty())
                 bad("SENDER_REQUIRED");
             identification.updateIdentification(isolateId, r.organismId, null, parseSignificance(r.significance),
                     "FINAL".equals(r.identificationStatus) ? MicroIsolateIdentificationStatus.CONFIRMED
                             : MicroIsolateIdentificationStatus.PRELIMINARY,
-                    method.getMethodName(), r.confidence, r.reason, r.identifiedAt, actor);
+                    method, r.confidence, r.reason, r.identifiedAt, actor);
         }
         case "sample-item" -> ensureSampleItem(c, i, r.sampleTypeId, r.purpose, actor);
         case "received-origin" -> {
-            if (!received(i) || identified(i))
+            var sources = cultures.getSources(caseId);
+            if (!received(i, sources) || identified(i) || senderCarrier(i, isolates.getWorkspace(caseId), sources)
+                    .filter(j -> !j.getId().equals(i.getId())).isPresent())
                 bad("RECEIVED_ORIGIN_LOCKED");
             if (r.sendingOrganizationId == null)
                 bad("ORGANIZATION");
@@ -264,7 +272,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             i.setReportedOrganismText(trim(r.reportedOrganismText));
             i.setSysUserId(actor);
             isolates.update(i);
-            audit(caseId, "RECEIVED_ISOLATE_ORIGIN", isolateId, actor);
+            audit(caseId, "RECEIVED_ISOLATE_ORIGIN",
+                    "Isolate " + i.getIsolateLabel() + " received from " + org.getOrganizationName(),
+                    json("isolateId", isolateId), actor);
         }
         case "acknowledge" -> {
             requireVersion(i, r.version);
@@ -275,12 +285,12 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             i.setMismatchAcknowledgedAt(MicroCaseServiceImpl.now());
             i.setSysUserId(actor);
             isolates.update(i);
-            audit(caseId, "IDENTIFICATION_MISMATCH_ACKNOWLEDGED", r.reason.trim(), actor);
+            audit(caseId, "IDENTIFICATION_MISMATCH_ACKNOWLEDGED", r.reason.trim(), null, actor);
         }
         case "referral" -> {
             var sample = ensureSampleItem(c, i, r.sampleTypeId, "REFERRAL", actor);
             r.sampleItemId = sample.getId();
-            createReferral(c, r, actor);
+            createReferral(c, r, "Isolate " + i.getIsolateLabel(), "isolateId", i.getId(), actor);
         }
         case "test" -> {
             var sample = ensureSampleItem(c, i, r.sampleTypeId, "TESTING", actor);
@@ -297,8 +307,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         var c = writeCase(caseId, actor, Constants.ROLE_RESULTS);
         if (r == null)
             bad("REQUIRED");
-        source(caseId, r.sampleItemId);
-        createReferral(c, r, actor);
+        var specimen = source(caseId, r.sampleItemId);
+        createReferral(c, r, "Specimen "
+                + Objects.requireNonNullElse(specimen.getExternalId(), specimen.getSample().getAccessionNumber()),
+                "sampleItemId", specimen.getId(), actor);
         return get(caseId, actor);
     }
 
@@ -307,7 +319,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                 .filter(o -> "Y".equals(o.getIsActive())).toList();
     }
 
-    private void createReferral(MicroCase c, MicroIsolateWorkspaceRequestForm r, String actor) {
+    private void createReferral(MicroCase c, MicroIsolateWorkspaceRequestForm r, String subject, String subjectKey,
+            String subjectId, String actor) {
         if (r.referral == null)
             bad("REFERRAL_REQUIRED");
         var item = r.referral;
@@ -343,7 +356,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         item.setReferralId(null);
         item.setReferredTestId(r.testId);
         var referral = referralSets.createDraftForAnalysis(analysis, item, actor);
-        audit(c.getId(), "ISOLATE_REFERRED", referral.getId(), actor);
+        audit(c.getId(), "ISOLATE_REFERRED", subject + " referred to " + receivingLab.getOrganizationName(),
+                json(subjectKey, subjectId, "referralId", referral.getId()), actor);
     }
 
     private org.openelisglobal.analysis.valueholder.Analysis addTest(String caseId, String sampleItemId, String testId,
@@ -356,7 +370,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         body.testIds = List.of(testId);
         results.addTests(caseId, body, actor);
         return analyses.getAnalyses(caseId).stream()
-                .filter(a -> a.getSampleItem().getId().equals(sampleItemId) && a.getTest().getId().equals(testId))
+                .filter(a -> a.getSampleItem().getId().equals(sampleItemId) && a.getTest().getId().equals(testId)
+                        && analyses.getByCaseAndAnalysis(caseId, a.getId()).getCultureId() == null)
                 .findFirst().orElseThrow(() -> new IllegalStateException("Isolate analysis missing"));
     }
 
@@ -390,7 +405,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         i.setSampleItemId(sample.getId());
         i.setSysUserId(actor);
         isolates.update(i);
-        audit(c.getId(), "ISOLATE_SAMPLE_CREATED", i.getId() + ":" + purpose, actor);
+        audit(c.getId(), "ISOLATE_SAMPLE_CREATED",
+                "Isolate " + i.getIsolateLabel() + " sample " + sample.getExternalId() + " created for "
+                        + Map.of("LABEL", "labelling", "REFERRAL", "referral", "TESTING", "testing").get(purpose),
+                json("isolateId", i.getId(), "sampleItemId", sample.getId(), "purpose", purpose), actor);
         return sample;
     }
 
@@ -432,8 +450,22 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             bad("ORGANISM");
     }
 
-    static boolean received(MicroIsolate i) {
-        return i.getSourceCulture() != null && "RECEIVED_ISOLATE".equals(i.getSourceCulture().getPositiveSource());
+    static boolean received(MicroIsolate i, List<SampleItem> sources) {
+        var culture = i.getSourceCulture();
+        return culture != null
+                && ("RECEIVED_ISOLATE".equals(culture.getPositiveSource()) || culture.getSourceInoculationId() == null
+                        && sources.stream().anyMatch(s -> s.getId().equals(i.getSourceSampleItemId())
+                                && MicroReceivedIsolateService.receivedIsolate(s)));
+    }
+
+    private static Optional<MicroIsolate> senderCarrier(MicroIsolate i, List<MicroIsolate> all,
+            List<SampleItem> sources) {
+        return all.stream()
+                .filter(j -> Objects.equals(j.getSourceSampleItemId(), i.getSourceSampleItemId())
+                        && received(j, sources) && j.getOriginalSpecimenTypeId() != null
+                        && j.getReceivedFromOrganizationId() != null
+                        && (j.getReportedOrganismId() != null || j.getReportedOrganismText() != null))
+                .findFirst();
     }
 
     static boolean identified(MicroIsolate i) {
@@ -499,11 +531,19 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         }
     }
 
-    private void audit(String caseId, String type, String note, String actor) {
+    private static String json(String... keysAndValues) {
+        var fields = JSON.createObjectNode();
+        for (int k = 0; k < keysAndValues.length; k += 2)
+            fields.put(keysAndValues[k], keysAndValues[k + 1]);
+        return fields.toString();
+    }
+
+    private void audit(String caseId, String type, String note, String structuredData, String actor) {
         var activity = new MicroCaseActivity();
         activity.setCaseId(caseId);
         activity.setActivityType(type);
         activity.setNote(note);
+        activity.setStructuredData(structuredData);
         activity.setPerformedBy(actor);
         activity.setOccurredAt(MicroCaseServiceImpl.now());
         activity.setSysUserId(actor);
@@ -517,6 +557,13 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     private static void text(String value, int max, boolean required) {
         if ((required && trim(value) == null) || (value != null && value.length() > max))
             bad("TEXT");
+    }
+
+    private String activeMethodName(String methodId) {
+        var method = methods.findById(methodId);
+        if (method == null || !"Y".equals(method.getIsActive()))
+            bad("METHOD");
+        return method.getMethodName();
     }
 
     private static void bad(String code) {

@@ -598,8 +598,52 @@ public class AnalyzerNormalizedResultImportServiceTest {
     }
 
     @Test
+    public void aCallWithNoAnswerMappingIsHeldWhenItsTestTakesAnswers() throws IOException {
+        arrangeBinding(List.of(boundTest("HIV-INTERP", "601")), List.of());
+
+        AnalyzerNormalizedResultImportSummary summary = service
+                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+
+        assertEquals(1, summary.resultsHeld());
+        AnalyzerResults row = capturedRow();
+        assertEquals("601", row.getTestId());
+        assertTrue(row.isReadOnly());
+        assertEquals(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE, row.getImportIssueReason());
+        assertEquals("INDETERMINATE-VENDOR-X", row.getResult());
+    }
+
+    @Test
+    public void aCallWithNoAnswerMappingIsStagedAsSentWhenItsTestTakesText() throws IOException {
+        arrangeBinding(List.of(boundTest("HIV-INTERP", "501")), List.of());
+
+        AnalyzerNormalizedResultImportSummary summary = service
+                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+
+        assertEquals(0, summary.resultsHeld());
+        AnalyzerResults row = capturedRow();
+        assertEquals("501", row.getTestId());
+        assertFalse(row.isReadOnly());
+        assertNull(row.getImportIssueReason());
+        assertEquals("INDETERMINATE-VENDOR-X", row.getResult());
+    }
+
+    @Test
     public void intentionallyExcludedTestIsNotStagedForReview() throws IOException {
         arrangeBinding(List.of(excludedTest("WBC")), List.of());
+
+        AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"),
+                "7");
+
+        assertEquals(0, summary.resultsStaged());
+        assertEquals(0, summary.resultsHeld());
+        verify(analyzerResultsService, never()).insertAnalyzerResults(anyList(), eq("7"));
+    }
+
+    @Test
+    public void aCodeTheLabDoesNotReceiveIsDroppedEvenWhenItsAssayIsOff() throws IOException {
+        AnalyzerMappingTest excluded = excludedTest("WBC");
+        excluded.setEnabled(false);
+        arrangeBinding(List.of(excluded), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"),
                 "7");

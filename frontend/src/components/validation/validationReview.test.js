@@ -7,7 +7,6 @@ import {
   NOTE_CONTEXT_MODIFICATION,
   NOTE_CONTEXT_VALIDATION,
   NOTE_EXTERNAL,
-  NOTE_INTERNAL,
   actionPayload,
   componentRowsFor,
   displayResult,
@@ -58,6 +57,14 @@ describe("flagFor", () => {
     expect(flagFor(row({ normalRange: null, normal: false }))).toBeUndefined();
     expect(flagFor(undefined)).toBeUndefined();
   });
+
+  it("a row with no value yet carries no flag", () => {
+    expect(
+      flagFor(
+        row({ result: "", multiSelectResultValues: "{}", normal: false }),
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe("componentRowsFor", () => {
@@ -91,6 +98,22 @@ describe("displayResult / unitsOnly / isEditableHere", () => {
     expect(displayResult(row({ resultType: "D", result: "9" }))).toBe("9");
     expect(displayResult(row({ result: "15" }))).toBe("15");
     expect(displayResult(row({ result: null }))).toBe("");
+  });
+
+  it("names every selection of a multi-select result", () => {
+    expect(
+      displayResult(
+        row({
+          resultType: "M",
+          result: null,
+          multiSelectResultValues: '{"1":"9301,9303"}',
+          dictionaryResults: [
+            { id: 9301, value: "Red" },
+            { id: 9303, value: "Blue" },
+          ],
+        }),
+      ),
+    ).toBe("Red, Blue");
   });
 
   it("strips the parenthesised suffix from units", () => {
@@ -181,7 +204,7 @@ describe("isStaleResponse (OGC-1030)", () => {
       "label.validation.review.error.rejectionDisabled",
     );
     expect(errorMessageKey({ error: "qcHold" })).toBe(
-      "label.validation.review.error.qcHeld",
+      "label.validation.review.error.qcHeldQc",
     );
   });
 });

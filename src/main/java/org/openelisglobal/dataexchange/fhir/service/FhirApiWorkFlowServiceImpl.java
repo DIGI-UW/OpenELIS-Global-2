@@ -3,6 +3,9 @@ package org.openelisglobal.dataexchange.fhir.service;
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import ca.uhn.fhir.rest.gclient.IQuery;
+import ca.uhn.fhir.rest.server.exceptions.BaseServerResponseException;
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
+import ca.uhn.fhir.rest.server.exceptions.ResourceVersionConflictException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -11,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -39,6 +43,7 @@ import org.hl7.fhir.r4.model.Task.TaskStatus;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.TableIdService;
+import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
@@ -51,6 +56,7 @@ import org.openelisglobal.organization.service.ThisLaboratoryService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.provider.service.ProviderService;
 import org.openelisglobal.provider.valueholder.Provider;
+import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.referral.valueholder.ReferralStatus;
 import org.openelisglobal.spring.util.SpringContext;
@@ -63,6 +69,8 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
+
+    private static final int REMOTE_STATUS_ATTEMPTS = 3;
 
     @Autowired
     private FhirContext fhirContext;
@@ -86,6 +94,8 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
     @Autowired
     @Lazy
     private FhirFacilityOrganizationService facilityOrganizationService;
+    @Autowired(required = false)
+    private QuestionnaireStorageService questionnaireStorageService;
 
     @Value("${org.openelisglobal.fhirstore.uri}")
     private String localFhirStorePath;
@@ -417,7 +427,22 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
         return new ArrayList<>(owners);
     }
 
-    private void beginTaskImportOrderPath(String remoteStorePath) {
+    /**
+     * Whether this lab takes electronic orders ("external orders" in Order Entry
+     * Configuration). While it is off the poll imports nothing and answers no
+     * sender: their Tasks stay requested and are imported once it is turned on.
+     */
+    boolean acceptsExternalOrders() {
+        return ConfigurationProperties.getInstance()
+                .isCaseInsensitivePropertyValueEqual(ConfigurationProperties.Property.ACCEPT_EXTERNAL_ORDERS, "true");
+    }
+
+    void beginTaskImportOrderPath(String remoteStorePath) {
+        if (!acceptsExternalOrders()) {
+            LogEvent.logDebug(this.getClass().getSimpleName(), "beginTaskImportOrderPath",
+                    "external orders are off; no Task is imported from " + remoteStorePath);
+            return;
+        }
         List<String> owners = taskOwnersToImport();
         if (owners.isEmpty()) {
             return;
@@ -500,8 +525,10 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
         }
 
         TaskResult taskResult = null;
+        IGenericClient localFhirClient = fhirUtil.getFhirClient(localFhirStorePath);
         if (localObjects.task.getStatus() == null || localObjects.task.getStatus().equals(TaskStatus.REQUESTED)) {
             Boolean taskOrderAcceptedFlag = false;
+            List<String> refusals = new ArrayList<>();
             for (ServiceRequest serviceRequest : serviceRequestList) {
 
                 TaskWorker worker = new TaskWorker(remoteTask,
@@ -514,19 +541,86 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
                 taskResult = worker.handleOrderRequest();
                 if (taskResult == TaskResult.OK) {
                     taskOrderAcceptedFlag = true; // at least one order was accepted per Piotr 5/14/2020
+                } else if (worker.getRejectionReason() != null) {
+                    refusals.add(worker.getRejectionReason());
                 }
             }
 
-            TaskStatus taskStatus = taskOrderAcceptedFlag ? TaskStatus.ACCEPTED : TaskStatus.REJECTED;
-            localObjects.task.setStatus(taskStatus);
-            if (remoteStoreUpdateStatus.isPresent() && remoteStoreUpdateStatus.get()) {
-                LogEvent.logTrace(this.getClass().getSimpleName(), "beginTaskPath",
-                        "updating remote status to " + taskStatus);
-                remoteTask.setStatus(taskStatus);
-                sourceFhirClient.update().resource(remoteTask).execute();
-            }
-            IGenericClient localFhirClient = fhirUtil.getFhirClient(localFhirStorePath);
+            decideTask(localObjects.task, taskOrderAcceptedFlag, refusals);
             localFhirClient.update().resource(localObjects.task).execute();
+        }
+        TaskStatus decided = localObjects.task.getStatus();
+        if (remoteStoreUpdateStatus.isPresent() && remoteStoreUpdateStatus.get()
+                && (TaskStatus.ACCEPTED.equals(decided) || TaskStatus.REJECTED.equals(decided))) {
+            try {
+                updateRemoteTaskStatus(sourceFhirClient, remoteTask, decided,
+                        localObjects.task.hasStatusReason() ? localObjects.task.getStatusReason().getText() : null);
+            } catch (BaseServerResponseException e) {
+                LogEvent.logError(this.getClass().getSimpleName(), "processTaskImportOrder",
+                        "the sender's Task " + remoteTask.getIdElement().getIdPart() + " could not be set to " + decided
+                                + " (" + e.getStatusCode() + " " + e.getMessage() + "); the next poll tries again");
+            }
+        }
+    }
+
+    /**
+     * The lab's decision on a Task: accepted when at least one of its orders was
+     * taken in, otherwise rejected. A Task rejected because its orders were refused
+     * for their content (a patient name outside the site's name rule) carries the
+     * reason, so the sender knows what to correct; it is decided once rather than
+     * retried on every poll (OGC-1239).
+     */
+    static void decideTask(Task task, boolean anyOrderAccepted, List<String> refusals) {
+        task.setStatus(anyOrderAccepted ? TaskStatus.ACCEPTED : TaskStatus.REJECTED);
+        if (!anyOrderAccepted && !refusals.isEmpty()) {
+            task.setStatusReason(new CodeableConcept().setText(String.join("; ", refusals)));
+        }
+    }
+
+    /**
+     * Tells the sender the lab's decision on its Task. The Task is read again
+     * first: the sender, or this lab's own subscription push of the imported copy,
+     * may have written it since the poll, and a write on the polled version is
+     * refused as a version conflict (HTTP 409), which used to leave the Task
+     * requested so the next poll rejected the order this lab had just imported. A
+     * status the sender set in the meantime (a cancellation) is never overwritten.
+     * The reason for a rejection, when the lab has one, is written with it.
+     */
+    void updateRemoteTaskStatus(IGenericClient sourceFhirClient, Task polledTask, TaskStatus status, String reason) {
+        String taskId = polledTask.getIdElement().getIdPart();
+        for (int attempt = 1; attempt <= REMOTE_STATUS_ATTEMPTS; attempt++) {
+            Task current = sourceFhirClient.read().resource(Task.class).withId(taskId).execute();
+            if (status.equals(current.getStatus())) {
+                return;
+            }
+            if (current.getStatus() != null && !TaskStatus.REQUESTED.equals(current.getStatus())) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "updateRemoteTaskStatus",
+                        "the sender's Task " + taskId + " is " + current.getStatus().toCode() + "; it is left as is"
+                                + " rather than set to " + status.toCode());
+                return;
+            }
+            for (Identifier identifier : polledTask.getIdentifier()) {
+                boolean known = current.getIdentifier().stream()
+                        .anyMatch(existing -> Objects.equals(existing.getSystem(), identifier.getSystem())
+                                && Objects.equals(existing.getValue(), identifier.getValue()));
+                if (!known) {
+                    current.addIdentifier(identifier.copy());
+                }
+            }
+            current.setStatus(status);
+            if (!GenericValidator.isBlankOrNull(reason)) {
+                current.setStatusReason(new CodeableConcept().setText(reason));
+            }
+            try {
+                sourceFhirClient.update().resource(current).execute();
+                return;
+            } catch (ResourceVersionConflictException | PreconditionFailedException e) {
+                if (attempt == REMOTE_STATUS_ATTEMPTS) {
+                    throw e;
+                }
+                LogEvent.logDebug(this.getClass().getSimpleName(), "updateRemoteTaskStatus",
+                        "Task " + taskId + " changed while it was being updated; reading it again");
+            }
         }
     }
 
@@ -613,11 +707,52 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
             objects.serviceRequests.add(localServiceRequest);
         }
 
+        // Patient
+        // Patient forPatient = getForPatientFromBundle(bundle, remoteTask);
+        // env/vector samples have no patient reference
+        if (remotePatientForTask != null) {
+            Optional<Patient> existingLocalPatient = getPatientWithSameServiceIdentifier(remotePatientForTask,
+                    remoteStorePath);
+            if (existingLocalPatient.isEmpty()) {
+                objects.patient = remotePatientForTask
+                        .addIdentifier(createIdentifierToRemoteResource(remotePatientForTask, remoteStorePath));
+                fhirOperations.updateResources.put(objects.patient.getIdElement().getIdPart(), objects.patient);
+            } else {
+                objects.patient = existingLocalPatient.get();
+            }
+            objects.task.setFor(fhirTransformService.createReferenceFor(objects.patient));
+            for (ServiceRequest serviceRequest : objects.serviceRequests) {
+                serviceRequest.setSubject(fhirTransformService.createReferenceFor(objects.patient));
+            }
+        } else {
+            // reject only when domain is explicitly clinical
+            String sampleDomain = getSampleDomainFromServiceRequests(remoteServiceRequests);
+            if ("H".equals(sampleDomain)) {
+                throw new FhirLocalPersistingException(
+                        "remote Task has no patient reference but sample domain is clinical (H)."
+                                + " Cannot import clinical referral without a patient.");
+            }
+            LogEvent.logInfo(this.getClass().getSimpleName(), "saveRemoteTaskAsLocalTask",
+                    "remote Task has no patient reference; sample domain is " + sampleDomain);
+            objects.patient = null;
+        }
+
         // QuestionnaireResponse
         objects.questionnaireResponses = new ArrayList<>();
         for (QuestionnaireResponse qResponse : remoteQResponses) {
             QuestionnaireResponse localQResponse = qResponse;
+            if (objects.patient != null) {
+                localQResponse.setSubject(fhirTransformService.createReferenceFor(objects.patient));
+            }
             fhirOperations.updateResources.put(localQResponse.getIdElement().getIdPart(), localQResponse);
+            if (questionnaireStorageService != null) {
+                try {
+                    questionnaireStorageService.storeQuestionnaireResponseLocally(localQResponse);
+                } catch (Exception e) {
+                    LogEvent.logWarn(getClass().getSimpleName(), "saveRemoteTaskAsLocalTask",
+                            "Could not store imported QuestionnaireResponse locally: " + e.getMessage());
+                }
+            }
             // questionnaireResponse only has one identifier so we can't add identifiers to
             // the
             // list like other objects
@@ -655,36 +790,6 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
                 localSpecimen = existingLocalSpecimen.get();
             }
             objects.specimens.add(localSpecimen);
-        }
-
-        // Patient
-        // Patient forPatient = getForPatientFromBundle(bundle, remoteTask);
-        // env/vector samples have no patient reference
-        if (remotePatientForTask != null) {
-            Optional<Patient> existingLocalPatient = getPatientWithSameServiceIdentifier(remotePatientForTask,
-                    remoteStorePath);
-            if (existingLocalPatient.isEmpty()) {
-                objects.patient = remotePatientForTask
-                        .addIdentifier(createIdentifierToRemoteResource(remotePatientForTask, remoteStorePath));
-                fhirOperations.updateResources.put(objects.patient.getIdElement().getIdPart(), objects.patient);
-            } else {
-                objects.patient = existingLocalPatient.get();
-            }
-            objects.task.setFor(fhirTransformService.createReferenceFor(objects.patient));
-            for (ServiceRequest serviceRequest : objects.serviceRequests) {
-                serviceRequest.setSubject(fhirTransformService.createReferenceFor(objects.patient));
-            }
-        } else {
-            // reject only when domain is explicitly clinical
-            String sampleDomain = getSampleDomainFromServiceRequests(remoteServiceRequests);
-            if ("H".equals(sampleDomain)) {
-                throw new FhirLocalPersistingException(
-                        "remote Task has no patient reference but sample domain is clinical (H)."
-                                + " Cannot import clinical referral without a patient.");
-            }
-            LogEvent.logInfo(this.getClass().getSimpleName(), "saveRemoteTaskAsLocalTask",
-                    "remote Task has no patient reference; sample domain is " + sampleDomain);
-            objects.patient = null;
         }
 
         // Task Practitioner

@@ -211,6 +211,22 @@ public class AccessionValidationReviewActionsTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aStaleReleaseNamesWhoChangedTheResultFirstNameFirst() throws Exception {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.history (id, sys_user_id, reference_id, reference_table, timestamp, activity)"
+                        + " VALUES (nextval('clinlims.history_seq'), 1, ?, ?, NOW() + INTERVAL '1 day', 'U')",
+                Integer.valueOf(ANALYSIS_ID),
+                Integer.valueOf(org.openelisglobal.analysis.service.AnalysisServiceImpl.getTableReferenceId()));
+        String name = jdbcTemplate.queryForObject(
+                "SELECT TRIM(first_name) || ' ' || TRIM(last_name) FROM clinlims.system_user WHERE id = 1",
+                String.class);
+
+        mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(rowBody("", "E", ",\"analysisLastupdated\":\"1\"")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.modifiedBy").value(name));
+    }
+
+    @Test
     public void release_withTheCurrentToken_proceeds() throws Exception {
         long current = analysisService.get(ANALYSIS_ID).getLastupdated().getTime();
 
@@ -260,6 +276,23 @@ public class AccessionValidationReviewActionsTest extends BaseWebContextSensitiv
                     + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
                     + " VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'John Doe',"
                     + " 'VALIDATED_AND_RELEASED', NOW(), 'VALIDATION_BATCH', 102, 1, 'LOCAL')");
+
+            mockMvc.perform(get("/rest/AccessionValidation/auto-validated").param("accessionNumber", ACCESSION)
+                    .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        } finally {
+            jdbcTemplate.execute("TRUNCATE TABLE clinlims.electronic_signature");
+        }
+    }
+
+    @Test
+    public void autoValidated_leavesOutAResultAValidatorSignedForAlone() throws Exception {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = ?, released_date = NULL WHERE id = 102",
+                Integer.valueOf(statusService.getStatusID(AnalysisStatus.Finalized)));
+        try {
+            jdbcTemplate.update("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
+                    + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
+                    + " VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'John Doe',"
+                    + " 'VALIDATED_AND_RELEASED', NOW(), 'VALIDATION', 102, 1, 'LOCAL')");
 
             mockMvc.perform(get("/rest/AccessionValidation/auto-validated").param("accessionNumber", ACCESSION)
                     .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));

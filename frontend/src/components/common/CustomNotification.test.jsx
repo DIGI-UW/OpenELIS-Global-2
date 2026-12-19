@@ -86,6 +86,28 @@ describe("AlertDialog", () => {
     expect(api.notifications).toHaveLength(0);
   });
 
+  // OGC-1662: a warning naming the results a save left in review closed after
+  // two seconds, too soon to read.
+  it("keeps a notification that names no end until it is closed", () => {
+    render(<Page />);
+    act(() =>
+      api.addNotification({
+        title: "Notification Message",
+        message: "These selected results were not saved.",
+        kind: NotificationKinds.warning,
+        timeout: 0,
+      }),
+    );
+
+    act(() => vi.advanceTimersByTime(60000));
+    expect(
+      screen.getByText("These selected results were not saved."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /close/i }));
+    expect(api.notifications).toHaveLength(0);
+  });
+
   it("closes the notification whose close button was pressed", () => {
     render(<Page />);
     say("Kept.");
@@ -97,5 +119,25 @@ describe("AlertDialog", () => {
     fireEvent.click(closeButtons[1]);
 
     expect(api.notifications.map((n) => n.message)).toEqual(["Kept."]);
+  });
+
+  // OGC-1786: a page that keeps a notice until it is closed takes it back
+  // itself by the id it was given, so the notice does not stay queued.
+  it("hands back the id that takes a notification out of the queue", () => {
+    render(<Page />);
+    let id;
+    act(() => {
+      id = api.addNotification({
+        title: "Notification Message",
+        message: "Taken back.",
+        kind: NotificationKinds.success,
+        timeout: 0,
+      });
+    });
+    say("Stays.");
+
+    act(() => api.removeNotification(id));
+
+    expect(api.notifications.map((n) => n.message)).toEqual(["Stays."]);
   });
 });

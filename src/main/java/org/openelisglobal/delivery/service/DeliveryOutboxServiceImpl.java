@@ -3,6 +3,7 @@ package org.openelisglobal.delivery.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -66,6 +67,9 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
     @Autowired
     private List<DeliverySender> senderBeans;
 
+    /** The application's clock, for the times this service stamps on its rows. */
+    private Clock clock = Clock.systemDefaultZone();
+
     private Map<NotificationChannel, DeliverySender> senders() {
         Map<NotificationChannel, DeliverySender> byChannel = new EnumMap<>(NotificationChannel.class);
         for (DeliverySender sender : senderBeans) {
@@ -80,7 +84,7 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public NotificationLog enqueue(DeliveryRequest request) {
         NotificationLog log = rowFor(request);
-        Timestamp now = Timestamp.from(Instant.now());
+        Timestamp now = Timestamp.from(Instant.now(clock));
         Set<NotificationLogChannel> rows = new HashSet<>();
         Map<NotificationChannel, DeliverySender> senders = senders();
         for (NotificationChannel channel : request.getChannels()) {
@@ -92,14 +96,20 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
             } else if (!channelReady(senders, channel)) {
                 row.setStatus(ChannelStatus.FAILED);
                 row.setErrorMessage(MessageUtil.getMessage("delivery.error.notSetUp", channelName(channel)));
+                row.setAttempts(1);
             } else {
-                row.setNextAttemptAt(now);
+                row.setNextAttemptAt(queueDAO.databaseNow());
             }
             rows.add(row);
         }
         log.setChannels(rows);
         log.setOverallStatus(overall(rows));
         notificationLogService.save(log);
+        for (NotificationLogChannel row : rows) {
+            if (row.getStatus() == ChannelStatus.FAILED) {
+                recordAttemptRow(log.getId(), row.getChannel(), false, row.getErrorMessage());
+            }
+        }
         return log;
     }
 
@@ -108,7 +118,7 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
     public NotificationLog recordImmediate(DeliveryRequest request, NotificationChannel channel, boolean success,
             String error, String gatewayMessageId) {
         NotificationLog log = rowFor(request);
-        Timestamp now = Timestamp.from(Instant.now());
+        Timestamp now = Timestamp.from(Instant.now(clock));
         NotificationLogChannel row = new NotificationLogChannel(channel,
                 success ? ChannelStatus.SUCCESS : ChannelStatus.FAILED, error, 1, now);
         row.setGatewayMessageId(gatewayMessageId);
@@ -154,7 +164,7 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         log.setEventCode(GenericValidator.isBlankOrNull(request.getEventCode())
                 ? request.getProduct() == null ? "TRIGGER" : request.getProduct().name()
                 : request.getEventCode());
-        log.setFiredAt(Timestamp.from(Instant.now()));
+        log.setFiredAt(Timestamp.from(Instant.now(clock)));
         log.setTriggeredByUserId(request.getSentByUserId());
         log.setRecipientType(request.getRecipientType() == null
                 ? org.openelisglobal.notification.valueholder.NotificationRecipientType.TYPED_ADDRESS
@@ -232,13 +242,13 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
 
     private void fail(Long logId, NotificationChannel channel, int attempts, String error, boolean retryable) {
         List<Integer> delays = settingsService.retryDelays();
-        Timestamp next = null;
+        Integer retryInSeconds = null;
         ChannelStatus status = ChannelStatus.FAILED;
         if (retryable && attempts <= delays.size()) {
-            next = Timestamp.from(Instant.now().plusSeconds(60L * delays.get(attempts - 1)));
+            retryInSeconds = 60 * delays.get(attempts - 1);
             status = ChannelStatus.QUEUED;
         }
-        queueDAO.recordAttempt(logId, channel, status, attempts, error, next, null);
+        queueDAO.recordAttempt(logId, channel, status, attempts, error, retryInSeconds, null);
         recordAttemptRow(logId, channel, false, error);
         channelDAO.recordOutcome(DeliveryChannel.Channel.valueOf(channel.name()), false, error);
     }
@@ -247,7 +257,7 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         NotificationLogAttempt attempt = new NotificationLogAttempt();
         attempt.setNotificationLogId(logId);
         attempt.setChannel(channel);
-        attempt.setAttemptedAt(OffsetDateTime.now());
+        attempt.setAttemptedAt(OffsetDateTime.now(clock));
         attempt.setSucceeded(success);
         attempt.setErrorMessage(error == null ? null : error.substring(0, Math.min(error.length(), 2000)));
         attempt.setSysUserId("1");
@@ -296,6 +306,10 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         dto.setWorkflow(log.getReferenceWorkflow());
         dto.setStatus(log.getOverallStatus() == null ? null : log.getOverallStatus().name());
         dto.setResentFromId(log.getResentFromId());
+        if (withContent && log.getResentFromId() != null) {
+            dto.setResentFromFiredAt(
+                    notificationLogDAO.get(log.getResentFromId()).map(source -> iso(source.getFiredAt())).orElse(null));
+        }
         dto.setReportVersionId(log.getReportVersionId());
         dto.setReportFormat(log.getReportFormat());
         List<SentMessageDTO.ChannelDTO> channels = new ArrayList<>();

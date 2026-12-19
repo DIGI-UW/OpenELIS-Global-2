@@ -11,6 +11,7 @@ public class MicroCriticalCommunicationForm {
     public String recipient;
     public String recipientContact;
     public String communicationMethod;
+    public String outcome;
     public String message;
     public Timestamp communicatedAt;
     public String communicatedBy;
@@ -19,6 +20,7 @@ public class MicroCriticalCommunicationForm {
     public String acknowledgedBy;
     public Timestamp closedAt;
     public String closedBy;
+    public String closedByDisplay;
     public String resolutionNote;
     public Long alertId;
     public boolean followUpNeeded;

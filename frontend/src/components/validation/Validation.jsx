@@ -15,6 +15,7 @@ import {
 import { Copy, Launch, WarningAltFilled } from "@carbon/icons-react";
 import DataTable from "react-data-table-component";
 import { displayRange } from "../common/rangeNotApplied";
+import NoPatientTag from "../common/NoPatientTag";
 import { FormattedMessage, useIntl } from "react-intl";
 import { NotificationKinds } from "../common/CustomNotification";
 import {
@@ -59,7 +60,7 @@ import {
   parseLabNumberSearch,
   searchFromLocation,
 } from "./validationSearch";
-import { flagFor } from "./validationReview";
+import { displayResult, flagFor } from "./validationReview";
 import { FlagChip, accentClass } from "../resultPage/unified/flags";
 import "../resultPage/unified/unified-results.scss";
 
@@ -193,6 +194,11 @@ const Validation = (props) => {
       case "rangeNotApplied":
         return intl.formatMessage(
           { id: "label.validation.emptyState.rangeNotApplied" },
+          { count: reason.count },
+        );
+      case "noPatient":
+        return intl.formatMessage(
+          { id: "label.validation.emptyState.noPatient" },
           { count: reason.count },
         );
       case "noReference":
@@ -331,7 +337,7 @@ const Validation = (props) => {
   const handleQcHold = () =>
     notifyAndRefresh(
       NotificationKinds.error,
-      intl.formatMessage({ id: "label.validation.review.error.qcHeld" }),
+      intl.formatMessage({ id: "label.validation.review.error.qcHeldQc" }),
     );
 
   /**
@@ -406,12 +412,22 @@ const Validation = (props) => {
     if (!includeAutoValidated || !autoValidatedAccession) {
       return;
     }
+    // A late answer for the accession searched before must not replace these.
+    let current = true;
+    setAutoValidatedRows(null);
     getFromOpenElisServer(
       `/rest/AccessionValidation/auto-validated?accessionNumber=${encodeURIComponent(
         autoValidatedAccession,
       )}`,
-      (rows) => setAutoValidatedRows(Array.isArray(rows) ? rows : []),
+      (rows) => {
+        if (current) {
+          setAutoValidatedRows(Array.isArray(rows) ? rows : []);
+        }
+      },
     );
+    return () => {
+      current = false;
+    };
   }, [includeAutoValidated, autoValidatedAccession]);
 
   /**
@@ -454,7 +470,9 @@ const Validation = (props) => {
   /**
    * OGC-1029 (FR-B2) — the guarded bulk release: only the Clear lane is sent,
    * and the server re-derives the lane before releasing anything. Skipped rows
-   * (no longer clear) are reported, never released.
+   * (no longer clear) are reported, never released. Whenever the server says
+   * what it released, even nothing, the dialog closes and the queue reloads, so
+   * a lane that went stale is never offered again.
    */
   const handleReleaseAllClear = (signature) => {
     if (bulkBusy) {
@@ -479,7 +497,7 @@ const Validation = (props) => {
             message: intl.formatMessage({ id: outcomeKey }),
           });
           setNotificationVisible(true);
-          if (outcomeKey === "label.validation.bulk.error.stale") {
+          if (!response?.error && Array.isArray(response?.released)) {
             setBulkOpen(false);
             refreshQueue();
           }
@@ -501,7 +519,8 @@ const Validation = (props) => {
   /**
    * OGC-1364 v2 — signs the next review level of the clear rows at an earlier
    * level, under one e-signature meaning Reviewed. The server re-derives the
-   * lane and each row's level, and reports what it skipped.
+   * lane and each row's level, and reports what it skipped; once it has said
+   * what it signed, even nothing, the dialog closes and the queue reloads.
    */
   const handleSignAllClear = (signature) => {
     if (bulkBusy) {
@@ -525,7 +544,7 @@ const Validation = (props) => {
           message: intl.formatMessage({ id: outcome.id }, outcome.values),
         });
         setNotificationVisible(true);
-        if (signed > 0 || outcome.id === "label.validation.bulk.error.stale") {
+        if (!response?.error && Array.isArray(response?.signed)) {
           setBulkOpen(false);
           refreshQueue();
         }
@@ -549,7 +568,7 @@ const Validation = (props) => {
     setBulkOpen(true);
   };
 
-  const renderCell = (row, index, column, id) => {
+  const renderCell = (row, index, column, _id) => {
     let formatLabNum = configurationProperties.AccessionFormat === "ALPHANUM";
     const fullTestName = row.testName;
     const splitIndex = fullTestName.lastIndexOf("(");
@@ -627,6 +646,13 @@ const Validation = (props) => {
                 <>
                   {row.patientName} <br></br>
                   {row.patientInfo}
+                  {row.noPatientReasonCode && (
+                    <NoPatientTag
+                      size="sm"
+                      reasonCode={row.noPatientReasonCode}
+                      reason={row.noPatientReason}
+                    />
+                  )}
                 </>
               )}
               <br></br>
@@ -694,9 +720,9 @@ const Validation = (props) => {
         }
         const review = reviewStateOf(row);
         const needsReview =
-          triage.lane !== LANE_CLEAR ||
-          !review.finalLevel ||
-          Boolean(review.blockedReason);
+          !review.blockedReason &&
+          row.selfValidationBlocked !== true &&
+          (triage.lane !== LANE_CLEAR || review.levels > 1);
         if (triage.chips.length === 0 && !needsReview && review.levels < 2) {
           return null;
         }
@@ -1012,7 +1038,7 @@ const Validation = (props) => {
                         : row.accessionNumber}
                     </td>
                     <td>{row.testName}</td>
-                    <td>{row.displayResult ?? row.result}</td>
+                    <td>{displayResult(row)}</td>
                     <td>{row.normalRange}</td>
                   </tr>
                 ))}
@@ -1351,6 +1377,12 @@ const Validation = (props) => {
                         <th>
                           <FormattedMessage id="label.validation.autoValidated.releasedOn" />
                         </th>
+                        <th>
+                          <FormattedMessage id="label.validation.autoValidated.savedBy" />
+                        </th>
+                        <th>
+                          <FormattedMessage id="label.validation.autoValidated.rule" />
+                        </th>
                         <th></th>
                       </tr>
                     </thead>
@@ -1369,9 +1401,17 @@ const Validation = (props) => {
                               : row.accessionNumber}
                           </td>
                           <td>{row.testName}</td>
-                          <td>{row.displayResult ?? row.result}</td>
+                          <td>{displayResult(row)}</td>
                           <td>{row.normalRange}</td>
-                          <td>{row.resultDate}</td>
+                          <td>{row.autoReleasedAt || row.resultDate}</td>
+                          <td>{row.autoReleasedBy}</td>
+                          <td
+                            data-testid={`auto-validated-rule-${row.analysisId}`}
+                          >
+                            {row.autoReleaseRule || (
+                              <FormattedMessage id="label.validation.autoValidated.notRecorded" />
+                            )}
+                          </td>
                           <td>
                             <Tag size="sm" type="gray">
                               <FormattedMessage id="label.validation.autoValidated.tag" />

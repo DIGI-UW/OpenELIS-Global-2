@@ -69,7 +69,7 @@ public class MicroReportReleaseServiceTest {
         readiness.pendingIncomingIds = List.of("reviewed", "new-arrival");
         when(readinessService.getReadiness("case-1")).thenReturn(readiness);
         try {
-            service.releaseFinal("case-1", "1", List.of("reviewed"));
+            service.releaseFinal("case-1", "1", List.of("reviewed"), List.of(), List.of());
             fail("A new arrival needs confirmation");
         } catch (IllegalArgumentException expected) {
             assertEquals("MICROBIOLOGY_INCOMING_CONFIRM_RELEASE", expected.getMessage());
@@ -115,6 +115,9 @@ public class MicroReportReleaseServiceTest {
             assertEquals(MicroCaseFinalReleaseState.PRELIMINARY_RELEASED.name(), released.getFinalReleaseState());
             verify(reportVersionService).recordPreliminary(org.mockito.ArgumentMatchers.eq(microCase.getId()),
                     any(MicroReportProjectionResult.class), org.mockito.ArgumentMatchers.eq("1"));
+            verify(activityDAO).insert(
+                    org.mockito.ArgumentMatchers.argThat(activity -> microCase.getId().equals(activity.getCaseId())
+                            && activity.getNote().startsWith("Partial report released")));
         }
     }
 

@@ -24,21 +24,28 @@ public class MicroPatientReportForm {
             BigDecimal incubationHours) {
     }
 
-    public record Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities) {
+    public record Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities, int tested) {
     }
 
     public record Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
             String units, String interpretation, String standard, String version, String matchedBy,
-            String clinicalContext) {
+            String clinicalContext, boolean manualInterpretation) {
         public Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
                 String units, String interpretation, String standard, String version, String matchedBy) {
             this(antibioticId, agent, readingId, runId, raw, units, interpretation, standard, version, matchedBy, null);
         }
+
+        public Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
+                String units, String interpretation, String standard, String version, String matchedBy,
+                String clinicalContext) {
+            this(antibioticId, agent, readingId, runId, raw, units, interpretation, standard, version, matchedBy,
+                    clinicalContext, false);
+        }
     }
 
-    public record Note(String text, String author, Timestamp at, String targetType, String targetId) {
+    public record Note(String text, String author, Timestamp at, String targetType, String targetId, boolean fromRule) {
         public Note(String text, String author, Timestamp at) {
-            this(text, author, at, null, null);
+            this(text, author, at, null, null, false);
         }
     }
 

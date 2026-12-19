@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
@@ -20,6 +20,7 @@ import {
   NotificationContext,
   ConfigurationContext,
 } from "../../../layout/Layout";
+import { useNotificationList } from "../../../layout/notificationList";
 import UserAddModify from "../UserAddModify";
 
 vi.mock("../../../utils/Utils", async () => {
@@ -87,8 +88,47 @@ describe("UserAddModify", () => {
 
   let assign;
   let addNotification;
+  let configurationProperties;
+  let queue;
+  let routerHistory;
 
-  const renderAt = (path, client = createQueryClient(), locale = "en") =>
+  const MockNotices = ({ children }) => (
+    <NotificationContext.Provider
+      value={{
+        notificationVisible: false,
+        setNotificationVisible: vi.fn(),
+        addNotification,
+        removeNotification: vi.fn(),
+      }}
+    >
+      {children}
+    </NotificationContext.Provider>
+  );
+
+  /** The page's own notification queue, for checks on what stays queued. */
+  const QueuedNotices = ({ children }) => {
+    const list = useNotificationList();
+    const [visible, setVisible] = useState(false);
+    queue = list;
+    return (
+      <NotificationContext.Provider
+        value={{
+          ...list,
+          notificationVisible: visible,
+          setNotificationVisible: setVisible,
+        }}
+      >
+        {children}
+      </NotificationContext.Provider>
+    );
+  };
+
+  const renderAt = (
+    path,
+    client = createQueryClient(),
+    locale = "en",
+    Notices = MockNotices,
+  ) =>
     render(
       <MemoryRouter initialEntries={[path]}>
         <IntlProvider
@@ -99,16 +139,10 @@ describe("UserAddModify", () => {
             <ConfigurationContext.Provider
               value={{
                 reloadConfiguration: vi.fn(),
-                configurationProperties: {},
+                configurationProperties,
               }}
             >
-              <NotificationContext.Provider
-                value={{
-                  notificationVisible: false,
-                  setNotificationVisible: vi.fn(),
-                  addNotification,
-                }}
-              >
+              <Notices>
                 <Route path="/MasterListsPage/userManagement/:ID?">
                   <UserAddModify />
                 </Route>
@@ -118,27 +152,39 @@ describe("UserAddModify", () => {
                 <Route exact path="/MasterListsPage/userManagement">
                   <div>user list</div>
                 </Route>
-              </NotificationContext.Provider>
+                <Route
+                  render={({ history }) => {
+                    routerHistory = history;
+                    return null;
+                  }}
+                />
+              </Notices>
             </ConfigurationContext.Provider>
           </QueryClientProvider>
         </IntlProvider>
       </MemoryRouter>,
     );
 
-  const renderExisting = (loginName, grants) => {
+  const renderExisting = (loginName, grants, Notices = MockNotices) => {
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url.startsWith("/rest/UnifiedSystemUser"))
         return callback(user(loginName, grants));
       if (url.startsWith("/rest/users")) return callback([]);
       return callback(undefined);
     });
-    return renderAt("/MasterListsPage/userEdit?ID=5-5&startingRecNo=1");
+    return renderAt(
+      "/MasterListsPage/userEdit?ID=5-5&startingRecNo=1",
+      createQueryClient(),
+      "en",
+      Notices,
+    );
   };
 
   beforeEach(() => {
     getFromOpenElisServer.mockReset();
     postToOpenElisServerJsonResponse.mockReset();
     addNotification = vi.fn();
+    configurationProperties = {};
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url.startsWith("/rest/UnifiedSystemUser"))
         return callback(user("ada"));
@@ -208,6 +254,55 @@ describe("UserAddModify", () => {
           name: "Hematology",
         }).selected,
       ).toBe(true);
+    });
+
+    it("keeps the role checkboxes of rows copied with Apply controlled", async () => {
+      let grants = {};
+      getFromOpenElisServer.mockImplementation((url, callback) => {
+        if (url.startsWith("/rest/UnifiedSystemUser"))
+          return callback(user("qa_target", grants));
+        if (url.startsWith("/rest/users"))
+          return callback([{ id: "9", value: "Source,Grace" }]);
+        return callback(undefined);
+      });
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) => {
+        grants = { [HEMATOLOGY]: [VALIDATION] };
+        cb({ forward: "redirect:/UnifiedSystemUser" });
+      });
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      try {
+        renderAt("/MasterListsPage/userEdit?ID=5-5&startingRecNo=1");
+        await waitFor(() =>
+          expect(document.getElementById("login-name")).toHaveValue(
+            "qa_target",
+          ),
+        );
+
+        await userEvent.type(
+          document.getElementById("copy-permissions"),
+          "Source",
+        );
+        await userEvent.click(await screen.findByText("Source,Grace"));
+        await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+        await waitFor(() =>
+          expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+        );
+        expect(document.getElementById(`7-${HEMATOLOGY}`)).toBeChecked();
+        expect(document.getElementById(`4-${HEMATOLOGY}`)).not.toBeChecked();
+        // The re-read lists the copied rows one render before their grants;
+        // a checkbox given `checked={undefined}` there turns uncontrolled,
+        // then controlled.
+        expect(
+          consoleError.mock.calls.filter(([message]) =>
+            String(message).includes("uncontrolled input to be controlled"),
+          ),
+        ).toEqual([]);
+      } finally {
+        consoleError.mockRestore();
+      }
     });
 
     it("never adds an All Lab Units row from Add New Permission", async () => {
@@ -296,6 +391,76 @@ describe("UserAddModify", () => {
       expect(document.querySelector(".cds--modal.is-visible")).toBeNull();
       expect(rowSelect(HEMATOLOGY)).toBeNull();
     });
+
+    describe("All Permissions", () => {
+      // The lab unit offers a role outside the four ids the checkbox used to
+      // hardcode, and is not offered two of them.
+      const DATA_MANAGER = "12";
+      const offered = [
+        { elementID: "4", roleId: RECEPTION, roleName: "Reception" },
+        { elementID: "7", roleId: VALIDATION, roleName: "Validation" },
+        { elementID: "12", roleId: DATA_MANAGER, roleName: "Data Manager" },
+      ];
+      const allPermissions = () =>
+        document.getElementById(`all-permissions-${HEMATOLOGY}`);
+      const roleBox = (elementID) =>
+        document.getElementById(`${elementID}-${HEMATOLOGY}`);
+      const offeredBoxes = () => offered.map((role) => roleBox(role.elementID));
+
+      const renderOffering = async (grants, labUnitRoles = offered) => {
+        getFromOpenElisServer.mockImplementation((url, callback) => {
+          if (url.startsWith("/rest/UnifiedSystemUser"))
+            return callback({ ...user("qa_heme", grants), labUnitRoles });
+          if (url.startsWith("/rest/users")) return callback([]);
+          return callback(undefined);
+        });
+        renderAt("/MasterListsPage/userEdit?ID=5-5&startingRecNo=1");
+        await waitFor(() => expect(allPermissions()).not.toBeNull());
+      };
+
+      it("selects every role the lab unit offers", async () => {
+        await renderOffering({ [HEMATOLOGY]: [] });
+
+        await userEvent.click(allPermissions());
+
+        offeredBoxes().forEach((box) => expect(box).toBeChecked());
+        expect(allPermissions()).toBeChecked();
+      });
+
+      it("keeps the roles already selected while adding the missing ones", async () => {
+        await renderOffering({ [HEMATOLOGY]: [DATA_MANAGER] });
+
+        await userEvent.click(allPermissions());
+
+        offeredBoxes().forEach((box) => expect(box).toBeChecked());
+      });
+
+      it("stays unticked while any offered role is unselected", async () => {
+        await renderOffering({ [HEMATOLOGY]: ["4", "5", "7", "10"] });
+
+        expect(roleBox("4")).toBeChecked();
+        expect(roleBox("12")).not.toBeChecked();
+        expect(allPermissions()).not.toBeChecked();
+      });
+
+      it("clears every offered role when it is unticked", async () => {
+        await renderOffering({
+          [HEMATOLOGY]: offered.map((role) => role.roleId),
+        });
+        await waitFor(() => expect(allPermissions()).toBeChecked());
+
+        await userEvent.click(allPermissions());
+
+        offeredBoxes().forEach((box) => expect(box).not.toBeChecked());
+        expect(allPermissions()).not.toBeChecked();
+      });
+
+      it("stays unticked when the lab unit offers no roles", async () => {
+        await renderOffering({ [HEMATOLOGY]: [] }, []);
+
+        expect(allPermissions()).not.toBeChecked();
+      });
+    });
   });
 
   it("says the user could not be found instead of showing an empty form", async () => {
@@ -339,8 +504,150 @@ describe("UserAddModify", () => {
         "true",
       );
       expect(
-        screen.getByText(messages["notification.invalid.loginName"]),
+        screen.getByText(
+          "Login name may only contain: a-z àâçéèêëîïôûùüÿñæœ . _ @ - and spaces.",
+        ),
       ).toBeVisible();
+    });
+
+    /**
+     * OGC-1786: the box changed what the admin typed (a space vanished as it
+     * was typed, a long paste was cut to 30 characters) and never said what a
+     * login may hold, so the login handed to the user could differ from the
+     * one saved.
+     */
+    const loginName = () => document.getElementById("login-name");
+    const openWithLogin = async () => {
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] });
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+      await userEvent.clear(loginName());
+    };
+
+    it("keeps a space typed inside the login name (OGC-1786)", async () => {
+      await openWithLogin();
+
+      await userEvent.type(loginName(), "Amina Kato");
+
+      expect(loginName()).toHaveValue("Amina Kato");
+      expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("saves the login exactly as shown, trimmed only when the admin leaves the box (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      await openWithLogin();
+
+      await userEvent.type(loginName(), " Amina Kato ");
+      await userEvent.tab();
+
+      expect(loginName()).toHaveValue("Amina Kato");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      const body = JSON.parse(
+        postToOpenElisServerJsonResponse.mock.calls[0][1],
+      );
+      expect(body.userLoginName).toBe("Amina Kato");
+    });
+
+    it("refuses a login longer than 30 characters instead of cutting it (OGC-1786)", async () => {
+      await openWithLogin();
+      const tooLong = "amina.kato.laboratory.reception";
+
+      await userEvent.type(loginName(), tooLong);
+
+      expect(loginName()).toHaveValue(tooLong);
+      expect(loginName()).toHaveAttribute("aria-invalid", "true");
+      expect(
+        screen.getByText(
+          "Login name can be at most 30 characters; this one has 31.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    });
+
+    const helper = (count, allowed) =>
+      `${count}/30 characters. Allowed: ${allowed}. Case-sensitive: the user signs in with exactly these capitals.`;
+    const SHIPPED_ALLOWED = "a-z àâçéèêëîïôûùüÿñæœ . _ @ - and spaces";
+
+    it("says what a login may hold and that it is case-sensitive (OGC-1786)", async () => {
+      await openWithLogin();
+
+      expect(screen.getByText(helper(0, SHIPPED_ALLOWED))).toBeVisible();
+    });
+
+    it("counts the characters of the login that will be saved (OGC-1786)", async () => {
+      await openWithLogin();
+
+      await userEvent.type(loginName(), " Amina Kato ");
+
+      expect(screen.getByText(helper(10, SHIPPED_ALLOWED))).toBeVisible();
+    });
+
+    it("takes the allowed characters from the site setting (OGC-1786)", async () => {
+      configurationProperties = { USER_NAME_CHARSET: "a-z0-9._" };
+      await openWithLogin();
+
+      expect(screen.getByText(helper(0, "a-z 0-9 . _"))).toBeVisible();
+      await userEvent.type(loginName(), "lab1.user");
+      expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
+
+      await userEvent.clear(loginName());
+      await userEvent.type(loginName(), "lab user");
+      expect(loginName()).toHaveAttribute("aria-invalid", "true");
+      expect(
+        screen.getByText("Login name may only contain: a-z 0-9 . _."),
+      ).toBeVisible();
+    });
+
+    /**
+     * OGC-1786 review: Java reads an escaped character such as \_ in the
+     * site setting; the browser's unicode mode refuses it, and the form used
+     * to apply and name the shipped characters instead of the site's.
+     */
+    it("applies a site setting with an escaped character as the server does (OGC-1786)", async () => {
+      configurationProperties = { USER_NAME_CHARSET: "a-z0-9 .\\_@-" };
+      await openWithLogin();
+
+      expect(
+        screen.getByText(helper(0, "a-z 0-9 . _ @ - and spaces")),
+      ).toBeVisible();
+      await userEvent.type(loginName(), "lab_user1");
+      expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
+
+      await userEvent.clear(loginName());
+      await userEvent.type(loginName(), "lab#user");
+      expect(loginName()).toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("leaves a site setting the browser cannot read to the server (OGC-1786)", async () => {
+      configurationProperties = { USER_NAME_CHARSET: "z-a" };
+      await openWithLogin();
+
+      expect(screen.getByText(helper(0, "z-a"))).toBeVisible();
+      await userEvent.type(loginName(), "Amina Kato");
+      expect(loginName()).not.toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("names the saved login in the saved notice (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      await openWithLogin();
+
+      await userEvent.type(loginName(), " Amina Kato ");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() =>
+        expect(addNotification).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: "success",
+            message: "User updated. Login name: Amina Kato",
+            timeout: 0,
+          }),
+        ),
+      );
     });
   });
 
@@ -363,6 +670,81 @@ describe("UserAddModify", () => {
   });
 
   describe("save", () => {
+    const savedNotices = () =>
+      queue.notifications.filter((notice) => notice.kind === "success");
+
+    /**
+     * OGC-1786 review: the saved notice stays until it is closed, so it stayed
+     * queued after the dialog hid; a second save showed both, and they
+     * followed the admin to the user list.
+     */
+    it("keeps one saved notice when the admin saves twice (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] }, QueuedNotices);
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(savedNotices()).toHaveLength(1));
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(2),
+      );
+
+      expect(savedNotices()).toHaveLength(1);
+    });
+
+    /**
+     * OGC-1786 review round 2: the saved notice follows the admin out of the
+     * form, so the next form's save must take it back too. Kept by one form,
+     * it could not: leaving and saving from a new form showed both.
+     */
+    it("keeps one saved notice when a new form saves after an earlier one (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] }, QueuedNotices);
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(savedNotices()).toHaveLength(1));
+
+      act(() => routerHistory.push("/MasterListsPage/elsewhere"));
+      expect(document.getElementById("login-name")).toBeNull();
+      act(() =>
+        routerHistory.push("/MasterListsPage/userEdit?ID=5-5&startingRecNo=1"),
+      );
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(2),
+      );
+
+      expect(savedNotices()).toHaveLength(1);
+    });
+
+    it("takes the saved notice back when the form hides the notices (OGC-1786)", async () => {
+      postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+        cb({ forward: "redirect:/UnifiedSystemUser" }),
+      );
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] }, QueuedNotices);
+      await waitFor(() =>
+        expect(rowSelect(HEMATOLOGY)).toHaveValue(HEMATOLOGY),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(savedNotices()).toHaveLength(1));
+
+      await userEvent.type(document.getElementById("login-name"), "x");
+
+      expect(savedNotices()).toHaveLength(0);
+    });
+
     const save = async () => {
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(addNotification).toHaveBeenCalled());
@@ -381,9 +763,7 @@ describe("UserAddModify", () => {
       const notification = await save();
 
       expect(notification.kind).toBe("success");
-      expect(notification.message).toBe(
-        "User information updated successfully.",
-      );
+      expect(notification.message).toBe("User updated. Login name: qa_heme");
     });
 
     it("does not report success when the server answers with the form instead of the redirect", async () => {

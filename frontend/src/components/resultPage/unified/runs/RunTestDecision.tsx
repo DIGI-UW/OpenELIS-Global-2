@@ -10,6 +10,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { postToOpenElisServerJsonResponse } from "../../../utils/Utils";
 import { RequiredMarker, requiredProps } from "../../../common/RequiredMarker";
 import type { RunQc, RunQcTestLine } from "./RunQcBlock";
+import { missingQcItems } from "./runFormat";
 
 type Action = "RETEST" | "REJECT" | "ACCEPT_DESPITE";
 
@@ -59,13 +60,23 @@ const RunTestDecision: React.FC<RunTestDecisionProps> = ({
       </span>
     );
   }
-  if (test.verdict !== "FAIL") {
+  if (!test.holdCause) {
     return null;
   }
+  const missing = test.holdCause === "QC_MISSING";
 
   const confirm = () => {
     if (action === "ACCEPT_DESPITE" && !reason.trim()) {
-      setError(intl.formatMessage({ id: "run.decision.reasonRequired" }));
+      setError(
+        intl.formatMessage(
+          {
+            id: missing
+              ? "run.decision.reasonRequiredMissingQc"
+              : "run.decision.reasonRequired",
+          },
+          { items: missingQcItems(intl, test.missing) },
+        ),
+      );
       return;
     }
     setBusy(true);
@@ -118,8 +129,18 @@ const RunTestDecision: React.FC<RunTestDecisionProps> = ({
         <div className="runQcDecideForm">
           <p>
             {intl.formatMessage(
-              { id: `run.decision.explain.${action}` },
-              { test: test.testName },
+              {
+                id:
+                  action !== "ACCEPT_DESPITE"
+                    ? `run.decision.explain.${action}`
+                    : missing
+                      ? "run.decision.explainMissingQc.ACCEPT_DESPITE"
+                      : "run.decision.explainQcFailed.ACCEPT_DESPITE",
+              },
+              {
+                test: test.testName,
+                items: missingQcItems(intl, test.missing),
+              },
             )}
           </p>
           {action === "REJECT" && (

@@ -24,6 +24,7 @@ import {
   formatHoldingMinutes,
   formatIsoDateForBackend,
   formatPickerDateForIso,
+  isClockTime,
 } from "../../dateUtils";
 import {
   getHandlingRequirements,
@@ -345,7 +346,12 @@ const SampleCollectionCard = ({
             <Link
               className="remove-link"
               onClick={() => onRemove(sampleIndex)}
-              disabled={isReadOnly}
+              disabled={isReadOnly || Boolean(sample.sampleItemId)}
+              title={
+                sample.sampleItemId
+                  ? intl.formatMessage({ id: "sample.remove.savedSample" })
+                  : undefined
+              }
             >
               <FormattedMessage
                 id="collect.sample.remove"
@@ -649,6 +655,8 @@ const SampleCollectionCard = ({
               defaultMessage: "Collection Time",
             })}
             value={sample.collectionTime || ""}
+            invalid={!isClockTime(sample.collectionTime)}
+            invalidText={intl.formatMessage({ id: "sample.time.invalid" })}
             onChange={(e) =>
               handleFieldChange("collectionTime", e.target.value)
             }
@@ -879,6 +887,8 @@ const SampleCollectionCard = ({
                 (sample.sampleItemId ? "" : serverReceivedTime) ||
                 ""
               }
+              invalid={!isClockTime(sample.receivedTime)}
+              invalidText={intl.formatMessage({ id: "sample.time.invalid" })}
               onChange={(e) =>
                 handleFieldChange("receivedTime", e.target.value)
               }

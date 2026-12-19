@@ -16,6 +16,7 @@ import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
+import org.openelisglobal.common.util.UserContextHolder;
 import org.openelisglobal.sampleitem.dao.SampleItemDAO;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.storage.dao.SampleStorageAssignmentDAO;
@@ -52,6 +53,9 @@ public class SampleStorageServiceDisposalTest {
 
     @Mock
     private org.openelisglobal.systemuser.service.SystemUserService systemUserService;
+
+    @Mock
+    private UserContextHolder userContextHolder;
 
     @InjectMocks
     private SampleStorageServiceImpl sampleStorageService;
@@ -103,6 +107,30 @@ public class SampleStorageServiceDisposalTest {
         // Mock external ID lookup for resolveSampleItem (ID lookup has been removed)
         lenient().when(sampleItemService.getSampleItemsByExternalID(TEST_ACCESSION_NUMBER))
                 .thenReturn(java.util.Collections.singletonList(testSampleItem));
+        lenient().when(userContextHolder.requireSysUserId()).thenReturn(TEST_SYS_USER_ID);
+        lenient().when(sampleItemService.getStoredCopy(TEST_SAMPLE_ITEM_ID)).thenAnswer(invocation -> {
+            SampleItem storedState = new SampleItem();
+            storedState.setStatusId(testSampleItem.getStatusId());
+            storedState.setRemainingQuantity(testSampleItem.getRemainingQuantity());
+            return storedState;
+        });
+    }
+
+    private SampleItem verifyAuditedUpdateAgainstStoredState() {
+        org.mockito.ArgumentCaptor<SampleItem> storedState = org.mockito.ArgumentCaptor.forClass(SampleItem.class);
+        verify(sampleItemService).updateAgainst(eq(testSampleItem), storedState.capture());
+        verify(sampleItemService, never()).update(any(SampleItem.class));
+        verify(sampleItemDAO, never()).update(any(SampleItem.class));
+        return storedState.getValue();
+    }
+
+    @Test
+    public void getSampleItemLocation_namesARemovedItemCancelled() {
+        testSampleItem.setStatusId("25");
+        when(sampleItemDAO.get(TEST_SAMPLE_ITEM_ID)).thenReturn(java.util.Optional.of(testSampleItem));
+        when(statusService.matches("25", SampleStatus.Canceled)).thenReturn(true);
+
+        assertEquals("cancelled", sampleStorageService.getSampleItemLocation(TEST_SAMPLE_ITEM_ID).get("status"));
     }
 
     @Test
@@ -113,13 +141,11 @@ public class SampleStorageServiceDisposalTest {
 
         // Act
         Map<String, Object> result = sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave",
-                "Test disposal", TEST_SYS_USER_ID);
+                "Test disposal");
 
         // Assert
-        // OGC-738b: must go through sampleItemService.update (audit-emitting path),
-        // not sampleItemDAO.update directly.
-        verify(sampleItemService).update(testSampleItem);
-        verify(sampleItemDAO, never()).update(any(SampleItem.class));
+        SampleItem storedState = verifyAuditedUpdateAgainstStoredState();
+        assertEquals("the audit must diff against the status before disposal", "1", storedState.getStatusId());
         assertEquals("Status ID should be set to disposed status ID", DISPOSED_STATUS_ID, testSampleItem.getStatusId());
         assertEquals("sysUserId must be stamped on the item for audit emit", TEST_SYS_USER_ID,
                 testSampleItem.getSysUserId());
@@ -137,18 +163,17 @@ public class SampleStorageServiceDisposalTest {
         when(sampleStorageMovementDAO.insert(any(SampleStorageMovement.class))).thenReturn(1);
 
         // Act
-        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", null, TEST_SYS_USER_ID);
+        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", null);
 
         // Assert - Assignment updated with null location (not deleted) for audit trail
         verify(sampleStorageAssignmentDAO).update(testAssignment);
         verify(sampleStorageAssignmentDAO, never()).delete(any(SampleStorageAssignment.class));
-        
+
         assertNull("Location ID should be null", testAssignment.getLocationId());
         assertNull("Location Type should be null", testAssignment.getLocationType());
         assertNull("Position Coordinate should be null", testAssignment.getPositionCoordinate());
 
-        verify(sampleItemService).update(testSampleItem);
-        verify(sampleItemDAO, never()).update(any(SampleItem.class));
+        verifyAuditedUpdateAgainstStoredState();
     }
 
     @Test
@@ -159,7 +184,7 @@ public class SampleStorageServiceDisposalTest {
         when(sampleStorageMovementDAO.insert(any(SampleStorageMovement.class))).thenReturn(1);
 
         // Act
-        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", "Test notes", TEST_SYS_USER_ID);
+        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", "Test notes");
 
         // Assert
         verify(sampleStorageMovementDAO).insert(any(SampleStorageMovement.class));
@@ -173,7 +198,7 @@ public class SampleStorageServiceDisposalTest {
         when(statusService.matches(DISPOSED_STATUS_ID, SampleStatus.Disposed)).thenReturn(true);
 
         // Act - should throw LIMSRuntimeException because sample is already disposed
-        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", null, TEST_SYS_USER_ID);
+        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", null);
     }
 
     @Test(expected = LIMSRuntimeException.class)
@@ -182,19 +207,19 @@ public class SampleStorageServiceDisposalTest {
         when(sampleItemService.getSampleItemsByExternalID("invalid-id")).thenReturn(java.util.Collections.emptyList());
 
         // Act
-        sampleStorageService.disposeSampleItem("invalid-id", "expired", "autoclave", null, TEST_SYS_USER_ID);
+        sampleStorageService.disposeSampleItem("invalid-id", "expired", "autoclave", null);
     }
 
     @Test(expected = LIMSRuntimeException.class)
     public void testDisposeSampleItem_MissingReason_ThrowsException() {
         // Act
-        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, null, "autoclave", null, TEST_SYS_USER_ID);
+        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, null, "autoclave", null);
     }
 
     @Test(expected = LIMSRuntimeException.class)
     public void testDisposeSampleItem_MissingMethod_ThrowsException() {
         // Act
-        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", null, null, TEST_SYS_USER_ID);
+        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", null, null);
     }
 
     /**
@@ -207,8 +232,7 @@ public class SampleStorageServiceDisposalTest {
         when(storageLocationService.get(10, StorageDevice.class)).thenReturn(testDevice);
         when(sampleStorageMovementDAO.insert(any(SampleStorageMovement.class))).thenReturn(1);
 
-        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", "Test notes",
-                TEST_SYS_USER_ID);
+        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", "Test notes");
 
         org.mockito.ArgumentCaptor<SampleStorageMovement> captor = org.mockito.ArgumentCaptor
                 .forClass(SampleStorageMovement.class);
@@ -217,14 +241,30 @@ public class SampleStorageServiceDisposalTest {
                 captor.getValue().getMovedByUserId());
     }
 
+    @Test
+    public void testDisposeSampleItem_BlankNotesLeaveNoNotesLabelInMovementReason() {
+        when(sampleStorageAssignmentDAO.findBySampleItemId(TEST_SAMPLE_ITEM_ID)).thenReturn(testAssignment);
+        when(storageLocationService.get(10, StorageDevice.class)).thenReturn(testDevice);
+        when(sampleStorageMovementDAO.insert(any(SampleStorageMovement.class))).thenReturn(1);
+
+        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "contaminated", "autoclave", " ");
+
+        org.mockito.ArgumentCaptor<SampleStorageMovement> captor = org.mockito.ArgumentCaptor
+                .forClass(SampleStorageMovement.class);
+        verify(sampleStorageMovementDAO).insert(captor.capture());
+        assertEquals("Disposal: contaminated | Method: autoclave", captor.getValue().getReason());
+    }
+
     /**
-     * OGC-738b: missing sysUserId is a programming error — the controller is
-     * supposed to resolve it via ControllerUtills.getSysUserId. Fail loudly rather
-     * than silently stamping the system user.
+     * OGC-738b: no authenticated user context is a programming/security error —
+     * UserContextHolder.requireSysUserId() fails loudly rather than silently
+     * stamping the system user.
      */
     @Test(expected = LIMSRuntimeException.class)
-    public void testDisposeSampleItem_MissingSysUserId_ThrowsException() {
-        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", null, null);
+    public void testDisposeSampleItem_NoUserContext_ThrowsException() {
+        when(userContextHolder.requireSysUserId())
+                .thenThrow(new LIMSRuntimeException("No user context available"));
+        sampleStorageService.disposeSampleItem(TEST_ACCESSION_NUMBER, "expired", "autoclave", null);
     }
 
     /**
@@ -238,8 +278,9 @@ public class SampleStorageServiceDisposalTest {
         Map<String, Object> result = sampleStorageService.recordSampleUsage(TEST_ACCESSION_NUMBER,
                 new java.math.BigDecimal("1.0"), false, TEST_SYS_USER_ID);
 
-        verify(sampleItemService).update(testSampleItem);
-        verify(sampleItemDAO, never()).update(any(SampleItem.class));
+        SampleItem storedState = verifyAuditedUpdateAgainstStoredState();
+        assertEquals("the audit must diff against the quantity before use", 0,
+                storedState.getRemainingQuantity().compareTo(new java.math.BigDecimal("3.5")));
         assertEquals("sysUserId must be stamped for audit emit", TEST_SYS_USER_ID, testSampleItem.getSysUserId());
         assertEquals(0, testSampleItem.getRemainingQuantity().compareTo(new java.math.BigDecimal("2.5")));
         assertEquals(Boolean.FALSE, result.get("exhausted"));
@@ -265,7 +306,7 @@ public class SampleStorageServiceDisposalTest {
         Map<String, Object> result = sampleStorageService.recordSampleUsage(TEST_ACCESSION_NUMBER, null, true,
                 TEST_SYS_USER_ID);
 
-        verify(sampleItemService).update(testSampleItem);
+        verifyAuditedUpdateAgainstStoredState();
         assertEquals(0, testSampleItem.getRemainingQuantity().compareTo(java.math.BigDecimal.ZERO));
         assertEquals(Boolean.TRUE, result.get("exhausted"));
     }

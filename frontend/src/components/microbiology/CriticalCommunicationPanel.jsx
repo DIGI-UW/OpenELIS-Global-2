@@ -12,9 +12,11 @@ import {
 import { useIntl } from "react-intl";
 import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
 import MicrobiologyService from "./MicrobiologyService";
+import { useLabTimestamp } from "./MicrobiologyTime";
 
 const TARGET_TYPES = ["CASE", "ISOLATE", "SAMPLE_ITEM", "RESULT"];
 const METHOD_OPTIONS = ["PHONE", "SMS", "IN_PERSON", "EMAIL"];
+const OUTCOME_OPTIONS = ["CONFIRMED", "REACHED_NO_READBACK", "UNABLE_TO_REACH"];
 
 const statusTagType = (status) => {
   if (status === "CLOSED") {
@@ -28,7 +30,7 @@ const CriticalCommunicationPanel = ({
   isReadOnly = false,
   sampleItemId,
   isolates = [],
-  projectedResultIds = [],
+  projectedResults = [],
   entryTargetType = "",
   entryTargetId = "",
   service = MicrobiologyService,
@@ -36,12 +38,17 @@ const CriticalCommunicationPanel = ({
   onEntryComplete,
 }) => {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
+  // i18n-keys: microbiology.critical.outcomes.*
+  const outcomeLabel = (value) =>
+    intl.formatMessage({ id: `microbiology.critical.outcomes.${value}` });
   const [communications, setCommunications] = useState([]);
   const [targetType, setTargetType] = useState("CASE");
   const [targetId, setTargetId] = useState(caseId);
   const [recipient, setRecipient] = useState("");
   const [recipientContact, setRecipientContact] = useState("");
   const [communicationMethod, setCommunicationMethod] = useState("PHONE");
+  const [outcome, setOutcome] = useState("");
   const [message, setMessage] = useState("");
   const [followUpNeeded, setFollowUpNeeded] = useState(true);
   const [closingId, setClosingId] = useState("");
@@ -59,10 +66,10 @@ const CriticalCommunicationPanel = ({
       }));
     }
     if (effectiveTargetType === "RESULT") {
-      return projectedResultIds.map((id) => ({ id, label: id }));
+      return projectedResults;
     }
     return [];
-  }, [effectiveTargetType, isolates, projectedResultIds]);
+  }, [effectiveTargetType, isolates, projectedResults]);
   const defaultTargetId =
     effectiveTargetType === "CASE"
       ? caseId
@@ -91,8 +98,15 @@ const CriticalCommunicationPanel = ({
   };
 
   const logCommunication = () => {
-    if (!recipient.trim() || !message.trim() || !effectiveTargetId) {
-      setError(intl.formatMessage({ id: "microbiology.critical.required" }));
+    if (
+      !recipient.trim() ||
+      !message.trim() ||
+      !effectiveTargetId ||
+      !outcome
+    ) {
+      setError(
+        intl.formatMessage({ id: "microbiology.critical.outcomeRequired" }),
+      );
       return;
     }
     setSaving(true);
@@ -104,12 +118,14 @@ const CriticalCommunicationPanel = ({
         recipient,
         recipientContact,
         communicationMethod,
+        outcome,
         message,
         followUpNeeded,
       })
       .then(() => {
         setRecipient("");
         setRecipientContact("");
+        setOutcome("");
         setMessage("");
         setFollowUpNeeded(true);
         refresh();
@@ -126,18 +142,12 @@ const CriticalCommunicationPanel = ({
       .finally(() => setSaving(false));
   };
 
-  const acknowledge = (communicationId) => {
-    setSaving(true);
-    service
-      .acknowledgeCriticalCommunication(communicationId)
-      .then(refresh)
-      .finally(() => setSaving(false));
-  };
-
   const close = (communicationId) => {
     if (!resolutionNote.trim()) {
       setError(
-        intl.formatMessage({ id: "microbiology.critical.resolutionRequired" }),
+        intl.formatMessage({
+          id: "microbiology.critical.followUpNoteRequired",
+        }),
       );
       return;
     }
@@ -165,13 +175,14 @@ const CriticalCommunicationPanel = ({
             {intl.formatMessage({ id: "microbiology.critical.title" })}
           </h3>
           <p className="microbiology-card__hint">
-            {intl.formatMessage({ id: "microbiology.critical.hint" })}
+            {intl.formatMessage({ id: "microbiology.critical.callHint" })}
           </p>
         </div>
         <Tag
           type={
             communications.some(
-              (item) => item.acknowledgementStatus !== "CLOSED",
+              (item) =>
+                item.followUpNeeded && item.acknowledgementStatus !== "CLOSED",
             )
               ? "red"
               : "gray"
@@ -204,7 +215,12 @@ const CriticalCommunicationPanel = ({
                 setTargetId("");
               }}
             >
-              {TARGET_TYPES.map((type) => (
+              {TARGET_TYPES.filter(
+                (type) =>
+                  targetLocked ||
+                  ((type !== "RESULT" || projectedResults.length > 0) &&
+                    (type !== "ISOLATE" || isolates.length > 0)),
+              ).map((type) => (
                 <SelectItem
                   key={type}
                   value={type}
@@ -230,18 +246,14 @@ const CriticalCommunicationPanel = ({
                   />
                 ))}
               </Select>
-            ) : (
+            ) : ["CASE", "SAMPLE_ITEM"].includes(effectiveTargetType) ? null : (
               <TextInput
                 id="microbiology-critical-target-id"
                 labelText={intl.formatMessage({
                   id: "microbiology.critical.targetId",
                 })}
                 value={effectiveTargetId}
-                disabled={
-                  targetLocked ||
-                  effectiveTargetType === "CASE" ||
-                  effectiveTargetType === "SAMPLE_ITEM"
-                }
+                disabled={targetLocked}
                 onChange={(event) => setTargetId(event.target.value)}
               />
             )}
@@ -274,6 +286,26 @@ const CriticalCommunicationPanel = ({
                   key={method}
                   value={method}
                   text={formatMicrobiologyEnum(method, intl)}
+                />
+              ))}
+            </Select>
+            <Select
+              id="microbiology-critical-outcome"
+              labelText={intl.formatMessage({
+                id: "microbiology.critical.outcome",
+              })}
+              value={outcome}
+              onChange={(event) => {
+                setOutcome(event.target.value);
+                setFollowUpNeeded(event.target.value !== "CONFIRMED");
+              }}
+            >
+              <SelectItem value="" text="" />
+              {OUTCOME_OPTIONS.map((value) => (
+                <SelectItem
+                  key={value}
+                  value={value}
+                  text={outcomeLabel(value)}
                 />
               ))}
             </Select>
@@ -322,45 +354,52 @@ const CriticalCommunicationPanel = ({
                       communication.communicationMethod,
                       intl,
                     )}
+                    {communication.outcome &&
+                      ` · ${outcomeLabel(communication.outcome)}`}
+                    {communication.communicatedAt &&
+                      ` · ${labTimestamp(communication.communicatedAt)}`}
                   </p>
-                  <Tag
-                    type={statusTagType(communication.acknowledgementStatus)}
-                    data-testid="microbiology-critical-status"
-                  >
-                    {formatMicrobiologyEnum(
-                      communication.acknowledgementStatus,
-                      intl,
-                    )}
-                  </Tag>
+                  {communication.followUpNeeded && (
+                    <Tag
+                      type={statusTagType(communication.acknowledgementStatus)}
+                      data-testid="microbiology-critical-status"
+                    >
+                      {formatMicrobiologyEnum(
+                        communication.acknowledgementStatus,
+                        intl,
+                      )}
+                    </Tag>
+                  )}
                   {communication.resolutionNote && (
                     <p>{communication.resolutionNote}</p>
                   )}
+                  {communication.closedAt && (
+                    <p className="microbiology-list__meta">
+                      {intl.formatMessage(
+                        { id: "microbiology.critical.closedBy" },
+                        {
+                          user: communication.closedByDisplay,
+                          at: labTimestamp(communication.closedAt),
+                        },
+                      )}
+                    </p>
+                  )}
                 </div>
                 <div className="microbiology-critical-row__actions">
-                  {communication.acknowledgementStatus === "OPEN" && (
-                    <Button
-                      kind="secondary"
-                      size="sm"
-                      onClick={() => acknowledge(communication.id)}
-                      disabled={saving || isReadOnly}
-                    >
-                      {intl.formatMessage({
-                        id: "microbiology.critical.acknowledge",
-                      })}
-                    </Button>
-                  )}
-                  {communication.acknowledgementStatus === "ACKNOWLEDGED" && (
-                    <Button
-                      kind="secondary"
-                      size="sm"
-                      onClick={() => setClosingId(communication.id)}
-                      disabled={saving || isReadOnly}
-                    >
-                      {intl.formatMessage({
-                        id: "microbiology.critical.close",
-                      })}
-                    </Button>
-                  )}
+                  {communication.followUpNeeded &&
+                    communication.acknowledgementStatus !== "CLOSED" &&
+                    closingId !== communication.id && (
+                      <Button
+                        kind="secondary"
+                        size="sm"
+                        onClick={() => setClosingId(communication.id)}
+                        disabled={saving || isReadOnly}
+                      >
+                        {intl.formatMessage({
+                          id: "microbiology.critical.resolveFollowUp",
+                        })}
+                      </Button>
+                    )}
                 </div>
                 {closingId === communication.id && (
                   <div className="microbiology-form-grid__wide">
@@ -379,7 +418,7 @@ const CriticalCommunicationPanel = ({
                       disabled={saving || isReadOnly || !resolutionNote.trim()}
                     >
                       {intl.formatMessage({
-                        id: "microbiology.critical.close",
+                        id: "microbiology.critical.resolveFollowUp",
                       })}
                     </Button>
                   </div>

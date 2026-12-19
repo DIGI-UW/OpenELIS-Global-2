@@ -6,6 +6,7 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -107,6 +108,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
         }
 
         int controlsProcessed = processControls(staged, analyzer, effectiveActor);
+        run.ifPresent(opened -> resultRunService.refreshQcState(opened.getId(), effectiveActor));
         int held = (int) staged.stream().filter(AnalyzerResults::isReadOnly).count();
         AnalyzerDeliveryReceipt receipt = new AnalyzerDeliveryReceipt();
         receipt.setConnectionId(contract.bridgeConnectionId());
@@ -138,6 +140,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
         Analyzer analyzer = analyzerService.findByBridgeConnectionIdForUpdate(candidate.getBridgeConnectionId())
                 .orElseThrow(() -> new IllegalArgumentException("Analyzer connection not found"));
         int recoveredCount = 0;
+        Set<Long> touchedRuns = new LinkedHashSet<>();
         // Retry the stored normalized observation using the current local mapping.
         for (AnalyzerResults held : analyzerResultsService.findHeldMappingResultsByAnalyzer(analyzerId)) {
             if (AnalyzerResults.IMPORT_ISSUE_SETUP_CAPTURE.equals(held.getImportIssueReason())) {
@@ -147,6 +150,9 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
                     || !analyzer.getBridgeConnectionId().equals(held.getSourceConnectionId())
                     || held.getSourcePayload() == null) {
                 continue;
+            }
+            if (held.getRunId() != null) {
+                touchedRuns.add(held.getRunId());
             }
             // The stored observation already contains the Bridge's interpretation. Recovery
             // applies only local mapping and placement; historical parser snapshots remain
@@ -220,6 +226,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
                 recoveredCount++;
             }
         }
+        touchedRuns.forEach(runId -> resultRunService.refreshQcState(runId, effectiveActor));
         return recoveredCount;
     }
 
@@ -253,12 +260,12 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
                     .map(result -> held(contract, result, analyzer, AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST))
                     .toList();
         }
+        AnalyzerMappingCatalogState catalogState = AnalyzerMappingCatalogState.load(mappingCatalogService);
         Mapping mapping = new Mapping(
                 binding.tests().stream().collect(Collectors.toMap(AnalyzerMappingRowKey::of, row -> row)),
                 binding.results().stream().collect(Collectors.toMap(
                         row -> new ResultKey(AnalyzerMappingRowKey.of(row), row.getId().getRawValue()), row -> row)),
-                binding.results().stream().map(AnalyzerMappingRowKey::of).collect(Collectors.toSet()),
-                AnalyzerMappingCatalogState.load(mappingCatalogService).validate(binding));
+                catalogState, catalogState.validate(binding));
         boolean confirmed = confirmationService.hasMatchingConfirmation(binding);
         return contract.results().stream()
                 .flatMap(result -> toStagedResults(contract, result, analyzer, mapping, confirmed).stream()).toList();
@@ -276,15 +283,17 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
         if (testMapping == null) {
             return List.of(held(contract, result, analyzer, AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST));
         }
+        // A confirmed "Do not receive" drops the record whether or not its assay is
+        // on; an assay that is off only holds records the lab has not excluded.
+        if (mappingConfirmed && testMapping.getMappingState() == AnalyzerMappingState.EXCLUDED) {
+            return List.of();
+        }
         AnalyzerMappingTest assay = mapping.tests().get(AnalyzerMappingRowKey.main(result.rawTestCode()));
         if (assay != null && !assay.isEnabled()) {
             return List.of(held(contract, result, analyzer, AnalyzerResults.IMPORT_ISSUE_ASSAY_NOT_ENABLED));
         }
         if (!mappingConfirmed) {
             return List.of(held(contract, result, analyzer, AnalyzerResults.IMPORT_ISSUE_TEST_MAPPING_NOT_READY));
-        }
-        if (testMapping.getMappingState() == AnalyzerMappingState.EXCLUDED) {
-            return List.of();
         }
         if (testMapping.getMappingState() != AnalyzerMappingState.BOUND || !mapping.catalog().isCurrentBoundTest(record)
                 || !mapping.catalog().acceptsTestMeaning(testMapping.getTestId(), result.testCodings())) {
@@ -331,7 +340,8 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
             AnalyzerMappingResult answer = mapping.results().get(new ResultKey(record, result.call()));
             if (answer != null && !bindAnswer(call, answer, record, result.call(), mapping, result.answerCodings())) {
                 call = null;
-            } else if (answer == null && mapping.recordsWithAnswers().contains(record)) {
+            } else if (answer == null && mapping.catalogState().takesAnswers(testMapping.getTestId(), target)) {
+                // Text that is not mapped to one of the test's answers is never stored as one.
                 hold(call, AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE);
             }
             if (call != null) {
@@ -502,7 +512,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
     }
 
     private record Mapping(Map<AnalyzerMappingRowKey, AnalyzerMappingTest> tests,
-            Map<ResultKey, AnalyzerMappingResult> results, Set<AnalyzerMappingRowKey> recordsWithAnswers,
+            Map<ResultKey, AnalyzerMappingResult> results, AnalyzerMappingCatalogState catalogState,
             AnalyzerMappingCatalogState.Validation catalog) {
     }
 }

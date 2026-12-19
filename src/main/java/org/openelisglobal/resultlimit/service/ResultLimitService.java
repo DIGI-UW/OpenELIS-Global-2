@@ -92,6 +92,13 @@ public interface ResultLimitService extends BaseObjectService<ResultLimit, Strin
 
     ResultLimit getResultLimitForAnalysis(Analysis analysis);
 
+    /**
+     * Gives a result row with no normal range the range of its analysis's limit for
+     * the patient and sample type, so the reports print it and flag the value. A
+     * row that already has a range keeps it.
+     */
+    void setNormalRangeWhereMissing(Result result);
+
     List<ComplianceEvaluation> getComplianceResultsForAnalysis(Analysis analysis);
 
     List<ComplianceEvaluation> getComplianceResultsForAnalysis(Analysis analysis, String resultValue);

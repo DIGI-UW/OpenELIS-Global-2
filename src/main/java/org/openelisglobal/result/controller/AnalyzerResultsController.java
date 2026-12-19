@@ -8,6 +8,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,6 +43,7 @@ import org.openelisglobal.result.form.AnalyzerResultsForm;
 import org.openelisglobal.result.service.ResultEntryAcknowledgementService;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultrun.form.RunHoldCause;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -389,8 +391,11 @@ public class AnalyzerResultsController extends BaseController {
         }
         resultItem.setCompleteDate(result.getCompleteDateForDisplay());
         resultItem.setLastUpdated(result.getLastupdated());
-        resultItem.setReadOnly((held && !awaitingReview) || result.isReadOnly() || result.getTestId() == null);
-        resultItem.setResult(held && !awaitingReview ? result.getRawResultValue() : getResultForItem(result));
+        boolean readOnlyRow = result.isReadOnly() && (!GenericValidator.isBlankOrNull(result.getImportIssueReason())
+                || result.getIsControl() || analyzerResultsService.isCopyOfAStagedReading(result));
+        resultItem.setReadOnly((held && !awaitingReview) || readOnlyRow || result.getTestId() == null);
+        resultItem.setResult(
+                held && !awaitingReview ? result.getRawResultValue() : getResultForItem(result, readOnlyRow));
         resultItem.setReportingDecimalPlaces(acceptService.reportingDecimalPlacesFor(result));
         resultItem.setTestResultType(result.getResultType());
         resultItem
@@ -400,10 +405,13 @@ public class AnalyzerResultsController extends BaseController {
         resultItem.setUserChoiceReflex(giveUserChoice(result));
         resultItem.setUserChoicePending(false);
         resultItem.setImportIssueReason(result.getImportIssueReason());
-        if (GenericValidator.isBlankOrNull(result.getImportIssueReason()) && result.getRunId() != null
-                && result.getTestId() != null
-                && runQcService.heldTestIds(result.getRunId()).contains(result.getTestId())) {
-            resultItem.setImportIssueReason(AnalyzerResults.IMPORT_ISSUE_RUN_QC_FAILED);
+        RunHoldCause hold = GenericValidator.isBlankOrNull(result.getImportIssueReason()) && result.getRunId() != null
+                && result.getTestId() != null ? runQcService.holdCauses(result.getRunId()).get(result.getTestId())
+                        : null;
+        if (hold != null) {
+            resultItem
+                    .setImportIssueReason(hold == RunHoldCause.QC_MISSING ? AnalyzerResults.IMPORT_ISSUE_RUN_QC_MISSING
+                            : AnalyzerResults.IMPORT_ISSUE_RUN_QC_FAILED);
             resultItem.setReadOnly(true);
             resultItem.setHeldRunId(result.getRunId());
         }
@@ -664,7 +672,7 @@ public class AnalyzerResultsController extends BaseController {
         }
     }
 
-    private String getResultForItem(AnalyzerResults result) {
+    private String getResultForItem(AnalyzerResults result, boolean readOnlyRow) {
         if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(result.getResultType())) {
             // The review value is submitted for persistence; reporting precision must
             // never change the measurement a reviewer accepts or edits.
@@ -680,7 +688,7 @@ public class AnalyzerResultsController extends BaseController {
 
         // If it's readonly or the selectlist can not be gotten then we want the result
         // otherwise we want the id so the correct selection will be choosen
-        if (result.isReadOnly() || result.getTestId() == null || result.getIsControl()) {
+        if (readOnlyRow || result.getTestId() == null || result.getIsControl()) {
             return dictionaryService.get(result.getResult()).getDictEntry();
         } else {
             return result.getResult();
@@ -715,6 +723,32 @@ public class AnalyzerResultsController extends BaseController {
     protected String getAnalyzerIdFromRequest() {
         String idParam = request.getParameter("id");
         return idParam == null || idParam.isBlank() ? null : idParam;
+    }
+
+    /**
+     * A save answers 200 when it took some rows and kept others in review, so it
+     * names each row the reviewer acted on that is still staged, with the reason it
+     * is held, rather than letting the page report every row saved.
+     */
+    private void writeLeftInReview(HttpServletResponse response, List<AnalyzerResultItem> resultItemList,
+            Map<String, String> reasons) throws java.io.IOException {
+        if (reasons.isEmpty()) {
+            return;
+        }
+        List<Map<String, String>> leftInReview = new ArrayList<>();
+        for (AnalyzerResultItem item : resultItemList) {
+            if (reasons.containsKey(item.getId())) {
+                Map<String, String> row = new LinkedHashMap<>();
+                row.put("id", item.getId());
+                row.put("accessionNumber", item.getAccessionNumber());
+                row.put("testName", item.getTestName());
+                row.put("reason", reasons.get(item.getId()));
+                leftInReview.add(row);
+            }
+        }
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        new ObjectMapper().writeValue(response.getWriter(), Map.of("leftInReview", leftInReview));
     }
 
     private void writeErrorResponse(HttpServletResponse response, String safeMessage) {
@@ -780,6 +814,7 @@ public class AnalyzerResultsController extends BaseController {
             }
             evaluateAlerts(acceptService.acceptAndPersist(resultItemList, getSysUserId(request), alerts),
                     getSysUserId(request));
+            writeLeftInReview(response, resultItemList, acceptService.stillInReview(resultItemList));
 
         } catch (LIMSRuntimeException e) {
             LogEvent.logError(e.getMessage(), e);
@@ -836,9 +871,10 @@ public class AnalyzerResultsController extends BaseController {
     // After the accept commits, as Results Entry does: an alert never fails the
     // accept.
     private void evaluateAlerts(List<Result> recorded, String sysUserId) {
+        Set<String> raised = new HashSet<>();
         for (Result result : recorded) {
             try {
-                testAlertEvaluationService.evaluateAndDispatch(result, sysUserId);
+                testAlertEvaluationService.evaluateAndDispatch(result, sysUserId, raised);
             } catch (RuntimeException e) {
                 LogEvent.logError(e);
             }

@@ -1,7 +1,11 @@
 package org.openelisglobal.testconfiguration.controller.rest;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.HashMap;
+import java.util.Map;
 import javax.validation.Valid;
+import org.hibernate.HibernateException;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.common.controller.BaseController;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
@@ -12,6 +16,7 @@ import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.testconfiguration.form.TestRenameEntryForm;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
@@ -86,37 +91,44 @@ public class TestRenameEntryRestController extends BaseController {
         String reportNameFrench = form.getReportNameFrench();
         String userId = getSysUserId(request);
 
-        updateTestNames(testId, nameEnglish, nameFrench, reportNameEnglish, reportNameFrench, userId);
+        Test test;
+        try {
+            test = testService.get(testId);
+        } catch (ObjectNotFoundException e) {
+            test = null;
+        }
+        if (test == null) {
+            return refusal(HttpStatus.NOT_FOUND, "notFound", "No test with this id.");
+        }
 
-        // return findForward(FWD_SUCCESS_INSERT, form);
-        return ResponseEntity.ok(form);
-    }
+        Localization name = test.getLocalizedTestName();
+        Localization reportingName = test.getLocalizedReportingName();
+        name.setEnglish(nameEnglish.trim());
+        name.setFrench(nameFrench.trim());
+        name.setSysUserId(userId);
+        reportingName.setEnglish(reportNameEnglish.trim());
+        reportingName.setFrench(reportNameFrench.trim());
+        reportingName.setSysUserId(userId);
 
-    private void updateTestNames(String testId, String nameEnglish, String nameFrench, String reportNameEnglish,
-            String reportNameFrench, String userId) {
-        Test test = testService.get(testId);
-
-        if (test != null) {
-
-            Localization name = test.getLocalizedTestName();
-            Localization reportingName = test.getLocalizedReportingName();
-            name.setEnglish(nameEnglish.trim());
-            name.setFrench(nameFrench.trim());
-            name.setSysUserId(userId);
-            reportingName.setEnglish(reportNameEnglish.trim());
-            reportingName.setFrench(reportNameFrench.trim());
-            reportingName.setSysUserId(userId);
-
-            try {
-                localizationService.updateTestNames(name, reportingName);
-            } catch (LIMSRuntimeException e) {
-                LogEvent.logError(e);
-            }
+        try {
+            localizationService.updateTestNames(name, reportingName);
+        } catch (LIMSRuntimeException | HibernateException e) {
+            return saveFailure(e);
         }
 
         // Refresh test names
         DisplayListService.getInstance().getFreshList(DisplayListService.ListType.ALL_TESTS);
         DisplayListService.getInstance().getFreshList(DisplayListService.ListType.ORDERABLE_TESTS);
+
+        // return findForward(FWD_SUCCESS_INSERT, form);
+        return ResponseEntity.ok(form);
+    }
+
+    private static ResponseEntity<Map<String, Object>> refusal(HttpStatus status, String error, String message) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("error", error);
+        body.put("message", message);
+        return ResponseEntity.status(status).body(body);
     }
 
     @Override

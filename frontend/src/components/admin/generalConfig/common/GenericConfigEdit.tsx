@@ -15,8 +15,8 @@ import {
   Checkbox,
 } from "@carbon/react";
 import {
-  postToOpenElisServer,
   postToOpenElisServerFormData,
+  postToOpenElisServerFullResponse,
 } from "../../../utils/Utils";
 import {
   useInvalidateServerData,
@@ -32,7 +32,7 @@ import {
 } from "../../../layout/Layout";
 
 import { FormattedMessage, useIntl } from "react-intl";
-import { settingDescription, settingName } from "./settingLabels";
+import { settingInstruction, settingName } from "./settingLabels";
 
 interface GenericConfigEditProps {
   menuType: string;
@@ -50,6 +50,8 @@ interface ConfigLocalization {
 interface FormEntryConfig {
   paramName: string;
   description: string;
+  /** The description is in the reader's language, not the server's English fallback. */
+  descriptionTranslated?: boolean;
   value: string;
   valueType: "boolean" | "dictionary" | "logoUpload" | "text" | "freeText";
   tag?: string;
@@ -232,7 +234,11 @@ const GenericConfigEdit = ({
             }
           : config;
       const body = JSON.stringify(payload);
-      postToOpenElisServer(`/rest/${menuType}?ID=${ID}`, body, handleSubmit);
+      postToOpenElisServerFullResponse(
+        `/rest/${menuType}?ID=${ID}`,
+        body,
+        handleSaveResponse,
+      );
     }
   };
 
@@ -265,7 +271,25 @@ const GenericConfigEdit = ({
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (status: number) => {
+  /**
+   * A refused save answers with the reason in the user's language (OGC-1786:
+   * an unreadable list of allowed characters), shown in place of the generic
+   * error.
+   */
+  const handleSaveResponse = (response?: Response) => {
+    if (!response || response.status === 200 || response.status === 409) {
+      handleSubmit(response?.status ?? 0);
+      return;
+    }
+    response
+      .json()
+      .then((answer: { error?: string }) =>
+        handleSubmit(response.status, answer?.error),
+      )
+      .catch(() => handleSubmit(response.status));
+  };
+
+  const handleSubmit = (status: number, reason?: string) => {
     setIsLoading(false);
     if (status === 200) {
       showAlertMessage(
@@ -284,7 +308,7 @@ const GenericConfigEdit = ({
       invalidateServerData();
     } else {
       showAlertMessage(
-        intl.formatMessage({ id: "server.error.msg" }),
+        reason || intl.formatMessage({ id: "server.error.msg" }),
         NotificationKinds.error,
       );
     }
@@ -330,10 +354,11 @@ const GenericConfigEdit = ({
                   </h4>
                 </Column>
                 <Column lg={7} md={6} sm={4}>
-                  {settingDescription(
+                  {settingInstruction(
                     intl,
                     FormEntryConfig.paramName,
                     FormEntryConfig.description,
+                    !!FormEntryConfig.descriptionTranslated,
                   )}
                 </Column>
               </Grid>
@@ -403,14 +428,18 @@ const GenericConfigEdit = ({
                       {!removeImage && (
                         <>
                           <FileUploader
-                            buttonLabel="Choose file"
+                            buttonLabel={intl.formatMessage({
+                              id: "admin.config.logo.chooseFile",
+                            })}
                             buttonKind="primary"
                             size="sm"
                             filenameStatus="edit"
                             accept={[".jpg", ".png", ".gif"]}
                             multiple={false}
                             disabled={false}
-                            iconDescription="Delete file"
+                            iconDescription={intl.formatMessage({
+                              id: "admin.config.logo.deleteFile",
+                            })}
                             onChange={handleFileUpload}
                           />
                           <p
@@ -432,7 +461,9 @@ const GenericConfigEdit = ({
                       <Column lg={3}>
                         <img
                           src={img}
-                          alt="Logo"
+                          alt={intl.formatMessage({
+                            id: "admin.config.image.current",
+                          })}
                           style={{ maxWidth: "100px" }}
                         />
                       </Column>
@@ -443,7 +474,9 @@ const GenericConfigEdit = ({
                   <Grid>
                     <Column lg={3}>
                       <Checkbox
-                        labelText={`Remove Image`}
+                        labelText={intl.formatMessage({
+                          id: "admin.config.logo.remove",
+                        })}
                         id="checkbox-label-1"
                         checked={removeImage}
                         onChange={() => {

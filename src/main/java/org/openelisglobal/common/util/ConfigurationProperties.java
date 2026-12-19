@@ -138,6 +138,8 @@ public abstract class ConfigurationProperties {
         // only if user has correct permissions
         USE_PAGE_NUMBERS_ON_REPORTS("reportPageNumbers", "text"), // If true page numbers will be used on reports
         REPORT_PAPER_SIZE("reportPaperSize", "text"), // A4 or Letter, the paper printed reports are laid out on
+        ENV_REPORT_RESULTS_LAYOUT("envReportResultsLayout", "text"), // Table or List, the environmental report's
+                                                                     // results
         QA_SORT_EVENT_LIST("sortQaEvents", "text"), // If true QA events will be sorted by name
         ALWAYS_VALIDATE_RESULTS("validate all results", "text"), // If true all results will be validated, otherwise
                                                                  // just those
@@ -353,6 +355,10 @@ public abstract class ConfigurationProperties {
 
         // Whether a slide label must be scanned against its block before sectioning.
         PATHOLOGY_SCAN_VERIFICATION_REQUIRED("pathology.microtomy.scanVerificationRequired", "boolean"),
+
+        // How many earlier anatomic-pathology cases the case view lists before Show
+        // all.
+        PATHOLOGY_PRIOR_RESULTS_ROWS("pathology.caseView.priorResultsRows", "text"),
 
         // FR-9.3: how a deployment names and barcodes the cassettes, blocks and
         // slides cut from a case. A missing row means the scheme below.

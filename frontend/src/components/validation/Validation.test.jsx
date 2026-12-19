@@ -407,6 +407,29 @@ describe("Validation — Check before release (OGC-1027)", () => {
     expect(payload.signatureId).toBeNull();
   });
 
+  it("the confirm list names a coded result by its label, not its dictionary id (OGC-1239)", () => {
+    renderValidation(
+      [
+        row(0, {
+          resultType: "D",
+          result: "1103",
+          normalRange: "Négatif",
+          dictionaryResults: [
+            { id: "1103", value: "Négatif" },
+            { id: "1104", value: "Positif VIH1" },
+          ],
+        }),
+      ],
+      BULK_ON,
+    );
+
+    fireEvent.click(screen.getByTestId("release-all-clear"));
+
+    const listed = screen.getByTestId("release-all-clear-row-0");
+    expect(listed.querySelectorAll("td")[2]).toHaveTextContent(/^Négatif$/);
+    expect(listed).not.toHaveTextContent("1103");
+  });
+
   it("a bulk release carries the e-signature the validator gave (OGC-1364 v2)", () => {
     postToOpenElisServerJsonResponse.mockReset();
     globalThis.__nextSignature = { signatureId: 77 };
@@ -445,6 +468,36 @@ describe("Validation — Check before release (OGC-1027)", () => {
         kind: "success",
         message:
           "1 result(s) validated on tests that stay open until their other components are resulted and validated.",
+      }),
+    );
+  });
+
+  it("a bulk release refused for a locked microbiology case says why", () => {
+    postToOpenElisServerJsonResponse.mockReset();
+    postToOpenElisServerJsonResponse.mockImplementation((url, body, callback) =>
+      callback({
+        status: 409,
+        error: "MICROBIOLOGY_CASE_LOCKED",
+        message: "FINAL_CASE_LOCKED",
+      }),
+    );
+    const addNotification = vi.fn();
+    renderValidation(
+      [row(0)],
+      BULK_ON,
+      "?type=order&accessionNumber=ACC0",
+      addNotification,
+    );
+    fireEvent.click(screen.getByTestId("release-all-clear"));
+    fireEvent.click(
+      screen.getByTestId("release-all-clear-sign").querySelector("button"),
+    );
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message:
+          "This test belongs to a microbiology case whose final report has been released. Amend the case to change it.",
       }),
     );
   });
@@ -502,6 +555,84 @@ describe("Validation — Check before release (OGC-1027)", () => {
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
 
+  it("an auto-validated row shows when it was released, who saved it and the rule that released it (OGC-1017)", () => {
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/AccessionValidation/auto-validated")) {
+        callback([
+          {
+            analysisId: "901",
+            accessionNumber: "ACC0",
+            testName: "Recorded Test(Serum)",
+            result: "7",
+            normalRange: "5 - 9",
+            resultDate: "01/09/2026",
+            autoReleasedAt: "02/09/2026 10:15",
+            autoReleasedBy: "Ada Tech",
+            autoReleaseRule: "Hematology policy: No review",
+            autoValidated: true,
+          },
+          {
+            analysisId: "902",
+            accessionNumber: "ACC0",
+            testName: "Older Test(Serum)",
+            result: "8",
+            normalRange: "5 - 9",
+            resultDate: "01/08/2026",
+            autoValidated: true,
+          },
+        ]);
+      }
+    });
+    renderValidation([row(0)], BULK_ON, "?type=order&accessionNumber=ACC0");
+    const toggle = screen.getByTestId("auto-validated-toggle");
+    fireEvent.click(toggle.querySelector('[role="switch"], button, input'));
+
+    const recorded = screen.getByTestId("auto-validated-row-901");
+    expect(recorded).toHaveTextContent("02/09/2026 10:15");
+    expect(recorded).not.toHaveTextContent("01/09/2026");
+    expect(recorded).toHaveTextContent("Ada Tech");
+    expect(screen.getByTestId("auto-validated-rule-901")).toHaveTextContent(
+      "Hematology policy: No review",
+    );
+    expect(screen.getByTestId("auto-validated-row-902")).toHaveTextContent(
+      "01/08/2026",
+    );
+    expect(screen.getByTestId("auto-validated-rule-902")).toHaveTextContent(
+      "Not recorded",
+    );
+    expect(screen.getByText("Released under")).toBeInTheDocument();
+    expect(screen.getByText("Saved by")).toBeInTheDocument();
+  });
+
+  it("an auto-validated coded result shows its label, not its dictionary id (OGC-1239)", () => {
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/AccessionValidation/auto-validated")) {
+        callback([
+          {
+            analysisId: "903",
+            accessionNumber: "ACC0",
+            testName: "Coded Test(Serum)",
+            resultType: "D",
+            result: "1103",
+            dictionaryResults: [{ id: "1103", value: "Négatif" }],
+            normalRange: "Négatif",
+            resultDate: "01/09/2026",
+            autoValidated: true,
+          },
+        ]);
+      }
+    });
+    renderValidation([row(0)], BULK_ON, "?type=order&accessionNumber=ACC0");
+    const toggle = screen.getByTestId("auto-validated-toggle");
+    fireEvent.click(toggle.querySelector('[role="switch"], button, input'));
+
+    const coded = screen.getByTestId("auto-validated-row-903");
+    expect(coded.querySelectorAll("td")[2]).toHaveTextContent(/^Négatif$/);
+    expect(coded).not.toHaveTextContent("1103");
+  });
+
   it("'Include auto-validated' stays reachable when nothing on the accession awaits validation (OGC-1361)", () => {
     render(
       <ConfigurationContext.Provider
@@ -523,6 +654,58 @@ describe("Validation — Check before release (OGC-1027)", () => {
     expect(screen.getByTestId("auto-validated-toggle")).toHaveTextContent(
       "Include auto-validated",
     );
+  });
+
+  it("'Include auto-validated' shows only the rows of the accession searched last", () => {
+    const pending = {};
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/AccessionValidation/auto-validated")) {
+        pending[new URL(url, "http://x").searchParams.get("accessionNumber")] =
+          callback;
+      }
+    });
+    const autoRow = (analysisId, accessionNumber) => ({
+      analysisId,
+      accessionNumber,
+      testName: `Auto ${accessionNumber}(Serum)`,
+      result: "7",
+      autoValidated: true,
+    });
+    const page = (accession, rows) => (
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: BULK_ON }}
+      >
+        <NotificationContext.Provider
+          value={{ setNotificationVisible: vi.fn(), addNotification: vi.fn() }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <Validation
+              params={`?type=order&accessionNumber=${accession}`}
+              results={{ resultList: rows, qcFailureList: [] }}
+            />
+          </IntlProvider>
+        </NotificationContext.Provider>
+      </ConfigurationContext.Provider>
+    );
+    const { rerender } = render(page("ACC0", [row(0)]));
+    fireEvent.click(
+      screen
+        .getByTestId("auto-validated-toggle")
+        .querySelector('[role="switch"], button, input'),
+    );
+
+    act(() => pending.ACC0([autoRow("900", "ACC0")]));
+    expect(screen.getByTestId("auto-validated-row-900")).toBeInTheDocument();
+
+    rerender(page("ACC1", [row(1)]));
+    expect(screen.queryByTestId("auto-validated-row-900")).toBeNull();
+
+    rerender(page("ACC2", [row(2)]));
+    act(() => pending.ACC2([autoRow("922", "ACC2")]));
+    act(() => pending.ACC1([autoRow("911", "ACC1")]));
+    expect(screen.getByTestId("auto-validated-row-922")).toBeInTheDocument();
+    expect(screen.queryByTestId("auto-validated-row-911")).toBeNull();
   });
 
   it("'Include auto-validated' is not offered before a search or for a non-accession search", () => {
@@ -558,7 +741,7 @@ describe("Validation — Check before release (OGC-1027)", () => {
 });
 
 describe("Validation — sequential sign-off (OGC-1364 v2)", () => {
-  it("tags each row with its review level and offers Review where bulk release cannot help", () => {
+  it("tags each row with its review level and offers Review to whoever can sign its next level", () => {
     renderValidation(
       [
         row(0, { sequentialSignOff: true, reviewLevels: 2, reviewLevel: 1 }),
@@ -580,7 +763,8 @@ describe("Validation — sequential sign-off (OGC-1364 v2)", () => {
     );
     expect(screen.queryByTestId("review-level-3")).toBeNull();
     expect(screen.getByTestId("review-row-0")).toBeInTheDocument();
-    expect(screen.queryByTestId("review-row-2")).toBeNull();
+    expect(screen.getByTestId("review-row-2")).toBeInTheDocument();
+    expect(screen.queryByTestId("review-row-3")).toBeNull();
     expect(screen.getByTestId("release-all-clear")).toHaveTextContent(
       "Release all clear (2)",
     );
@@ -593,7 +777,62 @@ describe("Validation — sequential sign-off (OGC-1364 v2)", () => {
     expect(screen.getByTestId("review-level-1")).toHaveTextContent(
       "Level 2 of 2",
     );
-    expect(screen.getByTestId("review-row-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("review-row-1")).toBeNull();
+  });
+
+  // QA on OGC-1364: the validator who could sign level 2 of 2 had no Review
+  // link, and the one who had signed level 1 still had one.
+  it("offers Review on a held row only to someone who can sign it", () => {
+    renderValidation(
+      [
+        held(0, { normal: false }),
+        held(1, {
+          critical: true,
+          sequentialSignOff: true,
+          reviewLevels: 1,
+          reviewLevel: 1,
+          reviewBlockedReason: "validationRightsRequired",
+        }),
+      ],
+      BULK_ON,
+    );
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Show results waiting for others (1)",
+      }),
+    );
+    expect(screen.getByTestId("check-before-release-1")).toBeInTheDocument();
+    expect(screen.getByTestId("review-row-0")).toBeInTheDocument();
+    expect(screen.queryByTestId("review-row-1")).toBeNull();
+  });
+
+  it("offers no Review on a result its own author may not validate", () => {
+    renderValidation(
+      [
+        held(0, { normal: false }),
+        held(1, {
+          normal: false,
+          sequentialSignOff: true,
+          reviewLevels: 2,
+          reviewLevel: 1,
+          selfValidationBlocked: true,
+        }),
+        held(2, { critical: true, selfValidationBlocked: true }),
+      ],
+      BULK_ON,
+    );
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Show results waiting for others (1)",
+      }),
+    );
+    expect(screen.getByTestId("review-level-1")).toBeInTheDocument();
+    expect(screen.getByTestId("check-before-release-2")).toBeInTheDocument();
+    expect(screen.getByTestId("review-row-0")).toBeInTheDocument();
+    expect(screen.queryByTestId("review-row-1")).toBeNull();
+    expect(screen.queryByTestId("review-row-2")).toBeNull();
   });
 
   it("hides nothing and offers no switch while sequential sign-off is off", () => {
@@ -771,6 +1010,65 @@ describe("Validation — sequential sign-off (OGC-1364 v2)", () => {
 
       expect(refreshResults).toHaveBeenCalled();
     });
+
+    it("closes the dialog and reloads the queue when none of the rows was still clear", () => {
+      answerWith({
+        released: [],
+        skipped: [{ analysisId: "100", reason: "notClear" }],
+      });
+      const refreshResults = vi.fn();
+      const addNotification = vi.fn();
+      renderWithRefresh([row(0)], refreshResults, addNotification);
+
+      fireEvent.click(screen.getByTestId("release-all-clear"));
+      fireEvent.click(
+        screen.getByTestId("release-all-clear-sign").querySelector("button"),
+      );
+
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            "None of the selected results is still clear; nothing was released.",
+        }),
+      );
+      expect(refreshResults).toHaveBeenCalled();
+      expect(screen.queryByTestId("release-all-clear-sign")).toBeNull();
+    });
+
+    it("closes the signing dialog and reloads the queue when nothing could be signed", () => {
+      answerWith({
+        signed: [],
+        skipped: [{ analysisId: "100", reason: "notClear" }],
+      });
+      const refreshResults = vi.fn();
+      renderWithRefresh(
+        [row(0, { sequentialSignOff: true, reviewLevels: 2, reviewLevel: 1 })],
+        refreshResults,
+        vi.fn(),
+      );
+
+      fireEvent.click(screen.getByTestId("sign-all-clear"));
+      fireEvent.click(
+        screen.getByTestId("release-all-clear-sign").querySelector("button"),
+      );
+
+      expect(refreshResults).toHaveBeenCalled();
+      expect(screen.queryByTestId("release-all-clear-sign")).toBeNull();
+    });
+
+    it("keeps the dialog open when the release was refused before anything was decided", () => {
+      answerWith({ error: "qcAcknowledgmentRequired" });
+      const refreshResults = vi.fn();
+      renderWithRefresh([row(0)], refreshResults, vi.fn());
+
+      fireEvent.click(screen.getByTestId("release-all-clear"));
+      fireEvent.click(
+        screen.getByTestId("release-all-clear-sign").querySelector("button"),
+      );
+
+      expect(refreshResults).not.toHaveBeenCalled();
+      expect(screen.getByTestId("release-all-clear-sign")).toBeInTheDocument();
+    });
   });
 
   it("the release modal still signs Validated and Released", () => {
@@ -782,5 +1080,56 @@ describe("Validation — sequential sign-off (OGC-1364 v2)", () => {
     expect(
       screen.getByTestId("release-all-clear-sign").querySelector("button"),
     ).toHaveAttribute("data-meaning", "VALIDATED_AND_RELEASED");
+  });
+});
+
+describe("Validation: an order taken without a patient (OGC-1239)", () => {
+  it("marks the row with the reason, says its range was not evaluated, and leaves other rows alone", () => {
+    renderValidation([
+      held(0, {
+        patientName: "",
+        patientInfo: "",
+        normalRange: "",
+        rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+        noPatientReasonCode: "MANUAL",
+        noPatientReason: "Unconscious, unidentified",
+      }),
+      held(1, {
+        noPatientReasonCode: "EQA",
+        noPatientReason: "EQA",
+      }),
+      row(2, { patientName: "Doe, Jane" }),
+    ]);
+
+    const tags = screen.getAllByTestId("no-patient-tag");
+    expect(tags.map((tag) => tag.textContent)).toEqual([
+      "No patient: Unconscious, unidentified",
+      "No patient (EQA)",
+    ]);
+    expect(screen.getByText("Not evaluated: no patient")).toBeInTheDocument();
+  });
+});
+
+describe("Validation: why bulk release is unavailable for orders without a patient (OGC-1239)", () => {
+  it("says the results were not evaluated because their order has no patient", () => {
+    renderValidation(
+      [
+        held(0, {
+          normalRange: "",
+          normal: false,
+          rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+        }),
+      ],
+      BULK_ON,
+    );
+
+    expect(
+      screen.getByText(
+        /1 result was not evaluated against a reference range because its order has no patient/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/patient sex or age is not recorded/),
+    ).not.toBeInTheDocument();
   });
 });

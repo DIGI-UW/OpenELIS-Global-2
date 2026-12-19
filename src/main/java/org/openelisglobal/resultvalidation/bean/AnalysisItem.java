@@ -46,6 +46,8 @@ public class AnalysisItem implements Serializable {
     private String patientName;
 
     private String patientInfo;
+    private String noPatientReasonCode;
+    private String noPatientReason;
     private String expandedUncertainty;
 
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE, groups = { ResultValidationForm.ResultValidation.class })
@@ -212,6 +214,13 @@ public class AnalysisItem implements Serializable {
      */
     private boolean qcHold = false;
 
+    /**
+     * Whether the row's QC hold keeps it from release: a run's undecided failed
+     * control always does (OGC-1200 FR-C4), an open QC non-conformity only where
+     * the site says so.
+     */
+    private boolean qcHoldBlocksRelease = false;
+
     private String pastNotes;
 
     private String qualifiedDictionaryId;
@@ -246,6 +255,12 @@ public class AnalysisItem implements Serializable {
     private boolean critical = false;
 
     private String qcStatus;
+
+    /**
+     * OGC-1200 FR-G3: what the run this result came from says about its test's
+     * quality control, or null for a result that came from no run.
+     */
+    private org.openelisglobal.resultrun.form.RunQcFact runQc;
 
     /**
      * The server's verdict on the row's lane (OGC-1226 FR-5): true when every row
@@ -391,6 +406,15 @@ public class AnalysisItem implements Serializable {
      * the queue.
      */
     private boolean autoValidated = false;
+
+    /**
+     * OGC-1017 — for a recorded automatic release: when it happened, who saved the
+     * result and the rule that released it. Blank for results released before
+     * automatic releases were recorded.
+     */
+    private String autoReleasedAt;
+    private String autoReleasedBy;
+    private String autoReleaseRule;
 
     /**
      * OGC-1030 (FR-D2) — the NCE number filed when rejecting, recorded in the
@@ -953,6 +977,14 @@ public class AnalysisItem implements Serializable {
         this.qcHold = qcHold;
     }
 
+    public boolean isQcHoldBlocksRelease() {
+        return qcHoldBlocksRelease;
+    }
+
+    public void setQcHoldBlocksRelease(boolean qcHoldBlocksRelease) {
+        this.qcHoldBlocksRelease = qcHoldBlocksRelease;
+    }
+
     public String getInnoliaResult() {
         return innoliaResult;
     }
@@ -1071,6 +1103,14 @@ public class AnalysisItem implements Serializable {
 
     public void setQcStatus(String qcStatus) {
         this.qcStatus = qcStatus;
+    }
+
+    public org.openelisglobal.resultrun.form.RunQcFact getRunQc() {
+        return runQc;
+    }
+
+    public void setRunQc(org.openelisglobal.resultrun.form.RunQcFact runQc) {
+        this.runQc = runQc;
     }
 
     public boolean isClear() {
@@ -1193,6 +1233,30 @@ public class AnalysisItem implements Serializable {
         this.autoValidated = autoValidated;
     }
 
+    public String getAutoReleasedAt() {
+        return autoReleasedAt;
+    }
+
+    public void setAutoReleasedAt(String autoReleasedAt) {
+        this.autoReleasedAt = autoReleasedAt;
+    }
+
+    public String getAutoReleasedBy() {
+        return autoReleasedBy;
+    }
+
+    public void setAutoReleasedBy(String autoReleasedBy) {
+        this.autoReleasedBy = autoReleasedBy;
+    }
+
+    public String getAutoReleaseRule() {
+        return autoReleaseRule;
+    }
+
+    public void setAutoReleaseRule(String autoReleaseRule) {
+        this.autoReleaseRule = autoReleaseRule;
+    }
+
     public String getNceNumber() {
         return nceNumber;
     }
@@ -1255,6 +1319,27 @@ public class AnalysisItem implements Serializable {
 
     public void setPatientInfo(String patientInfo) {
         this.patientInfo = patientInfo;
+    }
+
+    /**
+     * Why the order has no patient, when it was taken without one: the reason code
+     * of its no-patient decision (EQA or MANUAL), else null (OGC-1239).
+     */
+    public String getNoPatientReasonCode() {
+        return noPatientReasonCode;
+    }
+
+    public void setNoPatientReasonCode(String noPatientReasonCode) {
+        this.noPatientReasonCode = noPatientReasonCode;
+    }
+
+    /** The reason recorded with the order's no-patient decision, else null. */
+    public String getNoPatientReason() {
+        return noPatientReason;
+    }
+
+    public void setNoPatientReason(String noPatientReason) {
+        this.noPatientReason = noPatientReason;
     }
 
     public String getCollectionDate() {

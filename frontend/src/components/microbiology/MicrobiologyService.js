@@ -268,6 +268,7 @@ const settleJsonResponse = (resolve, reject) => (response) => {
       response?.message || response?.error || "Request failed",
     );
     failure.status = status;
+    failure.code = response?.error;
     reject(failure);
     return;
   }
@@ -280,21 +281,6 @@ export const logCriticalCommunication = (caseId, payload) =>
       `/rest/microbiology/cases/${caseId}/critical-communications`,
       JSON.stringify(payload),
       settleJsonResponse(resolve, reject),
-    );
-  });
-
-export const acknowledgeCriticalCommunication = (communicationId) =>
-  new Promise((resolve) => {
-    putToOpenElisServerFullResponse(
-      `/rest/microbiology/critical-communications/${communicationId}/acknowledge`,
-      JSON.stringify({}),
-      (response) => {
-        if (!response) {
-          resolve({ status: 0 });
-          return;
-        }
-        response.json().then(resolve);
-      },
     );
   });
 
@@ -453,7 +439,6 @@ const MicrobiologyService = {
   getWorklistRows,
   getCriticalCommunications,
   logCriticalCommunication,
-  acknowledgeCriticalCommunication,
   closeCriticalCommunication,
   getNceCategories,
   getNceReportingUnits,

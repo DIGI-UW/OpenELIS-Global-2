@@ -42,6 +42,7 @@ import org.openelisglobal.referral.valueholder.ReferralType;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -49,6 +50,7 @@ import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -83,6 +85,9 @@ public class ReferralSetServiceImpl implements ReferralSetService {
     private SampleHumanService sampleHumanService;
     @Autowired
     private NotificationTriggerDispatcher notificationTriggerDispatcher;
+    @Autowired
+    @Lazy
+    private ResultLimitService resultLimitService;
     private String REFERRAL_CONFORMATION_ID;
 
     @PostConstruct
@@ -300,6 +305,7 @@ public class ReferralSetServiceImpl implements ReferralSetService {
         referral.setAnalysis(analysis);
         result.setResultType(testService.getResultType(analysis.getTest()));
         result.setAnalysis(analysis);
+        resultLimitService.setNormalRangeWhereMissing(result);
         referral.setReferralReasonId(referralItem.getReferralReasonId());
 
         // Mark only the selected analysis: identical tests on other sample

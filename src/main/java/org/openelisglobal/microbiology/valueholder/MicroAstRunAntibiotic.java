@@ -26,11 +26,17 @@ public class MicroAstRunAntibiotic extends BaseObject<String> {
     @Column(name = "display_order", nullable = false)
     private Integer displayOrder = 0;
 
-    @Column(name = "tier", nullable = false)
-    private Integer tier = 1;
-
     @Column(name = "report_behavior", nullable = false, length = 30)
     private String reportBehavior = "ALWAYS";
+
+    @Column(name = "report_rule_id", length = 36)
+    private String reportRuleId;
+
+    @Column(name = "reported", nullable = false)
+    private boolean reported = true;
+
+    @Column(name = "report_manual", nullable = false)
+    private boolean reportManual = false;
 
     @Override
     public String getId() {
@@ -66,20 +72,36 @@ public class MicroAstRunAntibiotic extends BaseObject<String> {
         this.displayOrder = displayOrder;
     }
 
-    public Integer getTier() {
-        return tier;
-    }
-
-    public void setTier(Integer tier) {
-        this.tier = tier;
-    }
-
     public String getReportBehavior() {
         return reportBehavior;
     }
 
     public void setReportBehavior(String reportBehavior) {
         this.reportBehavior = reportBehavior;
+    }
+
+    public String getReportRuleId() {
+        return reportRuleId;
+    }
+
+    public void setReportRuleId(String reportRuleId) {
+        this.reportRuleId = reportRuleId;
+    }
+
+    public boolean isReported() {
+        return reported;
+    }
+
+    public void setReported(boolean reported) {
+        this.reported = reported;
+    }
+
+    public boolean isReportManual() {
+        return reportManual;
+    }
+
+    public void setReportManual(boolean reportManual) {
+        this.reportManual = reportManual;
     }
 
     @Column(name = "disk_content", length = 40)
@@ -91,5 +113,49 @@ public class MicroAstRunAntibiotic extends BaseObject<String> {
 
     public void setDiskContent(String diskContent) {
         this.diskContent = diskContent;
+    }
+
+    @Column(name = "not_tested_reason", length = 40)
+    private String notTestedReason;
+
+    @Column(name = "not_tested_note")
+    private String notTestedNote;
+
+    @Column(name = "not_tested_by", length = 20)
+    private String notTestedBy;
+
+    @Column(name = "not_tested_at")
+    private java.sql.Timestamp notTestedAt;
+
+    public String getNotTestedReason() {
+        return notTestedReason;
+    }
+
+    public void setNotTestedReason(String notTestedReason) {
+        this.notTestedReason = notTestedReason;
+    }
+
+    public String getNotTestedNote() {
+        return notTestedNote;
+    }
+
+    public void setNotTestedNote(String notTestedNote) {
+        this.notTestedNote = notTestedNote;
+    }
+
+    public String getNotTestedBy() {
+        return notTestedBy;
+    }
+
+    public void setNotTestedBy(String notTestedBy) {
+        this.notTestedBy = notTestedBy;
+    }
+
+    public java.sql.Timestamp getNotTestedAt() {
+        return notTestedAt;
+    }
+
+    public void setNotTestedAt(java.sql.Timestamp notTestedAt) {
+        this.notTestedAt = notTestedAt;
     }
 }

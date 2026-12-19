@@ -231,9 +231,10 @@ public class OrderProgressServiceImpl implements OrderProgressService {
             if (statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)) {
                 continue;
             }
+            Analysis storedAnalysis = analysisService.getStoredCopy(analysis.getId());
             analysis.setStatusId(cancelledStatusId);
             analysis.setSysUserId(sysUserId);
-            analysisService.update(analysis);
+            analysisService.updateAgainst(analysis, storedAnalysis);
         }
         String cancelledSampleStatusId = statusService.getStatusID(SampleStatus.Canceled);
         if (!GenericValidator.isBlankOrNull(cancelledSampleStatusId) && !"-1".equals(cancelledSampleStatusId)) {
@@ -241,9 +242,10 @@ public class OrderProgressServiceImpl implements OrderProgressService {
                 if (cancelledSampleStatusId.equals(item.getStatusId())) {
                     continue;
                 }
+                SampleItem storedState = sampleItemService.getStoredCopy(item.getId());
                 item.setStatusId(cancelledSampleStatusId);
                 item.setSysUserId(sysUserId);
-                sampleItemService.update(item);
+                sampleItemService.updateAgainst(item, storedState);
             }
         }
         sample.setOrderProgressStatus(OrderProgressStatus.CANCELLED.name());

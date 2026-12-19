@@ -32,8 +32,10 @@ import "../order-workflow.scss";
 import {
   prepareSamplesToContinue,
   consentApplies,
+  hasPersonToConsent,
 } from "./prepareSamplesChecklist";
 import { samplesFromPendingRequests } from "./pendingRequestSamples";
+import { sampleTimesValid } from "../dateUtils";
 import { proposeContainers } from "../api/containerProposalApi";
 import { applyProposals, proposalSignature } from "./containerProposals";
 import { orderSavedMessage } from "../orderSavedMessage";
@@ -252,7 +254,10 @@ const OrderCollect = () => {
   // Published under the Property enum's name, the way REQUESTER_REQUIRED is.
   const consentRequired = consentApplies(configurationProperties, orderData);
   const consentSatisfied = !consentRequired || consentData.consentGiven;
-  const canSave = samples?.length > 0 && samples.some((s) => s.sampleTypeId);
+  const canSave =
+    samples?.length > 0 &&
+    samples.some((s) => s.sampleTypeId) &&
+    samples.every(sampleTimesValid);
   const toContinue = prepareSamplesToContinue({
     samples,
     labNumber,
@@ -420,7 +425,9 @@ const OrderCollect = () => {
           removeTestFromSample={removeTestFromSample}
           sampleTypes={sampleTypes}
           isReadOnly={isReadOnly && !isEditMode}
-          labNumber={orderData?.sampleOrderItems?.labNo || labNumber || ""}
+          labNumber={
+            orderId ? orderData?.sampleOrderItems?.labNo || labNumber || "" : ""
+          }
           referringSite={
             orderData?.sampleOrderItems?.referringSiteId
               ? {
@@ -439,13 +446,15 @@ const OrderCollect = () => {
         />
 
         {/* Section 2: Informed Consent */}
-        <div id="consent-section">
-          <ConsentAccordionSection
-            consentData={consentData}
-            onConsentChange={handleConsentChange}
-            isReadOnly={isReadOnly && !isEditMode}
-          />
-        </div>
+        {hasPersonToConsent(orderData) && (
+          <div id="consent-section">
+            <ConsentAccordionSection
+              consentData={consentData}
+              onConsentChange={handleConsentChange}
+              isReadOnly={isReadOnly && !isEditMode}
+            />
+          </div>
+        )}
 
         {/* A collector holding a hemolyzed specimen could log an NCE here but
             had to walk to QA Review to reject or resample it. The same

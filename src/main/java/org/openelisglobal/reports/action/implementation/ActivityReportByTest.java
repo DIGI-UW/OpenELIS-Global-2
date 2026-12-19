@@ -57,19 +57,7 @@ public class ActivityReportByTest extends ActivityReport implements IReportCreat
 
         List<Result> resultList = ResultServiceImpl.getResultsInTimePeriodWithTest(dateRange.getLowDate(),
                 dateRange.getHighDate(), testSelection.getSelection());
-        testsResults = new ArrayList<>(resultList.size());
-
-        String currentAnalysisId = "-1";
-        for (Result result : resultList) {
-            if (result.getAnalysis() != null && result.getAnalysis().getId() != null) {
-                if (!currentAnalysisId.equals(result.getAnalysis().getId())) {
-                    testsResults.add(createActivityReportBean(result, false));
-                    // System.out.println("ActivityReport:" + "in buildReportContent " +
-                    // result.getStringId());
-                    currentAnalysisId = result.getAnalysis().getId();
-                }
-            }
-        }
+        testsResults = new ArrayList<>(createActivityReportBeans(resultList, false));
     }
 
     @Override

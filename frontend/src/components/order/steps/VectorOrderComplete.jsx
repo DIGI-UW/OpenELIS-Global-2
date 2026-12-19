@@ -23,8 +23,7 @@ const VectorOrderComplete = () => {
   const history = useHistory();
   const location = useLocation();
   const intl = useIntl();
-  const { orderData, samples, resetOrder, labNumber, loadOrder } =
-    useOrderContext();
+  const { orderData, samples, labNumber, loadOrder } = useOrderContext();
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
 
@@ -38,7 +37,7 @@ const VectorOrderComplete = () => {
   })();
 
   const displayLabNumber =
-    labNumber || orderData?.sampleOrderItems?.labNo || queryLabNumber || "";
+    queryLabNumber || labNumber || orderData?.sampleOrderItems?.labNo || "";
 
   // Pull samples back from the server when context is empty (refresh, deep link)
   // or when the URL points at an order different from the one in context.
@@ -120,7 +119,6 @@ const VectorOrderComplete = () => {
   const quantityDisplay = summary.quantity > 0 ? summary.quantity : null;
 
   const handleNewOrder = () => {
-    resetOrder();
     history.push("/order/vector/enter");
   };
 

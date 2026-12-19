@@ -1,6 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
 import java.util.*;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.microbiology.dao.*;
@@ -18,6 +19,10 @@ public class MicroPatientReportService {
     private org.openelisglobal.testresultcomponent.service.TestResultComponentService components;
     @org.springframework.beans.factory.annotation.Autowired
     private MicrobiologyCaseAccessService access;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.program.service.ProgramService programs;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroCaseAmendmentDAO amendments;
     private final MicroCaseDAO cases;
     private final MicroCaseAnalysisDAO links;
     private final MicroCaseInoculationDAO cultures;
@@ -25,6 +30,8 @@ public class MicroPatientReportService {
     private final MicroOrganismDAO organisms;
     private final MicroAntibioticDAO antibiotics;
     private final MicroAstRunDAO runs;
+    private final MicroAstRunAntibioticDAO runAntibiotics;
+    private final MicroReportingRuleDAO reportingRules;
     private final MicroAstReportChoiceService choices;
     private final MicroBreakpointStandardDAO standards;
     private final MicroCaseTimelineService timeline;
@@ -39,6 +46,7 @@ public class MicroPatientReportService {
 
     public MicroPatientReportService(MicroCaseDAO cases, MicroCaseAnalysisDAO links, MicroCaseInoculationDAO cultures,
             MicroIsolateDAO isolates, MicroOrganismDAO organisms, MicroAntibioticDAO antibiotics, MicroAstRunDAO runs,
+            MicroAstRunAntibioticDAO runAntibiotics, MicroReportingRuleDAO reportingRules,
             MicroAstReportChoiceService choices, MicroBreakpointStandardDAO standards,
             MicroCaseTimelineService timeline, MicroDstService dst, ResultService results, IStatusService statuses,
             TestSectionService units, MicroCaseAuthorizationService authorization, MicroCaseActivityDAO activities,
@@ -50,6 +58,8 @@ public class MicroPatientReportService {
         this.organisms = organisms;
         this.antibiotics = antibiotics;
         this.runs = runs;
+        this.runAntibiotics = runAntibiotics;
+        this.reportingRules = reportingRules;
         this.choices = choices;
         this.standards = standards;
         this.timeline = timeline;
@@ -80,14 +90,14 @@ public class MicroPatientReportService {
         form.labUnitName = units.get(c.getLabUnitId()).getLocalizedName();
         for (var a : links.getAnalyses(caseId)) {
             var link = links.getByCaseAndAnalysis(caseId, a.getId());
-            if (!selected(link) || a.getTest().isInLabOnly() || "N".equals(a.getIsReportable())
+            if (!selected(link) || !onPatientReport(a)
                     || !"Finalized".equals(statuses.getAnalysisStatusForID(a.getStatusId()).name()))
                 continue;
             var definitions = components.getComponentsByTestId(a.getTest().getId());
-            var values = new ArrayList<MicroPatientReportForm.Value>();
+            var values = new LinkedHashMap<String, MicroPatientReportForm.Value>();
             var analysisResults = results.getResultsByAnalysis(a);
             for (var result : analysisResults) {
-                if ("N".equals(result.getIsReportable()) || result.getParentResult() != null)
+                if (result.getParentResult() != null)
                     continue;
                 var componentId = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
                 var component = definitions.stream()
@@ -104,17 +114,21 @@ public class MicroPatientReportService {
                     var quantified = analysisResults.stream()
                             .filter(child -> child.getParentResult() != null
                                     && result.getId().equals(child.getParentResult().getId())
-                                    && "A".equals(child.getResultType()) && !"N".equals(child.getIsReportable()))
+                                    && "A".equals(child.getResultType()))
                             .map(results::formatSimpleResultForDisplay).filter(v -> v != null && !v.isBlank()).toList();
                     if (!quantified.isEmpty())
                         value += " " + String.join(" ", quantified);
                 }
-                values.add(new MicroPatientReportForm.Value(result.getId(), componentId, label, value));
+                values.merge(componentId + "|" + label,
+                        new MicroPatientReportForm.Value(result.getId(), componentId, label, value),
+                        (first, next) -> new MicroPatientReportForm.Value(first.resultId(), componentId, label,
+                                first.value() + ", " + next.value()));
             }
             if (values.isEmpty())
                 continue;
             var target = "ADDITIONAL".equals(link.getPlacement()) ? form.additional : form.initial;
-            target.add(new MicroPatientReportForm.Test(a.getId(), a.getTest().getName(), values));
+            target.add(new MicroPatientReportForm.Test(a.getId(), a.getTest().getName(),
+                    new ArrayList<>(values.values())));
             form.validatedResults += values.size();
         }
         for (var row : cultures.getRows(caseId))
@@ -122,31 +136,49 @@ public class MicroPatientReportService {
                 form.cultures.add(new MicroPatientReportForm.Culture(row.getId(), row.getContainerIdentifier(),
                         row.getOutcome(), row.getOccurredAt(), row.getOutcomeAt(),
                         MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt())));
+        var release = amendments.getByCaseId(caseId).stream()
+                .filter(a -> !MicroCaseAmendmentStatus.CANCELLED.name().equals(a.getStatus()))
+                .reduce((earlier, later) -> later).map(MicroCaseAmendment::getId).orElse(null);
+        var astNotPerformed = choices.getAstNotPerformed(caseId);
+        astNotPerformed.values().removeIf(recorded -> !Objects.equals(release, recorded.amendmentId()));
         for (var isolate : isolates.getByCaseId(caseId)) {
             if (isolate.getCancelledAt() != null || !"CONFIRMED".equals(isolate.getIdentificationStatus())
                     || isolate.getOrganismId() == null)
                 continue;
             var rows = new ArrayList<MicroPatientReportForm.Susceptibility>();
-            for (var reading : choices.getSelectedReadings(isolate.getId())) {
+            var selectedReadings = choices.getSelectedReadings(isolate.getId());
+            for (var reading : selectedReadings) {
+                if (!choices.printed(reading))
+                    continue;
+                var agent = runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId());
                 var run = runs.get(reading.getAstRunId()).orElseThrow();
                 var standard = standards.get(run.getBreakpointStandardId()).orElseThrow();
                 var antibiotic = antibiotics.get(reading.getAntibioticId()).orElseThrow();
                 rows.add(new MicroPatientReportForm.Susceptibility(antibiotic.getId(), antibiotic.getDisplayName(),
                         reading.getId(), run.getId(), reading.getRawText(), reading.getUnits(),
                         MicroAstReportChoiceService.interpretation(reading), standard.getAuthority(),
-                        run.getBreakpointVersion(), reading.getMatchedBy(), run.getClinicalContext()));
+                        run.getBreakpointVersion(), reading.getMatchedBy(), run.getClinicalContext(),
+                        reading.getOverrideInterpretation() != null && reading.getOverrideRuleId() == null));
+                agent.map(MicroAstRunAntibiotic::getReportRuleId).flatMap(reportingRules::get)
+                        .map(rule -> rule.noteFor(MicroAstReportChoiceService.interpretation(reading)))
+                        .ifPresent(text -> form.notes
+                                .add(new MicroPatientReportForm.Note(text, null, null, "DRUG", reading.getId(), true)));
             }
             rows.sort(Comparator.comparing(MicroPatientReportForm.Susceptibility::agent));
+            if (selectedReadings.isEmpty() && astNotPerformed.containsKey(isolate.getId()))
+                form.notes.add(new MicroPatientReportForm.Note(astNotPerformed.get(isolate.getId()).statement(), null,
+                        null, "AST", isolate.getId(), true));
             form.validatedResults += rows.size();
             form.isolates.add(new MicroPatientReportForm.Isolate(isolate.getId(), isolate.getIsolateLabel(),
-                    organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows));
+                    organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,
+                    choices.getValidatedAntibioticIds(isolate.getId()).size()));
         }
         form.classification = dst.evaluate(caseId).classification;
-        form.notes = timeline.getReportNotes(caseId).stream()
-                .filter(n -> includedNoteTarget(form, n.targetType, n.targetId))
-                .map(n -> new MicroPatientReportForm.Note(n.note, n.performedByDisplay, n.occurredAt, n.targetType,
-                        n.targetId))
-                .toList();
+        form.notes.addAll(0,
+                timeline.getReportNotes(caseId).stream().filter(n -> includedNoteTarget(form, n.targetType, n.targetId))
+                        .map(n -> new MicroPatientReportForm.Note(n.note, n.performedByDisplay, n.occurredAt,
+                                n.targetType, n.targetId, false))
+                        .toList());
         return form;
     }
 
@@ -164,6 +196,18 @@ public class MicroPatientReportService {
         };
     }
 
+    /**
+     * A case analysis goes on the patient report unless its test is kept in the lab
+     * ("In Lab Only" in the test catalog editor), the same rule the clinical
+     * patient report follows. The {@code is_reportable} copies on the analysis and
+     * its results are not consulted: every test screen wrote 'N' there without
+     * offering a choice, so a finalized result of a test made in the catalog editor
+     * never reached the report (OGC-1749).
+     */
+    public static boolean onPatientReport(Analysis analysis) {
+        return !analysis.getTest().isInLabOnly();
+    }
+
     public static boolean selected(MicroCaseAnalysis link) {
         return !link.isCultureOrder() && link.getCancelledAt() == null
                 && (link.getSelectedForReport() != null ? link.getSelectedForReport()
@@ -178,7 +222,7 @@ public class MicroPatientReportService {
             throw new IllegalArgumentException("Case analysis not found");
         var analysis = links.getAnalyses(caseId).stream().filter(a -> a.getId().equals(analysisId)).findFirst()
                 .orElseThrow();
-        if (selected && (analysis.getTest().isInLabOnly() || "N".equals(analysis.getIsReportable())))
+        if (selected && !onPatientReport(analysis))
             throw new IllegalArgumentException("RESULT_NOT_REPORTABLE");
         boolean before = selected(link);
         link.setSelectedForReport(selected);
@@ -201,6 +245,18 @@ public class MicroPatientReportService {
 
     public List<org.openelisglobal.analysis.valueholder.Analysis> issuedAnalysesForSample(String sampleId) {
         return links.getIssuedAnalysesForSample(sampleId);
+    }
+
+    public boolean hasUnreleasedCase(String sampleId) {
+        return cases.getByOrder(sampleId).stream().anyMatch(c -> c.getStatus() == MicroCaseStatus.ACTIVE
+                && List.of("NOT_READY", "PRELIMINARY_RELEASED").contains(c.getFinalReleaseState()));
+    }
+
+    public String programNames(String sampleId) {
+        String names = cases.getByOrder(sampleId).stream().filter(c -> c.getStatus() == MicroCaseStatus.ACTIVE)
+                .map(MicroCase::getProgramId).filter(Objects::nonNull).map(id -> programs.get(id).getProgramName())
+                .distinct().collect(java.util.stream.Collectors.joining(", "));
+        return names.isEmpty() ? null : names;
     }
 
     public Boolean mayReportAnalysis(String analysisId, String actor) {

@@ -163,7 +163,7 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
                     Localization localization = SpringContext.getBean(LocalizationService.class)
                             .get(siteInformation.getValue());
                     for (Locale locale : propertyHolder.getLocales()) {
-                        localization.setLocalizedValue(locale, propertyHolder.getValue(locale));
+                        localization.setLocalizedValue(locale.getLanguage(), propertyHolder.getValue(locale));
                     }
                     SpringContext.getBean(LocalizationService.class).save(localization);
                 } else if (property.getPropertyType().equals("connection")) {
@@ -283,6 +283,7 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
         properties.setPropertyValue(Property.PATIENT_DATA_ON_RESULTS_BY_ROLE, "false");
         properties.setPropertyValue(Property.USE_PAGE_NUMBERS_ON_REPORTS, "true");
         properties.setPropertyValue(Property.REPORT_PAPER_SIZE, "A4");
+        properties.setPropertyValue(Property.ENV_REPORT_RESULTS_LAYOUT, "Table");
         properties.setPropertyValue(Property.QA_SORT_EVENT_LIST, "true");
         properties.setPropertyValue(Property.ALWAYS_VALIDATE_RESULTS, "true");
         properties.setPropertyValue(Property.ADDITIONAL_SITE_INFO, "");
@@ -407,6 +408,7 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
         properties.setPropertyValue(Property.PATHOLOGY_STAGE_COVERSLIPPING_ENABLED, "true");
         properties.setPropertyValue(Property.PATHOLOGY_STAGE_UNDER_REVIEW_ENABLED, "true");
         properties.setPropertyValue(Property.PATHOLOGY_SCAN_VERIFICATION_REQUIRED, "true");
+        properties.setPropertyValue(Property.PATHOLOGY_PRIOR_RESULTS_ROWS, "5");
 
         // The scheme a deployment falls back to when it has configured none: parts
         // lettered A, B, C, a block named for its part and its number, a slide named

@@ -1,5 +1,5 @@
 import React from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { createMemoryHistory } from "history";
@@ -20,6 +20,7 @@ import {
   getAnalyzerActivationReadiness,
   getAnalyzerLabUnits,
   getAnalyzerTypeCatalog,
+  getAnalyzerTypeRevision,
   testConnection,
   updateAnalyzer,
 } from "../../../services/analyzerService";
@@ -45,6 +46,7 @@ vi.mock("../../../services/analyzerService", () => ({
   getAnalyzerActivationReadiness: vi.fn(),
   getAnalyzerLabUnits: vi.fn(),
   getAnalyzerTypeCatalog: vi.fn(),
+  getAnalyzerTypeRevision: vi.fn(),
   testConnection: vi.fn(),
   saveAnalyzerMapping: vi.fn(),
   updateAnalyzer: vi.fn(),
@@ -353,6 +355,231 @@ describe("AnalyzerSetup Instrument step", () => {
     );
   });
 
+  it("edits an analyzer still on an older revision of its type without moving it", async () => {
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        id: "42",
+        name: "GeneXpert bench 1",
+        profileId: activeType.profileId,
+        profileRevision: 2,
+        profileFingerprint: `sha256:${"e".repeat(64)}`,
+        bridgeConnectionId: null,
+        testUnitIds: ["7"],
+        status: "SETUP",
+      }),
+    );
+    getAnalyzerTypeRevision.mockImplementation(
+      (profileId, revision, callback) =>
+        callback({
+          ...activeType,
+          profileId,
+          revision,
+          revisionFingerprint: `sha256:${"e".repeat(64)}`,
+        }),
+    );
+    updateAnalyzer.mockImplementation((_id, payload, callback) =>
+      callback(connectedCandidate(payload)),
+    );
+    renderSetupWithHistory(
+      `/analyzers?setup=instrument&analyzerId=42&profile=${activeType.profileId}&revision=2`,
+    );
+
+    const typePicker = await screen.findByRole("combobox", {
+      name: "Analyzer type",
+    });
+    await waitFor(() =>
+      expect(typePicker).toHaveValue(
+        "GeneXpert MTB/RIF · Cepheid · ASTM · revision 2",
+      ),
+    );
+    expect(getAnalyzerTypeRevision).toHaveBeenCalledWith(
+      activeType.profileId,
+      2,
+      expect.any(Function),
+    );
+    expect(
+      screen.getByText(
+        "This analyzer uses revision 2 of GeneXpert MTB/RIF. Revision 3 is available: adopt it from Analyzer Types.",
+      ),
+    ).toBeInTheDocument();
+
+    const name = screen.getByRole("textbox", { name: "Analyzer name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "GeneXpert bench 2");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Continue to Connect" }),
+    );
+
+    await waitFor(() =>
+      expect(updateAnalyzer).toHaveBeenCalledWith(
+        "42",
+        {
+          name: "GeneXpert bench 2",
+          profileId: activeType.profileId,
+          profileRevision: 2,
+          testUnitIds: ["7"],
+        },
+        expect.any(Function),
+      ),
+    );
+    expect(
+      screen.queryByText("Select an analyzer type"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not ask for the revision of an analyzer the catalog already lists", async () => {
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        id: "42",
+        name: "GeneXpert bench 1",
+        profileId: activeType.profileId,
+        profileRevision: 3,
+        profileFingerprint: activeType.revisionFingerprint,
+        bridgeConnectionId: null,
+        testUnitIds: ["7"],
+        status: "SETUP",
+      }),
+    );
+    renderSetupWithHistory(
+      `/analyzers?setup=instrument&analyzerId=42&profile=${activeType.profileId}&revision=3`,
+    );
+
+    const typePicker = await screen.findByRole("combobox", {
+      name: "Analyzer type",
+    });
+    await waitFor(() =>
+      expect(typePicker).toHaveValue(
+        "GeneXpert MTB/RIF · Cepheid · ASTM · revision 3",
+      ),
+    );
+    expect(getAnalyzerTypeRevision).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(/is available: adopt it/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an existing analyzer's type without offering another", async () => {
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        id: "42",
+        name: "GeneXpert bench 1",
+        profileId: activeType.profileId,
+        profileRevision: 3,
+        profileFingerprint: activeType.revisionFingerprint,
+        bridgeConnectionId: null,
+        testUnitIds: ["7"],
+        status: "SETUP",
+      }),
+    );
+    renderSetupWithHistory(
+      `/analyzers?setup=instrument&analyzerId=42&profile=${activeType.profileId}&revision=3`,
+    );
+
+    const typePicker = await screen.findByRole("combobox", {
+      name: "Analyzer type",
+    });
+    await waitFor(() =>
+      expect(typePicker).toHaveValue(
+        "GeneXpert MTB/RIF · Cepheid · ASTM · revision 3",
+      ),
+    );
+    expect(typePicker).toHaveAttribute("readonly");
+    expect(
+      screen.getByText(
+        "An analyzer keeps its type. A newer revision of the type is adopted from Analyzer Types.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Choose the listed type for your analyzer/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Analyzer not listed?" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer a deactivated newer revision for adoption", async () => {
+    getAnalyzerTypeCatalog.mockImplementation((callback) =>
+      callback({
+        schemaVersion: "1.0",
+        catalogFingerprint: `sha256:${"b".repeat(64)}`,
+        summary: { total: 1, inUse: 1, needsAttention: 0, deactivated: 1 },
+        types: [{ ...activeType, status: "INACTIVE" }],
+      }),
+    );
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        id: "42",
+        name: "GeneXpert bench 1",
+        profileId: activeType.profileId,
+        profileRevision: 2,
+        profileFingerprint: `sha256:${"e".repeat(64)}`,
+        bridgeConnectionId: null,
+        testUnitIds: ["7"],
+        status: "SETUP",
+      }),
+    );
+    getAnalyzerTypeRevision.mockImplementation(
+      (profileId, revision, callback) =>
+        callback({
+          ...activeType,
+          profileId,
+          revision,
+          revisionFingerprint: `sha256:${"e".repeat(64)}`,
+        }),
+    );
+    renderSetupWithHistory(
+      `/analyzers?setup=instrument&analyzerId=42&profile=${activeType.profileId}&revision=2`,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Analyzer type" }),
+      ).toHaveValue("GeneXpert MTB/RIF · Cepheid · ASTM · revision 2"),
+    );
+    expect(
+      screen.queryByText(/is available: adopt it/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not ask the Bridge for a type its catalog no longer serves", async () => {
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        id: "42",
+        name: "Retired type bench",
+        profileId: "site.removed",
+        profileRevision: 1,
+        profileFingerprint: `sha256:${"f".repeat(64)}`,
+        bridgeConnectionId: null,
+        testUnitIds: ["7"],
+        status: "SETUP",
+      }),
+    );
+    renderSetupWithHistory(
+      "/analyzers?setup=instrument&analyzerId=42&profile=site.removed&revision=1",
+    );
+
+    expect(
+      await screen.findByRole("textbox", { name: "Analyzer name" }),
+    ).toHaveValue("Retired type bench");
+    expect(screen.getByRole("combobox", { name: "Analyzer type" })).toHaveValue(
+      "",
+    );
+    expect(getAnalyzerTypeRevision).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Continue to Connect" }),
+    );
+    expect(
+      await screen.findByText(
+        "This analyzer's type is no longer available. Open Configure connection and reset the analyzer type to choose another.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Select an analyzer type"),
+    ).not.toBeInTheDocument();
+    expect(updateAnalyzer).not.toHaveBeenCalled();
+  });
+
   it("selects an active Analyzer Type through a searchable, URL-backed lab form", async () => {
     renderSetup();
 
@@ -363,6 +590,7 @@ describe("AnalyzerSetup Instrument step", () => {
       name: "Analyzer type",
     });
     expect(screen.getByRole("combobox", { name: /^Lab units/ })).toBeVisible();
+    expect(typePicker).not.toHaveAttribute("readonly");
 
     await userEvent.click(typePicker);
     await userEvent.type(typePicker, "GeneXpert");
@@ -384,7 +612,7 @@ describe("AnalyzerSetup Instrument step", () => {
     expect(screen.queryByText("Inactive site type")).not.toBeInTheDocument();
 
     const notListed = screen.getByRole("link", {
-      name: "Instrument not listed?",
+      name: "Analyzer not listed?",
     });
     const notListedUrl = new URL(notListed.href);
     expect(notListedUrl.pathname).toBe("/analyzers/types");
@@ -394,7 +622,7 @@ describe("AnalyzerSetup Instrument step", () => {
     );
     expect(
       screen.getByText(
-        "Choose the listed type for your instrument, even if it will only send results. Whether it sends results only or also receives orders is set later, in Connect.",
+        "Choose the listed type for your analyzer, even if it will only send results. Whether it sends results only or also receives orders is set later, in Connect.",
       ),
     ).toBeVisible();
 
@@ -404,6 +632,45 @@ describe("AnalyzerSetup Instrument step", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByLabelText("IP Address")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Port Number")).not.toBeInTheDocument();
+  });
+
+  it("keeps the name and lab units entered when the instrument is not listed", async () => {
+    const history = renderSetupWithHistory(
+      "/analyzers?setup=instrument&name=GX%20bench%201&labUnits=7",
+    );
+
+    expect(
+      await screen.findByRole("textbox", { name: "Analyzer name" }),
+    ).toHaveValue("GX bench 1");
+    const tags = screen.getByTestId("analyzer-setup-lab-unit-tags");
+    expect(within(tags).getByText("Molecular Biology")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("combobox", { name: /^Lab units/ }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Hematology" }),
+    );
+    await userEvent.keyboard("{Escape}");
+    const returnTo = () =>
+      new URL(
+        screen.getByRole("link", { name: "Analyzer not listed?" }).href,
+      ).searchParams.get("returnTo");
+    expect(new URLSearchParams(returnTo().split("?")[1]).get("labUnits")).toBe(
+      "7,8",
+    );
+    expect(new URLSearchParams(returnTo().split("?")[1]).get("name")).toBe(
+      "GX bench 1",
+    );
+
+    await userEvent.click(
+      within(tags).getByRole("button", { name: "Remove Molecular Biology" }),
+    );
+    expect(
+      within(tags).queryByText("Molecular Biology"),
+    ).not.toBeInTheDocument();
+    expect(new URLSearchParams(returnTo().split("?")[1]).get("labUnits")).toBe(
+      "8",
+    );
+    expect(history.location.pathname).toBe("/analyzers");
   });
 
   it("requires a type, name, and lab unit before creating a candidate", async () => {
@@ -482,10 +749,9 @@ describe("AnalyzerSetup Instrument step", () => {
     expect(params.get("profile")).toBe(activeType.profileId);
     expect(params.get("revision")).toBe("3");
     expect(
-      screen.getByRole("heading", { level: 3, name: "Connect" }).closest("li"),
-    ).toHaveAttribute("aria-current", "step");
-    expect(screen.getByText("GX bench 1")).toBeVisible();
-    expect(screen.getByText("Molecular Biology")).toBeVisible();
+      screen.getByRole("heading", { level: 1, name: "Set up GX bench 1" }),
+    ).toBeVisible();
+    expect(screen.getByTestId("analyzer-setup-step-connect")).toBeVisible();
   });
 
   it("reloads a bookmarked Verify step from the persisted analyzer", async () => {
@@ -507,17 +773,19 @@ describe("AnalyzerSetup Instrument step", () => {
 
     renderSetup();
 
-    expect(await screen.findByText("GX bench 1")).toBeVisible();
-    expect(screen.getByText("Molecular Biology")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Set up GX bench 1",
+      }),
+    ).toBeVisible();
     expect(getAnalyzer).toHaveBeenCalledWith(
       "42",
       expect.any(Function),
       expect.any(AbortSignal),
     );
     expect(createAnalyzer).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("heading", { level: 3, name: "Verify" }).closest("li"),
-    ).toHaveAttribute("aria-current", "step");
+    expect(screen.getByTestId("analyzer-setup-step-verify")).toBeVisible();
     expect(
       screen.getByRole("region", { name: "Set up GX bench 1" }),
     ).toBeVisible();
@@ -541,12 +809,10 @@ describe("AnalyzerSetup Instrument step", () => {
     expect(params.get("analyzerId")).toBe("42");
     expect(params.get("profile")).toBe(activeType.profileId);
     expect(params.get("revision")).toBe("3");
-    expect(
-      screen.getByRole("heading", { level: 3, name: "Connect" }).closest("li"),
-    ).toHaveAttribute("aria-current", "step");
+    expect(screen.getByTestId("analyzer-setup-step-connect")).toBeVisible();
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Edit Instrument" }),
+      screen.getByRole("button", { name: "Edit Analyzer" }),
     );
 
     params = new URLSearchParams(history.location.search);
@@ -555,11 +821,7 @@ describe("AnalyzerSetup Instrument step", () => {
     expect(params.get("analyzerId")).toBe("42");
     expect(params.get("profile")).toBe(activeType.profileId);
     expect(params.get("revision")).toBe("3");
-    expect(
-      screen
-        .getByRole("heading", { level: 3, name: "Instrument" })
-        .closest("li"),
-    ).toHaveAttribute("aria-current", "step");
+    expect(screen.getByTestId("analyzer-setup-step-instrument")).toBeVisible();
   });
 
   it("loads verification only for the persisted candidate profile revision", async () => {
@@ -613,7 +875,7 @@ describe("AnalyzerSetup Instrument step", () => {
     expect(
       screen.getAllByText("Rule-based control recognition")[0],
     ).toBeVisible();
-    expect(screen.getByText("Specimen ID starts with QC")).toBeVisible();
+    expect(screen.getByText("Sample ID starts with QC")).toBeVisible();
     expect(screen.getByText(/Casey Iiams-Hauser/)).toBeVisible();
     expect(getAnalyzerMapping).toHaveBeenCalledWith("42", expect.any(Function));
 
@@ -691,7 +953,7 @@ describe("AnalyzerSetup Instrument step", () => {
 
     expect(
       await screen.findByText(
-        "1 record or value of the assays that are on still need mapping. Map them below, or turn the assay off in Assays if this instrument does not run it.",
+        "1 record or value of the assays that are on still need mapping. Map them below, or turn the assay off in Assays if this analyzer does not run it.",
       ),
     ).toBeVisible();
     expect(
@@ -810,7 +1072,7 @@ describe("AnalyzerSetup Instrument step", () => {
 
     expect(
       await screen.findByText(
-        "1 record or value of the assays that are on still need mapping. Map them below, or turn the assay off in Assays if this instrument does not run it.",
+        "1 record or value of the assays that are on still need mapping. Map them below, or turn the assay off in Assays if this analyzer does not run it.",
       ),
     ).toBeVisible();
     expect(
@@ -1111,7 +1373,10 @@ describe("AnalyzerSetup Instrument step", () => {
     );
     expect(activateAnalyzer).toHaveBeenCalledWith("42", expect.any(Function));
     expect(testConnection).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledWith({
+      kind: "activated",
+      name: "GX bench 1",
+    });
   });
 
   it("saves setup for later without activating or testing the connection", async () => {

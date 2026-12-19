@@ -38,6 +38,13 @@ import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.microbiology.dao.MicroCaseDAO;
+import org.openelisglobal.microbiology.dao.MicroReportVersionDAO;
+import org.openelisglobal.microbiology.form.MicroPatientReportForm;
+import org.openelisglobal.microbiology.service.MicroPatientReportService;
+import org.openelisglobal.microbiology.service.MicroReportVersionService;
+import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroReportVersion;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -66,6 +73,8 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.sample.dao.SampleDAO;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -110,6 +119,12 @@ public class ReportQueueServiceImpl implements ReportQueueService {
     @Autowired
     private SampleDAO sampleDAO;
     @Autowired
+    private MicroCaseDAO microCaseDAO;
+    @Autowired
+    private MicroReportVersionDAO microReportVersionDAO;
+    @Autowired
+    private MicroPatientReportService microPatientReports;
+    @Autowired
     private HistoryService historyService;
     @Autowired
     private SampleHumanService sampleHumanService;
@@ -123,6 +138,9 @@ public class ReportQueueServiceImpl implements ReportQueueService {
     private TestResultComponentService testResultComponentService;
     @Autowired
     private PatientService patientService;
+
+    @Autowired
+    private SampleOrderOverrideService sampleOrderOverrideService;
     @Autowired
     private UnitOfMeasureService unitOfMeasureService;
     @Autowired
@@ -166,6 +184,7 @@ public class ReportQueueServiceImpl implements ReportQueueService {
      */
     static final class Snapshot {
         final List<SnapshotItem> items = new ArrayList<>();
+        final List<MicroReportVersion> microVersions = new ArrayList<>();
         boolean anyCorrected;
         Timestamp latestRelease;
 
@@ -191,13 +210,16 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         final Map<ReportVersionItem, SnapshotItem> changed = new LinkedHashMap<>();
         final List<ReportVersionItem> awaitingValidation = new ArrayList<>();
         boolean legacyNewer;
+        boolean microNewer;
+        boolean microAmended;
 
         boolean changedOrRemoved() {
-            return awaitingValidation.isEmpty() && (!changed.isEmpty() || !removed.isEmpty());
+            return awaitingValidation.isEmpty() && (!changed.isEmpty() || !removed.isEmpty() || microAmended);
         }
 
         boolean contentDiffers() {
-            return legacyNewer || (awaitingValidation.isEmpty() && (!added.isEmpty() || changedOrRemoved()));
+            return legacyNewer
+                    || (awaitingValidation.isEmpty() && (!added.isEmpty() || microNewer || changedOrRemoved()));
         }
     }
 
@@ -271,6 +293,13 @@ public class ReportQueueServiceImpl implements ReportQueueService {
                 if (patient != null) {
                     row.setPatientName(patientName(patient));
                     row.setPatientCode(patientCode(patient));
+                } else {
+                    sampleOrderOverrideService.findBySampleIdAndType(sampleId, OverrideType.NO_PATIENT)
+                            .ifPresent(decision -> {
+                                row.setNoPatientReasonCode(
+                                        decision.getReasonCode() == null ? null : decision.getReasonCode().name());
+                                row.setNoPatientReason(decision.getReason());
+                            });
                 }
                 queryDAO.findParties(sampleId, criteria).ifPresent(parties -> {
                     row.setFacility(parties.getFacilityName());
@@ -412,6 +441,8 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         row.setSampleId(record.getSampleId());
         row.setLabNumber(record.getAccessionNumber());
         row.setPatientName(joinName(record.getPatientLastName(), record.getPatientFirstName()));
+        row.setNoPatientReasonCode(record.getNoPatientReasonCode());
+        row.setNoPatientReason(record.getNoPatientReason());
         row.setPatientCode(GenericValidator.isBlankOrNull(record.getPatientNationalId()) ? record.getPatientId()
                 : record.getPatientNationalId());
         row.setFacility(record.getFacilityName());
@@ -792,6 +823,13 @@ public class ReportQueueServiceImpl implements ReportQueueService {
 
     Snapshot snapshot(Sample sample) {
         Snapshot snapshot = new Snapshot();
+        for (MicroCase microCase : microCaseDAO.getByOrder(sample.getId())) {
+            for (MicroReportVersion version : microReportVersionDAO.getByCaseId(microCase.getId())) {
+                if (version.getStructuredContent() != null) {
+                    snapshot.microVersions.add(version);
+                }
+            }
+        }
         String finalized = statusService.getStatusID(AnalysisStatus.Finalized);
         List<String> excluded = excludedStatusIds();
         Patient patient = sampleHumanService.getPatientForSample(sample);
@@ -908,6 +946,15 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         if (last == null) {
             return comparison;
         }
+        for (MicroReportVersion version : current.microVersions) {
+            if (last.getIssuedAt() != null
+                    && version.getReleasedAt().toInstant().isAfter(last.getIssuedAt().toInstant())) {
+                comparison.microNewer = true;
+            }
+        }
+        Timestamp amendedAt = MicroReportVersionService.lastAmendedRelease(current.microVersions);
+        comparison.microAmended = amendedAt != null && last.getIssuedAt() != null
+                && amendedAt.toInstant().isAfter(last.getIssuedAt().toInstant());
         if (last.isLegacy()) {
             comparison.legacyNewer = current.latestRelease != null && last.getIssuedAt() != null
                     && current.latestRelease.toInstant().isAfter(last.getIssuedAt().toInstant());
@@ -967,25 +1014,89 @@ public class ReportQueueServiceImpl implements ReportQueueService {
             String note = correctionNote(now.analysis, last.getIssuedAt());
             parts.add(note == null ? line : line + " (" + note + ")");
         }
-        if (!comparison.removed.isEmpty()) {
-            List<String> names = new ArrayList<>();
-            for (ReportVersionItem item : comparison.removed) {
-                names.add(item.getTestName());
-            }
-            parts.add(MessageUtil.getMessage("reportQueue.change.removed", new Object[] { String.join(", ", names) }));
+        List<String> removed = new ArrayList<>();
+        for (ReportVersionItem item : comparison.removed) {
+            removed.add(item.getTestName());
         }
-        if (!comparison.added.isEmpty()) {
-            List<String> names = new ArrayList<>();
-            for (SnapshotItem item : comparison.added) {
-                names.add(item.testName);
-            }
-            parts.add(MessageUtil.getMessage("reportQueue.change.added", new Object[] { String.join(", ", names) }));
+        List<String> added = new ArrayList<>();
+        for (SnapshotItem item : comparison.added) {
+            added.add(item.testName);
+        }
+        if (last.getIssuedAt() != null) {
+            microChanges(current, last.getIssuedAt(), parts, removed, added);
+        }
+        if (!removed.isEmpty()) {
+            parts.add(
+                    MessageUtil.getMessage("reportQueue.change.removed", new Object[] { String.join(", ", removed) }));
+        }
+        if (!added.isEmpty()) {
+            parts.add(MessageUtil.getMessage("reportQueue.change.added", new Object[] { String.join(", ", added) }));
         }
         if (parts.isEmpty() && last.isLegacy()) {
             parts.add(MessageUtil.getMessage(current.anyCorrected ? "reportQueue.change.correctedSinceLegacy"
                     : "reportQueue.change.releasedSinceLegacy"));
         }
+        if (parts.isEmpty() && comparison.microAmended) {
+            parts.add(MessageUtil.getMessage("reportQueue.change.microAmended"));
+        }
         return parts.isEmpty() ? null : String.join("; ", parts);
+    }
+
+    private void microChanges(Snapshot current, OffsetDateTime printedAt, List<String> changed, List<String> removed,
+            List<String> added) {
+        Map<String, MicroReportVersion> printed = new HashMap<>();
+        Map<String, MicroReportVersion> latest = new LinkedHashMap<>();
+        for (MicroReportVersion version : current.microVersions) {
+            latest.put(version.getCaseId(), version);
+            if (!version.getReleasedAt().toInstant().isAfter(printedAt.toInstant())) {
+                printed.put(version.getCaseId(), version);
+            }
+        }
+        for (MicroReportVersion now : latest.values()) {
+            MicroReportVersion was = printed.get(now.getCaseId());
+            if (now == was) {
+                continue;
+            }
+            Map<String, MicroPatientReportForm.Isolate> before = new LinkedHashMap<>();
+            if (was != null) {
+                microPatientReports.decode(was.getStructuredContent()).isolates
+                        .forEach(isolate -> before.put(isolateKey(isolate), isolate));
+            }
+            for (MicroPatientReportForm.Isolate isolate : microPatientReports
+                    .decode(now.getStructuredContent()).isolates) {
+                MicroPatientReportForm.Isolate old = before.remove(isolateKey(isolate));
+                if (old == null) {
+                    added.add(isolateName(isolate));
+                    continue;
+                }
+                Map<String, MicroPatientReportForm.Susceptibility> oldRows = new LinkedHashMap<>();
+                old.susceptibilities().forEach(row -> oldRows.put(row.antibioticId(), row));
+                for (MicroPatientReportForm.Susceptibility row : isolate.susceptibilities()) {
+                    MicroPatientReportForm.Susceptibility oldRow = oldRows.remove(row.antibioticId());
+                    String name = isolateName(isolate) + ", " + row.agent();
+                    if (oldRow == null) {
+                        added.add(name);
+                    } else if (!nullToEmpty(oldRow.interpretation()).equals(nullToEmpty(row.interpretation()))) {
+                        changed.add(MessageUtil.getMessage("reportQueue.change.changed", new Object[] { name,
+                                category(oldRow.interpretation()), category(row.interpretation()) }));
+                    }
+                }
+                oldRows.values().forEach(row -> removed.add(isolateName(isolate) + ", " + row.agent()));
+            }
+            before.values().forEach(isolate -> removed.add(isolateName(isolate)));
+        }
+    }
+
+    private static String isolateName(MicroPatientReportForm.Isolate isolate) {
+        return isolate.label() + " " + isolate.organism();
+    }
+
+    private static String isolateKey(MicroPatientReportForm.Isolate isolate) {
+        return isolate.id() + "\n" + isolate.organism();
+    }
+
+    private static String category(String interpretation) {
+        return interpretation == null ? "" : MessageUtil.getMessage("microbiology.m6.interpretation." + interpretation);
     }
 
     private String correctionNote(Analysis analysis, OffsetDateTime since) {

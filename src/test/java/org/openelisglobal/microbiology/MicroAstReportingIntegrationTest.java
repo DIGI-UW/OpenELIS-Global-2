@@ -12,7 +12,9 @@ import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.form.MicroAstWorkspaceForm;
+import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
 import org.openelisglobal.microbiology.form.MicroDstForm;
+import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm.AstNotPerformed;
 import org.openelisglobal.microbiology.service.*;
 import org.openelisglobal.microbiology.valueholder.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,7 +48,19 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     @Autowired
     private MicroAstRunDAO runs;
     @Autowired
+    private MicroAstRunAntibioticDAO runAntibiotics;
+    @Autowired
+    private MicroReportingRuleService reportingRules;
+    @Autowired
+    private MicroAstResponseService astResponses;
+    @Autowired
+    private MicroInterpretationRuleService interpretationRules;
+    @Autowired
     private MicroAstService ast;
+    @Autowired
+    private org.openelisglobal.analyzer.service.AnalyzerService analyzers;
+    @Autowired
+    private MicroIsolateService isolateService;
     @Autowired
     private MicroAstPanelAssignmentService assignments;
     @Autowired
@@ -68,6 +82,14 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     @Autowired
     private MicroCaseReadinessService readiness;
     @Autowired
+    private MicroReportReleaseService releases;
+    @Autowired
+    private MicroCaseAmendmentService amendments;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizationService;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
+    @Autowired
     private MicroAstWorkspaceService workspace;
     @Autowired
     private MicroCaseActivityDAO activities;
@@ -75,11 +97,14 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     private org.openelisglobal.systemuser.service.SystemUserService users;
     @Autowired
     private org.openelisglobal.role.service.RoleService roles;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicrobiologyReferenceAdminService referenceAdmin;
     @PersistenceContext
     private EntityManager em;
     private MicroCase c;
     private MicrobiologyTestFixtures.ReferenceData reference;
     private String writer, validator, outsider, isolate, drugB;
+    private String sampleTypeId;
 
     @Before
     @Override
@@ -94,6 +119,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         validator = actor(unit.getId(), Constants.ROLE_VALIDATION);
         outsider = actor(fixtures.createLabUnit().getId(), Constants.ROLE_VALIDATION);
         var source = fixtures.createSampleWithSampleItem("M6");
+        source.setTypeOfSample(fixtures.getOrCreateActiveSampleType());
+        sampleTypeId = source.getTypeOfSample().getId();
         c = new MicroCase();
         c.setSampleId(source.getSample().getId());
         c.setSampleItemId(source.getId());
@@ -308,6 +335,286 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void validatingANonDefaultPanelSelectsEveryAgentAndKeepsExistingChoices() {
+        var adjusted = ast.startRun(isolate, null, reference.standard().getId(), "Second-line drugs requested",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(drugB, reference.antibiotic().getId()),
+                writer);
+        assertEquals("ADJUSTED", adjusted.getPanelProvenance());
+        var original = enter(adjusted, "4");
+        ast.reviewRun(adjusted.getId(), validator);
+        assertEquals(Map.of(reference.antibiotic().getId(), original.get(0).getId(), drugB, original.get(1).getId()),
+                selected(isolate));
+        var repeat = ast.startRepeatRun(adjusted.getId(), MicroAstAttemptType.RETEST, "Confirm",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        assertEquals(Map.of(reference.antibiotic().getId(), original.get(0).getId(), drugB, original.get(1).getId()),
+                selected(isolate));
+        assertEquals(2, reports.preview(c.getId()).isolates.get(0).susceptibilities().size());
+    }
+
+    @Test
+    public void previewCountsEveryValidatedAgentNotOnlyTheSelectedOnes() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
+                .executeUpdate();
+        choices.select(isolate, reference.antibiotic().getId(), entered.get(0).getId(), "Only this agent", validator);
+        em.flush();
+        em.clear();
+        var row = reports.preview(c.getId()).isolates.get(0);
+        assertEquals(1, row.susceptibilities().size());
+        assertEquals(2, row.tested());
+    }
+
+    @Test
+    public void releaseWarningCountsTheValidatedAgentsThePreviewLeavesOut() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        assertEquals(0, readiness.getReadiness(c.getId()).astResultsNotSelected);
+        em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
+                .executeUpdate();
+        choices.select(isolate, reference.antibiotic().getId(), entered.get(0).getId(), "Only this agent", validator);
+        em.flush();
+        em.clear();
+        var row = reports.preview(c.getId()).isolates.get(0);
+        int notSelected = readiness.getReadiness(c.getId()).astResultsNotSelected;
+        assertEquals(1, notSelected);
+    }
+
+    private MicroCaseReadinessForm significantReadiness(String isolateId) {
+        var row = isolates.get(isolateId).orElseThrow();
+        row.setSignificance("CLINICALLY_SIGNIFICANT");
+        isolates.update(row);
+        fixtures.prepareFinalCase(c, writer);
+        em.flush();
+        em.clear();
+        return readiness.getReadiness(c.getId());
+    }
+
+    private static void assertHardAstBlock(MicroCaseReadinessForm state) {
+        assertTrue(state.blockers.toString(), state.blockers.contains("AST_REVIEW_REQUIRED"));
+        assertFalse(state.blockers.contains("AST_RESULTS_MISSING"));
+        assertTrue(state.astMissingIsolates.isEmpty());
+        assertFalse(state.releasableWithReason);
+    }
+
+    @Test
+    public void aSignificantIsolateWithNoAstIsTheOnlyBlockerAndCanBeReleasedWithAReason() {
+        var state = significantReadiness(isolate);
+        assertEquals(List.of("AST_RESULTS_MISSING"), state.blockers);
+        assertEquals(List.of(isolate), state.astMissingIsolates.stream().map(i -> i.id()).toList());
+        assertEquals("ISO-1", state.astMissingIsolates.get(0).label());
+        assertTrue(state.releasableWithReason);
+        assertFalse(state.finalReleaseReady);
+    }
+
+    @Test
+    public void anOpenRunOnASignificantIsolateStaysAHardBlock() {
+        start(isolate);
+        var state = significantReadiness(isolate);
+        assertTrue(state.blockers.contains("AST_RUN_OPEN"));
+        assertHardAstBlock(state);
+    }
+
+    @Test
+    public void aFailedQcRunOnASignificantIsolateStaysAHardBlock() {
+        var run = start(isolate);
+        run.setStatus("QC_FAILED");
+        runs.update(run);
+        assertHardAstBlock(significantReadiness(isolate));
+    }
+
+    @Test
+    public void anUnidentifiedSignificantIsolateStaysAHardBlock() {
+        var row = isolates.get(isolate).orElseThrow();
+        row.setIdentificationStatus("PENDING");
+        isolates.update(row);
+        var state = significantReadiness(isolate);
+        assertTrue(state.blockers.contains("ISOLATE_IDENTIFICATION_REQUIRED"));
+        assertHardAstBlock(state);
+    }
+
+    @Test
+    public void validatedAgentsWithNoReportChoiceStayAHardBlock() {
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
+                .executeUpdate();
+        assertHardAstBlock(significantReadiness(isolate));
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization referenceLab() {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName("Reference laboratory " + UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(writer);
+        organizationService.insert(lab);
+        var type = organizationTypes.getOrganizationTypeByName("referralLab");
+        if (type == null) {
+            type = new org.openelisglobal.organization.valueholder.OrganizationType();
+            type.setName("referralLab");
+            type.setDescription("Referral laboratory");
+            type.setSysUserId(writer);
+            organizationTypes.insert(type);
+        }
+        organizationService.linkOrganizationAndType(lab, type.getId());
+        return lab;
+    }
+
+    private static List<AstNotPerformed> reason(String isolateId, String reason, String labId, String note) {
+        return List.of(new AstNotPerformed(isolateId, reason, labId, note));
+    }
+
+    @Test
+    public void finalReleaseWithoutAReasonStaysBlocked() {
+        significantReadiness(isolate);
+        assertThrows(MicroReleaseBlockedException.class,
+                () -> releases.releaseFinal(c.getId(), validator, List.of(), List.of(), List.of()));
+    }
+
+    @Test
+    public void aReferenceLaboratoryReasonReleasesTheCaseAndRecordsWhoWhenAndWhy() throws Exception {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        var before = new Timestamp(System.currentTimeMillis());
+        var released = releases.releaseFinal(c.getId(), validator, List.of(), List.of(),
+                reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        assertEquals("FINAL_RELEASED", released.getFinalReleaseState());
+        var recorded = activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "AST_NOT_PERFORMED_RECORDED".equals(a.getActivityType())).toList();
+        assertEquals(1, recorded.size());
+        assertEquals(validator, recorded.get(0).getPerformedBy());
+        assertFalse(recorded.get(0).getOccurredAt().before(before));
+        var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(recorded.get(0).getStructuredData());
+        assertEquals(isolate, data.get("isolateId").asText());
+        assertEquals("REFERENCE_LAB", data.get("reason").asText());
+        assertEquals(lab.getId(), data.get("organizationId").asText());
+        assertEquals("Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".", recorded.get(0).getNote());
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+    }
+
+    @Test
+    public void anIncompleteOrMisdirectedReasonIsRefused() {
+        significantReadiness(isolate);
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "OTHER", null, " ")));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "REFERENCE_LAB", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "REFERENCE_LAB", "-1", null)));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "NOT_DONE", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate("ISO-2"), "NOT_REQUESTED", null, null)));
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .noneMatch(a -> "AST_NOT_PERFORMED_RECORDED".equals(a.getActivityType())));
+    }
+
+    @Test
+    public void aReasonDoesNotReleaseACaseWithAnOpenRun() {
+        start(isolate);
+        significantReadiness(isolate);
+        assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator, List.of(),
+                List.of(), reason(isolate, "NOT_REQUESTED", null, null)));
+        assertNotEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+    }
+
+    @Test
+    public void theReportStatesWhyAnIsolateHasNoSusceptibilityUntilAnAmendmentAddsResults() {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(),
+                reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        String statement = "Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".";
+        var report = reports.preview(c.getId());
+        assertTrue(report.notes.stream().anyMatch(n -> "AST".equals(n.targetType()) && isolate.equals(n.targetId())
+                && statement.equals(n.text()) && n.fromRule()));
+        var rows = MicroPatientReportRows.of(report);
+        int at = rows.stream().map(r -> r.getText()).toList().indexOf(statement);
+        var headings = rows.subList(0, at).stream().filter(r -> r.getHeading() != null).toList();
+        assertEquals(3, headings.size());
+        assertEquals(0, rows.stream().filter(r -> r.isGrid()).count());
+
+        amendments.openAmendment(c.getId(), "Results returned by the reference laboratory", validator);
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        releases.releaseAmended(c.getId(), validator);
+        em.flush();
+        em.clear();
+        var amended = reports.preview(c.getId());
+        assertEquals(2, amended.isolates.get(0).susceptibilities().size());
+        assertEquals(3, MicroPatientReportRows.of(amended).stream().filter(r -> r.isGrid()).count());
+        assertTrue(amended.notes.stream().noneMatch(n -> "AST".equals(n.targetType())));
+        var issued = versions.getVersions(c.getId());
+        assertTrue(issued.get(0).getContent().contains(statement));
+        assertFalse(issued.get(1).getContent().contains(statement));
+    }
+
+    @Test
+    public void anAmendmentAsksForTheReasonAgainAndPrintsTheNewStatementWithoutATable() {
+        significantReadiness(isolate);
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(), reason(isolate, "NOT_REQUESTED", null, null));
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+        amendments.openAmendment(c.getId(), "The isolate was referred", validator);
+        em.flush();
+        em.clear();
+        var amending = readiness.getReadiness(c.getId());
+        assertEquals(List.of("AST_RESULTS_MISSING"), amending.blockers);
+        assertEquals(new AstNotPerformed(isolate, "NOT_REQUESTED", null, null),
+                amending.astMissingIsolates.get(0).previous());
+        assertThrows(MicroReleaseBlockedException.class,
+                () -> releases.releaseAmended(c.getId(), validator, List.of(), List.of(), List.of()));
+        releases.releaseAmended(c.getId(), validator, List.of(), List.of(), reason(isolate, "REFERRED", null, null));
+        em.flush();
+        em.clear();
+        var rows = MicroPatientReportRows.of(reports.preview(c.getId()));
+        assertEquals(
+                List.of("Susceptibility testing not performed in this laboratory: isolate referred for"
+                        + " susceptibility testing."),
+                rows.stream().map(r -> r.getText())
+                        .filter(text -> text != null && text.startsWith("Susceptibility testing not performed"))
+                        .toList());
+        assertEquals(0, rows.stream().filter(r -> r.isGrid()).count());
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+    }
+
+    @Test
+    public void anAmendmentThatReidentifiesTheIsolateAsNonSignificantDropsTheOldStatement() {
+        significantReadiness(isolate);
+        var lab = referenceLab();
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(),
+                reason(isolate, "REFERENCE_LAB", lab.getId(), null));
+        String statement = "Susceptibility testing not performed in this laboratory: performed at "
+                + lab.getOrganizationName() + ".";
+        amendments.openAmendment(c.getId(), "Reidentified as a skin contaminant", validator);
+        isolateService.updateIdentification(isolate,
+                fixtures.createOrganism("Staphylococcus " + UUID.randomUUID(), "Staphylococci", null).getId(), null,
+                MicroIsolateSignificance.CONTAMINANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                fixtures.createMethodId(), null, "Skin contaminant", new Timestamp(System.currentTimeMillis() - 1000),
+                validator);
+        em.flush();
+        em.clear();
+        assertTrue(readiness.getReadiness(c.getId()).astMissingIsolates.isEmpty());
+
+        releases.releaseAmended(c.getId(), validator, List.of(), List.of(), List.of());
+        em.flush();
+        em.clear();
+
+        assertTrue(reports.preview(c.getId()).notes.stream().noneMatch(n -> "AST".equals(n.targetType())));
+        var issued = versions.getVersions(c.getId());
+        assertTrue(issued.get(0).getContent().contains(statement));
+        assertFalse(issued.get(1).getContent().contains(statement));
+    }
+
+    @Test
     public void xpertOrderedAtEntryWithRifResistanceAgainstSusceptiblePhenotypeBlocksRelease() {
         var tb = tbCaseWithXpert("RIF_DETECTED");
         var run = start(tb.isolateId());
@@ -516,6 +823,32 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void aManualOverrideIsMarkedOnTheIssuedReportWithoutItsStandardOrReason() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.overrideReading(entered.get(1).getId(), MicroAstInterpretation.RESISTANT, "Private override reason",
+                validator);
+        ast.reviewRun(run.getId(), validator);
+        versions.recordPreliminary(c.getId(), projection.releasePreliminary(c.getId(), writer), writer);
+        em.flush();
+        em.clear();
+        assertFalse(versions.getVersions(c.getId()).get(0).getStructuredContent().contains("Private override reason"));
+        var issued = reports.versions(c.getId()).get(0).report();
+        var byDrug = issued.isolates.get(0).susceptibilities().stream()
+                .collect(java.util.stream.Collectors.toMap(r -> r.antibioticId(), r -> r));
+        assertTrue(byDrug.get(drugB).manualInterpretation());
+        assertFalse(byDrug.get(reference.antibiotic().getId()).manualInterpretation());
+        var printed = MicroPatientReportRows.of(issued);
+        var overridden = printed.stream().filter(r -> "Second agent".equals(r.getAgent())).findFirst().orElseThrow();
+        assertEquals("Resistant †", overridden.getInterpretation());
+        assertEquals("", overridden.getStandard());
+        var calculated = printed.stream().filter(r -> reference.antibiotic().getDisplayName().equals(r.getAgent()))
+                .findFirst().orElseThrow();
+        assertTrue(calculated.getStandard().startsWith(byDrug.get(drugB).standard()));
+        assertTrue(printed.stream().anyMatch(r -> "† Interpreted by the laboratory".equals(r.getText())));
+    }
+
+    @Test
     public void enabledSelfValidationPolicyRejectsTheResultAuthorEvenWithBothRoles() {
         var assignment = em.find(org.openelisglobal.userrole.valueholder.UserLabUnitRoles.class,
                 Integer.valueOf(writer));
@@ -548,6 +881,58 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(List.of(), assignments.getAssignments(ntm));
         assertEquals("AST_PANEL_ORGANISM_MISMATCH", assertThrows(IllegalArgumentException.class,
                 () -> assignments.assign(ntm, reference.panel().getId(), writer)).getMessage());
+    }
+
+    @Test
+    public void reidentifyingAsAnNtmOrganismRetiresTheGeneralDefaultPanel() {
+        var ntm = fixtures.createOrganism("Mycobacterium " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        ntm.setSusceptibilityProtocol("NTM");
+        organisms.update(ntm);
+        reidentify(ntm.getId());
+        assertEquals(List.of(), assignments.getAssignments(isolate));
+    }
+
+    @Test
+    public void anNtmOrganismsSetupOrdersNoPanel() {
+        ntmReferenceOrganism();
+        assertNull(ast.getSetup(isolate).orderedPanelId);
+    }
+
+    @Test
+    public void anNtmOrganismsWorkspaceOffersNoDefaultPanel() {
+        ntmReferenceOrganism();
+        assertNull(workspace.get(c.getId(), writer).isolates.stream().filter(i -> i.id().equals(isolate)).findFirst()
+                .orElseThrow().defaultPanelId());
+    }
+
+    @Test
+    public void anNtmOrganismsRunNeedsAPanelChosen() {
+        ntmReferenceOrganism();
+        assertEquals("AST_ORDERED_PANEL_REQUIRED",
+                assertThrows(IllegalStateException.class, () -> start(isolate)).getMessage());
+    }
+
+    @Test
+    public void anNtmIsolateWithNoPanelReleasesAsSusceptibilityNotIndicated() {
+        ntmReferenceOrganism();
+        assertNull(ast.getSetup(isolate).orderedPanelId);
+        significantReadiness(isolate);
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(), reason(isolate, "NOT_INDICATED", null, null));
+        em.flush();
+        em.clear();
+        assertEquals(
+                List.of("Susceptibility testing not performed in this laboratory: not indicated for this organism."),
+                MicroPatientReportRows.of(reports.preview(c.getId())).stream().map(r -> r.getText())
+                        .filter(text -> text != null && text.startsWith("Susceptibility testing not performed"))
+                        .toList());
+    }
+
+    private void ntmReferenceOrganism() {
+        reference.organism().setSusceptibilityProtocol("NTM");
+        organisms.update(reference.organism());
+        em.flush();
+        em.clear();
     }
 
     @Test
@@ -621,9 +1006,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 MicroAstTechnique.BROTH_MICRODILUTION, writer);
         ast.recordReading(withReading.getId(), drugB, new BigDecimal("4"), writer);
         cancel.runId = withReading.getId();
-        assertEquals("AST_RUN_CANNOT_BE_CANCELLED",
-                assertThrows(MicroAstConflictException.class, () -> workspace.act(c.getId(), cancel, writer, false))
-                        .getMessage());
+        workspace.act(c.getId(), cancel, writer, false);
+        assertEquals("CANCELLED", runs.get(withReading.getId()).orElseThrow().getStatus());
     }
 
     @Test
@@ -639,5 +1023,1146 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var blocked = readiness.getReadiness(empty.getId());
         assertFalse(blocked.finalReleaseReady);
         assertTrue(blocked.blockers.contains("REPORTABLE_WORK_REQUIRED"));
+    }
+
+    @Test
+    public void untickedAgentLeavesThePatientReportButStaysSelectedForWhonet() {
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        ast.setReported(run.getId(), drugB, false, validator);
+        em.flush();
+        em.clear();
+        var row = reports.preview(c.getId()).isolates.get(0);
+        assertEquals(2, row.tested());
+        assertEquals(List.of(reference.antibiotic().getId()),
+                row.susceptibilities().stream().map(r -> r.antibioticId()).toList());
+        assertEquals(0, readiness.getReadiness(c.getId()).astResultsNotSelected);
+        assertEquals(Set.of(entered.get(0).getId(), entered.get(1).getId()),
+                readings.getSelectedByRunIds(List.of(run.getId())).stream().map(MicroAstReading::getId)
+                        .collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    public void reportOnlyIfResistantStartsUntickedAndTicksOnAResistantReading() {
+        reportingRule(reference.organism().getId(), null, List.of(), "SUPPRESS_UNLESS_RESISTANT");
+        var susceptible = start(isolate);
+        assertFalse(agent(susceptible, drugB).isReported());
+        enter(susceptible, "4");
+        assertFalse(agent(susceptible, drugB).isReported());
+        var resistant = start(isolate("ISO-2"));
+        enter(resistant, "64");
+        assertTrue(agent(resistant, drugB).isReported());
+        assertTrue(agent(resistant, reference.antibiotic().getId()).isReported());
+    }
+
+    @Test
+    public void aDrugNoRuleMatchesIsReportedOnAPanelSavedFromTheEditor() {
+        var drug = new org.openelisglobal.microbiology.form.MicroAstPanelAntibioticAdminForm();
+        drug.antibioticId = drugB;
+        var form = new org.openelisglobal.microbiology.form.MicroAstPanelAdminForm();
+        form.name = "Editor panel " + UUID.randomUUID();
+        form.antibiotics = List.of(drug);
+        var panel = referenceAdmin.createPanel(form, writer);
+        var run = ast.startRun(isolate, panel.id, reference.standard().getId(), "Editor panel", List.of(), writer);
+        assertTrue(agent(run, drugB).isReported());
+        assertEquals("ALWAYS", agent(run, drugB).getReportBehavior());
+    }
+
+    @Test
+    public void manualUntickSurvivesALaterReadingAndResetRestoresTheDefault() {
+        var run = start(isolate);
+        ast.setReported(run.getId(), drugB, false, writer);
+        enter(run, "64");
+        assertFalse(agent(run, drugB).isReported());
+        assertTrue(agent(run, drugB).isReportManual());
+        assertTrue(
+                timeline.getTimeline(c.getId()).stream().anyMatch(a -> "REPORT_CHOICE_CHANGED".equals(a.activityType)));
+        ast.resetReportDefaults(isolate, writer);
+        assertTrue(agent(run, drugB).isReported());
+        assertFalse(agent(run, drugB).isReportManual());
+    }
+
+    @Test
+    public void repeatRunKeepsAManualTick() {
+        var first = start(isolate);
+        enter(first, "4");
+        ast.setReported(first.getId(), drugB, false, writer);
+        ast.reviewRun(first.getId(), validator);
+        var repeat = ast.startRepeatRun(first.getId(), MicroAstAttemptType.RETEST, "Confirm second agent",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        assertFalse(agent(repeat, drugB).isReported());
+        assertTrue(agent(repeat, drugB).isReportManual());
+    }
+
+    @Test
+    public void reportTickNeedsRightsInTheCaseLabUnit() {
+        var run = start(isolate);
+        assertThrows(AccessDeniedException.class, () -> ast.setReported(run.getId(), drugB, false, outsider));
+    }
+
+    @Test
+    public void finalCaseRejectsReportTickChange() {
+        var run = start(isolate);
+        c.setFinalReleaseState("FINAL_RELEASED");
+        cases.update(c);
+        em.flush();
+        assertThrows(MicroCaseLockedException.class, () -> ast.setReported(run.getId(), drugB, false, writer));
+    }
+
+    @Test
+    public void newerAttemptWarningCountsOnlyAgentsThePatientReportPrints() {
+        var first = start(isolate);
+        enter(first, "4");
+        ast.setReported(first.getId(), drugB, false, writer);
+        ast.reviewRun(first.getId(), validator);
+        var repeat = ast.startRepeatRun(first.getId(), MicroAstAttemptType.REPEAT, "Confirm both agents",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        var repeated = enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        em.flush();
+        em.clear();
+
+        assertEquals(List.of(repeated.get(0).getId()), readiness.getReadiness(c.getId()).astNewerAttemptReadingIds);
+    }
+
+    private MicroAstRunAntibiotic agent(MicroAstRun run, String antibioticId) {
+        em.flush();
+        em.clear();
+        return runAntibiotics.getByRunIdAndAntibioticId(run.getId(), antibioticId).orElseThrow();
+    }
+
+    @Test
+    public void dontReportRuleLeavesTheDrugUntickedButKeepsItForWhonet() {
+        var dontReport = reportingRule(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        var run = start(isolate);
+        enter(run, "4");
+        assertFalse(agent(run, drugB).isReported());
+        assertEquals(dontReport.getId(), agent(run, drugB).getReportRuleId());
+        assertEquals("DONT_REPORT", agent(run, drugB).getReportBehavior());
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+        assertEquals(List.of(reference.antibiotic().getId()), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+        assertTrue(readings.getSelectedByRunIds(List.of(run.getId())).stream()
+                .anyMatch(r -> drugB.equals(r.getAntibioticId())));
+    }
+
+    @Test
+    public void sampleTypeRuleBeatsAnySampleTypeRule() {
+        groupOrganism("Enterobacterales");
+        reportingRule(null, "Enterobacterales", List.of(), "DONT_REPORT");
+        reportingRule(null, "Enterobacterales", List.of(sampleTypeId), "ALWAYS");
+        assertTrue(agent(start(isolate), drugB).isReported());
+    }
+
+    @Test
+    public void ruleForAnotherSampleTypeDoesNotApply() {
+        groupOrganism("Enterobacterales");
+        reportingRule(null, "Enterobacterales", List.of(), "DONT_REPORT");
+        reportingRule(null, "Enterobacterales", List.of(fixtures.createTypeOfSample().getId()), "ALWAYS");
+        assertFalse(agent(start(isolate), drugB).isReported());
+    }
+
+    @Test
+    public void organismRuleBeatsGroupRule() {
+        groupOrganism("Enterobacterales");
+        reportingRule(null, "Enterobacterales", List.of(), "DONT_REPORT");
+        reportingRule(reference.organism().getId(), null, List.of(), "ALWAYS");
+        assertTrue(agent(start(isolate), drugB).isReported());
+    }
+
+    @Test
+    public void indicationRuleAppliesOnlyToRunsWithThatIndication() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        form.clinicalContext = "NON_MENINGITIS";
+        reportingRules.save(form, writer);
+        assertTrue(agent(start(isolate), drugB).isReported());
+    }
+
+    @Test
+    public void editingARuleUpdatesUnreleasedRunsButNotHandChangedTicksAndKeepsHistory() {
+        var saved = reportingRule(reference.organism().getId(), null, List.of(), "ALWAYS");
+        var run = start(isolate);
+        var other = start(isolate("ISO-2"));
+        ast.setReported(other.getId(), drugB, true, writer);
+        var edit = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        edit.id = saved.getId();
+        reportingRules.save(edit, validator);
+        assertFalse(agent(run, drugB).isReported());
+        assertTrue(agent(other, drugB).isReported());
+        var history = reportingRules.getHistory(saved.getId());
+        assertEquals(2, history.size());
+        assertEquals(validator, history.get(0).changedBy);
+        assertTrue(history.get(0).before.contains("ALWAYS"));
+        assertTrue(history.get(0).after.contains("DONT_REPORT"));
+        assertNull(history.get(1).before);
+    }
+
+    @Test
+    public void reportingRuleTargetsAnOrganismOrAGroupNotBoth() {
+        assertThrows(IllegalArgumentException.class,
+                () -> reportingRule(reference.organism().getId(), "Enterobacterales", List.of(), "ALWAYS"));
+        assertThrows(IllegalArgumentException.class,
+                () -> reportingRule(reference.organism().getId(), null, List.of(), "SOMETIMES"));
+    }
+
+    @Test
+    public void reportingRulesRecordWhichStandardTheyWereWrittenFor() {
+        assertEquals("EUCAST", reportingRules.saveSettings("EUCAST", writer).writtenFor);
+        em.flush();
+        em.clear();
+        assertEquals("EUCAST", reportingRules.getSettings().writtenFor);
+        assertThrows(IllegalArgumentException.class, () -> reportingRules.saveSettings("WHONET", writer));
+    }
+
+    @Test
+    public void listedRulesCarryDisplayNames() {
+        reportingRule(reference.organism().getId(), null, List.of(sampleTypeId), "ALWAYS");
+        var listed = reportingRules.getRules().get(0);
+        assertEquals("Second agent", listed.antibioticName);
+        assertEquals(reference.organism().getDisplayName(), listed.organismName);
+        assertEquals(1, listed.sampleTypeNames.size());
+    }
+
+    @Test
+    public void ruleHistoryNamesWhoChangedIt() {
+        var saved = reportingRule(reference.organism().getId(), null, List.of(), "ALWAYS");
+        assertTrue(reportingRules.getHistory(saved.getId()).get(0).changedByName.contains(Constants.ROLE_RESULTS));
+    }
+
+    @Test
+    public void resetAfterARuleChangeUsesTheNewRule() {
+        var saved = reportingRule(reference.organism().getId(), null, List.of(), "ALWAYS");
+        var run = start(isolate);
+        ast.setReported(run.getId(), drugB, true, writer);
+        var edit = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        edit.id = saved.getId();
+        reportingRules.save(edit, writer);
+        assertTrue(agent(run, drugB).isReported());
+        assertEquals("DONT_REPORT", agent(run, drugB).getReportBehavior());
+        ast.resetReportDefaults(isolate, writer);
+        assertFalse(agent(run, drugB).isReported());
+    }
+
+    @Test
+    public void blankReportDefaultIsRejectedNotACrash() {
+        assertThrows(IllegalArgumentException.class,
+                () -> reportingRule(reference.organism().getId(), null, List.of(), ""));
+        assertThrows(IllegalArgumentException.class,
+                () -> reportingRule(reference.organism().getId(), null, List.of(), null));
+    }
+
+    @Test
+    public void blankWrittenForClearsTheSetting() {
+        reportingRules.saveSettings("EUCAST", writer);
+        assertNull(reportingRules.saveSettings("", writer).writtenFor);
+        em.flush();
+        em.clear();
+        assertNull(reportingRules.getSettings().writtenFor);
+    }
+
+    @Test
+    public void savingAnUnchangedRuleAddsNoHistory() {
+        var saved = reportingRule(reference.organism().getId(), null, List.of(), "ALWAYS");
+        var same = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+        same.id = saved.getId();
+        reportingRules.save(same, writer);
+        assertEquals(1, reportingRules.getHistory(saved.getId()).size());
+    }
+
+    @Test
+    public void leavingCascadeDropsItsCondition() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "CASCADE");
+        form.cascadeCondition = "Report if ceftriaxone is resistant";
+        form.addAutomatically = true;
+        var saved = reportingRules.save(form, writer);
+        form.id = saved.getId();
+        form.reportBehavior = "ALWAYS";
+        var report = reportingRules.save(form, writer);
+        assertNull(report.getCascadeCondition());
+        assertFalse(report.isAddAutomatically());
+    }
+
+    @Test
+    public void equallySpecificRulesResolveTheSameWayEveryTime() {
+        var later = ruleWithId("ffffffff-ffff-ffff-ffff-ffffffffffff", "DONT_REPORT");
+        var earlier = ruleWithId("00000000-0000-0000-0000-000000000000", "ALWAYS");
+        var run = start(isolate);
+        assertEquals(earlier.getId(), agent(run, drugB).getReportRuleId());
+        assertTrue(agent(run, drugB).isReported());
+        assertNotEquals(later.getId(), agent(run, drugB).getReportRuleId());
+    }
+
+    @Test
+    public void aRuleEditThatChangesTicksRecordsOneActivityPerCase() {
+        var saved = reportingRule(reference.organism().getId(), null, List.of(), "ALWAYS");
+        start(isolate);
+        start(isolate("ISO-2"));
+        var edit = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        edit.id = saved.getId();
+        reportingRules.save(edit, validator);
+        em.flush();
+        assertEquals(1, activities.getByCaseId(c.getId()).stream()
+                .filter(a -> MicroCaseActivityType.REPORT_CHOICE_CHANGED.name().equals(a.getActivityType())).count());
+    }
+
+    @Test
+    public void reidentifyingTheIsolateReappliesTheReportingRules() {
+        var acinetobacter = fixtures.createOrganism("Acinetobacter " + UUID.randomUUID(), "ACB", null);
+        reportingRule(acinetobacter.getId(), null, List.of(), "DONT_REPORT");
+        var run = start(isolate);
+        assertTrue(agent(run, drugB).isReported());
+        isolateService.updateIdentification(isolate, acinetobacter.getId(), null,
+                MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                fixtures.createMethodId(), null, "Corrected identification",
+                new Timestamp(System.currentTimeMillis() - 1000), validator);
+        assertFalse(agent(run, drugB).isReported());
+        assertEquals("DONT_REPORT", agent(run, drugB).getReportBehavior());
+    }
+
+    private MicroReportingRule ruleWithId(String id, String reportBehavior) {
+        var rule = new MicroReportingRule();
+        rule.setId(id);
+        rule.setAntibioticId(drugB);
+        rule.setOrganismId(reference.organism().getId());
+        rule.setReportBehavior(reportBehavior);
+        em.persist(rule);
+        em.flush();
+        return rule;
+    }
+
+    @Test
+    public void ruleNoteWhenResistantPrintsUnderAResistantDrugOnly() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+        form.note = "Consider meropenem for this resistant isolate";
+        form.noteWhen = "WHEN_R";
+        reportingRules.save(form, writer);
+        var resistant = start(isolate);
+        var resistantReadings = enter(resistant, "64");
+        ast.reviewRun(resistant.getId(), validator);
+        var susceptible = start(isolate("ISO-2"));
+        enter(susceptible, "4");
+        ast.reviewRun(susceptible.getId(), validator);
+        em.flush();
+        em.clear();
+        var notes = reports.preview(c.getId()).notes.stream().filter(n -> n.fromRule()).toList();
+        assertEquals(1, notes.size());
+        assertEquals("Consider meropenem for this resistant isolate", notes.get(0).text());
+        assertEquals("DRUG", notes.get(0).targetType());
+        assertEquals(resistantReadings.get(1).getId(), notes.get(0).targetId());
+    }
+
+    @Test
+    public void ruleNoteIsNotPrintedForAnUntickedDrug() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        form.note = "Not printed";
+        form.noteWhen = "ALWAYS";
+        reportingRules.save(form, writer);
+        var run = start(isolate);
+        enter(run, "64");
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+        assertTrue(reports.preview(c.getId()).notes.stream().noneMatch(n -> n.fromRule()));
+    }
+
+    @Test
+    public void ruleNoteFollowsItsRuleAndShowsOnTheRunDrug() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+        form.note = "First wording";
+        form.noteWhen = "ALWAYS";
+        var saved = reportingRules.save(form, writer);
+        var run = start(isolate);
+        enter(run, "4");
+        form.id = saved.getId();
+        form.note = "Second wording";
+        reportingRules.save(form, writer);
+        em.flush();
+        em.clear();
+        var drug = astResponses.toRunFormWithReadings(runs.get(run.getId()).orElseThrow()).orderedAntibiotics.stream()
+                .filter(a -> drugB.equals(a.antibioticId)).findFirst().orElseThrow();
+        assertEquals("Second wording", drug.ruleNote);
+    }
+
+    @Test
+    public void ruleForAGroupTheLaboratoryHasNotDefinedIsRejected() {
+        String group = "No such group " + java.util.UUID.randomUUID();
+        assertEquals("REPORTING_RULE_GROUP_INVALID",
+                assertThrows(IllegalArgumentException.class,
+                        () -> reportingRules.save(reportingRuleForm(null, group, List.of(), "DONT_REPORT"), writer))
+                        .getMessage());
+        assertEquals("INTERPRETATION_RULE_GROUP_INVALID",
+                assertThrows(IllegalArgumentException.class, () -> alwaysResistant(null, group)).getMessage());
+
+        groupOrganism(group);
+        var rule = reportingRule(null, group, List.of(), "DONT_REPORT");
+        reference.organism().getLabGroups().remove(group);
+        organisms.update(reference.organism());
+        em.flush();
+        var deactivate = reportingRuleForm(null, group, List.of(), "DONT_REPORT");
+        deactivate.id = rule.getId();
+        deactivate.active = false;
+        assertFalse(reportingRules.save(deactivate, writer).isActive());
+    }
+
+    @Test
+    public void ruleNoteNeedsAKnownCondition() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+        form.note = "Sometimes";
+        form.noteWhen = "SOMETIMES";
+        assertEquals("REPORTING_RULE_NOTE_WHEN_INVALID",
+                assertThrows(IllegalArgumentException.class, () -> reportingRules.save(form, writer)).getMessage());
+        form.noteWhen = null;
+        assertEquals("REPORTING_RULE_NOTE_WHEN_INVALID",
+                assertThrows(IllegalArgumentException.class, () -> reportingRules.save(form, writer)).getMessage());
+    }
+
+    @Test
+    public void releasedCaseShowsNoCurrentRuleNote() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+        form.note = "Current wording";
+        form.noteWhen = "ALWAYS";
+        reportingRules.save(form, writer);
+        var run = start(isolate);
+        enter(run, "4");
+        c.setFinalReleaseState("FINAL_RELEASED");
+        cases.update(c);
+        em.flush();
+        em.clear();
+        var drug = astResponses.toRunFormWithReadings(runs.get(run.getId()).orElseThrow()).orderedAntibiotics.stream()
+                .filter(a -> drugB.equals(a.antibioticId)).findFirst().orElseThrow();
+        assertNull(drug.ruleNote);
+    }
+
+    @Test
+    public void ruleNotePrintsWithoutAnAuthor() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+        form.note = "Interpret with the clinical picture";
+        form.noteWhen = "ALWAYS";
+        reportingRules.save(form, writer);
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+        assertTrue(MicroPatientReportRows.of(reports.preview(c.getId())).stream()
+                .anyMatch(row -> "Interpret with the clinical picture".equals(row.getText())));
+    }
+
+    @Test
+    public void ruleNoteLongerThanAThousandCharactersIsRejected() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+        form.note = "x".repeat(1001);
+        form.noteWhen = "ALWAYS";
+        var rejected = assertThrows(IllegalArgumentException.class, () -> reportingRules.save(form, writer));
+        assertEquals("REPORTING_RULE_NOTE_TOO_LONG", rejected.getMessage());
+    }
+
+    @Test
+    public void ruleTurnedOffAfterReleaseShowsNoNoteOnAnAmendment() {
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+        form.note = "Old advice";
+        form.noteWhen = "ALWAYS";
+        var saved = reportingRules.save(form, writer);
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        c.setFinalReleaseState("FINAL_RELEASED");
+        cases.update(c);
+        em.flush();
+        form.id = saved.getId();
+        form.active = false;
+        reportingRules.save(form, writer);
+        c.setFinalReleaseState("AMENDMENT_IN_PROGRESS");
+        cases.update(c);
+        em.flush();
+        em.clear();
+        assertTrue(reports.preview(c.getId()).notes.stream().noneMatch(n -> n.fromRule()));
+        var drug = astResponses.toRunFormWithReadings(runs.get(run.getId()).orElseThrow()).orderedAntibiotics.stream()
+                .filter(a -> drugB.equals(a.antibioticId)).findFirst().orElseThrow();
+        assertNull(drug.ruleNote);
+    }
+
+    @Test
+    public void alwaysResistantRuleOverridesAMeasuredSusceptibleReadingAndBlocksReviewUntilChecked() {
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        var reading = readings.get(entered.get(1).getId()).orElseThrow();
+        assertEquals("SUSCEPTIBLE", reading.getInterpretation());
+        assertEquals("RESISTANT", reading.getOverrideInterpretation());
+        assertEquals(rule.getId(), reading.getOverrideRuleId());
+        var blocked = assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator));
+        assertEquals("AST_INTRINSIC_RESISTANCE_UNVERIFIED", blocked.getMessage());
+        ast.acknowledgeAnalyzerFlags(run.getId(), "Identification confirmed", validator);
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+        var printed = reports.preview(c.getId()).isolates.get(0).susceptibilities().stream()
+                .filter(r -> drugB.equals(r.antibioticId())).findFirst().orElseThrow();
+        assertEquals("RESISTANT", printed.interpretation());
+    }
+
+    @Test
+    public void ruleOverrideIsRecordedAsAnExpertRuleInTheOverrideHistory() {
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        var run = start(isolate);
+        enter(run, "4");
+        var history = ast.getOverrideHistoryForRun(run.getId());
+        assertEquals(1, history.size());
+        assertEquals(rule.getId(), history.get(0).ruleId);
+    }
+
+    @Test
+    public void validatorCanRevertAnExpertRuleOverride() {
+        alwaysResistant(reference.organism().getId(), null);
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.revertOverride(entered.get(1).getId(), "Confirmed susceptible by the reference laboratory", validator);
+        em.flush();
+        em.clear();
+        var reading = readings.get(entered.get(1).getId()).orElseThrow();
+        assertNull(reading.getOverrideInterpretation());
+        assertNull(reading.getOverrideRuleId());
+    }
+
+    @Test
+    public void groupRuleOverridesASusceptibleReadingButLeavesAResistantOneAlone() {
+        groupOrganism("Enterobacterales");
+        alwaysResistant(null, "Enterobacterales");
+        var susceptible = enter(start(isolate), "4");
+        assertEquals("RESISTANT", readings.get(susceptible.get(1).getId()).orElseThrow().getOverrideInterpretation());
+        var resistantRun = start(isolate("ISO-2"));
+        var resistant = enter(resistantRun, "64");
+        assertNull(readings.get(resistant.get(1).getId()).orElseThrow().getOverrideInterpretation());
+        ast.reviewRun(resistantRun.getId(), validator);
+    }
+
+    @Test
+    public void anOrganismInTwoLabGroupsGetsTheRulesOfBoth() {
+        groupOrganism("Klebsiella spp.");
+        groupOrganism("Enterobacterales non-ESCPPM");
+        var cascade = cascadeFor("Enterobacterales non-ESCPPM");
+        alwaysResistantOn(reference.antibiotic().getId(), "Klebsiella spp.");
+
+        var result = previewFor(reference.organism().getId());
+
+        assertEquals(cascade.getId(), row(result, drugB).reportRuleId);
+        assertEquals("CASCADE", row(result, drugB).reportBehavior);
+        assertEquals("RESISTANT", row(result, reference.antibiotic().getId()).interpretation);
+    }
+
+    @Test
+    public void anOrganismOnlyInTheSharedGroupDoesNotGetTheOtherGroupsAlwaysResistantRule() {
+        groupOrganism("Klebsiella spp.");
+        groupOrganism("Enterobacterales non-ESCPPM");
+        var coli = new MicroOrganism();
+        coli.setDisplayName("Escherichia coli " + UUID.randomUUID().toString().substring(0, 8));
+        coli.setWhonetCode("E" + UUID.randomUUID().toString().substring(0, 7));
+        coli.getLabGroups().add("Enterobacterales non-ESCPPM");
+        organisms.insert(coli);
+        var cascade = cascadeFor("Enterobacterales non-ESCPPM");
+        alwaysResistantOn(reference.antibiotic().getId(), "Klebsiella spp.");
+
+        var result = previewFor(coli.getId());
+
+        assertEquals(cascade.getId(), row(result, drugB).reportRuleId);
+        assertEquals("SUSCEPTIBLE", row(result, reference.antibiotic().getId()).interpretation);
+        assertNull(row(result, reference.antibiotic().getId()).expertRule);
+    }
+
+    @Test
+    public void theAstRulesPageRefusesAGroupRuleThatDisagreesForAnOrganismInBothGroups() throws Exception {
+        String first = "Group A " + UUID.randomUUID();
+        String second = "Group B " + UUID.randomUUID();
+        groupOrganism(first);
+        groupOrganism(second);
+        reportingRule(null, first, List.of(), "DONT_REPORT");
+
+        assertEquals(200, postReportingRule(second, "DONT_REPORT"));
+        assertEquals(400, postReportingRule(second, "ALWAYS"));
+    }
+
+    private int postReportingRule(String organismGroup, String reportBehavior) throws Exception {
+        var session = new org.openelisglobal.login.valueholder.UserSessionData();
+        session.setSytemUserId(Integer.parseInt(writer));
+        return mockMvc
+                .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/rest/microbiology/admin/reporting-rules")
+                        .requestAttr(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA, session)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(new com.fasterxml.jackson.databind.ObjectMapper()
+                                .writeValueAsString(reportingRuleForm(null, organismGroup, List.of(), reportBehavior))))
+                .andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    public void aRuleForThePackagesOrganismGroupAloneNoLongerApplies() {
+        groupOrganism("Enterobacterales");
+        reportingRule(null, "Enterobacterales", List.of(), "DONT_REPORT");
+        alwaysResistant(null, "Enterobacterales");
+        reference.organism().getLabGroups().remove("Enterobacterales");
+        reference.organism().setOrganismGroup("Enterobacterales");
+        organisms.update(reference.organism());
+        em.flush();
+
+        assertTrue(agent(start(isolate), drugB).isReported());
+        var result = previewFor(reference.organism().getId());
+        assertNull(row(result, drugB).reportRuleId);
+        assertEquals("SUSCEPTIBLE", row(result, drugB).interpretation);
+    }
+
+    @Test
+    public void aBreakpointRuleForALabGroupInterpretsAReadingOnAnOrganismInThatGroup() {
+        String drug = thirdPanelDrug();
+        groupBreakpoint(drug, "Lab rods");
+        groupOrganism("Lab rods");
+
+        var reading = ast.recordReading(start(isolate).getId(), drug, new BigDecimal("4"), writer);
+
+        assertEquals("SUSCEPTIBLE", reading.getInterpretation());
+    }
+
+    @Test
+    public void aBreakpointRuleForTheOrganismsReferenceGroupAloneDoesNotApply() {
+        String drug = thirdPanelDrug();
+        groupBreakpoint(drug, reference.organism().getOrganismGroup());
+
+        var reading = ast.recordReading(start(isolate).getId(), drug, new BigDecimal("4"), writer);
+
+        assertEquals("NO_BREAKPOINT", reading.getInterpretation());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointOnAReportedAgentStillBlocksReview() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        assertTrue(agent(run, drug).isReported());
+
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointOnAnUnreportedAgentNeedsNoOverrideToReview() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        assertEquals("NO_BREAKPOINT",
+                ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer).getInterpretation());
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.reviewRun(run.getId(), validator);
+
+        em.flush();
+        em.clear();
+        assertEquals("REVIEWED", runs.get(run.getId()).orElseThrow().getStatus());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointCannotBeTickedForTheReportAfterReviewWithoutAnOverride() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+        ast.reviewRun(run.getId(), validator);
+
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.setReported(run.getId(), drug, true, validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aReadingWithNoBreakpointCanBeTickedForTheReportOnceOverridden() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        var reading = ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.overrideReading(reading.getId(), MicroAstInterpretation.SUSCEPTIBLE, "Local SOP", validator);
+
+        assertTrue(ast.setReported(run.getId(), drug, true, validator).isReported());
+    }
+
+    @Test
+    public void resetAfterReviewDoesNotTickAReadingWithNoBreakpointOntoThePatientReport() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+        ast.reviewRun(run.getId(), validator);
+
+        ast.resetReportDefaults(isolate, writer);
+
+        em.flush();
+        em.clear();
+        assertFalse(agent(run, drug).isReported());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+    }
+
+    @Test
+    public void resetBeforeReviewTicksAReadingWithNoBreakpointSoReviewStillAsksForAnOverride() {
+        String drug = thirdPanelDrug();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.setReported(run.getId(), drug, false, writer);
+
+        ast.resetReportDefaults(isolate, writer);
+
+        assertTrue(agent(run, drug).isReported());
+        assertEquals("AST_NO_BREAKPOINT_UNRESOLVED",
+                assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator))
+                        .getMessage());
+    }
+
+    @Test
+    public void aRuleChangeAfterReviewDoesNotTickAReadingWithNoBreakpointOntoThePatientReport() {
+        String drug = thirdPanelDrug();
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+        form.antibioticId = drug;
+        form.id = reportingRules.save(form, writer).getId();
+        var run = start(isolate);
+        enter(run, "4");
+        ast.recordReading(run.getId(), drug, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+
+        form.reportBehavior = "ALWAYS";
+        reportingRules.save(form, writer);
+
+        em.flush();
+        em.clear();
+        assertFalse(agent(run, drug).isReported());
+        assertEquals(List.of(reference.antibiotic().getId(), drugB), reports.preview(c.getId()).isolates.get(0)
+                .susceptibilities().stream().map(r -> r.antibioticId()).toList());
+    }
+
+    private void groupBreakpoint(String antibioticId, String group) {
+        var rule = new MicroBreakpointRule();
+        rule.setStandardId(reference.standard().getId());
+        rule.setOrganismGroup(group);
+        rule.setAntibioticId(antibioticId);
+        rule.setMethod("MIC");
+        rule.setBreakpointType("MIC");
+        rule.setSusceptibleValue(new BigDecimal("8"));
+        rule.setResistantValue(new BigDecimal("32"));
+        rules.insert(rule);
+    }
+
+    @Test
+    public void interpretationRuleTargetsAnOrganismOrAGroup() {
+        assertThrows(IllegalArgumentException.class, () -> alwaysResistant(null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> alwaysResistant(reference.organism().getId(), "Enterobacterales"));
+    }
+
+    @Test
+    public void expertRuleOverrideIsOnTheCaseTimeline() {
+        alwaysResistant(reference.organism().getId(), null);
+        enter(start(isolate), "4");
+        assertTrue(
+                timeline.getTimeline(c.getId()).stream().anyMatch(a -> "AST_READING_OVERRIDDEN".equals(a.activityType)
+                        && a.note != null && a.note.startsWith("Expert rule")));
+    }
+
+    @Test
+    public void aValidatorOverrideReplacesTheExpertRuleOverride() {
+        alwaysResistant(reference.organism().getId(), null);
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        ast.overrideReading(entered.get(1).getId(), MicroAstInterpretation.SUSCEPTIBLE,
+                "Reference laboratory confirmed susceptible", validator);
+        em.flush();
+        em.clear();
+        assertNull(readings.get(entered.get(1).getId()).orElseThrow().getOverrideRuleId());
+        ast.reviewRun(run.getId(), validator);
+    }
+
+    @Test
+    public void aContradictionAfterTheIdentificationWasConfirmedBlocksReviewAgain() {
+        var run = start(isolate);
+        enter(run, "4");
+        ast.acknowledgeAnalyzerFlags(run.getId(), "Identification confirmed", validator);
+        alwaysResistant(reference.organism().getId(), null);
+        ast.recordReading(run.getId(), drugB, new BigDecimal("4"), writer);
+        var blocked = assertThrows(MicroAstConflictException.class, () -> ast.reviewRun(run.getId(), validator));
+        assertEquals("AST_INTRINSIC_RESISTANCE_UNVERIFIED", blocked.getMessage());
+    }
+
+    @Test
+    public void reidentifyingRetiresTheRunAndTheRepeatGetsTheNewOrganismsRules() {
+        var klebsiella = fixtures.createOrganism("Klebsiella " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        alwaysResistant(klebsiella.getId(), null);
+        var first = start(isolate);
+        var entered = enter(first, "4");
+        reidentify(klebsiella.getId());
+        assertEquals("RERUN_REQUIRED", runs.get(first.getId()).orElseThrow().getStatus());
+        assertNull(readings.get(entered.get(1).getId()).orElseThrow().getOverrideInterpretation());
+        var repeat = enter(start(isolate), "4");
+        assertEquals("RESISTANT", readings.get(repeat.get(1).getId()).orElseThrow().getOverrideInterpretation());
+    }
+
+    @Test
+    public void reidentifyingAwayFromTheRulesOrganismLeavesTheRetiredRunsOverride() {
+        var escherichia = fixtures.createOrganism("Escherichia " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        var first = start(isolate);
+        var entered = enter(first, "4");
+        reidentify(escherichia.getId());
+        assertEquals("RERUN_REQUIRED", runs.get(first.getId()).orElseThrow().getStatus());
+        var retired = readings.get(entered.get(1).getId()).orElseThrow();
+        assertEquals("RESISTANT", retired.getOverrideInterpretation());
+        assertEquals(rule.getId(), retired.getOverrideRuleId());
+        var repeat = readings.get(enter(start(isolate), "4").get(1).getId()).orElseThrow();
+        assertNull(repeat.getOverrideInterpretation());
+        assertNull(repeat.getOverrideRuleId());
+    }
+
+    @Test
+    public void identifyingAnIsolateWithNoOrganismAppliesTheRulesToItsOpenRun() {
+        var klebsiella = fixtures.createOrganism("Klebsiella " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        alwaysResistant(klebsiella.getId(), null);
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        // An amendment revert can restore a null organism while the run survives.
+        em.createQuery("update MicroIsolate i set i.organismId = null where i.id = :id").setParameter("id", isolate)
+                .executeUpdate();
+        em.flush();
+        em.clear();
+        var status = runs.get(run.getId()).orElseThrow().getStatus();
+        reidentify(klebsiella.getId());
+        assertEquals(status, runs.get(run.getId()).orElseThrow().getStatus());
+        assertEquals("RESISTANT", readings.get(entered.get(1).getId()).orElseThrow().getOverrideInterpretation());
+    }
+
+    private void reidentify(String organismId) {
+        reidentify(isolate, organismId);
+    }
+
+    private void reidentify(String isolateId, String organismId) {
+        isolateService.updateIdentification(isolateId, organismId, null,
+                MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                fixtures.createMethodId(), null, "Corrected identification",
+                new Timestamp(System.currentTimeMillis() - 1000), validator);
+        em.flush();
+        em.clear();
+    }
+
+    private MicroInterpretationRule alwaysResistant(String organismId, String organismGroup) {
+        var form = new org.openelisglobal.microbiology.form.MicroInterpretationRuleForm();
+        form.antibioticId = drugB;
+        form.organismId = organismId;
+        form.organismGroup = organismGroup;
+        form.interpretation = "RESISTANT";
+        form.source = "EUCAST expected phenotypes";
+        var saved = interpretationRules.save(form, writer);
+        em.flush();
+        return saved;
+    }
+
+    @Test
+    public void previewShowsHowEachDrugWouldBeInterpretedAndReported() {
+        alwaysResistant(reference.organism().getId(), null);
+        var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "SUPPRESS_UNLESS_RESISTANT");
+        form.note = "Consider meropenem";
+        form.noteWhen = "WHEN_R";
+        var rule = reportingRules.save(form, writer);
+        var request = new org.openelisglobal.microbiology.form.MicroReportingRulePreviewForm();
+        request.organismId = reference.organism().getId();
+        request.sampleTypeId = sampleTypeId;
+        request.readings = List.of(previewReading(drugB, "SUSCEPTIBLE"),
+                previewReading(reference.antibiotic().getId(), "SUSCEPTIBLE"));
+        var result = ast.previewReportingRules(request);
+        assertEquals(reference.panel().getName(), result.defaultPanelName);
+        var expert = result.rows.stream().filter(r -> drugB.equals(r.antibioticId)).findFirst().orElseThrow();
+        assertEquals("SUSCEPTIBLE", expert.measured);
+        assertEquals("RESISTANT", expert.interpretation);
+        assertEquals("Expert rule: " + reference.organism().getDisplayName() + ", Second agent always R",
+                expert.expertRule);
+        assertEquals(rule.getId(), expert.reportRuleId);
+        assertTrue(expert.reported);
+        assertEquals("Consider meropenem", expert.note);
+        var plain = result.rows.stream().filter(r -> reference.antibiotic().getId().equals(r.antibioticId)).findFirst()
+                .orElseThrow();
+        assertEquals("SUSCEPTIBLE", plain.interpretation);
+        assertNull(plain.expertRule);
+        assertNull(plain.reportRuleId);
+        assertTrue(plain.reported);
+        assertNull(plain.note);
+    }
+
+    @Test
+    public void previewIgnoresTheDefaultPanelForAnNtmOrganismAsRealRunsDo() {
+        reference.organism().setSusceptibilityProtocol("NTM");
+        organisms.update(reference.organism());
+        em.flush();
+        var result = ast.previewReportingRules(previewOf(thirdPanelDrug()));
+        assertNull(result.defaultPanelName);
+        assertEquals("ALWAYS", result.rows.get(0).reportBehavior);
+        assertTrue(result.rows.get(0).reported);
+    }
+
+    private String thirdPanelDrug() {
+        var drug = new MicroAntibiotic();
+        drug.setDisplayName("Third agent");
+        drug.setWhonetCode("C" + UUID.randomUUID().toString().substring(0, 7));
+        antibiotics.insert(drug);
+        var row = new MicroAstPanelAntibiotic();
+        row.setPanelId(reference.panel().getId());
+        row.setAntibioticId(drug.getId());
+        row.setDisplayOrder(3);
+        panelDrugs.insert(row);
+        em.flush();
+        return drug.getId();
+    }
+
+    private org.openelisglobal.microbiology.form.MicroReportingRulePreviewForm previewOf(String antibioticId) {
+        var request = new org.openelisglobal.microbiology.form.MicroReportingRulePreviewForm();
+        request.organismId = reference.organism().getId();
+        request.sampleTypeId = sampleTypeId;
+        request.readings = List.of(previewReading(antibioticId, "SUSCEPTIBLE"));
+        return request;
+    }
+
+    private org.openelisglobal.microbiology.form.MicroReportingRulePreviewForm.Reading previewReading(
+            String antibioticId, String interpretation) {
+        var reading = new org.openelisglobal.microbiology.form.MicroReportingRulePreviewForm.Reading();
+        reading.antibioticId = antibioticId;
+        reading.interpretation = interpretation;
+        return reading;
+    }
+
+    private org.openelisglobal.microbiology.form.MicroReportingRuleForm reportingRuleForm(String organismId,
+            String organismGroup, List<String> sampleTypeIds, String reportBehavior) {
+        var form = new org.openelisglobal.microbiology.form.MicroReportingRuleForm();
+        form.antibioticId = drugB;
+        form.organismId = organismId;
+        form.organismGroup = organismGroup;
+        form.sampleTypeIds = sampleTypeIds;
+        form.reportBehavior = reportBehavior;
+        return form;
+    }
+
+    private MicroReportingRule reportingRule(String organismId, String organismGroup, List<String> sampleTypeIds,
+            String reportBehavior) {
+        var saved = reportingRules.save(reportingRuleForm(organismId, organismGroup, sampleTypeIds, reportBehavior),
+                writer);
+        em.flush();
+        return saved;
+    }
+
+    private void groupOrganism(String group) {
+        reference.organism().getLabGroups().add(group);
+        organisms.update(reference.organism());
+        em.flush();
+    }
+
+    private MicroInterpretationRule alwaysResistantOn(String antibioticId, String organismGroup) {
+        var form = new org.openelisglobal.microbiology.form.MicroInterpretationRuleForm();
+        form.antibioticId = antibioticId;
+        form.organismGroup = organismGroup;
+        form.interpretation = "RESISTANT";
+        form.source = "EUCAST expected phenotypes";
+        var saved = interpretationRules.save(form, writer);
+        em.flush();
+        return saved;
+    }
+
+    private MicroReportingRule cascadeFor(String organismGroup) {
+        var form = reportingRuleForm(null, organismGroup, List.of(), "CASCADE");
+        form.cascadeCondition = "ANY_R CRO";
+        var saved = reportingRules.save(form, writer);
+        em.flush();
+        return saved;
+    }
+
+    private org.openelisglobal.microbiology.form.MicroReportingRulePreviewResultForm previewFor(String organismId) {
+        var request = new org.openelisglobal.microbiology.form.MicroReportingRulePreviewForm();
+        request.organismId = organismId;
+        request.sampleTypeId = sampleTypeId;
+        request.readings = List.of(previewReading(drugB, "SUSCEPTIBLE"),
+                previewReading(reference.antibiotic().getId(), "SUSCEPTIBLE"));
+        return ast.previewReportingRules(request);
+    }
+
+    private org.openelisglobal.microbiology.form.MicroReportingRulePreviewResultForm.Row row(
+            org.openelisglobal.microbiology.form.MicroReportingRulePreviewResultForm result, String antibioticId) {
+        return result.rows.stream().filter(r -> antibioticId.equals(r.antibioticId)).findFirst().orElseThrow();
+    }
+
+    @Test
+    public void aCaseWhoseOnlyAnalysisIsKeptInTheLabHasNothingToReport() {
+        var source = fixtures.createSampleWithSampleItem("M6");
+        var onlyInternal = new MicroCase();
+        onlyInternal.setSampleId(source.getSample().getId());
+        onlyInternal.setSampleItemId(source.getId());
+        onlyInternal.setLabUnitId(c.getLabUnitId());
+        onlyInternal.setCreatedBy(writer);
+        cases.insert(onlyInternal);
+        var analysis = fixtures.createAnalysis(source, fixtures.createCatalogTest());
+        var link = new MicroCaseAnalysis();
+        link.setCaseId(onlyInternal.getId());
+        link.setAnalysisId(analysis.getId());
+        link.setPlacement("INITIAL");
+        link.setCaseRole(MicroCaseRole.DIRECT);
+        em.persist(link);
+        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, analysis.getId()).setIsReportable("N");
+        em.flush();
+        em.clear();
+        assertFalse(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
+
+        em.find(org.openelisglobal.test.valueholder.Test.class, analysis.getTest().getId()).setInLabOnly(true);
+        em.flush();
+        em.clear();
+        assertTrue(readiness.getReadiness(onlyInternal.getId()).blockers.contains("REPORTABLE_WORK_REQUIRED"));
+    }
+
+    @Test
+    public void reidentifyingOutOfThePanelsGroupRetiresItsAssignment() {
+        var klebsiella = fixtures.createOrganism("Klebsiella " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        reidentify(klebsiella.getId());
+        assertEquals(List.of(reference.panel().getId()),
+                assignments.getAssignments(isolate).stream().map(MicroAstPanelAssignment::getPanelId).toList());
+
+        var staphylococcus = fixtures.createOrganism("Staphylococcus " + UUID.randomUUID(), "Staphylococci", null);
+        reidentify(staphylococcus.getId());
+        assertEquals(List.of(), assignments.getAssignments(isolate));
+    }
+
+    @Test
+    public void aDefaultAssignmentFollowsTheNewOrganismsDefaultEvenWithoutAPanelGroup() {
+        var groupless = panel(null);
+        var manual = panel(null);
+        reference.organism().setDefaultAstPanelId(groupless.getId());
+        organisms.update(reference.organism());
+        String id = isolate("ISO-G");
+        assignments.assign(id, manual.getId(), writer);
+        var klebsiella = fixtures.createOrganism("Klebsiella " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        reidentify(id, klebsiella.getId());
+        assertEquals(Set.of(reference.panel().getId(), manual.getId()), assignments.getAssignments(id).stream()
+                .map(MicroAstPanelAssignment::getPanelId).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    public void reconfirmingTheSameOrganismLeavesItsPanelsAlone() {
+        reference.organism().setDefaultAstPanelId(panel("Enterobacterales").getId());
+        organisms.update(reference.organism());
+        reidentify(reference.organism().getId());
+        assertEquals(List.of(reference.panel().getId()),
+                assignments.getAssignments(isolate).stream().map(MicroAstPanelAssignment::getPanelId).toList());
+    }
+
+    @Test
+    public void theWorkspaceNamesTheOrganismsCurrentDefaultPanel() {
+        var current = panel("Enterobacterales");
+        reference.organism().setDefaultAstPanelId(current.getId());
+        organisms.update(reference.organism());
+        em.flush();
+        em.clear();
+        var shown = workspace.get(c.getId(), writer).isolates.stream().filter(i -> i.id().equals(isolate)).findFirst()
+                .orElseThrow();
+        assertEquals(current.getId(), shown.defaultPanelId());
+        assertEquals(List.of(reference.panel().getId()),
+                shown.assignments().stream().map(MicroAstWorkspaceForm.Assignment::panelId).toList());
+    }
+
+    private MicroAstPanel panel(String organismGroup) {
+        var p = new MicroAstPanel();
+        p.setName("Panel " + UUID.randomUUID());
+        p.setOrganismGroup(organismGroup);
+        p.setPublishedAt(new Timestamp(System.currentTimeMillis()));
+        p.setPublishedBy(writer);
+        panels.insert(p);
+        return p;
+    }
+
+    @Test
+    public void aCancelledRunsAgentsCannotBeTickedForTheReport() {
+        var run = start(isolate);
+        cancel(run);
+        boolean before = agent(run, drugB).isReported();
+        assertEquals("AST_RUN_NOT_EDITABLE", assertThrows(MicroAstConflictException.class,
+                () -> ast.setReported(run.getId(), drugB, !before, validator)).getMessage());
+        assertEquals(before, agent(run, drugB).isReported());
+    }
+
+    @Test
+    public void aCancelledRunsReportTickChecksRightsBeforeTheRunsStatus() {
+        var run = start(isolate);
+        cancel(run);
+        assertThrows(AccessDeniedException.class, () -> ast.setReported(run.getId(), drugB, false, outsider));
+    }
+
+    @Test
+    public void aCancelledAnalyzerRunRefusesLateInstrumentResults() {
+        var vitek = new org.openelisglobal.analyzer.valueholder.Analyzer();
+        vitek.ensureFhirUuid();
+        vitek.setName("VITEK " + UUID.randomUUID());
+        vitek.setStatus(org.openelisglobal.analyzer.valueholder.Analyzer.AnalyzerStatus.SETUP);
+        vitek.setSysUserId("1");
+        String analyzerId = analyzers.insert(vitek);
+        var run = ast.startRun(new MicroAstRunSetupCommand(isolate, null, reference.standard().getId(), null,
+                MicroAstTechnique.VITEK_2, List.of(), null, true, analyzerId, "card-1"), writer);
+        cancel(run);
+        var late = new MicroAstAnalyzerResultBatch(run.getId(), "late-event", analyzerId, "card-1", null, null, null,
+                null, List.of(), null, true, null, null, List.of(),
+                List.of(new MicroAstAnalyzerReading(drugB, new BigDecimal("4"), "mg/L", null, null)));
+        assertEquals("AST_RUN_NOT_AWAITING_ANALYZER_RESULTS",
+                assertThrows(MicroAstConflictException.class, () -> ast.applyAnalyzerResults(late, writer))
+                        .getMessage());
+        em.flush();
+        em.clear();
+        assertEquals("CANCELLED", runs.get(run.getId()).orElseThrow().getStatus());
+        assertEquals(List.of(), ast.getReadingsForRun(run.getId()));
+    }
+
+    @Test
+    public void runsAndAssignmentsNameTheirPanelVersion() {
+        start(isolate);
+        em.flush();
+        em.clear();
+        var shown = workspace.get(c.getId(), writer).isolates.stream().filter(i -> i.id().equals(isolate)).findFirst()
+                .orElseThrow();
+        String expected = reference.panel().getName() + " v" + reference.panel().getVersionNumber();
+        assertEquals(List.of(expected),
+                shown.assignments().stream().map(MicroAstWorkspaceForm.Assignment::label).toList());
+        assertEquals(expected, shown.runs().getFirst().panelLabel);
+    }
+
+    @Test
+    public void aRunWithNoStoredPanelVersionIsNamedByItsPanelsVersion() {
+        var run = start(isolate);
+        em.flush();
+        em.createQuery("update MicroAstRun r set r.panelVersion = null where r.id = :id")
+                .setParameter("id", run.getId()).executeUpdate();
+        em.clear();
+        assertEquals(reference.panel().getName() + " v" + reference.panel().getVersionNumber(),
+                astResponses.toRunForm(runs.get(run.getId()).orElseThrow()).panelLabel);
+    }
+
+    private void cancel(MicroAstRun run) {
+        var cancel = new MicroAstWorkspaceForm.Action();
+        cancel.isolateId = isolate;
+        cancel.runId = run.getId();
+        cancel.action = "cancel";
+        cancel.reason = "Started on the wrong isolate";
+        workspace.act(c.getId(), cancel, writer, false);
+        em.flush();
     }
 }

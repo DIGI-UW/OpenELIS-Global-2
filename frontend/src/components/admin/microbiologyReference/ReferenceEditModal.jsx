@@ -13,6 +13,7 @@ import {
   TextInput,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { RequiredMarker } from "../../common/RequiredMarker";
 
 const emptyValue = (fields) =>
   fields.reduce(
@@ -37,6 +38,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
   const [draft, setDraft] = useState(initialValue);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [touched, setTouched] = useState(() => new Set());
   const mounted = useRef(true);
 
   useEffect(
@@ -46,8 +48,20 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
     [],
   );
 
-  const update = (key, next) =>
+  const required = (field) =>
+    typeof field.required === "function"
+      ? field.required(value || {})
+      : Boolean(field.required);
+
+  const missing = (field) =>
+    required(field) && !String(draft[field.key] ?? "").trim();
+
+  const touch = (key) => setTouched((current) => new Set(current).add(key));
+
+  const update = (key, next) => {
+    touch(key);
     setDraft((current) => ({ ...current, [key]: next }));
+  };
 
   const save = async () => {
     setSaving(true);
@@ -86,13 +100,29 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
         )}
         <div className="microbiology-admin__form">
           {fields.map((field) => {
-            const label = intl.formatMessage({ id: field.label });
+            const label = (
+              <>
+                {intl.formatMessage({ id: field.label })}
+                <RequiredMarker required={required(field)} />
+              </>
+            );
+            const validity =
+              touched.has(field.key) && missing(field)
+                ? {
+                    invalid: true,
+                    invalidText: intl.formatMessage({
+                      id: "error.field.required",
+                    }),
+                  }
+                : {};
             if (field.type === "dynamic-select") {
               return (
                 <Select
                   key={field.key}
                   id={`microbiology-${field.key}`}
                   labelText={label}
+                  {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   disabled={field.disabledOnEdit && !!draft.id}
                   onChange={(event) => update(field.key, event.target.value)}
@@ -118,6 +148,8 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   key={field.key}
                   id={`microbiology-${field.key}`}
                   labelText={label}
+                  {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   disabled={field.disabledOnEdit && !!draft.id}
                   onChange={(event) => update(field.key, event.target.value)}
@@ -139,6 +171,8 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   key={field.key}
                   id={`microbiology-${field.key}`}
                   labelText={label}
+                  {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   onChange={(event) => update(field.key, event.target.value)}
                 />
@@ -150,6 +184,8 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   key={field.key}
                   id={`microbiology-${field.key}`}
                   label={label}
+                  {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] ?? ""}
                   min={field.min}
                   max={field.max}
@@ -178,8 +214,10 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                 key={field.key}
                 id={`microbiology-${field.key}`}
                 labelText={label}
+                {...validity}
+                onBlur={() => touch(field.key)}
                 value={draft[field.key] || ""}
-                required={field.required}
+                required={required(field)}
                 disabled={field.disabledOnEdit && !!draft.id}
                 onChange={(event) => update(field.key, event.target.value)}
               />
@@ -192,7 +230,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
         secondaryButtonText={intl.formatMessage({ id: "button.cancel" })}
         onRequestSubmit={save}
         onRequestClose={onClose}
-        primaryButtonDisabled={saving}
+        primaryButtonDisabled={saving || fields.some(missing)}
       />
     </>
   );
