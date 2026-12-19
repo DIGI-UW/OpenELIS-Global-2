@@ -55,16 +55,29 @@ const tube = (sampleItemId, overrides = {}) => ({
   ...overrides,
 });
 
-const renderSection = () =>
+const renderSection = (
+  notifications = { addNotification: vi.fn(), setNotificationVisible: vi.fn() },
+) =>
   render(
     <IntlProvider locale="en" messages={messages}>
-      <NotificationContext.Provider
-        value={{ addNotification: vi.fn(), setNotificationVisible: vi.fn() }}
-      >
+      <NotificationContext.Provider value={notifications}>
         <OrderReferOutSection />
       </NotificationContext.Provider>
     </IntlProvider>,
   );
+
+const editRowReason = async (reasonId) => {
+  await userEvent.click(
+    screen.getByRole("button", { name: /Options|Actions/ }),
+  );
+  await userEvent.click(await screen.findByText("Edit"));
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: reasonId },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save Referral" }));
+  await waitFor(() => expect(orderContext.setSamples).toHaveBeenCalled());
+  return orderContext.setSamples.mock.calls[0][0];
+};
 
 const pickLab = async (name) => {
   const combo = screen.getByRole("combobox", { name: "Reference lab" });
@@ -259,5 +272,223 @@ describe("OrderReferOutSection", () => {
     const [url, body] = postToOpenElisServerJsonResponse.mock.calls[0];
     expect(url).toBe("/rest/referrals/41/dispatch-subcontract");
     expect(JSON.parse(body).handoffDatetime).toBe("");
+  });
+
+  /**
+   * A tube referred with several tests holds one referral per test. Dispatch
+   * sends each of them, so none is left behind as a draft the row no longer
+   * offers to dispatch (OGC-1750).
+   */
+  test("dispatches every draft referral of a tube referred with several tests", async () => {
+    const accepted = (_url, _body, done) =>
+      done({ referralStatus: "REQUESTED" });
+    postToOpenElisServerJsonResponse
+      .mockImplementationOnce(accepted)
+      .mockImplementationOnce(accepted);
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          { referralId: "41", referredInstituteId: "9000102" },
+          { referralId: "42", referredInstituteId: "9000102" },
+        ].map((item) => ({ ...item, referralStatus: "DRAFT" })),
+      }),
+    ];
+    renderSection();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Options|Actions/ }),
+    );
+    await userEvent.click(await screen.findByText("Dispatch"));
+
+    await waitFor(() => expect(orderContext.loadOrder).toHaveBeenCalled());
+    expect(
+      postToOpenElisServerJsonResponse.mock.calls.map(([url]) => url),
+    ).toEqual([
+      "/rest/referrals/41/dispatch-subcontract",
+      "/rest/referrals/42/dispatch-subcontract",
+    ]);
+    expect(orderContext.loadOrder).toHaveBeenCalledTimes(1);
+  });
+
+  test("a tube with one referral still a draft reads Draft and dispatches only that one", async () => {
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          {
+            referralId: "19",
+            referredInstituteId: "9000102",
+            referralStatus: "REQUESTED",
+          },
+          {
+            referralId: "20",
+            referredInstituteId: "9000102",
+            referralStatus: "DRAFT",
+          },
+        ],
+      }),
+    ];
+    renderSection();
+
+    const row = screen
+      .getAllByRole("row")
+      .find((r) => within(r).queryByText("DEV0126000000000099-1"));
+    expect(within(row).getByText("Draft")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: /Options|Actions/ }),
+    );
+    await userEvent.click(await screen.findByText("Dispatch"));
+
+    await waitFor(() =>
+      expect(postToOpenElisServerJsonResponse).toHaveBeenCalled(),
+    );
+    expect(
+      postToOpenElisServerJsonResponse.mock.calls.map(([url]) => url),
+    ).toEqual(["/rest/referrals/20/dispatch-subcontract"]);
+  });
+
+  /**
+   * The row of a tube holding a dispatched referral and a draft shows the
+   * draft, so Edit changes the draft and leaves the dispatched one as it was
+   * sent (OGC-1750 review).
+   */
+  test("Edit on a tube with a dispatched referral and a draft changes only the draft", async () => {
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          {
+            referralId: "52",
+            referredInstituteId: "9000102",
+            referralReasonId: "2",
+            referralStatus: "REQUESTED",
+          },
+          {
+            referralId: "53",
+            referredInstituteId: "9000102",
+            referralReasonId: "2",
+            referralStatus: "DRAFT",
+          },
+        ],
+      }),
+    ];
+    renderSection();
+
+    const staged = await editRowReason("1");
+
+    expect(staged[0].referralItems).toHaveLength(2);
+    expect(staged[0].referralItems[0]).toEqual(
+      orderContext.samples[0].referralItems[0],
+    );
+    expect(staged[0].referralItems[1]).toMatchObject({
+      referralId: "53",
+      referralReasonId: "1",
+      referralStatus: "DRAFT",
+      pendingSave: true,
+    });
+  });
+
+  test("Edit changes every draft of the tube sent to the row's laboratory, and no other", async () => {
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          { referralId: "41", referredInstituteId: "9000102" },
+          { referralId: "42", referredInstituteId: "9000102" },
+          { referralId: "43", referredInstituteId: "9000101" },
+        ].map((item) => ({
+          ...item,
+          referralReasonId: "2",
+          referralStatus: "DRAFT",
+        })),
+      }),
+    ];
+    renderSection();
+
+    const staged = await editRowReason("1");
+
+    expect(
+      staged[0].referralItems.map((item) => [
+        item.referralId,
+        item.referralReasonId,
+        Boolean(item.pendingSave),
+      ]),
+    ).toEqual([
+      ["41", "1", true],
+      ["42", "1", true],
+      ["43", "2", false],
+    ]);
+  });
+
+  test("a tube whose first referral was cancelled shows and edits the one still open", async () => {
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          {
+            referralId: "65",
+            referredInstituteId: "9000101",
+            referralReasonId: "2",
+            referralStatus: "CANCELLED",
+          },
+          {
+            referralId: "66",
+            referredInstituteId: "9000102",
+            referralReasonId: "2",
+            referralStatus: "REQUESTED",
+          },
+        ],
+      }),
+    ];
+    renderSection();
+
+    const row = screen
+      .getAllByRole("row")
+      .find((r) => within(r).queryByText("DEV0126000000000099-1"));
+    expect(within(row).getByText("Central Reference Lab")).toBeInTheDocument();
+    expect(within(row).getByText("Requested")).toBeInTheDocument();
+
+    const staged = await editRowReason("1");
+
+    expect(staged[0].referralItems[0]).toEqual(
+      orderContext.samples[0].referralItems[0],
+    );
+    expect(staged[0].referralItems[1]).toMatchObject({
+      referralId: "66",
+      referralReasonId: "1",
+      pendingSave: true,
+    });
+  });
+
+  test("a Dispatch that sends some drafts and is refused for one says how many were sent", async () => {
+    postToOpenElisServerJsonResponse
+      .mockImplementationOnce((_url, _body, done) =>
+        done({ referralStatus: "REQUESTED" }),
+      )
+      .mockImplementationOnce((_url, _body, done) =>
+        done({ error: "The reference laboratory is inactive." }),
+      );
+    orderContext.samples = [
+      tube("501", {
+        referralItems: [
+          { referralId: "52", referredInstituteId: "9000102" },
+          { referralId: "53", referredInstituteId: "9000102" },
+        ].map((item) => ({ ...item, referralStatus: "DRAFT" })),
+      }),
+    ];
+    const notifications = {
+      addNotification: vi.fn(),
+      setNotificationVisible: vi.fn(),
+    };
+    renderSection(notifications);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /Options|Actions/ }),
+    );
+    await userEvent.click(await screen.findByText("Dispatch"));
+
+    await waitFor(() => expect(orderContext.loadOrder).toHaveBeenCalled());
+    expect(notifications.addNotification).toHaveBeenCalledTimes(1);
+    const [notice] = notifications.addNotification.mock.calls[0];
+    expect(notice.kind).toBe("error");
+    expect(notice.message).toBe(
+      "Dispatched 1 of 2 referrals of this sample. Not dispatched: The reference laboratory is inactive.",
+    );
   });
 });

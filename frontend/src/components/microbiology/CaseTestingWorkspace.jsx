@@ -673,7 +673,7 @@ export default function CaseTestingWorkspace({
                           size="sm"
                           kind="ghost"
                           meaning="VALIDATED_AND_RELEASED"
-                          recordType="VALIDATION_BATCH"
+                          recordType="VALIDATION"
                           recordId={Number(test.analysisId)}
                           context={t("microbiology.testing.validateContext", {
                             test: test.testName,
