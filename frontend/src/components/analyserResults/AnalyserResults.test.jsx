@@ -1240,6 +1240,47 @@ describe("AnalyserResults", () => {
       ).toHaveLength(1);
     });
 
+    it("OGC-1793: names the part that heads a test whose main reading is held", async () => {
+      const heldReading = {
+        ...viralLoad,
+        id: "7010",
+        testId: undefined,
+        testName: "HIV-1_VL 2 2 2",
+        rawTestCode: "HIV-1_VL 2 2 2",
+        rawResultValue: "144.66",
+        units: "copies/mL",
+        importIssueReason: "test_mapping_not_ready",
+        readOnly: true,
+      };
+      renderResults([
+        heldReading,
+        part("7011", "HIV-1 RNA (log10 copies/mL)", "2.16", {
+          testName: "HIV-1_VL 2 2 2",
+          units: "copies/mL",
+        }),
+        part("7012", "HIV-1 Ct", "36.1", { testName: "HIV-1_VL 2 2 2" }),
+      ]);
+
+      const row = await screen.findByTestId("result-row-7011");
+      expect(
+        within(row).getByText("HIV-1 RNA (log10 copies/mL)", {
+          selector: "[data-testid=sampleInfo] > span",
+        }),
+      ).toBeInTheDocument();
+      expect(within(row).getByText("HIV-1 Ct")).toBeInTheDocument();
+    });
+
+    it("names no part on a test's row that its main reading heads", async () => {
+      renderResults([viralLoad, part("7002", "Log viral load", "3.00")]);
+
+      const row = await screen.findByTestId("result-row-7001");
+      expect(
+        within(row).queryByText("Log viral load", {
+          selector: "[data-testid=sampleInfo] > span",
+        }),
+      ).not.toBeInTheDocument();
+    });
+
     it("keeps a held part beneath its test, marked as held", async () => {
       renderResults([
         viralLoad,
