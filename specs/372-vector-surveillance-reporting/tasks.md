@@ -36,7 +36,7 @@ graph LR
 - [X] T004 [P] [M1] Unit test: classical MIR = positive pools ÷ Σ specimen quantity ×1000 (+ zero-guard + empty-scope), inversion-guarded — `VectorSurveillanceServiceTest.java` (Red→Green: 3/3 pass)
 - [ ] T005 [P] [M1] Unit test: deconvolution-aware infection rate + `positiveResolutionPct` (COMPLETE pools use exact counts; fallback otherwise) in `VectorSurveillanceServiceTest.java`
 - [ ] T006 [P] [M1] Unit test: QC exclusion — adding a QC sample leaves MIR/positivity/density unchanged (SC-005) in `VectorSurveillanceServiceTest.java`
-- [ ] T007 [M1] Integration test: `GET /rest/reports/vector-surveillance/indices` returns correct DTO for a seeded dataset AND **auth-before-logic** (no `VectorSurveillanceDashboard` permission → blocked, SC-007) in `src/test/java/org/openelisglobal/reports/vectorsurveillance/VectorSurveillanceRestControllerIntegrationTest.java` (extends `BaseWebContextSensitiveTest`)
+- [X] T007 [M1] Integration test: `GET /rest/reports/vector-surveillance/indices` returns correct DTO for a seeded dataset AND **auth-before-logic** (no `VectorSurveillanceDashboard` permission → blocked, SC-007) in `src/test/java/org/openelisglobal/reports/vectorsurveillance/VectorSurveillanceRestControllerIntegrationTest.java` (extends `BaseWebContextSensitiveTest`)
 - [X] T007a [M1] **Positivity-inversion integration test** (`VectorSurveillancePositivityIntegrationTest`, `BaseWebContextSensitiveTest`): seed a confirmed-NEGATIVE pool (decon COMPLETE, significance=NEGATIVE) + POSITIVE pools; assert the negative pool is NOT counted positive (inversion guard — fails on the old `deconvolutionStatus` proxy), per-pathogen grouping, deconvolution-aware count, sporozoite (LOINC; Plasmodium-PCR not counted), degradation, site filter (8/8 green)
 
 ### Implementation
@@ -93,7 +93,7 @@ graph LR
 - [ ] T027 [P] [M3] ORM validation test: `ManualEntryFieldMap` + `ManualEntrySubmissionAudit` build the `SessionFactory` (no DB, <5s) in `src/test/java/org/openelisglobal/reports/vectorsurveillance/manualentry/ManualEntryOrmValidationTest.java`
 - [ ] T028 [P] [M3] Service test: field-map order/visibility drives `ManualEntryViewDTO`; the **computed sporozoite value** is shown with a low-resolution caveat (`gated=true`) when `positiveResolutionPct < 95` (US4-3 — value shown, not withheld) in `manualentry/ManualEntryViewServiceTest.java`
 - [ ] T029 [P] [M3] Integration test: `mark submitted` writes an immutable audit row with `snapshot_json`; re-submit creates a **distinct** 2nd row (FR-008) in `manualentry/ManualEntrySubmissionServiceIntegrationTest.java` (`BaseWebContextSensitiveTest`)
-- [ ] T030 [M3] Integration test: `/manual-entry/submit` requires `VectorManualEntryHelper`; `/admin/vector/manual-entry-fields` requires `VectorManualEntryFieldMap` (SC-007) in `manualentry/ManualEntryRestControllerIntegrationTest.java`
+- [X] T030 [M3] Integration test: `/manual-entry/submit` requires `VectorManualEntryHelper`; `/admin/vector/manual-entry-fields` requires `VectorManualEntryFieldMap` (SC-007) in `manualentry/ManualEntryRestControllerIntegrationTest.java`
 - [ ] T031 [P] [M3] vitest: helper renders tiles in field-map order with per-tile copy + mark-week-submitted POSTs snapshot; admin page reorders/hides/relabels — in `frontend/src/components/reports/vectorSurveillance/ManualEntryHelper.test.jsx`
 - [ ] T032 [M3] Playwright E2E (`/write-playwright-test`): helper submit → audit row; admin field-map change reflected in helper, in `frontend/playwright/tests/demo/.../vector-manual-entry.spec.ts`
 
