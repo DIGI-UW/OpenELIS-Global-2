@@ -1404,6 +1404,11 @@ const AnalyserResults = (props) => {
         <div className="analyzerResults__rowMain">
           <div className="analyzerResults__rowTest" data-testid="sampleInfo">
             <span className="analyzerResults__testName">{row.testName}</span>
+            {row.componentLabel && (
+              <span className="analyzerResults__partLabel">
+                {row.componentLabel}
+              </span>
+            )}
             {instrumentCode(row) !== row.testName ||
             row.importIssueReason ||
             (!group.uniformState && row.placement) ||
