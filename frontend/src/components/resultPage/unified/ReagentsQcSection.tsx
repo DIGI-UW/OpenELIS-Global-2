@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Button, Select, SelectItem, Tag, TextInput } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ReferenceSection from "./ReferenceSection";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import RowRunSummary from "./runs/RowRunSummary";
 import type { WaitingRun } from "./runs/WaitingTag";
 import {
@@ -117,16 +118,6 @@ const OUTCOME_OPTIONS: Record<
   ],
 };
 
-const lotExpiry = (value?: string | number): string => {
-  if (value === undefined || value === null || value === "") {
-    return "";
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? String(value)
-    : date.toLocaleDateString();
-};
-
 const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
   testId,
   analysisId,
@@ -145,6 +136,7 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
   onRowHoldChange,
 }) => {
   const intl = useIntl();
+  const { formatDay } = useSiteDateFormat();
   const [rowRunId, setRowRunId] = useState<number | null>(runId ?? null);
   useEffect(() => setRowRunId(runId ?? null), [runId]);
   const [rowRunOpen, setRowRunOpen] = useState(Boolean(runOfOneOpen));
@@ -508,10 +500,10 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
                           </Tag>
                         )}
                         <span className="unifiedHistoryFootnote">
-                          {lotExpiry(lot.expirationDate) && (
+                          {formatDay(lot.expirationDate) && (
                             <FormattedMessage
                               id="label.results.reagents.expires"
-                              values={{ 0: lotExpiry(lot.expirationDate) }}
+                              values={{ 0: formatDay(lot.expirationDate) }}
                             />
                           )}{" "}
                           <FormattedMessage

@@ -24,6 +24,41 @@ import { NotificationKinds } from "../../../common/CustomNotification";
 import { postToOpenElisServerJsonResponse } from "../../../utils/Utils";
 import ReferralStatusTag from "./referralStatusTag";
 import OrderReferOutForm from "./OrderReferOutForm";
+import { isOpenReferral } from "../referralState";
+
+/**
+ * The tube's saved referrals not yet dispatched. The row shows the first of
+ * them, so a tube still holding one reads Draft and keeps offering Dispatch.
+ */
+const savedDrafts = (sample) =>
+  (sample.referralItems || []).filter(
+    (referral) => referral.referralId && referral.referralStatus === "DRAFT",
+  );
+
+/**
+ * The referral a tube's row shows: its first saved draft, else its first open
+ * referral, so a cancelled or rejected one does not hide one still in progress,
+ * else its first.
+ */
+const shownReferral = (sample) =>
+  savedDrafts(sample)[0] ||
+  (sample.referralItems || []).find(isOpenReferral) ||
+  sample.referralItems?.[0] ||
+  null;
+
+/**
+ * Whether an edit made on the row applies to this referral of the tube. A tube
+ * referred as a whole holds one referral per test, in the same state and to
+ * the same laboratory as the one the row shows, and those change together. A
+ * referral already dispatched while the row shows a draft, or one sent to
+ * another laboratory, is left as it is (OGC-1750).
+ */
+const editedWithRow = (shown, referral) =>
+  referral === shown ||
+  (Boolean(shown.referralId) &&
+    Boolean(referral.referralId) &&
+    referral.referralStatus === shown.referralStatus &&
+    referral.referredInstituteId === shown.referredInstituteId);
 
 const OrderReferOutSection = () => {
   const intl = useIntl();
@@ -41,18 +76,29 @@ const OrderReferOutSection = () => {
 
   const closeForm = () => setExpandedSampleId(null);
 
-  // A referral entered here is staged on its sample and saved with the step's
-  // Save, as one transaction with everything else on the step (FR-A5, FR-E5).
-  const stageReferral = (sample, formValues) => ({
-    ...sample,
-    referralItems: [
-      {
-        ...(sample.referralItems?.[0] || {}),
-        ...formValues,
-        pendingSave: true,
-      },
-    ],
-  });
+  /**
+   * A referral entered here is staged on its sample and saved with the step's
+   * Save, as one transaction with everything else on the step (FR-A5, FR-E5).
+   * An edit goes to the referrals the row stands for and keeps the tube's
+   * other referrals as they are, so none of them is dropped or overwritten.
+   */
+  const stageReferral = (sample, formValues) => {
+    const shown = shownReferral(sample);
+    if (!shown) {
+      return {
+        ...sample,
+        referralItems: [{ ...formValues, pendingSave: true }],
+      };
+    }
+    return {
+      ...sample,
+      referralItems: sample.referralItems.map((referral) =>
+        editedWithRow(shown, referral)
+          ? { ...referral, ...formValues, pendingSave: true }
+          : referral,
+      ),
+    };
+  };
 
   const notifyStaged = (count) => {
     addNotification({
@@ -88,9 +134,28 @@ const OrderReferOutSection = () => {
     setBulkOpen(false);
   };
 
-  const handleDispatch = (sample) => {
-    const referral = sample.referralItems?.[0];
-    if (!referral?.referralId) {
+  const dispatchReferral = (referral) =>
+    new Promise((resolve) =>
+      postToOpenElisServerJsonResponse(
+        `/rest/referrals/${encodeURIComponent(referral.referralId)}/dispatch-subcontract`,
+        JSON.stringify({
+          handoffDatetime: referral.handoffDatetime || "",
+          notes: referral.subcontractNotes || "",
+        }),
+        resolve,
+      ),
+    );
+
+  /**
+   * A tube referred with several tests holds one referral per test, and the
+   * tube is dispatched as a whole: each of its draft referrals is sent, one
+   * after the other, so none is left a draft the row no longer offers to
+   * dispatch (OGC-1750). The order is reloaded once any was sent, so the row
+   * shows what was stored even when one was refused.
+   */
+  const handleDispatch = async (sample) => {
+    const drafts = savedDrafts(sample);
+    if (!drafts.length) {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -103,42 +168,47 @@ const OrderReferOutSection = () => {
       return;
     }
     setSavingSampleId(sample.sampleItemId);
-    postToOpenElisServerJsonResponse(
-      `/rest/referrals/${encodeURIComponent(referral.referralId)}/dispatch-subcontract`,
-      JSON.stringify({
-        handoffDatetime: referral.handoffDatetime || "",
-        notes: referral.subcontractNotes || "",
-      }),
-      (response) => {
-        setSavingSampleId(null);
-        if (response && !response.error) {
-          addNotification({
-            kind: NotificationKinds.success,
-            title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({
-              id: "label.referOut.dispatch.success",
-              defaultMessage: "Referral dispatched.",
-            }),
-          });
-          setNotificationVisible(true);
-          if (labNumber) {
-            loadOrder(labNumber, false);
-          }
-        } else {
-          addNotification({
-            kind: NotificationKinds.error,
-            title: intl.formatMessage({ id: "notification.title" }),
-            message:
-              response?.error ||
-              intl.formatMessage({
-                id: "label.referOut.dispatch.error",
-                defaultMessage: "Failed to dispatch referral.",
-              }),
-          });
-          setNotificationVisible(true);
-        }
-      },
-    );
+    let failure = null;
+    let sent = 0;
+    for (const referral of drafts) {
+      const response = await dispatchReferral(referral);
+      if (response && !response.error) {
+        sent += 1;
+      } else {
+        failure = failure || response || {};
+      }
+    }
+    setSavingSampleId(null);
+    const refusal =
+      failure &&
+      (failure.error ||
+        intl.formatMessage({
+          id: "label.referOut.dispatch.error",
+          defaultMessage: "Failed to dispatch referral.",
+        }));
+    addNotification({
+      kind: failure ? NotificationKinds.error : NotificationKinds.success,
+      title: intl.formatMessage({ id: "notification.title" }),
+      message: !failure
+        ? intl.formatMessage({
+            id: "label.referOut.dispatch.success",
+            defaultMessage: "Referral dispatched.",
+          })
+        : sent
+          ? intl.formatMessage(
+              {
+                id: "label.referOut.dispatch.partial",
+                defaultMessage:
+                  "Dispatched {sent} of {total} referrals of this sample. Not dispatched: {error}",
+              },
+              { sent, total: drafts.length, error: refusal },
+            )
+          : refusal,
+    });
+    setNotificationVisible(true);
+    if (sent && labNumber) {
+      loadOrder(labNumber, false);
+    }
   };
 
   const rows = samples
@@ -150,7 +220,7 @@ const OrderReferOutSection = () => {
       sampleId: `${labNumber || ""}-${index + 1}`,
       sampleType: sample.sampleTypeName || sample.name || "---",
       tests: sample.tests || [],
-      referral: sample.referralItems?.[0] || null,
+      referral: shownReferral(sample),
     }));
 
   const headers = [
@@ -309,7 +379,10 @@ const OrderReferOutSection = () => {
             <TableBody>
               {dtRows.map((row) => {
                 const data = rows.find((r) => r.id === row.id);
-                const referral = data?.referral;
+                if (!data) {
+                  return null;
+                }
+                const referral = data.referral;
                 const isExpanded = expandedSampleId === row.id;
                 const isSaving = savingSampleId === row.id;
                 return (

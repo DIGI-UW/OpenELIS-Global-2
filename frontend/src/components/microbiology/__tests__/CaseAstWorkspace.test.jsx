@@ -27,6 +27,7 @@ const astActionFormFields = [
   "antibioticId",
   "interpretation",
   "reason",
+  "note",
   "analyzerCardId",
   "analyzerInstrumentId",
   "clinicalContext",
@@ -96,7 +97,7 @@ it("expands an override-reason phrase and records the expanded reason", async ()
     await screen.findByRole("button", { name: t("action.select") }),
   );
   const modal = screen.getByRole("dialog");
-  const field = within(modal).getByLabelText(t("reason"));
+  const field = within(modal).getByLabelText(t("reason"), { exact: false });
   await typePhraseCode(field);
 
   expect(field).toHaveValue("Seen Phrase for MICROBIOLOGY_OVERRIDE_REASON ");
@@ -133,9 +134,12 @@ it("starts a manual override with no interpretation chosen", async () => {
   });
   expect(interpretation).toHaveValue("");
   expect(save).toBeDisabled();
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Repeat confirmed resistance" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Repeat confirmed resistance" },
+    },
+  );
   expect(save).toBeDisabled();
   fireEvent.change(interpretation, { target: { value: "RESISTANT" } });
   expect(save).toBeEnabled();
@@ -150,6 +154,84 @@ it("starts a manual override with no interpretation chosen", async () => {
       true,
     ),
   );
+});
+it.each(["IN_PROGRESS", "REVIEWED"])(
+  "does not offer a panel that already has a %s run on the isolate",
+  async (status) => {
+    const data = workspace(status);
+    data.isolates[0].defaultPanelId = "p1";
+    data.isolates[0].panels = [
+      { id: "p1", label: "Gram-negative v1" },
+      { id: "p2", label: "Urine v1" },
+    ];
+    data.isolates[0].runs[0].panelId = "p1";
+    show(data);
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("action.start") }),
+    );
+    const panel = within(screen.getByRole("dialog")).getByLabelText(
+      new RegExp(`^${t("panel")}`),
+    );
+    expect(panel).toHaveValue("");
+    expect(
+      within(panel).getByRole("option", { name: /Gram-negative/ }),
+    ).toBeDisabled();
+    expect(
+      within(panel).getByRole("option", { name: "Urine v1" }),
+    ).toBeEnabled();
+  },
+);
+it("starts a run with no technique chosen and keeps Save off until one is", async () => {
+  const { modal, indication, save } = await startDialog(
+    "ORGANISM_DEFAULT",
+    undefined,
+    "",
+  );
+  fireEvent.change(indication, { target: { value: "NON_MENINGITIS" } });
+  const technique = within(modal).getByLabelText(t("technique"), {
+    exact: false,
+  });
+  expect(technique).toHaveValue("");
+  expect(technique).toHaveAttribute("aria-required", "true");
+  expect(save).toBeDisabled();
+  fireEvent.change(technique, { target: { value: "DISK_DIFFUSION" } });
+  expect(save).toBeEnabled();
+});
+it("asks for no panel adjustment reason before a panel is chosen", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].defaultPanelId = "p1";
+  data.isolates[0].panels = [
+    { id: "p1", label: "Gram-negative v1" },
+    { id: "p2", label: "Urine v1" },
+  ];
+  data.isolates[0].runs[0].panelId = "p1";
+  show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.start") }),
+  );
+  const modal = screen.getByRole("dialog");
+  const reason = messages["microbiology.ast.panelAdjustmentReason"];
+  expect(
+    within(modal).queryByLabelText(reason, { exact: false }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(within(modal).getByLabelText(new RegExp(`^${t("panel")}`)), {
+    target: { value: "p2" },
+  });
+  expect(
+    within(modal).getByLabelText(reason, { exact: false }),
+  ).toBeInTheDocument();
+});
+it("marks an override's reason as required", async () => {
+  show(workspace("IN_PROGRESS"));
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: t("action.override") }))[0],
+  );
+  const modal = screen.getByRole("dialog");
+  const reason = modal.querySelector("#ast-reason");
+  expect(reason).toHaveAttribute("aria-required", "true");
+  expect(
+    modal.querySelector('label[for="ast-reason"] .requiredlabel'),
+  ).not.toBeNull();
 });
 it("each AST run shows its Run QC", async () => {
   const service = {
@@ -189,9 +271,12 @@ it("selects only the requested validated drug with a recorded reason", async () 
     exact: true,
   });
   expect(save).toBeDisabled();
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Confirmed on repeat" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Confirmed on repeat" },
+    },
+  );
   fireEvent.click(save);
   await waitFor(() =>
     expect(service.astAction).toHaveBeenCalledWith(
@@ -263,9 +348,12 @@ it("requires and submits a replacement card when invalidating an instrument run"
     await screen.findByRole("button", { name: t("action.invalidate") }),
   );
   const modal = screen.getByRole("dialog");
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Failed QC" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Failed QC" },
+    },
+  );
   const save = within(modal).getByRole("button", {
     name: t("save"),
     exact: true,
@@ -459,6 +547,30 @@ it("explains a validation blocker and clears it when another action opens", asyn
   expect(screen.queryByText(message)).not.toBeInTheDocument();
 });
 
+it("keeps Save off on a retest of a run with a legacy unspecified technique until one is chosen", async () => {
+  const data = workspace();
+  data.isolates[0].runs[0].technique = "LEGACY_UNSPECIFIED_MIC";
+  show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.retest") }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    { target: { value: "Fresh inoculum" } },
+  );
+  const save = within(modal).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  expect(save).toBeDisabled();
+  fireEvent.change(
+    within(modal).getByLabelText(t("technique"), { exact: false }),
+    { target: { value: "DISK_DIFFUSION" } },
+  );
+  expect(save).toBeEnabled();
+});
+
 it("repeats a chosen antibiotic without silently ordering the whole panel", async () => {
   const service = show(workspace());
   fireEvent.click(
@@ -469,9 +581,12 @@ it("repeats a chosen antibiotic without silently ordering the whole panel", asyn
     within(modal).getByLabelText(messages["microbiology.ast.attemptScope"]),
     { target: { value: "b" } },
   );
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Confirm the discordant agent" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Confirm the discordant agent" },
+    },
+  );
   fireEvent.click(
     within(modal).getByRole("button", { name: t("save"), exact: true }),
   );
@@ -654,9 +769,12 @@ it.each([
       within(dialog).getByLabelText(messages["microbiology.ast.attemptType"]),
       { target: { value: "retest" } },
     );
-    fireEvent.change(within(dialog).getByLabelText(t("reason")), {
-      target: { value: "Confirm susceptibility" },
-    });
+    fireEvent.change(
+      within(dialog).getByLabelText(t("reason"), { exact: false }),
+      {
+        target: { value: "Confirm susceptibility" },
+      },
+    );
     fireEvent.click(
       within(dialog).getByRole("button", { name: t("save"), exact: true }),
     );
@@ -729,7 +847,11 @@ it.each([
   },
 );
 
-const startDialog = async (provenance = "ORGANISM_DEFAULT", runs) => {
+const startDialog = async (
+  provenance = "ORGANISM_DEFAULT",
+  runs,
+  technique = "BROTH_MICRODILUTION",
+) => {
   const data = workspace("IN_PROGRESS");
   if (provenance === "ORGANISM_DEFAULT")
     data.isolates[0].defaultPanelId = "panel";
@@ -741,6 +863,10 @@ const startDialog = async (provenance = "ORGANISM_DEFAULT", runs) => {
     await screen.findByRole("button", { name: t("action.start") }),
   );
   const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("technique"), { exact: false }),
+    { target: { value: technique } },
+  );
   return {
     service,
     modal,
@@ -753,7 +879,12 @@ const startDialog = async (provenance = "ORGANISM_DEFAULT", runs) => {
 
 it("marks the panel, breakpoint standard and indication as required to start a run", async () => {
   const { modal } = await startDialog();
-  const required = ["ast-clinical-context", "ast-panel", "ast-standard"];
+  const required = [
+    "ast-clinical-context",
+    "ast-panel",
+    "ast-technique",
+    "ast-standard",
+  ];
   expect(
     Array.from(modal.querySelectorAll(".requiredlabel"), (marker) =>
       marker.closest("label").getAttribute("for"),
@@ -835,6 +966,7 @@ it("asks for a panel adjustment reason only when the run does not use the organi
   fireEvent.change(
     within(modal).getByLabelText(
       messages["microbiology.ast.panelAdjustmentReason"],
+      { exact: false },
     ),
     { target: { value: "No default panel configured for this organism" } },
   );
@@ -863,11 +995,15 @@ it("starts from the organism's current default panel, not an older default assig
   const reason = messages["microbiology.ast.panelAdjustmentReason"];
   const panel = within(modal).getByLabelText(new RegExp(`^${t("panel")}`));
   expect(panel).toHaveValue("current");
-  expect(within(modal).queryByLabelText(reason)).not.toBeInTheDocument();
+  expect(
+    within(modal).queryByLabelText(reason, { exact: false }),
+  ).not.toBeInTheDocument();
   fireEvent.change(panel, {
     target: { value: "older" },
   });
-  expect(within(modal).getByLabelText(reason)).toBeInTheDocument();
+  expect(
+    within(modal).getByLabelText(reason, { exact: false }),
+  ).toBeInTheDocument();
 });
 
 it.each([
@@ -889,6 +1025,10 @@ it.each([
   fireEvent.change(
     within(modal).getByLabelText(t("clinicalContext"), { exact: false }),
     { target: { value: "NON_MENINGITIS" } },
+  );
+  fireEvent.change(
+    within(modal).getByLabelText(t("technique"), { exact: false }),
+    { target: { value: "BROTH_MICRODILUTION" } },
   );
   fireEvent.click(
     within(modal).getByRole("button", { name: t("save"), exact: true }),
@@ -929,9 +1069,12 @@ const resolveDiscordance = async (service) => {
     await screen.findByRole("button", { name: t("action.resolve") }),
   );
   const modal = screen.getByRole("dialog");
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Reference laboratory confirmed resistance" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Reference laboratory confirmed resistance" },
+    },
+  );
   const save = within(modal).getByRole("button", {
     name: t("save"),
     exact: true,
@@ -984,9 +1127,12 @@ it("cancels a run started by mistake with a recorded reason", async () => {
     name: t("action.cancel"),
   });
   expect(cancelRun).toBeDisabled();
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Started on the wrong isolate" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Started on the wrong isolate" },
+    },
+  );
   fireEvent.click(cancelRun);
   await waitFor(() =>
     expect(service.astAction).toHaveBeenCalledWith(
@@ -1013,9 +1159,12 @@ it("explains a run that can no longer be cancelled", async () => {
     await screen.findByRole("button", { name: t("action.cancel") }),
   );
   const modal = screen.getByRole("dialog");
-  fireEvent.change(within(modal).getByLabelText(t("reason")), {
-    target: { value: "Started on the wrong isolate" },
-  });
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "Started on the wrong isolate" },
+    },
+  );
   fireEvent.click(
     within(modal).getByRole("button", { name: t("action.cancel") }),
   );
@@ -1421,4 +1570,135 @@ it("shows a reading entered in error at its entry time before the time it was ma
     entry.indexOf(t("enteredInError")),
   );
   expect(times[0] < times[1]).toBe(true);
+});
+
+it("names the attempt that is reported on a validated repeat's row", async () => {
+  const data = workspace();
+  const isolate = data.isolates[0];
+  isolate.choices = [{ antibioticId: "a", readingId: "r-a" }];
+  isolate.runs.push({
+    ...isolate.runs[0],
+    id: "repeat",
+    attemptType: "REPEAT",
+    orderedAntibiotics: [{ antibioticId: "a", antibioticName: "Ampicillin" }],
+    readings: [reading("r-a2", "a", 64)],
+  });
+  show(data);
+
+  const repeat = await screen.findByTestId("ast-run-repeat");
+  expect(
+    within(repeat).getByRole("row", { name: /Ampicillin/ }),
+  ).toHaveTextContent("Attempt 1");
+});
+
+const withCycloserine = (agent = {}) => {
+  const data = workspace("IN_PROGRESS");
+  const run = data.isolates[0].runs[0];
+  run.readings[0].source = "MANUAL_ENTRY";
+  run.orderedAntibiotics.push({
+    antibioticId: "c",
+    antibioticName: "Cycloserine",
+    ...agent,
+  });
+  return data;
+};
+const row = async (name) => (await screen.findByText(name)).closest("tr");
+it("marks an agent with no reading as not tested, and Other needs a note", async () => {
+  const service = show(withCycloserine());
+  fireEvent.click(
+    within(await row("Cycloserine")).getByRole("button", {
+      name: t("action.not-tested"),
+    }),
+  );
+  const modal = screen.getByRole("dialog");
+  const save = within(modal).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  expect(save).toBeDisabled();
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "OTHER" },
+    },
+  );
+  expect(save).toBeDisabled();
+  fireEvent.change(
+    within(modal).getByLabelText(t("notTestedNote"), { exact: false }),
+    { target: { value: "Drug out of stock" } },
+  );
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "not-tested",
+        runId: "run",
+        antibioticId: "c",
+        reason: "OTHER",
+        note: "Drug out of stock",
+      }),
+      false,
+    ),
+  );
+});
+it("says why an agent with a reading cannot be marked not tested and offers entered in error", async () => {
+  const service = show(withCycloserine());
+  fireEvent.click(
+    within(await row("Ampicillin")).getByRole("button", {
+      name: t("action.not-tested"),
+    }),
+  );
+  const modal = screen.getByRole("dialog");
+  expect(within(modal).getByText(t("notTestedHasReading"))).toBeVisible();
+  expect(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  ).toBeDisabled();
+
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("action.entered-in-error") }),
+  );
+
+  expect(
+    screen.getByRole("heading", { name: t("action.entered-in-error") }),
+  ).toBeVisible();
+  expect(service.astAction).not.toHaveBeenCalled();
+});
+it("shows a not-tested agent with its reason on the run and the DST list", async () => {
+  const data = withCycloserine({
+    notTestedReason: "CONTAMINATED",
+    notTestedNote: "Mixed growth",
+  });
+  data.dst = {
+    classification: "INCOMPLETE",
+    drugs: [
+      {
+        antibioticId: "c",
+        label: "Cycloserine",
+        interpretation: "INDETERMINATE",
+        notTestedReason: "CONTAMINATED",
+        notTestedNote: "Mixed growth",
+        evidence: [],
+      },
+    ],
+  };
+  show(data);
+  const cycloserine = await row("Cycloserine");
+
+  expect(within(cycloserine).getByText(t("notTested"))).toBeVisible();
+  expect(
+    within(cycloserine).getByText(
+      `${t("notTestedReason.CONTAMINATED")}: Mixed growth`,
+    ),
+  ).toBeVisible();
+  expect(
+    within(cycloserine).queryByRole("button", {
+      name: t("action.not-tested"),
+    }),
+  ).toBeNull();
+  expect(
+    screen.getByText(
+      `Cycloserine: ${t("notTested")} (${t("notTestedReason.CONTAMINATED")}: Mixed growth)`,
+    ),
+  ).toBeVisible();
 });

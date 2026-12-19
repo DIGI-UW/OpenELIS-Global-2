@@ -21,6 +21,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -750,7 +751,7 @@ public abstract class PatientReport extends Report {
         if (SpringContext.getBean(IStatusService.class).matches(analysisService.getStatusId(currentAnalysis),
                 AnalysisStatus.Canceled)) {
             data.setResult(MessageUtil.getMessage("report.test.status.canceled"));
-        } else if (currentAnalysis.isReferredOut()) {
+        } else if (currentAnalysis.isReferredOut() && !reportsReferredTestFromItsOwnResults(test)) {
             setReferredOutResult(data);
             return;
             /*
@@ -800,6 +801,15 @@ public abstract class PatientReport extends Report {
 
     protected void setReferredOutResult(ClinicalPatientData data) {
         data.setResult(MessageUtil.getMessage("report.test.status.inProgress"));
+    }
+
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return false;
+    }
+
+    protected static boolean hasSeveralComponents(Test test) {
+        return SpringContext.getBean(TestResultComponentService.class).getActiveComponentsByTestId(test.getId())
+                .size() > 1;
     }
 
     /**
@@ -936,25 +946,49 @@ public abstract class PatientReport extends Report {
      * birth date is missing and the test has a range that depends on it, or when
      * the order has no patient and every range of the test depends on one, in the
      * words the Results and Validation screens show. Evaluated when the report is
-     * built, so recording the missing value later removes it.
+     * built, so recording the missing value later removes it. Every result with a
+     * value is checked, since each part of a multi-part test has its own ranges; a
+     * part left off the report is skipped, and a reason shared by several parts is
+     * given once.
      */
     protected String withRangeNotAppliedNote(String note, List<Result> resultList) {
-        if (currentAnalysis == null || !hasSubject() || resultList == null || resultList.isEmpty()
-                || resultList.stream().allMatch(result -> GenericValidator.isBlankOrNull(result.getValue()))) {
+        if (currentAnalysis == null || !hasSubject() || resultList == null) {
             return note;
         }
-        try {
-            ResultLimitSelection selection = SpringContext.getBean(ResultLimitService.class)
-                    .selectResultLimitForResult(currentAnalysis, resultList.get(0), currentPatient, null);
-            if (!selection.isRangeNotApplied()) {
-                return note;
+        ResultLimitService resultLimitService = SpringContext.getBean(ResultLimitService.class);
+        Set<String> reasons = new LinkedHashSet<>();
+        for (Result result : resultList) {
+            if (result == null || GenericValidator.isBlankOrNull(result.getValue())) {
+                continue;
             }
-            String reason = screenLabels().get(selection.getReason().getMessageKey());
-            return GenericValidator.isBlankOrNull(note) ? reason : note + "<br/>" + reason;
-        } catch (RuntimeException e) {
-            LogEvent.logError("No range-not-applied note for analysis " + currentAnalysis.getId(), e);
+            try {
+                if (isLeftOffReport(result)) {
+                    continue;
+                }
+                ResultLimitSelection selection = resultLimitService.selectResultLimitForResult(currentAnalysis, result,
+                        currentPatient, null);
+                if (selection.isRangeNotApplied()) {
+                    reasons.add(screenLabels().get(selection.getReason().getMessageKey()));
+                }
+            } catch (RuntimeException e) {
+                LogEvent.logError("No range-not-applied note for analysis " + currentAnalysis.getId(), e);
+            }
+        }
+        if (reasons.isEmpty()) {
             return note;
         }
+        String reason = String.join("<br/>", reasons);
+        return GenericValidator.isBlankOrNull(note) ? reason : note + "<br/>" + reason;
+    }
+
+    /** A non-primary part flagged not to print (OGC-1127) is not on the report. */
+    private boolean isLeftOffReport(Result result) {
+        String componentId = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
+        if (componentId == null) {
+            return false;
+        }
+        TestResultComponent component = SpringContext.getBean(TestResultComponentService.class).get(componentId);
+        return component != null && !component.getIsPrimary() && !component.getShowOnReport();
     }
 
     /**

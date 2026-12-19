@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <changeSet id="069-microbiology-ast-agent-not-tested" author="samuelmale">
+  <comment>OGC-1790: an ordered AST agent can be marked Not tested with a reason from a fixed list.</comment>
+  <addColumn schemaName="clinlims" tableName="micro_ast_run_antibiotic">
+   <column name="not_tested_reason" type="VARCHAR(40)"/>
+   <column name="not_tested_note" type="TEXT"/>
+   <column name="not_tested_by" type="VARCHAR(20)"/>
+   <column name="not_tested_at" type="TIMESTAMP"/>
+  </addColumn>
+  <sql>
+   ALTER TABLE clinlims.micro_ast_run_antibiotic ADD CONSTRAINT micro_ast_run_antibiotic_not_tested_chk CHECK (
+    not_tested_reason IS NULL
+    OR (not_tested_reason IN ('NOT_REPORTED_BY_REFERENCE_LAB', 'NOT_PERFORMED', 'INSUFFICIENT_GROWTH', 'CONTAMINATED')
+     AND not_tested_by IS NOT NULL AND not_tested_at IS NOT NULL)
+    OR (not_tested_reason = 'OTHER' AND btrim(coalesce(not_tested_note, '')) &lt;&gt; ''
+     AND not_tested_by IS NOT NULL AND not_tested_at IS NOT NULL))
+  </sql>
+  <rollback>
+   <dropColumn schemaName="clinlims" tableName="micro_ast_run_antibiotic" columnName="not_tested_at"/>
+   <dropColumn schemaName="clinlims" tableName="micro_ast_run_antibiotic" columnName="not_tested_by"/>
+   <dropColumn schemaName="clinlims" tableName="micro_ast_run_antibiotic" columnName="not_tested_note"/>
+   <dropColumn schemaName="clinlims" tableName="micro_ast_run_antibiotic" columnName="not_tested_reason"/>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>
