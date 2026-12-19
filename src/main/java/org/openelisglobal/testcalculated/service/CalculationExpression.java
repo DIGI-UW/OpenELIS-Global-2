@@ -138,13 +138,13 @@ public final class CalculationExpression {
                     String measured = bind(bindings, binding);
                     String minimum = bind(bindings, new Binding(operation, null, Bound.MINIMUM));
                     String maximum = bind(bindings, new Binding(operation, null, Bound.MAXIMUM));
-                    // Keep the existing expansion, precedence and inclusive boundaries.
-                    // Changing clinical range semantics is separate from removing scripts.
-                    source.append(' ').append(measured)
-                            .append(Operation.IN_NORMAL_RANGE.equals(range) ? " >= " : " <= ").append(minimum)
+                    // The range check is one condition, so it is bracketed before it joins
+                    // the rest of the rule. A value on a limit is inside the range.
+                    source.append(" ( ").append(measured)
+                            .append(Operation.IN_NORMAL_RANGE.equals(range) ? " >= " : " < ").append(minimum)
                             .append(Operation.IN_NORMAL_RANGE.equals(range) ? " && " : " || ").append(measured)
-                            .append(Operation.IN_NORMAL_RANGE.equals(range) ? " <= " : " >= ").append(maximum)
-                            .append(' ');
+                            .append(Operation.IN_NORMAL_RANGE.equals(range) ? " <= " : " > ").append(maximum)
+                            .append(" ) ");
                     continue;
                 }
                 break;
@@ -200,8 +200,8 @@ public final class CalculationExpression {
             return binding.kind() == Kind.OPERAND && codedOperand.test(binding.operation()) ? Kind.ANSWER
                     : binding.kind();
         }
-        if (!Set.of("OpPlus", "OpMinus", "OpMultiply", "OpDivide", "OpEQ", "OpNE", "OpGE", "OpLE", "OpAnd", "OpOr")
-                .contains(kind))
+        if (!Set.of("OpPlus", "OpMinus", "OpMultiply", "OpDivide", "OpEQ", "OpNE", "OpGE", "OpLE", "OpGT", "OpLT",
+                "OpAnd", "OpOr").contains(kind))
             throw invalid("Unsupported calculation syntax");
         int count = node.getChildCount();
         if (count != 2 && !(count == 1 && ("OpPlus".equals(kind) || "OpMinus".equals(kind))))
@@ -219,7 +219,7 @@ public final class CalculationExpression {
                 throw invalid("Comparison operands must have the same type");
             yield Kind.CONDITION;
         }
-        case "OpGE", "OpLE" -> {
+        case "OpGE", "OpLE", "OpGT", "OpLT" -> {
             if (!numeric(left) || !numeric(right))
                 throw invalid("Ordered comparisons require numbers");
             yield Kind.CONDITION;
@@ -293,6 +293,8 @@ public final class CalculationExpression {
         case "OpDivide" -> finite(a / b);
         case "OpGE" -> a >= b;
         case "OpLE" -> a <= b;
+        case "OpGT" -> a > b;
+        case "OpLT" -> a < b;
         default -> throw invalid("Unsupported calculation syntax");
         };
     }
