@@ -42,7 +42,9 @@ export type FieldItem = {
   bare?: boolean;
 };
 
-export type RowBreakItem = { kind: "rowBreak" };
+// A row-break that belongs to a conditional block is hidden with its fields, so
+// the spacing stays what the block had when it was written inline.
+export type RowBreakItem = { kind: "rowBreak"; visible: boolean };
 
 // Keep this union closed. A field that is not in the union cannot appear in
 // a layout; the registry must map every member to a component.

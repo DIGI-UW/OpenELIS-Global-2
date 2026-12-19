@@ -23,7 +23,10 @@ const QUARTER_WIDE: ColumnWidth = { lg: 4, md: 4, sm: 4 };
 const AGE_WIDE: ColumnWidth = { lg: 3, md: 2, sm: 2 };
 const AGE_NARROW: ColumnWidth = { lg: 2, md: 2, sm: 2 };
 
-const rowBreak = (): RowBreakItem => ({ kind: "rowBreak" });
+const rowBreak = (visible = true): RowBreakItem => ({
+  kind: "rowBreak",
+  visible,
+});
 
 const field = (
   id: FieldId,
@@ -43,6 +46,7 @@ export function defaultPatientLayout(
 ): PatientLayout {
   const aliasEnabled = configIsTrue(cp.PATIENT_ALIAS_ENABLED);
   const useNewHierarchy = cp.USE_NEW_ADDRESS_HIERARCHY === "true";
+  const useLegacyAddress = cp.USE_NEW_ADDRESS_HIERARCHY === "false";
   const gpsEnabled = cp.PATIENT_GPS_CAPTURE_ENABLED === "true";
   const nationalIdRequired = cp.PATIENT_NATIONAL_ID_REQUIRED !== "false";
   const sexRequired = cp.PATIENT_SEX_REQUIRED !== "false";
@@ -73,12 +77,13 @@ export function defaultPatientLayout(
   ];
 
   const additionalInfoItems: LayoutItem[] = [
-    // Legacy address block (hidden when the new hierarchy is on).
-    rowBreak(),
-    field("addrCity", HALF, { visible: !useNewHierarchy }),
-    field("addrStreet", HALF, { visible: !useNewHierarchy }),
-    rowBreak(),
-    field("addrCamp", HALF, { visible: !useNewHierarchy }),
+    // Legacy address block, shown only when the new hierarchy is explicitly
+    // off. Its row-breaks belong to the block and are hidden with it.
+    rowBreak(useLegacyAddress),
+    field("addrCity", HALF, { visible: useLegacyAddress }),
+    field("addrStreet", HALF, { visible: useLegacyAddress }),
+    rowBreak(useLegacyAddress),
+    field("addrCamp", HALF, { visible: useLegacyAddress }),
     // Unconditional row-break in the original JSX: kept for layout parity.
     rowBreak(),
     // New-hierarchy block. Both items collapse to nothing when the config is
@@ -88,9 +93,10 @@ export function defaultPatientLayout(
     // not something the layout can enumerate up front.
     field("addressSearch", FULL, { visible: useNewHierarchy }),
     field("addressHierarchy", FULL, { visible: useNewHierarchy, bare: true }),
-    // Legacy region/district pair (hidden under the new hierarchy).
-    field("healthRegion", HALF, { visible: !useNewHierarchy }),
-    field("healthDistrict", HALF, { visible: !useNewHierarchy }),
+    // Legacy region/district pair, shown only when the new hierarchy is
+    // explicitly off.
+    field("healthRegion", HALF, { visible: useLegacyAddress }),
+    field("healthDistrict", HALF, { visible: useLegacyAddress }),
     rowBreak(),
     // GPS block — the original conditional included its own leading
     // row-break, preserved here so turning GPS on/off doesn't shift the rest.

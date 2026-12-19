@@ -33,9 +33,14 @@ export function SectionRenderer({
   );
 }
 
+/**
+ * A field is keyed by its id, which is unique in a section, so a block that
+ * appears later (GPS once its setting loads) does not remount the fields after
+ * it. Row-breaks hold no state, so their position is enough.
+ */
 function itemKey(item: LayoutItem, idx: number): string {
   if (item.kind === "rowBreak") return `br-${idx}`;
-  return `${item.id}-${idx}`;
+  return item.id;
 }
 
 function RenderedItem({
@@ -48,6 +53,7 @@ function RenderedItem({
   if (item.kind === "rowBreak") {
     // Row-break matches the original explicit <br> dividers so the layout
     // forces a fresh row even when the preceding items didn't fill the grid.
+    if (!item.visible) return null;
     return (
       <Column lg={16} md={8} sm={4}>
         {" "}
