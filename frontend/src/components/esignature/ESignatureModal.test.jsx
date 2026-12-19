@@ -12,6 +12,7 @@ import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import ESignatureModal from "./ESignatureModal";
 import {
   certifyUser,
+  executeResultSignatures,
   executeSignature,
   getSessionStatus,
   isUserCertified,
@@ -25,6 +26,7 @@ vi.mock("./api", async (importOriginal) => {
     isUserCertified: vi.fn(),
     getSessionStatus: vi.fn(),
     executeSignature: vi.fn(),
+    executeResultSignatures: vi.fn(),
     certifyUser: vi.fn(),
   };
 });
@@ -100,6 +102,64 @@ describe("ESignatureModal", () => {
         expect.objectContaining({ username: "admin" }),
       ),
     );
+  });
+
+  it("reports a completed signature to onSuccess and not as a cancel", async () => {
+    const onSuccess = vi.fn();
+    const onClose = vi.fn();
+    renderModal(onSuccess, onClose);
+
+    const password = await screen.findByLabelText("Password");
+    fireEvent.change(password, { target: { value: "adminADMIN!" } });
+    fireEvent.click(screen.getByText("Sign", { selector: "button" }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith({ id: 1 }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("signs results together, one grant each, each listed with its meaning", async () => {
+    const grants = [
+      { analysisId: 41, meaning: "AUTHORED", signingGrant: "grant-a" },
+      { analysisId: 41, meaning: "MODIFIED", signingGrant: "grant-b" },
+    ];
+    executeResultSignatures.mockReset().mockResolvedValue(grants);
+    const onSuccess = vi.fn();
+    render(
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { loginName: "admin", userId: "1" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <ESignatureModal
+            open
+            onClose={vi.fn()}
+            onSuccess={onSuccess}
+            context="Save all (2)"
+            results={[
+              { analysisId: 41, meaning: "AUTHORED", label: "DEV01 - Glucose" },
+              { analysisId: 41, meaning: "MODIFIED", label: "DEV01 - Urea" },
+            ]}
+          />
+        </IntlProvider>
+      </UserSessionDetailsContext.Provider>,
+    );
+
+    const listed = await screen.findByTestId("esig-results");
+    expect(listed).toHaveTextContent("DEV01 - Glucose: Authored");
+    expect(listed).toHaveTextContent("DEV01 - Urea: Modified");
+    const password = screen.getByLabelText("Password");
+    fireEvent.change(password, { target: { value: "adminADMIN!" } });
+    fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(grants));
+    expect(executeSignature).not.toHaveBeenCalled();
+    expect(executeResultSignatures).toHaveBeenCalledWith({
+      username: "admin",
+      password: "adminADMIN!",
+      results: [
+        { analysisId: 41, meaning: "AUTHORED" },
+        { analysisId: 41, meaning: "MODIFIED" },
+      ],
+    });
   });
 
   it("marks its root so a host modal drops its transform while it is open", async () => {
