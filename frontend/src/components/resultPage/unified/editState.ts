@@ -28,6 +28,9 @@ export type RowEditState =
 
 export type RowEditEvent =
   | { type: "VALUE_CHANGED" }
+  // The value was emptied and nothing else on the row was changed. A first
+  // entry is then untouched again; a saved result being edited is changed.
+  | { type: "VALUE_CLEARED" }
   // Something recorded about the analysis that is not its result: referring the
   // test out. Kept separate from a value change because a saved result must
   // stay read-only until Edit, and because signing this is not signing a
@@ -127,6 +130,11 @@ export function nextRowState(
       }
       // A row opened for editing becomes savable at the first actual change,
       // and not before.
+      return state === "EDITING" ? "EDITING_DIRTY" : state;
+    case "VALUE_CLEARED":
+      if (state === "DIRTY") {
+        return "EMPTY";
+      }
       return state === "EDITING" ? "EDITING_DIRTY" : state;
     case "DISPOSITION_CHANGED":
       // On a row still being entered, a referral is part of that entry. On one

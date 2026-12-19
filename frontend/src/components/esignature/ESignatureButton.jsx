@@ -42,6 +42,9 @@ import { SignatureMeaning, isEsigEnabled } from "./api";
  * - className: string - Custom CSS class (optional)
  * - children: node - Custom button content (optional, overrides label)
  * - skipEsigCheck: boolean - Skip checking if e-sig is enabled (optional, for testing)
+ * - results: Array<{analysisId, meaning, label}> - Results this ceremony signs,
+ *   each with its own grant, which onSign then receives in the same order
+ *   (optional; see ESignatureModal)
  */
 const ESignatureButton = ({
   meaning,
@@ -60,6 +63,7 @@ const ESignatureButton = ({
   className,
   children,
   skipEsigCheck = false,
+  results,
 }) => {
   const intl = useIntl();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
@@ -205,6 +209,7 @@ const ESignatureButton = ({
         context={context}
         recordType={recordType}
         recordId={recordId}
+        results={results}
       />
     </>
   );
