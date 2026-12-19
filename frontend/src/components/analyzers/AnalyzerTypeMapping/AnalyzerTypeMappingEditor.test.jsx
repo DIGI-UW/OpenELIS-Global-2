@@ -1615,6 +1615,98 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
   });
 
+  it("focuses the held value named in the bookmark when the test's components arrive after its answers", async () => {
+    getAnalyzerMappingComponents.mockImplementation((testId, callback) =>
+      setTimeout(() => callback(componentsByTest[testId] || []), 50),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusValue=NOT+DETECTED",
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", {
+          name: "OpenELIS result for NOT DETECTED",
+        }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("focuses the test picker of the held record named in the bookmark while its test is not mapped", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          ...mapping.tests,
+          {
+            ...mapping.tests[2],
+            sourceRowKey: "RAW-A",
+            rawCode: "RAW-A",
+            subIdentity: "HIV-1",
+            results: [
+              {
+                rawValue: "POS",
+                mappingState: "UNRESOLVED",
+                unresolvedReason: "NO_MATCH",
+                resultOptionId: null,
+                selectedOption: null,
+                observed: true,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusSubIdentity=HIV-1&focusValue=POS",
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "OpenELIS test for RAW-A HIV-1" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("focuses the value on the record named in the bookmark, not the same value on another record of its code", async () => {
+    const notDetected = {
+      rawValue: "NOT DETECTED",
+      mappingState: "UNRESOLVED",
+      unresolvedReason: "NO_MATCH",
+      resultOptionId: null,
+      selectedOption: null,
+      observed: true,
+    };
+    const [main, ...others] = mapping.tests;
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          { ...main, subIdentity: "HIV-1", results: [notDetected] },
+          { ...main, results: [main.results[0], notDetected] },
+          ...others,
+        ],
+      }),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusSubIdentity=HIV-1&focusValue=NOT+DETECTED",
+    );
+
+    const record = (
+      await screen.findAllByTestId("analyzer-type-mapping-row")
+    ).find((row) => within(row).queryByText("RAW-A HIV-1"));
+    await waitFor(() =>
+      expect(
+        within(record).getByRole("combobox", {
+          name: "OpenELIS result for NOT DETECTED",
+        }),
+      ).toHaveFocus(),
+    );
+  });
+
   it("repoints one row by LOINC without blocking independent unresolved rows", async () => {
     renderEditor();
     await screen.findByRole("heading", {

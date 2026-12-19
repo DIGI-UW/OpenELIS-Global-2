@@ -52,6 +52,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     private static final Path FIXTURES = Path.of("tools", "openelis-analyzer-bridge", "contracts", "analyzer", "v1",
             "fixtures");
     private static final FhirContext FHIR = FhirContext.forR4();
+    private static final String V3_INTERPRETATION = "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation";
 
     @Mock
     private AnalyzerService analyzerService;
@@ -752,7 +753,45 @@ public class AnalyzerNormalizedResultImportServiceTest {
         assertEquals("9001", capturedRow().getResult());
     }
 
+    @Test
+    public void anAnswerCodedOnlyInASystemTheLocalAnswerDoesNotCarryUsesTheSavedLocalAnswer() throws IOException {
+        Bundle bundle = codedAnswer(new org.hl7.fhir.r4.model.Coding(V3_INTERPRETATION, "POS", null));
+        TestResult option = new TestResult();
+        option.setId("701");
+        option.setValue("9001");
+        option.setTestResultType("D");
+        when(testResultService.get("701")).thenReturn(option);
+        assertEquals(0, service.importBundle(bundle, "7", "local").resultsHeld());
+        assertEquals("9001", capturedRow().getResult());
+    }
+
+    @Test
+    public void aContradictoryAnswerCodeIsRefusedBesideACodeFromASystemTheLocalAnswerDoesNotCarry() throws IOException {
+        Bundle bundle = codedAnswer(new org.hl7.fhir.r4.model.Coding(V3_INTERPRETATION, "POS", null),
+                new org.hl7.fhir.r4.model.Coding("http://snomed.info/sct", "260385009", null));
+        assertEquals(1, service.importBundle(bundle, "7", "local").resultsHeld());
+        assertEquals(AnalyzerResults.IMPORT_ISSUE_INVALID_RESULT_MAPPING, capturedRow().getImportIssueReason());
+        verify(testResultService, never()).get("701");
+    }
+
+    @Test
+    public void aTestCodeFromASystemTheLocalTestDoesNotCarryLeavesTheApprovedMapping() throws IOException {
+        arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
+        when(mappingCatalogService.searchActiveTests(null))
+                .thenReturn(List.of(new AnalyzerMappingCatalogService.TestOption("501", "White cells", "WBC",
+                        List.of(new org.openelisglobal.terminology.Coding("http://snomed.info/sct", "767002")))));
+        Bundle bundle = fixture("normalized-known-test.fhir.json");
+        observations(bundle).forEach(
+                observation -> observation.getCode().addCoding().setSystem("http://loinc.org").setCode("6690-2"));
+        assertEquals(0, service.importBundle(bundle, "7", "local").resultsHeld());
+        assertEquals("7.5", capturedRow().getResult());
+    }
+
     private Bundle codedAnswer(String code) throws IOException {
+        return codedAnswer(new org.hl7.fhir.r4.model.Coding("http://snomed.info/sct", code, null));
+    }
+
+    private Bundle codedAnswer(org.hl7.fhir.r4.model.Coding... delivered) throws IOException {
         arrangeBinding(List.of(boundTest("HIV-INTERP", "601")), List.of(boundResult("HIV-INTERP", "POSITIVE", "701")));
         when(mappingCatalogService.getActiveResultOptions("601"))
                 .thenReturn(List.of(new AnalyzerMappingCatalogService.ResultOption("701", "9001", "Positive",
@@ -762,8 +801,11 @@ public class AnalyzerNormalizedResultImportServiceTest {
                 .filter(Observation.class::isInstance).findFirst().orElseThrow();
         observation.addExtension("https://openelis-global.org/fhir/StructureDefinition/analyzer-canonical-answer",
                 new org.hl7.fhir.r4.model.StringType("POSITIVE"));
-        observation.setValue(new org.hl7.fhir.r4.model.CodeableConcept().setText("POSITIVE")
-                .addCoding(new org.hl7.fhir.r4.model.Coding("http://snomed.info/sct", code, null)));
+        var answer = new org.hl7.fhir.r4.model.CodeableConcept().setText("POSITIVE");
+        for (var coding : delivered) {
+            answer.addCoding(coding);
+        }
+        observation.setValue(answer);
         return bundle;
     }
 
