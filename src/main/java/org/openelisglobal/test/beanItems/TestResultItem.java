@@ -30,6 +30,7 @@ import org.openelisglobal.analysis.valueholder.ResultFile;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.common.util.IsoDateNormalizer;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.common.util.YesNoBooleanDeserializer;
 import org.openelisglobal.common.util.validator.CustomDateValidator.DateRelation;
@@ -195,6 +196,8 @@ public class TestResultItem implements ResultItem, Serializable {
 
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE, groups = { WorkplanForm.PrintWorkplan.class })
     private String patientInfo;
+    private String noPatientReasonCode;
+    private String noPatientReason;
 
     private String nationalId;
     private String unitsOfMeasure = "";
@@ -375,6 +378,7 @@ public class TestResultItem implements ResultItem, Serializable {
     private String siblingReflexKey;
     private String thisReflexKey;
     private boolean readOnly = false;
+    private String microbiologyCaseId;
     private boolean referredOut = false;
     private boolean referralCanceled = false;
 
@@ -396,6 +400,16 @@ public class TestResultItem implements ResultItem, Serializable {
     private boolean failedValidation = false;
     private boolean nonconforming = false;
     private WaitingRun waitingRun;
+    /**
+     * OGC-1200 FR-D6, FR-D7: the run this row's result is recorded in, or its open
+     * run of one.
+     */
+    private Long runId;
+    /**
+     * OGC-1200: the row's run of one is still open, so the row keeps its entry
+     * tools.
+     */
+    private boolean runOfOneOpen;
     private String testSortOrder = null;
     private boolean isReflexGroup = false;
     private int reflexParentGroup = 0;
@@ -754,6 +768,27 @@ public class TestResultItem implements ResultItem, Serializable {
         this.patientInfo = patientInfo;
     }
 
+    /**
+     * Why the order has no patient, when it was taken without one: the reason code
+     * of its no-patient decision (EQA or MANUAL), else null (OGC-1239).
+     */
+    public String getNoPatientReasonCode() {
+        return noPatientReasonCode;
+    }
+
+    public void setNoPatientReasonCode(String noPatientReasonCode) {
+        this.noPatientReasonCode = noPatientReasonCode;
+    }
+
+    /** The reason recorded with the order's no-patient decision, else null. */
+    public String getNoPatientReason() {
+        return noPatientReason;
+    }
+
+    public void setNoPatientReason(String noPatientReason) {
+        this.noPatientReason = noPatientReason;
+    }
+
     public void setTestMethod(String testMethod) {
         this.testMethod = testMethod;
     }
@@ -1092,6 +1127,14 @@ public class TestResultItem implements ResultItem, Serializable {
         return readOnly;
     }
 
+    public String getMicrobiologyCaseId() {
+        return microbiologyCaseId;
+    }
+
+    public void setMicrobiologyCaseId(String microbiologyCaseId) {
+        this.microbiologyCaseId = microbiologyCaseId;
+    }
+
     public void setReferralId(String referralId) {
         this.referralId = referralId;
     }
@@ -1243,6 +1286,22 @@ public class TestResultItem implements ResultItem, Serializable {
         this.waitingRun = waitingRun;
     }
 
+    public Long getRunId() {
+        return runId;
+    }
+
+    public void setRunId(Long runId) {
+        this.runId = runId;
+    }
+
+    public boolean isRunOfOneOpen() {
+        return runOfOneOpen;
+    }
+
+    public void setRunOfOneOpen(boolean runOfOneOpen) {
+        this.runOfOneOpen = runOfOneOpen;
+    }
+
     public void setNonconforming(boolean nonconforming) {
         this.nonconforming = nonconforming;
     }
@@ -1323,8 +1382,9 @@ public class TestResultItem implements ResultItem, Serializable {
         return nextVisitDate;
     }
 
+    /** Stored as an ISO date (OGC-1669); shown in the site's date format. */
     public void setNextVisitDate(String nextVisitDate) {
-        this.nextVisitDate = nextVisitDate;
+        this.nextVisitDate = IsoDateNormalizer.toDisplayFormat(nextVisitDate);
     }
 
     public String getForceTechApproval() {

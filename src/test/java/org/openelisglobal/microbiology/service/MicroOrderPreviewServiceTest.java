@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import java.util.List;
 import java.util.Set;
+import org.hibernate.ObjectNotFoundException;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.common.constants.Constants;
@@ -16,6 +17,8 @@ import org.openelisglobal.microbiology.form.MicroOrderPreviewRequestForm;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.role.valueholder.Role;
 import org.openelisglobal.systemuser.service.UserService;
+import org.openelisglobal.test.service.EffectiveTestStatusService;
+import org.openelisglobal.test.service.TestNotOrderableException;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
@@ -37,6 +40,7 @@ public class MicroOrderPreviewServiceTest {
     private TestReflexService reflex;
     private MicroOrderPreviewService service;
     private RuleResultScope scope;
+    private EffectiveTestStatusService effectiveTestStatus;
     private DictionaryService dictionary;
     private TestResultComponentService components;
 
@@ -68,9 +72,12 @@ public class MicroOrderPreviewServiceTest {
         sites = mock(MicroOrderSiteService.class);
         when(sites.siteName("11")).thenReturn("Ward 1");
         when(sites.siteName("12")).thenReturn("Ward 2");
+        effectiveTestStatus = mock(EffectiveTestStatusService.class);
+        when(effectiveTestStatus.isEffectivelyActive(any())).thenReturn(true);
         service = new MicroOrderPreviewServiceImpl(routing, tests, types, users, roles, reflex, scope, dictionary,
                 components, new MicroCultureSetWarningService(30),
-                mock(org.openelisglobal.dictionary.service.SampleContainerClassificationService.class), sites);
+                mock(org.openelisglobal.dictionary.service.SampleContainerClassificationService.class), sites,
+                effectiveTestStatus);
     }
 
     @Test
@@ -260,6 +267,32 @@ public class MicroOrderPreviewServiceTest {
         specimen.testIds = List.of(ids);
         request.specimens.add(specimen);
         return request;
+    }
+
+    @Test
+    public void aTestThatCanNoLongerBeOrderedIsRefusedWithItsReason() {
+        catalog("culture", "Culture", "1", true);
+        var test = tests.get("culture");
+        when(effectiveTestStatus.isEffectivelyActive(test)).thenReturn(false);
+        when(effectiveTestStatus.notOrderableReason(test))
+                .thenReturn("Culture can no longer be ordered because its lab unit, Microbiology, is inactive.");
+
+        TestNotOrderableException error = assertThrows(TestNotOrderableException.class,
+                () -> service.preview(request("culture"), "user"));
+
+        assertEquals("Culture can no longer be ordered because its lab unit, Microbiology, is inactive.",
+                error.getMessage());
+        verifyZeroInteractions(reflex);
+    }
+
+    @Test
+    public void aTestTheCatalogDoesNotHoldIsRefusedAsUnknownNotAsAServerError() {
+        when(tests.get("missing")).thenThrow(new ObjectNotFoundException("missing", "Test"));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.preview(request("missing"), "user"));
+
+        assertEquals("Unknown preview test", error.getMessage());
     }
 
     @Test(expected = IllegalArgumentException.class)

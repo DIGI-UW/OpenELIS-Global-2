@@ -30,11 +30,26 @@ public class ImmunohistochemistryCaseViewDisplayItem extends Immunohistochemistr
     // who checked each referred slide's label and when, by slide id
     private Map<Integer, LabelVerificationView> labelVerifications;
     private List<IdValuePair> techniques;
+    /**
+     * The referred pathology case's bench requests that are not cancelled, newest
+     * first, each as its request id and instruction.
+     */
     private List<IdValuePair> requests;
     private List<IdValuePair> conclusions;
     private String conclusionText;
     private String grossExam;
     private String microscopyExam;
+    // sort orders of the sample's items, used to address one specimen label per
+    // item (labNo.<sortOrder>) when printing
+    private List<String> sampleItemSortOrders;
+
+    public List<String> getSampleItemSortOrders() {
+        return sampleItemSortOrders;
+    }
+
+    public void setSampleItemSortOrders(List<String> sampleItemSortOrders) {
+        this.sampleItemSortOrders = sampleItemSortOrders;
+    }
 
     public String getAge() {
         return age;

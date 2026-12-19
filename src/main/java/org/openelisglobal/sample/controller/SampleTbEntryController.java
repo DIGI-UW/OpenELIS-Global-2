@@ -8,16 +8,11 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.ObjectUtils;
-import org.hl7.fhir.r4.model.Location;
-import org.hl7.fhir.r4.model.Patient;
-import org.hl7.fhir.r4.model.Practitioner;
-import org.hl7.fhir.r4.model.ServiceRequest;
-import org.hl7.fhir.r4.model.Specimen;
-import org.hl7.fhir.r4.model.Task;
-import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
 import org.openelisglobal.common.util.DateUtil;
@@ -83,16 +78,9 @@ public class SampleTbEntryController extends BaseSampleEntryController {
     @Autowired
     private PanelItemService panelItemService;
 
-    private Task task = null;
-    private Practitioner requesterPerson = null;
-    private Practitioner collector = null;
-    private org.hl7.fhir.r4.model.Organization referringOrganization = null;
-    private Location location = null;
-    private ServiceRequest serviceRequest = null;
-    private Specimen specimen = null;
-    private Patient fhirPatient = null;
-
     private static final String[] ALLOWED_FIELDS = new String[] {};
+
+    private static final Pattern METHOD_IDS = Pattern.compile("\\d+(,\\d+)*");
 
     @InitBinder
     public void initBinder(WebDataBinder binder) {
@@ -102,7 +90,6 @@ public class SampleTbEntryController extends BaseSampleEntryController {
     @RequestMapping(value = "/MicrobiologyTb", method = RequestMethod.GET)
     public ModelAndView showSampleEntryByProject(HttpServletRequest request) {
         SampleTbEntryForm form = new SampleTbEntryForm();
-        request.setAttribute(IActionConstants.PAGE_SUBTITLE_KEY, MessageUtil.getMessage("add.tb.sample.title"));
 
         Date today = Calendar.getInstance().getTime();
         String dateAsText = DateUtil.formatDateAsText(today);
@@ -124,14 +111,28 @@ public class SampleTbEntryController extends BaseSampleEntryController {
             return findForward(FWD_FAIL_INSERT, form);
         }
         form.setSysUserId(this.getSysUserId(request));
-        if (tbSampleService.persistTbData(form, request)) {
+        if (saved(form, request)) {
             redirectAttributes.addFlashAttribute(FWD_SUCCESS, true);
             setDisplayLists(form);
             return findForward(FWD_SUCCESS_INSERT, form);
         }
-        logAndAddMessage(request, "postTbSampleEntryByProject", "errors.UpdateException");
-
+        logAndAddMessage(request, "postTbSampleEntryByProject", "sample.tb.save.failed");
+        setDisplayLists(form);
         return findForward(FWD_FAIL_INSERT, form);
+    }
+
+    /**
+     * Saves the order. A save the database refuses has been rolled back by the time
+     * it reaches here, so it counts as not saved and the order goes back to the
+     * user rather than to an error page.
+     */
+    private boolean saved(SampleTbEntryForm form, HttpServletRequest request) {
+        try {
+            return tbSampleService.persistTbData(form, request);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e.getMessage(), e);
+            return false;
+        }
     }
 
     private void setDisplayLists(SampleTbEntryForm form) {
@@ -162,9 +163,19 @@ public class SampleTbEntryController extends BaseSampleEntryController {
         form.setTbFollowupPeriodsLine2(DisplayListService.getInstance().getList(ListType.TB_FOLLOWUP_LINE2));
     }
 
+    /**
+     * Lists the TB tests and panels of the analysis methods named by {@code method}
+     * (comma-separated method ids). A value that is not a list of ids is refused
+     * with 400, and a lookup that fails answers 500, each with an {@code error}
+     * message the page shows instead of an empty test list.
+     */
     @GetMapping(value = "MicrobiologyTb/panel_test")
     public ResponseEntity<Map<String, Object>> getPanelTestsElement(@RequestParam("method") String method) {
         Map<String, Object> response = new HashMap<String, Object>();
+        if (method == null || !METHOD_IDS.matcher(method).matches()) {
+            response.put("error", MessageUtil.getMessage("sample.tb.panelTest.invalidMethod"));
+            return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+        }
         try {
             List<Test> tests = testService.getTbTestByMethod(method);
             List<Panel> panels = testService.getTbPanelsByMethod(method);
@@ -208,8 +219,11 @@ public class SampleTbEntryController extends BaseSampleEntryController {
 
             response.put("tests", testsList);
             response.put("panels", newPanelsList);
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e.getMessage(), e);
+            response.clear();
+            response.put("error", MessageUtil.getMessage("sample.tb.panelTest.unavailable"));
+            return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
         }
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
@@ -221,7 +235,7 @@ public class SampleTbEntryController extends BaseSampleEntryController {
         } else if (FWD_SUCCESS_INSERT.equals(forward)) {
             return "redirect:/MicrobiologyTb";
         } else if (FWD_FAIL_INSERT.equals(forward)) {
-            return "homePageDefinition";
+            return "sampleTbEntryDefinition";
         } else {
             return "PageNotFound";
         }
@@ -234,6 +248,6 @@ public class SampleTbEntryController extends BaseSampleEntryController {
 
     @Override
     protected String getPageSubtitleKey() {
-        return null;
+        return "add.tb.sample.title";
     }
 }

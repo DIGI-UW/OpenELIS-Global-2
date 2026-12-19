@@ -2,7 +2,6 @@ import {
   Button,
   Column,
   DataTable,
-  DatePicker,
   DatePickerInput,
   Dropdown,
   Grid,
@@ -23,6 +22,7 @@ import {
   Tag,
   Tile,
 } from "@carbon/react";
+import { DatePicker } from "../common/DatePicker";
 import { useContext, useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
@@ -413,24 +413,6 @@ const ShipmentDashboard = () => {
 
     const cfg = stateConfig[state] || { type: "gray", label: state };
     return <Tag type={cfg.type}>{cfg.label}</Tag>;
-  };
-
-  // Render days unassigned with visual indicators
-  const renderDaysUnassigned = (days) => {
-    if (days === undefined || days === null) return "-";
-
-    let tagType = "gray"; // Default
-    if (days >= 30) {
-      tagType = "red"; // Critical - 30+ days
-    } else if (days >= 7) {
-      tagType = "yellow"; // Warning - 7-29 days
-    }
-
-    return (
-      <Tag type={tagType}>
-        {days} {intl.formatMessage({ id: "label.days" })}
-      </Tag>
-    );
   };
 
   // Boxes table headers

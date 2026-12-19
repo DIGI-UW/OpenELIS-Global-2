@@ -8,7 +8,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.sql.Timestamp;
-import java.time.Instant;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -128,6 +129,7 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
     public void restoreTheEmailTransport() {
         Object outboxTarget = AopTestUtils.getTargetObject(outbox);
         ReflectionTestUtils.setField(outboxTarget, "senderBeans", originalSenders);
+        ReflectionTestUtils.setField(outboxTarget, "clock", Clock.systemDefaultZone());
         Object channelTarget = AopTestUtils.getTargetObject(channelService);
         ReflectionTestUtils.setField(channelTarget, "senderBeans", originalSenders);
         cleanRows();
@@ -199,6 +201,39 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         assertEquals(ChannelStatus.FAILED, row.getStatus());
         assertEquals("Email is not set up", row.getErrorMessage());
         assertTrue(outbox.claim("worker-a", 10).isEmpty());
+        assertEquals("finding the channel not set up is the attempt that failed (OGC-1551)", 1, row.getAttempts());
+        SentMessageDTO detail = outbox.detail(log.getId()).orElseThrow();
+        assertEquals("and it is listed with its reason", 1, detail.getAttempts().size());
+        assertFalse(detail.getAttempts().get(0).isSucceeded());
+        assertEquals("Email is not set up", detail.getAttempts().get(0).getErrorMessage());
+    }
+
+    /**
+     * OGC-1551: a resend is a new row of its own. It shows the attempt it made and
+     * names the message it repeats, with that message's time, so the reader can
+     * find the original.
+     */
+    @Test
+    public void aResendOfAFailedMessageShowsItsAttemptAndTheMessageItRepeats() {
+        email.setUp = false;
+        NotificationLog source = outbox.enqueue(emailTo("kila@example.org", "ACC-010"));
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        SentMessageDTO detail = outbox.detail(again.getId()).orElseThrow();
+        assertEquals(source.getId(), detail.getResentFromId());
+        assertEquals(outbox.detail(source.getId()).orElseThrow().getFiredAt(), detail.getResentFromFiredAt());
+        assertEquals(1, detail.getChannels().get(0).getAttempts());
+        assertEquals(1, detail.getAttempts().size());
+        assertEquals("Email is not set up", detail.getAttempts().get(0).getErrorMessage());
+        assertEquals("the original is left as it was", 1,
+                outbox.detail(source.getId()).orElseThrow().getAttempts().size());
+
+        DeliveryQueueSearch original = new DeliveryQueueSearch();
+        original.setMessageId(detail.getResentFromId());
+        SentMessagesPageDTO linked = outbox.list(original, 1, 10);
+        assertEquals("the resend links to exactly the message it repeats", 1, linked.getTotal());
+        assertEquals(source.getId(), linked.getRows().get(0).getId());
     }
 
     @Test
@@ -228,6 +263,44 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         assertNotNull(channelRow.getLastSuccessAt());
     }
 
+    /**
+     * The queue keeps one clock, the database's. A due time stamped with the
+     * application's clock is not yet due by the database's while that clock runs
+     * behind, so a new message waited and the worker's next claim found nothing.
+     */
+    @Test
+    public void aMessageIsDueAtOnceAndRetriedByTheDatabaseClockWhenTheApplicationClockRunsAhead() {
+        Object target = AopTestUtils.getTargetObject(outbox);
+        ReflectionTestUtils.setField(target, "clock", Clock.offset(Clock.systemDefaultZone(), Duration.ofHours(1)));
+        email.failure = new DeliveryException(DeliveryException.Code.UNREACHABLE,
+                "Could not reach smtp.example.org on port 587");
+        NotificationLog log = outbox.enqueue(emailTo("kila@example.org", "ACC-020"));
+
+        List<Claim> claims = outbox.claim("worker-a", 10);
+        assertEquals("due at once", 1, claims.size());
+        outbox.attempt(claims.get(0), "worker-a");
+
+        Timestamp databaseNow = jdbcTemplate.queryForObject("SELECT now()", Timestamp.class);
+        long waitSeconds = channel(log, NotificationChannel.EMAIL).getNextAttemptAt().toInstant().getEpochSecond()
+                - databaseNow.toInstant().getEpochSecond();
+        assertTrue("the retry is due one minute from the database's now, was " + waitSeconds + " s",
+                Math.abs(waitSeconds - 60) <= 5);
+        assertEquals("the retry is due exactly one minute after the attempt, both by the database's clock", 60_000_000L,
+                retryGapMicros(log));
+    }
+
+    /**
+     * The time between an attempt and its retry, as stored: both are written by the
+     * database in the same statement, so the gap is the configured delay to the
+     * microsecond.
+     */
+    private long retryGapMicros(NotificationLog log) {
+        return jdbcTemplate.queryForObject(
+                "SELECT CAST(round(extract(epoch FROM next_attempt_at - last_attempted_at)"
+                        + " * 1000000) AS bigint) FROM clinlims.notification_log_channel WHERE notification_log_id = ?",
+                Long.class, log.getId());
+    }
+
     @Test
     public void aFailedSendIsRetriedAfterTheConfiguredDelaysAndEveryAttemptIsKept() {
         email.failure = new DeliveryException(DeliveryException.Code.UNREACHABLE,
@@ -238,21 +311,17 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         for (int attempt = 1; attempt <= 3; attempt++) {
             List<Claim> claims = outbox.claim("worker-a", 10);
             assertEquals("attempt " + attempt + " is due", 1, claims.size());
-            Instant before = Instant.now();
             outbox.attempt(claims.get(0), "worker-a");
             NotificationLogChannel row = channel(log, NotificationChannel.EMAIL);
             assertEquals(ChannelStatus.QUEUED, row.getStatus());
             assertEquals(attempt, row.getAttempts());
             assertEquals("Could not reach smtp.example.org on port 587", row.getErrorMessage());
-            long waitSeconds = (row.getNextAttemptAt().toInstant().getEpochSecond() - before.getEpochSecond());
-            assertTrue(
-                    "next attempt about " + expectedDelayMinutes[attempt - 1] + " min away, was " + waitSeconds + " s",
-                    Math.abs(waitSeconds - 60L * expectedDelayMinutes[attempt - 1]) <= 5);
+            assertEquals("next attempt " + expectedDelayMinutes[attempt - 1] + " min after attempt " + attempt,
+                    60_000_000L * expectedDelayMinutes[attempt - 1], retryGapMicros(log));
             assertTrue("not due before its time", outbox.claim("worker-a", 10).isEmpty());
-            jdbcTemplate.update(
-                    "UPDATE clinlims.notification_log_channel SET next_attempt_at = ?"
-                            + " WHERE notification_log_id = ?",
-                    Timestamp.from(Instant.now().minusSeconds(1)), log.getId());
+            jdbcTemplate
+                    .update("UPDATE clinlims.notification_log_channel SET next_attempt_at = now() - interval '1 second'"
+                            + " WHERE notification_log_id = ?", log.getId());
         }
 
         List<Claim> last = outbox.claim("worker-a", 10);

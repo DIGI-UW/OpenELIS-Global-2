@@ -3,7 +3,6 @@ import { FormattedMessage, useIntl } from "react-intl";
 import {
   Button,
   ComboBox,
-  DatePicker,
   DatePickerInput,
   InlineNotification,
   Modal,
@@ -18,6 +17,7 @@ import {
   TextInput,
   Toggle,
 } from "@carbon/react";
+import { DatePicker } from "../../../common/DatePicker";
 import { Add, TrashCan } from "@carbon/icons-react";
 import {
   getFromOpenElisServer,
@@ -452,7 +452,7 @@ export default function MethodsSection({ testId }) {
           >
             <DatePickerInput
               id="inline-effective-date"
-              placeholder="YYYY-MM-DD"
+              placeholder={intl.formatMessage({ id: "label.dateMask.isoDate" })}
               onChange={(event) => {
                 const typed = event.target.value.trim();
                 setCreateEffectiveDate(ISO_DATE.test(typed) ? typed : "");
@@ -589,7 +589,9 @@ export default function MethodsSection({ testId }) {
             >
               <DatePickerInput
                 id="link-effective-date"
-                placeholder="YYYY-MM-DD"
+                placeholder={intl.formatMessage({
+                  id: "label.dateMask.isoDate",
+                })}
                 onChange={(event) => {
                   const typed = event.target.value.trim();
                   setLinkEffectiveDate(ISO_DATE.test(typed) ? typed : "");

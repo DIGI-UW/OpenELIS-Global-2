@@ -107,8 +107,9 @@ const SUMMARY = {
       timestamp: HOUR_AGO_ISO,
       actor: "L. Tran",
       meaning: "VALIDATED_AND_RELEASED",
-      recordType: "RESULT",
+      recordType: "VALIDATION",
       recordId: 44196,
+      subject: "Result validation: Glucose on DEV01260000000000101",
     },
     {
       type: "QC_VIOLATION",
@@ -240,7 +241,7 @@ describe("QAOverview", () => {
       0,
       2,
       null,
-      "1 of 2 instruments in control",
+      "1 of 2 analyzers in control",
     ],
     [
       "fully in-control inventory",
@@ -249,7 +250,7 @@ describe("QAOverview", () => {
       0,
       2,
       "green",
-      "2 of 2 instruments in control",
+      "2 of 2 analyzers in control",
     ],
     [
       "warning with an unconfigured instrument",
@@ -258,7 +259,7 @@ describe("QAOverview", () => {
       0,
       2,
       "amber",
-      "0 of 2 instruments in control",
+      "0 of 2 analyzers in control",
     ],
     [
       "rejection with an unconfigured instrument",
@@ -267,7 +268,7 @@ describe("QAOverview", () => {
       1,
       2,
       "red",
-      "0 of 2 instruments in control",
+      "0 of 2 analyzers in control",
     ],
   ])(
     "QC overview and inspector agree for %s",
@@ -495,7 +496,7 @@ describe("QAOverview", () => {
     });
 
     const qcChip = within(pillars)
-      .getByText("4 of 6 instruments in control")
+      .getByText("4 of 6 analyzers in control")
       .closest(".qa-pillar-chip");
     expect(qcChip).toHaveClass("qa-pillar-red");
     expect(within(qcChip).getByText("Statistical QC")).toBeInTheDocument();
@@ -523,7 +524,7 @@ describe("QAOverview", () => {
     expect(rows.length).toBe(3);
     expect(rows[0]).toHaveTextContent("Sara Chen resolved NCE-0004");
     expect(rows[1]).toHaveTextContent(
-      "L. Tran validated & released RESULT #44196",
+      "L. Tran validated & released Result validation: Glucose on DEV01260000000000101",
     );
     expect(rows[2]).toHaveTextContent(
       "QC alert: 1-2s (WARNING) on Architect ci8200",
@@ -532,6 +533,47 @@ describe("QAOverview", () => {
     expect(
       within(activity).getByRole("link", { name: /View full audit trail/ }),
     ).toHaveAttribute("href", "/qa/qms/audit-trail");
+  });
+
+  test("recent activity words a corrected result and a review level, not their raw codes", async () => {
+    const read = fetchFromOpenElisServer.getMockImplementation();
+    fetchFromOpenElisServer.mockImplementation((url) =>
+      url.includes("/rest/qa/overview/summary")
+        ? Promise.resolve({
+            ...SUMMARY,
+            activity: [
+              {
+                type: "ESIG",
+                timestamp: HOUR_AGO_ISO,
+                actor: "L. Tran",
+                meaning: "MODIFIED",
+                recordType: "QC_RESULT",
+                recordId: 7,
+                subject: "QC result 7",
+              },
+              {
+                type: "ESIG",
+                timestamp: HOUR_AGO_ISO,
+                actor: "K. Obi",
+                meaning: "REVIEWED",
+                recordType: "VALIDATION",
+                recordId: 8,
+                subject: "Result validation: Glucose on DEV01260000000000101",
+              },
+            ],
+          })
+        : read(url),
+    );
+    await renderPage();
+    const activity = screen.getByRole("region", { name: "Recent Activity" });
+
+    expect(activity).toHaveTextContent(
+      "L. Tran modified results for QC result 7",
+    );
+    expect(activity).toHaveTextContent(
+      "K. Obi reviewed results for Result validation: Glucose on DEV01260000000000101",
+    );
+    expect(activity).not.toHaveTextContent(/MODIFIED|REVIEWED/);
   });
 
   test("inspector readiness answers Q1/Q3/Q4/Q5 and keeps the Q2 placeholder; open state sticks", async () => {
@@ -550,7 +592,7 @@ describe("QAOverview", () => {
     });
     expect(within(inspector).getAllByText("Coming soon")).toHaveLength(1);
     expect(
-      within(inspector).getByText("4 of 6 instruments in control (30d)"),
+      within(inspector).getByText("4 of 6 analyzers in control (30d)"),
     ).toBeInTheDocument();
     expect(
       within(inspector).getByText("Avg TAT 33h 20m vs prior 30d"),

@@ -21,6 +21,7 @@ import {
 } from "../utils/Utils";
 import ReferenceSection from "../resultPage/unified/ReferenceSection";
 import HistorySection from "../resultPage/unified/HistorySection";
+import RunQcProvenance from "../resultPage/unified/runs/RunQcProvenance";
 import CriticalBanner from "../resultPage/unified/CriticalBanner";
 import ResultAlertModal, {
   acknowledgementRefusal,
@@ -40,6 +41,7 @@ import "../resultPage/unified/unified-results.scss";
 import InlineNceForm from "../nonconform/common/InlineNceForm";
 import { reviewStateOf, triageRows } from "./validationTriage";
 import { displayRange } from "../common/rangeNotApplied";
+import NoPatientTag from "../common/NoPatientTag";
 import {
   NOTE_CONTEXT_MODIFICATION,
   NOTE_CONTEXT_VALIDATION,
@@ -101,14 +103,6 @@ const Field = ({ labelKey, value, testId }) => (
 const modifyStartValue = (row) =>
   row.displayResultAsLog ? displayResult(row) : (row.result ?? "");
 
-const signedWhen = (value) => {
-  if (!value) {
-    return "";
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-};
-
 /**
  * OGC-1364 v2: who signed which review level in this pass, and the signatures
  * a modification, retest or rejection superseded.
@@ -136,7 +130,7 @@ const SignOffs = ({ review, intl }) => (
                 levels: signOff.levels,
                 name: signOff.signerName,
                 role: signOff.roleName,
-                when: signedWhen(signOff.signedAt),
+                when: signOff.signedWhen || "",
               },
             )}
           </li>
@@ -157,7 +151,7 @@ const SignOffs = ({ review, intl }) => (
                   level: signOff.level,
                   levels: signOff.levels,
                   name: signOff.signerName,
-                  when: signedWhen(signOff.signedAt),
+                  when: signOff.signedWhen || "",
                   reason: intl.formatMessage({
                     id: `label.validation.review.signOffs.reason.${signOff.supersededReason}`,
                   }),
@@ -351,7 +345,8 @@ const ValidationReviewPanel = ({
   const qcAckBlocksRelease = Boolean(qcAck?.required && !qcAck?.satisfied);
   const qcHoldBlocksRelease =
     row.qcHold === true &&
-    configurationProperties?.QC_FAIL_BLOCKS_VALIDATION === "true";
+    (row.qcHoldBlocksRelease === true ||
+      configurationProperties?.QC_FAIL_BLOCKS_VALIDATION === "true");
   const selfValidationBlocked = row.selfValidationBlocked === true;
   const review = reviewStateOf(row);
   const reviewBlocked = Boolean(review.blockedReason) && !selfValidationBlocked;
@@ -397,6 +392,13 @@ const ValidationReviewPanel = ({
         <span className="unifiedContextPrimary">{accession}</span>
         {row.patientName && <span>{row.patientName}</span>}
         {row.patientInfo && <span>{row.patientInfo}</span>}
+        {row.noPatientReasonCode && (
+          <NoPatientTag
+            size="sm"
+            reasonCode={row.noPatientReasonCode}
+            reason={row.noPatientReason}
+          />
+        )}
         {row.sampleType && <span>{row.sampleType}</span>}
         {row.collectionDate && (
           <span>
@@ -764,7 +766,7 @@ const ValidationReviewPanel = ({
                     : SignatureMeaning.REVIEWED
                 }
                 context={signContext}
-                recordType="VALIDATION_BATCH"
+                recordType="VALIDATION"
                 recordId={Number(row.analysisId)}
                 onBeforeSign={qcAck?.beforeSign}
                 onSign={release}
@@ -937,7 +939,7 @@ const ValidationReviewPanel = ({
               className="unifiedFieldHint"
               data-testid="review-qc-hold-hint"
             >
-              <FormattedMessage id="label.validation.review.error.qcHold" />
+              <FormattedMessage id="label.validation.review.error.qcHeldQc" />
             </span>
           )}
         </div>
@@ -1002,13 +1004,15 @@ const ValidationReviewPanel = ({
         <ReferenceSection
           sectionId="qc"
           title={<FormattedMessage id="label.validation.review.qcSection" />}
-          summary={
-            qcStatus
-              ? intl.formatMessage({
-                  id: `label.validation.review.qc.${qcStatus}`,
-                })
-              : ""
-          }
+          summary={[
+            qcStatus &&
+              intl.formatMessage({
+                id: `label.validation.review.qc.${qcStatus}`,
+              }),
+            row.runQc?.runLabel,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           open={sectionOpen("qc")}
           onToggle={toggleSection("qc")}
         >
@@ -1019,9 +1023,13 @@ const ValidationReviewPanel = ({
               })}
             </Tag>
           )}
-          <div className="unifiedFieldHint">
-            <FormattedMessage id="label.validation.review.reagents.followUp" />
-          </div>
+          {row.runQc ? (
+            <RunQcProvenance runQc={row.runQc} />
+          ) : (
+            <div className="unifiedFieldHint">
+              <FormattedMessage id="label.validation.review.reagents.followUp" />
+            </div>
+          )}
         </ReferenceSection>
 
         <OrderInfoSection

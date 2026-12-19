@@ -115,7 +115,32 @@ public class ResultUtil {
     private static final ResultSignatureService resultSigService = SpringContext.getBean(ResultSignatureService.class);
 
     private static String RESULT_EDIT_ROLE_ID;
+    private static boolean resultEditRoleMissingLogged;
     private static String REFERRAL_CONFORMATION_ID;
+
+    private static final String RESULTS_MODIFIER_ROLE_NAME = "Results modifier";
+
+    /**
+     * The Results modifier role id, resolved on first use. Was never assigned, so
+     * {@link #userNotInRole} treated every non-admin as lacking the role when
+     * role-based result editing is enabled (issue-2854).
+     */
+    private static String resultEditRoleId() {
+        if (RESULT_EDIT_ROLE_ID == null) {
+            org.openelisglobal.role.valueholder.Role editRole = SpringContext
+                    .getBean(org.openelisglobal.role.service.RoleService.class)
+                    .getRoleByName(RESULTS_MODIFIER_ROLE_NAME);
+            if (editRole != null && !"-1".equals(editRole.getId())) {
+                RESULT_EDIT_ROLE_ID = editRole.getId();
+            } else if (!resultEditRoleMissingLogged) {
+                resultEditRoleMissingLogged = true;
+                LogEvent.logWarn("ResultUtil", "resultEditRoleId", "Results modifier role '"
+                        + RESULTS_MODIFIER_ROLE_NAME
+                        + "' not found; non-admin result editing is denied when roleRequiredForModifyResults is enabled");
+            }
+        }
+        return RESULT_EDIT_ROLE_ID;
+    }
 
     /**
      * The "Confirmation" referral type id, resolved on first use. The field was
@@ -350,6 +375,8 @@ public class ResultUtil {
 
             Analysis analysis = resolveModifiedAnalysis(actionDataSet, testResultItem.getAnalysisId());
             analysis.setStatusId(getStatusForTestResult(testResultItem, alwaysValidate, analysis));
+            actionDataSet.statusDecidedAtEntry(analysis,
+                    SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
             analysis.setSysUserId(actionDataSet.getCurrentUserId());
             if (!GenericValidator.isBlankOrNull(testResultItem.getTestMethod())) {
                 analysis.setMethod(methodService.get(testResultItem.getTestMethod()));
@@ -471,10 +498,10 @@ public class ResultUtil {
                 continue;
             }
             String testId = analysisService.getTest(analysis).getId();
-            Set<String> componentsWithResult = new HashSet<>();
+            Map<String, String> componentResults = new HashMap<>();
             for (Result stored : resultService.getResultsByAnalysis(analysis)) {
                 if (stored.getParentResult() == null && !GenericValidator.isBlankOrNull(stored.getValue())) {
-                    componentsWithResult.add(scope.componentIdOf(stored));
+                    componentResults.put(scope.componentIdOf(stored), stored.getValue());
                 }
             }
             for (TestResultItem item : actionDataSet.getModifiedItems()) {
@@ -485,12 +512,12 @@ public class ResultUtil {
                         ? scope.primaryComponentId(testId)
                         : item.getTestResultComponentId();
                 if (noResults(item.getShadowResultValue(), item.getMultiSelectResultValues(), item.getResultType())) {
-                    componentsWithResult.remove(componentId);
+                    componentResults.remove(componentId);
                 } else {
-                    componentsWithResult.add(componentId);
+                    componentResults.put(componentId, item.getShadowResultValue());
                 }
             }
-            if (!componentService.getRequiredComponentsWithoutResult(testId, componentsWithResult).isEmpty()) {
+            if (!componentService.getRequiredComponentsWithoutResult(testId, componentResults).isEmpty()) {
                 analysis.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
             }
         }
@@ -573,26 +600,37 @@ public class ResultUtil {
         referralSet.getExistingReferralResults().add(referralResult);
         actionDataSet.getSavableReferralSets().add(referralSet);
 
-        String originalResultNote = MessageUtil.getMessage("referral.original.result") + ": ";
+        String originalResultNote = originalResultNote(testResultItem);
+        if (originalResultNote != null) {
+            actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.INTERNAL,
+                    originalResultNote, RESULT_SUBJECT, ControllerUtills.getSysUserId(request)), testResultItem));
+        }
+    }
+
+    /**
+     * The internal note a referral leaves with the value entered before the test
+     * was referred, or null when nothing was entered: an empty "Original Result:"
+     * note, listed under Past Notes in Validation, told the validator nothing
+     * (OGC-1750).
+     */
+    public static String originalResultNote(TestResultItem testResultItem) {
+        String value = testResultItem.getResultValue();
+        if (StringUtils.isBlank(value)) {
+            return null;
+        }
+        String shown = value;
         if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(testResultItem.getResultType())
                 || TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(testResultItem.getResultType())) {
-            if ("0".equals(testResultItem.getResultValue()) || StringUtils.isBlank(testResultItem.getResultValue())) {
-                originalResultNote = originalResultNote + "";
-            } else {
-                Dictionary dictionary = dictionaryService.get(testResultItem.getResultValue());
-                if (dictionary.getLocalizedDictionaryName() == null) {
-                    originalResultNote = originalResultNote + dictionary.getDictEntry();
-                } else {
-                    originalResultNote = originalResultNote
-                            + dictionary.getLocalizedDictionaryName().getLocalizedValue();
-                }
+            if ("0".equals(value)) {
+                return null;
             }
-        } else {
-            originalResultNote = originalResultNote + testResultItem.getResultValue();
+            Dictionary dictionary = dictionaryService.get(value);
+            if (dictionary != null) {
+                shown = dictionary.getLocalizedDictionaryName() == null ? dictionary.getDictEntry()
+                        : dictionary.getLocalizedDictionaryName().getLocalizedValue();
+            }
         }
-
-        actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.INTERNAL,
-                originalResultNote, RESULT_SUBJECT, ControllerUtills.getSysUserId(request)), testResultItem));
+        return MessageUtil.getMessage("referral.original.result") + ": " + shown;
     }
 
     public static boolean analysisShouldBeUpdated(TestResultItem testResultItem, Result result,
@@ -874,8 +912,12 @@ public class ResultUtil {
         if (userModuleService.isUserAdmin(request)) {
             return false;
         }
+        String resultEditRoleId = resultEditRoleId();
+        if (resultEditRoleId == null) {
+            return true;
+        }
         List<String> roleIds = userRoleService.getRoleIdsForUser(ControllerUtills.getSysUserId(request));
-        return !roleIds.contains(RESULT_EDIT_ROLE_ID);
+        return !roleIds.contains(resultEditRoleId);
     }
 
     public static Patient getPatient(Sample sample) {

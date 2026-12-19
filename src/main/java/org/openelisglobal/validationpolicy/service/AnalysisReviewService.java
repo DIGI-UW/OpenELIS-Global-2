@@ -1,6 +1,7 @@
 package org.openelisglobal.validationpolicy.service;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
@@ -34,6 +35,14 @@ public interface AnalysisReviewService {
     ReviewState signEarlierLevel(Analysis analysis, String sysUserId, Long signatureId);
 
     /**
+     * Checks, before a batch is signed, that the e-signature is the user's and
+     * means Reviewed.
+     *
+     * @throws ReviewSignRefusedException signatureUnknown or signatureMismatch
+     */
+    void checkReviewSignature(Long signatureId, String sysUserId);
+
+    /**
      * Checks the user may sign the last level, then returns the step that records
      * that signature inside the release transaction.
      *
@@ -62,4 +71,11 @@ public interface AnalysisReviewService {
      * Validation rights for any lab unit count.
      */
     int signerCount(String labUnitId, Integer roleId);
+
+    /**
+     * The analyses each e-signature signed a review level of, by signature id.
+     * Sign-offs are recorded while sequential sign-off is on, so a signature given
+     * with it off has no entry.
+     */
+    Map<Long, List<String>> analysisIdsSignedBy(Collection<Long> signatureIds);
 }

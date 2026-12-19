@@ -47,7 +47,7 @@ export const CommonProperties = () => {
     setLoading(true);
     const url = `/rest/properties`;
     let body = JSON.stringify(commonProperties);
-    postToOpenElisServerJsonResponse(url, body, (response, err) => {
+    postToOpenElisServerJsonResponse(url, body, (response, _err) => {
       console.log("response from server", response);
     });
     addNotification({
@@ -83,7 +83,12 @@ export const CommonProperties = () => {
             </Section>
           </Column>
         </Grid>
-        {loading && <Loading />} {error && <p>Error: {error}</p>}{" "}
+        {loading && <Loading />}{" "}
+        {error && (
+          <p>
+            <FormattedMessage id="common.properties.error" values={{ error }} />
+          </p>
+        )}{" "}
         <div className="orderLegendBody">
           <Grid fullWidth={true}>
             <Column lg={8} md={8} sm={4}>

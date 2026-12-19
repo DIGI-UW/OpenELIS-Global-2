@@ -1,6 +1,13 @@
-import { selectCultureMedium } from "../../../helpers/microbiology-ui";
+import {
+  createMicrobiologyIsolate,
+  openMicrobiologyCaseScope,
+  selectCultureMedium,
+} from "../../../helpers/microbiology-ui";
 import { expect, test } from "../../../helpers/test-base";
-import { seedMicrobiologyIsolateWorkspace } from "../../../helpers/seed-microbiology-data";
+import {
+  ensureWorkspaceGrowthCulture,
+  seedMicrobiologyIsolateWorkspace,
+} from "../../../helpers/seed-microbiology-data";
 import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 import type { Locator } from "@playwright/test";
 
@@ -15,6 +22,9 @@ const firstOption = async (field: Locator) => {
 };
 const choose = async (field: Locator, value: string) => {
   await field.fill(value);
+  await expect(
+    field.page().getByRole("option").filter({ hasText: value }).first(),
+  ).toBeVisible();
   await field.press("ArrowDown");
   await field.press("Enter");
 };
@@ -26,17 +36,19 @@ test("picks a growth isolate, retains identification history and refers its dema
   await page.goto(`/Microbiology/cases/${seeded.caseId}`, {
     waitUntil: "domcontentloaded",
   });
-  await page
-    .getByLabel("Testing section", { exact: true })
-    .selectOption("CULTURE");
+  await openMicrobiologyCaseScope(page, "CULTURE");
   await page
     .getByRole("button", { name: "Inoculate culture", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Bottle or plate identifier").fill("M5-GROWTH");
   await selectCultureMedium(page, seeded.mediumItemId!);
-  await firstOption(dialog.getByLabel("Medium lot", { exact: true }));
-  await firstOption(dialog.getByLabel("Atmosphere", { exact: true }));
+  await firstOption(
+    dialog.getByRole("combobox", { name: "Medium lot", exact: true }),
+  );
+  await firstOption(
+    dialog.getByRole("combobox", { name: "Atmosphere", exact: true }),
+  );
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   const culture = page
     .locator('[data-testid^="culture-row-"]')
@@ -135,9 +147,7 @@ test("picks a growth isolate, retains identification history and refers its dema
       .getByText("Draft", { exact: true }),
   ).toBeVisible();
   await page.reload();
-  await page
-    .getByLabel("Testing section", { exact: true })
-    .selectOption("ISOLATES");
+  await openMicrobiologyCaseScope(page, "ISOLATES");
   await expect(page.getByText("Referred", { exact: true }).first()).toBeVisible(
     { timeout: LONG_TIMEOUT },
   );
@@ -175,25 +185,21 @@ test("received isolate preserves sender identification and requires validator ac
   await page.goto(`/Microbiology/cases/${seeded.caseId}`, {
     waitUntil: "domcontentloaded",
   });
-  await page
-    .getByLabel("Testing section", { exact: true })
-    .selectOption("CULTURE");
-  const culture = page.locator('[data-testid^="culture-row-"]');
-  await expect(culture).toHaveCount(1, { timeout: LONG_TIMEOUT });
+  await openMicrobiologyCaseScope(page, "CULTURE");
   await expect(
-    culture.getByRole("button", { name: "Pick isolate", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    culture.getByRole("button", { name: "Edit positive time", exact: true }),
-  ).toHaveCount(0);
-  await page
-    .getByLabel("Testing section", { exact: true })
-    .selectOption("ISOLATES");
+    page.getByText(/: Received, viability not checked$/),
+  ).toBeVisible({ timeout: LONG_TIMEOUT });
+  await expect(page.locator('[data-testid^="culture-row-"]')).toHaveCount(0);
+  await openMicrobiologyCaseScope(page, "ISOLATES");
   const isolate = page.locator('[data-testid^="isolate-"]');
-  await expect(isolate).toHaveCount(1, { timeout: LONG_TIMEOUT });
   await expect(
     page.getByRole("button", { name: "Pick isolate", exact: true }),
-  ).toBeDisabled();
+  ).toBeDisabled({ timeout: LONG_TIMEOUT });
+  await expect(isolate).toHaveCount(0);
+  await ensureWorkspaceGrowthCulture(page, seeded);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await createMicrobiologyIsolate(page, seeded);
+  await expect(isolate).toHaveCount(1, { timeout: LONG_TIMEOUT });
   const dialog = page.getByRole("dialog");
   await expect(
     isolate.getByText("Growth (received isolate)", { exact: true }),
@@ -245,7 +251,7 @@ test("received isolate preserves sender identification and requires validator ac
     })
     .click();
   await dialog
-    .getByLabel("Re-identification reason")
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Reviewed sending organization report");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(isolate.getByText(/Mismatch acknowledged by/)).toBeVisible({
@@ -261,9 +267,7 @@ test("refers the original specimen using only the shared form's required receivi
   await page.goto(`/Microbiology/cases/${seeded.caseId}`, {
     waitUntil: "domcontentloaded",
   });
-  await page
-    .getByLabel("Testing section", { exact: true })
-    .selectOption("ISOLATES");
+  await openMicrobiologyCaseScope(page, "ISOLATES");
   await page
     .getByRole("button", { name: "Refer specimen out", exact: true })
     .click();
@@ -290,9 +294,7 @@ test("refers the original specimen using only the shared form's required receivi
     table.getByRole("cell", { name: receivingLab, exact: true }),
   ).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page
-    .getByLabel("Testing section", { exact: true })
-    .selectOption("ISOLATES");
+  await openMicrobiologyCaseScope(page, "ISOLATES");
   await expect(
     table.getByRole("cell", { name: receivingLab, exact: true }),
   ).toBeVisible({ timeout: LONG_TIMEOUT });

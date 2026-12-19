@@ -1,5 +1,8 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.util.List;
 import org.openelisglobal.microbiology.dao.MicroAstRunDAO;
@@ -22,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService {
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @org.springframework.beans.factory.annotation.Autowired
     private MicroPatientReportService patientReports;
@@ -31,6 +35,8 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
     private org.openelisglobal.microbiology.dao.MicroReportVersionDAO versions;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO analyses;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroAstPanelAssignmentService panelAssignments;
     private final MicroCaseDAO caseDAO;
     private final MicroCaseAmendmentDAO amendmentDAO;
     private final MicroCaseActivityDAO activityDAO;
@@ -94,7 +100,7 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
         MicroCaseAmendment amendment = requireOpenAmendment(caseId);
         reportVersionService.recordAmendedFinal(amendment, projection, performedBy);
         close(amendment, MicroCaseAmendmentStatus.RELEASED, null, performedBy);
-        relock(microCase, performedBy);
+        relock(microCase, MicroCaseServiceImpl.now(), performedBy);
         recordActivity(caseId, MicroCaseActivityType.AMENDMENT_RELEASED, performedBy,
                 "Amendment " + amendment.getSequenceNumber() + " released", amendment.getId());
         return amendment;
@@ -113,11 +119,14 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
             astRunDAO.update(run);
             restoreSourceSelection(run);
         }
+        restoreRetiredRuns(amendment);
         Timestamp cancelledAt = MicroCaseServiceImpl.now();
         for (MicroIsolate isolate : isolateDAO.getByAmendmentId(amendment.getId())) {
             isolate.setCancelledAt(cancelledAt);
             isolateDAO.update(isolate);
         }
+        for (MicroIsolate isolate : isolateDAO.getByCaseId(caseId))
+            panelAssignments.undoSince(isolate.getId(), amendment.getOpenedAt());
         var baseline = versions.getLatestByCaseId(caseId);
         if (baseline != null && baseline.getStructuredContent() != null) {
             var report = patientReports.decode(baseline.getStructuredContent());
@@ -131,10 +140,34 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
             }
         }
         close(amendment, MicroCaseAmendmentStatus.CANCELLED, reason.trim(), performedBy);
-        relock(microCase, performedBy);
+        relock(microCase, baseline.getReleasedAt(), baseline.getReleasedBy());
         recordActivity(caseId, MicroCaseActivityType.AMENDMENT_CANCELLED, performedBy,
                 "Amendment " + amendment.getSequenceNumber() + " cancelled", amendment.getId());
         return amendment;
+    }
+
+    private void restoreRetiredRuns(MicroCaseAmendment amendment) {
+        for (MicroCaseActivity activity : activityDAO.getByCaseId(amendment.getCaseId())) {
+            if (!MicroCaseActivityType.AST_RUN_INVALIDATED.name().equals(activity.getActivityType())
+                    || activity.getOccurredAt().before(amendment.getOpenedAt()))
+                continue;
+            for (JsonNode runId : structuredData(activity).path("astRunIds"))
+                astRunDAO.get(runId.asText())
+                        .filter(run -> MicroAstRunStatus.RERUN_REQUIRED.name().equals(run.getStatus())
+                                && run.getAmendmentId() == null && run.getReviewedAt() != null)
+                        .ifPresent(run -> {
+                            run.setStatus(MicroAstRunStatus.REVIEWED.name());
+                            astRunDAO.update(run);
+                        });
+        }
+    }
+
+    private static JsonNode structuredData(MicroCaseActivity activity) {
+        try {
+            return JSON.readTree(activity.getStructuredData() == null ? "{}" : activity.getStructuredData());
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Unreadable activity " + activity.getId(), e);
+        }
     }
 
     private void restoreSourceSelection(MicroAstRun run) {
@@ -192,11 +225,11 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
         amendmentDAO.update(amendment);
     }
 
-    private void relock(MicroCase microCase, String performedBy) {
+    private void relock(MicroCase microCase, Timestamp releasedAt, String releasedBy) {
         microCase.setStage(MicroCaseStage.FINAL_RELEASED.name());
         microCase.setFinalReleaseState(MicroCaseFinalReleaseState.FINAL_RELEASED.name());
-        microCase.setClosedAt(MicroCaseServiceImpl.now());
-        microCase.setClosedBy(performedBy);
+        microCase.setClosedAt(releasedAt);
+        microCase.setClosedBy(releasedBy);
         caseDAO.update(microCase);
     }
 

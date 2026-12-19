@@ -29,21 +29,31 @@ public final class MicroPatientReportRows {
         heading(rows, "ast");
         if (!"NOT_APPLICABLE".equals(report.classification))
             text(rows, message("classification." + report.classification));
+        boolean manual = false;
         for (var isolate : report.isolates) {
             text(rows, isolate.label() + ": " + isolate.organism());
-            rows.add(new MicroPatientReportRow(null, null, message("agent"), message("raw"), message("interpretation"),
-                    message("breakpoint"), true));
+            notes(rows, report.notes, "AST", isolate.id());
+            if (!isolate.susceptibilities().isEmpty())
+                rows.add(new MicroPatientReportRow(null, null, message("agent"), message("raw"),
+                        message("interpretation"), message("breakpoint"), true));
             for (var row : isolate.susceptibilities()) {
+                String indication = row.clinicalContext() == null ? ""
+                        : message("clinicalContext." + row.clinicalContext());
+                String interpretation = message("interpretation." + row.interpretation());
+                String standard = row.standard() + " " + row.version()
+                        + (indication.isEmpty() ? "" : " - " + indication);
+                if (row.manualInterpretation()) {
+                    manual = true;
+                    interpretation += " †";
+                    standard = indication;
+                }
                 rows.add(new MicroPatientReportRow(null, null, row.agent(), safe(row.raw()) + " " + safe(row.units()),
-                        message("interpretation." + row.interpretation()),
-                        row.standard() + " " + row.version()
-                                + ("NON_MENINGITIS".equals(row.clinicalContext())
-                                        ? " — " + message("clinicalContext.nonMeningitis")
-                                        : ""),
-                        true));
+                        interpretation, standard, true));
                 notes(rows, report.notes, "DRUG", row.readingId());
             }
         }
+        if (manual)
+            text(rows, "† " + message("manualInterpretation"));
         heading(rows, "additional");
         tests(rows, report.additional, report.notes);
         notes(rows, report.notes, null, null);
@@ -64,7 +74,7 @@ public final class MicroPatientReportRows {
             String id) {
         for (var note : notes)
             if (Objects.equals(type, note.targetType()) && Objects.equals(id, note.targetId()))
-                text(rows, note.text() + " — " + safe(note.author()));
+                text(rows, note.fromRule() ? note.text() : note.text() + " — " + safe(note.author()));
     }
 
     private static void heading(List<MicroPatientReportRow> rows, String key) {

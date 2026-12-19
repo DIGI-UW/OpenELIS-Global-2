@@ -75,59 +75,64 @@ public class FhirTransformationController extends BaseController {
                     "processs already running");
             return info;
         }
-        info.checkAll = checkAll;
-        info.batchSize = batchSize;
-        info.threads = threads;
-        info.waitForResults = waitForResults;
-        info.objectType = "Patient";
-        info.phase = "Fetching";
+        try {
+            info.checkAll = checkAll;
+            info.batchSize = batchSize;
+            info.threads = threads;
+            info.waitForResults = waitForResults;
+            info.objectType = "Patient";
+            info.phase = "Fetching";
 
-        List<String> patientIdSource;
-        if (info.checkAll) {
-            patientIdSource = sampleHumanService.getAllPatientIdsWithSampleEntered();
-        } else {
-            patientIdSource = sampleHumanService.getAllPatientIdsWithSampleEnteredMissingFhirUuid();
-        }
-        LogEvent.logDebug(this.getClass().getSimpleName(), "transformPersistFhirPatients",
-                "patients to convert: " + patientIdSource.size());
-        List<String> patientIds = new ArrayList<>();
-        List<Future<Bundle>> promises = new ArrayList<>();
-        info.objectType = "Patient";
-        for (int i = 0; i < patientIdSource.size(); ++i) {
-            info.phase = "Batch Transforming";
-            patientIds.add(patientIdSource.get(i));
-            if (i % info.batchSize == info.batchSize - 1 || i + 1 == patientIdSource.size()) {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "",
-                        "persisting batch " + (i - info.batchSize + 1) + "-" + i + " of " + patientIdSource.size());
-                try {
-                    promises.add(fhirTransformService.transformPersistPatients(patientIds));
-                    ++info.batches;
-                    patientIds = new ArrayList<>();
-                    if (info.waitForResults && (promises.size() >= info.threads || i + 1 == patientIdSource.size())) {
-                        waitForResults(promises);
-                        promises = new ArrayList<>();
-                    }
-                } catch (FhirPersistanceException e) {
-                    ++info.batchFailure;
-                    LogEvent.logError(e);
-                    LogEvent.logError(this.getClass().getSimpleName(), "transformPersistFhirPatients",
-                            "error persisting batch " + (i - info.batchSize + 1) + "-" + i);
-                } catch (Exception e) {
-                    ++info.batchFailure;
-                    LogEvent.logError(e);
-                    LogEvent.logError(this.getClass().getSimpleName(), "transformPersistFhirPatients",
-                            "error with batch " + (i - info.batchSize + 1) + "-" + i);
-                } finally {
-                    if (promises.size() >= info.threads || i + 1 == patientIdSource.size()) {
-                        promises = new ArrayList<>();
+            List<String> patientIdSource;
+            if (info.checkAll) {
+                patientIdSource = sampleHumanService.getAllPatientIdsWithSampleEntered();
+            } else {
+                patientIdSource = sampleHumanService.getAllPatientIdsWithSampleEnteredMissingFhirUuid();
+            }
+            LogEvent.logDebug(this.getClass().getSimpleName(), "transformPersistFhirPatients",
+                    "patients to convert: " + patientIdSource.size());
+            List<String> patientIds = new ArrayList<>();
+            List<Future<Bundle>> promises = new ArrayList<>();
+            info.objectType = "Patient";
+            for (int i = 0; i < patientIdSource.size(); ++i) {
+                info.phase = "Batch Transforming";
+                patientIds.add(patientIdSource.get(i));
+                if (i % info.batchSize == info.batchSize - 1 || i + 1 == patientIdSource.size()) {
+                    LogEvent.logDebug(this.getClass().getSimpleName(), "",
+                            "persisting batch " + (i - info.batchSize + 1) + "-" + i + " of " + patientIdSource.size());
+                    try {
+                        promises.add(fhirTransformService.transformPersistPatients(patientIds));
+                        ++info.batches;
+                        patientIds = new ArrayList<>();
+                        if (info.waitForResults
+                                && (promises.size() >= info.threads || i + 1 == patientIdSource.size())) {
+                            waitForResults(promises);
+                            promises = new ArrayList<>();
+                        }
+                    } catch (FhirPersistanceException e) {
+                        ++info.batchFailure;
+                        LogEvent.logError(e);
+                        LogEvent.logError(this.getClass().getSimpleName(), "transformPersistFhirPatients",
+                                "error persisting batch " + (i - info.batchSize + 1) + "-" + i);
+                    } catch (Exception e) {
+                        ++info.batchFailure;
+                        LogEvent.logError(e);
+                        LogEvent.logError(this.getClass().getSimpleName(), "transformPersistFhirPatients",
+                                "error with batch " + (i - info.batchSize + 1) + "-" + i);
+                    } finally {
+                        if (promises.size() >= info.threads || i + 1 == patientIdSource.size()) {
+                            promises = new ArrayList<>();
+                        }
                     }
                 }
             }
-        }
-        info.phase = "Finished";
-        LogEvent.logDebug(this.getClass().getSimpleName(), "transformPersistFhirPatients", "finished all batches");
+            info.phase = "Finished";
+            LogEvent.logDebug(this.getClass().getSimpleName(), "transformPersistFhirPatients", "finished all batches");
 
-        return info;
+            return info;
+        } finally {
+            endProcess();
+        }
     }
 
     @GetMapping("/OEToFhir")
@@ -175,16 +180,19 @@ public class FhirTransformationController extends BaseController {
                             "persisting batch " + (i - info.batchSize + 1) + "-" + i + " of " + patientIdSource.size());
                     try {
                         promises.add(fhirTransformService.transformPersistPatients(patientIds));
+                        ++info.batches;
                         patientIds = new ArrayList<>();
                         if (info.waitForResults
                                 && (promises.size() >= info.threads || i + 1 == patientIdSource.size())) {
                             waitForResults(promises);
                         }
                     } catch (FhirPersistanceException e) {
+                        ++info.batchFailure;
                         LogEvent.logError(e);
                         LogEvent.logError(this.getClass().getSimpleName(), "transformPersistMissingFhirObjects",
                                 "error persisting batch " + (i - info.batchSize + 1) + "-" + i);
                     } catch (Exception e) {
+                        ++info.batchFailure;
                         LogEvent.logError(e);
                         LogEvent.logError(this.getClass().getSimpleName(), "transformPersistMissingFhirObjects",
                                 "error with batch " + (i - info.batchSize + 1) + "-" + i);

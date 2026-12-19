@@ -23,7 +23,7 @@ const QASimpleTable = ({ rows, headers, size = "sm", rowTestIdPrefix }) => {
       rows={rows}
       headers={headers.map((h) => ({
         key: h.key,
-        header: intl.formatMessage({ id: h.labelKey }),
+        header: intl.formatMessage({ id: h.labelKey }, h.labelValues),
       }))}
     >
       {({

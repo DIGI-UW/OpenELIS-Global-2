@@ -1,7 +1,7 @@
 import {
   labDateTimeInput as localTime,
   labInputInstant as instant,
-  labTimestamp,
+  useLabTimestamp,
   labTimeZone,
   positivityDuration,
   extendedEnd,
@@ -9,6 +9,8 @@ import {
 import ContainerLabelButton from "./ContainerLabelButton";
 import React, { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
+import MacroTextArea from "../common/textMacro/MacroTextArea";
+import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 import {
   Accordion,
   AccordionItem,
@@ -31,10 +33,11 @@ import {
   TableHeader,
   TableRow,
   Tag,
-  TextArea,
   TextInput,
   Tile,
 } from "@carbon/react";
+import { MODAL_FIRST_FIELD, useReturnFocus } from "./returnFocus";
+import OfflineNotice, { useOnline } from "./OfflineNotice";
 
 const units = ["HOURS", "DAYS", "WEEKS"];
 const outcomes = ["GROWTH", "NO_GROWTH", "CONTAMINATED"];
@@ -49,8 +52,8 @@ const mediaLink = (options, sourceId, mediumId) => {
   );
 };
 const applyMediumDefaults = (previous, selected, link, requireTrackedMedia) => {
-  const sameMedium = String(previous.mediumItemId) === String(selected?.id);
-  const retained = sameMedium ? previous : {};
+  const sameMedium =
+    String(previous.mediumItemId ?? "") === String(selected?.id ?? "");
   const trackingRequired = selected?.trackLots || requireTrackedMedia;
   return {
     ...previous,
@@ -64,15 +67,15 @@ const applyMediumDefaults = (previous, selected, link, requireTrackedMedia) => {
     atmosphereId:
       link?.atmosphereId ||
       selected?.atmosphereId ||
-      retained.atmosphereId ||
-      "",
+      (sameMedium ? previous.atmosphereId : ""),
     temperature:
-      link?.temperature ?? selected?.temperature ?? retained.temperature ?? "",
-    duration: link?.duration ?? retained.duration ?? "",
-    durationUnit: link?.durationUnit || retained.durationUnit || "",
-    checkIntervalHours:
-      link?.checkIntervalHours ?? retained.checkIntervalHours ?? "",
-    loopVolume: link?.loopVolume ?? retained.loopVolume ?? "",
+      link?.temperature ??
+      selected?.temperature ??
+      (sameMedium ? previous.temperature : ""),
+    duration: link?.duration ?? "",
+    durationUnit: link?.durationUnit || "",
+    checkIntervalHours: link?.checkIntervalHours ?? "",
+    loopVolume: link?.loopVolume ?? "",
   };
 };
 
@@ -84,11 +87,30 @@ function CultureActionForm({
   onSave,
   onClose,
   saving,
+  error,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
+  const online = useOnline();
+  useReturnFocus();
   const t = (key, values) =>
     intl.formatMessage({ id: `microbiology.culture.${key}` }, values);
   const [draft, setDraft] = useState(action.draft);
+  const timeField =
+    action.kind === "positive-time" || draft.outcome === "GROWTH"
+      ? "positiveAt"
+      : ["inoculate", "inoculated-time"].includes(action.kind)
+        ? "inoculatedAt"
+        : null;
+  const errorField =
+    {
+      MICROBIOLOGY_CULTURE_POSITIVE_TIME: "positiveAt",
+      MICROBIOLOGY_CULTURE_INOCULATED_TIME: "inoculatedAt",
+      MICROBIOLOGY_CULTURE_PARENT_TIME: "inoculatedAt",
+      MICROBIOLOGY_CULTURE_FIRST_READING_LOCK: "inoculatedAt",
+    }[error] === timeField
+      ? timeField
+      : null;
   const eligibleRows = rows.filter(
     (row) =>
       !row.receivedIsolate &&
@@ -149,10 +171,16 @@ function CultureActionForm({
       };
     });
   };
-  const select = (key, values, label = key) => (
+  const select = (key, values, label = key, required = false) => (
     <Select
       id={`culture-${key}`}
-      labelText={t(label)}
+      {...requiredProps(required)}
+      labelText={
+        <>
+          {t(label)}
+          <RequiredMarker required={required} />
+        </>
+      }
       value={draft[key] || ""}
       disabled={
         key === "sourceSampleItemId" &&
@@ -180,11 +208,22 @@ function CultureActionForm({
       ))}
     </Select>
   );
-  const input = (key, type = "text", label = key) => (
+  const sourceReceivedAt = options.sources.find(
+    (source) =>
+      source.sampleItemId ===
+      (draft.sourceSampleItemId || selectedRow?.sourceSampleItemId),
+  )?.receivedAt;
+  const input = (key, type = "text", label = key, required = false) => (
     <TextInput
       id={`culture-${key}`}
       type={type}
-      labelText={t(label)}
+      {...requiredProps(required)}
+      labelText={
+        <>
+          {t(label)}
+          <RequiredMarker required={required} />
+        </>
+      }
       value={draft[key] ?? ""}
       maxLength={key === "containerIdentifier" ? 80 : undefined}
       step={
@@ -195,6 +234,13 @@ function CultureActionForm({
             : undefined
       }
       max={type === "datetime-local" ? localTime() : undefined}
+      helperText={
+        key === "inoculatedAt" && sourceReceivedAt
+          ? t("receivedAt", { at: labTimestamp(sourceReceivedAt) })
+          : undefined
+      }
+      invalid={errorField === key}
+      invalidText={errorField === key ? t(error) : undefined}
       onChange={(e) => change(key, e.target.value)}
     />
   );
@@ -213,8 +259,16 @@ function CultureActionForm({
       !!draft.containerIdentifier?.trim() &&
       ((draft.notTracked && !tracked) || !!draft.lotId);
   if (action.kind === "reading") valid = !!draft.readingId;
+  const noteRequired =
+    action.kind === "extension" &&
+    !!draft.reasonId &&
+    draft.reasonId === options.extendReasonOtherId;
   if (action.kind === "extension")
-    valid = Number(draft.extendBy) > 0 && !!draft.unit && !!draft.reasonId;
+    valid =
+      Number(draft.extendBy) > 0 &&
+      !!draft.unit &&
+      !!draft.reasonId &&
+      (!noteRequired || !!draft.note?.trim());
   if (action.kind === "outcome")
     valid =
       !!draft.outcome &&
@@ -251,7 +305,8 @@ function CultureActionForm({
       modalHeading={t(`action.${action.kind}`)}
       primaryButtonText={t("save")}
       secondaryButtonText={t("cancel")}
-      primaryButtonDisabled={!valid || saving || !detail.canWrite}
+      primaryButtonDisabled={!valid || saving || !detail.canWrite || !online}
+      selectorPrimaryFocus={MODAL_FIRST_FIELD}
       onRequestSubmit={submit}
       onRequestClose={() => {
         if (!saving) onClose();
@@ -259,6 +314,10 @@ function CultureActionForm({
       preventCloseOnClickOutside
     >
       <Stack gap={5}>
+        <OfflineNotice />
+        {error && !errorField && (
+          <InlineNotification kind="error" title={t(error)} hideCloseButton />
+        )}
         {action.kind === "inoculate" && (
           <>
             {action.chooseParent &&
@@ -269,6 +328,7 @@ function CultureActionForm({
                   value: row.containerIdentifier,
                 })),
                 "parentCulture",
+                true,
               )}
             {select(
               "sourceSampleItemId",
@@ -276,6 +336,8 @@ function CultureActionForm({
                 id: s.sampleItemId,
                 value: s.label || s.specimenType,
               })),
+              "sourceSampleItemId",
+              true,
             )}
             {draft.parentId && (
               <>
@@ -294,10 +356,16 @@ function CultureActionForm({
                 )}
               </>
             )}
-            {input("containerIdentifier")}
+            {input("containerIdentifier", "text", "containerIdentifier", true)}
             <ComboBox
               id="culture-mediumItemId"
-              titleText={t("mediumItemId")}
+              {...requiredProps()}
+              titleText={
+                <>
+                  {t("mediumItemId")}
+                  <RequiredMarker />
+                </>
+              }
               items={options.media}
               selectedItem={medium || null}
               itemToString={(m) =>
@@ -319,16 +387,23 @@ function CultureActionForm({
               labelText={t("notTracked")}
               checked={!!draft.notTracked}
               disabled={tracked}
-              onChange={(_, { checked }) => change("notTracked", checked)}
+              onChange={(_, { checked }) =>
+                setDraft((previous) => ({
+                  ...previous,
+                  notTracked: checked,
+                  lotId: "",
+                }))
+              }
             />
-            {!draft.notTracked && select("lotId", medium?.lots || [])}
-            {select("atmosphereId", options.atmospheres)}
+            {!draft.notTracked &&
+              select("lotId", medium?.lots || [], "lotId", true)}
+            {select("atmosphereId", options.atmospheres, "atmosphereId", true)}
             {input("temperature", "number")}
-            {input("duration", "number")}
-            {select("durationUnit", unitChoices)}
+            {input("duration", "number", "duration", true)}
+            {select("durationUnit", unitChoices, "durationUnit", true)}
             {input("checkIntervalHours", "number")}
             {input("loopVolume", "number")}
-            {input("inoculatedAt", "datetime-local")}
+            {input("inoculatedAt", "datetime-local", "inoculatedAt", true)}
           </>
         )}
         {action.kind === "reading" && (
@@ -345,7 +420,6 @@ function CultureActionForm({
             <p>
               {t("newIncubationEnd")}:{" "}
               {labTimestamp(
-                intl,
                 extendedEnd(
                   action.row?.incubationEnds,
                   draft.extendBy,
@@ -378,9 +452,16 @@ function CultureActionForm({
         {action.kind === "positive-time" &&
           input("positiveAt", "datetime-local")}
         {["reading", "extension"].includes(action.kind) && (
-          <TextArea
+          <MacroTextArea
             id="culture-note"
-            labelText={t("note")}
+            context="MICROBIOLOGY_CULTURE_READING"
+            {...requiredProps(noteRequired)}
+            labelText={
+              <>
+                {t("note")}
+                <RequiredMarker required={noteRequired} />
+              </>
+            }
             value={draft.note || ""}
             maxLength={2000}
             onChange={(e) => change("note", e.target.value)}
@@ -425,6 +506,7 @@ export default function CaseCultureWorkspace({
   onChanged,
 }) {
   const intl = useIntl();
+  const date = useLabTimestamp();
   const t = (key, values) =>
     intl.formatMessage({ id: `microbiology.culture.${key}` }, values);
   const live = useRef(true);
@@ -529,7 +611,6 @@ export default function CaseCultureWorkspace({
     selectedId,
     onEntryActionConsumed,
   ]);
-  const date = (value) => labTimestamp(intl, value);
   const numeric = (value) =>
     value == null ? t("notAvailable") : intl.formatNumber(Number(value));
   const open = (kind, row = null, draft = {}, chooseParent = false) => {
@@ -966,7 +1047,7 @@ export default function CaseCultureWorkspace({
     <Stack gap={5}>
       <h2>{t("title")}</h2>
       {!options && !error && <InlineLoading description={t("loading")} />}
-      {error && (
+      {error && !action && (
         <InlineNotification kind="error" title={t(error)} hideCloseButton />
       )}
       {options && detail.canWrite && options.sources.length > 0 && (
@@ -977,6 +1058,17 @@ export default function CaseCultureWorkspace({
       {options && options.media.length === 0 && (
         <InlineNotification kind="info" title={t("noMedia")} hideCloseButton />
       )}
+      {options?.sources
+        .filter(
+          (source) =>
+            source.receivedIsolate &&
+            !rows.some((row) => row.sourceSampleItemId === source.sampleItemId),
+        )
+        .map((source) => (
+          <p key={source.sampleItemId}>
+            {t("receivedNotChecked", { label: source.label })}
+          </p>
+        ))}
       {options && rows.length === 0 && <p>{t("empty")}</p>}
       <Accordion>{tree()}</Accordion>
       {action && detail.canWrite && (
@@ -987,8 +1079,12 @@ export default function CaseCultureWorkspace({
           detail={detail}
           rows={rows}
           saving={saving}
+          error={error}
           onSave={save}
-          onClose={() => setAction(null)}
+          onClose={() => {
+            setAction(null);
+            setError("");
+          }}
         />
       )}
     </Stack>

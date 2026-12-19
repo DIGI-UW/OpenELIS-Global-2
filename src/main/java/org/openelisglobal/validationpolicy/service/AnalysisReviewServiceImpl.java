@@ -1,5 +1,6 @@
 package org.openelisglobal.validationpolicy.service;
 
+import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -17,6 +18,7 @@ import org.openelisglobal.common.services.IResultSaveService;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.esig.service.ElectronicSignatureService;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
 import org.openelisglobal.esig.valueholder.SignatureMeaning;
@@ -46,6 +48,7 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
 
     private static final String ONE_SIGNATURE_PER_LEVEL = "uq_analysis_review_sign_off_level";
     private static final String ONE_LEVEL_PER_PERSON = "uq_analysis_review_sign_off_signer";
+    private static final String ONE_PLAN_PER_ANALYSIS = "pk_analysis_review_plan";
 
     @Autowired
     private AnalysisReviewPlanDAO planDAO;
@@ -123,6 +126,12 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
 
     @Override
     @Transactional(readOnly = true)
+    public void checkReviewSignature(Long signatureId, String sysUserId) {
+        checkSignature(signatureId, sysUserId, SignatureMeaning.REVIEWED);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public IResultUpdate finalLevelRecorder(Analysis analysis, String sysUserId, Long signatureId) {
         if (!isEnabled()) {
             return NO_STEP;
@@ -179,6 +188,21 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
         return signers;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, List<String>> analysisIdsSignedBy(Collection<Long> signatureIds) {
+        Map<Long, List<String>> signed = new HashMap<>();
+        for (AnalysisReviewSignOff signOff : signOffDAO.findByElectronicSignatureIds(signatureIds)) {
+            List<String> analysisIds = signed.computeIfAbsent(signOff.getElectronicSignatureId(),
+                    id -> new ArrayList<>());
+            String analysisId = String.valueOf(signOff.getAnalysisId());
+            if (!analysisIds.contains(analysisId)) {
+                analysisIds.add(analysisId);
+            }
+        }
+        return signed;
+    }
+
     private boolean canSign(String userId, String labUnitId, Role role, Lookups lookups) {
         if (!covers(labUnitAccess.permittedLabUnitIds(userId, Constants.ROLE_VALIDATION), labUnitId)) {
             return false;
@@ -226,7 +250,14 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
             saved.setReviewLevels(plan.levels());
             saved.setCreatedAt(OffsetDateTime.now());
             saved.getLevelRoleIds().putAll(plan.roles());
-            planDAO.insert(saved);
+            try {
+                planDAO.insert(saved);
+            } catch (RuntimeException e) {
+                if (causedBy(e, ONE_PLAN_PER_ANALYSIS)) {
+                    throw new ReviewSignRefusedException("levelAlreadySigned");
+                }
+                throw e;
+            }
         }
         AnalysisReviewSignOff signOff = new AnalysisReviewSignOff();
         signOff.setAnalysisId(analysisId);
@@ -315,7 +346,12 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
                 lookups.userName(signOff.getSignerId()), roleName(lookups.role(signOff.getRoleId())),
                 signOff.getSignedAt() == null ? null : signOff.getSignedAt().toString(),
                 signOff.getSupersededReason() == null ? null : signOff.getSupersededReason().name(),
-                signOff.getSupersededAt() == null ? null : signOff.getSupersededAt().toString());
+                signOff.getSupersededAt() == null ? null : signOff.getSupersededAt().toString(),
+                siteDateTime(signOff.getSignedAt()), siteDateTime(signOff.getSupersededAt()));
+    }
+
+    private static String siteDateTime(OffsetDateTime when) {
+        return when == null ? null : DateUtil.convertTimestampToStringDateAndTime(Timestamp.from(when.toInstant()));
     }
 
     private Integer validationRoleId(Lookups lookups) {

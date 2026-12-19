@@ -78,8 +78,7 @@ const AstEntryPanel = ({
   const [selectedAnalyzerId, setSelectedAnalyzerId] = useState("");
   const [analyzerCardId, setAnalyzerCardId] = useState("");
   const [rawValue, setRawValue] = useState("4");
-  const [overrideInterpretation, setOverrideInterpretation] =
-    useState("RESISTANT");
+  const [overrideInterpretation, setOverrideInterpretation] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
   const [expandedHistoryReadingId, setExpandedHistoryReadingId] = useState("");
   const [revertReason, setRevertReason] = useState("");
@@ -1430,6 +1429,12 @@ const AstEntryPanel = ({
                           setOverrideInterpretation(event.target.value)
                         }
                       >
+                        <SelectItem
+                          value=""
+                          text={intl.formatMessage({
+                            id: "microbiology.m6.choose",
+                          })}
+                        />
                         {OVERRIDE_OPTIONS.map((option) => (
                           <SelectItem
                             key={option}
@@ -1456,6 +1461,7 @@ const AstEntryPanel = ({
                             busy ||
                             readOnly ||
                             isReviewed ||
+                            !overrideInterpretation ||
                             !overrideReason.trim()
                           }
                         >

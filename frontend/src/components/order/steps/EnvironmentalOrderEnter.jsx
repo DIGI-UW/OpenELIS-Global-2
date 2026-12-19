@@ -16,9 +16,10 @@ import SaveFailureNotice, { saveFailureMessage } from "../SaveFailureNotice";
 import InlineNceForm from "../../nonconform/common/InlineNceForm";
 import { useOrderContext } from "../OrderContext";
 import { useNewOrderReset } from "../useNewOrderReset";
+import { useExternalOrder } from "../useExternalOrder";
 import {
   describeUnmetRequirements,
-  hasRequesterOrRequestor,
+  fieldOrderRequirements,
 } from "../saveRequirements";
 import SaveRequirementsNotice from "../SaveRequirementsNotice";
 import { NotificationContext } from "../../layout/Layout";
@@ -27,6 +28,7 @@ import {
   NotificationKinds,
 } from "../../common/CustomNotification";
 import LabNumberField from "./sections/LabNumberField";
+import ExternalOrderSection from "./sections/ExternalOrderSection";
 import OrderAttachmentsSection from "./sections/OrderAttachmentsSection";
 import VectorSection from "./sections/VectorSection";
 import CollectionConditionsSection from "./sections/CollectionConditionsSection";
@@ -37,8 +39,18 @@ import MicroOrderPreview, {
   MicroSampleCaseNote,
   useMicroOrderPreview,
 } from "./sections/MicroOrderPreview";
-import ComplianceStandardsSection from "./sections/ComplianceStandardsSection";
-import { currentLocalTime, todayLocalIso } from "../dateUtils";
+import ComplianceStandardsSection, {
+  selectedStandardIds,
+} from "./sections/ComplianceStandardsSection";
+import EnvironmentalOrderBranch, {
+  orderBranchOf,
+  REGULATION_DRIVEN,
+} from "./sections/EnvironmentalOrderBranch";
+import {
+  currentLocalTime,
+  stampSampleTimes,
+  todayLocalIso,
+} from "../dateUtils";
 import "../order-workflow.scss";
 import { orderSavedMessage } from "../orderSavedMessage";
 
@@ -66,14 +78,18 @@ const EnvironmentalOrderEnter = () => {
     useContext(NotificationContext);
 
   const isNewOrder = useNewOrderReset(WORKFLOW_PREFIX);
+  const externalOrder = useExternalOrder({
+    workflowType: WORKFLOW_TYPE,
+    isNewOrder,
+  });
 
   // Initialise empty — the sync effect below populates from context only after
   // the mount reset has run, preventing stale cross-domain lab numbers from a
   // prior workflow session from pre-filling this field.
   const [localLabNumber, setLocalLabNumber] = useState("");
   const [printLabelsExpanded, setPrintLabelsExpanded] = useState(false);
-  const [errors, setErrors] = useState({});
   const [showNceForm, setShowNceForm] = useState(false);
+  const [planTestIds, setPlanTestIds] = useState(null);
 
   // Seed workflowType + clear patient status on mount.
   useEffect(() => {
@@ -139,28 +155,23 @@ const EnvironmentalOrderEnter = () => {
     envFields.vecCollectionSiteId ||
     envFields.vecCollectionSiteName
   );
-  const hasSampleTypes = samples.some((s) => s.sampleTypeId);
-  const allSamplesHaveTests = samples
-    .filter((s) => s.sampleTypeId)
-    .every((s) => (s.tests?.length || 0) + (s.panels?.length || 0) > 0);
+  const orderBranch = orderBranchOf(orderData);
+  const regulationDriven = orderBranch === REGULATION_DRIVEN;
   const saveRequirements = [
+    ...fieldOrderRequirements({
+      labNumber: localLabNumber,
+      hasSite: hasPatientOrSite,
+      siteLabelId: "order.save.requirement.samplingSite",
+      sampleOrderItems: orderData?.sampleOrderItems,
+      samples,
+    }),
     {
-      met: Boolean(localLabNumber),
-      labelId: "order.save.requirement.labNumber",
-    },
-    { met: hasPatientOrSite, labelId: "order.save.requirement.samplingSite" },
-    {
-      met: hasRequesterOrRequestor(orderData?.sampleOrderItems),
-      labelId: "order.save.requirement.requesterOrRequestor",
-    },
-    { met: hasSampleTypes, labelId: "order.save.requirement.sampleType" },
-    {
-      met: hasSampleTypes && allSamplesHaveTests,
-      labelId: "order.save.requirement.testsPerSample",
+      met: !regulationDriven || selectedStandardIds(orderData).length > 0,
+      labelId: "order.save.requirement.complianceStandard",
     },
   ];
   const canSave = saveRequirements.every((requirement) => requirement.met);
-  const canProceed = canSave;
+  const canProceed = canSave && externalOrder.awaitingSpecimen.length === 0;
 
   // Stamp collection date/time on samples that don't already have one.
   // Environmental collects date per-sample in the manifest; fall back to the
@@ -169,15 +180,7 @@ const EnvironmentalOrderEnter = () => {
     const todayIso = todayLocalIso();
     const currentTime = currentLocalTime();
     const stamped = samples.map((s) =>
-      s.sampleTypeId
-        ? {
-            ...s,
-            collectionDate: s.collectionDate || todayIso,
-            collectionTime: s.collectionTime || currentTime,
-            receivedDate: s.receivedDate || todayIso,
-            receivedTime: s.receivedTime || currentTime,
-          }
-        : s,
+      s.sampleTypeId ? stampSampleTimes(s, todayIso, currentTime) : s,
     );
     setSamples(stamped);
     return stamped;
@@ -270,6 +273,20 @@ const EnvironmentalOrderEnter = () => {
     }
   };
 
+  if (externalOrder.holdsForm) {
+    return (
+      <OrderWorkflowLayout
+        title="order.step.enter"
+        canProceed={false}
+        canSave={false}
+        onSave={handleSave}
+        onSaveAndNext={handleSaveAndNext}
+      >
+        <ExternalOrderSection externalOrder={externalOrder} />
+      </OrderWorkflowLayout>
+    );
+  }
+
   return (
     <OrderWorkflowLayout
       title="order.step.enter"
@@ -310,6 +327,10 @@ const EnvironmentalOrderEnter = () => {
       <SaveFailureNotice inlineFields={["sampleOrderItems.labNo"]} />
 
       <Stack gap={7}>
+        <ExternalOrderSection
+          externalOrder={externalOrder}
+          isReadOnly={isReadOnly && !isEditMode}
+        />
         {/* Lab Number */}
         <Tile className="order-section">
           <h4 className="section-title">
@@ -325,7 +346,7 @@ const EnvironmentalOrderEnter = () => {
                 value={localLabNumber}
                 onLabNumberChange={handleLabNumberChange}
                 disabled={isReadOnly && !isEditMode}
-                autoGenerate={isNewOrder}
+                autoGenerate={isNewOrder && !externalOrder.labNo}
                 invalid={Boolean(fieldErrors?.["sampleOrderItems.labNo"])}
                 invalidText={fieldErrors?.["sampleOrderItems.labNo"]}
               />
@@ -392,6 +413,12 @@ const EnvironmentalOrderEnter = () => {
           </Accordion>
         </Tile>
 
+        <EnvironmentalOrderBranch
+          orderData={orderData}
+          setOrderData={setOrderData}
+          isReadOnly={isReadOnly && !isEditMode}
+        />
+
         {/* Sampling Site */}
         <VectorSection
           orderData={orderData}
@@ -411,6 +438,7 @@ const EnvironmentalOrderEnter = () => {
         <ProgramSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           domain="ENVIRONMENTAL"
         />
@@ -419,16 +447,23 @@ const EnvironmentalOrderEnter = () => {
         <RequesterSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
+          restoreRemembered={isNewOrder && !externalOrder.loaded}
         />
 
-        {/* Applicable Compliance Standards */}
-        <ComplianceStandardsSection
-          orderData={orderData}
-          setOrderData={setOrderData}
-          isReadOnly={isReadOnly && !isEditMode}
-        />
+        {/* Applicable Compliance Standards (regulation-driven orders) */}
+        {regulationDriven && (
+          <ComplianceStandardsSection
+            orderData={orderData}
+            setOrderData={setOrderData}
+            isReadOnly={isReadOnly && !isEditMode}
+            samples={samples}
+            setSamples={setSamples}
+            onPlanChange={setPlanTestIds}
+          />
+        )}
 
         {/* Sample & Test Selection */}
         <SampleTestSection
@@ -438,6 +473,8 @@ const EnvironmentalOrderEnter = () => {
           setOrderData={setOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
+          planTestIds={regulationDriven ? planTestIds : null}
+          regulationDriven={regulationDriven}
           renderSampleNote={(index) => (
             <MicroSampleCaseNote preview={microPreview} sampleIndex={index} />
           )}

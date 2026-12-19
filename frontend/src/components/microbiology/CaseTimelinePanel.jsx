@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Add } from "@carbon/icons-react";
 import { Button, Stack, Tag, TextArea } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import {
   formatCulturePurpose,
   formatMicrobiologyActivityNote,
@@ -15,7 +16,7 @@ const parseStructuredData = (structuredData) => {
   if (typeof structuredData === "object") return structuredData;
   try {
     return JSON.parse(structuredData);
-  } catch (_error) {
+  } catch {
     return {};
   }
 };
@@ -70,6 +71,7 @@ const CaseTimelinePanel = ({
   saving = false,
 }) => {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const [addingNote, setAddingNote] = useState(false);
   const [note, setNote] = useState("");
   const [showAllEvents, setShowAllEvents] = useState(false);
@@ -245,10 +247,7 @@ const CaseTimelinePanel = ({
                       )}
                       {activity.occurredAt && (
                         <time dateTime={activity.occurredAt}>
-                          {intl.formatDate(activity.occurredAt, {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                          })}
+                          {labTimestamp(activity.occurredAt)}
                         </time>
                       )}
                     </div>

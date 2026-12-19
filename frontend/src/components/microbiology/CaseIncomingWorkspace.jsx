@@ -1,4 +1,4 @@
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import React, { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import {
@@ -23,9 +23,12 @@ import {
 import ResultAlertModal, {
   acknowledgementRefusal,
 } from "../resultPage/ResultAlertModal";
+import { MODAL_FIRST_FIELD, ReturnFocus } from "./returnFocus";
+import OfflineNotice, { useOnline } from "./OfflineNotice";
 
 export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (id) => intl.formatMessage({ id });
   const [rows, setRows] = useState([]),
     [error, setError] = useState(false),
@@ -40,6 +43,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
     [destinationSearch, setDestinationSearch] = useState(""),
     [destinations, setDestinations] = useState([]),
     [destination, setDestination] = useState(null);
+  const online = useOnline();
   useEffect(() => {
     if (!destinationSearch.trim()) {
       setDestinations([]);
@@ -165,7 +169,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
       )}
       <h3>{t("microbiology.incoming.title")}</h3>
       {loading && <InlineLoading description={t("common.loading")} />}
-      {error && (
+      {error && !selected && (
         <InlineNotification
           kind="error"
           title={t("microbiology.incoming.error")}
@@ -194,7 +198,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
                 <TableCell>
                   {t(`microbiology.incoming.state.${row.state}`)}
                 </TableCell>
-                <TableCell>{labTimestamp(intl, row.receivedAt)}</TableCell>
+                <TableCell>{labTimestamp(row.receivedAt)}</TableCell>
                 <TableCell>
                   {row.rawResultValue ||
                     row.result?.components?.map((c) => c.value).join("; ")}
@@ -203,7 +207,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
                   {detail.canWrite && row.state !== "PLACED" && (
                     <Button
                       size="sm"
-                      disabled={navigator.onLine === false}
+                      disabled={!online}
                       onClick={() => {
                         setSelected(row);
                         setAlerts(null);
@@ -227,17 +231,30 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
         </Table>
       </TableContainer>
       {!loading && !rows.length && <p>{t("microbiology.incoming.empty")}</p>}
+      {selected && <ReturnFocus />}
       {selected && (
         <Modal
           open={!alerts}
           passiveModal
+          selectorPrimaryFocus={MODAL_FIRST_FIELD}
           modalHeading={selected.testName}
           onRequestClose={() => {
-            if (!saving) setSelected(null);
+            if (!saving) {
+              setSelected(null);
+              setError(false);
+            }
           }}
           closeButtonLabel={t("button.close")}
         >
           <Stack gap={4}>
+            <OfflineNotice />
+            {error && (
+              <InlineNotification
+                kind="error"
+                title={t("microbiology.incoming.error")}
+                hideCloseButton
+              />
+            )}
             <h4>{selected.testName}</h4>
             <p>{selected.rawResultValue}</p>
             <TextInput
@@ -287,19 +304,25 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
               onChange={(e) => setReason(e.target.value)}
             />
             <Button
-              disabled={saving || !sample || navigator.onLine === false}
+              disabled={saving || !sample || !online}
               onClick={() => place()}
             >
               {t("microbiology.incoming.place")}
             </Button>
             <Button
               kind="danger--tertiary"
-              disabled={saving || !reason.trim() || navigator.onLine === false}
+              disabled={saving || !reason.trim() || !online}
               onClick={() => place(true)}
             >
               {t("microbiology.incoming.fail")}
             </Button>
-            <Button kind="secondary" onClick={() => setSelected(null)}>
+            <Button
+              kind="secondary"
+              onClick={() => {
+                setSelected(null);
+                setError(false);
+              }}
+            >
               {t("common.cancel")}
             </Button>
           </Stack>

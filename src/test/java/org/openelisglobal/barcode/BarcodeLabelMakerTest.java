@@ -10,16 +10,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.zxing.BarcodeFormat;
-import com.google.zxing.BinaryBitmap;
-import com.google.zxing.DecodeHintType;
-import com.google.zxing.MultiFormatReader;
 import com.google.zxing.Result;
-import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
-import com.google.zxing.common.HybridBinarizer;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.ImageType;
@@ -32,6 +26,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.barcode.labeltype.BlankLabel;
 import org.openelisglobal.barcode.labeltype.Label;
+import org.openelisglobal.barcode.labeltype.SnapshotLabel;
 import org.openelisglobal.barcode.service.BarcodeLabelInfoService;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
@@ -42,6 +37,7 @@ import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.labelpreset.service.LabelQuantityRefusedException;
+import org.openelisglobal.labelpreset.valueholder.PresetSnapshotDto;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.program.service.PathologySampleService;
@@ -53,7 +49,9 @@ import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.testsupport.PdfBarcodes;
 import org.openelisglobal.testsupport.PdfText;
+import org.openpdf.text.pdf.Barcode128;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.context.MessageSource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -486,12 +484,20 @@ public class BarcodeLabelMakerTest {
     }
 
     private Result decodeFirstPage(byte[] pdf) throws Exception {
-        BufferedImage page;
-        try (PDDocument document = Loader.loadPDF(pdf)) {
-            page = new PDFRenderer(document).renderImageWithDPI(0, 300, ImageType.GRAY);
-        }
-        BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(page)));
-        return new MultiFormatReader().decode(bitmap, Map.of(DecodeHintType.TRY_HARDER, Boolean.TRUE));
+        return decodeFirstPage(pdf, 300, ImageType.GRAY);
+    }
+
+    private Result decodeFirstPage(byte[] pdf, float dpi, ImageType imageType) throws Exception {
+        return decodeFirstPage(pdf, dpi, imageType, 1f);
+    }
+
+    private Result decodeFirstPage(byte[] pdf, float dpi, ImageType imageType, float widthShare) throws Exception {
+        return PdfBarcodes.decode(pdf, 0, dpi, imageType, widthShare);
+    }
+
+    private Result decodePage(byte[] pdf, int pageIndex, float dpi, ImageType imageType, float widthShare)
+            throws Exception {
+        return PdfBarcodes.decode(pdf, pageIndex, dpi, imageType, widthShare);
     }
 
     private PathologySlide slideWithStain(int id, String stainId) {
@@ -572,6 +578,141 @@ public class BarcodeLabelMakerTest {
         second.setNumLabels(7);
         assertThrows(LabelQuantityRefusedException.class, maker::createLabelsAsStream);
         assertThrows(LabelQuantityRefusedException.class, maker::createLabelsAsStreamWithMaximumPrints);
+    }
+
+    @Test
+    public void renderer_printsAPresetLabelOnAPageOfThePresetsSize() throws Exception {
+        assertPageIsMillimetres(presetLabel(76, 25, "DEV01260000000000001"), 76, 25);
+        assertPageIsMillimetres(presetLabel(40, 15, "DEV01260000000000001"), 40, 15);
+    }
+
+    @Test
+    public void renderer_aShortLabNumberScansOnASmallLabelOnA203DpiPrinter() throws Exception {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(
+                new ArrayList<>(List.of(presetLabel(40, 15, "26CPHL000024.1"))));
+
+        Result decoded = decodeFirstPage(maker.createLabelsAsStream().toByteArray(), 203, ImageType.BINARY);
+
+        assertEquals(BarcodeFormat.CODE_128, decoded.getBarcodeFormat());
+        assertEquals("26CPHL000024.1", decoded.getText());
+    }
+
+    @Test
+    public void renderer_printsEachPresetLabelInItsOwnSymbologyInOnePdf() throws Exception {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(
+                new ArrayList<>(List.of(presetLabel(76, 25, "DEV01260000000000010", "CODE_128"),
+                        presetLabel(40, 15, "DEV01260000000000010.1", "QR"),
+                        presetLabel(40, 15, "DEV01260000000000010.1", "DATAMATRIX"))));
+
+        byte[] pdf = maker.createLabelsAsStream().toByteArray();
+
+        assertEquals(BarcodeFormat.CODE_128, decodePage(pdf, 0, 300, ImageType.GRAY, 1f).getBarcodeFormat());
+        assertEquals(BarcodeFormat.QR_CODE, decodePage(pdf, 1, 300, ImageType.GRAY, 0.4f).getBarcodeFormat());
+        assertEquals(BarcodeFormat.DATA_MATRIX, decodePage(pdf, 2, 300, ImageType.GRAY, 0.4f).getBarcodeFormat());
+    }
+
+    @Test
+    public void renderer_aDataMatrixLabelPrintsADataMatrixCode() throws Exception {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(
+                new ArrayList<>(List.of(presetLabel(76, 25, "DEV01260000000000001.1", "DATAMATRIX"))));
+
+        byte[] pdf = maker.createLabelsAsStream().toByteArray();
+        Result decoded = decodeFirstPage(pdf, 300, ImageType.GRAY, 0.4f);
+
+        assertEquals(BarcodeFormat.DATA_MATRIX, decoded.getBarcodeFormat());
+        assertEquals("DEV01260000000000001.1", decoded.getText());
+        assertTrue("the symbol keeps a white border from the label's top edge", firstDarkRowMm(pdf, 0.4f) > 1f);
+    }
+
+    private static float firstDarkRowMm(byte[] pdf, float widthShare) throws Exception {
+        float dpi = 300;
+        BufferedImage page;
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            page = new PDFRenderer(document).renderImageWithDPI(0, dpi, ImageType.BINARY);
+        }
+        for (int y = 0; y < page.getHeight(); y++) {
+            for (int x = 0; x < page.getWidth() * widthShare; x++) {
+                if (isDark(page, x, y)) {
+                    return y * 25.4f / dpi;
+                }
+            }
+        }
+        return Float.MAX_VALUE;
+    }
+
+    @Test
+    public void renderer_aLongLabNumberScansOnASmallLabelAsA2DCodeOnA203DpiPrinter() throws Exception {
+        for (String type : List.of("QR", "DATAMATRIX")) {
+            BarcodeLabelMaker maker = new BarcodeLabelMaker(
+                    new ArrayList<>(List.of(presetLabel(40, 15, "DEV01260000000000001.1", type))));
+
+            Result decoded = decodeFirstPage(maker.createLabelsAsStream().toByteArray(), 203, ImageType.BINARY, 0.4f);
+
+            assertEquals(type + " on a 40 x 15 mm label", "DEV01260000000000001.1", decoded.getText());
+        }
+    }
+
+    @Test
+    public void narrowestCode128Bar_isTheBarWidthOnThePrintedLabel() throws Exception {
+        SnapshotLabel label = presetLabel(40, 15, "DEV01260000000000001.1");
+        byte[] pdf = new BarcodeLabelMaker(new ArrayList<>(List.of(label))).createLabelsAsStream().toByteArray();
+
+        float measured = PdfBarcodes.barSpanMm(pdf) / code128Modules("DEV01260000000000001.1");
+
+        assertEquals(measured, BarcodeLabelMaker.narrowestCode128BarMm(label), measured * 0.02f);
+        assertTrue("a 22-character lab number on 40 mm prints bars under 0.2 mm",
+                BarcodeLabelMaker.narrowestCode128BarMm(label) < 0.2f);
+        assertEquals(BarcodeLabelMaker.narrowestCode128BarMm(label) * 76 / 40,
+                BarcodeLabelMaker.narrowestCode128BarMm(presetLabel(76, 25, "DEV01260000000000001.1")), 0.001f);
+    }
+
+    @Test
+    public void narrowestCode128Bar_isUnknownForALabelWithoutAPrintSize() {
+        assertEquals(null, BarcodeLabelMaker.narrowestCode128BarMm(new BlankLabel("PLAIN")));
+    }
+
+    private static int code128Modules(String code) {
+        Barcode128 barcode = new Barcode128();
+        barcode.setCode(code);
+        barcode.setFont(null);
+        barcode.setX(1);
+        return Math.round(barcode.getBarcodeSize().getWidth());
+    }
+
+    private static boolean isDark(BufferedImage image, int x, int y) {
+        return (image.getRGB(x, y) & 0xFF) < 128;
+    }
+
+    @Test
+    public void renderer_aLabelWithoutAPrintSizeKeepsItsLayoutPage() throws Exception {
+        BarcodeLabelMaker maker = new BarcodeLabelMaker(new ArrayList<>(List.of(new BlankLabel("PLAIN"))));
+
+        byte[] pdf = maker.createLabelsAsStream().toByteArray();
+
+        assertEquals(350f, PdfText.pageWidth(pdf, 1), 0.5f);
+    }
+
+    private static SnapshotLabel presetLabel(int widthMm, int heightMm, String labNo) {
+        return presetLabel(widthMm, heightMm, labNo, "CODE_128");
+    }
+
+    private static SnapshotLabel presetLabel(int widthMm, int heightMm, String labNo, String barcodeType) {
+        PresetSnapshotDto snapshot = new PresetSnapshotDto();
+        PresetSnapshotDto.PresetSnapshotPreset preset = new PresetSnapshotDto.PresetSnapshotPreset();
+        preset.setWidthMm(widthMm);
+        preset.setHeightMm(heightMm);
+        preset.setBarcodeType(barcodeType);
+        snapshot.setPreset(preset);
+        snapshot.setFields(List.of());
+        return new SnapshotLabel(snapshot, labNo);
+    }
+
+    private static void assertPageIsMillimetres(Label label, float widthMm, float heightMm) throws Exception {
+        byte[] pdf = new BarcodeLabelMaker(new ArrayList<>(List.of(label))).createLabelsAsStream().toByteArray();
+        assertEquals("page width of a " + widthMm + " mm label", widthMm * 72f / 25.4f, PdfText.pageWidth(pdf, 1),
+                0.5f);
+        assertEquals("page height of a " + heightMm + " mm label", heightMm * 72f / 25.4f, PdfText.pageHeight(pdf, 1),
+                0.5f);
     }
 
     @Test

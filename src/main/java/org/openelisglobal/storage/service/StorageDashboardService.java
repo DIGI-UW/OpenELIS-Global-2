@@ -17,7 +17,8 @@ public interface StorageDashboardService {
      * Filter samples by location and status (AND logic).
      * 
      * @param location Location filter (hierarchical path substring)
-     * @param status   Status filter (active, disposed, etc.)
+     * @param status   Status filter: active, disposed, cancelled, rejected, or a
+     *                 raw status id
      * @return Filtered list of samples matching both criteria
      */
     List<Map<String, Object>> filterSamples(String location, String status);

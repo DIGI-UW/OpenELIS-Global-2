@@ -242,6 +242,15 @@ public abstract class Report implements IReportCreator {
     }
 
     /**
+     * The footer the Côte d'Ivoire national labs print on their patient reports,
+     * chosen by the site's configuration name when the report runs.
+     */
+    protected static String cilnspFooterName() {
+        String configName = ConfigurationProperties.getInstance().getPropertyValue(Property.configurationName);
+        return "CI IPCI".equals(configName) || "CI LNSP".equals(configName) ? "CILNSPFooter.jasper" : "";
+    }
+
+    /**
      * Utility routine for a sequence done in many places. Adds a message to the
      * errorMsgs
      *

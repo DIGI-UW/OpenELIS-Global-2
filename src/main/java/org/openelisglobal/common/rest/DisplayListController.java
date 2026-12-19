@@ -32,6 +32,7 @@ import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.common.util.LabelValuePair;
 import org.openelisglobal.common.util.StringUtil;
+import org.openelisglobal.common.valueholder.BaseObject;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.localization.service.LocalizationService;
@@ -51,6 +52,7 @@ import org.openelisglobal.role.valueholder.Role;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.storage.service.SampleItemStorageStatus;
 import org.openelisglobal.systemuser.controller.UnifiedSystemUserController;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.service.TestSectionService;
@@ -63,6 +65,8 @@ import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
+import org.openelisglobal.validation.constraintvalidator.NameValidator;
+import org.openelisglobal.validation.constraintvalidator.NameValidator.NameType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ResolvableType;
@@ -79,6 +83,13 @@ import org.springframework.web.bind.annotation.ResponseBody;
 @Controller
 @RequestMapping(value = "/rest/")
 public class DisplayListController extends BaseRestController {
+    /**
+     * The characters the site allows in a login name (site information
+     * userNameCharset, a regular-expression character class), as the server checks
+     * it on save, so the user form states and checks the same rule (OGC-1786).
+     */
+    static final String USER_NAME_CHARSET = "USER_NAME_CHARSET";
+
     @Value("${org.itech.login.saml:false}")
     private Boolean useSAML;
 
@@ -384,6 +395,7 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"));
         configs.put("FIRST_NAME_REGEX", FIRST_NAME_REGEX);
         configs.put("LAST_NAME_REGEX", LAST_NAME_REGEX);
+        configs.put(USER_NAME_CHARSET, NameValidator.allowedCharacters(NameType.USERNAME));
         configs.put(Property.USE_NEW_ADDRESS_HIERARCHY.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.USE_NEW_ADDRESS_HIERARCHY));
         configs.put(Property.PATIENT_NATIONAL_ID_REQUIRED.toString(),
@@ -616,16 +628,18 @@ public class DisplayListController extends BaseRestController {
 
     /**
      * Get sample item status types for filtering (specs/001-sample-storage/spec.md
-     * FR-056) Returns user-friendly status names (active, disposed) for sample item
-     * filtering
+     * FR-056) Returns user-friendly status names (active, disposed, cancelled,
+     * rejected) for sample item filtering; see SampleItemStorageStatus
      */
     @GetMapping(value = "sample-item-status-types", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public List<IdValuePair> getSampleItemStatusTypes() {
         List<IdValuePair> list = new ArrayList<>();
         list.add(new IdValuePair("", "All"));
-        list.add(new IdValuePair("active", "Active"));
-        list.add(new IdValuePair("disposed", "Disposed"));
+        list.add(new IdValuePair(SampleItemStorageStatus.ACTIVE, "Active"));
+        list.add(new IdValuePair(SampleItemStorageStatus.DISPOSED, "Disposed"));
+        list.add(new IdValuePair(SampleItemStorageStatus.CANCELLED, "Cancelled"));
+        list.add(new IdValuePair(SampleItemStorageStatus.REJECTED, "Rejected"));
         return list;
     }
 
@@ -743,7 +757,8 @@ public class DisplayListController extends BaseRestController {
             return beans;
         }
         for (TestResultComponent component : components) {
-            String label = StringUtils.isNotBlank(component.getLabel()) ? component.getLabel() : component.getCode();
+            String label = StringUtils.isNotBlank(component.getLocalizedLabel()) ? component.getLocalizedLabel()
+                    : component.getCode();
             String type = StringUtils.isNotBlank(component.getResultType()) ? component.getResultType() : testLevelType;
             beans.add(new TestDisplayBean.ComponentBean(component.getId(), label, type, component.getIsPrimary(),
                     optionsByComponent.get(component.getId())));
@@ -787,11 +802,14 @@ public class DisplayListController extends BaseRestController {
     }
 
     /**
-     * Get dictionary entries by category name.
+     * The entries of a dictionary category still in use, for a picker.
      *
      * <p>
-     * Used by environmental workflow to fetch managed dropdown values (e.g.,
-     * "Sampling Site Type", "Environmental Zone").
+     * They come in the category's own sort order, so a shipped list such as the
+     * pathology stains keeps the order it was shipped in, H&E first. Entries with
+     * the same sort order, or with none, which come last, keep the order by name
+     * this endpoint always gave, so a category that carries no sort order at all,
+     * such as the tissue types a laboratory adds, reads as it did.
      *
      * @param categoryName the dictionary category name
      * @return list of id/value pairs
@@ -799,13 +817,14 @@ public class DisplayListController extends BaseRestController {
     @GetMapping(value = "dictionary/category/{categoryName}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public List<IdValuePair> getDictionaryByCategory(@PathVariable String categoryName) {
-        List<Dictionary> dictionaries = dictionaryService.getDictionaryEntrysByCategoryNameLocalizedSort(categoryName);
-
+        List<Dictionary> entries = new ArrayList<>(
+                dictionaryService.getActiveSortedEntriesByCategoryName(categoryName));
+        BaseObject.sortByLocalizedName(entries);
+        // A stable sort, so entries of one sort order keep the order by name.
+        entries.sort(Comparator.comparing(Dictionary::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder())));
         List<IdValuePair> result = new ArrayList<>();
-        for (Dictionary dict : dictionaries) {
-            if ("Y".equals(dict.getIsActive())) {
-                result.add(new IdValuePair(dict.getId(), dict.getLocalizedName()));
-            }
+        for (Dictionary entry : entries) {
+            result.add(new IdValuePair(entry.getId(), entry.getLocalizedName()));
         }
         return result;
     }

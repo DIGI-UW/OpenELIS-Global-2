@@ -29,12 +29,12 @@ import {
   Button,
   Tag,
   Dropdown,
-  DatePicker,
   DatePickerInput,
   Pagination,
   ProgressBar,
   Stack,
 } from "@carbon/react";
+import { DatePicker } from "../common/DatePicker";
 import { Add } from "@carbon/icons-react";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import { NotificationContext } from "../layout/Layout";
@@ -51,6 +51,7 @@ import {
 } from "../utils/serverPaging";
 import ServerPageArrows from "../common/ServerPageArrows";
 import BarcodeScannerBar from "./BarcodeScannerBar";
+import NoPatientTag from "../common/NoPatientTag";
 import { useOrderContext } from "./OrderContext";
 import "./order-workflow.scss";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
@@ -153,7 +154,7 @@ const OrderDashboardContent = () => {
   const workflowPrefix = useWorkflowPrefix();
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
-  const { loadOrder, resetOrder } = useOrderContext();
+  const { loadOrder } = useOrderContext();
 
   // State
   const [orders, setOrders] = useState([]);
@@ -261,7 +262,6 @@ const OrderDashboardContent = () => {
 
   // Handlers
   const handleNewOrder = () => {
-    resetOrder();
     history.push(`${workflowPrefix}/enter`);
   };
 
@@ -294,7 +294,7 @@ const OrderDashboardContent = () => {
       history.push(
         `${workflowPrefix}/enter?order=${encodeURIComponent(order.labNumber)}`,
       );
-    } catch (error) {
+    } catch {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -315,7 +315,7 @@ const OrderDashboardContent = () => {
       history.push(
         `${workflowPrefix}/${returnedStep}?order=${encodeURIComponent(order.labNumber)}`,
       );
-    } catch (error) {
+    } catch {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -543,7 +543,17 @@ const OrderDashboardContent = () => {
     ),
     patient: isEnvOrVector
       ? order.samplingSiteName || "---"
-      : order.patientName || order.subjectName || "---",
+      : order.patientName ||
+        order.subjectName ||
+        (order.noPatientReasonCode ? (
+          <NoPatientTag
+            size="sm"
+            reasonCode={order.noPatientReasonCode}
+            reason={order.noPatientReason}
+          />
+        ) : (
+          "---"
+        )),
     ...(!isEnvOrVector ? { facility: order.facilityName || "---" } : {}),
     priority: (() => {
       const p = order.priority?.toLowerCase();
@@ -635,7 +645,7 @@ const OrderDashboardContent = () => {
         </span>
       </div>
     ),
-    lastUpdated: order.lastUpdated || "---",
+    lastUpdated: siteDate.formatIsoDateTime(order.lastUpdated) || "---",
     actions: (
       <div className="order-actions">
         {order.returnedFromQA ? (

@@ -55,6 +55,7 @@ import org.openelisglobal.validation.constraintvalidator.NameValidator;
 import org.openelisglobal.validation.constraintvalidator.NameValidator.NameType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.validation.ObjectError;
@@ -81,7 +82,7 @@ public class UnifiedSystemUserRestController extends BaseController {
     static final String ERROR_ACCOUNT_IDENTITY = "errors.user.identityMismatch";
     public static final String ERROR_ALL_LAB_UNITS_EXCLUSIVE = "labUnitRoles.allLabUnitsExclusive";
     private static final String RESERVED_ADMIN_NAME = "admin";
-    private static final int NAME_MAX_LENGTH = 30;
+    private static final int NAME_MAX_LENGTH = UnifiedSystemUserForm.NAME_MAX_LENGTH;
     // private static final String GLOBAL_ADMIN_ID = "globalAdminId";
     // private static final String ID = "id";
     public static final char DEFAULT_OBFUSCATED_CHARACTER = '@';
@@ -142,6 +143,7 @@ public class UnifiedSystemUserRestController extends BaseController {
         binder.setAllowedFields(ALLOWED_FIELDS);
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping(value = "/users/{roleName}")
     @ResponseBody
     public List<IdValuePair> getUsersWithRole(@PathVariable String roleName) {
@@ -150,6 +152,7 @@ public class UnifiedSystemUserRestController extends BaseController {
                 .map(e -> new IdValuePair(e.getId(), e.getDisplayName())).collect(Collectors.toList());
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping(value = "/users")
     @ResponseBody
     public List<IdValuePair> getUsersWithRole() {
@@ -159,6 +162,7 @@ public class UnifiedSystemUserRestController extends BaseController {
         return idValues;
     }
 
+    @PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'ADMIN')")
     @GetMapping(value = "/UnifiedSystemUser")
     public ResponseEntity<UnifiedSystemUserForm> showUnifiedSystemUser(HttpServletRequest request,
             @RequestParam(name = "ID", defaultValue = "") String id)
@@ -538,6 +542,7 @@ public class UnifiedSystemUserRestController extends BaseController {
         return roleService.getAllActiveRoles();
     }
 
+    @PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'ADMIN')")
     @PostMapping(value = "/UnifiedSystemUser")
     public ResponseEntity<Map<String, String>> showUpdateUnifiedSystemUser(HttpServletRequest request,
             @RequestBody @Valid UnifiedSystemUserForm form, BindingResult result) {

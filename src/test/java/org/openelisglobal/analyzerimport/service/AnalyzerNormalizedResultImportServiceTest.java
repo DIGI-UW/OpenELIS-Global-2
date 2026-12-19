@@ -95,7 +95,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
             }
             return null;
         }).when(analyzerResultsService).insertAnalyzerResults(anyList(), any());
-        when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any()))
+        when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(QCResultProcessingService.Outcome.RECORDED);
         when(placementService.accessionFor(any())).thenAnswer(call -> call.getArgument(0));
         when(receiptDAO.findByDelivery(any(), any())).thenReturn(Optional.empty());
@@ -168,7 +168,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
         assertEquals(0, summary.controlResultsProcessed());
         assertTrue(capturedRow().getIsControl());
         assertTrue(capturedRow().isReadOnly());
-        verify(qcResultProcessingService, never()).processQCResult(any(), any(), any(), any(), any(), any(), any());
+        verify(qcResultProcessingService, never()).processQCResult(any(), any(), any(), any(), any(), any(), any(),
+                any(), any());
     }
 
     @Test
@@ -597,8 +598,52 @@ public class AnalyzerNormalizedResultImportServiceTest {
     }
 
     @Test
+    public void aCallWithNoAnswerMappingIsHeldWhenItsTestTakesAnswers() throws IOException {
+        arrangeBinding(List.of(boundTest("HIV-INTERP", "601")), List.of());
+
+        AnalyzerNormalizedResultImportSummary summary = service
+                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+
+        assertEquals(1, summary.resultsHeld());
+        AnalyzerResults row = capturedRow();
+        assertEquals("601", row.getTestId());
+        assertTrue(row.isReadOnly());
+        assertEquals(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_RESULT_VALUE, row.getImportIssueReason());
+        assertEquals("INDETERMINATE-VENDOR-X", row.getResult());
+    }
+
+    @Test
+    public void aCallWithNoAnswerMappingIsStagedAsSentWhenItsTestTakesText() throws IOException {
+        arrangeBinding(List.of(boundTest("HIV-INTERP", "501")), List.of());
+
+        AnalyzerNormalizedResultImportSummary summary = service
+                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+
+        assertEquals(0, summary.resultsHeld());
+        AnalyzerResults row = capturedRow();
+        assertEquals("501", row.getTestId());
+        assertFalse(row.isReadOnly());
+        assertNull(row.getImportIssueReason());
+        assertEquals("INDETERMINATE-VENDOR-X", row.getResult());
+    }
+
+    @Test
     public void intentionallyExcludedTestIsNotStagedForReview() throws IOException {
         arrangeBinding(List.of(excludedTest("WBC")), List.of());
+
+        AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"),
+                "7");
+
+        assertEquals(0, summary.resultsStaged());
+        assertEquals(0, summary.resultsHeld());
+        verify(analyzerResultsService, never()).insertAnalyzerResults(anyList(), eq("7"));
+    }
+
+    @Test
+    public void aCodeTheLabDoesNotReceiveIsDroppedEvenWhenItsAssayIsOff() throws IOException {
+        AnalyzerMappingTest excluded = excludedTest("WBC");
+        excluded.setEnabled(false);
+        arrangeBinding(List.of(excluded), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"),
                 "7");
@@ -870,8 +915,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
         // The fixture supplies the timestamp; the failure is independent of its
         // timezone conversion.
         org.mockito.Mockito.doThrow(new IllegalStateException("QC storage unavailable")).when(qcResultProcessingService)
-                .processQCResult(eq("42"), eq("501"), eq("QC-LOT-WBC-2026-08"), eq("NORMAL"),
-                        eq(new java.math.BigDecimal("7.1")), eq("10*3/uL"), any(java.time.LocalDateTime.class));
+                .processQCResult(eq("42"), eq("501"), any(), eq("QC-LOT-WBC-2026-08"), eq("NORMAL"),
+                        eq(new java.math.BigDecimal("7.1")), eq("10*3/uL"), any(java.time.LocalDateTime.class), any());
         Bundle bundle = fixture("normalized-qc.fhir.json");
 
         assertThrows(IllegalStateException.class, () -> service.importBundle(bundle, "7"));
@@ -891,14 +936,15 @@ public class AnalyzerNormalizedResultImportServiceTest {
         assertEquals("RULES", row.getRecognitionMode());
         assertEquals("MATCH", row.getRecognitionOutcome());
         assertEquals("NORMAL", row.getControlLevel());
-        verify(qcResultProcessingService).processQCResult(eq("42"), eq("501"), eq("QC-LOT-WBC-2026-08"), eq("NORMAL"),
-                eq(new java.math.BigDecimal("7.1")), eq("10*3/uL"), any(java.time.LocalDateTime.class));
+        verify(qcResultProcessingService).processQCResult(eq("42"), eq("501"), any(), eq("QC-LOT-WBC-2026-08"),
+                eq("NORMAL"), eq(new java.math.BigDecimal("7.1")), eq("10*3/uL"), any(java.time.LocalDateTime.class),
+                any());
     }
 
     @Test
     public void numericControlWithoutLotIsHeldAndNotCounted() throws IOException {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
-        when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any()))
+        when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(QCResultProcessingService.Outcome.NO_LOT);
         var summary = service.importBundle(fixture("normalized-qc.fhir.json"), "7");
         assertEquals(0, summary.controlResultsProcessed());
@@ -913,8 +959,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
         when(placementService.accessionFor(any())).thenReturn("PATIENT-ACCESSION");
         service.importBundle(fixture("normalized-qc.fhir.json"), "7");
-        verify(qcResultProcessingService).processQCResult(eq("42"), eq("501"), eq("QC-LOT-WBC-2026-08"), eq("NORMAL"),
-                any(), any(), any());
+        verify(qcResultProcessingService).processQCResult(eq("42"), eq("501"), any(), eq("QC-LOT-WBC-2026-08"),
+                eq("NORMAL"), any(), any(), any(), any());
     }
 
     @Test
@@ -928,7 +974,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
         var summary = service.importBundle(fixture("normalized-qc.fhir.json"), "7");
         assertEquals(1, summary.resultsStaged());
         assertEquals(0, summary.controlResultsProcessed());
-        verify(qcResultProcessingService, never()).processQCResult(any(), any(), any(), any(), any(), any(), any());
+        verify(qcResultProcessingService, never()).processQCResult(any(), any(), any(), any(), any(), any(), any(),
+                any(), any());
     }
 
     @Test
@@ -952,20 +999,21 @@ public class AnalyzerNormalizedResultImportServiceTest {
         assertEquals(0, summary.controlResultsProcessed());
         assertEquals(1, summary.resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_QC_VALUE_UNSUPPORTED, capturedRow().getImportIssueReason());
-        verify(qcResultProcessingService, never()).processQCResult(any(), any(), any(), any(), any(), any(), any());
+        verify(qcResultProcessingService, never()).processQCResult(any(), any(), any(), any(), any(), any(), any(),
+                any(), any());
     }
 
     @Test
     public void heldControlRecoversAfterLotSetupWithoutChangingItsRowOrReceipt() throws IOException {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
-        when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any()))
+        when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(QCResultProcessingService.Outcome.NO_LOT);
         service.importBundle(fixture("normalized-qc.fhir.json"), "7");
         AnalyzerResults held = capturedRow();
         when(analyzerService.getWithMapping("42")).thenReturn(Optional.of(analyzer));
         when(analyzerResultsService.findHeldMappingResultsByAnalyzer("42")).thenReturn(List.of(held));
         assertEquals(0, service.recoverHeldMappingResults("42", "7"));
-        when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any()))
+        when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(QCResultProcessingService.Outcome.RECORDED);
         assertEquals(1, service.recoverHeldMappingResults("42", "7"));
         ArgumentCaptor<AnalyzerResults> updated = ArgumentCaptor.forClass(AnalyzerResults.class);
@@ -995,7 +1043,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
         Bundle next = first.copy();
         next.setIdentifier(first.getIdentifier().copy().setValue("new-control-run"));
         service.importBundle(next, "7");
-        verify(qcResultProcessingService, times(2)).processQCResult(any(), any(), any(), any(), any(), any(), any());
+        verify(qcResultProcessingService, times(2)).processQCResult(any(), any(), any(), any(), any(), any(), any(),
+                any(), any());
         verify(analyzerResultsService, times(2)).insertAnalyzerResults(anyList(), any());
     }
 

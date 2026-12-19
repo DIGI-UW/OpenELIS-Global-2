@@ -7,13 +7,16 @@ export interface Notification {
   subtitle?: ReactNode;
   /** Set when the notification is added; it is removed by this id. */
   id?: number;
+  /** Milliseconds it stays once shown; 0 keeps it until it is closed. */
+  timeout?: number;
 }
 
 export interface NotificationContextValue {
   notificationVisible: boolean;
   setNotificationVisible: Dispatch<SetStateAction<boolean>>;
   notifications: Notification[];
-  addNotification: (notification: Notification) => void;
+  /** Queues the notification and returns the id that removes it. */
+  addNotification: (notification: Notification) => number;
   removeNotification: (id: number) => void;
   /** Starts the time a shown notification has left in the queue. */
   notificationShown?: (notification: Notification) => void;
@@ -35,7 +38,6 @@ export const ConfigurationContext: Context<{
     string,
     {
       label: string;
-      messages: Record<string, string>;
       fallback?: boolean;
     }
   >;

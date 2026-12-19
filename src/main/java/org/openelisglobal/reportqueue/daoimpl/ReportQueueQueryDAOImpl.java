@@ -29,7 +29,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Partial/Final/Amended (FRS BR-3), so filters, paging and tile counts all
  * agree because they read the same rows. A printed result that is back awaiting
  * validation holds the order as it was printed: nothing counts as changed until
- * the correction is validated (OGC-1529).
+ * the correction is validated (OGC-1529). An order taken without a patient is
+ * linked like any other, with the patient left empty, and its row carries the
+ * no-patient decision that names it (OGC-1239).
  */
 @Component
 @Transactional(readOnly = true)
@@ -86,7 +88,15 @@ public class ReportQueueQueryDAOImpl implements ReportQueueQueryDAO {
                         JOIN clinlims.sample_item si3 ON si3.id = a3.sampitem_id
                         WHERE si3.samp_id = sc.sample_id AND a3.status_id = :finalized
                           AND NOT EXISTS (SELECT 1 FROM clinlims.report_version_item i2
-                                          WHERE i2.report_version_id = lv.id AND i2.analysis_id = a3.id))) AS added
+                                          WHERE i2.report_version_id = lv.id AND i2.analysis_id = a3.id))) AS added,
+                     EXISTS (SELECT 1 FROM clinlims.micro_report_version mv
+                             JOIN clinlims.micro_case mc ON mc.id = mv.case_id
+                             WHERE mc.sample_id = sc.sample_id AND mv.structured_content IS NOT NULL
+                               AND mv.released_at > lv.issued_at) AS micro_newer,
+                     EXISTS (SELECT 1 FROM clinlims.micro_report_version mv
+                             JOIN clinlims.micro_case mc ON mc.id = mv.case_id
+                             WHERE mc.sample_id = sc.sample_id AND mv.structured_content IS NOT NULL
+                               AND mv.released_at > lv.issued_at AND mv.release_type = 'AMENDED') AS micro_amended
               FROM scope sc
               LEFT JOIN lastv lv ON lv.sample_id = sc.sample_id
             ),
@@ -94,10 +104,13 @@ public class ReportQueueQueryDAOImpl implements ReportQueueQueryDAO {
               SELECT st.*,
                      (st.version_id IS NULL
                       OR (st.legacy AND st.latest_release > st.issued_at)
-                      OR (NOT st.awaiting_validation AND (st.added OR st.changed_or_removed))) AS unprinted,
-                     (st.version_amended OR (NOT st.awaiting_validation AND st.changed_or_removed)
+                      OR (NOT st.awaiting_validation AND (st.added OR st.changed_or_removed OR st.micro_newer))) AS unprinted,
+                     (st.version_amended OR (NOT st.awaiting_validation AND (st.changed_or_removed OR st.micro_amended))
                       OR (st.legacy AND st.any_corrected)) AS amended,
-                     (st.released_count < st.total_count) AS partial
+                     (st.released_count < st.total_count OR EXISTS (
+                        SELECT 1 FROM clinlims.micro_case mo
+                        WHERE mo.sample_id = st.sample_id AND mo.status = 'ACTIVE'
+                          AND mo.final_release_state IN ('NOT_READY', 'PRELIMINARY_RELEASED'))) AS partial
               FROM state st
             )
             """;
@@ -122,10 +135,12 @@ public class ReportQueueQueryDAOImpl implements ReportQueueQueryDAO {
                       FROM clinlims.sample_requester sr2
                       JOIN clinlims.person rp ON rp.id = sr2.requester_id
                       WHERE sr2.sample_id = r.sample_id AND sr2.requester_type_id = :providerType) AS requester_name,
-                   r.awaiting_validation
+                   r.awaiting_validation, npd.reason_code AS no_patient_reason_code, npd.reason AS no_patient_reason
             FROM rows r
             LEFT JOIN clinlims.patient p ON p.id = r.patient_id
             LEFT JOIN clinlims.person pp ON pp.id = p.person_id
+            LEFT JOIN clinlims.sample_order_override npd
+                   ON npd.sample_id = r.sample_id AND npd.override_type = 'NO_PATIENT' AND r.patient_id IS NULL
             """;
 
     @Override
@@ -499,6 +514,8 @@ public class ReportQueueQueryDAOImpl implements ReportQueueQueryDAO {
         row.setWardName((String) c[16]);
         row.setRequesterName((String) c[17]);
         row.setAwaitingValidation(Boolean.TRUE.equals(c[18]));
+        row.setNoPatientReasonCode((String) c[19]);
+        row.setNoPatientReason((String) c[20]);
         return row;
     }
 

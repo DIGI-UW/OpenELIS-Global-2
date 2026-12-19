@@ -18,7 +18,7 @@ public interface SampleStorageService {
     /**
      * Get all SampleItems with storage assignments and complete hierarchical paths.
      * All relationships are eagerly fetched within the service transaction.
-     * 
+     *
      * @return List of maps, each containing: id, sampleItemId,
      *         sampleAccessionNumber, type, status, location, assignedBy, date
      */
@@ -28,7 +28,7 @@ public interface SampleStorageService {
      * Assign a SampleItem to a location using simplified polymorphic relationship
      * (locationId + locationType). Supports assignment to device, shelf, or rack
      * level with optional text-based position coordinate.
-     * 
+     *
      * @param sampleItemId       SampleItem ID
      * @param locationId         Location ID (device, shelf, or rack ID)
      * @param locationType       Location type: 'device', 'shelf', or 'rack'
@@ -62,24 +62,24 @@ public interface SampleStorageService {
 
     /**
      * Dispose a SampleItem. The audit emission for the global audit trail rides on
-     * {@code SampleItemService.update} (AuditableBaseObject path), so the caller
-     * MUST pass the acting user's sysUserId (numeric String). The same id is
-     * stamped on the storage-movement row for the per-sample audit modal.
+     * {@code SampleItemService.updateAgainst} (AuditableBaseObject path), diffing
+     * against a copy of the item taken before the status change, and stamps the
+     * acting user's sysUserId. The same id is stamped on the storage-movement row
+     * for the per-sample audit modal.
      *
      * <p>
      * OGC-738: previously the disposal hardcoded {@code movedByUserId=1} and called
      * {@code sampleItemDAO.update} directly, bypassing audit emit.
      */
-    java.util.Map<String, Object> disposeSampleItem(String sampleItemId, String reason, String method, String notes,
-            String sysUserId);
+    java.util.Map<String, Object> disposeSampleItem(String sampleItemId, String reason, String method, String notes);
 
     /**
      * Record usage against a SampleItem's remaining quantity (OGC-1026, Results
      * Entry v3 R7). Partial use decrements {@code remainingQuantity} and refuses an
      * amount above it; {@code markUsedUp} zeroes it — "exhausted" is remaining ==
      * 0, not a status, and disposal stays an explicit follow-up step. The update
-     * rides {@code SampleItemService.update} so the global audit row reflects the
-     * acting user.
+     * rides {@code SampleItemService.updateAgainst}, diffing against a copy taken
+     * before the change, so the global audit row records it and the acting user.
      *
      * @param sampleItemId flexible identifier (internal id, accession number, or
      *                     external id)
@@ -105,7 +105,7 @@ public interface SampleStorageService {
 
     /**
      * Get storage location for a specific SampleItem
-     * 
+     *
      * @param sampleItemId SampleItem ID
      * @return Map with location details including hierarchicalPath, or empty map if
      *         not assigned
@@ -219,4 +219,6 @@ public interface SampleStorageService {
      *         location, assignedBy and date
      */
     java.util.List<java.util.Map<String, Object>> getAllInventoryLotsWithAssignments();
+
+    Map<String, Long> getStorageMetrics();
 }

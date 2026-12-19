@@ -8,9 +8,12 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
@@ -39,6 +42,7 @@ import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.eqa.service.EQACycleSubmissionService;
 import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.entity.Notification;
 import org.openelisglobal.patient.service.PatientService;
@@ -61,6 +65,8 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.result.valueholder.ResultEntryAcknowledgement;
 import org.openelisglobal.resultrun.form.WaitingRun;
 import org.openelisglobal.resultrun.service.ResultRunService;
+import org.openelisglobal.resultrun.service.RunQcService;
+import org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -98,8 +104,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping(value = "/rest/")
 public class LogbookResultsRestController extends LogbookResultsBaseController {
 
-    private String RESULT_EDIT_ROLE_ID;
-
     private final String[] ALLOWED_FIELDS = new String[] { "accessionNumber", "collectionDate", "recievedDate",
             "selectedTest", "selectedAnalysisStatus", "selectedSampleStatus", "testSectionId", "methodId", "type",
             "currentPageID", "testResult*.accessionNumber", "testResult*.isModified", "testResult*.analysisId",
@@ -134,6 +138,8 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
     @Autowired
     private LogbookResultsPersistService logbookPersistService;
     @Autowired
+    private ResultSelfValidationPolicy selfValidationPolicy;
+    @Autowired
     private EQACycleSubmissionService cycleSubmissionService;
     @Autowired
     private SampleEQAService sampleEQAService;
@@ -141,6 +147,8 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
     private AnalysisService analysisService;
     @Autowired
     private ResultRunService resultRunService;
+    @Autowired
+    private RunQcService runQcService;
     @Autowired
     private AnalysisAnchorService analysisAnchorService;
     @Autowired
@@ -380,6 +388,7 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             }
 
             resultRunService.markWaiting(filteredTests);
+            selfValidationPolicy.markResultedInCase(filteredTests);
             paging.setDatabaseResults(request, form, filteredTests);
             LogEvent.logInfo(this.getClass().getSimpleName(), "getLogbookResults",
                     "After setDatabaseResults: form.getTestResult() size="
@@ -413,10 +422,12 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
 
         for (TestResultItem resultItem : filteredTests) {
             AddPatientIdToResult(patient, resultItem);
-            if (patientName != "")
+            if (!GenericValidator.isBlankOrNull(patientName)) {
                 resultItem.setPatientName(patientName);
-            if (patientInfo != "")
+            }
+            if (!GenericValidator.isBlankOrNull(patientInfo)) {
                 resultItem.setPatientInfo(patientInfo);
+            }
         }
 
         return (form);
@@ -521,10 +532,26 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             if (waiting.isPresent()) {
                 Map<String, Object> refusal = new HashMap<>();
                 refusal.put("error",
-                        MessageUtil.getMessage("run.refusal.waiting", new String[] { waiting.get().label() }));
+                        MessageUtil.getMessage(waiting.get().refusalKey(), new String[] { waiting.get().label() }));
                 refusal.put("waitingRun", waiting.get());
                 return ResponseEntity.status(HttpStatus.CONFLICT).body(refusal);
             }
+        }
+
+        resultRunService.holdRunsOfOneMissingControl(
+                actionDataSet.getModifiedItems().stream().filter(item -> StringUtils.isNotBlank(item.getResultValue()))
+                        .map(TestResultItem::getAnalysisId).filter(Objects::nonNull).toList(),
+                getSysUserId(request));
+        Map<String, Long> holding = runQcService.entryHoldingRuns(actionDataSet.getModifiedItems().stream()
+                .map(TestResultItem::getAnalysisId).filter(Objects::nonNull).toList());
+        if (!holding.isEmpty()) {
+            Map<String, Object> refusal = new HashMap<>();
+            TestResultItem heldItem = actionDataSet.getModifiedItems().stream()
+                    .filter(item -> holding.containsKey(item.getAnalysisId())).findFirst().orElseThrow();
+            WaitingRun held = resultRunService.heldRun(holding.get(heldItem.getAnalysisId()), heldItem.getTestId());
+            refusal.put("error", heldRowRefusal(heldItem, held));
+            refusal.put("waitingRun", held);
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(refusal);
         }
 
         List<ResultEntryAlert> alerts = acknowledgementService.alertsForItems(actionDataSet.getModifiedItems());
@@ -542,6 +569,12 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
                 statusRuleSet, request);
         ResultUtil.createAnalysisOnlyUpdates(actionDataSet, request);
         ResultUtil.holdOpenWhileRequiredComponentsBlank(actionDataSet);
+        List<Result> savedResults = java.util.stream.Stream
+                .concat(actionDataSet.getNewResults().stream(), actionDataSet.getModifiedResults().stream())
+                .map(resultSet -> resultSet.result).toList();
+        updaters.add(resultRunService.recordIntoWorkplanRuns(savedResults, getSysUserId(request)));
+        updaters.add(resultRunService.recordRunsOfOne(getSysUserId(request)));
+        runQcService.detachFromDecidedRuns(savedResults);
 
         try {
             List<Analysis> reflexAnalysises = logbookPersistService.persistDataSet(actionDataSet, updaters,
@@ -558,40 +591,7 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             }
             List<Analysis> newResultAnalyses = actionDataSet.getNewResults().stream().map(a -> a.result.getAnalysis())
                     .collect(Collectors.toList());
-            List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_VALIDATION);
-            String message = MessageUtil.getMessage("notification.result.stat");
-            StringBuffer sb = new StringBuffer(message);
-            for (String userId : systemUserIds) {
-                // Pool-anchored analyses have analysis.sampleItem == null; resolve
-                // the owning Sample via AnalysisAnchorService so vector orders
-                // don't NPE in this STAT-notification path.
-                List<Analysis> userAnalyses = userService
-                        .filterAnalysesByLabUnitRoles(userId, newResultAnalyses, Constants.ROLE_VALIDATION).stream()
-                        .filter(a -> {
-                            Sample s = analysisAnchorService.resolveSample(a);
-                            return s != null && OrderPriority.STAT.equals(s.getPriority());
-                        }).collect(Collectors.toList());
-
-                if (userAnalyses != null && !userAnalyses.isEmpty()) {
-                    List<String> userTests = userAnalyses.stream().map(a -> {
-                        Sample s = analysisAnchorService.resolveSample(a);
-                        String accession = s != null ? s.getAccessionNumber() : "";
-                        return AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(accession) + " - "
-                                + a.getTest().getLocalizedName();
-                    }).collect(Collectors.toList());
-                    String testString = String.join(", ", userTests);
-                    sb.append(testString);
-                    try {
-                        Notification notification = new Notification();
-                        notification.setMessage(sb.toString());
-                        notification.setUser(systemUserService.getUserById(userId));
-                        notification.setCreatedDate(OffsetDateTime.now());
-                        notification.setReadAt(null);
-                        notificationDAO.save(notification);
-                    } catch (Exception e) {
-                    }
-                }
-            }
+            sendStatResultNotifications(newResultAnalyses);
 
             String currentUser = getSysUserId(request);
             // Reflex / calculated tests triggered by this result entry: surface in
@@ -615,16 +615,17 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
                 // original value did not.
                 List<ResultSet> alertable = new ArrayList<>(actionDataSet.getNewResults());
                 alertable.addAll(actionDataSet.getModifiedResults());
+                Set<String> raised = new HashSet<>();
                 alertable.forEach(rs -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }
                 });
                 actionDataSet.getCalculatedResults().forEach(calculated -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }
@@ -645,6 +646,9 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             failure.put("error", MessageUtil.getMessage(errorMsg));
             return ResponseEntity.status(e.getCause() instanceof StaleObjectStateException ? HttpStatus.CONFLICT
                     : HttpStatus.INTERNAL_SERVER_ERROR).body(failure);
+        } catch (MicroCaseLockedException e) {
+            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                    .body(Map.of("error", MessageUtil.getMessage("result.refusal." + e.getMessage())));
         }
 
         for (IResultUpdate updater : updaters) {
@@ -663,6 +667,15 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             params.put("type", form.getType());
         }
         return ResponseEntity.ok(reflexMap);
+    }
+
+    /**
+     * OGC-1200: a page save is refused whole when one of its rows is held, so the
+     * refusal names that row's lab number and test as well as the run.
+     */
+    static String heldRowRefusal(TestResultItem heldItem, WaitingRun held) {
+        return MessageUtil.getMessage("run.refusal.heldRow", new String[] { heldItem.getAccessionNumber(),
+                heldItem.getTestName(), MessageUtil.getMessage(held.refusalKey(), new String[] { held.label() }) });
     }
 
     private String findLogBookForward(String forward) {
@@ -818,6 +831,48 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
                         Long.valueOf(item.getEqaAnalystId()), sysUserId);
             } catch (RuntimeException e) {
                 LogEvent.logError("recording the EQA analyst for analysis " + item.getAnalysisId(), e);
+            }
+        }
+    }
+
+    void sendStatResultNotifications(List<Analysis> newResultAnalyses) {
+        if (newResultAnalyses == null || newResultAnalyses.isEmpty()) {
+            return;
+        }
+        List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_VALIDATION);
+        if (systemUserIds == null || systemUserIds.isEmpty()) {
+            return;
+        }
+        String message = MessageUtil.getMessage("notification.result.stat");
+        String prefix = (message != null && message.endsWith(" ")) ? message : message + " ";
+        for (String userId : systemUserIds) {
+            // Pool-anchored analyses have analysis.sampleItem == null; resolve
+            // the owning Sample via AnalysisAnchorService so vector orders
+            // don't NPE in this STAT-notification path.
+            List<Analysis> userAnalyses = userService
+                    .filterAnalysesByLabUnitRoles(userId, newResultAnalyses, Constants.ROLE_VALIDATION).stream()
+                    .filter(a -> {
+                        Sample s = analysisAnchorService.resolveSample(a);
+                        return s != null && OrderPriority.STAT.equals(s.getPriority());
+                    }).collect(Collectors.toList());
+
+            if (userAnalyses != null && !userAnalyses.isEmpty()) {
+                List<String> userTests = userAnalyses.stream().map(a -> {
+                    Sample s = analysisAnchorService.resolveSample(a);
+                    String accession = s != null ? s.getAccessionNumber() : "";
+                    return AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(accession) + " - "
+                            + a.getTest().getLocalizedName();
+                }).collect(Collectors.toList());
+                String testString = String.join(", ", userTests);
+                try {
+                    Notification notification = new Notification();
+                    notification.setMessage(prefix + testString);
+                    notification.setUser(systemUserService.getUserById(userId));
+                    notification.setCreatedDate(OffsetDateTime.now());
+                    notification.setReadAt(null);
+                    notificationDAO.save(notification);
+                } catch (Exception e) {
+                }
             }
         }
     }

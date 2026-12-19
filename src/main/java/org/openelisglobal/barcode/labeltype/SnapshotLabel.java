@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import org.openelisglobal.barcode.BarcodeLabelMaker;
 import org.openelisglobal.barcode.LabelField;
 import org.openelisglobal.labelpreset.valueholder.LabelFieldKey;
 import org.openelisglobal.labelpreset.valueholder.PresetSnapshotDto;
@@ -23,12 +24,13 @@ import org.openelisglobal.labelpreset.valueholder.PresetSnapshotDto;
  * come straight from {@code snapshot.preset.height_mm/width_mm}.
  *
  * <p>
- * Note: barcode symbology lives on {@link org.openelisglobal.barcode
- * .BarcodeLabelMaker} (set via {@code setBarcodeType}), not on the Label, so
- * the snapshot's {@code barcode_type} is applied by the render service, not
- * here.
+ * The snapshot's {@code barcode_type} travels with the label, so one PDF can
+ * hold labels of presets with different symbologies (OGC-1445).
  */
 public class SnapshotLabel extends Label {
+
+    private Float printWidthMm;
+    private BarcodeLabelMaker.BarcodeType barcodeType;
 
     /**
      * Build a label whose frame and content come only from the snapshot.
@@ -57,14 +59,18 @@ public class SnapshotLabel extends Label {
             throw new IllegalArgumentException("SnapshotLabel requires a snapshot with a non-null preset block");
         }
         PresetSnapshotDto.PresetSnapshotPreset preset = snapshot.getPreset();
-        // Dimensions are used only as a ratio (pdfWidth is hardcoded to 350 in the
-        // maker), but they MUST come from the snapshot — this is what AC-20 proves.
+        // The size MUST come from the snapshot — this is what AC-20 proves — and
+        // it is the size the label prints at (OGC-1445).
         if (preset.getHeightMm() != null) {
             this.height = preset.getHeightMm().floatValue();
         }
         if (preset.getWidthMm() != null) {
             this.width = preset.getWidthMm().floatValue();
         }
+        if (preset.getHeightMm() != null && preset.getWidthMm() != null && this.height > 0 && this.width > 0) {
+            this.printWidthMm = this.width;
+        }
+        this.barcodeType = symbologyOf(preset.getBarcodeType());
         Map<String, String> printed = values == null ? Collections.emptyMap() : values;
         // Snapshot fields render above the barcode, ordered by display_order. The
         // snapshot list is already ordered (preset.fields @OrderBy displayOrder) but
@@ -108,5 +114,27 @@ public class SnapshotLabel extends Label {
         // Reprint render does not enforce a per-label cap (that lives on the
         // configurable order/specimen labels); the frozen qty drives copy count.
         return Integer.MAX_VALUE;
+    }
+
+    @Override
+    public Float getPrintWidthMm() {
+        return printWidthMm;
+    }
+
+    @Override
+    public BarcodeLabelMaker.BarcodeType getBarcodeType() {
+        return barcodeType;
+    }
+
+    /** The maker's symbology for a snapshot's barcode type; Code 128 when none. */
+    static BarcodeLabelMaker.BarcodeType symbologyOf(String snapshotType) {
+        String type = snapshotType == null ? "" : snapshotType.trim();
+        if ("QR".equalsIgnoreCase(type)) {
+            return BarcodeLabelMaker.BarcodeType.QR;
+        }
+        if ("DATAMATRIX".equalsIgnoreCase(type)) {
+            return BarcodeLabelMaker.BarcodeType.DATAMATRIX;
+        }
+        return BarcodeLabelMaker.BarcodeType.BARCODE;
     }
 }

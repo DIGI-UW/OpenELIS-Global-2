@@ -386,6 +386,30 @@ public class LocationsRestControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void site_keepsTheShortNameTypedOnCreateAndOnEdit() throws Exception {
+        Map<String, Object> site = new java.util.HashMap<>(
+                Map.of("kind", "site", "name", "Laloki intake", "shortName", "Laloki", "parentId", LAE_ID,
+                        "identifiers", List.of(Map.of("label", "Code", "value", "WS-HIR-01", "reporting", true))));
+        MvcResult created = mockMvc
+                .perform(post("/rest/locations/organizations").contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(site)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.detail.row.shortName").value("Laloki"))
+                .andExpect(jsonPath("$.detail.row.code").value("WS-HIR-01")).andReturn();
+        String id = json(created).get("detail").get("row").get("id").asText();
+        assertEquals("Laloki", jdbc.queryForObject("SELECT short_name FROM clinlims.organization WHERE id = ?::numeric",
+                String.class, id));
+        assertEquals("WS-HIR-01", jdbc.queryForObject(
+                "SELECT code FROM clinlims.vector_sampling_site WHERE organization_id = ?::numeric", String.class, id));
+
+        site.put("shortName", "Laloki weir");
+        mockMvc.perform(put("/rest/locations/organizations/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(site))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.detail.row.shortName").value("Laloki weir"));
+        mockMvc.perform(get("/rest/locations/organizations/" + id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.row.shortName").value("Laloki weir"));
+    }
+
+    @Test
     public void lists_offerTheAdminManagedValueListsAndTheFacilityTypes() throws Exception {
         mockMvc.perform(get("/rest/locations/lists")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.serviceTypes.length()").value(7))

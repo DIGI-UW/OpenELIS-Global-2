@@ -76,6 +76,28 @@ public class MicroAstInterpretationServiceTest {
                 service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("4")));
     }
 
+    @Test
+    public void aRuleWithAnIntermediateRangeAndNoResistantValueReadsIntermediateInsideTheRange() {
+        rule.setResistantValue(null);
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("8")));
+        assertEquals(MicroAstInterpretation.INTERMEDIATE,
+                service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("16")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("32")));
+
+        MicroBreakpointRule zoneRule = new MicroBreakpointRule();
+        zoneRule.setSusceptibleValue(new BigDecimal("24"));
+        zoneRule.setIntermediateLowerValue(new BigDecimal("16"));
+        zoneRule.setIntermediateUpperValue(new BigDecimal("20"));
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                service.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("24")));
+        assertEquals(MicroAstInterpretation.INTERMEDIATE,
+                service.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("18")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                service.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("12")));
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void overrideRequiresReason() {
         service.validateOverride(MicroAstInterpretation.RESISTANT, " ");

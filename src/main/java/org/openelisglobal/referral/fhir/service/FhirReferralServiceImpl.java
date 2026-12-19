@@ -1,5 +1,6 @@
 package org.openelisglobal.referral.fhir.service;
 
+import ca.uhn.fhir.rest.client.exceptions.FhirClientConnectionException;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,6 +45,7 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.registration.ValidationUpdateRegister;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
+import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
@@ -74,6 +76,7 @@ import org.openelisglobal.reports.valueholder.DocumentTrack;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.openelisglobal.resultvalidation.util.ResultValidationSaveService;
@@ -121,6 +124,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     private FhirPersistanceService fhirPersistanceService;
     @Autowired
     private ResultService resultService;
+    @Autowired
+    @Lazy
+    private ResultLimitService resultLimitService;
     @Autowired
     private ResultValidationService resultValidationService;
     @Autowired
@@ -189,9 +195,16 @@ public class FhirReferralServiceImpl implements FhirReferralService {
                 .get(referralOrganizationId);
         Organization fhirOrg = getFhirOrganization(referralOrganization);
         if (fhirOrg == null) {
-            LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
-                    "no fhir organization provided");
-            // organization doesn't exist as fhir organization, cannot refer automatically
+            if (StringUtils.isBlank(fhirConfig.getLocalFhirStorePath())) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
+                        "no FHIR store is configured: referral " + referral.getId() + " to "
+                                + referralOrganization.getOrganizationName() + " is saved but not sent electronically");
+            } else {
+                LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
+                        "no FHIR Organization for reference laboratory " + referralOrganization.getOrganizationName()
+                                + " (not in the FHIR store, or the store could not be reached): referral "
+                                + referral.getId() + " is saved but not sent electronically");
+            }
             return new Bundle();
         }
         Map<String, Resource> updateResources = new HashMap<>();
@@ -468,11 +481,23 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         resources.put(resource.getResourceType().name() + "/" + resource.getIdElement().getIdPart(), resource);
     }
 
+    /**
+     * The reference laboratory's FHIR Organization. It is resolved on the
+     * organization's own uuid first: the receiving lab polls for Tasks owned by
+     * that uuid, so a resource found by name alone, an older one created under some
+     * other id, would address the referral to a lab that is not listening
+     * (OGC-1188). When neither lookup finds it, it is created and read back.
+     *
+     * <p>
+     * Best-effort: a missing or unreachable Organization is answered with null, not
+     * an error, and the Task build tolerates a null owner. A create that failed
+     * because the store could not be reached is not followed by more lookups: they
+     * could only fail the same way, and against a store that does not answer each
+     * one waits for its timeout (OGC-1750). Any other failed create is still read
+     * back, as the store may hold the Organization after all: written before a
+     * gateway answered with an error, or created by a concurrent save.
+     */
     private Organization getFhirOrganization(org.openelisglobal.organization.valueholder.Organization organization) {
-        // Resolve on the organization's own uuid first. The receiving lab polls for
-        // Tasks owned by that uuid, so a resource found by name alone — an older one
-        // created under some other id — would address the referral to a lab that is
-        // not listening (OGC-1188).
         Optional<Organization> fhiOrganization = organization.getFhirUuid() == null ? Optional.empty()
                 : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
         if (fhiOrganization.isEmpty()) {
@@ -480,26 +505,37 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         }
         if (fhiOrganization.isPresent()) {
             return fhiOrganization.get();
-        } else {
-            try {
-                Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
-                fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
-            } catch (FhirTransformationException e) {
-                // TODO Auto-generated catch block
-                e.printStackTrace();
-            } catch (FhirPersistanceException e) {
-                // TODO Auto-generated catch block
-                e.printStackTrace();
+        }
+        try {
+            Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
+            fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
+        } catch (FhirTransformationException e) {
+            LogEvent.logError(e.getMessage(), e);
+        } catch (FhirPersistanceException e) {
+            LogEvent.logError(e.getMessage(), e);
+            if (storeUnreachable(e)) {
+                return null;
             }
         }
 
-        // Best-effort: a missing/unreachable FHIR Organization degrades to a null
-        // owner reference rather than throwing — the Task/SR build tolerates a null
-        // org.
         Optional<Organization> created = organization.getFhirUuid() == null ? Optional.empty()
                 : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
         return created.orElseGet(() -> fhirPersistanceService
                 .getFhirOrganizationByName(organization.getOrganizationName()).orElse(null));
+    }
+
+    /**
+     * Whether a store call failed because the store could not be reached (refused,
+     * unknown host, timed out), which HAPI reports as a
+     * {@link FhirClientConnectionException}, rather than answered with an error.
+     */
+    private static boolean storeUnreachable(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof FhirClientConnectionException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -753,6 +789,7 @@ public class FhirReferralServiceImpl implements FhirReferralService {
             result.setValue(observationValueAsString(observation));
         }
 
+        resultLimitService.setNormalRangeWhereMissing(result);
         LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation", "result made from observation");
         return result;
     }
@@ -774,6 +811,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         }
         if (value instanceof Quantity) {
             java.math.BigDecimal q = ((Quantity) value).getValue();
+            if (q != null && !BoundedDecimal.isBounded(q)) {
+                throw new IllegalArgumentException("A referred result must be a bounded decimal");
+            }
             return q == null ? null : q.toPlainString();
         }
         if (value instanceof CodeableConcept) {

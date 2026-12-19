@@ -79,6 +79,27 @@ public class AnalyzerResultsDAOImpl extends BaseDAOImpl<AnalyzerResults, String>
     }
 
     @Override
+    public List<AnalyzerResults> getStagedRowsOfTest(AnalyzerResults row) {
+        if (row.getAnalyzerId() == null || row.getAnalyzerId().trim().isEmpty()) {
+            return List.of();
+        }
+        try {
+            return entityManager.unwrap(Session.class).createQuery("from AnalyzerResults a where"
+                    + " a.analyzerId = :analyzerId and a.accessionNumber = :accessionNumber and a.testName = :testName"
+                    + " and coalesce(a.instrumentSpecimenId, a.accessionNumber) = :specimenId and a.isControl = false"
+                    + " order by a.id", AnalyzerResults.class).setParameter("analyzerId", row.getAnalyzerId())
+                    .setParameter("accessionNumber", row.getAccessionNumber())
+                    .setParameter("testName", row.getTestName())
+                    .setParameter("specimenId", row.getInstrumentSpecimenId() != null ? row.getInstrumentSpecimenId()
+                            : row.getAccessionNumber())
+                    .list();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in AnalyzerResults getStagedRowsOfTest()", e);
+        }
+    }
+
+    @Override
     public AnalyzerResults readAnalyzerResults(String idString) throws LIMSRuntimeException {
         AnalyzerResults data = null;
         try {

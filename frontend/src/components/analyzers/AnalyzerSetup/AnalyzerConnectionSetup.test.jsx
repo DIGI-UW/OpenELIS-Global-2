@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { createMemoryHistory } from "history";
@@ -307,6 +307,12 @@ describe("AnalyzerConnectionSetup", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText("raw Bridge text")).not.toBeInTheDocument();
+    // Readiness and the Bridge warnings read as one list.
+    expect(
+      within(
+        screen.getByTestId("analyzer-activation-readiness-list"),
+      ).getAllByRole("listitem"),
+    ).toHaveLength(3);
   });
 
   describe("when the Bridge no longer has the analyzer's type", () => {
@@ -402,6 +408,60 @@ describe("AnalyzerConnectionSetup", () => {
     });
   });
 
+  describe("when the Bridge no longer has the analyzer's connection", () => {
+    const lost = {
+      ...candidate,
+      connection: null,
+      connectionErrorKey: "analyzer.bridge.connection.notFound",
+    };
+
+    it("says so and resets the analyzer type so it can connect again", async () => {
+      const onProfileReset = vi.fn();
+      resetAnalyzerProfile.mockImplementation((_id, callback) =>
+        callback({ ok: true }),
+      );
+      renderConnection({ shown: lost, onProfileReset });
+
+      expect(
+        screen.getByText("The saved analyzer connection could not be loaded."),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          "The Analyzer Bridge no longer has this analyzer's connection. Reset the analyzer type, then choose a type to set up a new connection. The analyzer keeps its name, lab units and history.",
+        ),
+      ).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Reset analyzer type" }),
+      );
+
+      expect(resetAnalyzerProfile).toHaveBeenCalledWith(
+        "42",
+        expect.any(Function),
+      );
+      expect(onProfileReset).toHaveBeenCalledOnce();
+    });
+
+    it("offers no reset when the connection could not be read for another reason", () => {
+      renderConnection({
+        shown: {
+          ...lost,
+          connectionErrorKey: "analyzer.bridge.connection.unreachable",
+        },
+        onProfileReset: vi.fn(),
+      });
+
+      expect(
+        screen.getByText("The saved analyzer connection could not be loaded."),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(/no longer has this analyzer's connection/),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Reset analyzer type" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   it("renders and saves generic Bridge fields without analyzer-specific branching", async () => {
     const onClose = vi.fn();
     const history = renderConnection({ onClose });
@@ -470,7 +530,10 @@ describe("AnalyzerConnectionSetup", () => {
         expect.any(Function),
       ),
     );
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith({
+      kind: "saved",
+      name: candidate.name,
+    });
     expect(history.location.search).toContain("setup=connect");
   });
 
@@ -995,7 +1058,9 @@ describe("AnalyzerConnectionSetup", () => {
 
     await waitFor(() => expect(updateAnalyzer).toHaveBeenCalledTimes(1));
     expect(activateAnalyzer).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "updated" }),
+    );
   });
 });
 

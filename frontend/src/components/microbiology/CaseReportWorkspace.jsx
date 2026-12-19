@@ -1,5 +1,5 @@
-import { labTimestamp } from "./MicrobiologyTime";
-import React, { useEffect, useRef, useState } from "react";
+import { useLabTimestamp } from "./MicrobiologyTime";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Button,
@@ -18,10 +18,14 @@ import {
   TableRow,
   Tile,
 } from "@carbon/react";
+import CaseReleaseActions from "./CaseReleaseActions";
+import UserSessionDetailsContext from "../../UserSessionDetailsContext";
+import { hasRole, Roles } from "../utils/Utils";
 
 export function MicrobiologyReportBlock({ report }) {
   const intl = useIntl(),
     t = (key) => intl.formatMessage({ id: `microbiology.m6.${key}` });
+  const labTimestamp = useLabTimestamp();
   const notesFor = (type, id) =>
     (report.notes || [])
       .filter(
@@ -30,7 +34,11 @@ export function MicrobiologyReportBlock({ report }) {
       )
       .map((note, index) => (
         <p key={index}>
-          {note.text} · {note.author} · {labTimestamp(intl, note.at)}
+          {type === "AST"
+            ? note.text
+            : note.fromRule
+              ? `${note.text} · ${t("fromRule")}`
+              : `${note.text} · ${note.author} · ${labTimestamp(note.at)}`}
         </p>
       ));
   const testRows = (tests) =>
@@ -81,46 +89,78 @@ export function MicrobiologyReportBlock({ report }) {
         {report.classification !== "NOT_APPLICABLE" && (
           <p>{t(`classification.${report.classification}`)}</p>
         )}
-        {report.isolates.map((isolate) => (
-          <TableContainer
-            key={isolate.id}
-            title={`${isolate.label}: ${isolate.organism}`}
-          >
-            <Table aria-label={`${isolate.label} ${t("ast")}`}>
-              <TableHead>
-                <TableRow>
-                  {["agent", "raw", "interpretation", "breakpoint"].map(
-                    (key) => (
-                      <TableHeader key={key}>{t(key)}</TableHeader>
-                    ),
-                  )}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {isolate.susceptibilities.map((row) => (
-                  <TableRow key={row.antibioticId}>
-                    <TableCell>
-                      {row.agent}
-                      {notesFor("DRUG", row.readingId)}
-                    </TableCell>
-                    <TableCell>
-                      {row.raw} {row.units}
-                    </TableCell>
-                    <TableCell>
-                      {t(`interpretation.${row.interpretation}`)}
-                    </TableCell>
-                    <TableCell>
-                      {row.standard} {row.version}
-                      {row.clinicalContext === "NON_MENINGITIS" && (
-                        <p>{t("clinicalContext.nonMeningitis")}</p>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        ))}
+        {report.isolates.map((isolate) => {
+          const reportedOfTested =
+            isolate.tested > 0 &&
+            intl.formatMessage(
+              { id: "microbiology.m6.reportedOfTested" },
+              {
+                reported: isolate.susceptibilities.length,
+                tested: isolate.tested,
+              },
+            );
+          return (
+            <React.Fragment key={isolate.id}>
+              {!isolate.susceptibilities.length && (
+                <p>
+                  {`${isolate.label}: ${isolate.organism}`}
+                  {reportedOfTested && ` · ${reportedOfTested}`}
+                </p>
+              )}
+              {notesFor("AST", isolate.id)}
+              {isolate.susceptibilities.length > 0 && (
+                <TableContainer
+                  title={`${isolate.label}: ${isolate.organism}`}
+                  description={reportedOfTested}
+                >
+                  <Table
+                    tabIndex={0}
+                    aria-label={`${isolate.label} ${t("ast")}`}
+                  >
+                    <TableHead>
+                      <TableRow>
+                        {["agent", "raw", "interpretation", "breakpoint"].map(
+                          (key) => (
+                            <TableHeader key={key}>{t(key)}</TableHeader>
+                          ),
+                        )}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {isolate.susceptibilities.map((row) => (
+                        <TableRow key={row.antibioticId}>
+                          <TableCell>
+                            {row.agent}
+                            {notesFor("DRUG", row.readingId)}
+                          </TableCell>
+                          <TableCell>
+                            {row.raw} {row.units}
+                          </TableCell>
+                          <TableCell>
+                            {t(`interpretation.${row.interpretation}`)}
+                            {row.manualInterpretation && " †"}
+                          </TableCell>
+                          <TableCell>
+                            {!row.manualInterpretation &&
+                              `${row.standard} ${row.version}`}
+                            {row.clinicalContext && (
+                              <p>
+                                {t(`clinicalContext.${row.clinicalContext}`)}
+                              </p>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              )}
+            </React.Fragment>
+          );
+        })}
+        {report.isolates.some((isolate) =>
+          isolate.susceptibilities.some((row) => row.manualInterpretation),
+        ) && <p>† {t("manualInterpretation")}</p>}
       </section>
       <section>
         <h4>{t("additional")}</h4>
@@ -137,7 +177,7 @@ export function MicrobiologyReportBlock({ report }) {
             .filter((note) => !note.targetType)
             .map((note, index) => (
               <p key={index}>
-                {note.text} · {note.author} · {labTimestamp(intl, note.at)}
+                {note.text} · {note.author} · {labTimestamp(note.at)}
               </p>
             ))}
         </section>
@@ -148,9 +188,12 @@ export function MicrobiologyReportBlock({ report }) {
 export default function CaseReportWorkspace({ detail, service, onChanged }) {
   const intl = useIntl(),
     t = (key) => intl.formatMessage({ id: `microbiology.m6.${key}` });
+  const { userSessionDetails } = useContext(UserSessionDetailsContext);
+  const admin = hasRole(userSessionDetails, Roles.GLOBAL_ADMIN);
+  const labTimestamp = useLabTimestamp();
   const [state, setState] = useState(null),
     [versionId, setVersionId] = useState(""),
-    [error, setError] = useState(false),
+    [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const current = useRef(detail);
   current.current = detail;
@@ -169,51 +212,35 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
       .then((value) => {
         if (live) {
           setState(value);
-          setError(false);
+          setError("");
         }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("saveError");
       });
     return () => {
       live = false;
     };
   }, [detail, service]);
-  const [confirmIncoming, setConfirmIncoming] = useState(false);
-  const release = async (type) => {
-    if (
-      !(type === "preliminary"
-        ? current.current.canWrite
-        : current.current.canValidate)
-    )
-      return;
-    setBusy(true);
-    setError(false);
+  const released = async () => {
     try {
-      await service.releaseReport(
-        detail.id,
-        type,
-        confirmIncoming ? state.readiness.pendingIncomingIds || [] : [],
-      );
       const next = await load();
       setState(next);
       setVersionId(next.versions[next.versions.length - 1].id);
       onChanged?.();
     } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
+      setError("saveError");
     }
   };
   const select = async (analysisId, selected) => {
     if (!current.current.canValidate) return;
     setBusy(true);
-    setError(false);
+    setError("");
     try {
       await service.selectReportResult(detail.id, analysisId, selected);
       setState(await load());
     } catch {
-      setError(true);
+      setError("saveError");
     } finally {
       setBusy(false);
     }
@@ -230,9 +257,12 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
             onClick={async () => {
               setBusy(true);
               try {
-                await service.downloadEnvironmentalCertificate(detail.orderId);
+                await service.downloadEnvironmentalCertificate(
+                  detail.orderId,
+                  detail.accessionNumber,
+                );
               } catch {
-                setError(true);
+                setError("saveError");
               } finally {
                 setBusy(false);
               }
@@ -265,7 +295,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
               <SelectItem
                 key={v.id}
                 value={v.id}
-                text={`${intl.formatNumber(v.number)} · ${t(`release.${v.type}`)} · ${labTimestamp(intl, v.at)}`}
+                text={`${intl.formatNumber(v.number)} · ${t(`release.${v.type}`)} · ${labTimestamp(v.at)}`}
               />
             ))}
           </Select>
@@ -295,13 +325,17 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
                 <ul>
                   {state.readiness.blockers.map((blocker) => {
                     const [code, field] = blocker.split(":");
+                    // i18n-keys: microbiology.m6.field.*
                     const label =
-                      t(`blocker.${code}`) +
-                      (code === "CLINICAL_FIELD_REQUIRED"
-                        ? `: ${t(`field.${field}`)}`
-                        : state.readiness.blockerLabels?.[blocker]
-                          ? `: ${state.readiness.blockerLabels[blocker]}`
-                          : "");
+                      code === "CLINICAL_FIELD_REQUIRED"
+                        ? intl.formatMessage(
+                            { id: "microbiology.m6.blocker.fieldRequired" },
+                            { field: t(`field.${field}`) },
+                          )
+                        : t(`blocker.${code}`) +
+                          (state.readiness.blockerLabels?.[blocker]
+                            ? `: ${state.readiness.blockerLabels[blocker]}`
+                            : "");
                     const context = [
                       "CLINICAL_FIELD_REQUIRED",
                       "PROGRAM_REQUIRED",
@@ -321,6 +355,11 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
                           >
                             {label}
                           </a>
+                        ) : admin &&
+                          ["PROGRAM_HIDDEN", "PROGRAM_UNAVAILABLE"].includes(
+                            code,
+                          ) ? (
+                          <a href="/MasterListsPage/program">{label}</a>
                         ) : (
                           label
                         )}
@@ -334,45 +373,13 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
           <Tile>
             <MicrobiologyReportBlock report={report} />
           </Tile>
-          {(state.readiness.pendingIncomingIds || []).length > 0 && (
-            <Checkbox
-              id="confirm-incoming-release"
-              aria-label={intl.formatMessage({
-                id: "microbiology.incoming.confirmRelease",
-              })}
-              labelText={intl.formatMessage({
-                id: "microbiology.incoming.confirmRelease",
-              })}
-              checked={confirmIncoming}
-              onChange={(_, { checked }) => setConfirmIncoming(checked)}
-            />
-          )}
-          <div>
-            {detail.canWrite && !detail.amendmentOpen && (
-              <Button
-                kind="tertiary"
-                disabled={busy || state.report.validatedResults === 0}
-                onClick={() => release("preliminary")}
-              >
-                {t("partialRelease")}
-              </Button>
-            )}
-            {detail.canValidate && (
-              <Button
-                disabled={
-                  busy ||
-                  !state.readiness.finalReleaseReady ||
-                  ((state.readiness.pendingIncomingIds || []).length > 0 &&
-                    !confirmIncoming)
-                }
-                onClick={() =>
-                  release(detail.amendmentOpen ? "amended" : "final")
-                }
-              >
-                {t(detail.amendmentOpen ? "amendedRelease" : "finalRelease")}
-              </Button>
-            )}
-          </div>
+          <CaseReleaseActions
+            detail={detail}
+            service={service}
+            readiness={state.readiness}
+            onReleased={released}
+            partialReady={state.report.validatedResults > 0}
+          />
         </>
       )}
     </Stack>

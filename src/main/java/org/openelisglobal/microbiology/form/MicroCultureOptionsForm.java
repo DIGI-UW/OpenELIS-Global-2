@@ -7,11 +7,13 @@ import org.openelisglobal.common.util.IdValuePair;
 public class MicroCultureOptionsForm {
     public boolean requireTrackedMedia;
     public List<IdValuePair> atmospheres, readings, quantities, extensionReasons;
+    public String extendReasonOtherId;
     public List<Source> sources;
     public IdValuePair gramStainTest;
     public List<String> gramStainSampleTypeIds;
 
-    public record Source(String sampleItemId, String label, String sampleTypeId, String specimenType) {
+    public record Source(String sampleItemId, String label, String sampleTypeId, String specimenType,
+            java.sql.Timestamp receivedAt, boolean receivedIsolate) {
     }
 
     public List<Medium> media;

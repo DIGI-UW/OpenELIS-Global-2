@@ -2,7 +2,10 @@ package org.openelisglobal.shipment.service;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Date;
 import java.util.List;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -34,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ManifestPDFServiceImpl implements ManifestPDFService {
 
-    private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     // Fonts
     private static final Font TITLE_FONT = new Font(Font.HELVETICA, 18, Font.BOLD);
@@ -167,7 +170,7 @@ public class ManifestPDFServiceImpl implements ManifestPDFService {
         addInfoRow(table, "Temperature:", temperature);
 
         // Created date
-        String createdDate = box.getCreatedDate() != null ? DATE_FORMAT.format(box.getCreatedDate()) : "-";
+        String createdDate = box.getCreatedDate() != null ? formatDate(box.getCreatedDate()) : "-";
         addInfoRow(table, "Created:", createdDate);
 
         // Created by
@@ -238,7 +241,7 @@ public class ManifestPDFServiceImpl implements ManifestPDFService {
             String referralTest = "-";
             addDataCell(table, referralTest);
 
-            String addedDate = item.getAddedDate() != null ? DATE_FORMAT.format(item.getAddedDate()) : "-";
+            String addedDate = item.getAddedDate() != null ? formatDate(item.getAddedDate()) : "-";
             addDataCell(table, addedDate);
         }
 
@@ -287,8 +290,12 @@ public class ManifestPDFServiceImpl implements ManifestPDFService {
         }
 
         // Generated timestamp
-        footer.add(new Chunk("Generated: " + DATE_FORMAT.format(new java.util.Date()), SMALL_FONT));
+        footer.add(new Chunk("Generated: " + formatDate(new java.util.Date()), SMALL_FONT));
 
         return footer;
+    }
+
+    private static String formatDate(Date date) {
+        return DATE_FORMAT.format(Instant.ofEpochMilli(date.getTime()).atZone(ZoneId.systemDefault()));
     }
 }

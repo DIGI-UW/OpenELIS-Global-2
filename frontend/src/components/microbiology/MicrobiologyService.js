@@ -26,23 +26,6 @@ export const getReagentLotOverview = (caseId) =>
     );
   });
 
-export const getCaseInoculations = (caseId) =>
-  new Promise((resolve) => {
-    getFromOpenElisServer(
-      `/rest/microbiology/cases/${encodeURIComponent(caseId)}/inoculations`,
-      resolve,
-    );
-  });
-
-export const recordCaseInoculation = (caseId, payload) =>
-  new Promise((resolve) => {
-    postToOpenElisServerJsonResponse(
-      `/rest/microbiology/cases/${encodeURIComponent(caseId)}/inoculations`,
-      JSON.stringify(payload),
-      resolve,
-    );
-  });
-
 export const getCaseTimeline = (caseId) =>
   new Promise((resolve) => {
     getFromOpenElisServer(
@@ -230,7 +213,7 @@ export const getCaseReadiness = (caseId) =>
   });
 
 export const getWorklistRows = (query = {}) =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const params = new URLSearchParams();
     [
       "grain",
@@ -255,7 +238,10 @@ export const getWorklistRows = (query = {}) =>
     const search = params.toString();
     getFromOpenElisServer(
       `/rest/microbiology/worklist${search ? `?${search}` : ""}`,
-      resolve,
+      (response) =>
+        response === undefined
+          ? reject(new Error("Worklist could not be loaded"))
+          : resolve(response),
     );
   });
 
@@ -282,6 +268,7 @@ const settleJsonResponse = (resolve, reject) => (response) => {
       response?.message || response?.error || "Request failed",
     );
     failure.status = status;
+    failure.code = response?.error;
     reject(failure);
     return;
   }
@@ -294,21 +281,6 @@ export const logCriticalCommunication = (caseId, payload) =>
       `/rest/microbiology/cases/${caseId}/critical-communications`,
       JSON.stringify(payload),
       settleJsonResponse(resolve, reject),
-    );
-  });
-
-export const acknowledgeCriticalCommunication = (communicationId) =>
-  new Promise((resolve) => {
-    putToOpenElisServerFullResponse(
-      `/rest/microbiology/critical-communications/${communicationId}/acknowledge`,
-      JSON.stringify({}),
-      (response) => {
-        if (!response) {
-          resolve({ status: 0 });
-          return;
-        }
-        response.json().then(resolve);
-      },
     );
   });
 
@@ -441,8 +413,6 @@ export const getWhonetReadiness = (caseId) =>
 const MicrobiologyService = {
   getCaseDetail,
   recordCaseActivity,
-  getCaseInoculations,
-  recordCaseInoculation,
   getCaseTimeline,
   addCaseNote,
   getReagentLotOverview,
@@ -469,7 +439,6 @@ const MicrobiologyService = {
   getWorklistRows,
   getCriticalCommunications,
   logCriticalCommunication,
-  acknowledgeCriticalCommunication,
   closeCriticalCommunication,
   getNceCategories,
   getNceReportingUnits,
