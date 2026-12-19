@@ -751,7 +751,7 @@ public abstract class PatientReport extends Report {
         if (SpringContext.getBean(IStatusService.class).matches(analysisService.getStatusId(currentAnalysis),
                 AnalysisStatus.Canceled)) {
             data.setResult(MessageUtil.getMessage("report.test.status.canceled"));
-        } else if (currentAnalysis.isReferredOut()) {
+        } else if (currentAnalysis.isReferredOut() && !reportsReferredTestFromItsOwnResults(test)) {
             setReferredOutResult(data);
             return;
             /*
@@ -801,6 +801,15 @@ public abstract class PatientReport extends Report {
 
     protected void setReferredOutResult(ClinicalPatientData data) {
         data.setResult(MessageUtil.getMessage("report.test.status.inProgress"));
+    }
+
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return false;
+    }
+
+    protected static boolean hasSeveralComponents(Test test) {
+        return SpringContext.getBean(TestResultComponentService.class).getActiveComponentsByTestId(test.getId())
+                .size() > 1;
     }
 
     /**
