@@ -1,6 +1,7 @@
 package org.openelisglobal.storage.service;
 
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Service for generating codes from location names Generates codes following
@@ -8,6 +9,9 @@ import java.util.Set;
  * truncate to 10 chars, append numeric suffix if conflict
  */
 public interface CodeGenerationService {
+
+    /** Generate a code, checking candidates in the target location scope. */
+    String generateUniqueCode(String name, String context, Predicate<String> isTaken);
 
     /**
      * Generate code from location name Algorithm: uppercase name, remove

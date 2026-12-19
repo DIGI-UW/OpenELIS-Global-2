@@ -1,6 +1,7 @@
 package org.openelisglobal.storage.service;
 
 import java.util.Set;
+import java.util.function.Predicate;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
@@ -12,6 +13,13 @@ import org.springframework.stereotype.Service;
 public class CodeGenerationServiceImpl implements CodeGenerationService {
 
     private static final int MAX_CODE_LENGTH = 10;
+
+    @Override
+    public String generateUniqueCode(String name, String context, Predicate<String> isTaken) {
+        // A name with no alphanumeric characters falls back to the level name
+        String source = name.matches(".*[A-Za-z0-9].*") ? name : context;
+        return resolveConflict(generateCodeFromName(source, context), isTaken);
+    }
 
     @Override
     public String generateCodeFromName(String name, String context) {
@@ -50,11 +58,12 @@ public class CodeGenerationServiceImpl implements CodeGenerationService {
 
     @Override
     public String generateCodeWithConflictResolution(String name, String context, Set<String> existingCodes) {
-        // Generate base code
-        String baseCode = generateCodeFromName(name, context);
+        return resolveConflict(generateCodeFromName(name, context),
+                code -> existingCodes != null && existingCodes.contains(code));
+    }
 
-        // Check if base code conflicts
-        if (existingCodes == null || !existingCodes.contains(baseCode)) {
+    private String resolveConflict(String baseCode, Predicate<String> isTaken) {
+        if (!isTaken.test(baseCode)) {
             return baseCode;
         }
 
@@ -79,7 +88,7 @@ public class CodeGenerationServiceImpl implements CodeGenerationService {
 
             codeWithSuffix = baseCode + "-" + suffix;
             suffix++;
-        } while (existingCodes.contains(codeWithSuffix) && suffix < 1000); // Prevent infinite loop
+        } while (isTaken.test(codeWithSuffix) && suffix < 1000); // Prevent infinite loop
 
         return codeWithSuffix;
     }
