@@ -14,10 +14,4 @@
         external_id="EMR-A" lastupdated="2024-03-03" />
     <patient id="1002" person_id="5002" gender="F"
         external_id="EMR-B" lastupdated="2024-03-03" />
-    <patient_identity_type id="9103"
-        identity_type="GUID" description="Patient GUID"
-        lastupdated="2024-03-03" />
-    <patient_identity id="6001" patient_id="1001"
-        identity_type_id="9103" identity_data="GUID-A"
-        lastupdated="2024-03-03" />
 </dataset>

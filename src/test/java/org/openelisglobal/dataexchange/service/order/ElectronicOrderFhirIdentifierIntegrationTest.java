@@ -25,7 +25,9 @@ import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.order.form.ElectronicOrderViewForm;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
+@Transactional
 public class ElectronicOrderFhirIdentifierIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private ElectronicOrderService electronicOrderService;

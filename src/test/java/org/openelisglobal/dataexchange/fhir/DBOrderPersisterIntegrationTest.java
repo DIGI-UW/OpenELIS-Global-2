@@ -22,12 +22,11 @@ import org.openelisglobal.patient.service.PatientServiceImpl;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.patientidentity.service.PatientIdentityService;
 import org.openelisglobal.patientidentity.valueholder.PatientIdentity;
-import org.openelisglobal.patientidentitytype.service.PatientIdentityTypeService;
+import org.openelisglobal.patientidentitytype.util.PatientIdentityTypeMap;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.transaction.AfterTransaction;
-import org.springframework.test.context.transaction.BeforeTransaction;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,30 +40,38 @@ public class DBOrderPersisterIntegrationTest extends BaseWebContextSensitiveTest
     private PatientService patientService;
     @Autowired
     private PatientIdentityService identityService;
-    @Autowired
-    private PatientIdentityTypeService identityTypeService;
     @PersistenceContext
     private EntityManager entityManager;
 
     private String originalGuidTypeId;
     private String guidTypeId;
-
-    // PatientServiceImpl caches this ID separately from PatientIdentityTypeMap.
-    @BeforeTransaction
-    public void rememberGuidType() {
-        originalGuidTypeId = (String) ReflectionTestUtils.getField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY");
-    }
-
-    @AfterTransaction
-    public void restoreGuidType() {
-        ReflectionTestUtils.setField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY", originalGuidTypeId);
-    }
+    private boolean guidCacheChanged;
 
     @Before
     public void loadPatients() throws Exception {
         executeDataSetWithStateManagement("testdata/db-order-persister.xml");
-        guidTypeId = identityTypeService.getNamedIdentityType("GUID").getId();
-        ReflectionTestUtils.setField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY", guidTypeId);
+        // DBUnit resets the map. Only a catalog missing GUID needs a new row.
+        guidTypeId = PatientIdentityTypeMap.getInstance().getIDForType("GUID");
+        // PatientService retains its startup ID even if an earlier fixture removed it.
+        originalGuidTypeId = (String) ReflectionTestUtils.getField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY");
+        if (!guidTypeId.equals(originalGuidTypeId)) {
+            ReflectionTestUtils.setField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY", guidTypeId);
+            guidCacheChanged = true;
+        }
+
+        PatientIdentity identity = new PatientIdentity();
+        identity.setPatientId("1001");
+        identity.setIdentityTypeId(guidTypeId);
+        identity.setIdentityData("GUID-A");
+        identity.setSysUserId(TEST_SYS_USER_ID);
+        identityService.insert(identity);
+    }
+
+    @AfterTransaction
+    public void restoreGuidType() {
+        if (guidCacheChanged) {
+            ReflectionTestUtils.setField(PatientServiceImpl.class, "PATIENT_GUID_IDENTITY", originalGuidTypeId);
+        }
     }
 
     @Test
