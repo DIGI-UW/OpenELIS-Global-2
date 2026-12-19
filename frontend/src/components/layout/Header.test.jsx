@@ -289,13 +289,14 @@ const renderHeader = (options = {}) => {
     sessionDetails = mockUserSessionDetails,
     logout = vi.fn(),
     showSideNav = true,
+    notifications = [],
   } = options;
   const mockGetFromServer = getFromOpenElisServer;
   mockGetFromServer.mockImplementation((url, callback) => {
     if (url === "/rest/menu") {
       callback(menuData);
     } else if (url.includes("/notifications")) {
-      callback([]);
+      callback(notifications);
     } else if (url === "/rest/database-cleaning/status") {
       callback({ trainingInstallation: false });
     }
@@ -624,6 +625,32 @@ describe("Header Component - M2b Enhancement Tests", () => {
       await waitFor(() => {
         const notificationIcon = container.querySelector("#notification-Icon");
         expect(notificationIcon).toBeTruthy();
+      });
+    });
+
+    test("notification icon is named Notifications when nothing is unread", async () => {
+      const { container } = renderHeader();
+      await waitFor(() => {
+        expect(
+          container
+            .querySelector("#notification-Icon")
+            .getAttribute("aria-label"),
+        ).toBe("Notifications");
+      });
+    });
+
+    test("notification icon name includes the visible unread count (OGC-1782)", async () => {
+      const { container } = renderHeader({
+        notifications: [
+          { id: "1", message: "a", readAt: null },
+          { id: "2", message: "b", readAt: null },
+          { id: "3", message: "c", readAt: "2026-12-18T10:00:00Z" },
+        ],
+      });
+      await waitFor(() => {
+        const icon = container.querySelector("#notification-Icon");
+        expect(icon.textContent).toContain("2");
+        expect(icon.getAttribute("aria-label")).toBe("Notifications, 2 unread");
       });
     });
 

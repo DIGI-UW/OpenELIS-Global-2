@@ -78,7 +78,7 @@ public class UnifiedSystemUserRestController extends BaseController {
     public static final String ALL_LAB_UNITS = "AllLabUnits";
     public static final String ERROR_ALL_LAB_UNITS_EXCLUSIVE = "labUnitRoles.allLabUnitsExclusive";
     private static final String RESERVED_ADMIN_NAME = "admin";
-    private static final int NAME_MAX_LENGTH = 30;
+    private static final int NAME_MAX_LENGTH = UnifiedSystemUserForm.NAME_MAX_LENGTH;
     // private static final String GLOBAL_ADMIN_ID = "globalAdminId";
     // private static final String ID = "id";
     public static final char DEFAULT_OBFUSCATED_CHARACTER = '@';
