@@ -3,10 +3,10 @@ import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
-import { vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import messages from "../languages/en.json";
 
-vi.mock("./home/Dashboard.tsx", () => ({
+vi.mock("./home/Dashboard", () => ({
   default: () => <div data-testid="home-dashboard" />,
 }));
 

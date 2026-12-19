@@ -1,11 +1,11 @@
 import React from "react";
 import { useIntl } from "react-intl";
-import HomeDashBoard from "./home/Dashboard.tsx";
-import PageBreadCrumb from "./common/PageBreadCrumb";
+import HomeDashBoard from "./home/Dashboard";
+import PageBreadCrumb, { type BreadcrumbEntry } from "./common/PageBreadCrumb";
 import PageTitle from "./common/PageTitle/PageTitle";
 import { Column, Grid } from "@carbon/react";
 
-const breadcrumbs = [{ label: "home.label", link: "/" }];
+const breadcrumbs: BreadcrumbEntry[] = [{ label: "home.label", link: "/" }];
 
 function Home() {
   const intl = useIntl();
