@@ -266,6 +266,13 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
                 throw new LIMSRuntimeException("Reflex condition names a component that is not on test "
                         + condition.getTestId() + ": " + condition.getComponentId());
             }
+        }
+
+        if (Boolean.FALSE.equals(rule.getActive())) {
+            return;
+        }
+
+        for (ReflexRuleCondition condition : rule.getConditions()) {
             if (testAndSampleMatches(condition.getTestId(), condition.getSampleId())) {
                 TestAnalyte testAnalyte = null;
                 Test triggerTest = null;

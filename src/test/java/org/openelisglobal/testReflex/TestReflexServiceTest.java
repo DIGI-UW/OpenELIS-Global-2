@@ -196,7 +196,7 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldReturnFalseWhenNoDuplicate() {
-        // Use test_id=2 with analyte "Cholesterol" from test_analyte_id=1 — no such
+        // Use test_id=2 with analyte "Cholesterol" from test_analyte_id=1 - no such
         // combination exists
         TestReflex testReflex = new TestReflex();
         testReflex.setId("9999");
@@ -210,7 +210,7 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldExcludeCurrentRecord() {
-        // Use same data as record 1001 but with ID "1001" — should not match itself
+        // Use same data as record 1001 but with ID "1001" - should not match itself
         TestReflex testReflex = new TestReflex();
         testReflex.setId("1001");
         testReflex.setTest(testService.get("1"));
@@ -223,7 +223,7 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldHandleNullAddedTest() {
-        // When addedTest is null, the query uses "-1" as placeholder — no match
+        // When addedTest is null, the query uses "-1" as placeholder - no match
         // expected
         TestReflex testReflex = new TestReflex();
         testReflex.setId("9999");
@@ -236,7 +236,7 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldBeCaseInsensitiveOnAnalyteName() {
-        // Existing record 1001 has analyte "Cholesterol" — use eagerly loaded
+        // Existing record 1001 has analyte "Cholesterol" - use eagerly loaded
         // entities to avoid lazy initialization issues
         TestReflex testReflex = new TestReflex();
         testReflex.setId("9999");
@@ -247,5 +247,17 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
         // This exercises the case-insensitive trim(lower()) comparison in the HQL
         assertTrue(testReflexDAO.duplicateTestReflexExists(testReflex));
+    }
+
+    @Test
+    public void saveOrUpdateReflexRule_shouldNotRecreateTestReflexRowsWhenRuleIsInactive() {
+        ReflexRule rule = testReflexService.getReflexRuleByAnalyteId("1");
+        assertFalse(testReflexService.getTestReflexsByTestAnalyteId("1").isEmpty());
+
+        rule.setActive(false);
+        testReflexService.saveOrUpdateReflexRule(rule);
+
+        assertFalse(testReflexService.getReflexRuleByAnalyteId("1").getActive());
+        assertTrue(testReflexService.getTestReflexsByTestAnalyteId("1").isEmpty());
     }
 }
