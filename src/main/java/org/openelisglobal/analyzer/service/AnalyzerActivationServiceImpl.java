@@ -248,17 +248,40 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
         }
         // Only the Bridge's own report counts: an unreachable Bridge also fails the
         // profile lookup, and a reset must not follow a passing outage.
-        boolean unavailable = validateActivation(analyzer).blockers().stream()
+        boolean connectionLost = connectionLost(analyzer);
+        boolean unavailable = connectionLost || validateActivation(analyzer).blockers().stream()
                 .anyMatch(blocker -> BRIDGE_PROFILE_UNAVAILABLE.equals(blocker.code()));
         if (!unavailable) {
             throw new AnalyzerRequestException("analyzer.reset.error.profileAvailable",
                     "The analyzer type is still available. Adopt a newer revision to move this analyzer to it.");
         }
         analyzer.setMapping(null);
-        analyzer.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
+        if (connectionLost) {
+            analyzer.setBridgeConnectionId(null);
+        }
+        if (analyzer.getStatus() != Analyzer.AnalyzerStatus.RETIRED) {
+            analyzer.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
+        }
         analyzer.setActive(false);
         analyzer.setSysUserId(exactActor);
         analyzerService.update(analyzer);
+    }
+
+    /**
+     * The Bridge holds no connection under the saved ID (see
+     * {@link BridgeConnectionLoss}), so the analyzer is set up on a new one.
+     */
+    private boolean connectionLost(Analyzer analyzer) {
+        String connectionId = analyzer.getBridgeConnectionId();
+        if (connectionId == null || connectionId.isBlank()) {
+            return false;
+        }
+        try {
+            bridgeClient.getConnection(connectionId);
+            return false;
+        } catch (BridgeAnalyzerConnectionException exception) {
+            return BridgeConnectionLoss.confirmed(exception, profileCatalogService);
+        }
     }
 
     private ActivationContext validateActivation(Analyzer analyzer) {

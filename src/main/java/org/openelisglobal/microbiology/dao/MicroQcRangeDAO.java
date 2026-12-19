@@ -10,4 +10,6 @@ public interface MicroQcRangeDAO extends BaseDAO<MicroQcRange, String> {
             String standardId);
 
     List<String> getStrains(String method, String standardId);
+
+    List<String> getAllStrains();
 }
