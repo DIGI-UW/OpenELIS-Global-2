@@ -366,19 +366,26 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
     String getMethodId(Analysis analysis);
 
     /**
-     * Find an analysis by sample item ID and test ID.
-     *
-     * <p>
-     * Used for duplicate detection when adding tests to sample items. Returns the
-     * analysis if a matching test already exists for the sample item, or null if no
-     * such analysis exists.
-     *
-     * <p>
-     * Related: Feature 001-sample-management, User Story 2 (Add Tests)
+     * The analysis of the test on the sample item: the oldest one that is not
+     * cancelled, or the oldest cancelled one when the test was never ordered again.
+     * A test cancelled and ordered again has two analyses on the item, and the new
+     * one is the work in progress (OGC-1745).
      *
      * @param sampleItemId the sample item ID
      * @param testId       the test ID
-     * @return the existing Analysis or null if not found
+     * @return the analysis, or null when the item never had the test
      */
     Analysis getAnalysisBySampleItemAndTest(String sampleItemId, String testId);
+
+    /**
+     * The analyses without each cancelled one whose test was ordered again on the
+     * same sample item: a cancelled analysis is left out when the list holds a
+     * later analysis of the same test on that item that is not cancelled. A
+     * cancelled test that was not ordered again stays, so a report still prints it
+     * as cancelled (OGC-1745).
+     *
+     * @param analyses the analyses of an order, in any order
+     * @return the analyses kept, in the order given
+     */
+    List<Analysis> withoutReorderedCancellations(List<Analysis> analyses);
 }
