@@ -95,6 +95,7 @@ import org.openelisglobal.resultvalidation.action.util.ResultValidationItem;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.bean.QcFailureItem;
 import org.openelisglobal.resultvalidation.bean.ValidationQueueFilter;
+import org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy;
 import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.SampleService;
@@ -119,6 +120,8 @@ public class ResultsValidationUtility {
 
     @Autowired
     protected DictionaryService dictionaryService;
+    @Autowired
+    private ResultSelfValidationPolicy selfValidationPolicy;
     @Autowired
     protected PatientService patientService;
     @Autowired
@@ -455,8 +458,12 @@ public class ResultsValidationUtility {
 
         // Cache patient info per sample to avoid repeated DB lookups (N+1 prevention)
         Map<String, String[]> samplePatientInfoCache = new HashMap<>();
+        var resultedInCase = selfValidationPolicy
+                .casesResultingCultureTests(filteredAnalysisList.stream().map(Analysis::getId).toList()).keySet();
 
         for (Analysis analysis : filteredAnalysisList) {
+            if (resultedInCase.contains(analysis.getId()))
+                continue;
             // Use AnalysisAnchorService — same pattern as ResultsLoadUtility — so both
             // sampleItem-anchored and vectorPoolId-anchored analyses resolve correctly.
             org.openelisglobal.analysis.service.AnalysisAnchor anchor = analysisAnchorService.resolveAnchor(analysis);

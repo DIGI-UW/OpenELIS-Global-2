@@ -9,6 +9,7 @@ import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
 import org.openelisglobal.microbiology.valueholder.MicroAstRunStatus;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroCaseFinalReleaseState;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunication;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunicationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
@@ -115,6 +116,9 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
             readiness.finalReleaseReady = false;
             readiness.blockers.add("CRITICAL_FOLLOW_UP_REQUIRED");
         }
+        var astNotPerformed = choices.getAstNotPerformed(caseId);
+        boolean amending = MicroCaseFinalReleaseState.AMENDMENT_IN_PROGRESS.name()
+                .equals(microCase.getFinalReleaseState());
         for (MicroIsolate isolate : isolates) {
             if (isolateWorkspace.mismatch(isolate) && isolate.getMismatchAcknowledgedAt() == null) {
                 readiness.finalReleaseReady = false;
@@ -138,17 +142,26 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                 var chosen = choices.getChoices(isolate.getId()).stream().map(c -> c.getAntibioticId()).toList();
                 readiness.astResultsNotSelected += (int) choices.getValidatedAntibioticIds(isolate.getId()).stream()
                         .filter(id -> !chosen.contains(id)).count();
+                readiness.astNewerAttemptReadingIds.addAll(choices.newerAttemptReadingIds(isolate.getId()));
             }
             boolean unreviewedWork = activeRuns.stream()
                     .anyMatch(run -> "QC_FAILED".equals(run.getStatus()) || "FAILED".equals(run.getQcState()));
             if (unreviewedWork)
                 addBlocker(readiness, "AST_REVIEW_REQUIRED");
             if (MicroIsolateSignificance.CLINICALLY_SIGNIFICANT.name().equals(isolate.getSignificance())
-                    && choices.getChoices(isolate.getId()).isEmpty()) {
+                    && choices.getChoices(isolate.getId()).isEmpty()
+                    && (amending || !astNotPerformed.containsKey(isolate.getId()))) {
                 readiness.finalReleaseReady = false;
-                addBlocker(readiness, "AST_REVIEW_REQUIRED");
                 if (identified && activeRuns.isEmpty()) {
                     readiness.significantIsolatesAwaitingAstSetup++;
+                    addBlocker(readiness, "AST_RESULTS_MISSING");
+                    readiness.astMissingIsolates
+                            .add(new MicroCaseReadinessForm.MissingIsolate(isolate.getId(), isolate.getIsolateLabel(),
+                                    astNotPerformed.containsKey(isolate.getId())
+                                            ? astNotPerformed.get(isolate.getId()).reason()
+                                            : null));
+                } else {
+                    addBlocker(readiness, "AST_REVIEW_REQUIRED");
                 }
             }
             try {
@@ -159,6 +172,8 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
 
         }
         readiness.finalReleaseReady = readiness.finalReleaseReady && readiness.blockers.isEmpty();
+        readiness.releasableWithReason = !readiness.blockers.isEmpty()
+                && readiness.blockers.stream().allMatch("AST_RESULTS_MISSING"::equals);
         return readiness;
     }
 
