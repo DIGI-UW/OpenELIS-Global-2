@@ -20,8 +20,10 @@ import liquibase.resource.ClassLoaderResourceAccessor;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
+import org.openelisglobal.IsolatedDatabase;
 import org.testcontainers.containers.PostgreSQLContainer;
 
+@IsolatedDatabase
 @RunWith(Parameterized.class)
 public class FreezerAlertUpgradeTest {
 
