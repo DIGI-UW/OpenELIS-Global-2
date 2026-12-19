@@ -117,7 +117,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
                         s.getExternalId() == null ? s.getSample().getAccessionNumber() + "-" + s.getSortOrder()
                                 : s.getExternalId(),
                         s.getTypeOfSample() == null ? null : s.getTypeOfSample().getId(),
-                        s.getTypeOfSample() == null ? null : s.getTypeOfSample().getDescription(), receivedAt(s)))
+                        s.getTypeOfSample() == null ? null : s.getTypeOfSample().getDescription(), receivedAt(s),
+                        MicroReceivedIsolateService.receivedIsolate(s)))
                 .toList();
         String gramTest = units.get(c.getLabUnitId()).getGramStainTestId();
         f.gramStainTest = units.getTestsInSection(c.getLabUnitId()).stream()
