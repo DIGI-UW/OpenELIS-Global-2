@@ -45,7 +45,12 @@ vi.mock("../../common/CustomNotification", () => ({
   NotificationKinds: { success: "success", error: "error", warning: "warning" },
 }));
 
-const { signed } = vi.hoisted(() => ({ signed: vi.fn() }));
+const { signed, nextSignature } = vi.hoisted(() => ({
+  signed: vi.fn(),
+  nextSignature: {
+    value: {} as Array<{ signingGrant?: string }> | object | null,
+  },
+}));
 
 /** Runs onBeforeSign first and signs only when it resolves, as the real button does. */
 vi.mock("../../esignature/ESignatureButton", () => ({
@@ -64,7 +69,7 @@ vi.mock("../../esignature/ESignatureButton", () => ({
           return;
         }
         signed();
-        onSign({});
+        onSign(nextSignature.value);
       }}
     >
       {children}
@@ -140,8 +145,9 @@ const saveRequests = () =>
     String(c[0]).startsWith("/rest/results-entry/analysis/992/result"),
   );
 
-const savedItem = (index: number) =>
-  JSON.parse(saveRequests()[index][1]).testResult;
+const savedPayload = (index: number) => JSON.parse(saveRequests()[index][1]);
+
+const savedItem = (index: number) => savedPayload(index).testResult;
 
 const answerSavesWith = (...responses: unknown[]) => {
   const queue = [...responses];
@@ -171,6 +177,7 @@ describe("OGC-1417 — critical and invalid results on the unified page", () => 
     utilsMock.postToOpenElisServerJsonResponse.mockReset();
     notify.addNotification.mockReset();
     signed.mockReset();
+    nextSignature.value = {};
     window.localStorage.clear();
     config.configurationProperties.ALERT_FOR_INVALID_RESULTS = "false";
     config.configurationProperties.customCriticalMessage = "";
@@ -323,6 +330,70 @@ describe("OGC-1417 — critical and invalid results on the unified page", () => 
     expect(notify.addNotification).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "success" }),
     );
+  });
+
+  it("sends the save with the signing grant just given for it (OGC-1754, OGC-1766)", async () => {
+    nextSignature.value = [
+      { analysisId: 992, meaning: "AUTHORED", signingGrant: "grant-4242" },
+    ];
+    await renderPage();
+    answerSavesWith(SAVED);
+    fireEvent.change(resultField(), { target: { value: "50" } });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(saveRequests()).toHaveLength(1));
+    expect(savedPayload(0).signingGrant).toBe("grant-4242");
+    expect(savedPayload(0)).not.toHaveProperty("signatureId");
+  });
+
+  it("sends no signature with the save when electronic signatures are off", async () => {
+    nextSignature.value = null;
+    await renderPage();
+    answerSavesWith(SAVED);
+    fireEvent.change(resultField(), { target: { value: "50" } });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(saveRequests()).toHaveLength(1));
+    expect(savedPayload(0)).not.toHaveProperty("signatureId");
+    expect(savedPayload(0)).not.toHaveProperty("signingGrant");
+  });
+
+  it("sends the save confirmed after a refusal with the same signing grant", async () => {
+    nextSignature.value = [
+      { analysisId: 992, meaning: "AUTHORED", signingGrant: "grant-4243" },
+    ];
+    await renderPage();
+    answerSavesWith(
+      {
+        status: 422,
+        code: "ACKNOWLEDGEMENT_REQUIRED",
+        error: "Acknowledge it before saving.",
+        customCriticalMessage: "",
+        acknowledgementRequired: [
+          {
+            kind: "INVALID",
+            value: "150",
+            testName: "Serum Uric Acid",
+            accessionNumber: "DEV01260000000001303",
+            lowValid: 0,
+            highValid: 100,
+            analysisId: "992",
+          },
+        ],
+      },
+      SAVED,
+    );
+    fireEvent.change(resultField(), { target: { value: "88" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(saveRequests()).toHaveLength(1));
+    fireEvent.click(
+      await screen.findByText("Confirm and save", { selector: "button" }),
+    );
+
+    await waitFor(() => expect(saveRequests()).toHaveLength(2));
+    expect(signed).toHaveBeenCalledTimes(1);
+    expect(savedPayload(0).signingGrant).toBe("grant-4243");
+    expect(savedPayload(1).signingGrant).toBe("grant-4243");
   });
 
   it("asks for the critical acknowledgement of a value beyond the valid range too, even with the invalid alert off", async () => {

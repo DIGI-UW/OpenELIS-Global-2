@@ -36,6 +36,7 @@ import org.openelisglobal.microbiology.valueholder.MicroAstQcLot;
 import org.openelisglobal.microbiology.valueholder.MicroAstQcResult;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
 import org.openelisglobal.microbiology.valueholder.MicroAstRunAntibiotic;
+import org.openelisglobal.microbiology.valueholder.MicroAstRunStatus;
 import org.openelisglobal.microbiology.valueholder.MicroAstTechnique;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
@@ -101,6 +102,9 @@ public class MicroAstQcService {
         MicroIsolate isolate = isolates.get(run.getIsolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
         authorization.requireWrite(isolate.getCaseId(), actor, Constants.ROLE_RESULTS);
+        if (cancelled(run)) {
+            throw new MicroAstConflictException("AST_RUN_NOT_EDITABLE");
+        }
         if (request == null || request.controlLotId == null || request.controlLotId.isBlank()) {
             throw new IllegalArgumentException("AST control lot is required");
         }
@@ -238,7 +242,8 @@ public class MicroAstQcService {
             } catch (MicroCaseLockedException e) {
                 mutable = false;
             }
-            form.canRecord = mutable && access.hasLabUnitRole(actor, microCase.getLabUnitId(), Constants.ROLE_RESULTS);
+            form.canRecord = mutable && !cancelled(run)
+                    && access.hasLabUnitRole(actor, microCase.getLabUnitId(), Constants.ROLE_RESULTS);
         }
         form.held = !Set.of("REVIEWED", "INVALIDATED", "RERUN_REQUIRED", "CANCELLED").contains(run.getStatus())
                 && blocksValidation(runId);
@@ -362,6 +367,10 @@ public class MicroAstQcService {
             return null;
         }
         return test == null || test.getTestSection() == null ? null : test;
+    }
+
+    private static boolean cancelled(MicroAstRun run) {
+        return MicroAstRunStatus.CANCELLED.name().equals(run.getStatus());
     }
 
     public boolean blocksValidation(String runId) {

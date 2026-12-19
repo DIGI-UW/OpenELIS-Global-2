@@ -600,26 +600,37 @@ public class ResultUtil {
         referralSet.getExistingReferralResults().add(referralResult);
         actionDataSet.getSavableReferralSets().add(referralSet);
 
-        String originalResultNote = MessageUtil.getMessage("referral.original.result") + ": ";
+        String originalResultNote = originalResultNote(testResultItem);
+        if (originalResultNote != null) {
+            actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.INTERNAL,
+                    originalResultNote, RESULT_SUBJECT, ControllerUtills.getSysUserId(request)), testResultItem));
+        }
+    }
+
+    /**
+     * The internal note a referral leaves with the value entered before the test
+     * was referred, or null when nothing was entered: an empty "Original Result:"
+     * note, listed under Past Notes in Validation, told the validator nothing
+     * (OGC-1750).
+     */
+    public static String originalResultNote(TestResultItem testResultItem) {
+        String value = testResultItem.getResultValue();
+        if (StringUtils.isBlank(value)) {
+            return null;
+        }
+        String shown = value;
         if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(testResultItem.getResultType())
                 || TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(testResultItem.getResultType())) {
-            if ("0".equals(testResultItem.getResultValue()) || StringUtils.isBlank(testResultItem.getResultValue())) {
-                originalResultNote = originalResultNote + "";
-            } else {
-                Dictionary dictionary = dictionaryService.get(testResultItem.getResultValue());
-                if (dictionary.getLocalizedDictionaryName() == null) {
-                    originalResultNote = originalResultNote + dictionary.getDictEntry();
-                } else {
-                    originalResultNote = originalResultNote
-                            + dictionary.getLocalizedDictionaryName().getLocalizedValue();
-                }
+            if ("0".equals(value)) {
+                return null;
             }
-        } else {
-            originalResultNote = originalResultNote + testResultItem.getResultValue();
+            Dictionary dictionary = dictionaryService.get(value);
+            if (dictionary != null) {
+                shown = dictionary.getLocalizedDictionaryName() == null ? dictionary.getDictEntry()
+                        : dictionary.getLocalizedDictionaryName().getLocalizedValue();
+            }
         }
-
-        actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.INTERNAL,
-                originalResultNote, RESULT_SUBJECT, ControllerUtills.getSysUserId(request)), testResultItem));
+        return MessageUtil.getMessage("referral.original.result") + ": " + shown;
     }
 
     public static boolean analysisShouldBeUpdated(TestResultItem testResultItem, Result result,
