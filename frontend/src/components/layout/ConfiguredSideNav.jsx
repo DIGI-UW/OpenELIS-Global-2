@@ -137,7 +137,7 @@ export default function ConfiguredSideNav({ menus }) {
       >
         <span id={id}>
           {label(menu.displayKey)}
-          {unavailable && menu.toolTipKey && (
+          {unavailable && menu.toolTipKey && messages[menu.toolTipKey] && (
             <small>{label(menu.toolTipKey)}</small>
           )}
         </span>
