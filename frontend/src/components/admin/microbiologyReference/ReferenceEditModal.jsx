@@ -38,6 +38,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
   const [draft, setDraft] = useState(initialValue);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [touched, setTouched] = useState(() => new Set());
   const mounted = useRef(true);
 
   useEffect(
@@ -52,8 +53,15 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
       ? field.required(value || {})
       : Boolean(field.required);
 
-  const update = (key, next) =>
+  const missing = (field) =>
+    required(field) && !String(draft[field.key] ?? "").trim();
+
+  const touch = (key) => setTouched((current) => new Set(current).add(key));
+
+  const update = (key, next) => {
+    touch(key);
     setDraft((current) => ({ ...current, [key]: next }));
+  };
 
   const save = async () => {
     setSaving(true);
@@ -98,12 +106,23 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                 <RequiredMarker required={required(field)} />
               </>
             );
+            const validity =
+              touched.has(field.key) && missing(field)
+                ? {
+                    invalid: true,
+                    invalidText: intl.formatMessage({
+                      id: "error.field.required",
+                    }),
+                  }
+                : {};
             if (field.type === "dynamic-select") {
               return (
                 <Select
                   key={field.key}
                   id={`microbiology-${field.key}`}
                   labelText={label}
+                  {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   disabled={field.disabledOnEdit && !!draft.id}
                   onChange={(event) => update(field.key, event.target.value)}
@@ -129,6 +148,8 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   key={field.key}
                   id={`microbiology-${field.key}`}
                   labelText={label}
+                  {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   disabled={field.disabledOnEdit && !!draft.id}
                   onChange={(event) => update(field.key, event.target.value)}
@@ -150,6 +171,8 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   key={field.key}
                   id={`microbiology-${field.key}`}
                   labelText={label}
+                  {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] || ""}
                   onChange={(event) => update(field.key, event.target.value)}
                 />
@@ -161,6 +184,8 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                   key={field.key}
                   id={`microbiology-${field.key}`}
                   label={label}
+                  {...validity}
+                  onBlur={() => touch(field.key)}
                   value={draft[field.key] ?? ""}
                   min={field.min}
                   max={field.max}
@@ -189,6 +214,8 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
                 key={field.key}
                 id={`microbiology-${field.key}`}
                 labelText={label}
+                {...validity}
+                onBlur={() => touch(field.key)}
                 value={draft[field.key] || ""}
                 required={required(field)}
                 disabled={field.disabledOnEdit && !!draft.id}
@@ -203,10 +230,7 @@ const ReferenceEditForm = ({ titleId, fields, value, onClose, onSave }) => {
         secondaryButtonText={intl.formatMessage({ id: "button.cancel" })}
         onRequestSubmit={save}
         onRequestClose={onClose}
-        primaryButtonDisabled={
-          saving ||
-          fields.some((f) => required(f) && !String(draft[f.key] ?? "").trim())
-        }
+        primaryButtonDisabled={saving || fields.some(missing)}
       />
     </>
   );
