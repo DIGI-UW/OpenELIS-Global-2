@@ -4,8 +4,10 @@ import jakarta.annotation.PostConstruct;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.openelisglobal.address.service.AddressPartService;
 import org.openelisglobal.address.service.PersonAddressService;
@@ -237,7 +239,35 @@ public class PatientServiceImpl extends AuditableBaseObjectServiceImpl<Patient, 
             return null;
         }
 
-        return baseObjectDAO.getData(identites.get(0).getPatientId());
+        return followMerge(baseObjectDAO.getData(identites.get(0).getPatientId()));
+    }
+
+    /**
+     * A merged patient keeps its identities, so an identity lookup can land on it.
+     * Like the national ID and external ID lookups, this returns the patient it was
+     * merged into. That patient may have been merged later as well. If the merge
+     * data is broken (the next patient is missing, or the merges form a circle), it
+     * logs a warning and returns the last patient it reached.
+     */
+    private Patient followMerge(Patient patient) {
+        Set<String> seen = new HashSet<>();
+        Patient current = patient;
+        while (current != null && Boolean.TRUE.equals(current.getIsMerged())
+                && current.getMergedIntoPatientId() != null) {
+            if (!seen.add(current.getId())) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "followMerge",
+                        "Patient merges form a circle at patient " + current.getId());
+                return current;
+            }
+            Patient next = baseObjectDAO.getData(current.getMergedIntoPatientId());
+            if (next == null) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "followMerge", "Merged patient " + current.getId()
+                        + " references non-existent primary patient " + current.getMergedIntoPatientId());
+                return current;
+            }
+            current = next;
+        }
+        return current;
     }
 
     /*
