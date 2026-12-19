@@ -57,6 +57,14 @@ describe("flagFor", () => {
     expect(flagFor(row({ normalRange: null, normal: false }))).toBeUndefined();
     expect(flagFor(undefined)).toBeUndefined();
   });
+
+  it("a row with no value yet carries no flag", () => {
+    expect(
+      flagFor(
+        row({ result: "", multiSelectResultValues: "{}", normal: false }),
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe("componentRowsFor", () => {

@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +18,9 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.compliance.controller.rest.dto.DashboardSummaryDTO;
 import org.openelisglobal.compliance.controller.rest.dto.MonthDataPointDTO;
 import org.openelisglobal.compliance.controller.rest.dto.PagedExceedanceDTO;
+import org.openelisglobal.compliance.controller.rest.dto.ParameterSeriesDTO;
 import org.openelisglobal.compliance.controller.rest.dto.SiteComparisonDTO;
+import org.openelisglobal.compliance.controller.rest.dto.SiteParameterTrendDTO;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -63,10 +66,11 @@ public class ComplianceDashboardQueryServiceIntegrationTest extends BaseWebConte
 
     @After
     public void removeAddedThresholds() {
-        jdbcTemplate.update("DELETE FROM clinlims.compliance_threshold WHERE id IN (9102, 9103, 9104)");
-        jdbcTemplate.update("DELETE FROM clinlims.sample_compliance_standards WHERE id = 9104");
-        jdbcTemplate.update("DELETE FROM clinlims.parameter_group WHERE id = 9102");
-        jdbcTemplate.update("DELETE FROM clinlims.compliance_standard WHERE id = 9102");
+        jdbcTemplate.update("DELETE FROM clinlims.sample_item_qc_profile WHERE id = 'cd-qc-9111'");
+        jdbcTemplate.update("DELETE FROM clinlims.compliance_threshold WHERE id IN (9102, 9103, 9104, 9105)");
+        jdbcTemplate.update("DELETE FROM clinlims.sample_compliance_standards WHERE id IN (9104, 9105)");
+        jdbcTemplate.update("DELETE FROM clinlims.parameter_group WHERE id IN (9102, 9103)");
+        jdbcTemplate.update("DELETE FROM clinlims.compliance_standard WHERE id IN (9102, 9103)");
     }
 
     @Test
@@ -236,6 +240,35 @@ public class ComplianceDashboardQueryServiceIntegrationTest extends BaseWebConte
     }
 
     @Test
+    public void getSiteParametersShowsTheExactTargetValueAsTheThresholdForAnExactLimit() {
+        // A standard/group/threshold scoped to the Colour test (9102) only, so it
+        // cannot be out-ranked by the fixture's pH RANGE threshold (type rank:
+        // RANGE beats EXACT) when picking the "primary" limit to display.
+        jdbcTemplate.update("INSERT INTO clinlims.compliance_standard (id, fhir_uuid, name, version, description,"
+                + " issuing_body, regulation_number, country_region, status, effective_date, sys_user_id,"
+                + " last_updated) VALUES (9103, gen_random_uuid(), 'Colour Standard', '2026', 'Colour standard',"
+                + " 'Government', 'CD 3/2026', 'Indonesia', 'ACTIVE', '2024-01-01', 1, now())");
+        jdbcTemplate.update("INSERT INTO clinlims.parameter_group (id, fhir_uuid, standard_id, name, description,"
+                + " sort_order, is_mandatory, sys_user_id, last_updated) VALUES (9103, gen_random_uuid(), 9103,"
+                + " 'Colour group', 'Colour', 1, true, 1, now())");
+        jdbcTemplate.update("INSERT INTO clinlims.compliance_threshold (id, fhir_uuid, group_id, test_id,"
+                + " parameter_code, display_name, threshold_type, target_value, is_mandatory, is_active, archived,"
+                + " sort_order, sys_user_id, last_updated) VALUES (9105, gen_random_uuid(), 9103, 9102, 'Colour',"
+                + " 'Colour', 'EXACT', 5, true, true, false, 1, 1, now())");
+        jdbcTemplate.update("INSERT INTO clinlims.sample_compliance_standards (id, sample_id,"
+                + " compliance_standard_id, priority, created_date, last_updated)"
+                + " VALUES (9105, 9101, 9103, 1, now(), now())");
+
+        SiteParameterTrendDTO trend = dashboardService.getSiteParameters("9101", null, JUNE_START, JUNE_END);
+
+        ParameterSeriesDTO colour = trend.getParameters().stream().filter(p -> "Colour".equals(p.getParameterCode()))
+                .findFirst().orElseThrow();
+        assertEquals("EXACT", colour.getThresholdType());
+        assertEquals("the EXACT limit's target value should be shown, not left blank", 0,
+                new BigDecimal("5.000").compareTo(colour.getThreshold()));
+    }
+
+    @Test
     public void aConfiguredAdvisoryZoneMakesAMissMarginal() {
         addThreshold(9102, "MAXIMUM", null, "7.3");
         addThreshold(9103, "BORDERLINE", "7.3", "7.5");
@@ -297,6 +330,32 @@ public class ComplianceDashboardQueryServiceIntegrationTest extends BaseWebConte
         assertEquals(0, summary.getTotalExceedances());
         assertTrue(dashboardService.getExceedances(null, null, JUNE_START, JUNE_END, 0, 20, "date", "asc").getItems()
                 .isEmpty());
+    }
+
+    @Test
+    public void aQcSamplesResultIsNotJudgedAgainstTheSitesStandard() {
+        jdbcTemplate.update("INSERT INTO clinlims.sample_item (id, samp_id, sort_order, status_id, collection_date,"
+                + " lastupdated) VALUES (9111, 9101, 2, 1, '2026-06-10 07:00:00', now())");
+        jdbcTemplate.update("INSERT INTO clinlims.sample_item_qc_profile (id, sample_item_id, qc_type,"
+                + " parent_sample_item_id, expected_value, sys_user_id, last_updated)"
+                + " VALUES ('cd-qc-9111', 9111, 'CONTROL', 9101, 12.0, 1, now())");
+        jdbcTemplate.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, analysis_type)"
+                + " VALUES (9111, 9111, 9101, 'MANUAL')");
+        setStatus("9111", AnalysisStatus.Finalized);
+        jdbcTemplate.update("INSERT INTO clinlims.result (id, analysis_id, value, is_reportable, lastupdated)"
+                + " VALUES (9111, 9111, '12.0', 'Y', now())");
+
+        DashboardSummaryDTO summary = dashboardService.getSummary(null, null, JUNE_START, JUNE_END);
+
+        assertEquals("the spiked control of site A's order is the lab's check, not site A's water", 80.0,
+                summary.getComplianceRate(), 0.0001);
+        assertEquals(1, summary.getTotalExceedances());
+        assertTrue(dashboardService.getExceedances(null, null, JUNE_START, JUNE_END, 0, 20, "date", "asc").getItems()
+                .stream().noneMatch(item -> "12.0".equals(item.getResult())));
+        assertEquals(100.0,
+                dashboardService.getSiteComparison(null, JUNE_START, JUNE_END).stream()
+                        .filter(site -> "9101".equals(site.getSiteId())).findFirst().orElseThrow().getComplianceRate(),
+                0.0001);
     }
 
     private void setStatus(String analysisIds, AnalysisStatus status) {

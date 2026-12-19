@@ -15,8 +15,8 @@ import {
   Checkbox,
 } from "@carbon/react";
 import {
-  postToOpenElisServer,
   postToOpenElisServerFormData,
+  postToOpenElisServerFullResponse,
 } from "../../../utils/Utils";
 import {
   useInvalidateServerData,
@@ -225,7 +225,11 @@ const GenericConfigEdit = ({
       postToOpenElisServerFormData(`/rest/logoUpload`, formData, handleSubmit);
     } else {
       const body = JSON.stringify(FormEntryConfig);
-      postToOpenElisServer(`/rest/${menuType}?ID=${ID}`, body, handleSubmit);
+      postToOpenElisServerFullResponse(
+        `/rest/${menuType}?ID=${ID}`,
+        body,
+        handleSaveResponse,
+      );
     }
   };
 
@@ -258,7 +262,25 @@ const GenericConfigEdit = ({
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (status: number) => {
+  /**
+   * A refused save answers with the reason in the user's language (OGC-1786:
+   * an unreadable list of allowed characters), shown in place of the generic
+   * error.
+   */
+  const handleSaveResponse = (response?: Response) => {
+    if (!response || response.status === 200 || response.status === 409) {
+      handleSubmit(response?.status ?? 0);
+      return;
+    }
+    response
+      .json()
+      .then((answer: { error?: string }) =>
+        handleSubmit(response.status, answer?.error),
+      )
+      .catch(() => handleSubmit(response.status));
+  };
+
+  const handleSubmit = (status: number, reason?: string) => {
     setIsLoading(false);
     if (status === 200) {
       showAlertMessage(
@@ -277,7 +299,7 @@ const GenericConfigEdit = ({
       invalidateServerData();
     } else {
       showAlertMessage(
-        intl.formatMessage({ id: "server.error.msg" }),
+        reason || intl.formatMessage({ id: "server.error.msg" }),
         NotificationKinds.error,
       );
     }
