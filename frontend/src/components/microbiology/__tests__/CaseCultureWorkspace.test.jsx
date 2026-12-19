@@ -602,6 +602,80 @@ test("changing source preserves an explicitly tracked lot on the same optional m
   );
 });
 
+test("changing source keeps a chosen atmosphere that the medium does not set", async () => {
+  const service = api([]);
+  service.getCultureOptions.mockResolvedValue({
+    ...options,
+    sources: [
+      ...sources,
+      { sampleItemId: "s2", sampleTypeId: "type1", label: "SPEC-2" },
+    ],
+    media: [
+      { ...options.media[0], atmosphereId: undefined, temperature: undefined },
+    ],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Inoculate culture" }),
+  );
+  const atmosphere = () =>
+    screen.getByLabelText(messages["microbiology.culture.atmosphereId"], {
+      exact: false,
+    });
+  const heat = () =>
+    screen.getByLabelText(messages["microbiology.culture.temperature"]);
+  fireEvent.change(atmosphere(), { target: { value: "air" } });
+  fireEvent.change(heat(), { target: { value: "37" } });
+
+  change(/^Source sample or aliquot/, "s2");
+
+  expect(atmosphere()).toHaveValue("air");
+  expect(heat()).toHaveValue(37);
+});
+
+test("changing source with no medium chosen keeps the typed atmosphere and temperature", async () => {
+  const service = api([]);
+  service.getCultureOptions.mockResolvedValue({
+    ...options,
+    sources: [
+      ...sources,
+      { sampleItemId: "s2", sampleTypeId: "type1", label: "SPEC-2" },
+    ],
+    mediaLinks: [],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Inoculate culture" }),
+  );
+  const atmosphere = () =>
+    screen.getByLabelText(messages["microbiology.culture.atmosphereId"], {
+      exact: false,
+    });
+  const heat = () =>
+    screen.getByLabelText(messages["microbiology.culture.temperature"]);
+  fireEvent.change(atmosphere(), { target: { value: "air" } });
+  fireEvent.change(heat(), { target: { value: "37" } });
+
+  change(/^Source sample or aliquot/, "s2");
+
+  expect(atmosphere()).toHaveValue("air");
+  expect(heat()).toHaveValue(37);
+});
+
+test("Inoculate culture shows when the chosen source was received", async () => {
+  const service = api([]);
+  service.getCultureOptions.mockResolvedValue({
+    ...options,
+    sources: [{ ...sources[0], receivedAt: "2026-10-08T09:00:00Z" }],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Inoculate culture" }),
+  );
+
+  expect(screen.getByText(/^Sample received /)).toBeInTheDocument();
+});
+
 test("ticking lot not tracked clears the chosen lot", async () => {
   const service = api([]);
   service.getCultureOptions.mockResolvedValue({
@@ -693,6 +767,28 @@ it("preserves received-isolate provenance while allowing a real subculture", asy
       name: messages["microbiology.culture.subculture"],
     }),
   ).toBeEnabled();
+});
+
+it("lists a received isolate as viability not checked until a culture is inoculated from it", async () => {
+  const received = {
+    ...options,
+    sources: [{ ...sources[0], receivedIsolate: true }],
+  };
+  const unplated = api([]);
+  unplated.getCultureOptions.mockResolvedValue(received);
+  const { unmount } = show(unplated);
+  expect(
+    await screen.findByText("SPEC-1: Received, viability not checked"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Inoculate culture" }),
+  ).toBeEnabled();
+  unmount();
+  const plated = api([row]);
+  plated.getCultureOptions.mockResolvedValue(received);
+  show(plated);
+  expect(await screen.findByTestId("culture-row-r1")).toBeInTheDocument();
+  expect(screen.queryByText(/viability not checked/)).not.toBeInTheDocument();
 });
 
 it("previews an extension from the existing end without resetting inoculation", async () => {
