@@ -13,13 +13,16 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.testcalculated.service.TestCalculationService;
 import org.openelisglobal.testcalculated.valueholder.Calculation;
 import org.openelisglobal.testcalculated.valueholder.Operation;
@@ -599,6 +602,57 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
 
     @Test
     public void patientAgeStillContributesToTheCalculatedValue() {
+        addPatientAgeToTheOperand();
+        runCalculations();
+        assertEquals(52.0, calculatedGlucose(), 0.0);
+    }
+
+    @Test
+    public void patientAgeIsTheAgeWhenTheSpecimenWasCollected() {
+        bornOn("1966-03-03");
+        jdbc.update("UPDATE clinlims.sample SET received_date = '2026-03-05' WHERE id = ?", sampleId);
+        jdbc.update("UPDATE clinlims.sample_item SET collection_date = '2026-03-01' WHERE id = ?", itemId);
+        addPatientAgeToTheOperand();
+
+        runCalculations();
+        assertEquals("12 + the age of 59 on the collection date", 71.0, calculatedGlucose(), 0.0);
+
+        runCalculations();
+        assertEquals("a later run keeps the same age", 71.0, calculatedGlucose(), 0.0);
+    }
+
+    @Test
+    public void patientAgeIsTheAgeWhenTheOrderWasReceivedWithoutACollectionDate() {
+        bornOn("1966-03-03");
+        jdbc.update("UPDATE clinlims.sample SET received_date = '2026-03-02' WHERE id = ?", sampleId);
+        addPatientAgeToTheOperand();
+
+        runCalculations();
+        assertEquals("12 + the age of 59 on the received date", 71.0, calculatedGlucose(), 0.0);
+    }
+
+    @Test
+    public void ageDateUsesTheOrderWhenTheAnalysisHasNoSampleItem() {
+        Result result = new Result();
+        result.setAnalysis(new Analysis());
+        Sample order = new Sample();
+        order.setReceivedTimestamp(Timestamp.valueOf("2026-03-02 00:00:00"));
+
+        assertEquals(order.getReceivedTimestamp(), TestCalculatedUtil.ageDate(result, order));
+    }
+
+    private void bornOn(String date) {
+        jdbc.update("UPDATE clinlims.patient SET birth_date = ?, entered_birth_date = ? WHERE id = ?",
+                Timestamp.valueOf(LocalDate.parse(date).atStartOfDay()),
+                DateUtil.formatDateAsText(java.sql.Date.valueOf(date)), patientId);
+    }
+
+    private double calculatedGlucose() {
+        return Double.parseDouble(jdbc.queryForObject("SELECT value FROM clinlims.result WHERE analysis_id = ?",
+                String.class, glucoseAnalysis));
+    }
+
+    private void addPatientAgeToTheOperand() {
         calculation(GLUCOSE_TEST, null, "+", "0");
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             Calculation calculation = calculationService.get(calculations.get(0));
@@ -607,10 +661,5 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
             age.setValue("AGE");
             calculationService.update(calculation);
         });
-        runCalculations();
-        assertEquals(52.0,
-                Double.parseDouble(jdbc.queryForObject("SELECT value FROM clinlims.result WHERE analysis_id = ?",
-                        String.class, glucoseAnalysis)),
-                0.0);
     }
 }
