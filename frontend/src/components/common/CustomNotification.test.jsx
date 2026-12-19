@@ -120,4 +120,24 @@ describe("AlertDialog", () => {
 
     expect(api.notifications.map((n) => n.message)).toEqual(["Kept."]);
   });
+
+  // OGC-1786: a page that keeps a notice until it is closed takes it back
+  // itself by the id it was given, so the notice does not stay queued.
+  it("hands back the id that takes a notification out of the queue", () => {
+    render(<Page />);
+    let id;
+    act(() => {
+      id = api.addNotification({
+        title: "Notification Message",
+        message: "Taken back.",
+        kind: NotificationKinds.success,
+        timeout: 0,
+      });
+    });
+    say("Stays.");
+
+    act(() => api.removeNotification(id));
+
+    expect(api.notifications.map((n) => n.message)).toEqual(["Stays."]);
+  });
 });

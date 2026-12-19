@@ -56,6 +56,9 @@ public class MicroDstService {
             return form;
         }
         Map<String, List<MicroDstForm.Evidence>> evidence = new TreeMap<>();
+        Map<String, MicroAstRunAntibiotic> notTested = new HashMap<>();
+        for (var i : tb)
+            notTested.putAll(choices.getNotTested(i.getId()));
         for (var i : tb)
             for (var r : choices.getSelectedReadings(i.getId()))
                 evidence.computeIfAbsent(r.getAntibioticId(), x -> new ArrayList<>()).add(new MicroDstForm.Evidence(
@@ -114,11 +117,14 @@ public class MicroDstService {
                             .allMatch(e -> Set.of("SUSCEPTIBLE", "RESISTANT").contains(e.interpretation()))
                                     ? observed.iterator().next()
                                     : "INDETERMINATE";
+            var untested = entries.isEmpty() ? notTested.get(antibiotic.getId()) : null;
             form.unresolvedDiscordance |= discordant && resolution == null;
             drugs.add(new MicroDstForm.Drug(antibiotic.getId(), antibiotic.getDisplayName(), role.name(),
                     interpretation, discordant, fingerprint, resolution == null ? null : resolution.getReason(),
                     resolution == null ? null : resolution.getResolvedBy(),
-                    resolution == null ? null : resolution.getResolvedAt(), entries));
+                    resolution == null ? null : resolution.getResolvedAt(), entries,
+                    untested == null ? null : untested.getNotTestedReason(),
+                    untested == null ? null : untested.getNotTestedNote()));
             classification.add(new MicroTbResistanceClassifier.Drug(antibiotic.getId(), role, interpretation));
         }
         form.drugs = drugs;
