@@ -21,10 +21,11 @@ clinical ranges.
 
 ## Patient age
 
-A calculation that uses the patient's age takes it on the date the specimen was
-collected, or on the date the order was received when no collection date is
-recorded. Before, it used the age on the day the calculation ran. Results that
-are already stored do not change until the rule runs again.
+A calculation that uses the patient's age takes it on the date the specimen its
+result is reported on was collected, or on the date the order was received when
+no collection date is recorded. Before, it used the age on the day the
+calculation ran. Results that are already stored do not change until the rule
+runs again.
 
 ## Before adopting this change
 

@@ -13,14 +13,12 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
-import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
-import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.testcalculated.service.TestCalculationService;
@@ -45,6 +43,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
     private static final long PCR_TEST = 95471L;
     private static final long GLUCOSE_TEST = 95472L;
     private static final long SPECIMEN = 95473L;
+    private static final long OTHER_SPECIMEN = 95474L;
 
     @Autowired
     private TestCalculatedUtil testCalculatedUtil;
@@ -92,6 +91,9 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
                 + " sort_order, name_localization_id, lastupdated) VALUES (?, 'CalcTarget specimen', 'H', 'CTS',"
                 + " true, 9473, ?, NOW())", SPECIMEN, specimenName);
+        jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
+                + " sort_order, name_localization_id, lastupdated) VALUES (?, 'CalcTarget other', 'H', 'CTO',"
+                + " true, 9474, ?, NOW())", OTHER_SPECIMEN, specimenName);
         specimen = String.valueOf(SPECIMEN);
         ensureAnalysisStatuses();
         String notStarted = statusService.getStatusID(AnalysisStatus.NotStarted);
@@ -354,7 +356,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?)", PCR_TEST, GLUCOSE_TEST);
         jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id IN (?, ?)", PCR_TEST, GLUCOSE_TEST);
         jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?)", PCR_TEST, GLUCOSE_TEST);
-        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id = ?", SPECIMEN);
+        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", SPECIMEN, OTHER_SPECIMEN);
         jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (SELECT id FROM"
                 + " clinlims.localization WHERE description = 'CalcTarget')");
         jdbc.update("DELETE FROM clinlims.localization WHERE description = 'CalcTarget'");
@@ -632,13 +634,46 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
     }
 
     @Test
-    public void ageDateUsesTheOrderWhenTheAnalysisHasNoSampleItem() {
-        Result result = new Result();
-        result.setAnalysis(new Analysis());
+    public void patientAgeIsTheAgeWhenTheReportedSpecimenWasCollected() {
+        bornOn("1966-03-03");
+        jdbc.update("UPDATE clinlims.sample_item SET collection_date = '2026-03-04' WHERE id = ?", itemId);
+        long reportedItem = next("sample_item_seq");
+        jdbc.update(
+                "INSERT INTO clinlims.sample_item (id, sort_order, status_id, samp_id, typeosamp_id, collection_date)"
+                        + " VALUES (?, 2, ?::numeric, ?, ?, '2026-03-01')",
+                reportedItem, notStarted, sampleId, OTHER_SPECIMEN);
+        addPatientAgeToTheOperand();
+        reportOn(OTHER_SPECIMEN);
+
+        runCalculations();
+        assertEquals("12 + the age of 59 when the reported specimen was collected", 71.0, glucoseOn(OTHER_SPECIMEN),
+                0.0);
+
+        runCalculations();
+        assertEquals("a later run keeps the same age", 71.0, glucoseOn(OTHER_SPECIMEN), 0.0);
+    }
+
+    @Test
+    public void patientAgeUsesTheOrderDateWhenTheReportedSpecimenIsAdded() {
+        bornOn("1966-03-03");
+        jdbc.update("UPDATE clinlims.sample SET collection_date = '2026-03-01' WHERE id = ?", sampleId);
+        jdbc.update("UPDATE clinlims.sample_item SET collection_date = '2026-03-04' WHERE id = ?", itemId);
+        addPatientAgeToTheOperand();
+        reportOn(OTHER_SPECIMEN);
+
+        runCalculations();
+        assertEquals("12 + the age of 59 on the order's collection date", 71.0, glucoseOn(OTHER_SPECIMEN), 0.0);
+
+        runCalculations();
+        assertEquals("a later run keeps the same age", 71.0, glucoseOn(OTHER_SPECIMEN), 0.0);
+    }
+
+    @Test
+    public void ageDateUsesTheOrderWhenThereIsNoSampleItem() {
         Sample order = new Sample();
         order.setReceivedTimestamp(Timestamp.valueOf("2026-03-02 00:00:00"));
 
-        assertEquals(order.getReceivedTimestamp(), TestCalculatedUtil.ageDate(result, order));
+        assertEquals(order.getReceivedTimestamp(), TestCalculatedUtil.ageDate(null, order));
     }
 
     private void bornOn(String date) {
@@ -650,6 +685,18 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
     private double calculatedGlucose() {
         return Double.parseDouble(jdbc.queryForObject("SELECT value FROM clinlims.result WHERE analysis_id = ?",
                 String.class, glucoseAnalysis));
+    }
+
+    private void reportOn(long specimenType) {
+        jdbc.update("UPDATE clinlims.calculation SET sample_id = ? WHERE id = ?", specimenType, calculations.get(0));
+    }
+
+    private double glucoseOn(long specimenType) {
+        return Double.parseDouble(jdbc.queryForObject(
+                "SELECT r.value FROM clinlims.result r JOIN clinlims.analysis a ON a.id = r.analysis_id"
+                        + " JOIN clinlims.sample_item i ON i.id = a.sampitem_id WHERE a.test_id = ?"
+                        + " AND i.samp_id = ? AND i.typeosamp_id = ?",
+                String.class, GLUCOSE_TEST, sampleId, specimenType));
     }
 
     private void addPatientAgeToTheOperand() {
