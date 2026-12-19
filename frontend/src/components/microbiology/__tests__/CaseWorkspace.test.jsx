@@ -760,6 +760,7 @@ describe("case bar", () => {
         "final",
         [],
         [],
+        [],
       ),
     );
     await waitFor(() => expect(service.getCase).toHaveBeenCalledTimes(2));
@@ -778,6 +779,7 @@ describe("case bar", () => {
       expect(service.releaseReport).toHaveBeenCalledWith(
         "case-1",
         "preliminary",
+        [],
         [],
         [],
       ),

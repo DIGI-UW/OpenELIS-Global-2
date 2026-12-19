@@ -20,6 +20,12 @@ import org.openelisglobal.validation.annotations.ValidName;
 import org.openelisglobal.validation.constraintvalidator.NameValidator.NameType;
 
 public class UnifiedSystemUserForm extends BaseForm {
+    /**
+     * The most characters a login, first name or last name may have: the width of
+     * login_user.login_name, system_user.login_name, first_name and last_name.
+     */
+    public static final int NAME_MAX_LENGTH = 30;
+
     @Pattern(regexp = ValidationHelper.ID_REGEX)
     private String loginUserId = "";
 
