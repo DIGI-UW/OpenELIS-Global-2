@@ -102,7 +102,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
         List<SampleComplianceStandard> links = sampleComplianceStandardDAO.getAllForSample(sample.getId());
         boolean nameStandards = links.size() > 1;
         List<EnvironmentalReportRow> rows = new ArrayList<>();
-        List<SampleItem> items = new ArrayList<>(sampleItemService.getSampleItemsBySampleId(sample.getId()));
+        List<SampleItem> items = new ArrayList<>(clientSampleItems(sample));
         items.sort(java.util.Comparator.comparing(item -> sortKey(item.getSortOrder())));
         for (SampleItem item : items) {
             String sampleType = item.getTypeOfSample() == null ? null : item.getTypeOfSample().getLocalizedName();
@@ -149,7 +149,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
 
     @Override
     public List<EnvironmentalReportSample> requestedSamples(Sample sample) {
-        List<SampleItem> items = new ArrayList<>(sampleItemService.getSampleItemsBySampleId(sample.getId()));
+        List<SampleItem> items = new ArrayList<>(clientSampleItems(sample));
         items.sort(java.util.Comparator.comparing(item -> sortKey(item.getSortOrder())));
         List<EnvironmentalReportSample> samples = new ArrayList<>();
         for (SampleItem item : items) {
@@ -200,9 +200,19 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
                 .map(value -> dictionaryText(value.trim())).collect(Collectors.joining(", "));
     }
 
-    private Stream<Analysis> orderedTests(Sample sample) {
+    /**
+     * The order's own samples. A QC sample (duplicate, blank or control) checks the
+     * laboratory's run, not the client's water, so it is not judged against the
+     * client's standard, not printed among the client's samples, and its tests do
+     * not hold the report back: QC is released with the samples it covers.
+     */
+    private List<SampleItem> clientSampleItems(Sample sample) {
         return sampleItemService.getSampleItemsBySampleId(sample.getId()).stream()
-                .flatMap(item -> liveTests(item).stream());
+                .filter(item -> sampleItemService.getQcProfile(item.getId()).isEmpty()).toList();
+    }
+
+    private Stream<Analysis> orderedTests(Sample sample) {
+        return clientSampleItems(sample).stream().flatMap(item -> liveTests(item).stream());
     }
 
     /**
@@ -232,7 +242,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
             return null;
         }
 
-        List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
+        List<SampleItem> sampleItems = clientSampleItems(sample);
         if (sampleItems.isEmpty()) {
             return null;
         }

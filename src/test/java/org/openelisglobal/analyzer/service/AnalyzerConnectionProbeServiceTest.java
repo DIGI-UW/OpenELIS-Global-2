@@ -109,6 +109,18 @@ public class AnalyzerConnectionProbeServiceTest {
     }
 
     @Test
+    public void saysTheBridgeNoLongerHasTheConnection() {
+        when(analyzerService.getWithMapping(ANALYZER_ID)).thenReturn(Optional.of(analyzer));
+        when(bridgeClient.getConnection(CONNECTION_ID))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound"));
+
+        AnalyzerConnectionProbeException exception = assertThrows(AnalyzerConnectionProbeException.class,
+                () -> service.probe(ANALYZER_ID));
+
+        assertEquals("analyzer.bridge.connection.notFound", exception.messageKey());
+    }
+
+    @Test
     public void doesNotProbeAnUnknownAnalyzer() {
         when(analyzerService.getWithMapping(ANALYZER_ID)).thenReturn(Optional.empty());
 
