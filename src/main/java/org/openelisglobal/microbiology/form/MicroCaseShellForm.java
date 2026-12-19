@@ -23,6 +23,7 @@ public class MicroCaseShellForm extends MicroCaseSummaryForm {
     public String latitude;
     public String longitude;
     public String requesterName;
+    public String requesterOrganization;
     public String requesterPhone;
     public Integer replicateCount;
     public int orderCaseCount;
