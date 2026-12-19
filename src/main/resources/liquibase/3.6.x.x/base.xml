@@ -127,5 +127,5 @@
   <!-- #5312: add B-tree indices on fhir_uuid for high-volume clinical tables -->
   <include relativeToChangelogFile="true" file="064-add-fhir-uuid-indexes.xml"/>
   <!-- #5436: correct the shipped adult MCH and RBC reference ranges without overwriting local edits. -->
-  <include relativeToChangelogFile="true" file="069-correct-hematology-reference-ranges.xml"/>
+  <include relativeToChangelogFile="true" file="071-correct-hematology-reference-ranges.xml"/>
 </databaseChangeLog>
