@@ -98,6 +98,18 @@ public class MicroAstReportChoiceService {
                 .map(MicroAstRunAntibiotic::isReported).orElse(true);
     }
 
+    public Map<String, MicroAstRunAntibiotic> getNotTested(String isolateId) {
+        var chosen = getChoices(isolateId).stream().map(MicroAstReportChoice::getAntibioticId).toList();
+        var reviewed = runs.getByIsolateId(isolateId).stream()
+                .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())).map(MicroAstRun::getId)
+                .toList();
+        Map<String, MicroAstRunAntibiotic> notTested = new HashMap<>();
+        for (var agent : runAntibiotics.getNotTestedByRunIds(reviewed))
+            if (!chosen.contains(agent.getAntibioticId()))
+                notTested.put(agent.getAntibioticId(), agent);
+        return notTested;
+    }
+
     public List<MicroAstReading> getSelectedReadings(String isolateId) {
         return choices.getByIsolateId(isolateId).stream().map(c -> eligible(isolateId, c.getReadingId())).toList();
     }
