@@ -42,11 +42,23 @@ export const caseBarButton = (page: Page, name: string | RegExp) =>
       typeof name === "string" ? { name, exact: true } : { name },
     );
 
-export const releaseFinalReport = async (page: Page) => {
+export const releaseFinalReport = async (
+  page: Page,
+  newerAttempts?: number,
+) => {
   const release = caseBarButton(page, "Release final report");
   await expect(release).toBeEnabled({ timeout: LONG_TIMEOUT });
   await release.click();
   const confirm = page.getByRole("dialog", { name: "Release final report?" });
+  if (newerAttempts) {
+    const warning = new RegExp(
+      `^${newerAttempts} agents? ha(s|ve) a newer validated attempt`,
+    );
+    await confirm.getByText(warning).click();
+    await expect(
+      confirm.getByRole("checkbox", { name: warning }),
+    ).toBeChecked();
+  }
   await confirm
     .getByRole("button", { name: "Release final", exact: true })
     .click();
