@@ -1,6 +1,5 @@
 package org.openelisglobal.common.services;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.Assert;
@@ -13,13 +12,18 @@ import org.openelisglobal.common.services.StatusService.ExternalOrderStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.StatusService.RecordStatus;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
+import org.openelisglobal.config.CacheConfig;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
 import org.openelisglobal.observationhistorytype.service.ObservationHistoryTypeService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.sample.valueholder.Sample;
+import org.openelisglobal.statusofsample.service.StatusOfSampleService;
+import org.openelisglobal.statusofsample.valueholder.StatusOfSample;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.interceptor.SimpleKey;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -33,6 +37,12 @@ public class StatusServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private ObservationHistoryTypeService observationHistoryTypeService;
+
+    @Autowired
+    private StatusOfSampleService statusOfSampleService;
+
+    @Autowired
+    private CacheManager cacheManager;
 
     @Before
     public void init() throws Exception {
@@ -171,15 +181,32 @@ public class StatusServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void testRefreshCache_shouldRebuildMapsAfterClear() {
-        // Clear the cache to ensure refreshCache actually rebuilds it
-        ReflectionTestUtils.setField(statusService, "orderStatusToObjectMap", new HashMap<>());
-        ReflectionTestUtils.setField(statusService, "idToOrderStatusMap", new HashMap<>());
+    public void testInsertingAStatus_shouldEvictTheCachedLookups() {
+        Assert.assertEquals("-1", statusService.getStatusID(AnalysisStatus.RejectedByReferenceLab));
 
-        Assert.assertNull(statusService.getStatusNameFromId("101"));
+        // Written through the service, with no refreshCache(): the write itself
+        // must evict, or the cached "-1" would still be served.
+        StatusOfSample rejectedByReferenceLab = new StatusOfSample();
+        rejectedByReferenceLab.setStatusOfSampleName("RejectedByReferenceLab");
+        rejectedByReferenceLab.setDescription("RejectedByReferenceLab");
+        rejectedByReferenceLab.setStatusType("ANALYSIS");
+        rejectedByReferenceLab.setCode("99");
+        rejectedByReferenceLab.setIsActive("Y");
+        rejectedByReferenceLab.setSysUserId(TEST_SYS_USER_ID);
+        String id = statusOfSampleService.insert(rejectedByReferenceLab);
+
+        Assert.assertEquals(id, statusService.getStatusID(AnalysisStatus.RejectedByReferenceLab));
+    }
+
+    @Test
+    public void testRefreshCache_shouldEvictTheCachedStatuses() {
+        statusService.getStatusID(OrderStatus.Entered);
+        Cache statuses = cacheManager.getCache(CacheConfig.STATUSES);
+        Assert.assertNotNull(statuses.get(SimpleKey.EMPTY));
 
         statusService.refreshCache();
 
+        Assert.assertNull(statuses.get(SimpleKey.EMPTY));
         Assert.assertEquals("Test Entered", statusService.getStatusNameFromId("101"));
     }
 }

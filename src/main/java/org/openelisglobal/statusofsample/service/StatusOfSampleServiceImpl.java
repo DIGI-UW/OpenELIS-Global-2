@@ -4,9 +4,11 @@ import java.util.List;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
+import org.openelisglobal.config.CacheConfig;
 import org.openelisglobal.statusofsample.dao.StatusOfSampleDAO;
 import org.openelisglobal.statusofsample.valueholder.StatusOfSample;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +58,7 @@ public class StatusOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<St
     }
 
     @Override
+    @CacheEvict(cacheNames = CacheConfig.STATUSES, allEntries = true)
     public String insert(StatusOfSample statusOfSample) {
         if (duplicateStatusOfSampleExists(statusOfSample)) {
             StringBuffer sb = new StringBuffer();
@@ -71,6 +74,7 @@ public class StatusOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<St
     }
 
     @Override
+    @CacheEvict(cacheNames = CacheConfig.STATUSES, allEntries = true)
     public StatusOfSample save(StatusOfSample statusOfSample) {
         if (duplicateStatusOfSampleExists(statusOfSample)) {
             StringBuffer sb = new StringBuffer();
@@ -86,6 +90,7 @@ public class StatusOfSampleServiceImpl extends AuditableBaseObjectServiceImpl<St
     }
 
     @Override
+    @CacheEvict(cacheNames = CacheConfig.STATUSES, allEntries = true)
     public StatusOfSample update(StatusOfSample statusOfSample) {
         if (duplicateStatusOfSampleExists(statusOfSample)) {
             StringBuffer sb = new StringBuffer();
