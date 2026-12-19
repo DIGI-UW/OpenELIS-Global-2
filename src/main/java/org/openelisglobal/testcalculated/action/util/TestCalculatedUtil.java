@@ -208,7 +208,7 @@ public class TestCalculatedUtil {
                                 if (operation.getType() == Operation.OperationType.PATIENT_ATTRIBUTE) {
                                     return new CalculationExpression.Operand(
                                             DateUtil.getAgeInYears(new Date(resultSet.patient.getBirthDate().getTime()),
-                                                    ageDate(resultSet.result)));
+                                                    ageDate(resultSet.result, resultSet.sample)));
                                 }
                                 return calculationOperand(operation, resultCalculation);
                             });
@@ -650,13 +650,16 @@ public class TestCalculatedUtil {
      * The date a calculation takes the patient's age on: when the specimen was
      * collected, or when the order was received if no collection date is recorded,
      * so entering or recalculating a result later does not change the age.
+     *
+     * @param orderSample used when the analysis has no sample item, as for a vector
+     *                    pool
      */
-    static Date ageDate(Result result) {
+    static Date ageDate(Result result, Sample orderSample) {
         SampleItem item = result.getAnalysis() == null ? null : result.getAnalysis().getSampleItem();
         if (item != null && item.getCollectionDate() != null) {
             return item.getCollectionDate();
         }
-        Sample sample = item == null ? null : item.getSample();
+        Sample sample = item == null || item.getSample() == null ? orderSample : item.getSample();
         if (sample != null && sample.getCollectionDate() != null) {
             return sample.getCollectionDate();
         }

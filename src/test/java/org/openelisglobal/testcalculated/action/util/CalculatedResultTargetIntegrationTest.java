@@ -13,13 +13,16 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.testcalculated.service.TestCalculationService;
 import org.openelisglobal.testcalculated.valueholder.Calculation;
 import org.openelisglobal.testcalculated.valueholder.Operation;
@@ -626,6 +629,16 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
 
         runCalculations();
         assertEquals("12 + the age of 59 on the received date", 71.0, calculatedGlucose(), 0.0);
+    }
+
+    @Test
+    public void ageDateUsesTheOrderWhenTheAnalysisHasNoSampleItem() {
+        Result result = new Result();
+        result.setAnalysis(new Analysis());
+        Sample order = new Sample();
+        order.setReceivedTimestamp(Timestamp.valueOf("2026-03-02 00:00:00"));
+
+        assertEquals(order.getReceivedTimestamp(), TestCalculatedUtil.ageDate(result, order));
     }
 
     private void bornOn(String date) {
