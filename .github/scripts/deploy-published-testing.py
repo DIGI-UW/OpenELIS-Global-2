@@ -5,7 +5,7 @@ import argparse
 import base64
 import datetime
 import fcntl
-import functools
+import html
 import importlib.util
 import json
 import os
@@ -18,7 +18,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import urllib.parse
 import urllib.request
 
@@ -36,19 +35,25 @@ SERVICES = {
     "astm-simulator": "openelis-global-2-analyzer-mock",
 }
 SEED_SCRIPT = "projects/analyzer-harness/seed-analyzers.sh"
+BASELINE_CATALOG = "projects/analyzer-harness/dictionary"
 BUNDLE_FILES = (
     "docker-compose.yml",
     "docker-compose.analyzers.yml",
     "volume/properties/common.properties",
     SEED_SCRIPT,
+    "projects/analyzer-harness/docker-compose.base.yml",
+    BASELINE_CATALOG + "/answer-terminology/analyzer-harness-answer-codes.csv",
+    BASELINE_CATALOG + "/dictionaries/analyzer-harness-answers.csv",
+    BASELINE_CATALOG + "/result-components/analyzer-harness-components.csv",
+    BASELINE_CATALOG + "/result-limits/analyzer-harness-ranges.csv",
+    BASELINE_CATALOG + "/sample-types/analyzer-harness-sample-types.csv",
+    BASELINE_CATALOG + "/test-results/analyzer-harness-results.csv",
+    BASELINE_CATALOG + "/tests/analyzer-harness-tests.csv",
 )
 PAIRING_CODE = "ANALYZER_BRIDGE_PAIRING_CODE"
 DEFAULT_MOCK_URL = "http://127.0.0.1:8085"
-SMOKE_ANALYZER = "Cepheid GeneXpert (ASTM Mode)"
-SMOKE_DESTINATION = "tcp://openelis-analyzer-bridge:12001"
-SMOKE_SENDER_ID = "OE2-TEST-GENEXPERT"
+PRUNE_IMAGE = "alpine:3.21"
 TEST_USER = "admin"
-TEST_PASS = "adminADMIN!"
 
 
 def validate_manifest(manifest, namespace="itechuw"):
@@ -87,6 +92,24 @@ def write_json(path, value):
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
+
+
+def publish_baseline_status(site, report):
+    state = site / ".openelis-ci"
+    write_json(state / "reset-status.json", report)
+    public = state / "public"
+    public.mkdir(exist_ok=True)
+    write_json(public / "status.json", report)
+    fields = [("Reset state", report["state"]), ("Deployed version", report.get("appSha", "unknown")),
+              ("Last successful reset (UTC)", report.get("lastSuccessfulReset") or "None recorded"),
+              ("Schedule", "Daily at 6:00 p.m. America/Los_Angeles"), ("Details", report.get("message", ""))]
+    rows = "".join(f"<dt>{html.escape(key)}</dt><dd>{html.escape(str(value))}</dd>" for key, value in fields)
+    page = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+    page += '<title>Testing baseline status</title><style>body{font:18px system-ui;max-width:60rem;margin:3rem auto;padding:1rem}dt{font-weight:600;margin-top:1rem}dd{margin:.3rem 0;overflow-wrap:anywhere}</style>'
+    page += '<h1>Testing baseline status</h1><p>Test data is cleared daily at 6 p.m. Pacific. Ordinary deployments preserve data.</p><dl>' + rows + '</dl></html>\n'
+    temporary = public / "index.html.tmp"
+    temporary.write_text(page)
+    temporary.replace(public / "index.html")
 
 
 def require_stack_owner(site_dir):
@@ -128,6 +151,9 @@ def unpack_release(bundle, site_dir, sha):
         # uploaded catalogs remain site-owned and survive release changes.
         catalog.mkdir(exist_ok=True)
         (staging / "configuration").symlink_to(configuration, target_is_directory=True)
+        public_status = site_dir / ".openelis-ci/public"
+        public_status.mkdir(parents=True, exist_ok=True)
+        (staging / "testing-status").symlink_to(public_status, target_is_directory=True)
         staging.rename(release)
         staging.mkdir()
     return release
@@ -195,17 +221,12 @@ def site_settings(site_dir, release):
     }
 
 
-def smoke_accession(run_id):
-    digits = re.sub(r"\D", "", run_id)
-    return "DEV019" + digits.zfill(14)[-14:]
-
-
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, url):
         return None
 
 
-def http_json(method, url, body=None, username=TEST_USER, password=TEST_PASS, auth_origin=None):
+def http_json(method, url, body=None, username=TEST_USER, password=None, auth_origin=None):
     headers = {"Content-Type": "application/json"}
     if auth_origin is not None and url.startswith(auth_origin + "/"):
         if urllib.parse.urlsplit(url).scheme != "https":
@@ -217,45 +238,6 @@ def http_json(method, url, body=None, username=TEST_USER, password=TEST_PASS, au
     opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     with opener.open(request, timeout=30) as response:
         return json.load(response)
-
-
-def smoke_analyzer(analyzers):
-    """The smoke test's analyzer, refused with the reason when it cannot receive a result."""
-    matches = [item for item in analyzers if item.get("name") == SMOKE_ANALYZER]
-    if len(matches) != 1:
-        raise RuntimeError(f"expected one analyzer named {SMOKE_ANALYZER!r}; found {len(matches)}")
-    analyzer = matches[0]
-    if analyzer.get("status") != "ACTIVE" or not analyzer.get("bridgeConnectionId"):
-        raise RuntimeError(
-            f"{SMOKE_ANALYZER} cannot receive the smoke result: status {analyzer.get('status')}, "
-            f"profile {analyzer.get('profileId') or 'none'}, "
-            f"Bridge connection {analyzer.get('bridgeConnectionId') or 'none'}")
-    return analyzer
-
-
-def verify_analyzer_delivery(api_base, mock_url, accession, http=http_json, sleep=time.sleep, timeout=120):
-    analyzer_id = smoke_analyzer(http("GET", api_base + "/analyzer/analyzers").get("analyzers", []))["id"]
-    pushed = http("POST", mock_url + "/simulate/fixture/genexpert_astm/hivvl/quantified",
-                  {"destination": SMOKE_DESTINATION, "sample_id": accession, "sender_id": SMOKE_SENDER_ID})
-    if pushed.get("pushed") != 1:
-        raise RuntimeError(f"Mock did not deliver the smoke result: {pushed}")
-    deadline = time.monotonic() + timeout
-    while True:
-        response = http("GET", f"{api_base}/AnalyzerResults?id={analyzer_id}")
-        # The review list is paged by accession; read the page that holds this one.
-        page = next((term["value"] for term in response.get("paging", {}).get("searchTermToPage", [])
-                     if term.get("id") == accession), "1")
-        if page != "1":
-            response = http("GET", f"{api_base}/AnalyzerResults?id={analyzer_id}&page={page}")
-        rows = [row for row in response.get("resultList", []) if row.get("accessionNumber") == accession]
-        if rows:
-            return {"accession": accession, "rows": len(rows)}
-        if time.monotonic() >= deadline:
-            raise RuntimeError(f"analyzer result {accession} never reached OpenELIS: {response}")
-        sleep(3)
-
-
-PRUNE_IMAGE = "alpine:3.21"
 
 
 def prune_releases(site_dir, current, previous, diagnostics=None):
@@ -356,18 +338,20 @@ def deploy(request, diagnostics, bundle):
         if os.environ.get("SSL_CERT_FILE"):
             seed_environment["CURL_CA_BUNDLE"] = os.environ["SSL_CERT_FILE"]
         run(["env", "BASE_URL=" + origin, "MOCK_URL=" + mock_url,
-             "bash", str(release / SEED_SCRIPT), "--ensure-connections", "--no-mock-network"],
+             "bash", str(release / SEED_SCRIPT), "--ensure-connections", "--no-mock-network", "--leave-in-setup"],
             release, env=seed_environment)
-        authenticated_http = functools.partial(http_json, username=settings["TEST_USER"],
-                                               password=settings["TEST_PASS"], auth_origin=origin)
-        delivery = verify_analyzer_delivery(origin + "/api/OpenELIS-Global/rest", mock_url,
-                                            smoke_accession(request["run_id"]), http=authenticated_http)
         target = {"instance": "testing", "state": "ready", "appSha": manifest["appSha"],
                   "appBranch": manifest["appBranch"], "release": str(release), "images": images,
                   "deploymentId": request["run_id"],
                   "deployedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                  "verification": {"readiness": report, "url": contract["url"], "analyzerDelivery": delivery}}
+                  "readinessContract": contract,
+                  "verification": {"readiness": report, "url": contract["url"]}}
         write_json(target_path, target)
+        reset_status = state_dir / "reset-status.json"
+        baseline = json.loads(reset_status.read_text()) if reset_status.exists() else {
+            "state": "not-reset", "message": "Nightly reset has not run yet"}
+        baseline["appSha"] = manifest["appSha"]
+        publish_baseline_status(site_dir, baseline)
         write_json(diagnostics / "target.json", target)
         prune_releases(site_dir, release, previous_release, diagnostics)
         run(["docker", "image", "prune", "--all", "--force"], site_dir)

@@ -62,7 +62,6 @@ class DeploymentTest(unittest.TestCase):
         self.branch_head = self.sha
         self.commands = []
         self.port_owner = deployment.PROJECT
-        self.delivery = []
         self.seed_environment = None
 
     def command(self, args, _cwd, capture=False, **_kwargs):
@@ -87,15 +86,9 @@ class DeploymentTest(unittest.TestCase):
             return json.dumps([{"Id": "sha256:actual"}])
         return ""
 
-    def verify_delivery(self, api_base, mock_url, accession, **_):
-        self.delivery.append((api_base, mock_url, accession))
-        return {"accession": accession, "rows": 2}
-
-    def deploy(self, run=None, **patches):
-        run = run or self.command
-        with patch.object(deployment, "run", side_effect=run), patch.object(deployment.subprocess, "run"), \
-                patch.object(deployment, "verify_analyzer_delivery",
-                             side_effect=patches.get("delivery", self.verify_delivery)):
+    def deploy(self, run=None):
+        with patch.object(deployment, "run", side_effect=run or self.command), \
+                patch.object(deployment.subprocess, "run"):
             deployment.deploy(self.request, self.diagnostics, self.bundle)
 
     def ready_health(self):
@@ -406,7 +399,7 @@ class DeploymentTest(unittest.TestCase):
                                                    + ["config", "--format", "json"], text=True))
         self.assertEqual(str(self.password_file), config["secrets"]["initial-admin-password"]["file"])
 
-    def test_ready_deployment_seeds_analyzers_then_proves_delivery(self):
+    def test_ready_deployment_initializes_connections_without_review_or_traffic(self):
         self.ready_health()
         self.deploy()
         release = self.root / "releases" / self.sha
@@ -414,26 +407,14 @@ class DeploymentTest(unittest.TestCase):
         self.assertIn("BASE_URL=" + self.health_url, seed)
         self.assertIn("MOCK_URL=" + deployment.DEFAULT_MOCK_URL, seed)
         self.assertEqual(["bash", str(release / "projects/analyzer-harness/seed-analyzers.sh"),
-                          "--ensure-connections", "--no-mock-network"], seed[-4:])
+                          "--ensure-connections", "--no-mock-network", "--leave-in-setup"], seed[-5:])
         self.assertLess(self.commands.index(self.compose_calls("up")[0]), self.commands.index(seed))
-        self.assertEqual([(self.health_url + "/api/OpenELIS-Global/rest", deployment.DEFAULT_MOCK_URL, "DEV01900361250089391")],
-                         self.delivery)
         target = json.loads(self.target.read_text())
         self.assertEqual(self.sha, target["appSha"])
         self.assertEqual(str(release), target["release"])
         self.assertEqual(set(deployment.SERVICES), set(target["images"]))
-        self.assertEqual("DEV01900361250089391", target["verification"]["analyzerDelivery"]["accession"])
-
-    def test_failed_delivery_proof_withdraws_ready_identity(self):
-        self.ready_health()
-
-        def lost(*_args, **_kwargs):
-            raise RuntimeError("analyzer result DEV01900361250089391 never reached OpenELIS")
-
-        with self.assertRaisesRegex(RuntimeError, "never reached OpenELIS"):
-            self.deploy(delivery=lost)
-        self.assertFalse(self.target.exists())
-        self.assertFalse(any(args[:3] == ["docker", "image", "prune"] for args in self.commands))
+        self.assertNotIn("analyzerDelivery", target["verification"])
+        self.assertNotIn("--activate", seed)
 
     def test_success_keeps_only_the_current_and_previous_release(self):
         releases = self.root / "releases"
@@ -516,92 +497,6 @@ class DeploymentTest(unittest.TestCase):
 
         self.assertEqual({"TEST_USER": "qa-admin", "TEST_PASS": "p#ss", "QUOTED": "a # b"},
                          deployment.read_env_file(path))
-
-    def test_smoke_accession_is_a_valid_unique_accession(self):
-        self.assertEqual("DEV01900361250089391", deployment.smoke_accession("36125008939-1"))
-        self.assertEqual(20, len(deployment.smoke_accession("9" * 30 + "-12")))
-        self.assertNotEqual(deployment.smoke_accession("1-1"), deployment.smoke_accession("1-2"))
-
-
-class AnalyzerDeliveryTest(unittest.TestCase):
-    def setUp(self):
-        self.calls = []
-        self.rows = []
-        self.on_page = "1"
-
-    def http(self, method, url, body=None):
-        self.calls.append((method, url, body))
-        if url.endswith("/simulate/fixture/genexpert_astm/hivvl/quantified"):
-            return {"status": "completed", "pushed": 1}
-        if url.endswith("/analyzer/analyzers"):
-            return {"analyzers": [{"id": 7, "name": "QuantStudio 5"},
-                                  {"id": 2, "name": deployment.SMOKE_ANALYZER, "status": "ACTIVE",
-                                   "profileId": "cepheid-genexpert-astm", "bridgeConnectionId": "c-2"}]}
-        if url.endswith("/AnalyzerResults?id=2"):
-            return {"resultList": self.rows if self.on_page == "1" else [],
-                    "paging": {"searchTermToPage": [{"id": "DEV01900000000000011", "value": self.on_page}]
-                               if self.rows else []}}
-        if url.endswith("/AnalyzerResults?id=2&page=2"):
-            return {"resultList": self.rows}
-        raise AssertionError(url)
-
-    def test_pushes_to_shared_listener_with_seeded_identity_and_waits_for_its_rows(self):
-        polls = []
-
-        def arrive_on_second_poll(_seconds):
-            polls.append(_seconds)
-            self.rows = [{"accessionNumber": "DEV01900000000000011", "rawTestCode": "HIV-VL"}]
-
-        report = deployment.verify_analyzer_delivery("https://oe/rest", "http://mock", "DEV01900000000000011",
-                                                     http=self.http, sleep=arrive_on_second_poll, timeout=5)
-        push = next(call for call in self.calls if call[0] == "POST")
-        self.assertEqual(("POST", "http://mock/simulate/fixture/genexpert_astm/hivvl/quantified",
-                          {"destination": "tcp://openelis-analyzer-bridge:12001", "sample_id": "DEV01900000000000011",
-                           "sender_id": "OE2-TEST-GENEXPERT"}), push)
-        self.assertEqual({"accession": "DEV01900000000000011", "rows": 1}, report)
-        self.assertEqual(1, len(polls))
-
-    def test_reads_the_page_of_the_review_list_that_holds_the_accession(self):
-        self.on_page = "2"
-        self.rows = [{"accessionNumber": "DEV01900000000000011", "rawTestCode": "HIVVL"}]
-
-        report = deployment.verify_analyzer_delivery("https://oe/rest", "http://mock", "DEV01900000000000011",
-                                                     http=self.http, sleep=lambda _: None, timeout=5)
-
-        self.assertEqual({"accession": "DEV01900000000000011", "rows": 1}, report)
-
-    def test_result_that_never_arrives_fails_with_the_last_response(self):
-        with self.assertRaisesRegex(RuntimeError, "never reached OpenELIS"):
-            deployment.verify_analyzer_delivery("https://oe/rest", "http://mock", "DEV01900000000000011",
-                                                http=self.http, sleep=lambda _s: None, timeout=0)
-
-    def test_mock_that_did_not_push_fails_before_polling(self):
-        def refused(method, url, body=None):
-            self.calls.append((method, url, body))
-            if url.endswith("/analyzer/analyzers"):
-                return self.http(method, url, body)
-            return {"status": "failed", "pushed": 0, "error": "connection refused"}
-
-        with self.assertRaisesRegex(RuntimeError, "connection refused"):
-            deployment.verify_analyzer_delivery("https://oe/rest", "http://mock", "DEV01900000000000011",
-                                                http=refused, sleep=lambda _s: None, timeout=5)
-        self.assertFalse(any("AnalyzerResults" in call[1] for call in self.calls))
-
-    def test_an_inactive_unconnected_smoke_analyzer_is_named_before_anything_is_sent(self):
-        """Testing kept analyzer rows from before profile pins: INACTIVE, no profile, no Bridge
-        connection. The smoke used to push into them and time out with an empty review list."""
-        def legacy(method, url, body=None):
-            self.calls.append((method, url, body))
-            if url.endswith("/analyzer/analyzers"):
-                return {"analyzers": [{"id": "2", "name": deployment.SMOKE_ANALYZER, "status": "INACTIVE",
-                                       "profileId": "", "bridgeConnectionId": None}]}
-            raise AssertionError(url)
-
-        with self.assertRaisesRegex(RuntimeError, "status INACTIVE, profile none, Bridge connection none"):
-            deployment.verify_analyzer_delivery("https://oe/rest", "http://mock", "DEV01900000000000011",
-                                                http=legacy, sleep=lambda _s: None, timeout=5)
-        self.assertEqual([("GET", "https://oe/rest/analyzer/analyzers", None)], self.calls)
-
 
 if __name__ == "__main__":
     unittest.main()
