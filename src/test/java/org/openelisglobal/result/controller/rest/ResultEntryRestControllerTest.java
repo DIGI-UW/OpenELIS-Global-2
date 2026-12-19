@@ -3,6 +3,7 @@ package org.openelisglobal.result.controller.rest;
 import static org.hamcrest.CoreMatchers.everyItem;
 import static org.hamcrest.CoreMatchers.hasItem;
 import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -36,6 +37,8 @@ import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
+import org.openelisglobal.esig.service.ElectronicSignatureService.ResultSignature;
+import org.openelisglobal.esig.valueholder.SignatureMeaning;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
@@ -90,6 +93,10 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     private FhirPersistanceService fhirPersistanceService;
     @Autowired
     private ReferralService referralService;
+    @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
+
+    private static final String ENTRY_SIGNER = "Entry Signer 1754";
 
     private JdbcTemplate jdbc;
     private MockHttpSession session;
@@ -98,6 +105,13 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     public void resetResultConfiguration() {
         ConfigurationProperties.getInstance().setPropertyValue(Property.ALERT_FOR_INVALID_RESULTS, "false");
         ConfigurationProperties.getInstance().setPropertyValue(Property.customCriticalMessage, "");
+    }
+
+    /** Signatures are immutable row by row, so they are cleared as a table. */
+    @After
+    public void removeEntrySignatures() {
+        jdbc.execute("TRUNCATE TABLE clinlims.electronic_signature_result");
+        jdbc.execute("TRUNCATE TABLE clinlims.electronic_signature");
     }
 
     @Before
@@ -329,6 +343,294 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
 
         // FR-O2: the stale editor loses — nothing was merged or overwritten.
         assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    private long entrySignature(String meaning, long recordId, long signerId, int minutesAgo) {
+        return jdbc.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
+                + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
+                + " VALUES (nextval('clinlims.electronic_signature_seq'), ?, ?, ?, now() - make_interval(mins => ?),"
+                + " 'RESULT', ?, 1, 'LOCAL') RETURNING id", Long.class, signerId, ENTRY_SIGNER, meaning, minutesAgo,
+                recordId);
+    }
+
+    private String signedSaveBody(String value, String token, long signatureId) {
+        return saveBody("1", "3", "1", value, token).replaceFirst("\\}$", ",\"signatureId\":" + signatureId + "}");
+    }
+
+    private void saveSigned(String value, String token, long signatureId, int expectedStatus) throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(signedSaveBody(value, token, signatureId)).session(session))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    private List<Integer> recordedBy(long signatureId) {
+        return jdbc.queryForList(
+                "SELECT analysis_id FROM clinlims.electronic_signature_result" + " WHERE electronic_signature_id = ?",
+                Integer.class, signatureId);
+    }
+
+    private Long analystOfAnalysis1() {
+        return electronicSignatureService.getResultEntrySignature(1L)
+                .map(org.openelisglobal.esig.valueholder.ElectronicSignature::getId).orElse(null);
+    }
+
+    /**
+     * OGC-1754: Results entry signs before it saves, so the save records the
+     * signature it was given under, and that signature names the result's analyst.
+     */
+    @Test
+    public void save_underItsEntrySignature_recordsItAsTheResultsAnalyst() throws Exception {
+        long signature = entrySignature("AUTHORED", 1, 1, 0);
+
+        saveSigned("90.0", currentToken("1"), signature, 200);
+
+        assertEquals(List.of(1), recordedBy(signature));
+        assertEquals(Long.valueOf(signature), analystOfAnalysis1());
+    }
+
+    /**
+     * A correction signed and then refused as stale stored nothing, so the newer
+     * signature is not the analyst: the one the last committed save recorded is.
+     */
+    @Test
+    public void save_refusedAsStale_leavesTheLastSavedSignatureTheAnalyst() throws Exception {
+        long saved = entrySignature("AUTHORED", 1, 1, 2);
+        saveSigned("90.0", currentToken("1"), saved, 200);
+        String staleToken = String.valueOf(analysisService.get("1").getLastupdated().getTime() - 60_000L);
+        long refused = entrySignature("MODIFIED", 1, 1, 0);
+
+        saveSigned("95.0", staleToken, refused, 409);
+
+        assertTrue(recordedBy(refused).isEmpty());
+        assertEquals(Long.valueOf(saved), analystOfAnalysis1());
+    }
+
+    @Test
+    public void save_underASignatureGivenForAnotherEntryRecordsNothing() throws Exception {
+        long anotherResults = entrySignature("AUTHORED", 2, 1, 0);
+        long someoneElses = entrySignature("AUTHORED", 1, 2, 0);
+        long notAnEntry = entrySignature("REVIEWED", 1, 1, 0);
+
+        saveSigned("90.0", currentToken("1"), anotherResults, 200);
+        saveSigned("91.0", currentToken("1"), someoneElses, 200);
+        saveSigned("92.0", currentToken("1"), notAnEntry, 200);
+
+        assertEquals("92.0", resultService.get("3").getValue());
+        assertTrue(recordedBy(anotherResults).isEmpty());
+        assertTrue(recordedBy(someoneElses).isEmpty());
+        assertTrue(recordedBy(notAnEntry).isEmpty());
+        assertNull(analystOfAnalysis1());
+    }
+
+    /**
+     * A signature already recorded by one save records no other: a later save sent
+     * under it goes through, and the signature still names one save.
+     */
+    @Test
+    public void save_underASignatureAnEarlierSaveRecorded_savesAndRecordsItOnce() throws Exception {
+        long signature = entrySignature("AUTHORED", 1, 1, 0);
+        saveSigned("90.0", currentToken("1"), signature, 200);
+
+        saveSigned("93.0", currentToken("1"), signature, 200);
+
+        assertEquals("93.0", resultService.get("3").getValue());
+        assertEquals(List.of(1), recordedBy(signature));
+    }
+
+    private static final String SIGNER_PASSWORD = "adminADMIN!";
+
+    private boolean signerLoginAdded;
+
+    private String esigEnabledBefore;
+
+    /**
+     * Signs analysis {@code analysisId} for user 1 (admin) in a real ceremony and
+     * returns the grant its save presents: signatures on, admin certified, and
+     * admin's login credentials in place.
+     */
+    private String signingGrantFor(long analysisId, SignatureMeaning meaning) {
+        if (esigEnabledBefore == null) {
+            esigEnabledBefore = String.valueOf(
+                    ConfigurationProperties.getInstance().getPropertyValue(Property.ELECTRONIC_SIGNATURE_ENABLED));
+        }
+        ConfigurationProperties.getInstance().setPropertyValue(Property.ELECTRONIC_SIGNATURE_ENABLED, "true");
+        signerLoginAdded |= jdbc
+                .update("INSERT INTO clinlims.login_user (id, login_name, password, password_expired_dt,"
+                        + " account_locked, account_disabled, is_admin, user_time_out, last_updated) VALUES (1, 'admin',"
+                        + " '$2a$10$uhFDEbHodC1Fv/nFQ3pCe.AbPxJqThyanWtC117EvdFrwEAQry0Wa', '2030-04-09', 'N', 'N', 'Y',"
+                        + " '220', NOW()) ON CONFLICT (id) DO NOTHING") > 0;
+        if (!electronicSignatureService.isUserCertified("admin")) {
+            electronicSignatureService.certifyUser("admin", SIGNER_PASSWORD, "I certify.", null, null);
+        }
+        return electronicSignatureService.grantResultSignatures("admin", SIGNER_PASSWORD,
+                List.of(new ResultSignature(analysisId, meaning)), "10.17.66.1", "Grant Test Browser").get(0)
+                .signingGrant();
+    }
+
+    @After
+    public void restoreSigning() {
+        if (esigEnabledBefore == null) {
+            return;
+        }
+        setGrantLifetime(org.openelisglobal.esig.service.ElectronicSignatureService.SIGNING_GRANT_LIFETIME);
+        electronicSignatureService.clearSigningSession("admin");
+        electronicSignatureService.revokeCertification("admin");
+        if (signerLoginAdded) {
+            jdbc.update("DELETE FROM clinlims.login_user WHERE id = 1");
+        }
+        ConfigurationProperties.getInstance().setPropertyValue(Property.ELECTRONIC_SIGNATURE_ENABLED,
+                esigEnabledBefore);
+        esigEnabledBefore = null;
+        signerLoginAdded = false;
+    }
+
+    private void setGrantLifetime(java.time.Duration lifetime) {
+        Object service = AopTestUtils.getTargetObject(electronicSignatureService);
+        ReflectionTestUtils.setField(service, "signingGrantLifetime", lifetime);
+    }
+
+    private String grantedSaveBody(String value, String token, String signingGrant) {
+        return saveBody("1", "3", "1", value, token).replaceFirst("\\}$",
+                ",\"signingGrant\":\"" + signingGrant + "\"}");
+    }
+
+    private void saveGranted(String value, String token, String signingGrant, MockHttpSession as, int expectedStatus)
+            throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(grantedSaveBody(value, token, signingGrant)).session(as))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    private List<Long> resultSignatures() {
+        return jdbc.queryForList("SELECT id FROM clinlims.electronic_signature WHERE record_type = 'RESULT'"
+                + " AND record_id = 1 ORDER BY id", Long.class);
+    }
+
+    /**
+     * OGC-1766: a ceremony only grants; the save records the signature, dated when
+     * the ceremony ran, and links it to the result it saved.
+     */
+    @Test
+    public void save_underItsSigningGrant_recordsTheSignatureWithTheSave() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        java.time.Instant signedBefore = java.time.Instant.now();
+        assertTrue("a ceremony records no signature by itself", resultSignatures().isEmpty());
+
+        saveGranted("90.0", currentToken("1"), grant, session, 200);
+
+        assertEquals("90.0", resultService.get("3").getValue());
+        List<Long> signatures = resultSignatures();
+        assertEquals(1, signatures.size());
+        assertEquals(List.of(1), recordedBy(signatures.get(0)));
+        assertEquals(signatures.get(0), analystOfAnalysis1());
+        org.openelisglobal.esig.valueholder.ElectronicSignature signature = electronicSignatureService
+                .get(signatures.get(0));
+        assertEquals(SignatureMeaning.MODIFIED, signature.getSignatureMeaning());
+        assertEquals(Long.valueOf(1), signature.getSignerId());
+        assertEquals("10.17.66.1", signature.getClientIp());
+        assertFalse("dated when the ceremony ran, before the save",
+                signature.getSignedAt().toInstant().isAfter(signedBefore));
+    }
+
+    /**
+     * A grant is used once: a second save under it is refused and saves nothing.
+     */
+    @Test
+    public void save_underAGrantAlreadyUsed_isRefusedAndSavesNothing() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        saveGranted("90.0", currentToken("1"), grant, session, 200);
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(grantedSaveBody("94.0", currentToken("1"), grant)).session(session))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("esig.grant.unusable")));
+
+        assertEquals("90.0", resultService.get("3").getValue());
+        assertEquals(1, resultSignatures().size());
+    }
+
+    @Test
+    public void save_underAGrantForAnotherAnalysisOrUser_isRefusedAndSignsNothing() throws Exception {
+        String anotherAnalysis = signingGrantFor(2, SignatureMeaning.MODIFIED);
+        String admins = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        String valueBefore = resultService.get("3").getValue();
+
+        saveGranted("90.0", currentToken("1"), anotherAnalysis, session, 422);
+        saveGranted("91.0", currentToken("1"), admins, sessionOfUser(2), 422);
+
+        assertEquals(valueBefore, resultService.get("3").getValue());
+        assertTrue(resultSignatures().isEmpty());
+        assertTrue(jdbc.queryForList("SELECT id FROM clinlims.electronic_signature", Long.class).isEmpty());
+    }
+
+    @Test
+    public void save_underAnExpiredGrant_isRefusedAndSignsNothing() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        String valueBefore = resultService.get("3").getValue();
+        setGrantLifetime(java.time.Duration.ofSeconds(-1));
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(grantedSaveBody("90.0", currentToken("1"), grant)).session(session))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("esig.grant.unusable")));
+
+        assertEquals(valueBefore, resultService.get("3").getValue());
+        assertTrue(resultSignatures().isEmpty());
+    }
+
+    /**
+     * A save refused as stale stores nothing and signs nothing; the grant, not
+     * taken by a refused save, still signs the save that goes through.
+     */
+    @Test
+    public void save_refusedAsStaleUnderAGrant_signsNothing() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        String staleToken = String.valueOf(analysisService.get("1").getLastupdated().getTime() - 60_000L);
+
+        saveGranted("95.0", staleToken, grant, session, 409);
+
+        assertTrue(resultSignatures().isEmpty());
+
+        saveGranted("96.0", currentToken("1"), grant, session, 200);
+
+        assertEquals(1, resultSignatures().size());
+    }
+
+    /**
+     * The signature is part of the save's transaction: a save that fails after its
+     * signature was written rolls the signature back with the result, and gives its
+     * place in the signing session back.
+     */
+    @Test
+    public void save_rolledBackUnderAGrant_leavesNoSignature() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        String valueBefore = resultService.get("3").getValue();
+        jdbc.execute("CREATE OR REPLACE FUNCTION clinlims.refuse_ogc1766_link() RETURNS trigger AS"
+                + " $$ BEGIN RAISE EXCEPTION 'refused for the test'; END $$ LANGUAGE plpgsql");
+        jdbc.execute("CREATE TRIGGER refuse_ogc1766_link BEFORE INSERT ON clinlims.electronic_signature_result"
+                + " FOR EACH ROW EXECUTE FUNCTION clinlims.refuse_ogc1766_link()");
+        try {
+            try {
+                mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                        .content(grantedSaveBody("97.0", currentToken("1"), grant)).session(session))
+                        .andExpect(status().is5xxServerError());
+            } catch (jakarta.servlet.ServletException unhandled) {
+                assertTrue(String.valueOf(unhandled.getMessage()), unhandled.getMessage() != null);
+            }
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS refuse_ogc1766_link ON clinlims.electronic_signature_result");
+            jdbc.execute("DROP FUNCTION IF EXISTS clinlims.refuse_ogc1766_link()");
+        }
+
+        assertEquals(valueBefore, resultService.get("3").getValue());
+        assertTrue(resultSignatures().isEmpty());
+        assertEquals(0, electronicSignatureService.getSessionSigningCount("admin"));
+    }
+
+    private MockHttpSession sessionOfUser(int systemUserId) {
+        MockHttpSession other = buildAuthenticatedSession("jdoe");
+        ((UserSessionData) other.getAttribute(IActionConstants.USER_SESSION_DATA)).setSytemUserId(systemUserId);
+        return other;
     }
 
     /**
@@ -1818,18 +2120,118 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         assertEquals(valueBefore, resultService.get("3").getValue());
     }
 
+    private static final String RESULTED_IN_CASE_REFUSAL = "This test is resulted in its microbiology case."
+            + " Open the case to record it.";
+
+    @Test
+    public void save_ofTheCultureTestOfAnOpenMicrobiologyCase_isRefusedWithAMessage() throws Exception {
+        String valueBefore = resultService.get("3").getValue();
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.error").value(RESULTED_IN_CASE_REFUSAL));
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    @Test
+    public void bulkSave_ofTheCultureTestOfAnOpenMicrobiologyCase_isRefusedWithAMessage() throws Exception {
+        String valueBefore = resultService.get("3").getValue();
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        List<List<TestResultItem>> pages = new ArrayList<>();
+        pages.add(new ArrayList<>(List.of(new TestResultItem())));
+        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
+        String item = single.substring("{\"testResult\":".length(), single.length() - 1);
+        try {
+            mockMvc.perform(post("/rest/LogbookResults").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"testResult\":[" + item + "],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}")
+                    .session(session)).andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.error").value(RESULTED_IN_CASE_REFUSAL));
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    @Test
+    public void save_ofADirectTestOfAnOpenMicrobiologyCase_isStillAccepted() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.DIRECT, "NOT_READY");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                    .andExpect(status().isOk());
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    @Test
+    public void worklist_namesTheCaseThatResultsACultureTest() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        try {
+            loadWorklistFor12345().andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult[?(@.analysisId == '1')].microbiologyCaseId", hasItem(caseId)));
+        } finally {
+            reset(webApplicationContext.getBean(DisplayListService.class));
+            removeCase(caseId);
+        }
+    }
+
+    @Test
+    public void worklist_namesNoCaseForADirectTest() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.DIRECT, "NOT_READY");
+        try {
+            loadWorklistFor12345().andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult[?(@.analysisId == '1')].analysisId", hasItem("1"))).andExpect(
+                            jsonPath("$.testResult[?(@.analysisId == '1')].microbiologyCaseId", not(hasItem(caseId))));
+        } finally {
+            reset(webApplicationContext.getBean(DisplayListService.class));
+            removeCase(caseId);
+        }
+    }
+
+    @Test
+    public void patientWorklist_ofAUserWhoMayViewNoneOfItsTests_listsNoTest() throws Exception {
+        jdbc.update("UPDATE clinlims.sample SET status_id = 9109 WHERE id = 1");
+        jdbc.update("UPDATE clinlims.analysis SET status_id = 9103 WHERE id = 1");
+        List<Long> roles = jdbc.queryForList(
+                "SELECT lab_unit_role_map_id FROM clinlims.lab_unit_roles WHERE system_user_id = 1", Long.class);
+        jdbc.update("DELETE FROM clinlims.lab_unit_roles WHERE system_user_id = 1");
+        try {
+            mockMvc.perform(get("/rest/LogbookResults").param("patientPK", "1").param("doRange", "false")
+                    .param("finished", "false").session(session)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult.length()").value(1))
+                    .andExpect(jsonPath("$.testResult[0].isGroupSeparator").value(true))
+                    .andExpect(jsonPath("$.testResult[0].accessionNumber").value("12345"))
+                    .andExpect(jsonPath("$.testResult[0].analysisId").doesNotExist());
+        } finally {
+            roles.forEach(role -> jdbc.update(
+                    "INSERT INTO clinlims.lab_unit_roles (system_user_id, lab_unit_role_map_id) VALUES (1, ?)", role));
+        }
+    }
+
     private String releasedCaseLinkedTo(String analysisId) {
+        return caseLinkedTo(analysisId, MicroCaseRole.DIRECT, "FINAL_RELEASED");
+    }
+
+    private String caseLinkedTo(String analysisId, MicroCaseRole role, String finalReleaseState) {
         MicroCase microCase = new MicroCase();
         microCase.setSampleId("1");
         microCase.setSampleItemId("601");
         microCase.setLabUnitId("1");
         microCase.setCreatedBy("1");
-        microCase.setFinalReleaseState("FINAL_RELEASED");
+        microCase.setFinalReleaseState(finalReleaseState);
         microCases.insert(microCase);
         MicroCaseAnalysis link = new MicroCaseAnalysis();
         link.setCaseId(microCase.getId());
         link.setAnalysisId(analysisId);
-        link.setCaseRole(MicroCaseRole.DIRECT);
+        link.setCaseRole(role);
         link.setPlacement("INITIAL");
         microCaseAnalyses.insert(link);
         return microCase.getId();

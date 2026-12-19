@@ -19,7 +19,13 @@ import {
 vi.mock("../../esignature/api", async () => ({
   ...(await vi.importActual("../../esignature/api")),
   isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
 }));
+import { executeSignature, isEsigEnabled } from "../../esignature/api";
 vi.mock("../../utils/Utils", async () => ({
   ...(await vi.importActual("../../utils/Utils")),
   getFromOpenElisServer: vi.fn((url, cb) =>
@@ -257,6 +263,43 @@ describe("case testing workspace", () => {
       await screen.findByText(messages["microbiology.testing.saveError"]),
     ).toBeVisible();
     expect(changed).not.toHaveBeenCalled();
+  });
+  test("validating one test is signed as a validation of that result, not a batch", async () => {
+    isEsigEnabled.mockResolvedValueOnce({ enabled: true });
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        status: "TechnicalAcceptance",
+        canEdit: false,
+        canValidate: true,
+      },
+    ]);
+    api.validateResult.mockResolvedValue([
+      { ...assay, status: "Finalized", canValidate: false },
+    ]);
+    render(
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { userId: "1", loginName: "admin" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <CaseTestingWorkspace detail={detail} service={api} />
+        </IntlProvider>
+      </UserSessionDetailsContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Validate" }));
+    const password = await screen.findByLabelText("Password");
+    fireEvent.change(password, { target: { value: "adminADMIN!" } });
+    fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
+
+    await waitFor(() =>
+      expect(executeSignature).toHaveBeenCalledWith(
+        expect.objectContaining({ recordType: "VALIDATION", recordId: 20 }),
+      ),
+    );
+    await waitFor(() =>
+      expect(api.validateResult).toHaveBeenCalledWith("case-1", "20", "123"),
+    );
   });
   test.each(["M", "C"])(
     "empty %s selections cannot be submitted",
