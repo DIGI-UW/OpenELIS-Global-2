@@ -66,6 +66,7 @@ import org.openelisglobal.result.valueholder.ResultEntryAcknowledgement;
 import org.openelisglobal.resultrun.form.WaitingRun;
 import org.openelisglobal.resultrun.service.ResultRunService;
 import org.openelisglobal.resultrun.service.RunQcService;
+import org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -137,6 +138,8 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
     private TestSectionService testSectionService;
     @Autowired
     private LogbookResultsPersistService logbookPersistService;
+    @Autowired
+    private ResultSelfValidationPolicy selfValidationPolicy;
     @Autowired
     private EQACycleSubmissionService cycleSubmissionService;
     @Autowired
@@ -386,6 +389,7 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             }
 
             resultRunService.markWaiting(filteredTests);
+            selfValidationPolicy.markResultedInCase(filteredTests);
             paging.setDatabaseResults(request, form, filteredTests);
             LogEvent.logInfo(this.getClass().getSimpleName(), "getLogbookResults",
                     "After setDatabaseResults: form.getTestResult() size="
