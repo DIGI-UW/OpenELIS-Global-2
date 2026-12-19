@@ -19,6 +19,13 @@ missing-birth-date behavior remain in place. Existing range boundary comparisons
 and their expression precedence are preserved; this change does not redefine
 clinical ranges.
 
+## Patient age
+
+A calculation that uses the patient's age takes it on the date the specimen was
+collected, or on the date the order was received when no collection date is
+recorded. Before, it used the age on the day the calculation ran. Results that
+are already stored do not change until the rule runs again.
+
 ## Before adopting this change
 
 Review any rules authored outside the standard builder. JavaScript calls,

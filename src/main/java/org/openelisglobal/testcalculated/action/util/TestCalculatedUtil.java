@@ -27,6 +27,7 @@ import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
@@ -205,8 +206,9 @@ public class TestCalculatedUtil {
                         try {
                             value = expressions.get(calculation.getId()).evaluate(operation -> {
                                 if (operation.getType() == Operation.OperationType.PATIENT_ATTRIBUTE) {
-                                    return new CalculationExpression.Operand(DateUtil.getAgeInYears(
-                                            new Date(resultSet.patient.getBirthDate().getTime()), new Date()));
+                                    return new CalculationExpression.Operand(
+                                            DateUtil.getAgeInYears(new Date(resultSet.patient.getBirthDate().getTime()),
+                                                    ageDate(resultSet.result)));
                                 }
                                 return calculationOperand(operation, resultCalculation);
                             });
@@ -642,6 +644,26 @@ public class TestCalculatedUtil {
         return calculation.getOperations().stream()
                 .anyMatch(oper -> oper.getType() == Operation.OperationType.PATIENT_ATTRIBUTE
                         && Operation.PatientAttribute.AGE.toString().equals(oper.getValue()));
+    }
+
+    /**
+     * The date a calculation takes the patient's age on: when the specimen was
+     * collected, or when the order was received if no collection date is recorded,
+     * so entering or recalculating a result later does not change the age.
+     */
+    static Date ageDate(Result result) {
+        SampleItem item = result.getAnalysis() == null ? null : result.getAnalysis().getSampleItem();
+        if (item != null && item.getCollectionDate() != null) {
+            return item.getCollectionDate();
+        }
+        Sample sample = item == null ? null : item.getSample();
+        if (sample != null && sample.getCollectionDate() != null) {
+            return sample.getCollectionDate();
+        }
+        if (sample != null && sample.getReceivedTimestamp() != null) {
+            return sample.getReceivedTimestamp();
+        }
+        return new Date();
     }
 
     private CalculationExpression.Operand calculationOperand(Operation operation, ResultCalculation calculation) {
