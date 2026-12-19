@@ -784,10 +784,26 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
 
     @Test
     public void aBelowRangeRecordHeldWholeRecoversIntoItsNumberAndItsCallWithoutDuplicates() throws Exception {
+        assertBelowRangeRecovery(null);
+    }
+
+    @Test
+    public void aCodedPrimaryAndSeparateNumericComponentRecoverBothValuesExactlyOnce() throws Exception {
+        assertBelowRangeRecovery("comp-vl");
+    }
+
+    private void assertBelowRangeRecovery(String numberTarget) throws Exception {
         bindTest("HIVVL", TEST_ID);
         jdbc.update("INSERT INTO clinlims.test_result_component"
                 + " (id, test_id, code, label, display_order, is_active) VALUES ('comp-call', ?, 'call', 'call', 1, 'Y')",
                 TEST_ID);
+        if (numberTarget != null) {
+            jdbc.update("UPDATE clinlims.test_result_component SET is_primary = true, result_type = 'D'"
+                    + " WHERE id = 'comp-call'");
+            jdbc.update("INSERT INTO clinlims.test_result_component"
+                    + " (id, test_id, code, label, display_order, is_active, result_type)"
+                    + " VALUES (?, ?, 'VL', 'Copies/mL', 2, 'Y', 'N')", numberTarget, TEST_ID);
+        }
         addCodedDetectedCallAnswer();
         var unresolved = bindings.appendRevision(analyzer(), new AnalyzerMappingDraft(
                 List.of(new AnalyzerMappingTestDraft("HIVVL", AnalyzerMappingState.UNRESOLVED, null)), List.of()), "1");
@@ -805,7 +821,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         var bound = bindings.appendRevision(analyzer(),
                 new AnalyzerMappingDraft(
                         List.of(new AnalyzerMappingTestDraft("HIVVL", AnalyzerMappingState.BOUND,
-                                String.valueOf(TEST_ID), null, null, null, "", "comp-call")),
+                                String.valueOf(TEST_ID), numberTarget, null, null, "", "comp-call")),
                         List.of(new AnalyzerMappingResultDraft("HIVVL", "DETECTED", AnalyzerMappingState.BOUND,
                                 String.valueOf(RESULT_OPTION_ID)))),
                 "1");
@@ -816,7 +832,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         List<AnalyzerResults> recovered = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals("the number and the call, once each", 2, recovered.size());
         assertTrue(recovered.stream().noneMatch(AnalyzerResults::isReadOnly));
-        assertEquals("<40", stagedOn(recovered, null).getResult());
+        assertEquals("<40", stagedOn(recovered, numberTarget).getResult());
         assertEquals(String.valueOf(DETECTED_ENTRY_ID), stagedOn(recovered, "comp-call").getResult());
         assertEquals(0, importService.recoverHeldMappingResults(String.valueOf(ANALYZER_ID), "1"));
         assertEquals(2, resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).size());

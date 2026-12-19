@@ -59,8 +59,12 @@ specification is not a claim that the new boundary has shipped.
    flags, notes), the instrument-reported patient and specimen, assay, operator
    and instrument identity. OpenELIS never reads ASTM, HL7 or CSV.
 4. **Every part lands in its own place.** A quantitative result with a call is
-   one test: the number on the primary, the call and the complementary values
-   on components. Qualitative control cartridges go to the QC module; a failed
+   one test. The lab can choose separate compatible components for the
+   number and the call, including for a code first seen in received results.
+   An unspecified numeric target defaults to the primary only when it accepts
+   numbers. If the primary holds the call, select the numeric component
+   explicitly. Complementary records have their own component mappings.
+   Qualitative control cartridges go to the QC module; a failed
    run is held with the instrument's error detail, never posted as a result.
    A place that takes coded answers stores only the answer this analyzer's
    mapping names for the value sent. A value with no answer mapped is held as
