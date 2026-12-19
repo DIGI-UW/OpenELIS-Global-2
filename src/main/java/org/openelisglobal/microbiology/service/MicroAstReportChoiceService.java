@@ -1,8 +1,11 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
+import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm;
 import org.openelisglobal.microbiology.valueholder.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class MicroAstReportChoiceService {
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private final MicroAstReportChoiceDAO choices;
     private final MicroAstReadingDAO readings;
     private final MicroAstRunDAO runs;
@@ -52,6 +57,25 @@ public class MicroAstReportChoiceService {
         return ids;
     }
 
+    public record AstNotPerformedRecord(MicroReportReleaseRequestForm.AstNotPerformed reason, String statement,
+            String amendmentId) {
+    }
+
+    public Map<String, AstNotPerformedRecord> getAstNotPerformed(String caseId) {
+        Map<String, AstNotPerformedRecord> latest = new HashMap<>();
+        for (var activity : activities.getByCaseId(caseId))
+            if (MicroCaseActivityType.AST_NOT_PERFORMED_RECORDED.name().equals(activity.getActivityType()))
+                try {
+                    var data = JSON.readTree(activity.getStructuredData());
+                    var reason = JSON.treeToValue(data, MicroReportReleaseRequestForm.AstNotPerformed.class);
+                    latest.put(reason.isolateId(), new AstNotPerformedRecord(reason, activity.getNote(),
+                            data.path("amendmentId").textValue()));
+                } catch (JsonProcessingException error) {
+                    throw new IllegalStateException(error);
+                }
+        return latest;
+    }
+
     public List<String> newerAttemptReadingIds(String isolateId) {
         var isolateRuns = runs.getByIsolateId(isolateId);
         var ids = new ArrayList<String>();
@@ -72,6 +96,18 @@ public class MicroAstReportChoiceService {
     public boolean printed(MicroAstReading reading) {
         return runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId())
                 .map(MicroAstRunAntibiotic::isReported).orElse(true);
+    }
+
+    public Map<String, MicroAstRunAntibiotic> getNotTested(String isolateId) {
+        var chosen = getChoices(isolateId).stream().map(MicroAstReportChoice::getAntibioticId).toList();
+        var reviewed = runs.getByIsolateId(isolateId).stream()
+                .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())).map(MicroAstRun::getId)
+                .toList();
+        Map<String, MicroAstRunAntibiotic> notTested = new HashMap<>();
+        for (var agent : runAntibiotics.getNotTestedByRunIds(reviewed))
+            if (!chosen.contains(agent.getAntibioticId()))
+                notTested.put(agent.getAntibioticId(), agent);
+        return notTested;
     }
 
     public List<MicroAstReading> getSelectedReadings(String isolateId) {

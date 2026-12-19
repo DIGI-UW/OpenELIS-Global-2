@@ -264,11 +264,43 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         List<String> current = readinessService.getReadiness(fixture.caseId()).astNewerAttemptReadingIds;
         assertEquals(seen.size(), current.size());
 
-        var refused = assertThrows(IllegalArgumentException.class,
-                () -> reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), seen));
+        var refused = assertThrows(IllegalArgumentException.class, () -> reportReleaseService
+                .releaseAmended(fixture.caseId(), fixture.userId(), List.of(), seen, List.of()));
         assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", refused.getMessage());
-        reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), current);
+        reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), current, List.of());
         assertEquals(originalReadingId, printedReadingId(fixture));
+    }
+
+    @Test
+    public void anAmendedReleaseNeedingBothANewerAttemptConfirmationAndAReasonTakesBoth() {
+        FinalCase fixture = createFinalCase();
+        amendmentService.openAmendment(fixture.caseId(), "Second organism", fixture.userId());
+        validatedAttempt(fixture, "repeat");
+        MicroIsolate second = isolateService.createIsolate(fixture.caseId(), "ISO-2", "Gram positive cocci",
+                "Small white colonies", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, fixture.userId());
+        isolateService.updateIdentification(second.getId(), fixture.organismId(), fixture.originalOrganismText(),
+                MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                "MALDI_TOF", new BigDecimal("99.5"), "Second organism found on review", fixture.userId());
+        var readiness = readinessService.getReadiness(fixture.caseId());
+        List<String> newer = readiness.astNewerAttemptReadingIds;
+        assertEquals(1, newer.size());
+        assertEquals(List.of(second.getId()), readiness.astMissingIsolates.stream().map(i -> i.id()).toList());
+        var reason = List.of(new org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm.AstNotPerformed(
+                second.getId(), "NOT_INDICATED", null, null));
+
+        var withoutReason = assertThrows(org.openelisglobal.microbiology.service.MicroReleaseBlockedException.class,
+                () -> reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), newer,
+                        List.of()));
+        assertEquals(List.of("AST_RESULTS_MISSING"), withoutReason.getBlockers());
+        var withoutConfirmation = assertThrows(IllegalArgumentException.class, () -> reportReleaseService
+                .releaseAmended(fixture.caseId(), fixture.userId(), List.of(), List.of(), reason));
+        assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", withoutConfirmation.getMessage());
+
+        reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), newer, reason);
+        var amended = reportVersionService.getVersions(fixture.caseId()).getLast();
+        assertEquals(MicroReportVersionType.AMENDED.name(), amended.getReleaseType());
+        assertTrue(patientReports.decode(amended.getStructuredContent()).notes.stream()
+                .anyMatch(note -> "AST".equals(note.targetType()) && second.getId().equals(note.targetId())));
     }
 
     private String printedReadingId(FinalCase fixture) {
@@ -613,7 +645,7 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         fixtures.prepareFinalCase(microCase, userId);
         beforeRelease.accept(microCase, sampleItem);
         reportReleaseService.releaseFinal(microCase.getId(), userId, List.of(),
-                readinessService.getReadiness(microCase.getId()).astNewerAttemptReadingIds);
+                readinessService.getReadiness(microCase.getId()).astNewerAttemptReadingIds, List.of());
         return new FinalCase(microCase.getId(), isolate.getId(), referenceData.organism().getId(),
                 referenceData.panel().getId(), referenceData.organism().getDisplayName(), userId);
     }
