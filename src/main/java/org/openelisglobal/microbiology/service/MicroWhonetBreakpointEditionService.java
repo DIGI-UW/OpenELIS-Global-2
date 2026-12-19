@@ -124,7 +124,7 @@ public class MicroWhonetBreakpointEditionService {
         rule.setBreakpointType(disk ? "ZONE" : "MIC");
         rule.setMethod(rule.getBreakpointType());
         rule.setUnits(disk ? "mm" : "mg/L");
-        rule.setDiskContent(disk && row.getPotency() != null ? row.getPotency().replace("µg", " mcg") : null);
+        rule.setDiskContent(disk ? diskContent(row.getPotency()) : null);
         rule.setOrganismCodeType(row.getOrganismCodeType());
         rule.setOrganismCode(row.getOrganismCode());
         rule.setSiteOfInfection(row.getSiteOfInfection());
@@ -148,6 +148,11 @@ public class MicroWhonetBreakpointEditionService {
         rule.setSysUserId(ACTOR);
         rule.setIsActive("Y");
         return rule;
+    }
+
+    /** A WHONET potency as the editions write a rule's disk content. */
+    public static String diskContent(String potency) {
+        return potency == null ? null : potency.replace("µg", " mcg");
     }
 
     private static BigDecimal number(String value) {
