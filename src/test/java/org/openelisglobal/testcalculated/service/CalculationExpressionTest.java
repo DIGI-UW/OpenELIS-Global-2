@@ -34,6 +34,11 @@ public class CalculationExpressionTest {
                 .evaluate(o -> new CalculationExpression.Operand(4.5, 2.0, 8.0));
     }
 
+    private static String withRange(double value, Operation... operations) {
+        return CalculationExpression.compile(List.of(operations))
+                .evaluate(o -> new CalculationExpression.Operand(value, 2.0, 8.0));
+    }
+
     private static void rejected(Operation... operations) {
         assertThrows(IllegalArgumentException.class, () -> calculate(operations));
     }
@@ -92,14 +97,15 @@ public class CalculationExpressionTest {
     }
 
     @Test
-    public void normalRangeAndExistingInclusiveOutsideBoundaryArePreserved() {
-        for (double value : new double[] { 2, 4.5, 8 }) {
-            assertEquals("true", CalculationExpression.compile(List.of(result(), math(Operation.IN_NORMAL_RANGE)))
-                    .evaluate(o -> new CalculationExpression.Operand(value, 2.0, 8.0)));
+    public void aValueOnALimitIsInsideTheNormalRangeOnly() {
+        for (double value : new double[] { 2, 2.01, 4.5, 7.99, 8 }) {
+            assertEquals("true", withRange(value, result(), math(Operation.IN_NORMAL_RANGE)));
+            assertEquals("false", withRange(value, result(), math(Operation.OUTSIDE_NORMAL_RANGE)));
         }
-        assertEquals("true", CalculationExpression.compile(List.of(result(), math(Operation.OUTSIDE_NORMAL_RANGE)))
-                .evaluate(o -> new CalculationExpression.Operand(8, 2.0, 8.0)));
-        assertEquals("false", calculate(result(), math(Operation.OUTSIDE_NORMAL_RANGE)));
+        for (double value : new double[] { 1.99, 8.01 }) {
+            assertEquals("false", withRange(value, result(), math(Operation.IN_NORMAL_RANGE)));
+            assertEquals("true", withRange(value, result(), math(Operation.OUTSIDE_NORMAL_RANGE)));
+        }
     }
 
     @Test
@@ -180,12 +186,27 @@ public class CalculationExpressionTest {
     }
 
     @Test
-    public void existingRangeExpansionPrecedenceDoesNotChange() {
-        // The legacy expansion is false && value <= min || value >= max.
-        assertEquals("true", CalculationExpression
-                .compile(
-                        List.of(n("1"), math("=="), n("2"), math("&&"), result(), math(Operation.OUTSIDE_NORMAL_RANGE)))
-                .evaluate(o -> new CalculationExpression.Operand(10, 2.0, 8.0)));
+    public void aRangeCheckJoinedWithAnotherConditionIsOneCondition() {
+        for (double value : new double[] { 1, 10 }) {
+            assertEquals("false", withRange(value, n("1"), math("=="), n("2"), math("&&"), result(),
+                    math(Operation.OUTSIDE_NORMAL_RANGE)));
+            assertEquals("false", withRange(value, result(), math(Operation.OUTSIDE_NORMAL_RANGE), math("&&"), n("1"),
+                    math("=="), n("2")));
+            assertEquals("true", withRange(value, n("1"), math("=="), n("1"), math("&&"), result(),
+                    math(Operation.OUTSIDE_NORMAL_RANGE)));
+            assertEquals("true", withRange(value, result(), math(Operation.OUTSIDE_NORMAL_RANGE), math("&&"), n("1"),
+                    math("=="), n("1")));
+        }
+        assertEquals("false",
+                withRange(5, n("1"), math("=="), n("1"), math("&&"), result(), math(Operation.OUTSIDE_NORMAL_RANGE)));
+        assertEquals("true",
+                withRange(5, n("1"), math("=="), n("2"), math("||"), result(), math(Operation.IN_NORMAL_RANGE)));
+    }
+
+    @Test
+    public void arithmeticCannotReachIntoARangeCheck() {
+        rejected(n("2"), math("*"), result(), math(Operation.IN_NORMAL_RANGE));
+        rejected(result(), math(Operation.OUTSIDE_NORMAL_RANGE), math("+"), n("1"));
     }
 
     private static Operation answer(String id) {
