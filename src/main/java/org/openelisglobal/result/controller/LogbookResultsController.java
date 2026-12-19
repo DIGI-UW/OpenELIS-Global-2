@@ -45,8 +45,6 @@ import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.dataexchange.fhir.exception.FhirPersistanceException;
 import org.openelisglobal.dataexchange.fhir.exception.FhirTransformationException;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
-import org.openelisglobal.dictionary.service.DictionaryService;
-import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.method.service.MethodService;
 import org.openelisglobal.note.service.NoteService;
@@ -89,7 +87,6 @@ import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.valueholder.TestSection;
-import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
@@ -128,8 +125,6 @@ public class LogbookResultsController extends LogbookResultsBaseController {
             "testResult*.referralItem.referredSendDate", "testResult*.expandedUncertainty",
             "testResult*.coverageFactor" };
 
-    @Autowired
-    private DictionaryService dictionaryService;
     @Autowired
     private ResultSignatureService resultSigService;
     @Autowired
@@ -618,26 +613,11 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         referralSet.getExistingReferralResults().add(referralResult);
         actionDataSet.getSavableReferralSets().add(referralSet);
 
-        String originalResultNote = MessageUtil.getMessage("referral.original.result") + ": ";
-        if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(testResultItem.getResultType())
-                || TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(testResultItem.getResultType())) {
-            if ("0".equals(testResultItem.getResultValue())) {
-                originalResultNote = originalResultNote + "";
-            } else {
-                Dictionary dictionary = dictionaryService.get(testResultItem.getResultValue());
-                if (dictionary.getLocalizedDictionaryName() == null) {
-                    originalResultNote = originalResultNote + dictionary.getDictEntry();
-                } else {
-                    originalResultNote = originalResultNote
-                            + dictionary.getLocalizedDictionaryName().getLocalizedValue();
-                }
-            }
-        } else {
-            originalResultNote = originalResultNote + testResultItem.getResultValue();
+        String originalResultNote = ResultUtil.originalResultNote(testResultItem);
+        if (originalResultNote != null) {
+            actionDataSet.addToNoteList(noteService.createSavableNote(analysis, NoteType.INTERNAL, originalResultNote,
+                    RESULT_SUBJECT, this.getSysUserId(request)));
         }
-
-        actionDataSet.addToNoteList(noteService.createSavableNote(analysis, NoteType.INTERNAL, originalResultNote,
-                RESULT_SUBJECT, this.getSysUserId(request)));
     }
 
     protected boolean analysisShouldBeUpdated(TestResultItem testResultItem, Result result, boolean supportReferrals) {

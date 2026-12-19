@@ -199,4 +199,15 @@ describe("saveFailureMessage", () => {
       "Requestor last name: invalid name format, possibly illegal character",
     );
   });
+
+  it("names a refused sample as the screen names the samples (OGC-1745)", () => {
+    expect(
+      saveFailureMessage(intl, {
+        message:
+          "sampleXML: The unit mL is not a unit known to this laboratory",
+      }),
+    ).toBe(
+      `${messages["order.field.samples"]}: The unit mL is not a unit known to this laboratory`,
+    );
+  });
 });
