@@ -67,6 +67,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MicroAstServiceImpl implements MicroAstService {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Set<String> NOT_TESTED_REASONS = Set.of("NOT_REPORTED_BY_REFERENCE_LAB", "NOT_PERFORMED",
+            "INSUFFICIENT_GROWTH", "CONTAMINATED", "OTHER");
     @org.springframework.beans.factory.annotation.Autowired
     private MicroCaseAuthorizationService authorization;
     @org.springframework.beans.factory.annotation.Autowired
@@ -424,6 +426,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         reading.setEntrySequence(readingDAO.getAllByRunId(reading.getAstRunId()).stream()
                 .mapToLong(MicroAstReading::getEntrySequence).max().orElse(0) + 1);
         readingDAO.insert(reading);
+        clearNotTested(run, isolate, antibioticId, performedBy);
         applyInterpretationRule(run, isolate, reading, performedBy);
         applyReportDefault(run, antibioticId, effectiveInterpretation(reading));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_RECORDED, performedBy,
@@ -531,9 +534,10 @@ public class MicroAstServiceImpl implements MicroAstService {
             throw new MicroAstConflictException("AST_QC_HOLD");
         requireReviewableLifecycle(run);
         if (selfValidation.blockedForEntryUsers(java.util.stream.Stream
-                .concat(latestReadings(runId).stream().map(MicroAstReading::getCreatedBy),
-                        overrideEventDAO.getByRunId(runId).stream().map(MicroAstOverrideEvent::getPerformedBy))
-                .toList(), performedBy))
+                .of(latestReadings(runId).stream().map(MicroAstReading::getCreatedBy),
+                        overrideEventDAO.getByRunId(runId).stream().map(MicroAstOverrideEvent::getPerformedBy),
+                        runAntibioticDAO.getByRunId(runId).stream().map(MicroAstRunAntibiotic::getNotTestedBy))
+                .flatMap(users -> users).filter(java.util.Objects::nonNull).toList(), performedBy))
             throw new org.springframework.security.access.AccessDeniedException("MICROBIOLOGY_SELF_VALIDATION_BLOCKED");
         requireCompleteOrderedResults(runId);
         requireResolvedAnalyzerFlags(run, latestReadings(runId));
@@ -768,6 +772,66 @@ public class MicroAstServiceImpl implements MicroAstService {
         return updated;
     }
 
+    @Override
+    @Transactional
+    public MicroAstRunAntibiotic markNotTested(String runId, String antibioticId, String reason, String note,
+            String performedBy) {
+        if (reason == null || !NOT_TESTED_REASONS.contains(reason))
+            throw new IllegalArgumentException("AST_NOT_TESTED_REASON_REQUIRED");
+        if ("OTHER".equals(reason) && trimToNull(note) == null)
+            throw new IllegalArgumentException("AST_NOT_TESTED_NOTE_REQUIRED");
+        MicroAstRun run = requireRun(runId);
+        requireUnreviewedRun(run);
+        MicroAstRunAntibiotic ordered = runAntibioticDAO.getByRunIdAndAntibioticId(runId, antibioticId)
+                .orElseThrow(() -> new MicroAstConflictException("AST_ANTIBIOTIC_NOT_ORDERED"));
+        MicroIsolate isolate = isolateDAO.get(run.getIsolateId())
+                .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
+        authorization.requireWrite(isolate.getCaseId(), performedBy,
+                org.openelisglobal.common.constants.Constants.ROLE_RESULTS);
+        requireMutableRun(run, isolate.getCaseId());
+        if (readingDAO.getByRunId(runId).stream().anyMatch(r -> antibioticId.equals(r.getAntibioticId())))
+            throw new MicroAstConflictException("AST_AGENT_HAS_READING");
+        ordered.setNotTestedReason(reason);
+        ordered.setNotTestedNote(trimToNull(note));
+        ordered.setNotTestedBy(performedBy);
+        ordered.setNotTestedAt(MicroCaseServiceImpl.now());
+        MicroAstRunAntibiotic updated = runAntibioticDAO.update(ordered);
+        String label = MessageUtil.getMessage("microbiology.ast.notTestedReason." + reason);
+        recordAgentActivity(isolate, run, antibioticId, MicroCaseActivityType.AST_AGENT_NOT_TESTED, performedBy,
+                MessageUtil.getMessage("microbiology.ast.notTested.note", new Object[] { isolate.getIsolateLabel(),
+                        agentName(antibioticId),
+                        ordered.getNotTestedNote() == null ? label : label + ", " + ordered.getNotTestedNote() }));
+        return updated;
+    }
+
+    private void clearNotTested(MicroAstRun run, MicroIsolate isolate, String antibioticId, String performedBy) {
+        runAntibioticDAO.getByRunIdAndAntibioticId(run.getId(), antibioticId)
+                .filter(ordered -> ordered.getNotTestedReason() != null).ifPresent(ordered -> {
+                    ordered.setNotTestedReason(null);
+                    ordered.setNotTestedNote(null);
+                    ordered.setNotTestedBy(null);
+                    ordered.setNotTestedAt(null);
+                    runAntibioticDAO.update(ordered);
+                    recordAgentActivity(isolate, run, antibioticId, MicroCaseActivityType.AST_AGENT_NOT_TESTED_CLEARED,
+                            performedBy, MessageUtil.getMessage("microbiology.ast.notTestedCleared.note",
+                                    new Object[] { isolate.getIsolateLabel(), agentName(antibioticId) }));
+                });
+    }
+
+    private String agentName(String antibioticId) {
+        return antibioticDAO.get(antibioticId).map(MicroAntibiotic::getDisplayName).orElse(antibioticId);
+    }
+
+    private void recordAgentActivity(MicroIsolate isolate, MicroAstRun run, String antibioticId,
+            MicroCaseActivityType type, String performedBy, String note) {
+        try {
+            recordActivity(isolate.getCaseId(), type, performedBy, note, JSON.writeValueAsString(
+                    Map.of("isolateId", isolate.getId(), "astRunId", run.getId(), "antibioticId", antibioticId)));
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
     private static void requireNotMarked(MicroAstReading reading) {
         if (reading.getEnteredInErrorAt() != null) {
             throw new MicroAstConflictException("AST_READING_ENTERED_IN_ERROR");
@@ -976,8 +1040,8 @@ public class MicroAstServiceImpl implements MicroAstService {
         }
         Set<String> enteredAntibioticIds = readingDAO.getByRunId(runId).stream().map(MicroAstReading::getAntibioticId)
                 .collect(Collectors.toSet());
-        if (ordered.stream().map(MicroAstRunAntibiotic::getAntibioticId)
-                .anyMatch(antibioticId -> !enteredAntibioticIds.contains(antibioticId))) {
+        if (ordered.stream().anyMatch(agent -> agent.getNotTestedReason() == null
+                && !enteredAntibioticIds.contains(agent.getAntibioticId()))) {
             throw new MicroAstConflictException("AST_ORDERED_RESULTS_INCOMPLETE");
         }
     }
@@ -1080,6 +1144,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         reading.setEntrySequence(readingDAO.getAllByRunId(reading.getAstRunId()).stream()
                 .mapToLong(MicroAstReading::getEntrySequence).max().orElse(0) + 1);
         readingDAO.insert(reading);
+        clearNotTested(run, isolate, reading.getAntibioticId(), performedBy);
         applyInterpretationRule(run, isolate, reading, performedBy);
         applyReportDefault(run, reading.getAntibioticId(), effectiveInterpretation(reading));
     }
