@@ -110,8 +110,19 @@ const ReferenceLabResults = () => {
     const raw = params.get("view");
     return VIEWS.includes(raw) ? raw : "outstanding";
   }, [location.search]);
+  const activeViewRef = useRef(activeView);
+  const referralsRequestIdRef = useRef(0);
+  const metricsRequestIdRef = useRef(0);
 
-  const [referrals, setReferrals] = useState([]);
+  const [referralData, setReferralData] = useState({
+    view: null,
+    rows: [],
+  });
+  const referrals = useMemo(
+    () => (referralData.view === activeView ? referralData.rows : []),
+    [referralData, activeView],
+  );
+  const loading = referralData.view !== activeView;
   const [metrics, setMetrics] = useState({
     outstanding: 0,
     returned: 0,
@@ -120,7 +131,6 @@ const ReferenceLabResults = () => {
     referralStuckThresholdDays: 7,
   });
   const [referenceLabs, setReferenceLabs] = useState([]);
-  const [loading, setLoading] = useState(true);
 
   const [filterRefLab, setFilterRefLab] = useState(null);
   const [filterDateFrom, setFilterDateFrom] = useState(null);
@@ -136,20 +146,45 @@ const ReferenceLabResults = () => {
     setExpandedRow((prev) => (prev === id ? null : id));
   }, []);
 
-  const refetchReferrals = useCallback(() => {
+  const loadReferrals = useCallback((view) => {
+    const targetView = view ?? activeViewRef.current;
+    const requestId = ++referralsRequestIdRef.current;
     getFromOpenElisServer(
-      `/rest/reference-lab-results/referrals?view=${activeView}`,
+      `/rest/reference-lab-results/referrals?view=${targetView}`,
       (response) => {
-        if (!componentMounted.current) return;
-        setReferrals(Array.isArray(response) ? response : []);
+        if (
+          !componentMounted.current ||
+          requestId !== referralsRequestIdRef.current ||
+          targetView !== activeViewRef.current
+        ) {
+          return;
+        }
+        setReferralData({
+          view: targetView,
+          rows: Array.isArray(response) ? response : [],
+        });
       },
     );
+  }, []);
+
+  const loadMetrics = useCallback(() => {
+    const requestId = ++metricsRequestIdRef.current;
     getFromOpenElisServer("/rest/reference-lab-results/metrics", (response) => {
-      if (componentMounted.current && response) {
-        setMetrics(response);
+      if (
+        !componentMounted.current ||
+        requestId !== metricsRequestIdRef.current ||
+        !response
+      ) {
+        return;
       }
+      setMetrics(response);
     });
-  }, [activeView]);
+  }, []);
+
+  const refetchReferrals = useCallback(() => {
+    loadReferrals(activeViewRef.current);
+    loadMetrics();
+  }, [loadReferrals, loadMetrics]);
 
   const acceptReferral = useCallback(
     (row) => {
@@ -157,6 +192,7 @@ const ReferenceLabResults = () => {
         `/rest/reference-lab-results/referrals/${row.id}/accept`,
         null,
         (status) => {
+          if (!componentMounted.current) return;
           if (status === 204 || status === 200) {
             addNotification({
               kind: "success",
@@ -223,23 +259,13 @@ const ReferenceLabResults = () => {
         }
       },
     );
-    getFromOpenElisServer("/rest/reference-lab-results/metrics", (response) => {
-      if (componentMounted.current && response) {
-        setMetrics(response);
-      }
-    });
-  }, []);
+    loadMetrics();
+  }, [loadMetrics]);
 
   useEffect(() => {
-    getFromOpenElisServer(
-      `/rest/reference-lab-results/referrals?view=${activeView}`,
-      (response) => {
-        if (!componentMounted.current) return;
-        setReferrals(Array.isArray(response) ? response : []);
-        setLoading(false);
-      },
-    );
-  }, [activeView]);
+    activeViewRef.current = activeView;
+    loadReferrals(activeView);
+  }, [activeView, loadReferrals]);
 
   const clearFilters = useCallback(() => {
     setFilterRefLab(null);
@@ -252,10 +278,11 @@ const ReferenceLabResults = () => {
   const switchView = useCallback(
     (next) => {
       if (next === activeView) return;
+      activeViewRef.current = next;
       const params = new URLSearchParams(location.search);
       params.set("view", next);
       history.push({ pathname: location.pathname, search: params.toString() });
-      setLoading(true);
+      setExpandedRow(null);
       clearFilters();
     },
     [activeView, history, location.pathname, location.search, clearFilters],
