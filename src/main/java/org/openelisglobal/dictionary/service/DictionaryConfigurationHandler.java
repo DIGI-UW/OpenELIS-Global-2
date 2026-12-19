@@ -2,9 +2,7 @@ package org.openelisglobal.dictionary.service;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
 import org.openelisglobal.common.log.LogEvent;
@@ -110,7 +108,7 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             throw new IllegalArgumentException("Dictionary configuration file " + fileName + " is empty");
         }
 
-        String[] headers = parseCsvLine(headerLine);
+        String[] headers = CsvParsingUtil.parseCsvLine(headerLine);
         validateHeaders(headers, fileName);
 
         int categoryIndex = findColumnIndex(headers, "category");
@@ -136,7 +134,7 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
                     continue;
                 }
 
-                String[] values = parseCsvLine(line);
+                String[] values = CsvParsingUtil.parseCsvLine(line);
                 LoadedRow<Dictionary> result;
                 try {
                     result = rowTransaction.run(() -> processCsvLine(values, categoryIndex, dictEntryIndex,
@@ -178,29 +176,6 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
             }
         }
         return localizationColumns;
-    }
-
-    private String[] parseCsvLine(String line) {
-        // Simple CSV parser that handles quoted fields
-        List<String> values = new ArrayList<>();
-        StringBuilder currentValue = new StringBuilder();
-        boolean inQuotes = false;
-
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-
-            if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                values.add(currentValue.toString().trim());
-                currentValue = new StringBuilder();
-            } else {
-                currentValue.append(c);
-            }
-        }
-        values.add(currentValue.toString().trim());
-
-        return values.toArray(new String[0]);
     }
 
     private void validateHeaders(String[] headers, String fileName) {

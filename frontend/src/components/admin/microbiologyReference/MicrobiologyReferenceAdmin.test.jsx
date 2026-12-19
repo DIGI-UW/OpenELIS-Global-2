@@ -218,6 +218,105 @@ describe("microbiology reference administration", () => {
     expect(await marker("Initial significance")).toBeNull();
   });
 
+  it("lets an organism stored with no WHONET code be saved without one", async () => {
+    const organism = (whonetCode) => ({
+      id: "organism",
+      displayName: "Citrobacter koseri",
+      whonetCode,
+      susceptibilityProtocol: "GENERAL",
+      active: true,
+    });
+    const marker = (dialog) =>
+      within(dialog)
+        .getAllByText("WHONET code")
+        .find((node) => node.closest("label"))
+        .closest("label")
+        .querySelector(".requiredlabel");
+    const open = async (whonetCode) => {
+      getReferencePage.mockResolvedValue({
+        rows: [organism(whonetCode)],
+        total: 1,
+      });
+      const view = renderPage(
+        <ReferenceDataPage
+          definition={REFERENCE_DEFINITIONS.organisms}
+          query={{ ...query, edit: "organism" }}
+          setQuery={vi.fn()}
+        />,
+      );
+      const dialog = await screen.findByRole("dialog");
+      return { view, dialog };
+    };
+    const save = (dialog) =>
+      within(dialog).getByRole("button", { name: messages["button.save"] });
+
+    const codeless = await open(null);
+    expect(marker(codeless.dialog)).toBeNull();
+    expect(save(codeless.dialog)).toBeEnabled();
+    codeless.view.unmount();
+
+    const coded = await open("cko");
+    expect(marker(coded.dialog)).not.toBeNull();
+    fireEvent.change(coded.dialog.querySelector("#microbiology-whonetCode"), {
+      target: { value: "" },
+    });
+    expect(save(coded.dialog)).toBeDisabled();
+  });
+
+  it("says why Save is off when a required field is cleared", async () => {
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "organism",
+          displayName: "Citrobacter koseri",
+          whonetCode: "cko",
+          susceptibilityProtocol: "GENERAL",
+          active: true,
+        },
+      ],
+      total: 1,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS.organisms}
+        query={{ ...query, edit: "organism" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const required = messages["error.field.required"];
+    expect(within(dialog).queryByText(required)).toBeNull();
+
+    fireEvent.change(dialog.querySelector("#microbiology-whonetCode"), {
+      target: { value: "" },
+    });
+
+    expect(
+      within(dialog).getByRole("button", { name: messages["button.save"] }),
+    ).toBeDisabled();
+    expect(within(dialog).getByText(required)).toBeInTheDocument();
+  });
+
+  it("says a required field is blank when the user tabs past it", async () => {
+    const user = userEvent.setup();
+    getReferencePage.mockResolvedValue({ rows: [], total: 0 });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS.organisms}
+        query={{ ...query, edit: "new" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const required = messages["error.field.required"];
+    expect(within(dialog).queryByText(required)).toBeNull();
+
+    await user.click(dialog.querySelector("#microbiology-displayName"));
+    await user.tab();
+
+    expect(within(dialog).getByText(required)).toBeInTheDocument();
+  });
+
   it("marks the antibiotic fields the server requires", async () => {
     getReferencePage.mockResolvedValue({ rows: [], total: 0 });
 
