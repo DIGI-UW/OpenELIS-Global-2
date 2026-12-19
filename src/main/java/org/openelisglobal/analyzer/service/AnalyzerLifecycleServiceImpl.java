@@ -1,5 +1,6 @@
 package org.openelisglobal.analyzer.service;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.PersistenceException;
 import java.util.ArrayList;
 import org.openelisglobal.analyzer.dao.AnalyzerMappingDAO;
@@ -21,16 +22,19 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
     private final AnalyzerActivationRecordService activationRecordService;
     private final AuditTrailService auditTrailService;
     private final BridgeAnalyzerConnectionClient bridgeClient;
+    private final BridgeProfileCatalogService profileCatalogService;
 
     public AnalyzerLifecycleServiceImpl(AnalyzerService analyzerService, AnalyzerMappingDAO mappingDAO,
             AnalyzerResultsService analyzerResultsService, AnalyzerActivationRecordService activationRecordService,
-            AuditTrailService auditTrailService, BridgeAnalyzerConnectionClient bridgeClient) {
+            AuditTrailService auditTrailService, BridgeAnalyzerConnectionClient bridgeClient,
+            BridgeProfileCatalogService profileCatalogService) {
         this.analyzerService = analyzerService;
         this.mappingDAO = mappingDAO;
         this.analyzerResultsService = analyzerResultsService;
         this.activationRecordService = activationRecordService;
         this.auditTrailService = auditTrailService;
         this.bridgeClient = bridgeClient;
+        this.profileCatalogService = profileCatalogService;
     }
 
     @Override
@@ -81,13 +85,25 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
                 "The analyzer has results or history; retire it instead");
     }
 
+    /**
+     * A failed local save or compensation can leave Bridge reception running, so
+     * retirement and deletion wait for the Bridge to confirm a stop. A connection
+     * the Bridge no longer holds (see {@link BridgeConnectionLoss}) receives
+     * nothing; any other failed read is passed on, so the caller says why.
+     */
     private void requireStoppedReception(Analyzer analyzer) {
         if (analyzer.getBridgeConnectionId() == null || analyzer.getBridgeConnectionId().isBlank()) {
             return;
         }
-        // A failed local save or compensation can leave Bridge reception running.
-        // Refuse retirement/deletion unless the authoritative runtime confirms a stop.
-        var connection = bridgeClient.getConnection(analyzer.getBridgeConnectionId());
+        ObjectNode connection;
+        try {
+            connection = bridgeClient.getConnection(analyzer.getBridgeConnectionId());
+        } catch (BridgeAnalyzerConnectionException failure) {
+            if (BridgeConnectionLoss.confirmed(failure, profileCatalogService)) {
+                return;
+            }
+            throw failure;
+        }
         if (connection == null || !"INACTIVE".equals(connection.path("actualRuntimeState").asText())) {
             throw new AnalyzerRequestException("analyzer.lifecycle.error.running",
                     "Deactivate the analyzer before retiring it");
