@@ -1482,9 +1482,18 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
    * @param {string} testName - The test name
    * @param {boolean} isPanel - Whether this is a panel
    * @param {number} sampleIndex - The sample index to assign to
+   * @param {{panel: {id: string, name: string, testIds: string},
+   *   tests: Array<{id: string, name: string}>}} [panelPlacement] - For a
+   *   panel, the panel and the member tests it runs on the sample's type. The
+   *   panel joins the sample's panels and its tests the sample's tests; a
+   *   panel id is never put among the tests, where it would order whichever
+   *   test shares that id.
    */
   const assignTestToSample = useCallback(
-    (testId, testName, isPanel, sampleIndex) => {
+    (testId, testName, isPanel, sampleIndex, panelPlacement) => {
+      if (isPanel && !panelPlacement) {
+        return;
+      }
       // Update test assignments
       setTestSampleAssignments((prev) => {
         const existing = prev[testId] || {
@@ -1508,7 +1517,22 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
       setSamplesState((prevSamples) => {
         const updated = [...prevSamples];
         const sample = updated[sampleIndex];
-        if (sample) {
+        if (sample && isPanel) {
+          const existingPanels = sample.panels || [];
+          const existingTests = sample.tests || [];
+          updated[sampleIndex] = {
+            ...sample,
+            panels: existingPanels.some((p) => p.id === panelPlacement.panel.id)
+              ? existingPanels
+              : [...existingPanels, panelPlacement.panel],
+            tests: [
+              ...existingTests,
+              ...panelPlacement.tests.filter(
+                (member) => !existingTests.some((t) => t.id === member.id),
+              ),
+            ],
+          };
+        } else if (sample) {
           const existingTests = sample.tests || [];
           if (!existingTests.some((t) => t.id === testId)) {
             updated[sampleIndex] = {

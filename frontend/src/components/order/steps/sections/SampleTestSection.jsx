@@ -501,6 +501,31 @@ const SampleTestSection = ({
     return "purple";
   };
 
+  /**
+   * A sample already saved on the order is kept by the server when a save
+   * leaves it out, so removing it here would only hide it until the next load.
+   */
+  const isSavedSample = (sample) => Boolean(sample?.sampleItemId);
+
+  const removeSampleLabel = (sample) =>
+    isSavedSample(sample)
+      ? intl.formatMessage({
+          id: "sample.remove.savedSample",
+          defaultMessage:
+            "This sample is saved on the order and cannot be removed here",
+        })
+      : intl.formatMessage({
+          id: "sample.remove.action",
+          defaultMessage: "Remove Sample",
+        });
+
+  /**
+   * A disabled control gets no hover, so its Carbon tooltip never shows; the
+   * browser's own title tooltip still tells the user why Remove is off.
+   */
+  const savedSampleTitle = (sample) =>
+    isSavedSample(sample) ? removeSampleLabel(sample) : undefined;
+
   const handleRemoveSample = (index) => {
     // Keep each surviving row's plan history when its array index shifts.
     const remaining = {};
@@ -1336,13 +1361,11 @@ const SampleTestSection = ({
                           kind="ghost"
                           size="sm"
                           hasIconOnly
-                          iconDescription={intl.formatMessage({
-                            id: "sample.remove.action",
-                            defaultMessage: "Remove Sample",
-                          })}
+                          iconDescription={removeSampleLabel(sample)}
                           renderIcon={TrashCan}
                           onClick={() => handleRemoveSample(sampleIndex)}
-                          disabled={isReadOnly}
+                          disabled={isReadOnly || isSavedSample(sample)}
+                          title={savedSampleTitle(sample)}
                         />
                       </td>
                     </tr>
@@ -1411,13 +1434,11 @@ const SampleTestSection = ({
                               kind="ghost"
                               size="sm"
                               hasIconOnly
-                              iconDescription={intl.formatMessage({
-                                id: "sample.remove.action",
-                                defaultMessage: "Remove Sample",
-                              })}
+                              iconDescription={removeSampleLabel(qcSample)}
                               renderIcon={TrashCan}
                               onClick={() => handleRemoveSample(qcIndex)}
-                              disabled={isReadOnly}
+                              disabled={isReadOnly || isSavedSample(qcSample)}
+                              title={savedSampleTitle(qcSample)}
                             />
                           </td>
                         </tr>
@@ -1626,7 +1647,8 @@ const SampleTestSection = ({
               )}
               <Link
                 onClick={() => handleRemoveSample(sampleIndex)}
-                disabled={isReadOnly}
+                disabled={isReadOnly || isSavedSample(sample)}
+                title={savedSampleTitle(sample)}
               >
                 {workflowType === "vector" ? (
                   <FormattedMessage
