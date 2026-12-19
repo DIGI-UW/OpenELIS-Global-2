@@ -56,6 +56,8 @@ public class MicroPatientReportServiceTest {
     private TestResultComponentService components;
     @Mock
     private MicrobiologyCaseAccessService access;
+    @Mock
+    private org.openelisglobal.microbiology.dao.MicroCaseAmendmentDAO amendments;
     @InjectMocks
     private MicroPatientReportService service;
 
@@ -75,6 +77,7 @@ public class MicroPatientReportServiceTest {
     public void setup() {
         MockitoAnnotations.initMocks(this);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "components", components);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "amendments", amendments);
     }
 
     @Test
