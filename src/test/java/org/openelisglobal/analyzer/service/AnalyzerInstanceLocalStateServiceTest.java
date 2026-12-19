@@ -272,6 +272,24 @@ public class AnalyzerInstanceLocalStateServiceTest {
     }
 
     @Test
+    public void aRetiredAnalyzerWhoseTypeWasResetTakesANewTypeAndStaysRetired() {
+        Analyzer retired = analyzer("42");
+        retired.setStatus(Analyzer.AnalyzerStatus.RETIRED);
+        retired.setBridgeConnectionId("bridge-connection-42");
+        retired.setLastActivatedDate(new java.sql.Timestamp(1L));
+        when(analyzerService.getWithMapping("42")).thenReturn(Optional.of(retired));
+        when(mappingService.assignProfile(any(Analyzer.class), eq("fixture.synthetic-connection"), eq(3), eq("17")))
+                .thenReturn(new AnalyzerMappingSnapshot(pinnedMapping(), List.of(), List.of()));
+
+        AnalyzerInstanceState result = service.update("42", request, "17");
+
+        assertEquals("fixture.synthetic-connection", result.profileId());
+        assertEquals(3, result.profileRevision());
+        assertEquals("the Bridge connection is kept", "bridge-connection-42", result.bridgeConnectionId());
+        assertEquals("it returns to service only through Restore", Analyzer.AnalyzerStatus.RETIRED, result.status());
+    }
+
+    @Test
     public void cannotAssignAProfileToAPreviouslyActivatedUnboundAnalyzer() {
         Analyzer analyzer = analyzer("42");
         analyzer.setLastActivatedDate(new java.sql.Timestamp(1L));

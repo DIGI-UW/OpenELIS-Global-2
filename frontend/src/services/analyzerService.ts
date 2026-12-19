@@ -183,6 +183,9 @@ export interface AnalyzerMappingComponentOption {
   id: string;
   code?: string | null;
   label?: string | null;
+  primary?: boolean;
+  resultType?: string | null;
+  unit?: string | null;
 }
 
 export type AnalyzerMappingOrigin = "DEFAULT" | "OVERRIDE";
@@ -218,6 +221,12 @@ export interface AnalyzerTypeMappingTestRow {
   componentCode?: string | null;
   /** The component code the profile declares for the main record's call. */
   callComponentCode?: string | null;
+  receivedValues?: Array<{
+    rawValue: string | null;
+    kind: "NUMBER" | "TEXT" | "NO_VALUE";
+    value: string | null;
+    unit: string | null;
+  }>;
   selectedTest?: AnalyzerMappingTestOption | null;
   suggestedTest?: AnalyzerMappingTestOption | null;
   unresolvedReason?: AnalyzerUnresolvedReason | null;

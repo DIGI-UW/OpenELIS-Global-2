@@ -559,14 +559,18 @@ const AnalyzerConnectionSetup = ({
       ))}
     </ul>
   );
+  const connectionLost =
+    !candidate?.connection &&
+    candidate?.connectionErrorKey === "analyzer.bridge.connection.notFound";
   const profileReset = (
     <>
       {onProfileReset &&
-        (candidate?.connection?.readiness?.blockers || []).some(
-          (blocker) =>
-            blocker.messageKey ===
-            "analyzer.connection.readiness.profileUnavailable",
-        ) && (
+        (connectionLost ||
+          (candidate?.connection?.readiness?.blockers || []).some(
+            (blocker) =>
+              blocker.messageKey ===
+              "analyzer.connection.readiness.profileUnavailable",
+          )) && (
           <Button
             type="button"
             kind="tertiary"
@@ -590,12 +594,22 @@ const AnalyzerConnectionSetup = ({
 
   if (!candidate?.id || !candidate?.connection) {
     return (
-      <InlineNotification
-        kind="error"
-        lowContrast
-        hideCloseButton
-        title={intl.formatMessage({ id: "analyzer.setup.connect.loadError" })}
-      />
+      <div className="analyzer-setup__connect">
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: "analyzer.setup.connect.loadError" })}
+          subtitle={
+            connectionLost
+              ? intl.formatMessage({
+                  id: "analyzer.setup.connect.connectionLost",
+                })
+              : undefined
+          }
+        />
+        {candidate?.id && profileReset}
+      </div>
     );
   }
 

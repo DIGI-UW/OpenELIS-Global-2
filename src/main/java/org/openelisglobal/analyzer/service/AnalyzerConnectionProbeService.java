@@ -97,6 +97,7 @@ public class AnalyzerConnectionProbeService {
             case "analyzer.bridge.connection.notConfigured" -> "analyzer.testConnection.bridge.notConfigured";
             case "analyzer.bridge.connection.unreachable" -> "analyzer.testConnection.bridge.unreachable";
             case "analyzer.bridge.connection.httpStatus" -> "analyzer.testConnection.bridge.httpStatus";
+            case "analyzer.bridge.connection.notFound" -> exception.messageKey();
             default -> "analyzer.testConnection.bridge.invalidEvidence";
             };
             throw new AnalyzerConnectionProbeException(messageKey, exception.messageArgs(), exception);

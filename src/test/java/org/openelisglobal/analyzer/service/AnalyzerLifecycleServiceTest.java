@@ -43,13 +43,15 @@ public class AnalyzerLifecycleServiceTest {
     private AuditTrailService auditTrailService;
     @Mock
     private BridgeAnalyzerConnectionClient bridgeClient;
+    @Mock
+    private BridgeProfileCatalogService profileCatalogService;
 
     private AnalyzerLifecycleService service;
 
     @Before
     public void setUp() {
         service = new AnalyzerLifecycleServiceImpl(analyzerService, mappingDAO, analyzerResultsService,
-                activationRecordService, auditTrailService, bridgeClient);
+                activationRecordService, auditTrailService, bridgeClient, profileCatalogService);
     }
 
     @Test
@@ -89,6 +91,64 @@ public class AnalyzerLifecycleServiceTest {
                 .createObjectNode().put("actualRuntimeState", "INACTIVE"));
         service.retire("42", "17");
         verify(analyzerService).update(any());
+    }
+
+    @Test
+    public void anAnalyzerWhoseConnectionTheBridgeNoLongerHasCanBeRetired() {
+        Analyzer setup = analyzer(Analyzer.AnalyzerStatus.SETUP);
+        setup.setBridgeConnectionId("conn-42");
+        given(setup);
+        when(bridgeClient.getConnection("conn-42"))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound"));
+
+        service.retire("42", "17");
+
+        ArgumentCaptor<Analyzer> saved = ArgumentCaptor.forClass(Analyzer.class);
+        verify(analyzerService).update(saved.capture());
+        assertEquals(Analyzer.AnalyzerStatus.RETIRED, saved.getValue().getStatus());
+        verify(profileCatalogService).getCatalog();
+    }
+
+    @Test
+    public void missingConnectionIsConfirmedOnTheOwningBridge() {
+        Analyzer setup = analyzer(Analyzer.AnalyzerStatus.SETUP);
+        setup.setBridgeId("9");
+        setup.setBridgeConnectionId("conn-42");
+        given(setup);
+        var remote = org.mockito.Mockito.mock(BridgeAnalyzerConnectionClient.class);
+        var catalog = org.mockito.Mockito.mock(BridgeProfileCatalogService.class);
+        when(bridgeClient.remote("9")).thenReturn(remote);
+        when(profileCatalogService.remote("9")).thenReturn(catalog);
+        when(remote.getConnection("conn-42"))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound"));
+
+        service.retire("42", "17");
+
+        verify(catalog).getCatalog();
+        verify(profileCatalogService, never()).getCatalog();
+        verify(bridgeClient, never()).getConnection(any());
+        verify(analyzerService).update(any());
+    }
+
+    @Test
+    public void aConnectionTheBridgeCannotReadDoesNotCountAsStopped() {
+        Analyzer setup = analyzer(Analyzer.AnalyzerStatus.SETUP);
+        setup.setBridgeConnectionId("conn-42");
+        given(setup);
+        when(bridgeClient.getConnection("conn-42"))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.unreachable"));
+        assertEquals("analyzer.bridge.connection.unreachable",
+                assertThrows(BridgeAnalyzerConnectionException.class, () -> service.retire("42", "17")).messageKey());
+
+        doThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound")).when(bridgeClient)
+                .getConnection("conn-42");
+        when(profileCatalogService.getCatalog()).thenThrow(new BridgeProfileCatalogException("Bridge is down"));
+        assertEquals("a 404 from an address that is not the Bridge proves nothing",
+                "analyzer.bridge.connection.notFound",
+                assertThrows(BridgeAnalyzerConnectionException.class, () -> service.delete("42", "17")).messageKey());
+
+        verify(analyzerService, never()).update(any());
+        verify(mappingDAO, never()).deleteAnalyzerWithItsMappings(any());
     }
 
     @Test
