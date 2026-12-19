@@ -261,6 +261,22 @@ describe("AnalyzerTypeMappingEditor adopting a newer revision", () => {
   });
 
   it("lets the operator take either side when a revision moves only the call to another component", async () => {
+    getAnalyzerMappingComponents.mockImplementation((testId, callback) =>
+      callback(
+        testId === fastingGlucose.id
+          ? [
+              {
+                id: "glucose",
+                label: "Glucose",
+                resultType: "N",
+                primary: true,
+              },
+              { id: "call-old", label: "Old call", resultType: "D" },
+              { id: "call-new", label: "New call", resultType: "D" },
+            ]
+          : [],
+      ),
+    );
     const onComponent = (code, testId, callComponentId) => {
       const base = decision(code, testId);
       return { ...base, test: { ...base.test, callComponentId } };

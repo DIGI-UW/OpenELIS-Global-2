@@ -172,7 +172,7 @@ test.describe("Modify User: lab unit roles", () => {
     await page.locator('[data-cy="saveButton"]').click();
     await saved;
     await expect(
-      page.getByText("User information updated successfully."),
+      page.getByText(`User updated. Login name: ${user.loginName}`),
     ).toBeVisible();
 
     const stored = await readGrants(page, user.combinedId);
