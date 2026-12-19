@@ -55,6 +55,10 @@ import {
 import { useMacroLibraryQuery } from "./useMacroLibraryQuery";
 import "./textMacroAdmin.scss";
 
+const ERROR_MESSAGE_KEYS = {
+  MACRO_CODE_EXISTS: "textMacro.error.codeExistsInCategory",
+};
+
 const MacroLibraryPage = () => {
   const intl = useIntl();
   const { query, setQuery, pathname } = useMacroLibraryQuery();
@@ -70,7 +74,9 @@ const MacroLibraryPage = () => {
   const [editorError, setEditorError] = useState(null);
   const [sharedCodeNotice, setSharedCodeNotice] = useState(null);
   const requestMessage = (requestError) => {
-    const key = `textMacro.error.${requestError.error}`;
+    const key =
+      ERROR_MESSAGE_KEYS[requestError.error] ??
+      `textMacro.error.${requestError.error}`;
     return intl.formatMessage({
       id: intl.messages[key] ? key : "textMacro.error.save",
     });

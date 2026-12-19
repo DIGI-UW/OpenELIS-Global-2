@@ -416,6 +416,42 @@ describe("MacroTextArea", () => {
       expect(field).toHaveValue("Seen .gpc ");
     });
 
+    const nextFrame = () =>
+      act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+
+    it("keeps the caret after text typed on while the phrases load", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc abc");
+      expect(field).toHaveValue("Seen .gpcabc");
+
+      await act(async () => settle().resolve(macros));
+      await nextFrame();
+      await user.keyboard("XYZ");
+
+      expect(field).toHaveValue("Seen Gram-positive cocci abcXYZ");
+    });
+
+    it("keeps the caret after text typed on when no phrase uses the code", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .zz abc");
+
+      await act(async () => settle().resolve(macros));
+      await nextFrame();
+      await user.keyboard("XYZ");
+
+      expect(field).toHaveValue("Seen .zz abcXYZ");
+    });
+
     it("types the held space when the phrases cannot load", async () => {
       const settle = deferredLoad();
       const user = userEvent.setup();

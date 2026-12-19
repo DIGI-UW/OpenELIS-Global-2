@@ -554,8 +554,13 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const rowStatesRef = useRef(rowStates);
   rowStatesRef.current = rowStates;
 
+  /**
+   * Puts loaded rows on the page. With savedRowKey given, every row still
+   * offering Save keeps its edits and drafts, except the row that save just
+   * stored, which takes the server's; null keeps every such row.
+   */
   const applyLoadedRows = useCallback(
-    (results: WorklistResponse | undefined, savedRowKey?: string) => {
+    (results: WorklistResponse | undefined, savedRowKey?: string | null) => {
       const keepUnsaved = savedRowKey !== undefined;
       // A worklist that failed to load and a worklist with nothing in it look
       // the same once the rows are empty, and the page said nothing either
@@ -696,7 +701,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     (
       labNumberOverride?: string,
       patientOverride?: PatientRecord | null,
-      savedRowKey?: string,
+      savedRowKey?: string | null,
     ) => {
       setLoading(true);
       const params = new URLSearchParams();
@@ -1309,6 +1314,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       response: SaveResponse | undefined,
       savedInterpretation?: string,
       quiet = false,
+      changedOnTheWay = false,
     ): SaveOutcome => {
       const key = worklistRowKey(target);
       if (response && response.status === 409 && response.waitingRun) {
@@ -1406,6 +1412,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         ...current,
         [key]: nextRowState(current[key] || "EDITING", {
           type: "SAVE_SUCCEEDED",
+          changedSince: changedOnTheWay,
         }),
       }));
       // the version token is per ANALYSIS — refresh it on every component row
@@ -1469,7 +1476,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             if (typeof response.rawResultValue === "string") {
               updated.rawResultValue = response.rawResultValue;
             }
-            if (typeof response.resultValue === "string") {
+            if (typeof response.resultValue === "string" && !changedOnTheWay) {
               updated.resultValue = response.resultValue;
             }
           }
@@ -1489,9 +1496,11 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         delete next[key];
         return next;
       });
-      setEditingAnalysisId((current) =>
-        current === target.analysisId ? null : current,
-      );
+      if (!changedOnTheWay) {
+        setEditingAnalysisId((current) =>
+          current === target.analysisId ? null : current,
+        );
+      }
       const triggered = [
         ...(response.reflex || []),
         ...(response.calculated || []),
@@ -1519,12 +1528,43 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       // so the rows are re-read when — and only when — some were generated,
       // keeping every other row's unsaved edit rather than discarding it.
       if (triggered.length) {
-        loadWorklist(undefined, undefined, key);
+        loadWorklist(undefined, undefined, changedOnTheWay ? null : key);
       }
       return outcome;
     },
     [addNotification, intl, setNotificationVisible, loadWorklist],
   );
+
+  const latestRow = (key: string) =>
+    rowsRef.current.find((candidate) => worklistRowKey(candidate) === key);
+
+  const stillUnsaved = (key: string) =>
+    showSave(rowStatesRef.current[key] || "EMPTY");
+
+  /**
+   * A row and its drafts as they stand, leaving out what a save of another
+   * part of the same analysis updates (its version, status, notes and
+   * referral), so only the user's own edits count as a change.
+   */
+  const editsOf = (key: string, row: WorklistRow) => {
+    const {
+      analysisLastupdated: _version,
+      analysisStatusId: _status,
+      analysisNotes: _notes,
+      referredOut: _referred,
+      ...edited
+    } = row;
+    const drafts = draftsRef.current;
+    return JSON.stringify([
+      edited,
+      drafts.noteDrafts[key] ?? null,
+      drafts.dilutionDrafts[key] ?? null,
+      drafts.referralDrafts[key] ?? null,
+      drafts.referenceLabReportDates[key] ?? null,
+      drafts.rejectDrafts[key] ?? null,
+      drafts.interpretationDrafts[key] ?? null,
+    ]);
+  };
 
   /**
    * A referral the user opened rides the save only when it names the reference
@@ -1589,6 +1629,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         return;
       }
       const sent = draftsRef.current;
+      const sentEdits = editsOf(key, row);
       // R2 (FR-J1/J2): the dual-axis note — visibility chosen, context auto-set
       // from the edit-state machine (Modification when editing a saved result)
       const noteDraft = sent.noteDrafts[key];
@@ -1706,11 +1747,15 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             });
             return;
           }
+          const current = latestRow(key);
+          const changedOnTheWay =
+            current !== undefined && editsOf(key, current) !== sentEdits;
           const outcome = handleSaveResponse(
             row,
             response,
             interpretation,
             Boolean(onOutcome),
+            changedOnTheWay,
           );
           if (!requestFailed(response)) {
             // Only what this save sent is cleared: a draft changed while it was
@@ -1880,37 +1925,6 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     },
     [acknowledgedFor, saveRow],
   );
-
-  const latestRow = (key: string) =>
-    rowsRef.current.find((candidate) => worklistRowKey(candidate) === key);
-
-  const stillUnsaved = (key: string) =>
-    showSave(rowStatesRef.current[key] || "EMPTY");
-
-  /**
-   * A row and its drafts as they stand, leaving out what a save of another
-   * part of the same analysis updates (its version, status, notes and
-   * referral), so only the user's own edits count as a change.
-   */
-  const editsOf = (key: string, row: WorklistRow) => {
-    const {
-      analysisLastupdated: _version,
-      analysisStatusId: _status,
-      analysisNotes: _notes,
-      referredOut: _referred,
-      ...edited
-    } = row;
-    const drafts = draftsRef.current;
-    return JSON.stringify([
-      edited,
-      drafts.noteDrafts[key] ?? null,
-      drafts.dilutionDrafts[key] ?? null,
-      drafts.referralDrafts[key] ?? null,
-      drafts.referenceLabReportDates[key] ?? null,
-      drafts.rejectDrafts[key] ?? null,
-      drafts.interpretationDrafts[key] ?? null,
-    ]);
-  };
 
   /**
    * Ends a Save all run: each row it left unsaved shows why, and one summary

@@ -32,6 +32,18 @@ const groupByCategory = (items) => {
 const sameCode = (macro, code) =>
   macro.code.toLowerCase() === code.toLowerCase();
 
+/**
+ * The caret after a held code is expanded or its Space typed. A caret the user
+ * typed on past the code keeps its place in the text after it, a caret moved
+ * before the code stays put, and any other caret goes to the end of the edit.
+ */
+const caretAfterHeldEdit = (typedOn, heldToken, editCaret, delta) => {
+  if (typedOn == null) return editCaret;
+  if (typedOn > heldToken.end) return typedOn + delta;
+  if (typedOn < heldToken.start) return typedOn;
+  return editCaret;
+};
+
 const MacroTextArea = forwardRef(
   (
     { context, value = "", onChange, onKeyDown, helperText, ...textAreaProps },
@@ -126,7 +138,12 @@ const MacroTextArea = forwardRef(
       onChange({ target: { value: nextValue } });
     };
 
-    const replaceToken = (macro, suffix = "", replacementToken = token) => {
+    const replaceToken = (
+      macro,
+      suffix = "",
+      replacementToken = token,
+      caretFor = (expansion) => expansion.caret,
+    ) => {
       if (!replacementToken) return false;
       const expansion = expandMacroToken(
         value,
@@ -148,6 +165,7 @@ const MacroTextArea = forwardRef(
         );
         return false;
       }
+      const caret = caretFor(expansion);
       emitValue(expansion.value);
       setOpen(false);
       setSharedCode(null);
@@ -159,7 +177,7 @@ const MacroTextArea = forwardRef(
       );
       requestAnimationFrame(() => {
         inputRef.current?.focus();
-        inputRef.current?.setSelectionRange(expansion.caret, expansion.caret);
+        inputRef.current?.setSelectionRange(caret, caret);
       });
       return true;
     };
@@ -176,7 +194,7 @@ const MacroTextArea = forwardRef(
       onChange(event);
     };
 
-    const expandExactCode = (currentToken, key) => {
+    const expandExactCode = (currentToken, key, caretFor) => {
       const exact = currentToken
         ? macros.filter((macro) => sameCode(macro, currentToken.token))
         : [];
@@ -194,7 +212,7 @@ const MacroTextArea = forwardRef(
       }
       return (
         exact.length === 1 &&
-        replaceToken(exact[0], key === " " ? " " : "", currentToken)
+        replaceToken(exact[0], key === " " ? " " : "", currentToken, caretFor)
       );
     };
 
@@ -206,11 +224,25 @@ const MacroTextArea = forwardRef(
       if (value.slice(heldToken.start, heldToken.end) !== heldToken.token) {
         return;
       }
-      if (expandExactCode(heldToken, key) || key !== " ") return;
-      const caret = heldToken.end + 1;
-      emitValue(
-        `${value.slice(0, heldToken.end)} ${value.slice(heldToken.end)}`,
-      );
+      const typedOn = inputRef.current?.selectionStart;
+      const keepCaret = (editCaret, nextValue) =>
+        caretAfterHeldEdit(
+          typedOn,
+          heldToken,
+          editCaret,
+          nextValue.length - value.length,
+        );
+      if (
+        expandExactCode(heldToken, key, (expansion) =>
+          keepCaret(expansion.caret, expansion.value),
+        ) ||
+        key !== " "
+      ) {
+        return;
+      }
+      const nextValue = `${value.slice(0, heldToken.end)} ${value.slice(heldToken.end)}`;
+      const caret = keepCaret(heldToken.end + 1, nextValue);
+      emitValue(nextValue);
       requestAnimationFrame(() => {
         inputRef.current?.setSelectionRange(caret, caret);
       });

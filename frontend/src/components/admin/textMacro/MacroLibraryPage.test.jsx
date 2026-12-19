@@ -326,6 +326,38 @@ describe("MacroLibraryPage", () => {
     expect(window.location.search).toContain("edit=new");
   });
 
+  it("says a taken code is taken in the phrase's category", async () => {
+    const user = userEvent.setup();
+    saveAdminMacro.mockRejectedValue({
+      status: 409,
+      error: "MACRO_CODE_EXISTS",
+      message: "Macro code already exists in this category: .help",
+    });
+    renderPage("/admin/MacroLibrary?edit=new");
+
+    const dialog = await screen.findByRole("dialog", { name: "Add phrase" });
+    await user.type(within(dialog).getByLabelText("Shortcut code"), ".help");
+    await user.selectOptions(
+      within(dialog).getByLabelText("Category"),
+      "CLINICAL",
+    );
+    await user.type(within(dialog).getByLabelText("Phrase text"), "Help text");
+    await user.click(within(dialog).getByLabelText("Clinical history"));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save phrase" }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        "This code is already used in this category.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Shortcut code")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
   it("lists the codes a local removal deletes before it runs", async () => {
     const user = userEvent.setup();
     bulkAdminMacros.mockResolvedValue({

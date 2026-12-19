@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,6 +21,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.audittrail.valueholder.History;
 import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.referencetables.service.ReferenceTablesService;
+import org.openelisglobal.textmacro.dao.TextMacroDAO;
 import org.openelisglobal.textmacro.form.TextMacroAdminForm;
 import org.openelisglobal.textmacro.form.TextMacroAdminQueryForm;
 import org.openelisglobal.textmacro.form.TextMacroBulkRequestForm;
@@ -29,6 +32,8 @@ import org.openelisglobal.textmacro.service.TextMacroConflictException;
 import org.openelisglobal.textmacro.service.TextMacroRequestException;
 import org.openelisglobal.textmacro.service.TextMacroService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -163,6 +168,40 @@ public class TextMacroServiceIntegrationTest extends BaseWebContextSensitiveTest
                 request(("D" + suffix).toUpperCase(), "Second", "CULTURE", Set.of("MICROBIOLOGY_CASE_NOTE"), true),
                 TEST_SYS_USER_ID));
         assertEquals("Macro code is already in use", duplicate.getMessage());
+    }
+
+    /**
+     * Two saves of the same code and category sent together both pass the code
+     * check before either inserts. The one that loses at the unique constraint is
+     * refused as a taken code, as if it had come second.
+     */
+    @Test
+    public void aSaveThatLosesTheRaceForItsCodeIsRefusedAsATakenCode() throws Exception {
+        String suffix = uniqueSuffix();
+        String code = ".race" + suffix;
+        service.save(null, request(code, "First " + suffix, "RESULT_NOTES", Set.of(), true), TEST_SYS_USER_ID);
+
+        Object target = AopTestUtils.getUltimateTargetObject(service);
+        TextMacroDAO dao = (TextMacroDAO) ReflectionTestUtils.getField(target, "macroDAO");
+        TextMacroDAO checkMissesTheOtherSave = (TextMacroDAO) Proxy.newProxyInstance(
+                TextMacroDAO.class.getClassLoader(), new Class<?>[] { TextMacroDAO.class }, (proxy, method, args) -> {
+                    if ("findByCode".equals(method.getName())) {
+                        return List.of();
+                    }
+                    try {
+                        return method.invoke(dao, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        ReflectionTestUtils.setField(target, "macroDAO", checkMissesTheOtherSave);
+        try {
+            TextMacroConflictException lost = assertThrows(TextMacroConflictException.class, () -> service.save(null,
+                    request(code, "Second " + suffix, "RESULT_NOTES", Set.of(), true), TEST_SYS_USER_ID));
+            assertEquals("Macro code is already in use", lost.getMessage());
+        } finally {
+            ReflectionTestUtils.setField(target, "macroDAO", dao);
+        }
     }
 
     @Test

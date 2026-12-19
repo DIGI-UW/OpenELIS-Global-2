@@ -11,6 +11,8 @@
     <dropUniqueConstraint schemaName="clinlims" tableName="text_macro" constraintName="uq_text_macro_code"/>
     <addUniqueConstraint schemaName="clinlims" tableName="text_macro" columnNames="code,category"
       constraintName="uq_text_macro_code_category"/>
+    <!-- The rollback restores a code unique across categories, so it fails while two categories share a
+         code (Key (code)=... is duplicated): rename or delete one phrase of each shared code first. -->
     <rollback>
       <dropUniqueConstraint schemaName="clinlims" tableName="text_macro" constraintName="uq_text_macro_code_category"/>
       <addUniqueConstraint schemaName="clinlims" tableName="text_macro" columnNames="code"
