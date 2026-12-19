@@ -89,11 +89,13 @@ public class ControllerSetup extends ResponseEntityExceptionHandler {
     /**
      * Keeps argument validation failures on 400: handleRuntimeException would
      * otherwise claim them, since IllegalArgumentException is a RuntimeException.
-     * Debug-level, because bad client input is a client error, not a server crash.
+     * Logged as a warning without a stack trace: bad client input is not a server
+     * crash, but the same exception thrown by server code (a query parameter of the
+     * wrong type, for example) must still show up in the log.
      */
     @ExceptionHandler(value = { IllegalArgumentException.class })
     protected ResponseEntity<Object> handleIllegalArgumentException(IllegalArgumentException ex, WebRequest request) {
-        LogEvent.logDebug(this.getClass().getName(), "handleIllegalArgumentException", ex.getMessage());
+        LogEvent.logWarn(this.getClass().getName(), "handleIllegalArgumentException", ex.getMessage());
         Map<String, Object> body = buildGenericErrorBody(HttpStatus.BAD_REQUEST);
         body.put("message", ex.getMessage());
         return new ResponseEntity<>(body, new HttpHeaders(), HttpStatus.BAD_REQUEST);
