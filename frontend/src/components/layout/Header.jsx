@@ -359,9 +359,18 @@ function OEHeader({
                   </HeaderGlobalAction>
                   <HeaderGlobalAction
                     id="notification-Icon"
-                    aria-label={intl.formatMessage({
-                      id: "header.icon.notifications",
-                    })}
+                    // The visible unread count is part of the name, so assistive
+                    // technology announces what a sighted user sees (OGC-1782).
+                    aria-label={
+                      unReadNotifications?.length > 0
+                        ? intl.formatMessage(
+                            { id: "header.icon.notifications.unread" },
+                            { count: unReadNotifications.length },
+                          )
+                        : intl.formatMessage({
+                            id: "header.icon.notifications",
+                          })
+                    }
                     onClick={() =>
                       handlePanelToggle(
                         notificationsOpen ? "" : "notifications",
