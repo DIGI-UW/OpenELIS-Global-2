@@ -50,10 +50,36 @@ const NO_PATIENT_RANGE_REASON = "result.rangeNotApplied.noPatient";
 
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
 
+/**
+ * A multi-select answer comes as a JSON object of comma-separated choices per
+ * group; the server sends "{}" for a row with nothing chosen.
+ */
+const hasSelection = (value) => {
+  if (!hasText(value)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(value);
+    return parsed !== null && typeof parsed === "object"
+      ? Object.values(parsed).some((group) => hasText(String(group ?? "")))
+      : hasText(String(parsed));
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * The signals a row carries. In range and abnormal judge the row's value, so a
+ * row with no value yet (a test referred out, waiting for the reference
+ * laboratory) is neither: the server reports such a value as not normal, which
+ * read as "Abnormal" on a result nobody had entered (OGC-1750).
+ */
 export function deriveSignals(row) {
   const source = row || {};
   const rangeNotApplied = hasText(source.rangeNotAppliedReason);
   const rangeKnown = !rangeNotApplied && hasText(source.normalRange);
+  const answered =
+    hasText(source.result) || hasSelection(source.multiSelectResultValues);
   const qcStatus =
     source.qcStatus === QC_PASS
       ? QC_PASS
@@ -69,8 +95,8 @@ export function deriveSignals(row) {
     critical: isTrue(source.critical),
     rangeNotApplied,
     rangeKnown,
-    inRange: rangeKnown && source.normal === true,
-    abnormal: rangeKnown && source.normal === false,
+    inRange: rangeKnown && answered && source.normal === true,
+    abnormal: rangeKnown && answered && source.normal === false,
   };
 }
 
@@ -380,9 +406,21 @@ export function bulkSuccessMessages(response) {
   return messages;
 }
 
+export function lockedCaseMessageKey(response) {
+  // i18n-keys: label.validation.review.error.*
+  return response?.error === "MICROBIOLOGY_CASE_LOCKED" &&
+    ["FINAL_CASE_LOCKED", "TERMINAL_CASE_LOCKED"].includes(response.message)
+    ? `label.validation.review.error.${response.message}`
+    : null;
+}
+
 /** i18n key describing why a bulk release did nothing (or failed). */
 export function bulkOutcomeKey(response) {
   const code = response && response.error;
+  const locked = lockedCaseMessageKey(response);
+  if (locked) {
+    return locked;
+  }
   if (code === "bulkReleaseDisabled" || code === "qcAcknowledgmentRequired") {
     return `label.validation.bulk.error.${code}`;
   }

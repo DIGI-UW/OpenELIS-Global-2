@@ -1,5 +1,5 @@
 import { useLabTimestamp } from "./MicrobiologyTime";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Button,
@@ -19,6 +19,8 @@ import {
   Tile,
 } from "@carbon/react";
 import CaseReleaseActions from "./CaseReleaseActions";
+import UserSessionDetailsContext from "../../UserSessionDetailsContext";
+import { hasRole, Roles } from "../utils/Utils";
 
 export function MicrobiologyReportBlock({ report }) {
   const intl = useIntl(),
@@ -32,9 +34,11 @@ export function MicrobiologyReportBlock({ report }) {
       )
       .map((note, index) => (
         <p key={index}>
-          {note.fromRule
-            ? `${note.text} · ${t("fromRule")}`
-            : `${note.text} · ${note.author} · ${labTimestamp(note.at)}`}
+          {type === "AST"
+            ? note.text
+            : note.fromRule
+              ? `${note.text} · ${t("fromRule")}`
+              : `${note.text} · ${note.author} · ${labTimestamp(note.at)}`}
         </p>
       ));
   const testRows = (tests) =>
@@ -85,58 +89,75 @@ export function MicrobiologyReportBlock({ report }) {
         {report.classification !== "NOT_APPLICABLE" && (
           <p>{t(`classification.${report.classification}`)}</p>
         )}
-        {report.isolates.map((isolate) => (
-          <React.Fragment key={isolate.id}>
-            {isolate.tested > 0 && (
-              <p>
-                {intl.formatMessage(
-                  { id: "microbiology.m6.reportedOfTested" },
-                  {
-                    reported: isolate.susceptibilities.length,
-                    tested: isolate.tested,
-                  },
-                )}
-              </p>
-            )}
-            <TableContainer title={`${isolate.label}: ${isolate.organism}`}>
-              <Table tabIndex={0} aria-label={`${isolate.label} ${t("ast")}`}>
-                <TableHead>
-                  <TableRow>
-                    {["agent", "raw", "interpretation", "breakpoint"].map(
-                      (key) => (
-                        <TableHeader key={key}>{t(key)}</TableHeader>
-                      ),
-                    )}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {isolate.susceptibilities.map((row) => (
-                    <TableRow key={row.antibioticId}>
-                      <TableCell>
-                        {row.agent}
-                        {notesFor("DRUG", row.readingId)}
-                      </TableCell>
-                      <TableCell>
-                        {row.raw} {row.units}
-                      </TableCell>
-                      <TableCell>
-                        {t(`interpretation.${row.interpretation}`)}
-                        {row.manualInterpretation && " †"}
-                      </TableCell>
-                      <TableCell>
-                        {!row.manualInterpretation &&
-                          `${row.standard} ${row.version}`}
-                        {row.clinicalContext && (
-                          <p>{t(`clinicalContext.${row.clinicalContext}`)}</p>
+        {report.isolates.map((isolate) => {
+          const reportedOfTested =
+            isolate.tested > 0 &&
+            intl.formatMessage(
+              { id: "microbiology.m6.reportedOfTested" },
+              {
+                reported: isolate.susceptibilities.length,
+                tested: isolate.tested,
+              },
+            );
+          return (
+            <React.Fragment key={isolate.id}>
+              {!isolate.susceptibilities.length && (
+                <p>
+                  {`${isolate.label}: ${isolate.organism}`}
+                  {reportedOfTested && ` · ${reportedOfTested}`}
+                </p>
+              )}
+              {notesFor("AST", isolate.id)}
+              {isolate.susceptibilities.length > 0 && (
+                <TableContainer
+                  title={`${isolate.label}: ${isolate.organism}`}
+                  description={reportedOfTested}
+                >
+                  <Table
+                    tabIndex={0}
+                    aria-label={`${isolate.label} ${t("ast")}`}
+                  >
+                    <TableHead>
+                      <TableRow>
+                        {["agent", "raw", "interpretation", "breakpoint"].map(
+                          (key) => (
+                            <TableHeader key={key}>{t(key)}</TableHeader>
+                          ),
                         )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </React.Fragment>
-        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {isolate.susceptibilities.map((row) => (
+                        <TableRow key={row.antibioticId}>
+                          <TableCell>
+                            {row.agent}
+                            {notesFor("DRUG", row.readingId)}
+                          </TableCell>
+                          <TableCell>
+                            {row.raw} {row.units}
+                          </TableCell>
+                          <TableCell>
+                            {t(`interpretation.${row.interpretation}`)}
+                            {row.manualInterpretation && " †"}
+                          </TableCell>
+                          <TableCell>
+                            {!row.manualInterpretation &&
+                              `${row.standard} ${row.version}`}
+                            {row.clinicalContext && (
+                              <p>
+                                {t(`clinicalContext.${row.clinicalContext}`)}
+                              </p>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              )}
+            </React.Fragment>
+          );
+        })}
         {report.isolates.some((isolate) =>
           isolate.susceptibilities.some((row) => row.manualInterpretation),
         ) && <p>† {t("manualInterpretation")}</p>}
@@ -167,6 +188,8 @@ export function MicrobiologyReportBlock({ report }) {
 export default function CaseReportWorkspace({ detail, service, onChanged }) {
   const intl = useIntl(),
     t = (key) => intl.formatMessage({ id: `microbiology.m6.${key}` });
+  const { userSessionDetails } = useContext(UserSessionDetailsContext);
+  const admin = hasRole(userSessionDetails, Roles.GLOBAL_ADMIN);
   const labTimestamp = useLabTimestamp();
   const [state, setState] = useState(null),
     [versionId, setVersionId] = useState(""),
@@ -234,7 +257,10 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
             onClick={async () => {
               setBusy(true);
               try {
-                await service.downloadEnvironmentalCertificate(detail.orderId);
+                await service.downloadEnvironmentalCertificate(
+                  detail.orderId,
+                  detail.accessionNumber,
+                );
               } catch {
                 setError("saveError");
               } finally {
@@ -329,6 +355,11 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
                           >
                             {label}
                           </a>
+                        ) : admin &&
+                          ["PROGRAM_HIDDEN", "PROGRAM_UNAVAILABLE"].includes(
+                            code,
+                          ) ? (
+                          <a href="/MasterListsPage/program">{label}</a>
                         ) : (
                           label
                         )}

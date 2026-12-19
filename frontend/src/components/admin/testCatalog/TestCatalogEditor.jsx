@@ -176,7 +176,12 @@ const TestCatalogEditor = () => {
   }
 
   if (loading) {
-    return <Loading description="Loading" withOverlay={false} />;
+    return (
+      <Loading
+        description={intl.formatMessage({ id: "loading.description" })}
+        withOverlay={false}
+      />
+    );
   }
 
   if (error) {

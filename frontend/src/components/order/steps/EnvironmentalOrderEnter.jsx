@@ -46,7 +46,11 @@ import EnvironmentalOrderBranch, {
   orderBranchOf,
   REGULATION_DRIVEN,
 } from "./sections/EnvironmentalOrderBranch";
-import { currentLocalTime, todayLocalIso } from "../dateUtils";
+import {
+  currentLocalTime,
+  stampSampleTimes,
+  todayLocalIso,
+} from "../dateUtils";
 import "../order-workflow.scss";
 import { orderSavedMessage } from "../orderSavedMessage";
 
@@ -176,15 +180,7 @@ const EnvironmentalOrderEnter = () => {
     const todayIso = todayLocalIso();
     const currentTime = currentLocalTime();
     const stamped = samples.map((s) =>
-      s.sampleTypeId
-        ? {
-            ...s,
-            collectionDate: s.collectionDate || todayIso,
-            collectionTime: s.collectionTime || currentTime,
-            receivedDate: s.receivedDate || todayIso,
-            receivedTime: s.receivedTime || currentTime,
-          }
-        : s,
+      s.sampleTypeId ? stampSampleTimes(s, todayIso, currentTime) : s,
     );
     setSamples(stamped);
     return stamped;

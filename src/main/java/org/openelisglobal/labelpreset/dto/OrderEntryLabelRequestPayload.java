@@ -56,6 +56,14 @@ public class OrderEntryLabelRequestPayload implements Serializable {
         @JsonProperty("sample_type")
         private String sampleType;
 
+        /**
+         * The tests ordered on this sample. When present, the sample's label cells come
+         * from these tests only (FR-014); when absent, from all the order's tests, as
+         * before.
+         */
+        @JsonProperty("test_ids")
+        private List<Long> testIds;
+
         public SampleRef() {
         }
 
@@ -73,6 +81,14 @@ public class OrderEntryLabelRequestPayload implements Serializable {
 
         public void setSampleType(String sampleType) {
             this.sampleType = sampleType;
+        }
+
+        public List<Long> getTestIds() {
+            return testIds;
+        }
+
+        public void setTestIds(List<Long> testIds) {
+            this.testIds = testIds;
         }
     }
 }

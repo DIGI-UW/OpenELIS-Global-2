@@ -14,7 +14,7 @@ const reviewableHolds = ["awaiting_specimen", "awaiting_placement"];
 
 // A read-only row that is not held is a copy waiting on the reading staged
 // before it (OGC-1667); a decision on the test is that reading's, held or not.
-const reviewPriority = (row) =>
+export const reviewPriority = (row) =>
   !row.importIssueReason
     ? row.readOnly
       ? 0
@@ -96,9 +96,16 @@ const partValue = (part) =>
 /**
  * A test's parts beneath its main result, read-only. A part held for a fix made
  * elsewhere shows through {@code renderHeld}, with the same actions as a held
- * row of its own.
+ * row of its own. What the instrument reported about a part is left out when
+ * it is what it reported about the test ({@code sameAs}).
  */
-const ResultParts = ({ headId, parts, renderHeld }) => {
+const sameInstrument = (part, head) =>
+  Boolean(head) &&
+  ["instrumentFlags", "assayName", "assayVersion", "instrumentOperator"].every(
+    (field) => (part[field] || "") === (head[field] || ""),
+  );
+
+const ResultParts = ({ headId, parts, renderHeld, sameAs }) => {
   if (parts.length === 0) {
     return null;
   }
@@ -109,24 +116,26 @@ const ResultParts = ({ headId, parts, renderHeld }) => {
           <span className="resultParts__label">
             {part.componentLabel || part.testName}
           </span>{" "}
-          {renderHeld &&
-          part.importIssueReason &&
-          !reviewableHolds.includes(part.importIssueReason) ? (
-            renderHeld(part)
-          ) : (
-            <>
-              <strong>{partValue(part)}</strong>
-              {part.importIssueReason && (
-                <>
-                  {" "}
-                  <Tag type="warm-gray" size="sm">
-                    <FormattedMessage id="analyzer.results.held.tag" />
-                  </Tag>
-                </>
-              )}
-            </>
-          )}
-          <InstrumentReported row={part} />
+          <div className="resultParts__value">
+            {renderHeld &&
+            part.importIssueReason &&
+            !reviewableHolds.includes(part.importIssueReason) ? (
+              renderHeld(part)
+            ) : (
+              <>
+                <strong>{partValue(part)}</strong>
+                {part.importIssueReason && (
+                  <>
+                    {" "}
+                    <Tag type="warm-gray" size="sm">
+                      <FormattedMessage id="analyzer.results.held.tag" />
+                    </Tag>
+                  </>
+                )}
+              </>
+            )}
+            {!sameInstrument(part, sameAs) && <InstrumentReported row={part} />}
+          </div>
         </li>
       ))}
     </ul>
