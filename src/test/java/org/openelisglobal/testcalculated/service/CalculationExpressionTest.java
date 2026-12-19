@@ -204,6 +204,24 @@ public class CalculationExpressionTest {
     }
 
     @Test
+    public void rangeChecksKeepTheirMeaningOnBothSidesOfOrAndInMixedConditions() {
+        String outside = Operation.OUTSIDE_NORMAL_RANGE;
+        for (double value : new double[] { 1, 5, 10 }) {
+            String isOutside = String.valueOf(value != 5);
+            assertEquals(isOutside, withRange(value, result(), math(outside), math("||"), result(), math(outside)));
+            assertEquals("true",
+                    withRange(value, result(), math(outside), math("||"), result(), math(Operation.IN_NORMAL_RANGE)));
+            // && binds tighter than ||, whichever side the range check is on
+            assertEquals(isOutside, withRange(value, result(), math(outside), math("||"), n("1"), math("=="), n("1"),
+                    math("&&"), n("1"), math("=="), n("2")));
+            assertEquals("true", withRange(value, n("1"), math("=="), n("1"), math("||"), n("1"), math("=="), n("2"),
+                    math("&&"), result(), math(outside)));
+            assertEquals("false", withRange(value, n("1"), math("=="), n("2"), math("&&"), result(), math(outside),
+                    math("||"), n("1"), math("=="), n("2")));
+        }
+    }
+
+    @Test
     public void arithmeticCannotReachIntoARangeCheck() {
         rejected(n("2"), math("*"), result(), math(Operation.IN_NORMAL_RANGE));
         rejected(result(), math(Operation.OUTSIDE_NORMAL_RANGE), math("+"), n("1"));
