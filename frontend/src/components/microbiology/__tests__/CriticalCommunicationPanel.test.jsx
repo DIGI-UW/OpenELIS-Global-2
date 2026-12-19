@@ -386,6 +386,31 @@ describe("CriticalCommunicationPanel", () => {
     },
   );
 
+  it("names who closed a follow-up and when", async () => {
+    renderPanel({
+      getCriticalCommunications: vi.fn().mockResolvedValue([
+        {
+          id: "comm-1",
+          recipient: "Provider on call",
+          message: "Positive blood culture called",
+          targetType: "CASE",
+          communicationMethod: "PHONE",
+          outcome: "UNABLE_TO_REACH",
+          followUpNeeded: true,
+          acknowledgementStatus: "CLOSED",
+          resolutionNote: "Reached the ward on the second call",
+          closedBy: "7",
+          closedByDisplay: "Ben Okello",
+          closedAt: "2026-08-04T10:00:00Z",
+        },
+      ]),
+    });
+
+    expect(
+      await screen.findByText(/^Closed by Ben Okello · /),
+    ).toBeInTheDocument();
+  });
+
   it("shows when each logged call was made in the site's date format", async () => {
     getFromOpenElisServer.mockImplementationOnce((url, callback) =>
       callback({ timezone: "Pacific/Kiritimati" }),

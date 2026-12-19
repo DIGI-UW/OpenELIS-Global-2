@@ -1,9 +1,12 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.dao.MicroCaseActivityDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroCriticalCommunicationDAO;
 import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
+import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseActivity;
 import org.openelisglobal.microbiology.valueholder.MicroCaseActivityType;
@@ -16,9 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MicroReportReleaseServiceImpl implements MicroReportReleaseService {
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @org.springframework.beans.factory.annotation.Autowired
     private MicroCaseAuthorizationService authorization;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
     private final MicroCaseDAO caseDAO;
     private final MicroCaseActivityDAO activityDAO;
     private final MicroCaseReadinessService readinessService;
@@ -65,19 +71,25 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     @Override
     @Transactional
     public MicroCase releaseFinal(String caseId, String performedBy) {
-        return releaseFinal(caseId, performedBy, java.util.List.of());
+        return releaseFinal(caseId, performedBy, java.util.List.of(), java.util.List.of(), java.util.List.of());
     }
 
     @Override
     @Transactional
-    public MicroCase releaseFinal(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds) {
+    public MicroCase releaseFinal(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
+            java.util.List<String> confirmedNewerReadingIds,
+            java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed) {
         var current = authorization.requireWrite(caseId, performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         if ("AMENDMENT_IN_PROGRESS".equals(current.getFinalReleaseState()))
             throw new MicroAmendmentConflictException("AMENDED_RELEASE_REQUIRED");
-        MicroCaseReadinessForm readiness = readinessService.getReadiness(caseId);
+        MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
+                astNotPerformed, performedBy);
         if (confirmedIncomingIds == null || !confirmedIncomingIds.containsAll(readiness.pendingIncomingIds))
             throw new IllegalArgumentException("MICROBIOLOGY_INCOMING_CONFIRM_RELEASE");
+        if (confirmedNewerReadingIds == null
+                || !confirmedNewerReadingIds.containsAll(readiness.astNewerAttemptReadingIds))
+            throw new IllegalArgumentException("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE");
         if (!readiness.finalReleaseReady) {
             throw new MicroReleaseBlockedException("Final release is blocked: " + String.join(", ", readiness.blockers),
                     readiness.blockers);
@@ -101,16 +113,22 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     @Override
     @Transactional
     public MicroCase releaseAmended(String caseId, String performedBy) {
-        return releaseAmended(caseId, performedBy, java.util.List.of());
+        return releaseAmended(caseId, performedBy, java.util.List.of(), java.util.List.of(), java.util.List.of());
     }
 
     @Override
     @Transactional
-    public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds) {
+    public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
+            java.util.List<String> confirmedNewerReadingIds,
+            java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed) {
         authorization.requireWrite(caseId, performedBy, org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
-        MicroCaseReadinessForm readiness = readinessService.getReadiness(caseId);
+        MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
+                astNotPerformed, performedBy);
         if (confirmedIncomingIds == null || !confirmedIncomingIds.containsAll(readiness.pendingIncomingIds))
             throw new IllegalArgumentException("MICROBIOLOGY_INCOMING_CONFIRM_RELEASE");
+        if (confirmedNewerReadingIds == null
+                || !confirmedNewerReadingIds.containsAll(readiness.astNewerAttemptReadingIds))
+            throw new IllegalArgumentException("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE");
         if (!readiness.finalReleaseReady) {
             throw new MicroReleaseBlockedException(
                     "Amended release is blocked: " + String.join(", ", readiness.blockers), readiness.blockers);
@@ -137,6 +155,49 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
         activity.setPerformedBy(performedBy);
         activity.setNote(note);
         activityDAO.insert(activity);
+    }
+
+    private MicroCaseReadinessForm recordAstNotPerformed(String caseId, MicroCaseReadinessForm readiness,
+            java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> reasons, String performedBy) {
+        if (reasons == null || reasons.isEmpty())
+            return readiness;
+        var missing = new java.util.ArrayList<>(
+                readiness.astMissingIsolates.stream().map(MicroCaseReadinessForm.MissingIsolate::id).toList());
+        var amendment = amendmentService.getOpenAmendment(caseId);
+        var labs = organizations.getOrganizationsByTypeName("organizationName", "referralLab").stream()
+                .filter(o -> "Y".equals(o.getIsActive())).toList();
+        for (var entry : reasons) {
+            String note = entry.note() == null ? "" : entry.note().trim();
+            var lab = labs.stream().filter(o -> o.getId().equals(entry.organizationId())).findFirst();
+            String statement = switch (entry.reason() == null ? "" : entry.reason()) {
+            case "NOT_REQUESTED", "NOT_INDICATED", "REFERRED" ->
+                MessageUtil.getMessage("microbiology.astNotPerformed." + entry.reason());
+            case "REFERENCE_LAB" -> lab.map(
+                    o -> MessageUtil.getMessage("microbiology.astNotPerformed.REFERENCE_LAB", o.getOrganizationName()))
+                    .orElse(null);
+            case "OTHER" -> note.isEmpty() || note.length() > 4000 ? null
+                    : MessageUtil.getMessage("microbiology.astNotPerformed.OTHER", note);
+            default -> null;
+            };
+            if (statement == null || !missing.remove(entry.isolateId()))
+                throw new IllegalArgumentException("MICROBIOLOGY_AST_NOT_PERFORMED_INVALID");
+            com.fasterxml.jackson.databind.node.ObjectNode data = JSON
+                    .valueToTree(new MicroReportReleaseRequestForm.AstNotPerformed(entry.isolateId(), entry.reason(),
+                            "REFERENCE_LAB".equals(entry.reason()) ? entry.organizationId() : null,
+                            "OTHER".equals(entry.reason()) ? note : null));
+            data.put("amendmentId", amendment == null ? null : amendment.getId());
+            MicroCaseActivity activity = new MicroCaseActivity();
+            activity.setCaseId(caseId);
+            activity.setActivityType(MicroCaseActivityType.AST_NOT_PERFORMED_RECORDED.name());
+            activity.setOccurredAt(MicroCaseServiceImpl.now());
+            activity.setPerformedBy(performedBy);
+            activity.setNote(statement);
+            activity.setStructuredData(data.toString());
+            activityDAO.insert(activity);
+        }
+        if (missing.isEmpty() && readiness.releasableWithReason)
+            readiness.finalReleaseReady = true;
+        return readiness;
     }
 
     private boolean hasOpenCriticalFollowUp(String caseId) {
