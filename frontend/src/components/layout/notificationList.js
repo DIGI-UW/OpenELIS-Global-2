@@ -13,6 +13,9 @@ export const notificationTimeout = (kind, own) =>
  * closed together remove the first and then nothing, so the second stayed
  * queued and showed again beside the next notification.
  *
+ * Adding a notification hands back its id, so a page can take back a notice
+ * it keeps until closed (timeout 0) once that notice no longer applies.
+ *
  * A notification leaves the queue its timeout after a dialog first shows it,
  * whether or not that dialog is still mounted. One added just before the page
  * changes still shows on the next page, and one whose dialog was hidden early
@@ -27,6 +30,7 @@ export function useNotificationList() {
     nextId.current += 1;
     const id = nextId.current;
     setNotifications((current) => [...current, { ...notificationBody, id }]);
+    return id;
   }, []);
 
   const removeNotification = useCallback((id) => {

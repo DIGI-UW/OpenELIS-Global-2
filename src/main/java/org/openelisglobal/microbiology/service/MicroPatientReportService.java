@@ -21,6 +21,8 @@ public class MicroPatientReportService {
     private MicrobiologyCaseAccessService access;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.program.service.ProgramService programs;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroCaseAmendmentDAO amendments;
     private final MicroCaseDAO cases;
     private final MicroCaseAnalysisDAO links;
     private final MicroCaseInoculationDAO cultures;
@@ -134,6 +136,11 @@ public class MicroPatientReportService {
                 form.cultures.add(new MicroPatientReportForm.Culture(row.getId(), row.getContainerIdentifier(),
                         row.getOutcome(), row.getOccurredAt(), row.getOutcomeAt(),
                         MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt())));
+        var release = amendments.getByCaseId(caseId).stream()
+                .filter(a -> !MicroCaseAmendmentStatus.CANCELLED.name().equals(a.getStatus()))
+                .reduce((earlier, later) -> later).map(MicroCaseAmendment::getId).orElse(null);
+        var astNotPerformed = choices.getAstNotPerformed(caseId);
+        astNotPerformed.values().removeIf(recorded -> !Objects.equals(release, recorded.amendmentId()));
         for (var isolate : isolates.getByCaseId(caseId)) {
             if (isolate.getCancelledAt() != null || !"CONFIRMED".equals(isolate.getIdentificationStatus())
                     || isolate.getOrganismId() == null)
@@ -141,9 +148,9 @@ public class MicroPatientReportService {
             var rows = new ArrayList<MicroPatientReportForm.Susceptibility>();
             var selectedReadings = choices.getSelectedReadings(isolate.getId());
             for (var reading : selectedReadings) {
-                var agent = runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId());
-                if (agent.isPresent() && !agent.get().isReported())
+                if (!choices.printed(reading))
                     continue;
+                var agent = runAntibiotics.getByRunIdAndAntibioticId(reading.getAstRunId(), reading.getAntibioticId());
                 var run = runs.get(reading.getAstRunId()).orElseThrow();
                 var standard = standards.get(run.getBreakpointStandardId()).orElseThrow();
                 var antibiotic = antibiotics.get(reading.getAntibioticId()).orElseThrow();
@@ -158,6 +165,9 @@ public class MicroPatientReportService {
                                 .add(new MicroPatientReportForm.Note(text, null, null, "DRUG", reading.getId(), true)));
             }
             rows.sort(Comparator.comparing(MicroPatientReportForm.Susceptibility::agent));
+            if (selectedReadings.isEmpty() && astNotPerformed.containsKey(isolate.getId()))
+                form.notes.add(new MicroPatientReportForm.Note(astNotPerformed.get(isolate.getId()).statement(), null,
+                        null, "AST", isolate.getId(), true));
             form.validatedResults += rows.size();
             form.isolates.add(new MicroPatientReportForm.Isolate(isolate.getId(), isolate.getIsolateLabel(),
                     organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,
