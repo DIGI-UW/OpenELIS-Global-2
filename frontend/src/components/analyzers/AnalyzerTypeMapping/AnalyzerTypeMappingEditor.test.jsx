@@ -10,6 +10,7 @@ import messages from "../../../languages/en.json";
 import {
   applyAnalyzerMapping,
   confirmAnalyzerMapping,
+  getAnalyzer,
   getAnalyzerMapping,
   getAnalyzerMappingComponents,
   getAnalyzerMappingResultOptions,
@@ -24,6 +25,7 @@ import AnalyzerTypeMappingEditor from "./AnalyzerTypeMappingEditor";
 vi.mock("../../../services/analyzerService", () => ({
   applyAnalyzerMapping: vi.fn(),
   confirmAnalyzerMapping: vi.fn(),
+  getAnalyzer: vi.fn(),
   getAnalyzerMapping: vi.fn(),
   getAnalyzerMappingComponents: vi.fn(),
   getAnalyzerMappingResultOptions: vi.fn(),
@@ -324,8 +326,11 @@ describe("AnalyzerTypeMappingEditor", () => {
       "pagination.page-number": "Numéro de page",
     });
     const table = await screen.findByRole("table", {
-      name: "Received held results for RAW-A",
+      name: "Received values for RAW-A",
     });
+    expect(
+      screen.getByRole("heading", { name: "Received values" }),
+    ).toBeVisible();
     expect(table).toHaveTextContent("value-0");
     expect(screen.getByText("Éléments 1–10 sur 11")).toBeVisible();
     expect(screen.getByText("sur 2 pages")).toBeVisible();
@@ -338,6 +343,9 @@ describe("AnalyzerTypeMappingEditor", () => {
   });
 
   it("explains text delivered to a numeric test without asking for categorical options", async () => {
+    getAnalyzer.mockImplementation((id, callback) =>
+      callback({ id, bridgeId: "2" }),
+    );
     const row = {
       ...mapping.tests[0],
       resultType: "quantitative",
@@ -372,11 +380,11 @@ describe("AnalyzerTypeMappingEditor", () => {
       }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("table", { name: "Received held results for RAW-A" }),
+      screen.getByRole("table", { name: "Received values for RAW-A" }),
     ).toHaveTextContent("1,4");
     expect(
-      screen.getByRole("link", { name: "Review analyzer type" }),
-    ).toHaveAttribute("href", expect.stringContaining("/analyzers/types?"));
+      await screen.findByRole("link", { name: "Review analyzer type" }),
+    ).toHaveAttribute("href", expect.stringContaining("bridgeId=2"));
     expect(
       screen.getByRole("link", { name: "Review connection number format" }),
     ).toHaveAttribute("href", expect.stringContaining("setup=connect"));
@@ -401,7 +409,7 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
     renderEditor();
     const table = await screen.findByRole("table", {
-      name: "Received held results for RAW-B",
+      name: "Received values for RAW-B",
     });
     expect(table).toHaveTextContent("1,4");
     expect(table).toHaveTextContent("1.4");
@@ -456,6 +464,37 @@ describe("AnalyzerTypeMappingEditor", () => {
       results: [],
       ...overrides,
     });
+    it("focuses only the bookmarked component when two records carry the same answer", async () => {
+      const component = (subIdentity, componentId) =>
+        recordRow(subIdentity, {
+          componentId,
+          resultType: "qualitative",
+          results: [
+            {
+              rawValue: "NEG",
+              mappingState: "UNRESOLVED",
+              resultOptionId: null,
+            },
+          ],
+        });
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback({
+          ...mapping,
+          tests: [component("E", "comp-call"), component("N2", "comp-ept")],
+        }),
+      );
+      renderEditor(
+        "/analyzers/501/mapping?focusTest=HIVVL&focusSubIdentity=E&focusValue=NEG",
+      );
+      await waitFor(() =>
+        expect(
+          within(rowFor("HIVVL E")).getByRole("combobox", {
+            name: "OpenELIS result for NEG",
+          }),
+        ).toHaveFocus(),
+      );
+    });
+
     const viralLoadMapping = {
       ...mapping,
       tests: [
@@ -612,7 +651,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       await pick(call, "RNA call", "Copies/mL");
       // Two sibling grids in the same named CSS area overlap in the browser.
       const values = screen
-        .getByRole("table", { name: `Received held results for ${code}` })
+        .getByRole("table", { name: `Received values for ${code}` })
         .closest(".analyzer-type-mapping__row-values");
       expect(values).toContainElement(
         screen.getByRole("combobox", { name: "OpenELIS result for DETECTED" }),
@@ -2091,6 +2130,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       "shipped.genexpert",
       2,
       expect.any(Function),
+      null,
     );
     expect(
       await screen.findByText(/Defaults for new analyzers of this type/),
@@ -2129,6 +2169,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       "shipped.genexpert",
       2,
       expect.any(Function),
+      null,
     );
     expect(getAnalyzerMapping).not.toHaveBeenCalled();
     expect(screen.getByText("GeneXpert - Main Lab")).toBeVisible();

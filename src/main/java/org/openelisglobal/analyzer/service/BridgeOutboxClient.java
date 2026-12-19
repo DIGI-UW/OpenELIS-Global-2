@@ -36,6 +36,15 @@ public class BridgeOutboxClient {
         this.bridgeBaseUrl = bridgeBaseUrl == null ? "" : bridgeBaseUrl.trim().replaceAll("/+$", "");
     }
 
+    public BridgeOutboxClient remote(String id) {
+        try {
+            BridgeHttpClient client = httpClient.remote(id);
+            return new BridgeOutboxClient(client, client.remoteUrl());
+        } catch (BridgePairingException e) {
+            throw new BridgeAnalyzerConnectionException("analyzer.deliveryIssues.error.bridgeNotPaired", Map.of(), e);
+        }
+    }
+
     public List<JsonNode> list(String state) {
         List<JsonNode> rows = new ArrayList<>();
         for (int page = 0; page < MAX_PAGES; page++) {

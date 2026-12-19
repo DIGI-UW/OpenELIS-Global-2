@@ -307,7 +307,7 @@ public class AnalyzerTypeCatalogServiceTest {
         BridgeProfileCatalog.ProfileRevision revision = profileRevision(2, "Mock Hematology revision 2");
         when(bridgeCatalogService.getProfile("site.mock-hematology", 2)).thenReturn(revision);
 
-        AnalyzerTypeCatalogView.TypeSummary result = service.getType("site.mock-hematology", 2);
+        AnalyzerTypeCatalogView.TypeSummary result = service.getType("site.mock-hematology", 2, null);
 
         assertEquals("site.mock-hematology", result.profileId());
         assertEquals(2, result.revision());
@@ -319,6 +319,24 @@ public class AnalyzerTypeCatalogServiceTest {
     }
 
     @Test
+    public void aTypeOnALabBridgeIsReadFromThatBridgeAndCountsOnlyItsAnalyzers() throws Exception {
+        Analyzer central = analyzer("501", "Hematology - Main Lab", 2, 1);
+        Analyzer lab = analyzer("502", "Hematology - Lab East", 2, 1);
+        lab.setBridgeId("2");
+        when(mappingDAO.findAnalyzersInForceOnProfile("site.mock-hematology")).thenReturn(List.of(central, lab));
+        BridgeProfileCatalogService labCatalog = org.mockito.Mockito.mock(BridgeProfileCatalogService.class);
+        when(bridgeCatalogService.remote("2")).thenReturn(labCatalog);
+        when(labCatalog.getProfile("site.mock-hematology", 2))
+                .thenReturn(profileRevision(2, "Mock Hematology on Lab East"));
+
+        AnalyzerTypeCatalogView.TypeSummary result = service.getType("site.mock-hematology", 2, "2");
+
+        assertEquals("Mock Hematology on Lab East", result.displayName());
+        assertEquals(1L, result.usedBy());
+        assertEquals("Hematology - Lab East", result.affectedAnalyzers().get(0).name());
+    }
+
+    @Test
     public void aSavedRevisionNewerThanTheOneInForceIsReportedForVerification() throws Exception {
         when(mappingDAO.findAnalyzersInForceOnProfile("site.mock-hematology"))
                 .thenReturn(List.of(analyzer("501", "Hematology - Main Lab", 2, 1)));
@@ -326,7 +344,7 @@ public class AnalyzerTypeCatalogServiceTest {
         when(bridgeCatalogService.getProfile("site.mock-hematology", 2))
                 .thenReturn(profileRevision(2, "Mock Hematology revision 2"));
 
-        AnalyzerTypeCatalogView.AffectedAnalyzer result = service.getType("site.mock-hematology", 2)
+        AnalyzerTypeCatalogView.AffectedAnalyzer result = service.getType("site.mock-hematology", 2, null)
                 .affectedAnalyzers().get(0);
 
         assertTrue(result.newerMappingRevision());
@@ -341,7 +359,7 @@ public class AnalyzerTypeCatalogServiceTest {
         when(bridgeCatalogService.getProfile("site.mock-hematology", 2))
                 .thenReturn(profileRevision(2, "Mock Hematology revision 2"));
 
-        AnalyzerTypeCatalogView.AffectedAnalyzer result = service.getType("site.mock-hematology", 2)
+        AnalyzerTypeCatalogView.AffectedAnalyzer result = service.getType("site.mock-hematology", 2, null)
                 .affectedAnalyzers().get(0);
 
         assertTrue(result.newerMappingRevision());
@@ -372,7 +390,7 @@ public class AnalyzerTypeCatalogServiceTest {
         when(bridgeCatalogService.getProfile("site.mock-panel", 1)).thenReturn(new BridgeProfileCatalog.ProfileRevision(
                 profile, objectMapper.createObjectNode().put("action", "CREATED")));
 
-        AnalyzerTypeCatalogView.TypeSummary result = service.getType("site.mock-panel", 1);
+        AnalyzerTypeCatalogView.TypeSummary result = service.getType("site.mock-panel", 1, null);
 
         assertEquals("the test and each of its parts is a record to map", 3, result.testMappings().total());
         assertTrue(result.testMappings().mapped() <= result.testMappings().total());
@@ -443,7 +461,7 @@ public class AnalyzerTypeCatalogServiceTest {
         when(bridgeCatalogService.getProfile("site.mock-epicenter", 1)).thenReturn(
                 new BridgeProfileCatalog.ProfileRevision(profile, objectMapper.createObjectNode().put("action", "CREATED")));
 
-        AnalyzerTypeCatalogView.TypeSummary result = service.getType("site.mock-epicenter", 1);
+        AnalyzerTypeCatalogView.TypeSummary result = service.getType("site.mock-epicenter", 1, null);
 
         assertEquals(1, result.testMappings().mapped());
         assertEquals(1, result.testMappings().excluded());

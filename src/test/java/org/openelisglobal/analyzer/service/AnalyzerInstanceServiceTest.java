@@ -56,7 +56,7 @@ public class AnalyzerInstanceServiceTest {
         request.setTestUnitIds(List.of("7"));
 
         localState = new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"), "fixture.synthetic-connection",
-                3, PROFILE_FINGERPRINT, null, Analyzer.AnalyzerStatus.SETUP, 0L);
+                3, PROFILE_FINGERPRINT, null, Analyzer.AnalyzerStatus.SETUP, 0L, null);
         bridgeConnection = connection("bridge-connection-42");
         when(localStateService.create(request, "17")).thenReturn(localState);
         when(localStateService.get("42")).thenReturn(localState.withBridgeConnectionId("bridge-connection-42"));
@@ -69,6 +69,21 @@ public class AnalyzerInstanceServiceTest {
 
         Supplier<String> requestIds = () -> "create-connection-42";
         service = new AnalyzerInstanceServiceImpl(localStateService, bridgeClient, activationService, requestIds);
+    }
+
+    @Test
+    public void remoteCreationFailureNeverCreatesAConnectionOnTheDefaultBridge() {
+        var remote = org.mockito.Mockito.mock(BridgeAnalyzerConnectionClient.class);
+        when(bridgeClient.remote("2")).thenReturn(remote);
+        request.setBridgeId("2");
+        when(localStateService.create(request, "17")).thenReturn(
+                new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"), "fixture.synthetic-connection", 3,
+                        PROFILE_FINGERPRINT, null, Analyzer.AnalyzerStatus.SETUP, 0L, "2"));
+        when(remote.createConnection(any(ObjectNode.class)))
+                .thenThrow(new BridgeAnalyzerConnectionException("unavailable"));
+        service.create(request, "17");
+        verify(remote).createConnection(any(ObjectNode.class));
+        verify(bridgeClient, org.mockito.Mockito.never()).createConnection(any(ObjectNode.class));
     }
 
     @Test
@@ -180,7 +195,7 @@ public class AnalyzerInstanceServiceTest {
     public void settingAnInactiveAnalyzerUpOnANewTypeMovesItsConnectionWithTheValuesEntered() {
         AnalyzerInstanceState onNewType = new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"),
                 "fixture.new-type", 1, ADOPTED_FINGERPRINT, "bridge-connection-42", Analyzer.AnalyzerStatus.INACTIVE,
-                0L);
+                0L, null);
         when(localStateService.update("42", request, "17")).thenReturn(onNewType);
         request.setConnectionValues(JSON.createObjectNode().put("senderId", "CPHL-GX"));
         ObjectNode moved = bridgeConnection.deepCopy();
@@ -205,7 +220,8 @@ public class AnalyzerInstanceServiceTest {
     @Test
     public void aRunningAnalyzerWhoseConnectionIsOnAnotherTypeIsNotMovedBySetup() {
         AnalyzerInstanceState running = new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"),
-                "fixture.new-type", 1, ADOPTED_FINGERPRINT, "bridge-connection-42", Analyzer.AnalyzerStatus.ACTIVE, 0L);
+                "fixture.new-type", 1, ADOPTED_FINGERPRINT, "bridge-connection-42", Analyzer.AnalyzerStatus.ACTIVE, 0L,
+                null);
         when(localStateService.update("42", request, "17")).thenReturn(running);
 
         AnalyzerInstanceView result = service.update("42", request, "17");
@@ -232,7 +248,7 @@ public class AnalyzerInstanceServiceTest {
     public void applyingAnAdoptedRevisionRepinsTheBridgeConnectionCarryingItsValues() {
         AnalyzerInstanceState adopted = new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"),
                 "fixture.synthetic-connection", 4, ADOPTED_FINGERPRINT, "bridge-connection-42",
-                Analyzer.AnalyzerStatus.SETUP, 0L);
+                Analyzer.AnalyzerStatus.SETUP, 0L, null);
         when(localStateService.applyMapping("42", "13", 3, "sha256:" + "4".repeat(64), "17")).thenReturn(adopted);
         ObjectNode repinned = bridgeConnection.deepCopy();
         repinned.with("profileRef").put("revision", 4).put("fingerprint", ADOPTED_FINGERPRINT);
@@ -383,7 +399,7 @@ public class AnalyzerInstanceServiceTest {
     private void setupReceptionUpdate(String runtimeState) {
         AnalyzerInstanceState setup = new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"),
                 "fixture.synthetic-connection", 3, PROFILE_FINGERPRINT, "bridge-connection-42",
-                Analyzer.AnalyzerStatus.VALIDATION, 0L);
+                Analyzer.AnalyzerStatus.VALIDATION, 0L, null);
         when(localStateService.update("42", request, "17")).thenReturn(setup);
         bridgeConnection.put("actualRuntimeState", runtimeState);
         when(bridgeClient.updateConnection(org.mockito.ArgumentMatchers.eq("bridge-connection-42"),
@@ -396,7 +412,7 @@ public class AnalyzerInstanceServiceTest {
 
     private AnalyzerInstanceState adopted(Analyzer.AnalyzerStatus status) {
         return new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"), "fixture.synthetic-connection", 4,
-                ADOPTED_FINGERPRINT, "bridge-connection-42", status, 0L);
+                ADOPTED_FINGERPRINT, "bridge-connection-42", status, 0L, null);
     }
 
     private ObjectNode repinned() {

@@ -53,6 +53,7 @@ import {
   adoptAnalyzerRevision,
   applyAnalyzerMapping,
   confirmAnalyzerMapping,
+  getAnalyzer,
   getAnalyzerAdoption,
   getAnalyzerMapping,
   getAnalyzerMappingComponents,
@@ -439,6 +440,40 @@ const listChanges = (savedTests = [], draftTests = []) => {
   return changes;
 };
 
+// A worklist link identifies the analyzer, not its Bridge. Only offer a
+// catalog correction once the saved owner is known.
+const ReviewTypeLink = ({ analyzerId, bridgeId, displayName }) => {
+  const [owner, setOwner] = useState(null);
+  useEffect(() => {
+    if (!analyzerId) return;
+    const controller = new AbortController();
+    getAnalyzer(
+      analyzerId,
+      (analyzer) => {
+        if (
+          !controller.signal.aborted &&
+          String(analyzer?.id) === String(analyzerId)
+        ) {
+          setOwner(analyzer);
+        }
+      },
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [analyzerId]);
+  if (analyzerId && String(owner?.id) !== String(analyzerId)) return null;
+  const selected = analyzerId ? owner.bridgeId : bridgeId;
+  const params = new URLSearchParams({
+    q: displayName || "",
+    ...(selected ? { bridgeId: selected } : {}),
+  });
+  return (
+    <CarbonLink as={Link} to={`/analyzers/types?${params.toString()}`}>
+      <FormattedMessage id="analyzerType.mappingEditor.received.reviewType" />
+    </CarbonLink>
+  );
+};
+
 /**
  * The mapping editor page. Embedded (in setup's Verify step) it edits the named
  * analyzer's mapping without page chrome, shows only the assays the instrument
@@ -448,6 +483,7 @@ const listChanges = (savedTests = [], draftTests = []) => {
  */
 const AnalyzerTypeMappingEditor = ({
   analyzerId: embeddedAnalyzerId,
+  bridgeId: analyzerBridgeId,
   embedded = false,
   onMappingChange,
   nextAction,
@@ -472,12 +508,17 @@ const AnalyzerTypeMappingEditor = ({
   // Embedded, the page's own query (setup's profile and revision) is not this
   // editor's: it always edits the analyzer's newest mapping.
   const revision = embedded ? null : Number(query.get("revision"));
+  // The Bridge whose type this is: the analyzer's, or the one in the address.
+  const bridgeId = embedded ? analyzerBridgeId : query.get("bridgeId") || null;
   const returnTo = safeInternalPath(
     query.get("returnTo"),
     readOnly ? "/analyzers/types" : "/analyzers",
   );
   const returnDestination = { ...parsePath(returnTo), state: location.state };
   const focusTest = query.get("focusTest");
+  const focusSubIdentity = query.get("focusSubIdentity") || "";
+  const isFocusedRecord = (test) =>
+    test.rawCode === focusTest && (test.subIdentity || "") === focusSubIdentity;
   const focusValue = query.get("focusValue");
   const [mapping, setMapping] = useState(null);
   const [typeSummary, setTypeSummary] = useState(null);
@@ -521,23 +562,28 @@ const AnalyzerTypeMappingEditor = ({
     if (!resolvingRevision) {
       return;
     }
-    getAnalyzerTypeCatalog((catalog) => {
-      const type = (catalog?.types || []).find(
-        (candidate) => candidate.profileId === profileId,
-      );
-      if (!type) {
-        setRevisionUnknown(true);
-        return;
-      }
-      const params = new URLSearchParams(location.search);
-      params.set("revision", String(type.revision));
-      history.replace({
-        pathname: location.pathname,
-        search: `?${params.toString()}`,
-        state: location.state,
-      });
-    });
+    getAnalyzerTypeCatalog(
+      (catalog) => {
+        const type = (catalog?.types || []).find(
+          (candidate) => candidate.profileId === profileId,
+        );
+        if (!type) {
+          setRevisionUnknown(true);
+          return;
+        }
+        const params = new URLSearchParams(location.search);
+        params.set("revision", String(type.revision));
+        history.replace({
+          pathname: location.pathname,
+          search: `?${params.toString()}`,
+          state: location.state,
+        });
+      },
+      null,
+      bridgeId,
+    );
   }, [
+    bridgeId,
     history,
     location.pathname,
     location.search,
@@ -557,7 +603,8 @@ const AnalyzerTypeMappingEditor = ({
       return;
     }
     const load = readOnly
-      ? (callback) => getAnalyzerTypeDefaults(profileId, revision, callback)
+      ? (callback) =>
+          getAnalyzerTypeDefaults(profileId, revision, callback, bridgeId)
       : adopting
         ? (callback) =>
             getAnalyzerAdoption(analyzerId, revision, (response) => {
@@ -585,11 +632,16 @@ const AnalyzerTypeMappingEditor = ({
       applyMapping(response);
     });
     if (readOnly) {
-      getAnalyzerTypeRevision(profileId, revision, (response) => {
-        if (!hasApiError(response)) {
-          setTypeSummary(response);
-        }
-      });
+      getAnalyzerTypeRevision(
+        profileId,
+        revision,
+        (response) => {
+          if (!hasApiError(response)) {
+            setTypeSummary(response);
+          }
+        },
+        bridgeId,
+      );
     }
     getAnalyzerMappingTests((response) => {
       if (Array.isArray(response)) {
@@ -599,6 +651,7 @@ const AnalyzerTypeMappingEditor = ({
   }, [
     adopting,
     applyMapping,
+    bridgeId,
     intl,
     analyzerId,
     profileId,
@@ -688,7 +741,13 @@ const AnalyzerTypeMappingEditor = ({
     focusedResultRow.current.scrollIntoView?.({ block: "center" });
     control.focus();
     focusHandled.current = true;
-  }, [draftTests, focusTest, focusValue, resultOptionsByTest]);
+  }, [
+    draftTests,
+    focusTest,
+    focusSubIdentity,
+    focusValue,
+    resultOptionsByTest,
+  ]);
 
   const updateTest = (key, transform) => {
     setDraftTests((current) =>
@@ -1154,6 +1213,7 @@ const AnalyzerTypeMappingEditor = ({
     action: "duplicate",
     profile: mapping.profileId,
     revision: String(mapping.profileRevision),
+    ...(bridgeId ? { bridgeId } : {}),
     returnTo: currentUrl,
   });
   const confirmation = mapping.confirmation || { state: "UNCONFIRMED" };
@@ -1382,7 +1442,7 @@ const AnalyzerTypeMappingEditor = ({
     valuesOpen[recordKey(test)] ??
     (test.results.some((result) => result.mappingState === "UNRESOLVED") ||
       listChanges([savedOf(test)], [test]).length > 0 ||
-      test.rawCode === focusTest);
+      isFocusedRecord(test));
 
   const hiddenLabel = (text) => (
     <span className="cds--visually-hidden">{text}</span>
@@ -1433,12 +1493,11 @@ const AnalyzerTypeMappingEditor = ({
               id: "analyzerType.mappingEditor.received.numericCorrection",
             })}
           />
-          <CarbonLink
-            as={Link}
-            to={`/analyzers/types?q=${encodeURIComponent(mapping?.displayName || "")}`}
-          >
-            <FormattedMessage id="analyzerType.mappingEditor.received.reviewType" />
-          </CarbonLink>
+          <ReviewTypeLink
+            analyzerId={embedded ? null : analyzerId}
+            bridgeId={bridgeId}
+            displayName={mapping?.displayName}
+          />
           {!readOnly && (
             <CarbonLink
               as={Link}
@@ -1558,7 +1617,7 @@ const AnalyzerTypeMappingEditor = ({
         className="analyzer-type-mapping__value"
         key={`${key}:${result.rawValue}`}
         ref={
-          test.rawCode === focusTest && result.rawValue === focusValue
+          isFocusedRecord(test) && result.rawValue === focusValue
             ? focusedResultRow
             : null
         }

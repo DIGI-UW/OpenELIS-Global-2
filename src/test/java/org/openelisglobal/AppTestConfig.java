@@ -197,6 +197,11 @@ public class AppTestConfig implements WebMvcConfigurer {
     public BridgeProfileCatalogService bridgeProfileCatalogService() {
         return new BridgeProfileCatalogService() {
             @Override
+            public BridgeProfileCatalogService remote(String id) {
+                return this;
+            }
+
+            @Override
             public org.openelisglobal.analyzer.service.BridgeProfileCatalog getCatalog() {
                 return AnalyzerTestProfileCatalog.catalog();
             }

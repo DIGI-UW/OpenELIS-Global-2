@@ -1,7 +1,9 @@
 package org.openelisglobal.analyzer.service;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -48,6 +50,25 @@ public class BridgeHttpClientTest {
     @After
     public void tearDown() {
         bridge.close();
+    }
+
+    @Test
+    public void aNamedBridgeKeepsOneClientUntilItIsPairedAgain() throws Exception {
+        AnalyzerBridgePairingService named = mock(AnalyzerBridgePairingService.class);
+        javax.net.ssl.SSLContext first = javax.net.ssl.SSLContext.getInstance("TLS");
+        first.init(null, null, null);
+        javax.net.ssl.SSLContext second = javax.net.ssl.SSLContext.getInstance("TLS");
+        second.init(null, null, null);
+        when(named.destination("7")).thenReturn(new AnalyzerBridgePairingService.Destination("https://lab:8442",
+                new AnalyzerBridgePairingService.PairedBridge("aa", first)));
+        BridgeHttpClient client = new BridgeHttpClient(named);
+
+        BridgeHttpClient kept = client.remote("7");
+        assertSame(kept, client.remote("7"));
+
+        when(named.destination("7")).thenReturn(new AnalyzerBridgePairingService.Destination("https://lab:8442",
+                new AnalyzerBridgePairingService.PairedBridge("aa", second)));
+        assertNotSame(kept, client.remote("7"));
     }
 
     @Test

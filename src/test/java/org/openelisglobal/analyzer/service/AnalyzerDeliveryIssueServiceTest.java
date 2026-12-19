@@ -44,11 +44,45 @@ public class AnalyzerDeliveryIssueServiceTest {
     @Mock
     private AnalyzerDeliveryActionService deliveryActionService;
 
+    @Mock
+    private AnalyzerBridgePairingService pairingService;
+
     private AnalyzerDeliveryIssueService service;
 
     @Before
     public void setUp() {
-        service = new AnalyzerDeliveryIssueServiceImpl(outboxClient, analyzerService, deliveryActionService);
+        service = new AnalyzerDeliveryIssueServiceImpl(outboxClient, analyzerService, deliveryActionService,
+                pairingService);
+    }
+
+    @Test
+    public void theSameReceiptOnTwoBridgesCanOnlyBeRetriedOnItsOwnBridge() throws Exception {
+        var remote = org.mockito.Mockito.mock(BridgeOutboxClient.class);
+        when(pairingService.remotes())
+                .thenReturn(List.of(new AnalyzerBridgePairingService.Remote("2", "Lab", "https://lab", "pin")));
+        when(outboxClient.remote("2")).thenReturn(remote);
+        var local = analyzer("12", "Local", "conn-7");
+        when(analyzerService.getAllWithMapping()).thenReturn(List.of(local));
+        var entry = row("""
+                {"id":"ob-1","state":"DMQ","connectionId":"conn-7"}
+                """);
+        when(outboxClient.list("DMQ")).thenReturn(List.of(entry));
+        when(remote.list("DMQ")).thenReturn(List.of(entry));
+        when(remote.get("ob-1")).thenReturn(entry);
+        when(analyzerService.findByBridgeConnectionId("conn-7")).thenReturn(Optional.of(local));
+        var issues = service.getOpenIssues().rows();
+        assertEquals(2, issues.size());
+        assertEquals("ob-1", issues.get(0).id());
+        assertEquals("2~ob-1", issues.get(1).id());
+        assertNull(issues.get(1).analyzerId());
+        service.retry(issues.get(1).id(), "17");
+        verify(remote).retry("ob-1");
+        verify(outboxClient, never()).retry("ob-1");
+        verify(deliveryActionService).retain("2~ob-1", AnalyzerDeliveryActionService.RETRY, null, "17");
+        when(remote.list("DMQ")).thenThrow(new BridgeAnalyzerConnectionException("offline"));
+        var partial = service.getOpenIssues();
+        assertEquals(1, partial.rows().size());
+        assertEquals(List.of("2"), partial.unavailableBridgeIds());
     }
 
     @Test
@@ -63,7 +97,7 @@ public class AnalyzerDeliveryIssueServiceTest {
                 {"id":"ob-2","state":"RETRYING","connectionId":"conn-7","attempts":2,
                 "receivedAt":"2026-09-24T02:00:00Z","lastHttpStatus":503}""")));
 
-        List<AnalyzerDeliveryIssue> issues = service.getOpenIssues();
+        List<AnalyzerDeliveryIssue> issues = service.getOpenIssues().rows();
 
         assertEquals(2, issues.size());
         AnalyzerDeliveryIssue deadLettered = issues.get(0);
@@ -88,7 +122,7 @@ public class AnalyzerDeliveryIssueServiceTest {
                 "attempts":0,"receivedAt":"2026-09-24T03:00:00Z"}""")));
         when(outboxClient.list("RETRYING")).thenReturn(List.of());
 
-        List<AnalyzerDeliveryIssue> issues = service.getOpenIssues();
+        List<AnalyzerDeliveryIssue> issues = service.getOpenIssues().rows();
 
         assertEquals(1, issues.size());
         assertNull(issues.get(0).analyzerId());

@@ -89,9 +89,9 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
     }
 
     @Override
-    public AnalyzerMappingView getDefaults(String profileId, int profileRevision) {
-        BridgeProfileCatalog.ProfileRevision revision = bridgeProfileCatalogService.getProfile(profileId,
-                profileRevision);
+    public AnalyzerMappingView getDefaults(String profileId, int profileRevision, String bridgeId) {
+        BridgeProfileCatalog.ProfileRevision revision = (bridgeId == null ? bridgeProfileCatalogService
+                : bridgeProfileCatalogService.remote(bridgeId)).getProfile(profileId, profileRevision);
         BridgeAnalyzerProfile profile = BridgeAnalyzerProfile.from(revision.profile());
         return compose(null, revision, AnalyzerMappingDefinition.from(profile),
                 CurrentRows.of(mappingDefaults.resolve(profile)), List.of(), null);
@@ -100,7 +100,8 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
     @Override
     public AnalyzerMappingView preview(String analyzerId, int profileRevision, AnalyzerMappingDraft decisions) {
         Analyzer analyzer = find(analyzerId);
-        BridgeProfileCatalog.ProfileRevision revision = bridgeProfileCatalogService
+        BridgeProfileCatalog.ProfileRevision revision = (analyzer.getBridgeId() == null ? bridgeProfileCatalogService
+                : bridgeProfileCatalogService.remote(analyzer.getBridgeId()))
                 .getProfile(latest(analyzer).mapping().getProfileId(), profileRevision);
         return compose(analyzer, revision,
                 AnalyzerMappingDefinition.from(BridgeAnalyzerProfile.from(revision.profile())),

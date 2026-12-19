@@ -122,6 +122,7 @@
   <include relativeToChangelogFile="true" file="067-tb-late-enable-backfills.xml"/>
   <!-- OGC-1754: the results a validation e-signature released -->
   <include relativeToChangelogFile="true" file="068-electronic-signature-result.xml"/>
+  <include relativeToChangelogFile="true" file="068-analyzer-multiple-bridges.xml"/>
   <!-- OGC-1790: an ordered AST agent marked Not tested with a reason -->
   <include relativeToChangelogFile="true" file="069-microbiology-ast-agent-not-tested.xml"/>
 </databaseChangeLog>
