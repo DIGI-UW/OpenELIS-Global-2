@@ -15,6 +15,8 @@ import {
   differenceInDays,
   addYears,
   addMonths,
+  subDays,
+  subMonths,
 } from "date-fns";
 
 import {
@@ -160,19 +162,15 @@ const buildInitialFormValues = ({
   return seed;
 };
 
-const computeDobFromFormatter = (
+export const computeDobFromFormatter = (
   { years, months, days }: { years?: string; months?: string; days?: string },
   dateLocale?: string,
 ) => {
-  const currentDate = labNow();
-  const pastDate = labNow();
-  pastDate.setFullYear(currentDate.getFullYear() - (Number(years) || 0));
-  pastDate.setMonth(currentDate.getMonth() - (Number(months) || 0));
-  pastDate.setDate(currentDate.getDate() - (Number(days) || 0));
-  return format(
-    new Date(pastDate),
-    dateLocale === "fr-FR" ? "dd/MM/yyyy" : "MM/dd/yyyy",
-  );
+  // Take the whole years and months off in one step so the day stays inside
+  // a shorter month (31 March - 1 month = 28 February), then the days.
+  const totalMonths = (Number(years) || 0) * 12 + (Number(months) || 0);
+  const pastDate = subDays(subMonths(labNow(), totalMonths), Number(days) || 0);
+  return format(pastDate, dateLocale === "fr-FR" ? "dd/MM/yyyy" : "MM/dd/yyyy");
 };
 
 // Derive {years, months, days} from a displayed DOB string. Returns empty
