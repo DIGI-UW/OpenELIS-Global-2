@@ -75,6 +75,28 @@ describe("editState machine", () => {
     expect(showEdit(changed)).toBe(false);
   });
 
+  it("a first entry cleared back to nothing has nothing to save", () => {
+    const cleared = nextRowState("DIRTY", { type: "VALUE_CLEARED" });
+    expect(cleared).toBe("EMPTY");
+    expect(showSave(cleared)).toBe(false);
+    expect(isRowEditable(cleared)).toBe(true);
+    expect(nextRowState("EMPTY", { type: "VALUE_CLEARED" })).toBe("EMPTY");
+  });
+
+  it("clearing a saved result being edited is still a change to save", () => {
+    expect(nextRowState("EDITING", { type: "VALUE_CLEARED" })).toBe(
+      "EDITING_DIRTY",
+    );
+    expect(nextRowState("EDITING_DIRTY", { type: "VALUE_CLEARED" })).toBe(
+      "EDITING_DIRTY",
+    );
+    expect(nextRowState("SAVED", { type: "VALUE_CLEARED" })).toBe("SAVED");
+    expect(nextRowState("DISPOSITION_PENDING", { type: "VALUE_CLEARED" })).toBe(
+      "DISPOSITION_PENDING",
+    );
+    expect(nextRowState("WAITING", { type: "VALUE_CLEARED" })).toBe("WAITING");
+  });
+
   it("a further change to an already-dirty editor stays savable", () => {
     expect(nextRowState("EDITING_DIRTY", { type: "VALUE_CHANGED" })).toBe(
       "EDITING_DIRTY",
