@@ -145,7 +145,7 @@
         test_section_id="1" scriptlet_id="1" test_format_id="1"
         local_code="CBC" sort_order="2147483646" name="Complete Blood Count"
         orderable="true" guid="abc-123" name_localization_id="1"
-        antimicrobial_resistance="true" />
+        antimicrobial_resistance="true" is_active="Y" />
     <test id="2" method_id="2" uom_id="2" description="Urine Test"
         loinc="543216" reporting_description="Urinalysis"
         active_begin="2025-02-01 12:00:00" active_end="2025-12-31 12:00:00"
@@ -155,7 +155,11 @@
         test_section_id="2" scriptlet_id="2" test_format_id="2"
         local_code="UA" sort_order="2147483646" name="Urinalysis"
         orderable="true" guid="def-456" name_localization_id="2"
-        antimicrobial_resistance="false" />
+        antimicrobial_resistance="false" is_active="Y" />
+
+    <!-- sampletype_test -->
+    <sampletype_test id="1" sample_type_id="1" test_id="1" />
+    <sampletype_test id="2" sample_type_id="2" test_id="2" />
 
     <!-- test_result -->
     <test_result id="1" test_id="1" result_group="1"

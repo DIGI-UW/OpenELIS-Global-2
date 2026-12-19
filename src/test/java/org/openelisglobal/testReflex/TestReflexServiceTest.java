@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.HashSet;
 import java.util.List;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -15,12 +16,14 @@ import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.testanalyte.service.TestAnalyteService;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
+import org.openelisglobal.testreflex.action.bean.ReflexRuleAction;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions;
 import org.openelisglobal.testreflex.dao.TestReflexDAO;
 import org.openelisglobal.testreflex.service.TestReflexService;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 
 public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
@@ -43,10 +46,19 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
     @Autowired
     private AnalyteService analyteService;
 
+    @Autowired
+    private TypeOfSampleService typeOfSampleService;
+
     @Before
     public void setUp() throws Exception {
 
         executeDataSetWithStateManagement("testdata/test-reflex.xml");
+        typeOfSampleService.clearCache();
+    }
+
+    @After
+    public void tearDown() {
+        typeOfSampleService.clearCache();
     }
 
     @Test
@@ -250,8 +262,20 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void saveOrUpdateReflexRule_shouldRecreateTestReflexRowsWhenRuleIsActive() {
+        ReflexRule rule = ruleThatAddsUrinalysis();
+
+        testReflexService.saveOrUpdateReflexRule(rule);
+
+        List<TestReflex> reflexes = testReflexService.getTestReflexsByTestAnalyteId("1");
+        assertEquals(1, reflexes.size());
+        assertFalse("1001".equals(reflexes.get(0).getId()));
+        assertEquals("2", reflexes.get(0).getAddedTest().getId());
+    }
+
+    @Test
     public void saveOrUpdateReflexRule_shouldNotRecreateTestReflexRowsWhenRuleIsInactive() {
-        ReflexRule rule = testReflexService.getReflexRuleByAnalyteId("1");
+        ReflexRule rule = ruleThatAddsUrinalysis();
         assertFalse(testReflexService.getTestReflexsByTestAnalyteId("1").isEmpty());
 
         rule.setActive(false);
@@ -259,5 +283,22 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
         assertFalse(testReflexService.getReflexRuleByAnalyteId("1").getActive());
         assertTrue(testReflexService.getTestReflexsByTestAnalyteId("1").isEmpty());
+    }
+
+    /**
+     * Rule 100 as the rule editor would post it: its condition on Complete Blood
+     * Count from a blood sample, and an action adding Urinalysis on urine. Both
+     * tests are linked to their sample types in the fixture, so saving the rule
+     * rebuilds its test_reflex row unless the rule is inactive.
+     */
+    private ReflexRule ruleThatAddsUrinalysis() {
+        ReflexRule rule = testReflexService.getReflexRuleByAnalyteId("1");
+        ReflexRuleAction action = new ReflexRuleAction();
+        action.setReflexTestId("2");
+        action.setReflexTestName("Urinalysis");
+        action.setSampleId("2");
+        action.setInternalNote("Reflex Internal A");
+        rule.setActions(new HashSet<>(List.of(action)));
+        return rule;
     }
 }
