@@ -1,6 +1,7 @@
 package org.openelisglobal.sample.service;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,9 +50,11 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
     private static final String EXISTING_ANALYSIS_ID = "1";
     private static final String EXISTING_SAMPLE_ITEM_ID = "1";
     private static final String TEST_ID = "1";
+    private static final String SECOND_TEST_ID = "2";
     private static final String SECOND_ANALYSIS_ON_SAME_ITEM_ID = "2";
     private static final String OTHER_SAMPLE_ITEM_ID = "2";
     private static final String ANALYSIS_ON_OTHER_ITEM_ID = "3";
+    private static final long CANCELLED_RESULT_ID = 1745L;
 
     @Autowired
     private SampleEditService sampleEditService;
@@ -323,7 +326,7 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
 
         SampleEditItem addItem = new SampleEditItem();
         addItem.setAdd(true);
-        addItem.setTestId(TEST_ID);
+        addItem.setTestId(SECOND_TEST_ID);
         addItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
         form.getPossibleTests().add(addItem);
 
@@ -346,7 +349,7 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
                 Analysis freshAnalysis = analysisService.get(analysis.getId());
 
                 assertEquals("Status should be NotStarted", notStartedStatus, freshAnalysis.getStatusId());
-                assertEquals("Test ID should match", TEST_ID, freshAnalysis.getTest().getId());
+                assertEquals("Test ID should match", SECOND_TEST_ID, freshAnalysis.getTest().getId());
                 assertEquals("AnalysisType should be MANUAL", "MANUAL", freshAnalysis.getAnalysisType());
                 assertEquals("Revision should be 0", "0", freshAnalysis.getRevision());
                 assertEquals("Sample item ID should match", EXISTING_SAMPLE_ITEM_ID,
@@ -356,6 +359,157 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
         }
 
         assertTrue("Newly added analysis should be found in DB", foundNewAnalysis);
+    }
+
+    /**
+     * OGC-1514: Modify Order used to offer the tests already on a sample, and a
+     * second "add" of one created a duplicate analysis on the same specimen.
+     */
+    @Test
+    public void editSample_addingATestAlreadyLiveOnTheItem_createsNoSecondAnalysis() {
+        SampleEditForm form = createBaseForm();
+
+        SampleEditItem addItem = new SampleEditItem();
+        addItem.setAdd(true);
+        addItem.setTestId(TEST_ID);
+        addItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+        form.getPossibleTests().add(addItem);
+
+        sampleEditService.editSample(form, new MockHttpServletRequest(),
+                sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+        List<Analysis> analyses = analysisService
+                .getAnalysesBySampleItem(sampleItemService.get(EXISTING_SAMPLE_ITEM_ID));
+        assertEquals("the live Glucose analysis is not ordered twice", 1, analyses.size());
+        assertEquals(EXISTING_ANALYSIS_ID, analyses.get(0).getId());
+    }
+
+    @Test
+    public void editSample_addingATestTwiceInOneSave_createsOneAnalysis() {
+        SampleEditForm form = createBaseForm();
+
+        for (int i = 0; i < 2; i++) {
+            SampleEditItem addItem = new SampleEditItem();
+            addItem.setAdd(true);
+            addItem.setTestId(SECOND_TEST_ID);
+            addItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+            form.getPossibleTests().add(addItem);
+        }
+
+        sampleEditService.editSample(form, new MockHttpServletRequest(),
+                sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+        List<Analysis> analyses = analysisService
+                .getAnalysesBySampleItem(sampleItemService.get(EXISTING_SAMPLE_ITEM_ID));
+        assertEquals("Glucose plus one Urea", 2, analyses.size());
+    }
+
+    /**
+     * OGC-1514 review: an add that revived a cancelled analysis skipped the
+     * duplicate guard. A test cancelled and ordered afresh in one save leaves a
+     * cancelled row next to the live one; adding it again must not revive the
+     * cancelled row into a second live analysis of the same test.
+     */
+    @Test
+    public void editSample_addingATestWithACancelledAndALiveAnalysis_revivesNothing() {
+        SampleEditForm reorder = createBaseForm();
+        SampleEditItem cancelItem = new SampleEditItem();
+        cancelItem.setCanceled(true);
+        cancelItem.setAnalysisId(EXISTING_ANALYSIS_ID);
+        cancelItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+        reorder.getExistingTests().add(cancelItem);
+        reorder.getPossibleTests().add(addOf(TEST_ID));
+        sampleEditService.editSample(reorder, new MockHttpServletRequest(),
+                sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+        String canceledStatus = SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
+        assertEquals("the cancelled Glucose stays cancelled", canceledStatus,
+                analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
+        List<Analysis> live = liveAnalysesOf(TEST_ID);
+        assertEquals("cancel and re-order in one save leaves one live Glucose", 1, live.size());
+        String reordered = live.get(0).getId();
+
+        SampleEditForm again = createBaseForm();
+        again.getPossibleTests().add(addOf(TEST_ID));
+        sampleEditService.editSample(again, new MockHttpServletRequest(),
+                sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+        live = liveAnalysesOf(TEST_ID);
+        assertEquals("the cancelled Glucose is not revived next to the live one", 1, live.size());
+        assertEquals(reordered, live.get(0).getId());
+        assertEquals(canceledStatus, analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
+    }
+
+    /**
+     * OGC-1745: a resulted test cancelled in one edit and ordered again in a later
+     * one starts as a new analysis with no result. The cancelled analysis keeps its
+     * status and its result; reviving it put the old value back on the Results page
+     * as if it were the new work. A lookup of the test on the specimen (the parent
+     * value a QC duplicate is compared with) finds the new analysis.
+     */
+    @Test
+    public void editSample_reAddingACancelledResultedTest_startsANewAnalysisWithoutTheOldResult() {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.result (id, analysis_id, value, result_type, lastupdated)"
+                        + " VALUES (?, ?, '22', 'N', now())",
+                CANCELLED_RESULT_ID, Long.parseLong(EXISTING_ANALYSIS_ID));
+        try {
+            SampleEditForm cancel = createBaseForm();
+            SampleEditItem cancelItem = new SampleEditItem();
+            cancelItem.setCanceled(true);
+            cancelItem.setAnalysisId(EXISTING_ANALYSIS_ID);
+            cancelItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+            cancel.getExistingTests().add(cancelItem);
+            sampleEditService.editSample(cancel, new MockHttpServletRequest(),
+                    sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+            assertTrue("the cancel leaves no live Glucose", liveAnalysesOf(TEST_ID).isEmpty());
+
+            SampleEditForm reAdd = createBaseForm();
+            reAdd.getPossibleTests().add(addOf(TEST_ID));
+            sampleEditService.editSample(reAdd, new MockHttpServletRequest(),
+                    sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+            IStatusService statusService = SpringContext.getBean(IStatusService.class);
+            List<Analysis> live = liveAnalysesOf(TEST_ID);
+            assertEquals("the re-added Glucose is one live analysis", 1, live.size());
+            Analysis reAdded = live.get(0);
+            assertNotEquals("the re-added Glucose is a new analysis", EXISTING_ANALYSIS_ID, reAdded.getId());
+            assertEquals(statusService.getStatusID(AnalysisStatus.NotStarted), reAdded.getStatusId());
+            assertTrue("the new analysis has no result", resultValuesOf(reAdded.getId()).isEmpty());
+            assertEquals("the cancelled Glucose stays cancelled", statusService.getStatusID(AnalysisStatus.Canceled),
+                    analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
+            assertEquals("the old result stays with the cancelled Glucose", List.of("22"),
+                    resultValuesOf(EXISTING_ANALYSIS_ID));
+            assertEquals("Glucose on the specimen is the live analysis, not the cancelled one", reAdded.getId(),
+                    analysisService.getAnalysisBySampleItemAndTest(EXISTING_SAMPLE_ITEM_ID, TEST_ID).getId());
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.result WHERE id = ?", CANCELLED_RESULT_ID);
+        }
+    }
+
+    private List<String> resultValuesOf(String analysisId) {
+        return jdbcTemplate.queryForList("SELECT value FROM clinlims.result WHERE analysis_id = ?", String.class,
+                Long.parseLong(analysisId));
+    }
+
+    private SampleEditItem addOf(String testId) {
+        SampleEditItem addItem = new SampleEditItem();
+        addItem.setAdd(true);
+        addItem.setTestId(testId);
+        addItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+        return addItem;
+    }
+
+    private List<Analysis> liveAnalysesOf(String testId) {
+        String canceledStatus = SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
+        List<Analysis> live = new ArrayList<>();
+        for (Analysis analysis : analysisService
+                .getAnalysesBySampleItem(sampleItemService.get(EXISTING_SAMPLE_ITEM_ID))) {
+            if (testId.equals(analysis.getTest().getId()) && !canceledStatus.equals(analysis.getStatusId())) {
+                live.add(analysis);
+            }
+        }
+        return live;
     }
 
     @Test
@@ -458,8 +612,13 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
         MockHttpServletRequest request = new MockHttpServletRequest();
         Sample sample = sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER);
         String otherItemStatusBefore = sampleItemService.get(OTHER_SAMPLE_ITEM_ID).getStatusId();
+        String removedItemStatusBefore = sampleItemService.get(EXISTING_SAMPLE_ITEM_ID).getStatusId();
+        clearSampleItemHistory(EXISTING_SAMPLE_ITEM_ID);
 
         sampleEditService.editSample(form, request, sample, true, SYS_USER_ID);
+
+        assertTrue("the removal is in the audit trail", sampleItemUpdateHistory(EXISTING_SAMPLE_ITEM_ID)
+                .contains("<statusId>" + removedItemStatusBefore + "</statusId>"));
 
         String canceledSampleStatus = SpringContext.getBean(IStatusService.class)
                 .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Canceled);
@@ -484,6 +643,53 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
                 updatedAnalyses.contains(EXISTING_ANALYSIS_ID));
         assertTrue("Updated list should carry the second analysis on the removed item",
                 updatedAnalyses.contains(SECOND_ANALYSIS_ON_SAME_ITEM_ID));
+    }
+
+    @Test
+    public void editSample_changingASampleItemsCollectionDate_isRecordedInTheAuditTrail() {
+        clearSampleItemHistory(EXISTING_SAMPLE_ITEM_ID);
+        SampleEditForm form = createBaseForm();
+        SampleEditItem row = new SampleEditItem();
+        row.setAccessionNumber(ACCESSION_NUMBER + "-1");
+        row.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+        row.setAnalysisId(EXISTING_ANALYSIS_ID);
+        row.setSampleItemChanged(true);
+        row.setCollectionDate("15/02/2024");
+        row.setCollectionTime("10:30");
+        form.getExistingTests().add(row);
+
+        sampleEditService.editSample(form, new MockHttpServletRequest(),
+                sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+        assertTrue("the new collection date is in the audit trail",
+                sampleItemUpdateHistory(EXISTING_SAMPLE_ITEM_ID).contains("<collectionDate>"));
+    }
+
+    @Test
+    public void highestSortOrder_countsARemovedSample() throws Exception {
+        executeDataSetWithStateManagement(REMOVE_SAMPLE_DATASET_XML);
+        String canceled = SpringContext.getBean(IStatusService.class)
+                .getStatusID(org.openelisglobal.common.services.StatusService.SampleStatus.Canceled);
+        jdbcTemplate.update("UPDATE clinlims.sample_item SET status_id = ? WHERE id = " + OTHER_SAMPLE_ITEM_ID,
+                Integer.valueOf(canceled));
+        String sampleId = sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER).getId();
+
+        assertEquals("the removed sample's number is still taken", 2, sampleItemService.getHighestSortOrder(sampleId));
+    }
+
+    private void clearSampleItemHistory(String sampleItemId) {
+        jdbcTemplate.update(
+                "DELETE FROM clinlims.history WHERE reference_id = ? AND reference_table ="
+                        + " (SELECT id FROM clinlims.reference_tables WHERE upper(name) = 'SAMPLE_ITEM')",
+                Integer.valueOf(sampleItemId));
+    }
+
+    private String sampleItemUpdateHistory(String sampleItemId) {
+        return String.join("\n", jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h JOIN clinlims.reference_tables r"
+                        + " ON r.id = h.reference_table WHERE upper(r.name) = 'SAMPLE_ITEM' AND h.reference_id = ?"
+                        + " AND h.activity = 'U'",
+                String.class, Integer.valueOf(sampleItemId)));
     }
 
     @Test

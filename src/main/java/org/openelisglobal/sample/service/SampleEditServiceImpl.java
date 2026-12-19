@@ -5,11 +5,14 @@ import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
+import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.formfields.FormFields;
@@ -40,13 +43,16 @@ import org.openelisglobal.panel.valueholder.Panel;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.provider.service.ProviderService;
+import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.openelisglobal.requester.service.SampleRequesterService;
 import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.bean.SampleEditItem;
+import org.openelisglobal.sample.bean.SampleOrderItem;
 import org.openelisglobal.sample.form.SampleEditForm;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -64,6 +70,7 @@ import org.openelisglobal.userrole.service.UserRoleService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -76,12 +83,10 @@ public class SampleEditServiceImpl implements SampleEditService {
     private EntityManager entityManager;
 
     private static final String DEFAULT_ANALYSIS_TYPE = "MANUAL";
-    private static final String CANCELED_TEST_STATUS_ID;
     private static final String CANCELED_SAMPLE_STATUS_ID;
     private final String SAMPLE_SUBJECT = "Sample Note";
 
     static {
-        CANCELED_TEST_STATUS_ID = SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
         CANCELED_SAMPLE_STATUS_ID = SpringContext.getBean(IStatusService.class).getStatusID(SampleStatus.Canceled);
     }
 
@@ -119,7 +124,35 @@ public class SampleEditServiceImpl implements SampleEditService {
     NoteService noteService;
     @Autowired
     private SampleStorageService sampleStorageService;
+    @Lazy
+    @Autowired
+    private SamplePatientEntryService samplePatientEntryService;
+    @Lazy
+    @Autowired
+    private QuestionnaireStorageService questionnaireStorageService;
     private List<String> analysisList = new ArrayList<>();
+
+    /**
+     * Stores the program answers Modify Order sends (OGC-1239). The page shows the
+     * order's program questions with their stored answers and lets the user change
+     * them, but the save never stored a change: it said "Successfully saved" and
+     * the order kept the answers Enter Order stored. They are now stored the way
+     * order entry stores them, under the order's program sample, and sent to the
+     * FHIR store once the save commits, since reads prefer that copy and Modify
+     * Order has no FHIR transform of its own. A form without a program or without
+     * answers leaves the program alone.
+     */
+    private void saveProgramAnswers(SampleOrderItem orderItems, Sample sample, String sysUserId) {
+        QuestionnaireResponse answers = orderItems == null ? null : orderItems.getAdditionalQuestions();
+        if (answers == null || GenericValidator.isBlankOrNull(orderItems.getProgramId())) {
+            return;
+        }
+        SamplePatientUpdateData updateData = new SamplePatientUpdateData(sysUserId);
+        updateData.setSample(sample);
+        updateData.initProgramQuestions(orderItems.getProgramId(), answers);
+        samplePatientEntryService.persistProgramSample(updateData);
+        questionnaireStorageService.sendQuestionnaireResponseToFhirStoreAfterCommit(answers);
+    }
 
     @Transactional
     @Override
@@ -128,10 +161,13 @@ public class SampleEditServiceImpl implements SampleEditService {
         List<SampleEditItem> existingTests = form.getExistingTests() != null ? form.getExistingTests()
                 : new ArrayList<>();
         List<Analysis> cancelAnalysisList = createRemoveList(existingTests, sysUserId);
-        List<SampleItem> updateSampleItemList = createSampleItemUpdateList(existingTests, sysUserId);
-        List<SampleItem> cancelSampleItemList = createCancelSampleList(existingTests, cancelAnalysisList, sysUserId);
+        Map<String, SampleItem> storedSampleItems = new HashMap<>();
+        List<SampleItem> updateSampleItemList = createSampleItemUpdateList(existingTests, storedSampleItems, sysUserId);
+        List<SampleItem> cancelSampleItemList = createCancelSampleList(existingTests, cancelAnalysisList,
+                storedSampleItems, sysUserId);
         List<Analysis> addAnalysisList = createAddAanlysisList(
-                form.getPossibleTests() != null ? form.getPossibleTests() : new ArrayList<>(), sysUserId);
+                form.getPossibleTests() != null ? form.getPossibleTests() : new ArrayList<>(), sysUserId,
+                cancelAnalysisList);
 
         List<IResultUpdate> updaters = ResultUpdateRegister.getRegisteredUpdaters();
         ResultsUpdateDataSet actionDataSet = new ResultsUpdateDataSet(sysUserId);
@@ -252,7 +288,7 @@ public class SampleEditServiceImpl implements SampleEditService {
         }
 
         for (SampleItem sampleItem : updateSampleItemList) {
-            sampleItemService.update(sampleItem);
+            updateAgainstStoredState(sampleItem, storedSampleItems);
         }
 
         List<String> analysisIds = new ArrayList<>();
@@ -277,12 +313,14 @@ public class SampleEditServiceImpl implements SampleEditService {
         }
 
         for (SampleItem sampleItem : cancelSampleItemList) {
-            sampleItemService.update(sampleItem);
+            updateAgainstStoredState(sampleItem, storedSampleItems);
         }
 
         if (sampleChanged) {
             sampleService.updateAgainst(updatedSample, storedSample);
         }
+
+        saveProgramAnswers(form.getSampleOrderItems(), updatedSample, sysUserId);
 
         // seems like this is unused
         /*
@@ -434,13 +472,27 @@ public class SampleEditServiceImpl implements SampleEditService {
         return result;
     }
 
-    private List<SampleItem> createSampleItemUpdateList(List<SampleEditItem> existingTests, String sysUserId) {
+    /**
+     * Saves an item changed in place against the copy taken before its first
+     * change, once: an item both edited and removed is saved twice, and the second
+     * save diffs against the item as already saved.
+     */
+    private void updateAgainstStoredState(SampleItem sampleItem, Map<String, SampleItem> storedSampleItems) {
+        SampleItem storedState = storedSampleItems.remove(sampleItem.getId());
+        sampleItemService.updateAgainst(sampleItem,
+                storedState != null ? storedState : sampleItemService.getStoredCopy(sampleItem.getId()));
+    }
+
+    private List<SampleItem> createSampleItemUpdateList(List<SampleEditItem> existingTests,
+            Map<String, SampleItem> storedSampleItems, String sysUserId) {
         List<SampleItem> modifyList = new ArrayList<>();
 
         for (SampleEditItem editItem : existingTests) {
             if (editItem.isSampleItemChanged()) {
                 SampleItem sampleItem = sampleItemService.get(editItem.getSampleItemId());
                 if (sampleItem != null) {
+                    storedSampleItems.putIfAbsent(sampleItem.getId(),
+                            sampleItemService.getStoredCopy(sampleItem.getId()));
                     String collectionTime = editItem.getCollectionDate();
                     if (GenericValidator.isBlankOrNull(collectionTime)) {
                         sampleItem.setCollectionDate(null);
@@ -492,7 +544,9 @@ public class SampleEditServiceImpl implements SampleEditService {
 
         String maxAccessionNumber = form.getMaxAccessionNumber();
         if (!GenericValidator.isBlankOrNull(maxAccessionNumber)) {
-            sampleAddService.setInitialSampleItemOrderValue(Integer.parseInt(maxAccessionNumber.split("-")[1]));
+            // <accession>-<sample item number>; the accession may contain a dash itself
+            sampleAddService.setInitialSampleItemOrderValue(
+                    Integer.parseInt(maxAccessionNumber.substring(maxAccessionNumber.lastIndexOf('-') + 1)));
         }
 
         return sampleAddService.createSampleTestCollection();
@@ -505,13 +559,13 @@ public class SampleEditServiceImpl implements SampleEditService {
      * as an empty string on the others, so it cannot mark a group boundary.
      */
     private List<SampleItem> createCancelSampleList(List<SampleEditItem> list, List<Analysis> cancelAnalysisList,
-            String sysUserId) {
+            Map<String, SampleItem> storedSampleItems, String sysUserId) {
         List<SampleItem> cancelList = new ArrayList<>();
         Set<String> removedSampleItemIds = new HashSet<>();
 
         for (SampleEditItem editItem : list) {
             if (editItem.isRemoveSample() && removedSampleItemIds.add(editItem.getSampleItemId())) {
-                SampleItem sampleItem = getCancelableSampleItem(editItem, sysUserId);
+                SampleItem sampleItem = getCancelableSampleItem(editItem, storedSampleItems, sysUserId);
                 if (sampleItem != null) {
                     cancelList.add(sampleItem);
                 }
@@ -528,29 +582,29 @@ public class SampleEditServiceImpl implements SampleEditService {
         return cancelList;
     }
 
-    private List<Analysis> createAddAanlysisList(List<SampleEditItem> tests, String sysUserId) {
+    private List<Analysis> createAddAanlysisList(List<SampleEditItem> tests, String sysUserId,
+            List<Analysis> cancelAnalysisList) {
         List<Analysis> addAnalysisList = new ArrayList<>();
 
         for (SampleEditItem sampleEditItem : tests) {
             if (sampleEditItem.isAdd()) {
-
-                Analysis analysis = newOrExistingCanceledAnalysis(sampleEditItem);
-
-                if (analysis.getId() == null) {
-                    SampleItem sampleItem = sampleItemService.get(sampleEditItem.getSampleItemId());
-                    analysis.setSampleItem(sampleItem);
-
-                    Test test = testService.get(sampleEditItem.getTestId());
-
-                    analysis.setTest(test);
-                    analysis.setRevision("0");
-                    analysis.setTestSection(test.getTestSection());
-                    analysis.setEnteredDate(DateUtil.getNowAsTimestamp());
-                    analysis.setIsReportable(test.getIsReportable());
-                    analysis.setAnalysisType("MANUAL");
-                    analysis.setStartedDate(DateUtil.getNowAsTimestamp());
+                SampleItem sampleItem = sampleItemService.get(sampleEditItem.getSampleItemId());
+                if (isLiveOnItem(sampleItem, sampleEditItem.getTestId(), addAnalysisList, cancelAnalysisList)) {
+                    continue;
                 }
 
+                Analysis analysis = new Analysis();
+                analysis.setSampleItem(sampleItem);
+
+                Test test = testService.get(sampleEditItem.getTestId());
+
+                analysis.setTest(test);
+                analysis.setRevision("0");
+                analysis.setTestSection(test.getTestSection());
+                analysis.setEnteredDate(DateUtil.getNowAsTimestamp());
+                analysis.setIsReportable(test.getIsReportable());
+                analysis.setAnalysisType("MANUAL");
+                analysis.setStartedDate(DateUtil.getNowAsTimestamp());
                 analysis.setStatusId(
                         SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted));
                 analysis.setSysUserId(sysUserId);
@@ -562,17 +616,37 @@ public class SampleEditServiceImpl implements SampleEditService {
         return addAnalysisList;
     }
 
-    private Analysis newOrExistingCanceledAnalysis(SampleEditItem sampleEditItem) {
-        List<Analysis> canceledAnalysis = analysisService
-                .getAnalysesBySampleItemIdAndStatusId(sampleEditItem.getSampleItemId(), CANCELED_TEST_STATUS_ID);
-
-        for (Analysis analysis : canceledAnalysis) {
-            if (sampleEditItem.getTestId().equals(analysis.getTest().getId())) {
-                return analysis;
+    /**
+     * Whether the sample item already carries a live analysis of the test, stored
+     * or queued by this same save, so adding it again would order the test twice on
+     * the same specimen. Every add is checked. An analysis this save cancels does
+     * not count: the test may be cancelled and ordered afresh in one edit.
+     * Cancelled analyses are told apart by status name, not by the status id cached
+     * when this class loaded.
+     */
+    private boolean isLiveOnItem(SampleItem sampleItem, String testId, List<Analysis> queued,
+            List<Analysis> cancelling) {
+        for (Analysis analysis : queued) {
+            if (analysis.getSampleItem() != null && Objects.equals(analysis.getSampleItem().getId(), sampleItem.getId())
+                    && analysis.getTest() != null && Objects.equals(analysis.getTest().getId(), testId)) {
+                return true;
             }
         }
-
-        return new Analysis();
+        Set<String> cancellingIds = new HashSet<>();
+        for (Analysis analysis : cancelling) {
+            cancellingIds.add(analysis.getId());
+        }
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        for (Analysis analysis : analysisService.getAnalysesBySampleItem(sampleItem)) {
+            if (cancellingIds.contains(analysis.getId())
+                    || statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)) {
+                continue;
+            }
+            if (analysis.getTest() != null && Objects.equals(analysis.getTest().getId(), testId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<Analysis> createRemoveList(List<SampleEditItem> tests, String sysUserId) {
@@ -598,11 +672,13 @@ public class SampleEditServiceImpl implements SampleEditService {
         return analysis;
     }
 
-    private SampleItem getCancelableSampleItem(SampleEditItem editItem, String sysUserId) {
+    private SampleItem getCancelableSampleItem(SampleEditItem editItem, Map<String, SampleItem> storedSampleItems,
+            String sysUserId) {
         String sampleItemId = editItem.getSampleItemId();
         SampleItem item = sampleItemService.get(sampleItemId);
 
         if (item.getId() != null) {
+            storedSampleItems.putIfAbsent(item.getId(), sampleItemService.getStoredCopy(item.getId()));
             item.setStatusId(CANCELED_SAMPLE_STATUS_ID);
             item.setSysUserId(sysUserId);
             return item;

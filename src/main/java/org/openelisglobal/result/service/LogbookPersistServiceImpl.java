@@ -14,6 +14,7 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.ResultSaveService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.common.util.DateUtil;
@@ -37,14 +38,19 @@ import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.testcalculated.action.util.TestCalculatedUtil;
 import org.openelisglobal.testreflex.action.util.TestReflexBean;
 import org.openelisglobal.testreflex.action.util.TestReflexUtil;
+import org.openelisglobal.validationpolicy.service.AnalysisAutoReleaseService;
 import org.openelisglobal.vector.deconvolution.service.VectorDeconvolutionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
+
+    @Autowired
+    private org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy selfValidationPolicy;
 
     @Autowired
     private AnalysisService analysisService;
@@ -72,12 +78,27 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
     private VectorDeconvolutionService vectorDeconvolutionService;
     @Autowired
     private ApplicationEventPublisher eventPublisher;
+    @Lazy
+    @Autowired
+    private AnalysisAutoReleaseService autoReleaseService;
+    @Autowired
+    private IStatusService statusService;
 
     @Override
     @Transactional
     public List<Analysis> persistDataSet(ResultsUpdateDataSet actionDataSet, List<IResultUpdate> updaters,
             String sysUserId) {
+        for (Analysis analysis : actionDataSet.getModifiedAnalysis()) {
+            selfValidationPolicy.requireCaseWriteAccess(analysis, sysUserId,
+                    org.openelisglobal.common.constants.Constants.ROLE_RESULTS);
+        }
         for (Note note : actionDataSet.getNoteList()) {
+            // A note already recorded on the analysis (the same text posted again with
+            // a row) is kept once; refusing it used to fail the whole save, value and
+            // all, as "An error occurred while updating" (OGC-1569).
+            if (noteService.duplicateNoteExists(note)) {
+                continue;
+            }
             noteService.insert(note);
             // Every rejection opens its NCE (trigger: TEST_REJECTION). All
             // rejection paths funnel through this persist, so the hook lives
@@ -103,6 +124,7 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
             // This allows different aliquots (SampleItems) of the same sample to have
             // results for the same test type, since each aliquot has its own Analysis
             if (resultSet.result.getId() == null) {
+                qcEvaluationService.evaluateQc(resultSet.result);
                 resultId = resultService.insert(resultSet.result);
             } else {
                 continue;
@@ -118,11 +140,6 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
                 resultInventoryService.insert(resultSet.testKit);
             }
             resultSet.result.setId(resultId);
-
-            qcEvaluationService.evaluateQc(resultSet.result);
-            if (resultSet.result.getQcEvaluation() != null) {
-                resultService.update(resultSet.result);
-            }
         }
 
         for (ReferralSet referralSet : actionDataSet.getSavableReferralSets()) {
@@ -173,9 +190,19 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
             updater.transactionalUpdate(actionDataSet);
         }
 
-        // Results finalized at entry skip validation, so announce them here too.
-        eventPublisher.publishEvent(
-                new ResultsValidatedEvent(ResultsValidatedEvent.finalizedSamples(actionDataSet.getModifiedAnalysis())));
+        String finalizedId = statusService.getStatusID(AnalysisStatus.Finalized);
+        List<Analysis> releasedAtEntry = actionDataSet.getModifiedAnalysis().stream()
+                .filter(analysis -> actionDataSet.getReleasedAtEntry().contains(analysis.getId())
+                        && finalizedId.equals(analysis.getStatusId()))
+                .toList();
+        if (!releasedAtEntry.isEmpty()) {
+            autoReleaseService.record(releasedAtEntry, sysUserId);
+        }
+
+        // Results finalized at entry skip validation, so announce them here too,
+        // but not the ones that were already finalized before this save.
+        eventPublisher.publishEvent(ResultsValidatedEvent.finalized(actionDataSet.getModifiedAnalysis().stream()
+                .filter(analysis -> !actionDataSet.getFinalizedBeforeSave().contains(analysis.getId())).toList()));
         return reflexAnalysises;
     }
 
@@ -323,6 +350,10 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
         }
     }
 
+    /**
+     * The tests reflex and calculation rules generated. A calculation may fill the
+     * analysis a reflex has just added; that generated test is listed once.
+     */
     protected List<Analysis> setTestReflexes(ResultsUpdateDataSet actionDataSet, String sysUserId) {
         TestReflexUtil testReflexUtil = new TestReflexUtil();
         TestCalculatedUtil testCaliculatedUtil = new TestCalculatedUtil();
@@ -341,7 +372,12 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
         List<Analysis> caclculatedAnalyses = testCaliculatedUtil.addNewTestsToDBForCalculatedTests(allResults,
                 sysUserId);
         actionDataSet.getCalculatedResults().addAll(testCaliculatedUtil.getCalculatedResults());
-        reflexAnalysises.addAll(caclculatedAnalyses);
+        for (Analysis calculated : caclculatedAnalyses) {
+            if (reflexAnalysises.stream()
+                    .noneMatch(added -> added.getId() != null && added.getId().equals(calculated.getId()))) {
+                reflexAnalysises.add(calculated);
+            }
+        }
         return reflexAnalysises;
     }
 

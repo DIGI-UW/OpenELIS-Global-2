@@ -3,6 +3,7 @@ package org.openelisglobal.result.controller.rest;
 import static org.hamcrest.CoreMatchers.everyItem;
 import static org.hamcrest.CoreMatchers.hasItem;
 import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -15,22 +16,42 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.rest.client.api.ServerValidationModeEnum;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
+import org.openelisglobal.esig.service.ElectronicSignatureService.ResultSignature;
+import org.openelisglobal.esig.valueholder.SignatureMeaning;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
+import org.openelisglobal.microbiology.dao.MicroCaseDAO;
+import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
+import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
+import org.openelisglobal.referral.fhir.service.FhirReferralServiceImpl;
+import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultrun.service.RunQcService;
+import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.test.service.TestSectionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -42,6 +63,8 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * OGC-1020 (R1) — unified Results worklist REST surface: per-analysis save
@@ -60,6 +83,20 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     private IStatusService statusService;
     @Autowired
     private javax.sql.DataSource dataSource;
+    @Autowired
+    private RunQcService runQcService;
+    @Autowired
+    private MicroCaseDAO microCases;
+    @Autowired
+    private MicroCaseAnalysisDAO microCaseAnalyses;
+    @Autowired
+    private FhirPersistanceService fhirPersistanceService;
+    @Autowired
+    private ReferralService referralService;
+    @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
+
+    private static final String ENTRY_SIGNER = "Entry Signer 1754";
 
     private JdbcTemplate jdbc;
     private MockHttpSession session;
@@ -68,6 +105,13 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     public void resetResultConfiguration() {
         ConfigurationProperties.getInstance().setPropertyValue(Property.ALERT_FOR_INVALID_RESULTS, "false");
         ConfigurationProperties.getInstance().setPropertyValue(Property.customCriticalMessage, "");
+    }
+
+    /** Signatures are immutable row by row, so they are cleared as a table. */
+    @After
+    public void removeEntrySignatures() {
+        jdbc.execute("TRUNCATE TABLE clinlims.electronic_signature_result");
+        jdbc.execute("TRUNCATE TABLE clinlims.electronic_signature");
     }
 
     @Before
@@ -88,11 +132,11 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         // grant user 1 the Results role (id 5 in result.xml) on all lab units
         jdbc.update("INSERT INTO clinlims.user_lab_unit_roles (system_user_id, last_updated) VALUES (1, NOW())"
                 + " ON CONFLICT (system_user_id) DO NOTHING");
-        jdbc.update("INSERT INTO clinlims.lab_unit_role_map (lab_unit_role_map_id, lab_unit) VALUES (9301,"
+        jdbc.update("INSERT INTO clinlims.lab_unit_role_map (lab_unit_role_map_id, lab_unit) VALUES (-9301,"
                 + " 'AllLabUnits') ON CONFLICT (lab_unit_role_map_id) DO NOTHING");
-        jdbc.update("INSERT INTO clinlims.lab_unit_roles (system_user_id, lab_unit_role_map_id) VALUES (1, 9301)"
+        jdbc.update("INSERT INTO clinlims.lab_unit_roles (system_user_id, lab_unit_role_map_id) VALUES (1, -9301)"
                 + " ON CONFLICT DO NOTHING");
-        jdbc.update("INSERT INTO clinlims.lab_roles (lab_unit_role_map_id, role) VALUES (9301, '5')"
+        jdbc.update("INSERT INTO clinlims.lab_roles (lab_unit_role_map_id, role) VALUES (-9301, '5')"
                 + " ON CONFLICT DO NOTHING");
         statusService.refreshCache();
         session = buildAuthenticatedSession("admin");
@@ -155,6 +199,54 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void save_ofADuplicateQcSamplesFirstResult_isStoredAndComparedWithItsFieldSample() throws Exception {
+        orderDuplicateOfSpecimen601();
+
+        saveDuplicateResult("85.0");
+
+        List<Result> stored = resultService.getResultsByAnalysis(analysisService.get("9601"));
+        assertEquals(1, stored.size());
+        assertEquals("85.0", stored.get(0).getValue());
+        assertEquals("the duplicate matches its field sample's 85.0", "PASS",
+                String.valueOf(stored.get(0).getQcEvaluation()));
+    }
+
+    @Test
+    public void save_ofADuplicate_isComparedWithTheTestOrderedAgainOnItsFieldSample_notTheCancelledOne()
+            throws Exception {
+        orderDuplicateOfSpecimen601();
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = 1",
+                statusService.getStatusID(AnalysisStatus.Canceled));
+        jdbc.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision, status_id,"
+                + " analysis_type, is_reportable, lastupdated) VALUES (9602, 601, 1, 1, 0, ?::numeric,"
+                + " 'MANUAL', 'Y', NOW())", statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, result_type, value, is_reportable, lastupdated)"
+                + " VALUES (9602, 9602, 'N', '40.0', 'Y', NOW())");
+
+        saveDuplicateResult("40.0");
+
+        Result stored = resultService.getResultsByAnalysis(analysisService.get("9601")).get(0);
+        assertEquals("40.0 matches the re-order's 40.0, not the cancelled order's 85.0", "PASS",
+                String.valueOf(stored.getQcEvaluation()));
+    }
+
+    private void orderDuplicateOfSpecimen601() {
+        jdbc.update("INSERT INTO clinlims.sample_item (id, sort_order, status_id, samp_id, typeosamp_id, lastupdated)"
+                + " VALUES (9601, 2, 1, 1, 3, NOW())");
+        jdbc.update("INSERT INTO clinlims.sample_item_qc_profile (id, sample_item_id, qc_type, parent_sample_item_id,"
+                + " sys_user_id, last_updated) VALUES ('qc-dup-9601', 9601, 'DUPLICATE', 601, 1, NOW())");
+        jdbc.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision, status_id,"
+                + " analysis_type, is_reportable, lastupdated) VALUES (9601, 9601, 1, 1, 0, ?::numeric,"
+                + " 'MANUAL', 'Y', NOW())", statusService.getStatusID(AnalysisStatus.NotStarted));
+    }
+
+    private void saveDuplicateResult(String value) throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/9601/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("9601", "", "1", value, currentToken("9601")).replace("13333", "12345"))
+                .session(session)).andExpect(status().isOk());
+    }
+
+    @Test
     public void save_withCurrentToken_persistsValue_andNeverTouchesOtherAnalyses() throws Exception {
         String otherValueBefore = resultService.get("4").getValue();
         Timestamp otherLastupdatedBefore = analysisService.get("2").getLastupdated();
@@ -189,7 +281,40 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                 .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.resultId").value("3"))
                 .andExpect(jsonPath("$.rawResultValue").value("90.0")).andExpect(jsonPath("$.resultValue").exists())
-                .andExpect(jsonPath("$.analysisStatusId").value(analysisService.getStatusId(analysisService.get("1"))));
+                .andExpect(jsonPath("$.analysisStatusId").value(analysisService.getStatusId(analysisService.get("1"))))
+                .andExpect(jsonPath("$.referredOut").value(false));
+    }
+
+    /**
+     * A test with several parts shows each part with its own status, and a save can
+     * move the test from one status to another, so the save reports every part's
+     * status: the saved part awaits validation, the part without a value is not
+     * started. A result bound to no part belongs to the primary.
+     */
+    @Test
+    public void save_reportsEveryPartsStatus() throws Exception {
+        jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, display_order, is_active,"
+                + " lastupdated, is_primary) VALUES ('rerc-a', 1, 'A', 'Part A', 0, 'Y', NOW(), true),"
+                + " ('rerc-b', 1, 'B', 'Part B', 1, 'Y', NOW(), false)");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.componentStatusIds['rerc-a']")
+                            .value(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance)))
+                    .andExpect(jsonPath("$.componentStatusIds['rerc-b']")
+                            .value(statusService.getStatusID(AnalysisStatus.NotStarted)));
+        } finally {
+            jdbc.update("DELETE FROM clinlims.test_result_component WHERE id IN ('rerc-a', 'rerc-b')");
+        }
+    }
+
+    /** A test with one part has no part statuses to report. */
+    @Test
+    public void save_ofASinglePartTestReportsNoPartStatuses() throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.componentStatusIds").doesNotExist());
     }
 
     /**
@@ -220,10 +345,652 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         assertEquals(valueBefore, resultService.get("3").getValue());
     }
 
+    private long entrySignature(String meaning, long recordId, long signerId, int minutesAgo) {
+        return jdbc.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
+                + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
+                + " VALUES (nextval('clinlims.electronic_signature_seq'), ?, ?, ?, now() - make_interval(mins => ?),"
+                + " 'RESULT', ?, 1, 'LOCAL') RETURNING id", Long.class, signerId, ENTRY_SIGNER, meaning, minutesAgo,
+                recordId);
+    }
+
+    private String signedSaveBody(String value, String token, long signatureId) {
+        return saveBody("1", "3", "1", value, token).replaceFirst("\\}$", ",\"signatureId\":" + signatureId + "}");
+    }
+
+    private void saveSigned(String value, String token, long signatureId, int expectedStatus) throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(signedSaveBody(value, token, signatureId)).session(session))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    private List<Integer> recordedBy(long signatureId) {
+        return jdbc.queryForList(
+                "SELECT analysis_id FROM clinlims.electronic_signature_result" + " WHERE electronic_signature_id = ?",
+                Integer.class, signatureId);
+    }
+
+    private Long analystOfAnalysis1() {
+        return electronicSignatureService.getResultEntrySignature(1L)
+                .map(org.openelisglobal.esig.valueholder.ElectronicSignature::getId).orElse(null);
+    }
+
+    /**
+     * OGC-1754: Results entry signs before it saves, so the save records the
+     * signature it was given under, and that signature names the result's analyst.
+     */
+    @Test
+    public void save_underItsEntrySignature_recordsItAsTheResultsAnalyst() throws Exception {
+        long signature = entrySignature("AUTHORED", 1, 1, 0);
+
+        saveSigned("90.0", currentToken("1"), signature, 200);
+
+        assertEquals(List.of(1), recordedBy(signature));
+        assertEquals(Long.valueOf(signature), analystOfAnalysis1());
+    }
+
+    /**
+     * A correction signed and then refused as stale stored nothing, so the newer
+     * signature is not the analyst: the one the last committed save recorded is.
+     */
+    @Test
+    public void save_refusedAsStale_leavesTheLastSavedSignatureTheAnalyst() throws Exception {
+        long saved = entrySignature("AUTHORED", 1, 1, 2);
+        saveSigned("90.0", currentToken("1"), saved, 200);
+        String staleToken = String.valueOf(analysisService.get("1").getLastupdated().getTime() - 60_000L);
+        long refused = entrySignature("MODIFIED", 1, 1, 0);
+
+        saveSigned("95.0", staleToken, refused, 409);
+
+        assertTrue(recordedBy(refused).isEmpty());
+        assertEquals(Long.valueOf(saved), analystOfAnalysis1());
+    }
+
+    @Test
+    public void save_underASignatureGivenForAnotherEntryRecordsNothing() throws Exception {
+        long anotherResults = entrySignature("AUTHORED", 2, 1, 0);
+        long someoneElses = entrySignature("AUTHORED", 1, 2, 0);
+        long notAnEntry = entrySignature("REVIEWED", 1, 1, 0);
+
+        saveSigned("90.0", currentToken("1"), anotherResults, 200);
+        saveSigned("91.0", currentToken("1"), someoneElses, 200);
+        saveSigned("92.0", currentToken("1"), notAnEntry, 200);
+
+        assertEquals("92.0", resultService.get("3").getValue());
+        assertTrue(recordedBy(anotherResults).isEmpty());
+        assertTrue(recordedBy(someoneElses).isEmpty());
+        assertTrue(recordedBy(notAnEntry).isEmpty());
+        assertNull(analystOfAnalysis1());
+    }
+
+    /**
+     * A signature already recorded by one save records no other: a later save sent
+     * under it goes through, and the signature still names one save.
+     */
+    @Test
+    public void save_underASignatureAnEarlierSaveRecorded_savesAndRecordsItOnce() throws Exception {
+        long signature = entrySignature("AUTHORED", 1, 1, 0);
+        saveSigned("90.0", currentToken("1"), signature, 200);
+
+        saveSigned("93.0", currentToken("1"), signature, 200);
+
+        assertEquals("93.0", resultService.get("3").getValue());
+        assertEquals(List.of(1), recordedBy(signature));
+    }
+
+    private static final String SIGNER_PASSWORD = "adminADMIN!";
+
+    private boolean signerLoginAdded;
+
+    private String esigEnabledBefore;
+
+    /**
+     * Signs analysis {@code analysisId} for user 1 (admin) in a real ceremony and
+     * returns the grant its save presents: signatures on, admin certified, and
+     * admin's login credentials in place.
+     */
+    private String signingGrantFor(long analysisId, SignatureMeaning meaning) {
+        if (esigEnabledBefore == null) {
+            esigEnabledBefore = String.valueOf(
+                    ConfigurationProperties.getInstance().getPropertyValue(Property.ELECTRONIC_SIGNATURE_ENABLED));
+        }
+        ConfigurationProperties.getInstance().setPropertyValue(Property.ELECTRONIC_SIGNATURE_ENABLED, "true");
+        signerLoginAdded |= jdbc
+                .update("INSERT INTO clinlims.login_user (id, login_name, password, password_expired_dt,"
+                        + " account_locked, account_disabled, is_admin, user_time_out, last_updated) VALUES (1, 'admin',"
+                        + " '$2a$10$uhFDEbHodC1Fv/nFQ3pCe.AbPxJqThyanWtC117EvdFrwEAQry0Wa', '2030-04-09', 'N', 'N', 'Y',"
+                        + " '220', NOW()) ON CONFLICT (id) DO NOTHING") > 0;
+        if (!electronicSignatureService.isUserCertified("admin")) {
+            electronicSignatureService.certifyUser("admin", SIGNER_PASSWORD, "I certify.", null, null);
+        }
+        return electronicSignatureService.grantResultSignatures("admin", SIGNER_PASSWORD,
+                List.of(new ResultSignature(analysisId, meaning)), "10.17.66.1", "Grant Test Browser").get(0)
+                .signingGrant();
+    }
+
+    @After
+    public void restoreSigning() {
+        if (esigEnabledBefore == null) {
+            return;
+        }
+        setGrantLifetime(org.openelisglobal.esig.service.ElectronicSignatureService.SIGNING_GRANT_LIFETIME);
+        electronicSignatureService.clearSigningSession("admin");
+        electronicSignatureService.revokeCertification("admin");
+        if (signerLoginAdded) {
+            jdbc.update("DELETE FROM clinlims.login_user WHERE id = 1");
+        }
+        ConfigurationProperties.getInstance().setPropertyValue(Property.ELECTRONIC_SIGNATURE_ENABLED,
+                esigEnabledBefore);
+        esigEnabledBefore = null;
+        signerLoginAdded = false;
+    }
+
+    private void setGrantLifetime(java.time.Duration lifetime) {
+        Object service = AopTestUtils.getTargetObject(electronicSignatureService);
+        ReflectionTestUtils.setField(service, "signingGrantLifetime", lifetime);
+    }
+
+    private String grantedSaveBody(String value, String token, String signingGrant) {
+        return saveBody("1", "3", "1", value, token).replaceFirst("\\}$",
+                ",\"signingGrant\":\"" + signingGrant + "\"}");
+    }
+
+    private void saveGranted(String value, String token, String signingGrant, MockHttpSession as, int expectedStatus)
+            throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(grantedSaveBody(value, token, signingGrant)).session(as))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    private List<Long> resultSignatures() {
+        return jdbc.queryForList("SELECT id FROM clinlims.electronic_signature WHERE record_type = 'RESULT'"
+                + " AND record_id = 1 ORDER BY id", Long.class);
+    }
+
+    /**
+     * OGC-1766: a ceremony only grants; the save records the signature, dated when
+     * the ceremony ran, and links it to the result it saved.
+     */
+    @Test
+    public void save_underItsSigningGrant_recordsTheSignatureWithTheSave() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        java.time.Instant signedBefore = java.time.Instant.now();
+        assertTrue("a ceremony records no signature by itself", resultSignatures().isEmpty());
+
+        saveGranted("90.0", currentToken("1"), grant, session, 200);
+
+        assertEquals("90.0", resultService.get("3").getValue());
+        List<Long> signatures = resultSignatures();
+        assertEquals(1, signatures.size());
+        assertEquals(List.of(1), recordedBy(signatures.get(0)));
+        assertEquals(signatures.get(0), analystOfAnalysis1());
+        org.openelisglobal.esig.valueholder.ElectronicSignature signature = electronicSignatureService
+                .get(signatures.get(0));
+        assertEquals(SignatureMeaning.MODIFIED, signature.getSignatureMeaning());
+        assertEquals(Long.valueOf(1), signature.getSignerId());
+        assertEquals("10.17.66.1", signature.getClientIp());
+        assertFalse("dated when the ceremony ran, before the save",
+                signature.getSignedAt().toInstant().isAfter(signedBefore));
+    }
+
+    /**
+     * A grant is used once: a second save under it is refused and saves nothing.
+     */
+    @Test
+    public void save_underAGrantAlreadyUsed_isRefusedAndSavesNothing() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        saveGranted("90.0", currentToken("1"), grant, session, 200);
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(grantedSaveBody("94.0", currentToken("1"), grant)).session(session))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("esig.grant.unusable")));
+
+        assertEquals("90.0", resultService.get("3").getValue());
+        assertEquals(1, resultSignatures().size());
+    }
+
+    @Test
+    public void save_underAGrantForAnotherAnalysisOrUser_isRefusedAndSignsNothing() throws Exception {
+        String anotherAnalysis = signingGrantFor(2, SignatureMeaning.MODIFIED);
+        String admins = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        String valueBefore = resultService.get("3").getValue();
+
+        saveGranted("90.0", currentToken("1"), anotherAnalysis, session, 422);
+        saveGranted("91.0", currentToken("1"), admins, sessionOfUser(2), 422);
+
+        assertEquals(valueBefore, resultService.get("3").getValue());
+        assertTrue(resultSignatures().isEmpty());
+        assertTrue(jdbc.queryForList("SELECT id FROM clinlims.electronic_signature", Long.class).isEmpty());
+    }
+
+    @Test
+    public void save_underAnExpiredGrant_isRefusedAndSignsNothing() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        String valueBefore = resultService.get("3").getValue();
+        setGrantLifetime(java.time.Duration.ofSeconds(-1));
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(grantedSaveBody("90.0", currentToken("1"), grant)).session(session))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("esig.grant.unusable")));
+
+        assertEquals(valueBefore, resultService.get("3").getValue());
+        assertTrue(resultSignatures().isEmpty());
+    }
+
+    /**
+     * A save refused as stale stores nothing and signs nothing; the grant, not
+     * taken by a refused save, still signs the save that goes through.
+     */
+    @Test
+    public void save_refusedAsStaleUnderAGrant_signsNothing() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        String staleToken = String.valueOf(analysisService.get("1").getLastupdated().getTime() - 60_000L);
+
+        saveGranted("95.0", staleToken, grant, session, 409);
+
+        assertTrue(resultSignatures().isEmpty());
+
+        saveGranted("96.0", currentToken("1"), grant, session, 200);
+
+        assertEquals(1, resultSignatures().size());
+    }
+
+    /**
+     * The signature is part of the save's transaction: a save that fails after its
+     * signature was written rolls the signature back with the result, and gives its
+     * place in the signing session back.
+     */
+    @Test
+    public void save_rolledBackUnderAGrant_leavesNoSignature() throws Exception {
+        String grant = signingGrantFor(1, SignatureMeaning.MODIFIED);
+        String valueBefore = resultService.get("3").getValue();
+        jdbc.execute("CREATE OR REPLACE FUNCTION clinlims.refuse_ogc1766_link() RETURNS trigger AS"
+                + " $$ BEGIN RAISE EXCEPTION 'refused for the test'; END $$ LANGUAGE plpgsql");
+        jdbc.execute("CREATE TRIGGER refuse_ogc1766_link BEFORE INSERT ON clinlims.electronic_signature_result"
+                + " FOR EACH ROW EXECUTE FUNCTION clinlims.refuse_ogc1766_link()");
+        try {
+            try {
+                mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                        .content(grantedSaveBody("97.0", currentToken("1"), grant)).session(session))
+                        .andExpect(status().is5xxServerError());
+            } catch (jakarta.servlet.ServletException unhandled) {
+                assertTrue(String.valueOf(unhandled.getMessage()), unhandled.getMessage() != null);
+            }
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS refuse_ogc1766_link ON clinlims.electronic_signature_result");
+            jdbc.execute("DROP FUNCTION IF EXISTS clinlims.refuse_ogc1766_link()");
+        }
+
+        assertEquals(valueBefore, resultService.get("3").getValue());
+        assertTrue(resultSignatures().isEmpty());
+        assertEquals(0, electronicSignatureService.getSessionSigningCount("admin"));
+    }
+
+    private MockHttpSession sessionOfUser(int systemUserId) {
+        MockHttpSession other = buildAuthenticatedSession("jdoe");
+        ((UserSessionData) other.getAttribute(IActionConstants.USER_SESSION_DATA)).setSytemUserId(systemUserId);
+        return other;
+    }
+
+    /**
+     * OGC-1200 FR-D3: a test whose analyzer value is waiting in an open run is
+     * resulted from that run; entering a value around it is refused and names the
+     * run. Once the run is complete, entry is the bench's again.
+     */
+    @Test
+    public void save_ofAPendingTestWhoseValueWaitsInAnOpenRun_isRefused409_namingTheRun() throws Exception {
+        jdbc.update("UPDATE clinlims.result SET value = NULL WHERE analysis_id = 1");
+        long run = jdbc.queryForObject("SELECT nextval('clinlims.result_run_seq')", Long.class);
+        jdbc.update("INSERT INTO clinlims.result_run (id, source, state, analyzer_id, row_count, opened_at,"
+                + " last_activity_at) VALUES (?, 'ANALYZER', 'OPEN', 9201, 1, NOW(), NOW())", run);
+        jdbc.update("INSERT INTO clinlims.analyzer_results (id, analyzer_id, accession_number, test_name, result,"
+                + " iscontrol, test_id, run_id, raw_sub_identity, last_updated) VALUES (nextval('analyzer_results_seq'),"
+                + " 9201, '12345', 'Waiting', '91', false, 1, ?, '', NOW())", run);
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.waitingRun.label").value("RUN-" + run))
+                .andExpect(jsonPath("$.error").exists());
+        assertEquals("nothing was entered around the run", null, resultService.get("3").getValue());
+
+        jdbc.update("UPDATE clinlims.result_run SET state = 'COMPLETE' WHERE id = ?", run);
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                .andExpect(status().isOk());
+        assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    /**
+     * OGC-1200 slice 4 (FR-C4, FR-D4): a result stored from a run that now holds
+     * its test is not edited. The refusal names the run as held, so the page shows
+     * the row held with the reason instead of reporting someone else's edit.
+     */
+    @Test
+    public void save_ofAResultWhoseRunHoldsItsTest_isRefused409_namingTheRunAsHeld() throws Exception {
+        String stored = resultService.get("3").getValue();
+        long run = jdbc.queryForObject("SELECT nextval('clinlims.result_run_seq')", Long.class);
+        jdbc.update("INSERT INTO clinlims.result_run (id, source, state, analyzer_id, row_count, opened_at,"
+                + " last_activity_at) VALUES (?, 'ANALYZER', 'HELD', 9201, 1, NOW(), NOW())", run);
+        jdbc.update("UPDATE clinlims.result SET run_id = ? WHERE id = 3", run);
+        jdbc.update("INSERT INTO clinlims.qc_result (id, test_id, source, result_value, run_date_time, result_status,"
+                + " sys_user_id, run_id, run_verdict, verdict_source) VALUES (?, 1, 'ASTM', 1, NOW(), 'PENDING', 1,"
+                + " ?, 'FAIL', 'COMPUTED')", java.util.UUID.randomUUID().toString(), run);
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.waitingRun.label").value("RUN-" + run))
+                .andExpect(jsonPath("$.waitingRun.held").value(true)).andExpect(jsonPath("$.error").exists());
+        assertEquals("the held result is unchanged", stored, resultService.get("3").getValue());
+    }
+
+    /**
+     * OGC-1200 FR-C5: once a held test is decided Retest, its stored result is open
+     * to a new value. The value typed in no longer comes from the run, so the run
+     * no longer keeps it from release; the run's own value never was released.
+     */
+    @Test
+    public void save_ofAResultWhoseRunTestWasDecidedRetest_takesTheNewValue_andLeavesTheRun() throws Exception {
+        long run = jdbc.queryForObject("SELECT nextval('clinlims.result_run_seq')", Long.class);
+        jdbc.update("INSERT INTO clinlims.result_run (id, source, state, analyzer_id, row_count, opened_at,"
+                + " last_activity_at) VALUES (?, 'ANALYZER', 'COMPLETE', 9201, 1, NOW(), NOW())", run);
+        jdbc.update("UPDATE clinlims.result SET run_id = ?, analyzer_reported_value = '88' WHERE id = 3", run);
+        jdbc.update("INSERT INTO clinlims.qc_result (id, test_id, source, result_value, run_date_time, result_status,"
+                + " sys_user_id, run_id, run_verdict, verdict_source) VALUES (?, 1, 'ASTM', 1, NOW(), 'PENDING', 1,"
+                + " ?, 'FAIL', 'COMPUTED')", java.util.UUID.randomUUID().toString(), run);
+        jdbc.update("INSERT INTO clinlims.result_run_test_disposition (id, run_id, test_id, action, sys_user_id,"
+                + " decided_at) VALUES (nextval('clinlims.result_run_test_disposition_seq'), ?, 1, 'RETEST', 1,"
+                + " NOW())", run);
+        assertEquals("the run's own value is kept from release", java.util.Set.of("1"),
+                runQcService.heldAnalysisIds(List.of("1")));
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                .andExpect(status().isOk());
+
+        java.util.Map<String, Object> result = jdbc
+                .queryForMap("SELECT value, run_id, analyzer_reported_value FROM clinlims.result WHERE id = 3");
+        assertEquals("90.0", result.get("value"));
+        assertNull("the new value is not the run's", result.get("run_id"));
+        assertNull(result.get("analyzer_reported_value"));
+        assertTrue("the run no longer keeps the new value from release",
+                runQcService.heldAnalysisIds(List.of("1")).isEmpty());
+    }
+
+    /**
+     * OGC-1200 slice 3 (FR-E10, FR-E10a, FR-E13): a value waiting in a run is
+     * accepted through the Results Entry save. The technician's value is saved, the
+     * run and the analyzer's own reading are kept on the result, and the staged
+     * value leaves the run, which completes once nothing is left.
+     */
+    @Test
+    public void accept_ofTheRunsOwnRow_savesTheEnteredValue_keepsTheAnalyzerValue_andLeavesStaging() throws Exception {
+        jdbc.update("UPDATE clinlims.result SET value = NULL WHERE analysis_id = 1");
+        long run = openRun();
+        String staged = stage(run, "12345", "91");
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(runAcceptBody("92.0", currentToken("1"), staged, "")).session(session))
+                .andExpect(status().isOk());
+
+        java.util.Map<String, Object> result = jdbc
+                .queryForMap("SELECT value, run_id, analyzer_reported_value FROM clinlims.result WHERE id = 3");
+        assertEquals("the value the technician accepted", "92.0", result.get("value"));
+        assertEquals(run, ((Number) result.get("run_id")).longValue());
+        assertEquals("the analyzer's reading is kept beside it", "91", result.get("analyzer_reported_value"));
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.analyzer_results WHERE id = ?::numeric", Integer.class, staged));
+        assertEquals("COMPLETE",
+                jdbc.queryForObject("SELECT state FROM clinlims.result_run WHERE id = ?", String.class, run));
+    }
+
+    @Test
+    public void accept_ofARowThatNamesAnotherOrder_isRefused409_andWritesNothing() throws Exception {
+        jdbc.update("UPDATE clinlims.result SET value = NULL WHERE analysis_id = 1");
+        long run = openRun();
+        stage(run, "12345", "91");
+        String otherOrder = stage(run, "13333", "88");
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(runAcceptBody("88", currentToken("1"), otherOrder, "")).session(session))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value(
+                        "This value is no longer waiting in an open run for this test. Reload the run to see what is"
+                                + " left to accept."));
+
+        assertEquals(null, resultService.get("3").getValue());
+        assertEquals(Integer.valueOf(2), jdbc
+                .queryForObject("SELECT count(*) FROM clinlims.analyzer_results WHERE run_id = ?", Integer.class, run));
+    }
+
+    /**
+     * FR-E7: a critical value accepted from a run owes the acknowledgement Results
+     * Entry asks for, is recorded as an analyzer review, and raises the critical
+     * alert.
+     */
+    @Test
+    public void accept_ofACriticalValue_owesTheAcknowledgement_andRecordsItAsAnAnalyzerReview() throws Exception {
+        seedNumericResultLimit();
+        jdbc.update("UPDATE clinlims.result SET value = NULL WHERE analysis_id = 1");
+        long run = openRun();
+        String staged = stage(run, "12345", "500");
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(runAcceptBody("500", currentToken("1"), staged, "")).session(session))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.acknowledgementRequired[0].kind").value("CRITICAL"));
+        assertEquals(Integer.valueOf(1), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.analyzer_results WHERE id = ?::numeric", Integer.class, staged));
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(runAcceptBody("500", currentToken("1"), staged, ",\"criticalAcknowledged\":true"))
+                .session(session)).andExpect(status().isOk());
+
+        assertEquals("ANALYZER_REVIEW", jdbc.queryForObject(
+                "SELECT source FROM clinlims.result_entry_acknowledgement WHERE analysis_id = 1", String.class));
+        assertEquals(Integer.valueOf(1), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.alert WHERE alert_type = 'CRITICAL_RESULT'", Integer.class));
+    }
+
+    /**
+     * FR-E9: an accept made from a stale page loses like any Results Entry save.
+     */
+    @Test
+    public void accept_fromAStalePage_isRejected409_andTheValueStaysInTheRun() throws Exception {
+        jdbc.update("UPDATE clinlims.result SET value = NULL WHERE analysis_id = 1");
+        long run = openRun();
+        String staged = stage(run, "12345", "91");
+        String staleToken = String.valueOf(analysisService.get("1").getLastupdated().getTime() - 60_000L);
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(runAcceptBody("91", staleToken, staged, "")).session(session)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("error.results.staleSave"));
+
+        assertEquals(null, resultService.get("3").getValue());
+        assertEquals(Integer.valueOf(1), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.analyzer_results WHERE id = ?::numeric", Integer.class, staged));
+    }
+
+    /**
+     * The import stages a test's main value without a component; the worklist shows
+     * it on the primary component's row, and it is accepted from there.
+     */
+    @Test
+    public void accept_ofAMainValueStagedWithoutAComponent_isAcceptedFromThePrimaryRow() throws Exception {
+        jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, display_order, is_active,"
+                + " lastupdated, is_primary) VALUES ('rrun-main', 1, 'VL', 'Viral load', 0, 'Y', NOW(), true),"
+                + " ('rrun-call', 1, 'CALL', 'Call', 1, 'Y', NOW(), false)");
+        jdbc.update("UPDATE clinlims.result SET value = NULL WHERE analysis_id = 1");
+        long run = openRun();
+        String staged = stage(run, "12345", "1009.64");
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(
+                        runAcceptBody("1009.64", currentToken("1"), staged, ",\"testResultComponentId\":\"rrun-main\""))
+                .session(session)).andExpect(status().isOk());
+
+        assertEquals("1009.64", resultService.get("3").getValue());
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.analyzer_results WHERE id = ?::numeric", Integer.class, staged));
+    }
+
+    /**
+     * A part still waiting in a run is resulted from the run even once another part
+     * of the same test has a value: typing over it would leave the run's value
+     * behind with nothing left to accept it into.
+     */
+    @Test
+    public void save_ofAPartWhoseValueWaitsInARun_isRefused_onceAnotherPartIsResulted() throws Exception {
+        jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, display_order, is_active,"
+                + " lastupdated, is_primary) VALUES ('rrun-ct', 1, 'CT', 'Ct', 0, 'Y', NOW(), true),"
+                + " ('rrun-delta', 1, 'DCT', 'Delta Ct', 1, 'Y', NOW(), false)");
+        long run = openRun();
+        jdbc.update("INSERT INTO clinlims.analyzer_results (id, analyzer_id, accession_number, test_name, result,"
+                + " iscontrol, test_id, component_id, run_id, raw_sub_identity, last_updated) VALUES"
+                + " (nextval('analyzer_results_seq'), 9201, '12345', 'Waiting', '3.1', false, 1, 'rrun-delta', ?,"
+                + " '', NOW())", run);
+        Integer resultsBefore = jdbc.queryForObject("SELECT count(*) FROM clinlims.result WHERE analysis_id = 1",
+                Integer.class);
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBodyWithExtras("1", "", "1", "200", currentToken("1"),
+                        "\"note\":\"\",\"testResultComponentId\":\"rrun-delta\""))
+                .session(session)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.waitingRun.label").value("RUN-" + run));
+
+        assertEquals(resultsBefore,
+                jdbc.queryForObject("SELECT count(*) FROM clinlims.result WHERE analysis_id = 1", Integer.class));
+    }
+
+    /**
+     * Two saves of the same row at once: the one that loses answers as a stale
+     * save, whichever layer noticed the conflict, instead of a bare server error.
+     */
+    @Test
+    public void aSaveThatLostToAnotherSave_isAStaleSave() {
+        assertTrue(ResultEntryRestController.isConcurrentWrite(
+                new org.springframework.orm.ObjectOptimisticLockingFailureException(Analysis.class, "1")));
+        assertTrue(ResultEntryRestController.isConcurrentWrite(new LIMSRuntimeException("save failed",
+                new jakarta.persistence.OptimisticLockException(new org.hibernate.StaleStateException("row count")))));
+        assertTrue(ResultEntryRestController.isConcurrentWrite(
+                new LIMSRuntimeException("save failed", new org.hibernate.StaleObjectStateException("Analysis", "1"))));
+        assertFalse(ResultEntryRestController.isConcurrentWrite(new LIMSRuntimeException("save failed")));
+    }
+
+    private long openRun() {
+        long run = jdbc.queryForObject("SELECT nextval('clinlims.result_run_seq')", Long.class);
+        jdbc.update("INSERT INTO clinlims.result_run (id, source, state, analyzer_id, row_count, opened_at,"
+                + " last_activity_at) VALUES (?, 'ANALYZER', 'OPEN', 9201, 1, NOW(), NOW())", run);
+        return run;
+    }
+
+    private String stage(long run, String accessionNumber, String value) {
+        return jdbc.queryForObject("INSERT INTO clinlims.analyzer_results (id, analyzer_id, accession_number,"
+                + " test_name, result, iscontrol, test_id, run_id, raw_sub_identity, last_updated) VALUES"
+                + " (nextval('analyzer_results_seq'), 9201, ?, 'Waiting', ?, false, 1, ?, '', NOW()) RETURNING id::text",
+                String.class, accessionNumber, value, run);
+    }
+
+    private String runAcceptBody(String value, String token, String runRowId, String extraItemFields) {
+        String body = saveBodyWithExtras("1", "3", "1", value, token, "\"note\":\"\"" + extraItemFields);
+        return body.substring(0, body.length() - 1) + ",\"runRowId\":\"" + runRowId + "\"}";
+    }
+
     @Test
     public void save_whosePayloadNamesAnotherAnalysis_isRejected400() throws Exception {
         mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
                 .content(saveBody("2", "4", "2", "15.0", null)).session(session)).andExpect(status().isBadRequest());
+    }
+
+    /**
+     * The referral date is free text read in the lab's date format, and a day and
+     * month typed the other way round was read leniently: 15/10/2026 on a
+     * month-first site became 10 March 2027, and the referral showed -145 days
+     * outstanding.
+     */
+    @Test
+    public void save_ofAReferralWhoseDateIsNotADateInTheLabsFormat_isRefused400() throws Exception {
+        String swapped = DateUtil.getDateFormat().startsWith("MM") ? "15/10/2026" : "10/15/2026";
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBodyWithExtras("1", "3", "1", "15.0", currentToken("1"), referral(swapped)))
+                .session(session)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("errors.date", new String[] { swapped })));
+
+        assertEquals(0, (int) jdbc.queryForObject("SELECT count(*) FROM clinlims.referral WHERE analysis_id = 1",
+                Integer.class));
+    }
+
+    @Test
+    public void save_ofAReferralSentTomorrow_isRefused400() throws Exception {
+        String tomorrow = DateUtil.formatDateAsText(new java.util.Date(System.currentTimeMillis() + 86_400_000L));
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBodyWithExtras("1", "3", "1", "15.0", currentToken("1"), referral(tomorrow)))
+                .session(session)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("error.date.inFuture")));
+    }
+
+    @Test
+    public void save_ofAReferenceLabReportDateNotInTheLabsFormat_isRefused400() throws Exception {
+        String swapped = DateUtil.getDateFormat().startsWith("MM") ? "18/09/2026" : "09/18/2026";
+        String valueBefore = resultService.get("3").getValue();
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBodyWithExtras("1", "3", "1", "15.0", currentToken("1"),
+                        "\"note\":\"\",\"referralItem\":{\"referredReportDate\":\"" + swapped + "\"}"))
+                .session(session)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("errors.date", new String[] { swapped })));
+
+        assertEquals("nothing was written", valueBefore, resultService.get("3").getValue());
+    }
+
+    /**
+     * A change counts as a correction only when a patient report showed the
+     * released result: a report printed before the release masked it.
+     */
+    @Test
+    public void save_marksACorrectionOnlyWhenAReportShowedTheReleasedResult() throws Exception {
+        patientReportFor("1", "2025-07-07 12:00:00");
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "16.0", currentToken("1"))).session(session))
+                .andExpect(status().isOk());
+        assertEquals("reported before the 13:00 release", 0, correctedNotes("1"));
+
+        patientReportFor("1", "2025-07-07 14:00:00");
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "17.0", currentToken("1"))).session(session))
+                .andExpect(status().isOk());
+        assertEquals("reported after the release", 1, correctedNotes("1"));
+    }
+
+    private void patientReportFor(String sampleId, String at) {
+        Object tracking = org.springframework.test.util.AopTestUtils
+                .getTargetObject(org.openelisglobal.spring.util.SpringContext
+                        .getBean(org.openelisglobal.common.services.IReportTrackingService.class));
+        String typeId = (String) org.springframework.test.util.ReflectionTestUtils.getField(tracking,
+                "PATIENT_DOCUMENT_TYPE_ID");
+        jdbc.update(
+                "INSERT INTO clinlims.document_type (id, name, description, lastupdated)"
+                        + " SELECT ?, 'patientReport', 'Patient report', now() WHERE NOT EXISTS"
+                        + " (SELECT 1 FROM clinlims.document_type WHERE id = ?)",
+                Integer.valueOf(typeId), Integer.valueOf(typeId));
+        jdbc.update(
+                "INSERT INTO clinlims.document_track (id, table_id, row_id, document_type_id, report_generation_time,"
+                        + " name) VALUES (nextval('clinlims.document_track_seq'), ?, ?, ?, ?, 'patientCILNSP_vreduit')",
+                Integer.valueOf(ensureReferenceTable("SAMPLE")), Integer.valueOf(sampleId), Integer.valueOf(typeId),
+                Timestamp.valueOf(at));
+    }
+
+    private int correctedNotes(String analysisId) {
+        return jdbc.queryForObject("SELECT count(*) FROM clinlims.note WHERE reference_id = ? AND text = ?",
+                Integer.class, Integer.valueOf(analysisId), MessageUtil.getMessage("note.corrected.result"));
+    }
+
+    private static String referral(String sentDate) {
+        return "\"note\":\"\",\"refer\":true,\"referralItem\":{\"referredInstituteId\":\"1\","
+                + "\"referralReasonId\":\"1\",\"referredSendDate\":\"" + sentDate + "\"}";
     }
 
     /**
@@ -377,7 +1144,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                     .andExpect(jsonPath("$.testResult[0].analysisNotes[0].text").value("panel note"))
                     .andExpect(jsonPath("$.testResult[0].analysisNotes[0].noteType").value("I"))
                     .andExpect(jsonPath("$.testResult[0].analysisNotes[0].subject").value("Result Note"))
-                    .andExpect(jsonPath("$.testResult[0].analysisNotes[0].author").value("Doe,John"));
+                    .andExpect(jsonPath("$.testResult[0].analysisNotes[0].author").value("John Doe"));
         } finally {
             reset(displayList);
         }
@@ -463,7 +1230,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         try {
             loadWorklistFor12345().andExpect(status().isOk())
                     .andExpect(jsonPath("$.testResult[0].resultFlag").value("CRITICAL"))
-                    .andExpect(jsonPath("$.testResult[0].criticalRange").value("< 50.00 or > 400.00"));
+                    .andExpect(jsonPath("$.testResult[0].criticalRange").value("< 50.0 or > 400.0"));
         } finally {
             reset(webApplicationContext.getBean(DisplayListService.class));
         }
@@ -483,6 +1250,38 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         try {
             loadWorklistFor12345().andExpect(status().isOk())
                     .andExpect(jsonPath("$.testResult[0].resultFlag").value("NORMAL"));
+        } finally {
+            reset(webApplicationContext.getBean(DisplayListService.class));
+        }
+    }
+
+    /**
+     * OGC-1574 — whole-number reporting cannot hide a clinical threshold crossing.
+     * 49.6 is below 50 and requires acknowledgement even when displayed as 50.
+     */
+    @Test
+    public void save_criticalValueHiddenByReporting_requiresAcknowledgementAndPreservesValue() throws Exception {
+        seedNumericResultLimit();
+        jdbc.update("UPDATE clinlims.test_result SET reporting_decimal_places = '0' WHERE test_id = 1");
+        String storedBefore = resultService.get("3").getValue();
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "49.6", currentToken("1"))).session(session))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("ACKNOWLEDGEMENT_REQUIRED"))
+                .andExpect(jsonPath("$.acknowledgementRequired[0].kind").value("CRITICAL"))
+                .andExpect(jsonPath("$.acknowledgementRequired[0].value").value("49.6"));
+
+        assertEquals(storedBefore, resultService.get("3").getValue());
+        assertEquals(Integer.valueOf(0), acknowledgementCount());
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(acknowledgedSaveBody("49.6")).session(session)).andExpect(status().isOk());
+        assertEquals("49.6", resultService.get("3").getValue());
+        assertEquals(Integer.valueOf(1), acknowledgementCount());
+        try {
+            loadWorklistFor12345().andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult[0].resultFlag").value("CRITICAL"));
         } finally {
             reset(webApplicationContext.getBean(DisplayListService.class));
         }
@@ -569,6 +1368,73 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
 
         assertEquals(MessageUtil.getMessage("result.critical.defaultMessage"), jdbc.queryForObject(
                 "SELECT message FROM clinlims.result_entry_acknowledgement WHERE analysis_id = 1", String.class));
+    }
+
+    @Test
+    public void save_criticalCodedAnswer_isRefusedUntilAcknowledged_thenRaisesTheCriticalAlert() throws Exception {
+        String detected = codedAnswer("OGC1610 Detected", true);
+        String notDetected = codedAnswer("OGC1610 Not detected", false);
+        storeCodedAnswer(notDetected);
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(codedSaveBody(detected, "")).session(session)).andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.acknowledgementRequired[0].kind").value("CRITICAL"))
+                    .andExpect(jsonPath("$.acknowledgementRequired[0].value").value("OGC1610 Detected"));
+            assertEquals(notDetected, resultService.get("3").getValue());
+
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(codedSaveBody(detected, ",\"criticalAcknowledged\":true")).session(session))
+                    .andExpect(status().isOk());
+            assertEquals(detected, resultService.get("3").getValue());
+            assertEquals(Integer.valueOf(1), acknowledgementCount());
+            assertEquals("OGC1610 Detected",
+                    jdbc.queryForObject(
+                            "SELECT context_data->>'value' FROM clinlims.alert WHERE alert_type ="
+                                    + " 'CRITICAL_RESULT' AND alert_entity_type = 'ANALYSIS' AND alert_entity_id = 1",
+                            String.class));
+
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(codedSaveBody(detected, "")).session(session)).andExpect(status().isOk());
+            assertEquals("the stored answer was acknowledged when it was saved", Integer.valueOf(1),
+                    acknowledgementCount());
+        } finally {
+            jdbc.update("DELETE FROM clinlims.dictionary WHERE dict_entry LIKE 'OGC1610 %'");
+        }
+    }
+
+    @Test
+    public void save_codedAnswerNotMarkedCritical_owesNothing() throws Exception {
+        String notDetected = codedAnswer("OGC1610 Not detected", false);
+        storeCodedAnswer(codedAnswer("OGC1610 Detected", true));
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(codedSaveBody(notDetected, "")).session(session)).andExpect(status().isOk());
+            assertEquals(notDetected, resultService.get("3").getValue());
+            assertEquals(Integer.valueOf(0), jdbc.queryForObject(
+                    "SELECT count(*) FROM clinlims.alert WHERE alert_type = 'CRITICAL_RESULT'", Integer.class));
+        } finally {
+            jdbc.update("DELETE FROM clinlims.dictionary WHERE dict_entry LIKE 'OGC1610 %'");
+        }
+    }
+
+    private String codedAnswer(String entry, boolean critical) {
+        String id = jdbc.queryForObject("SELECT nextval('clinlims.dictionary_seq')::text", String.class);
+        jdbc.update("INSERT INTO clinlims.dictionary (id, dict_entry, is_active, lastupdated) VALUES (?::numeric, ?,"
+                + " 'Y', NOW())", id, entry);
+        jdbc.update("INSERT INTO clinlims.test_result (id, test_id, tst_rslt_type, value, sort_order, is_active,"
+                + " is_critical, lastupdated) VALUES (nextval('clinlims.test_result_seq'), 1, 'D', ?, 1, true, ?,"
+                + " NOW())", id, critical);
+        return id;
+    }
+
+    private void storeCodedAnswer(String answer) {
+        jdbc.update("UPDATE clinlims.result SET result_type = 'D', value = ?, test_result_id = (SELECT id FROM"
+                + " clinlims.test_result WHERE test_id = 1 AND value = ?) WHERE id = 3", answer, answer);
+    }
+
+    private String codedSaveBody(String answer, String extras) {
+        return saveBodyWithExtras("1", "3", "1", answer, currentToken("1"), "\"note\":\"\"" + extras)
+                .replace("\"resultType\":\"N\"", "\"resultType\":\"D\"");
     }
 
     /**
@@ -749,10 +1615,91 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
      * Referral (with a non-null referral type — regression for the never-assigned
      * REFERRAL_CONFORMATION_ID that NULLed referral_type_id and 500'd the save) and
      * sets Analysis.referredOut. ResultsReferral is off in the default form field
-     * set, so it is flipped for the duration of the test.
+     * set, so it is flipped for the duration of the test. The save tells the row
+     * the test is referred out, so the row stops offering a second referral without
+     * a reload (OGC-1750).
      */
     @Test
     public void save_withReferral_createsReferral_andSetsReferredOut() throws Exception {
+        saveAReferralToTheNationalReferenceLaboratory();
+
+        assertReferredToTheNationalReferenceLaboratory();
+    }
+
+    /**
+     * OGC-1750: a FHIR store that is configured but cannot be reached (its
+     * container stopped or restarting) does not fail the save that refers the test.
+     * The referral is recorded and the analysis referred out; the electronic
+     * hand-off is skipped and logged, as for a laboratory with no FHIR
+     * Organization. The name lookup of the laboratory threw instead, and the save
+     * answered 500 and was rolled back. The sender built here reads the
+     * resultExport document type and the RESULT reference table when it is created,
+     * so the test makes sure both exist: DocumentTypeServiceTest renames the seeded
+     * document types when it runs first.
+     */
+    @Test
+    public void save_withReferral_whileTheFhirStoreIsUnreachable_stillRecordsTheReferral() throws Exception {
+        FhirContext fhirContext = FhirContext.forR4();
+        fhirContext.getRestfulClientFactory().setServerValidationMode(ServerValidationModeEnum.NEVER);
+        Object persistence = AopTestUtils.getUltimateTargetObject(fhirPersistanceService);
+        Object storeClient = ReflectionTestUtils.getField(persistence, "localFhirClient");
+        Object referralSender = ReflectionTestUtils.getField(referralService, "fhirReferralService");
+        jdbc.update("INSERT INTO clinlims.document_type (id, name, description, lastupdated) SELECT 9702,"
+                + " 'resultExport', 'Results sent electronically to other systems', now() WHERE NOT EXISTS"
+                + " (SELECT 1 FROM clinlims.document_type WHERE name = 'resultExport')");
+        ensureReferenceTable("RESULT");
+        ReflectionTestUtils.setField(persistence, "localFhirClient",
+                fhirContext.newRestfulGenericClient("http://127.0.0.1:1/fhir/"));
+        ReflectionTestUtils.setField(referralService, "fhirReferralService",
+                webApplicationContext.getAutowireCapableBeanFactory().createBean(FhirReferralServiceImpl.class));
+        try {
+            saveAReferralToTheNationalReferenceLaboratory();
+        } finally {
+            ReflectionTestUtils.setField(persistence, "localFhirClient", storeClient);
+            ReflectionTestUtils.setField(referralService, "fhirReferralService", referralSender);
+        }
+
+        assertReferredToTheNationalReferenceLaboratory();
+        assertEquals("REQUESTED",
+                jdbc.queryForObject("SELECT status FROM clinlims.referral WHERE analysis_id = 1", String.class));
+        assertEquals("90.0",
+                jdbc.queryForObject("SELECT value FROM clinlims.result WHERE analysis_id = 1", String.class));
+    }
+
+    /**
+     * The value entered before a test is referred is kept in an internal "Original
+     * Result" note, which Validation lists under Past Notes.
+     */
+    @Test
+    public void save_withReferral_keepsTheEnteredValueInAnOriginalResultNote() throws Exception {
+        saveAReferralToTheNationalReferenceLaboratory();
+
+        assertEquals(Integer.valueOf(1),
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM clinlims.note WHERE reference_id = 1 AND text = 'Original Result: 90.0'",
+                        Integer.class));
+    }
+
+    /**
+     * A test referred before anything was entered for it leaves no "Original
+     * Result" note: an empty one told the validator nothing (OGC-1750).
+     */
+    @Test
+    public void save_withReferral_beforeAnyValue_leavesNoEmptyOriginalResultNote() throws Exception {
+        saveAReferralToTheNationalReferenceLaboratory("");
+
+        assertReferredToTheNationalReferenceLaboratory();
+        assertEquals(Integer.valueOf(0),
+                jdbc.queryForObject(
+                        "SELECT count(*) FROM clinlims.note WHERE reference_id = 1 AND text LIKE 'Or%ginal Result%'",
+                        Integer.class));
+    }
+
+    private void saveAReferralToTheNationalReferenceLaboratory() throws Exception {
+        saveAReferralToTheNationalReferenceLaboratory("90.0");
+    }
+
+    private void saveAReferralToTheNationalReferenceLaboratory(String value) throws Exception {
         jdbc.update("INSERT INTO clinlims.referral_type (id, name, description, lastupdated) SELECT 9601,"
                 + " 'Confirmation', 'Confirmation', NOW() WHERE NOT EXISTS"
                 + " (SELECT 1 FROM clinlims.referral_type WHERE name = 'Confirmation')");
@@ -768,15 +1715,17 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         referralField.setInUse(true);
         try {
             mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
-                    .content(saveBodyWithExtras("1", "3", "1", "90.0", currentToken("1"),
+                    .content(saveBodyWithExtras("1", "3", "1", value, currentToken("1"),
                             "\"note\":\"\",\"refer\":true,\"referredOut\":true,\"referralItem\":"
                                     + "{\"referralReasonId\":\"1\",\"referredInstituteId\":\"9801\","
                                     + "\"referredSendDate\":\"07/08/2026\",\"referredTestId\":\"1\"}"))
-                    .session(session)).andExpect(status().isOk());
+                    .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.referredOut").value(true));
         } finally {
             referralField.setInUse(before);
         }
+    }
 
+    private void assertReferredToTheNationalReferenceLaboratory() {
         Integer referrals = jdbc.queryForObject("SELECT count(*) FROM clinlims.referral WHERE analysis_id = 1"
                 + " AND referral_type_id IS NOT NULL AND organization_id = 9801", Integer.class);
         assertEquals(Integer.valueOf(1), referrals);
@@ -817,7 +1766,24 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
                 .content(saveBodyWithExtras("1", "3", "1", "90.0", currentToken("1"),
                         "\"note\":\"\",\"interpretation\":\"Fasting glucose within the reference range.\""))
-                .session(session)).andExpect(status().isOk());
+                .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.analysisNotes").isArray())
+                .andExpect(jsonPath("$.analysisNotes[?(@.subject == 'Interpretation')].text")
+                        .value("Fasting glucose within the reference range."));
+
+        Integer notes = jdbc.queryForObject("SELECT count(*) FROM clinlims.note WHERE reference_id = 1"
+                + " AND note_type = 'E' AND subject = 'Interpretation'"
+                + " AND text = 'Fasting glucose within the reference range.'", Integer.class);
+        assertEquals(Integer.valueOf(1), notes);
+    }
+
+    @Test
+    public void save_sameInterpretationTwice_keepsOneNote() throws Exception {
+        String extras = "\"note\":\"\",\"interpretation\":\"Fasting glucose within the reference range.\"";
+        for (String value : new String[] { "90.0", "91.0" }) {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBodyWithExtras("1", "3", "1", value, currentToken("1"), extras)).session(session))
+                    .andExpect(status().isOk());
+        }
 
         Integer notes = jdbc.queryForObject("SELECT count(*) FROM clinlims.note WHERE reference_id = 1"
                 + " AND note_type = 'E' AND subject = 'Interpretation'"
@@ -863,9 +1829,9 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
      */
     @Test
     public void testReagentLinks_returnsCatalogLinksWithItemNames() throws Exception {
-        jdbc.update("INSERT INTO clinlims.inventory_item (id, fhir_uuid, code, name, item_type, units,"
+        jdbc.update("INSERT INTO clinlims.inventory_item (id, fhir_uuid, code, name, units,"
                 + " is_active, last_updated) VALUES (9501, '11111111-1111-1111-1111-111111119501'::uuid,"
-                + " 'GLUCOSE_HK_GEN_3', 'Glucose HK Gen.3', 'REAGENT', 'mL', 'Y', NOW())");
+                + " 'GLUCOSE_HK_GEN_3', 'Glucose HK Gen.3', 'mL', 'Y', NOW())");
         jdbc.update("INSERT INTO clinlims.test_reagent_link (id, test_id, reagent_id, usage_type, quantity_per_test,"
                 + " quantity_unit, lastupdated) VALUES ('trl-9501', 1, 9501, 'PRIMARY', 1.5, 'mL', NOW())");
 
@@ -1114,5 +2080,165 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         } finally {
             reset(displayList);
         }
+    }
+
+    private static final String RELEASED_CASE_REFUSAL = "This test belongs to a microbiology case whose final report"
+            + " has been released. Amend the case to change it.";
+
+    @Test
+    public void save_onAFinallyReleasedMicrobiologyCase_isRefusedWithAMessage() throws Exception {
+        String valueBefore = resultService.get("3").getValue();
+        String caseId = releasedCaseLinkedTo("1");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.error").value(RELEASED_CASE_REFUSAL));
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    @Test
+    public void bulkSave_onAFinallyReleasedMicrobiologyCase_isRefusedWithAMessage() throws Exception {
+        String valueBefore = resultService.get("3").getValue();
+        String caseId = releasedCaseLinkedTo("1");
+        List<List<TestResultItem>> pages = new ArrayList<>();
+        pages.add(new ArrayList<>(List.of(new TestResultItem())));
+        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
+        String item = single.substring("{\"testResult\":".length(), single.length() - 1);
+        try {
+            mockMvc.perform(post("/rest/LogbookResults").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"testResult\":[" + item + "],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}")
+                    .session(session)).andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.error").value(RELEASED_CASE_REFUSAL));
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    private static final String RESULTED_IN_CASE_REFUSAL = "This test is resulted in its microbiology case."
+            + " Open the case to record it.";
+
+    @Test
+    public void save_ofTheCultureTestOfAnOpenMicrobiologyCase_isRefusedWithAMessage() throws Exception {
+        String valueBefore = resultService.get("3").getValue();
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.error").value(RESULTED_IN_CASE_REFUSAL));
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    @Test
+    public void bulkSave_ofTheCultureTestOfAnOpenMicrobiologyCase_isRefusedWithAMessage() throws Exception {
+        String valueBefore = resultService.get("3").getValue();
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        List<List<TestResultItem>> pages = new ArrayList<>();
+        pages.add(new ArrayList<>(List.of(new TestResultItem())));
+        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
+        String item = single.substring("{\"testResult\":".length(), single.length() - 1);
+        try {
+            mockMvc.perform(post("/rest/LogbookResults").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"testResult\":[" + item + "],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}")
+                    .session(session)).andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.error").value(RESULTED_IN_CASE_REFUSAL));
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals(valueBefore, resultService.get("3").getValue());
+    }
+
+    @Test
+    public void save_ofADirectTestOfAnOpenMicrobiologyCase_isStillAccepted() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.DIRECT, "NOT_READY");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                    .andExpect(status().isOk());
+        } finally {
+            removeCase(caseId);
+        }
+        assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    @Test
+    public void worklist_namesTheCaseThatResultsACultureTest() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
+        try {
+            loadWorklistFor12345().andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult[?(@.analysisId == '1')].microbiologyCaseId", hasItem(caseId)));
+        } finally {
+            reset(webApplicationContext.getBean(DisplayListService.class));
+            removeCase(caseId);
+        }
+    }
+
+    @Test
+    public void worklist_namesNoCaseForADirectTest() throws Exception {
+        String caseId = caseLinkedTo("1", MicroCaseRole.DIRECT, "NOT_READY");
+        try {
+            loadWorklistFor12345().andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult[?(@.analysisId == '1')].analysisId", hasItem("1"))).andExpect(
+                            jsonPath("$.testResult[?(@.analysisId == '1')].microbiologyCaseId", not(hasItem(caseId))));
+        } finally {
+            reset(webApplicationContext.getBean(DisplayListService.class));
+            removeCase(caseId);
+        }
+    }
+
+    @Test
+    public void patientWorklist_ofAUserWhoMayViewNoneOfItsTests_listsNoTest() throws Exception {
+        jdbc.update("UPDATE clinlims.sample SET status_id = 9109 WHERE id = 1");
+        jdbc.update("UPDATE clinlims.analysis SET status_id = 9103 WHERE id = 1");
+        List<Long> roles = jdbc.queryForList(
+                "SELECT lab_unit_role_map_id FROM clinlims.lab_unit_roles WHERE system_user_id = 1", Long.class);
+        jdbc.update("DELETE FROM clinlims.lab_unit_roles WHERE system_user_id = 1");
+        try {
+            mockMvc.perform(get("/rest/LogbookResults").param("patientPK", "1").param("doRange", "false")
+                    .param("finished", "false").session(session)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.testResult.length()").value(1))
+                    .andExpect(jsonPath("$.testResult[0].isGroupSeparator").value(true))
+                    .andExpect(jsonPath("$.testResult[0].accessionNumber").value("12345"))
+                    .andExpect(jsonPath("$.testResult[0].analysisId").doesNotExist());
+        } finally {
+            roles.forEach(role -> jdbc.update(
+                    "INSERT INTO clinlims.lab_unit_roles (system_user_id, lab_unit_role_map_id) VALUES (1, ?)", role));
+        }
+    }
+
+    private String releasedCaseLinkedTo(String analysisId) {
+        return caseLinkedTo(analysisId, MicroCaseRole.DIRECT, "FINAL_RELEASED");
+    }
+
+    private String caseLinkedTo(String analysisId, MicroCaseRole role, String finalReleaseState) {
+        MicroCase microCase = new MicroCase();
+        microCase.setSampleId("1");
+        microCase.setSampleItemId("601");
+        microCase.setLabUnitId("1");
+        microCase.setCreatedBy("1");
+        microCase.setFinalReleaseState(finalReleaseState);
+        microCases.insert(microCase);
+        MicroCaseAnalysis link = new MicroCaseAnalysis();
+        link.setCaseId(microCase.getId());
+        link.setAnalysisId(analysisId);
+        link.setCaseRole(role);
+        link.setPlacement("INITIAL");
+        microCaseAnalyses.insert(link);
+        return microCase.getId();
+    }
+
+    private void removeCase(String caseId) {
+        jdbc.update("DELETE FROM clinlims.micro_case_analysis WHERE case_id = ?", caseId);
+        jdbc.update("DELETE FROM clinlims.micro_case WHERE id = ?", caseId);
     }
 }

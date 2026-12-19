@@ -17,6 +17,7 @@ package org.openelisglobal.test.beanItems;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.constraints.Pattern;
 import java.io.Serializable;
@@ -29,6 +30,7 @@ import org.openelisglobal.analysis.valueholder.ResultFile;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.common.util.IsoDateNormalizer;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.common.util.YesNoBooleanDeserializer;
 import org.openelisglobal.common.util.validator.CustomDateValidator.DateRelation;
@@ -38,6 +40,7 @@ import org.openelisglobal.result.action.util.ResultItem;
 import org.openelisglobal.result.form.LogbookResultsForm;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.valueholder.ComplianceEvaluation;
+import org.openelisglobal.resultrun.form.WaitingRun;
 import org.openelisglobal.validation.annotations.SafeHtml;
 import org.openelisglobal.validation.annotations.ValidAccessionNumber;
 import org.openelisglobal.validation.annotations.ValidDate;
@@ -150,7 +153,7 @@ public class TestResultItem implements ResultItem, Serializable {
      */
     private String criticalRange = "";
 
-    private int significantDigits = 0;
+    private int reportingDecimalPlaces = -1;
 
     private String expandedUncertainty;
 
@@ -193,6 +196,8 @@ public class TestResultItem implements ResultItem, Serializable {
 
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE, groups = { WorkplanForm.PrintWorkplan.class })
     private String patientInfo;
+    private String noPatientReasonCode;
+    private String noPatientReason;
 
     private String nationalId;
     private String unitsOfMeasure = "";
@@ -373,6 +378,7 @@ public class TestResultItem implements ResultItem, Serializable {
     private String siblingReflexKey;
     private String thisReflexKey;
     private boolean readOnly = false;
+    private String microbiologyCaseId;
     private boolean referredOut = false;
     private boolean referralCanceled = false;
 
@@ -393,6 +399,17 @@ public class TestResultItem implements ResultItem, Serializable {
     private String sampleType;
     private boolean failedValidation = false;
     private boolean nonconforming = false;
+    private WaitingRun waitingRun;
+    /**
+     * OGC-1200 FR-D6, FR-D7: the run this row's result is recorded in, or its open
+     * run of one.
+     */
+    private Long runId;
+    /**
+     * OGC-1200: the row's run of one is still open, so the row keeps its entry
+     * tools.
+     */
+    private boolean runOfOneOpen;
     private String testSortOrder = null;
     private boolean isReflexGroup = false;
     private int reflexParentGroup = 0;
@@ -439,12 +456,6 @@ public class TestResultItem implements ResultItem, Serializable {
 
     /** The scheme the Analyst picker reads its eligible-analyst list from. */
     private String eqaSchemeId;
-
-    /**
-     * The row's scheme is in-house, so the order is blinded and result entry must
-     * not mark it as EQA.
-     */
-    private boolean eqaInHouse = false;
 
     /** The analyst chosen at result entry; round-trips back on save. */
     private String eqaAnalystId;
@@ -755,6 +766,27 @@ public class TestResultItem implements ResultItem, Serializable {
 
     public void setPatientInfo(String patientInfo) {
         this.patientInfo = patientInfo;
+    }
+
+    /**
+     * Why the order has no patient, when it was taken without one: the reason code
+     * of its no-patient decision (EQA or MANUAL), else null (OGC-1239).
+     */
+    public String getNoPatientReasonCode() {
+        return noPatientReasonCode;
+    }
+
+    public void setNoPatientReasonCode(String noPatientReasonCode) {
+        this.noPatientReasonCode = noPatientReasonCode;
+    }
+
+    /** The reason recorded with the order's no-patient decision, else null. */
+    public String getNoPatientReason() {
+        return noPatientReason;
+    }
+
+    public void setNoPatientReason(String noPatientReason) {
+        this.noPatientReason = noPatientReason;
     }
 
     public void setTestMethod(String testMethod) {
@@ -1095,6 +1127,14 @@ public class TestResultItem implements ResultItem, Serializable {
         return readOnly;
     }
 
+    public String getMicrobiologyCaseId() {
+        return microbiologyCaseId;
+    }
+
+    public void setMicrobiologyCaseId(String microbiologyCaseId) {
+        this.microbiologyCaseId = microbiologyCaseId;
+    }
+
     public void setReferralId(String referralId) {
         this.referralId = referralId;
     }
@@ -1233,6 +1273,35 @@ public class TestResultItem implements ResultItem, Serializable {
         return nonconforming;
     }
 
+    /**
+     * OGC-1200 FR-D3: the run an analyzer value for this pending test is waiting
+     * in. Set by the server when the worklist loads; never read from a request.
+     */
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public WaitingRun getWaitingRun() {
+        return waitingRun;
+    }
+
+    public void setWaitingRun(WaitingRun waitingRun) {
+        this.waitingRun = waitingRun;
+    }
+
+    public Long getRunId() {
+        return runId;
+    }
+
+    public void setRunId(Long runId) {
+        this.runId = runId;
+    }
+
+    public boolean isRunOfOneOpen() {
+        return runOfOneOpen;
+    }
+
+    public void setRunOfOneOpen(boolean runOfOneOpen) {
+        this.runOfOneOpen = runOfOneOpen;
+    }
+
     public void setNonconforming(boolean nonconforming) {
         this.nonconforming = nonconforming;
     }
@@ -1267,14 +1336,6 @@ public class TestResultItem implements ResultItem, Serializable {
 
     public void setEqaSchemeId(String eqaSchemeId) {
         this.eqaSchemeId = eqaSchemeId;
-    }
-
-    public boolean getEqaInHouse() {
-        return eqaInHouse;
-    }
-
-    public void setEqaInHouse(boolean eqaInHouse) {
-        this.eqaInHouse = eqaInHouse;
     }
 
     public String getEqaAnalystId() {
@@ -1321,8 +1382,9 @@ public class TestResultItem implements ResultItem, Serializable {
         return nextVisitDate;
     }
 
+    /** Stored as an ISO date (OGC-1669); shown in the site's date format. */
     public void setNextVisitDate(String nextVisitDate) {
-        this.nextVisitDate = nextVisitDate;
+        this.nextVisitDate = IsoDateNormalizer.toDisplayFormat(nextVisitDate);
     }
 
     public String getForceTechApproval() {
@@ -1357,12 +1419,12 @@ public class TestResultItem implements ResultItem, Serializable {
         this.normalRange = normalRange;
     }
 
-    public int getSignificantDigits() {
-        return significantDigits;
+    public int getReportingDecimalPlaces() {
+        return reportingDecimalPlaces;
     }
 
-    public void setSignificantDigits(int significantDigits) {
-        this.significantDigits = significantDigits;
+    public void setReportingDecimalPlaces(int reportingDecimalPlaces) {
+        this.reportingDecimalPlaces = reportingDecimalPlaces;
     }
 
     public String getExpandedUncertainty() {

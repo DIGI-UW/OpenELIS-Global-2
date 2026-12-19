@@ -2,18 +2,18 @@ package org.openelisglobal.test.service;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
+import org.openelisglobal.common.util.CsvParsingUtil;
 import org.openelisglobal.configuration.service.CatalogReferenceResolver;
 import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
@@ -72,14 +72,24 @@ import org.springframework.transaction.PlatformTransactionManager;
  * <p>
  * Optional columns: {@code loinc}; {@code isActive} (default Y);
  * {@code isOrderable} (default Y); {@code sortOrder} (auto-assigned);
- * {@code unitOfMeasure} (must already exist); {@code isReportable} (default Y);
+ * {@code unitOfMeasure} (see below); {@code isReportable} (default Y; stored
+ * with the test, while the patient reports leave out only in-lab-only tests);
  * {@code notifyResults}; {@code localCode} (at most 10 characters);
  * {@code reportingName} (the name printed on reports); {@code domain}
  * (CLINICAL, ENVIRONMENTAL, ...; defaults to the lab unit's); {@code amr}
- * (antimicrobial resistance test, Y/N); {@code localization:xx} display names,
- * falling back to {@code testName} for the fallback locale. A lab unit or
- * sample type the row names but the catalog does not know is looked up among
- * the remembered aliases and otherwise queued for a decision (OGC-1194).
+ * (antimicrobial resistance test, Y/N); {@code opensMicrobiologyCase} (Y/N),
+ * {@code microbiologyCaseRole} (CULTURE, DIRECT or CASE),
+ * {@code collectedInSets} (Y/N, requires a case-opening CULTURE test);
+ * {@code localization:xx} display names, falling back to {@code testName} for
+ * the fallback locale. A lab unit or sample type the row names but the catalog
+ * does not know is looked up among the remembered aliases and otherwise queued
+ * for a decision (OGC-1194).
+ * <p>
+ * The {@code unitOfMeasure} is found by its exact name, then by name or
+ * description in any case, then among the remembered aliases. A unit found
+ * nowhere is queued for a decision and the row still loads without it (an
+ * existing test keeps its unit), with a warning on its line (OGC-1752). Units
+ * are loaded by the {@code units-of-measure} domain, which runs first.
  */
 @Component
 public class TestConfigurationHandler implements DomainConfigurationHandler {
@@ -132,9 +142,17 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
 
     private volatile CsvLoadSummary lastSummary;
 
+    /**
+     * Where a row came from, for the decision queue, and the warnings it collects
+     * while it is applied; they are recorded once the row's transaction succeeds.
+     */
+    private record RowNotes(String where, Set<String> warnings) {
+    }
+
     private record Columns(int testName, int testSection, int sampleType, int loinc, int isActive, int isOrderable,
             int sortOrder, int unitOfMeasure, int isReportable, int notifyResults, int localCode, int reportingName,
-            int domain, int amr, Map<String, Integer> localization) {
+            int domain, int amr, int opensMicrobiologyCase, int microbiologyCaseRole, int collectedInSets,
+            Map<String, Integer> localization) {
     }
 
     @Override
@@ -169,7 +187,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
 
     @Override
     public void processConfiguration(InputStream inputStream, String fileName, boolean dryRun) throws Exception {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
+        BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
         String headerLine = reader.readLine();
         if (headerLine == null) {
@@ -185,7 +203,8 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
                 findColumnIndex(headers, "isReportable"), findColumnIndex(headers, "notifyResults"),
                 findColumnIndex(headers, "localCode"), findColumnIndex(headers, "reportingName"),
                 findColumnIndex(headers, "domain"), findColumnIndex(headers, "amr"),
-                detectLocalizationColumns(headers));
+                findColumnIndex(headers, "opensMicrobiologyCase"), findColumnIndex(headers, "microbiologyCaseRole"),
+                findColumnIndex(headers, "collectedInSets"), detectLocalizationColumns(headers));
 
         CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager, dryRun);
@@ -194,27 +213,38 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
         int lineNumber = 1;
         int nextSortOrder = 1;
 
-        while ((line = reader.readLine()) != null) {
-            lineNumber++;
-            if (line.trim().isEmpty() || line.trim().startsWith("#")) {
-                continue;
-            }
+        try {
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (line.trim().isEmpty() || line.trim().startsWith("#")) {
+                    continue;
+                }
 
-            String[] values = parseCsvLine(line);
-            int rowLine = lineNumber;
-            int defaultSortOrder = nextSortOrder;
-            LoadedRow<List<String>> result;
-            try {
-                result = rowTransaction.run(() -> processRow(values, columns, rowLine, fileName, defaultSortOrder));
-            } catch (Exception e) {
-                result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                String[] values = parseCsvLine(line);
+                int rowLine = lineNumber;
+                int defaultSortOrder = nextSortOrder;
+                Set<String> warnings = new LinkedHashSet<>();
+                LoadedRow<List<String>> result;
+                try {
+                    result = rowTransaction
+                            .run(() -> processRow(values, columns, rowLine, fileName, defaultSortOrder, warnings));
+                } catch (Exception e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                summary.record(result, getClass().getSimpleName(), rowLine);
+                if (!result.isSkipped()) {
+                    for (String warning : warnings) {
+                        summary.warned(getClass().getSimpleName(), rowLine, warning);
+                    }
+                }
+                recordUnresolved(fileName, rowLine);
+                if (!result.isSkipped()) {
+                    touchedTestIds.addAll(result.value());
+                    nextSortOrder++;
+                }
             }
-            summary.record(result, getClass().getSimpleName(), rowLine);
-            recordUnresolved(fileName, rowLine);
-            if (!result.isSkipped()) {
-                touchedTestIds.addAll(result.value());
-                nextSortOrder++;
-            }
+        } finally {
+            rowTransaction.close();
         }
 
         if (!dryRun) {
@@ -240,7 +270,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
     }
 
     private LoadedRow<List<String>> processRow(String[] values, Columns columns, int lineNumber, String fileName,
-            int defaultSortOrder) {
+            int defaultSortOrder, Set<String> warnings) {
         String testName = getValueOrEmpty(values, columns.testName());
         if (testName.isEmpty()) {
             return LoadedRow.skipped("missing testName");
@@ -273,9 +303,10 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
         if (existing == null) {
             existing = findTestByPlainName(testName);
         }
+        RowNotes notes = new RowNotes(fileName + " line " + lineNumber + " (test " + testName + ")", warnings);
         if (existing != null) {
             applyRow(existing, values, columns, testName, testSection, localCode, defaultSortOrder, false,
-                    matchedByCode);
+                    matchedByCode, notes);
             linkSampleTypes(existing, sampleTypes);
             LogEvent.logInfo(this.getClass().getSimpleName(), "processRow",
                     "Updated existing test: " + existing.getDescription());
@@ -289,7 +320,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
             for (LegacyTestVariant variant : variants) {
                 renameVariant(variant, testName);
                 applyRow(variant.test(), values, columns, testName, testSection, collapsed ? localCode : "",
-                        defaultSortOrder, false, false);
+                        defaultSortOrder, false, false, notes);
                 linkSampleTypes(variant.test(), collapsed ? sampleTypes : List.of(variant.specimen()));
                 ids.add(variant.test().getId());
             }
@@ -300,7 +331,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
 
         String testId = createTest(testName, testSection, localCode, sampleTypes, values, columns);
         Test created = testService.get(testId);
-        applyRow(created, values, columns, testName, testSection, localCode, defaultSortOrder, true, false);
+        applyRow(created, values, columns, testName, testSection, localCode, defaultSortOrder, true, false, notes);
         LogEvent.logInfo(this.getClass().getSimpleName(), "processRow",
                 "Created new test: " + testName + " with " + sampleTypes.size() + " sample type(s)");
         return LoadedRow.created(List.of(testId));
@@ -361,7 +392,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
      * code, so a legacy {@code Name(SampleType)} record keeps its name.
      */
     private void applyRow(Test test, String[] values, Columns columns, String testName, TestSection testSection,
-            String localCode, int defaultSortOrder, boolean isNew, boolean matchedByCode) {
+            String localCode, int defaultSortOrder, boolean isNew, boolean matchedByCode, RowNotes notes) {
         if (matchedByCode && !testName.equals(test.getDescription())) {
             test.setDescription(testName);
         }
@@ -394,9 +425,11 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
 
         String uomName = getValueOrEmpty(values, columns.unitOfMeasure());
         if (!uomName.isEmpty()) {
-            UnitOfMeasure uom = findUnitOfMeasure(uomName);
+            UnitOfMeasure uom = findUnitOfMeasure(uomName, notes.where());
             if (uom != null) {
                 test.setUnitOfMeasure(uom);
+            } else {
+                notes.warnings().add("unit of measure '" + uomName + "' not found, so the test's unit is not set");
             }
         }
 
@@ -424,6 +457,10 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
             test.setAntimicrobialResistance(parseFlag(amr, false));
         }
 
+        applyMicrobiologyRouting(test, getValueOrEmpty(values, columns.opensMicrobiologyCase()),
+                getValueOrEmpty(values, columns.microbiologyCaseRole()),
+                getValueOrEmpty(values, columns.collectedInSets()));
+
         applyTranslations(test, values, testName, columns.localization());
         String reportingName = getValueOrEmpty(values, columns.reportingName());
         if (!reportingName.isEmpty() && test.getLocalizedReportingName() != null
@@ -434,6 +471,35 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
 
         test.setSysUserId(SYS_USER_ID);
         testService.update(test);
+    }
+
+    /**
+     * Blank cells preserve the lab's existing routing, including on catalog reload.
+     */
+    static void applyMicrobiologyRouting(Test test, String opensCaseValue, String roleValue, String setsValue) {
+        boolean opensCase = routingFlag(opensCaseValue, test.isOpensMicrobiologyCase());
+        boolean sets = routingFlag(setsValue, test.isCollectedInSets());
+        String role = roleValue.isEmpty() ? test.getMicrobiologyCaseRole() : roleValue.toUpperCase(Locale.ROOT);
+        if (!List.of("CULTURE", "DIRECT", "CASE").contains(role)) {
+            throw new IllegalArgumentException("microbiologyCaseRole must be CULTURE, DIRECT or CASE");
+        }
+        if (sets && (!opensCase || !"CULTURE".equals(role))) {
+            throw new IllegalArgumentException(
+                    "collectedInSets requires opensMicrobiologyCase=Y and microbiologyCaseRole=CULTURE");
+        }
+        test.setOpensMicrobiologyCase(opensCase);
+        test.setMicrobiologyCaseRole(role);
+        test.setCollectedInSets(sets);
+    }
+
+    private static boolean routingFlag(String value, boolean existing) {
+        if (value.isEmpty())
+            return existing;
+        if (List.of("Y", "TRUE").contains(value.toUpperCase(Locale.ROOT)))
+            return true;
+        if (List.of("N", "FALSE").contains(value.toUpperCase(Locale.ROOT)))
+            return false;
+        throw new IllegalArgumentException("Microbiology routing flags must be Y/N or true/false");
     }
 
     private void applyTranslations(Test test, String[] values, String testName,
@@ -660,8 +726,19 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
         return translations;
     }
 
-    private UnitOfMeasure findUnitOfMeasure(String uomName) {
+    /**
+     * The unit spelled exactly as the row spells it wins over one that differs only
+     * in case ({@code mg/dL} and {@code mg/dl} can both exist). A name found
+     * nowhere is left to the resolver, which tries the remembered aliases and
+     * queues the name for a decision.
+     */
+    private UnitOfMeasure findUnitOfMeasure(String uomName, String context) {
         List<UnitOfMeasure> allUom = unitOfMeasureService.getAll();
+        for (UnitOfMeasure uom : allUom) {
+            if (uomName.equals(uom.getUnitOfMeasureName())) {
+                return uom;
+            }
+        }
         for (UnitOfMeasure uom : allUom) {
             if (uom.getUnitOfMeasureName() != null && uom.getUnitOfMeasureName().equalsIgnoreCase(uomName)) {
                 return uom;
@@ -670,7 +747,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
                 return uom;
             }
         }
-        return null;
+        return referenceResolver.resolveUnitOfMeasure(uomName, context);
     }
 
     private void createSingleSampleTypeMapping(Test test, TypeOfSample sampleType) {

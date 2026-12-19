@@ -13,11 +13,14 @@
 // ========== MOCKS (BEFORE IMPORTS - Jest hoisting) ==========
 
 vi.mock("../../../services/analyzerService", () => ({
+  activateAnalyzer: vi.fn(),
+  changeAnalyzerUse: vi.fn(),
   createAnalyzer: vi.fn(),
   deactivateAnalyzer: vi.fn(),
   getAnalyzer: vi.fn(),
   getAnalyzers: vi.fn(),
   getAnalyzerDeliveryIssues: vi.fn(),
+  getBridgePairing: vi.fn(),
   getAnalyzerLabUnits: vi.fn(),
   getAnalyzerTypeCatalog: vi.fn(),
   getAnalyzerTypeMapping: vi.fn(),
@@ -50,6 +53,8 @@ import AnalyzersList from "./AnalyzersList";
 
 // 8. Utilities (import functions, not just for mocking)
 import {
+  activateAnalyzer,
+  changeAnalyzerUse,
   deactivateAnalyzer,
   getAnalyzer,
   getAnalyzers,
@@ -112,6 +117,7 @@ describe("AnalyzersList", () => {
       toJSON: () => ({}),
     });
     window.history.replaceState({}, "", "/analyzers");
+    getAnalyzer.mockImplementation(() => undefined);
     getAnalyzerTypeCatalog.mockImplementation((callback) =>
       callback({
         schemaVersion: "1.0",
@@ -129,7 +135,274 @@ describe("AnalyzersList", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  test("a stored Active row does not claim reception before Bridge evidence arrives", async () => {
+    getAnalyzers.mockImplementation((_filters, callback) =>
+      callback({
+        analyzers: [createMockAnalyzer({ status: "ACTIVE" })],
+      }),
+    );
+    let respond;
+    getAnalyzer.mockImplementation((_id, callback) => {
+      respond = callback;
+    });
+    renderWithIntl(<AnalyzersList />);
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(
+      "Checking connection",
+    );
+    expect(screen.getByTestId("stat-active")).toHaveTextContent("0");
+    await act(async () =>
+      respond(
+        createMockAnalyzer({
+          connection: {
+            readiness: { ready: true },
+            actualRuntimeState: "ACTIVE",
+          },
+        }),
+      ),
+    );
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(/^Active$/);
+    expect(screen.getByTestId("analyzer-connection-1")).toHaveTextContent(
+      "Bridge reception active",
+    );
+    expect(screen.getByTestId("stat-active")).toHaveTextContent("1");
+  });
+
+  test.each([
+    undefined,
+    {
+      connected: false,
+      connectionErrorKey: "analyzer.bridge.connection.httpStatus",
+    },
+  ])(
+    "unreachable or lost Bridge connection cannot leave a green Active badge: %j",
+    async (detail) => {
+      getAnalyzers.mockImplementation((_filters, callback) =>
+        callback({
+          analyzers: [createMockAnalyzer({ status: "ACTIVE" })],
+        }),
+      );
+      getAnalyzer.mockImplementation((_id, callback) => callback(detail));
+      renderWithIntl(<AnalyzersList />);
+      expect(await screen.findByTestId("status-badge-1")).toHaveTextContent(
+        detail ? "Connection unavailable" : "Could not check connection",
+      );
+      expect(screen.getByTestId("stat-active")).toHaveTextContent("0");
+      expect(screen.getByTestId("stat-needs-attention")).toHaveTextContent("1");
+      await userEvent.click(screen.getByTestId("analyzer-row-overflow-1"));
+      expect(
+        await screen.findByRole("menuitem", { name: "Configure connection" }),
+      ).toBeVisible();
+    },
+  );
+
+  test("hidden tabs pause polling and repeated focus events respect the refresh interval", async () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+    getAnalyzers.mockImplementation((_filters, callback) =>
+      callback({ analyzers: [createMockAnalyzer({ status: "ACTIVE" })] }),
+    );
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback(
+        createMockAnalyzer({
+          connection: {
+            readiness: { ready: true },
+            actualRuntimeState: "ACTIVE",
+          },
+        }),
+      ),
+    );
+    await act(async () => renderWithIntl(<AnalyzersList />));
+    expect(getAnalyzer).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(getAnalyzer).toHaveBeenCalledTimes(1);
+    hidden = true;
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(90_000);
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(getAnalyzer).toHaveBeenCalledTimes(1);
+    hidden = false;
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(getAnalyzer).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(getAnalyzer).toHaveBeenCalledTimes(3);
+  });
+
+  test("list refresh preserves observations but a replacement connection must be checked", async () => {
+    let reload;
+    const analyzer = createMockAnalyzer({ status: "ACTIVE" });
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      reload = callback;
+      callback({ analyzers: [analyzer] });
+    });
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback(
+        createMockAnalyzer({
+          connection: {
+            readiness: { ready: true },
+            actualRuntimeState: "ACTIVE",
+          },
+        }),
+      ),
+    );
+    await act(async () => renderWithIntl(<AnalyzersList />));
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(/^Active$/);
+    getAnalyzer.mockImplementation(() => undefined);
+    await act(async () => reload({ analyzers: [{ ...analyzer }] }));
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(/^Active$/);
+    expect(getAnalyzer).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      reload({
+        analyzers: [{ ...analyzer, bridgeConnectionId: "replacement" }],
+      }),
+    );
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(
+      "Checking connection",
+    );
+    expect(getAnalyzer).toHaveBeenCalledTimes(2);
+  });
+
+  test("a stopped Bridge runtime offers reactivation even when the saved lifecycle is Active", async () => {
+    getAnalyzers.mockImplementation((_filters, callback) =>
+      callback({
+        analyzers: [createMockAnalyzer({ status: "ACTIVE" })],
+      }),
+    );
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback(
+        createMockAnalyzer({
+          connection: {
+            readiness: { ready: true },
+            actualRuntimeState: "INACTIVE",
+          },
+        }),
+      ),
+    );
+    renderWithIntl(<AnalyzersList />);
+    expect(await screen.findByTestId("status-badge-1")).toHaveTextContent(
+      "Reception stopped",
+    );
+    await userEvent.click(screen.getByTestId("analyzer-row-overflow-1"));
+    expect(
+      await screen.findByTestId("analyzer-action-reactivate-1"),
+    ).toBeVisible();
+  });
+
+  test("reactivation refreshes a stopped observation immediately despite unchanged connection IDs", async () => {
+    const analyzer = createMockAnalyzer({ status: "ACTIVE" });
+    let runtime = "INACTIVE";
+    getAnalyzers.mockImplementation((_filters, callback) =>
+      callback({ analyzers: [{ ...analyzer }] }),
+    );
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        ...analyzer,
+        connection: { readiness: { ready: true }, actualRuntimeState: runtime },
+      }),
+    );
+    reactivateAnalyzer.mockImplementation((_id, callback) => {
+      runtime = "ACTIVE";
+      callback({ analyzerId: analyzer.id, activated: true });
+    });
+    renderWithIntl(<AnalyzersList />);
+    expect(await screen.findByTestId("status-badge-1")).toHaveTextContent(
+      "Reception stopped",
+    );
+    await userEvent.click(screen.getByTestId("analyzer-row-overflow-1"));
+    await userEvent.click(
+      await screen.findByTestId("analyzer-action-reactivate-1"),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Reactivate analyzer",
+        exact: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("status-badge-1")).toHaveTextContent(
+        /^Active$/,
+      ),
+    );
+    expect(screen.getByTestId("stat-active")).toHaveTextContent("1");
+    expect(screen.getByTestId("stat-needs-attention")).toHaveTextContent("0");
+  });
+
+  test("periodic checks reveal Bridge loss and recovery without reloading the list", async () => {
+    vi.useFakeTimers();
+    getAnalyzers.mockImplementation((_filters, callback) =>
+      callback({
+        analyzers: [createMockAnalyzer({ status: "ACTIVE" })],
+      }),
+    );
+    let detail = createMockAnalyzer({
+      connection: { readiness: { ready: true }, actualRuntimeState: "ACTIVE" },
+    });
+    getAnalyzer.mockImplementation((_id, callback) => callback(detail));
+    await act(async () => renderWithIntl(<AnalyzersList />));
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(/^Active$/);
+    detail = undefined;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(
+      "Could not check connection",
+    );
+    detail = createMockAnalyzer({
+      connection: { readiness: { ready: true }, actualRuntimeState: "ACTIVE" },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(/^Active$/);
+  });
+
+  test("a hung lookup expires and cannot overwrite the warning with a late response", async () => {
+    vi.useFakeTimers();
+    getAnalyzers.mockImplementation((_filters, callback) =>
+      callback({
+        analyzers: [createMockAnalyzer({ status: "ACTIVE" })],
+      }),
+    );
+    let respond;
+    getAnalyzer.mockImplementation((_id, callback) => {
+      respond = callback;
+    });
+    await act(async () => renderWithIntl(<AnalyzersList />));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(
+      "Could not check connection",
+    );
+    await act(async () =>
+      respond(
+        createMockAnalyzer({
+          connection: {
+            readiness: { ready: true },
+            actualRuntimeState: "ACTIVE",
+          },
+        }),
+      ),
+    );
+    expect(screen.getByTestId("status-badge-1")).toHaveTextContent(
+      "Could not check connection",
+    );
   });
 
   /**
@@ -485,6 +758,140 @@ describe("AnalyzersList", () => {
     expect(screen.getByRole("menuitem", { name: "Deactivate" })).toBeVisible();
   });
 
+  test("retires an inactive analyzer and lists it again only when retired analyzers are shown", async () => {
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      act(() =>
+        callback({
+          analyzers: [createMockAnalyzer({ id: "44", status: "INACTIVE" })],
+        }),
+      );
+    });
+    changeAnalyzerUse.mockImplementation((_id, _action, callback) =>
+      callback({ changed: true }),
+    );
+
+    renderWithIntl(<AnalyzersList />);
+
+    await userEvent.click(
+      await screen.findByTestId("analyzer-row-overflow-44"),
+    );
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Retire" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: /Retire analyzer$/ }),
+    );
+
+    expect(changeAnalyzerUse).toHaveBeenCalledWith(
+      "44",
+      "retire",
+      expect.any(Function),
+    );
+    await waitFor(() => expect(getAnalyzers).toHaveBeenCalledTimes(2));
+    expect(getAnalyzers.mock.calls[1][0].includeRetired).toBe(false);
+
+    await userEvent.click(screen.getByLabelText("Show retired analyzers"));
+
+    await waitFor(() =>
+      expect(getAnalyzers.mock.lastCall[0].includeRetired).toBe(true),
+    );
+    expect(
+      new URLSearchParams(window.location.search).get("includeRetired"),
+    ).toBe("true");
+  });
+
+  test("offers Restore and Delete, not Activate, for a retired analyzer", async () => {
+    window.history.replaceState({}, "", "/analyzers?includeRetired=true");
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      act(() =>
+        callback({
+          analyzers: [createMockAnalyzer({ id: "45", status: "RETIRED" })],
+        }),
+      );
+    });
+
+    renderWithIntl(<AnalyzersList />);
+
+    await userEvent.click(
+      await screen.findByTestId("analyzer-row-overflow-45"),
+    );
+    expect(getAnalyzers.mock.calls[0][0].includeRetired).toBe(true);
+    expect(screen.getByLabelText("Show retired analyzers")).toBeChecked();
+    expect(screen.getByRole("menuitem", { name: "Restore" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+    expect(
+      screen.queryByRole("menuitem", { name: "Activate" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Retire" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("offers Activate, not Deactivate, for an analyzer still being set up", async () => {
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      act(() =>
+        callback({
+          analyzers: [createMockAnalyzer({ id: "43", status: "SETUP" })],
+        }),
+      );
+    });
+
+    renderWithIntl(<AnalyzersList />);
+
+    await userEvent.click(
+      await screen.findByTestId("analyzer-row-overflow-43"),
+    );
+    expect(screen.getByRole("menuitem", { name: "Activate" })).toBeVisible();
+    expect(
+      screen.queryByRole("menuitem", { name: "Deactivate" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("activates an analyzer from setup and lists what blocks it", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/analyzers?lifecycle=activate&lifecycleAnalyzerId=43",
+    );
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      act(() =>
+        callback({
+          analyzers: [
+            createMockAnalyzer({
+              id: "43",
+              name: "GeneXpert Lab 2",
+              status: "SETUP",
+            }),
+          ],
+        }),
+      );
+    });
+    activateAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        analyzerId: "43",
+        status: "SETUP",
+        ready: false,
+        activated: false,
+        blockers: [{ code: "analyzer.activation.blocker.mappings" }],
+        statusCode: 422,
+      }),
+    );
+
+    renderWithIntl(<AnalyzersList />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Activate analyzer" }),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Activate analyzer" }),
+    );
+
+    expect(activateAnalyzer).toHaveBeenCalledWith("43", expect.any(Function));
+    expect(reactivateAnalyzer).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("Analyzer mappings must be verified again."),
+    ).toBeVisible();
+  });
+
   test("opens an existing analyzer in linkable inline Instrument setup", async () => {
     window.history.replaceState({}, "", "/analyzers?search=gene");
     getAnalyzers.mockImplementation((_filters, callback) => {
@@ -576,6 +983,35 @@ describe("AnalyzersList", () => {
     expect(params.get("returnTo")).toBe("/analyzers?search=gene&status=ACTIVE");
   });
 
+  test("keeps the QC action available during a delayed search refresh", async () => {
+    getAnalyzers.mockImplementationOnce((_filters, callback) =>
+      callback({ analyzers: [createMockAnalyzer({ id: "42" })] }),
+    );
+    let completeSearch;
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      completeSearch = callback;
+    });
+    renderWithIntl(<AnalyzersList />);
+    await userEvent.click(
+      await screen.findByTestId("analyzer-row-overflow-42"),
+    );
+    act(() => {
+      window.history.pushState({}, "", "/analyzers?search=Test");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(completeSearch).toBeDefined());
+    expect(
+      screen.getByRole("menuitem", { name: "Quality Control" }),
+    ).toBeVisible();
+    act(() =>
+      completeSearch({ analyzers: [createMockAnalyzer({ id: "42" })] }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Quality Control" }),
+    );
+    expect(window.location.pathname).toBe("/analyzers/qc/instruments/42");
+  });
+
   test("opens the canonical analyzer result review from the analyzer dashboard", async () => {
     getAnalyzers.mockImplementation((_filters, callback) => {
       act(() => {
@@ -592,8 +1028,7 @@ describe("AnalyzersList", () => {
       await screen.findByRole("menuitem", { name: "View results" }),
     );
 
-    expect(window.location.pathname).toBe("/AnalyzerResults");
-    expect(new URLSearchParams(window.location.search).get("id")).toBe("42");
+    expect(window.location.pathname).toBe("/analyzers/42/results");
   });
 
   test("renders assigned lab-unit labels from the shared catalog", async () => {
@@ -617,6 +1052,16 @@ describe("AnalyzersList", () => {
   });
 
   test("surfaces held result attention and opens the affected analyzer results", async () => {
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback(
+        createMockAnalyzer({
+          connection: {
+            readiness: { ready: true },
+            actualRuntimeState: "ACTIVE",
+          },
+        }),
+      ),
+    );
     getAnalyzers.mockImplementation((_filters, callback) => {
       act(() => {
         callback({
@@ -646,15 +1091,78 @@ describe("AnalyzersList", () => {
     );
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByTestId("held-results-tag-1")).toHaveTextContent(
-      "Needs attention",
+      "2 held results",
+    );
+    expect(screen.getByTestId("held-results-tag-1")).toHaveAttribute(
+      "href",
+      "/analyzers/1/results",
     );
 
     await userEvent.click(
       screen.getByRole("button", { name: "Review held results" }),
     );
 
-    expect(window.location.pathname).toBe("/AnalyzerResults");
-    expect(new URLSearchParams(window.location.search).get("id")).toBe("1");
+    expect(window.location.pathname).toBe("/analyzers/1/results");
+  });
+
+  test("a count chip shows the analyzers it counts and leaves the counts as they were", async () => {
+    window.history.replaceState({}, "", "/analyzers");
+    getAnalyzer.mockImplementation((id, callback) =>
+      callback(
+        id === "5"
+          ? { connected: false }
+          : createMockAnalyzer({
+              connection: {
+                readiness: { ready: true },
+                actualRuntimeState: "ACTIVE",
+              },
+            }),
+      ),
+    );
+    getAnalyzers.mockImplementation((_filters, callback) => {
+      act(() => {
+        callback({
+          analyzers: [
+            createMockAnalyzer({ id: "1", status: "SETUP" }),
+            createMockAnalyzer({ id: "2", status: "VALIDATION" }),
+            createMockAnalyzer({ id: "3", status: "ACTIVE" }),
+            createMockAnalyzer({ id: "5", status: "ACTIVE" }),
+          ],
+        });
+      });
+    });
+    renderWithIntl(<AnalyzersList />);
+    const shown = () =>
+      ["1", "2", "3", "5"].filter((id) =>
+        screen.queryByTestId(`analyzer-row-${id}`),
+      );
+    const counts = () =>
+      ["total", "active", "setup", "needs-attention"].map(
+        (chip) =>
+          screen.getByTestId(`stat-${chip}`).querySelector(".stat-value")
+            .textContent,
+      );
+    await waitFor(() => expect(counts()).toEqual(["4", "1", "2", "1"]));
+    const loads = getAnalyzers.mock.calls.length;
+
+    await userEvent.click(screen.getByTestId("stat-setup"));
+    expect(shown()).toEqual(["1", "2"]);
+    expect(screen.getByTestId("stat-setup")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // An analyzer whose only problem is its connection is one click away.
+    await userEvent.click(screen.getByTestId("stat-needs-attention"));
+    expect(shown()).toEqual(["5"]);
+
+    await userEvent.click(screen.getByTestId("stat-active"));
+    expect(shown()).toEqual(["3"]);
+
+    await userEvent.click(screen.getByTestId("stat-total"));
+    expect(shown()).toEqual(["1", "2", "3", "5"]);
+    expect(counts()).toEqual(["4", "1", "2", "1"]);
+    expect(getAnalyzers.mock.calls.length).toBe(loads);
   });
 
   test("surfaces results the Bridge could not deliver and opens them for review", async () => {
@@ -687,10 +1195,7 @@ describe("AnalyzersList", () => {
       screen.getByRole("button", { name: "Review undelivered results" }),
     );
 
-    expect(window.location.pathname).toBe("/AnalyzerResults");
-    expect(new URLSearchParams(window.location.search).get("view")).toBe(
-      "import-issues",
-    );
+    expect(window.location.pathname).toBe("/analyzers/import-issues");
   });
 
   test("shows no delivery banner when the Bridge holds nothing or cannot be reached", async () => {
@@ -807,7 +1312,7 @@ describe("AnalyzersList", () => {
     );
   });
 
-  test("opens linkable Instrument setup inline while preserving the list", async () => {
+  test("opens linkable Instrument setup as its own page", async () => {
     window.history.replaceState(
       {},
       "",
@@ -850,19 +1355,18 @@ describe("AnalyzersList", () => {
     expect(
       new URLSearchParams(window.location.search).get("revision"),
     ).toBeNull();
-    expect(screen.getByTestId("analyzers-list")).toBeVisible();
     expect(
       await screen.findByRole("region", { name: "Set up a new analyzer" }),
     ).toBeVisible();
     expect(
       screen.getByRole("heading", {
-        level: 2,
+        level: 1,
         name: "Set up a new analyzer",
       }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { level: 3, name: "Instrument" }),
-    ).toBeVisible();
+    expect(screen.getByTestId("analyzer-setup-step-instrument")).toBeVisible();
+    // The list is not on the page beneath the setup.
+    expect(screen.queryByTestId("analyzers-table")).not.toBeInTheDocument();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Close analyzer setup" }),
@@ -926,7 +1430,10 @@ describe("AnalyzersList", () => {
     expect(
       await screen.findByRole("textbox", { name: "Analyzer name" }),
     ).toHaveValue("GX bench 1");
-    await userEvent.click(screen.getByTestId("add-analyzer-button"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close analyzer setup" }),
+    );
+    await userEvent.click(await screen.findByTestId("add-analyzer-button"));
 
     expect(
       new URLSearchParams(window.location.search).get("analyzerId"),
@@ -951,6 +1458,16 @@ describe("AnalyzersList", () => {
    * 3. Assert: Verify lifecycle stage badge is displayed with correct color
    */
   test("testStatusBadge_DisplaysCorrectly", async () => {
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback(
+        createMockAnalyzer({
+          connection: {
+            readiness: { ready: true },
+            actualRuntimeState: "ACTIVE",
+          },
+        }),
+      ),
+    );
     // Arrange: Setup API mocks with analyzer data including status
     const mockAnalyzers = [
       createMockAnalyzer({

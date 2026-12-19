@@ -7,20 +7,27 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+import org.hibernate.ObjectNotFoundException;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.rest.util.DashboardPage;
 import org.openelisglobal.common.rest.util.DashboardPaging;
 import org.openelisglobal.program.bean.CytologyDashBoardCount;
+import org.openelisglobal.program.service.ProgramSampleLabUnitScope;
 import org.openelisglobal.program.service.cytology.CytologyDisplayService;
 import org.openelisglobal.program.service.cytology.CytologySampleService;
 import org.openelisglobal.program.valueholder.cytology.CytologyCaseViewDisplayItem;
 import org.openelisglobal.program.valueholder.cytology.CytologyDisplayItem;
+import org.openelisglobal.program.valueholder.cytology.CytologySample;
 import org.openelisglobal.program.valueholder.cytology.CytologySample.CytologyStatus;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +47,8 @@ public class CytologyController extends BaseRestController {
 
     @Autowired
     private SystemUserService systemUserService;
+    @Autowired
+    private ProgramSampleLabUnitScope programSampleLabUnitScope;
 
     /**
      * Ids of the cases the last search found, in pages of paging.results.pageSize.
@@ -66,8 +75,11 @@ public class CytologyController extends BaseRestController {
         } else {
             pageNumber = 1;
             List<CytologyStatus> requested = statuses == null ? List.of() : Arrays.asList(statuses);
-            pageIds = dashboardPaging.cache(session, cytologySampleService
-                    .searchWithStatusAndTerm(requested, searchTerm).stream().map(e -> e.getId()).toList());
+            pageIds = dashboardPaging.cache(session,
+                    programSampleLabUnitScope
+                            .visible(getSysUserId(request),
+                                    cytologySampleService.searchWithStatusAndTerm(requested, searchTerm))
+                            .stream().map(e -> e.getId()).toList());
         }
         List<CytologyDisplayItem> items = pageIds.stream().map(cytologyDisplayService::convertToDisplayItem)
                 .collect(Collectors.toList());
@@ -77,7 +89,11 @@ public class CytologyController extends BaseRestController {
 
     @GetMapping(value = "/rest/cytology/dashboard/count", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
-    public ResponseEntity<CytologyDashBoardCount> getCytologyDashBoardMetrics() {
+    public ResponseEntity<CytologyDashBoardCount> getCytologyDashBoardMetrics(HttpServletRequest request) {
+        String user = getSysUserId(request);
+        if (programSampleLabUnitScope.isRestricted(user)) {
+            return ResponseEntity.ok(visibleCount(user));
+        }
         CytologyDashBoardCount count = new CytologyDashBoardCount();
         count.setInProgress(cytologySampleService
                 .getCountWithStatus(Arrays.asList(CytologyStatus.PREPARING_SLIDES, CytologyStatus.SCREENING)));
@@ -92,10 +108,28 @@ public class CytologyController extends BaseRestController {
         return ResponseEntity.ok(count);
     }
 
+    /** The dashboard tiles counted over the cases the user may read. */
+    private CytologyDashBoardCount visibleCount(String user) {
+        CytologyDashBoardCount count = new CytologyDashBoardCount();
+        count.setInProgress(programSampleLabUnitScope.count(user,
+                () -> cytologySampleService
+                        .getWithStatus(Arrays.asList(CytologyStatus.PREPARING_SLIDES, CytologyStatus.SCREENING)),
+                c -> true));
+        count.setAwaitingReview(programSampleLabUnitScope.count(user,
+                () -> cytologySampleService.getWithStatus(Arrays.asList(CytologyStatus.READY_FOR_CYTOPATHOLOGIST)),
+                c -> true));
+        Timestamp weekAgo = Timestamp.from(Instant.now().minus(7, ChronoUnit.DAYS));
+        count.setComplete(programSampleLabUnitScope.count(user,
+                () -> cytologySampleService.getWithStatus(Arrays.asList(CytologyStatus.COMPLETED)),
+                c -> c.getLastupdated() != null && !c.getLastupdated().before(weekAgo)));
+        return count;
+    }
+
     @PostMapping(value = "/rest/cytology/assignTechnician", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseEntity<String> assignTechnician(@RequestParam Integer cytologySampleId, HttpServletRequest request) {
         String currentUserId = getSysUserId(request);
+        programSampleLabUnitScope.requireVisible(currentUserId, cytologySampleService.get(cytologySampleId));
         cytologySampleService.assignTechnician(cytologySampleId, systemUserService.get(currentUserId));
         return ResponseEntity.ok("ok");
     }
@@ -105,13 +139,16 @@ public class CytologyController extends BaseRestController {
     public ResponseEntity<String> assignPathologist(@RequestParam Integer cytologySampleId,
             HttpServletRequest request) {
         String currentUserId = getSysUserId(request);
+        programSampleLabUnitScope.requireVisible(currentUserId, cytologySampleService.get(cytologySampleId));
         cytologySampleService.assignCytoPathologist(cytologySampleId, systemUserService.get(currentUserId));
         return ResponseEntity.ok("ok");
     }
 
     @GetMapping(value = "/rest/cytology/caseView/{cytologySampleId}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
-    public CytologyCaseViewDisplayItem getCytologyEntry(@PathVariable("cytologySampleId") Integer cytologySampleId) {
+    public CytologyCaseViewDisplayItem getCytologyEntry(@PathVariable("cytologySampleId") Integer cytologySampleId,
+            HttpServletRequest request) {
+        programSampleLabUnitScope.requireVisible(getSysUserId(request), cytologySampleService.get(cytologySampleId));
         return cytologyDisplayService.convertToCaseDisplayItem(cytologySampleId);
     }
 
@@ -119,9 +156,28 @@ public class CytologyController extends BaseRestController {
     @ResponseBody
     public CytologySampleForm createCytologyEntry(@PathVariable("cytologySampleId") Integer cytologySampleId,
             @RequestBody CytologySampleForm form, HttpServletRequest request) {
+        programSampleLabUnitScope.requireVisible(getSysUserId(request), cytologySampleService.get(cytologySampleId));
         form.setSystemUserId(this.getSysUserId(request));
         cytologySampleService.updateWithFormValues(cytologySampleId, form);
 
         return form;
+    }
+
+    /**
+     * A cytology case id nothing carries is not found, not a server error. Any
+     * other missing row (a user id posted with a save, for one) says nothing about
+     * the case, so it stays the server error the application answers for any
+     * unexpected failure; a handler declared here is the only one Spring tries, so
+     * it is answered here rather than rethrown.
+     */
+    @ExceptionHandler(ObjectNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> notFound(ObjectNotFoundException e) {
+        if (CytologySample.class.getName().equals(e.getEntityName())) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "No cytology case with id " + e.getIdentifier()));
+        }
+        LogEvent.logError(e);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("status",
+                HttpStatus.INTERNAL_SERVER_ERROR.value(), "error", HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase()));
     }
 }

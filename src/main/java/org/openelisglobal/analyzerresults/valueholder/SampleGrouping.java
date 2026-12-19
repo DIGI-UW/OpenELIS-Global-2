@@ -1,6 +1,7 @@
 package org.openelisglobal.analyzerresults.valueholder;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -26,7 +27,8 @@ public class SampleGrouping {
     public Sample sample;
     public SampleHuman sampleHuman;
     public Patient patient;
-    public List<Note> noteList;
+    /** The notes each result takes, in the order of {@link #resultList}. */
+    public List<List<Note>> noteList;
     public SampleItem sampleItem;
     public List<Analysis> analysisList;
     public List<Result> resultList;
@@ -38,4 +40,12 @@ public class SampleGrouping {
     public Map<Result, String> resultToUserserSelectionMap;
     /** Staged rows in this grouping that were deliberately not persisted. */
     public List<String> skippedResultIds = new ArrayList<>();
+    /**
+     * The order, analyses and results this grouping changes, as stored before it
+     * changed them (analyses and results by id): their audit records what the save
+     * replaced.
+     */
+    public Sample storedSample;
+    public Map<String, Analysis> storedAnalyses = new HashMap<>();
+    public Map<String, Result> storedResults = new HashMap<>();
 }

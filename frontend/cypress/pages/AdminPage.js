@@ -1,7 +1,6 @@
 // This handles all pages of the admin
 import LabNumberManagementPage from "./LabNumberManagementPage";
 import MenuConfigPage from "./MenuConfigPage";
-import UserManagementPage from "./UserManagementPage";
 import ReflexTestsConfigPage from "./ReflexTestsConfigPage";
 import GeneralConfigurationsPage from "./GeneralConfigurationsPage";
 import NotifyUserPage from "./NotifyUserPage";
@@ -17,7 +16,6 @@ class AdminPage {
       globalMenuManagement: "[data-cy='globalMenuMgmnt']",
       barcodeConfig: "[data-cy='barcodeConfig']",
       programEntry: "[data-cy='programEntry']",
-      userManagement: "[data-cy='userMgmnt']",
       notifyUser: "[data-cy='notifyUser']",
       resultReportingConfig: "[data-cy='resultReportingConfiguration']",
       batchTest: "[data-cy='batchTestReassignment']",
@@ -37,6 +35,14 @@ class AdminPage {
     });
   }
 
+  openMenuConfiguration() {
+    this.ensureAdminShell();
+    cy.contains("span", "Menu Configuration", { timeout: 20000 })
+      .scrollIntoView()
+      .should("exist")
+      .click({ force: true });
+  }
+
   goToLabNumberManagementPage() {
     cy.get(this.selectors.labNumberManagement)
       .scrollIntoView()
@@ -48,11 +54,7 @@ class AdminPage {
   }
 
   goToGlobalMenuConfigPage() {
-    this.ensureAdminShell();
-    cy.contains(this.selectors.span, "Menu Configuration")
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
+    this.openMenuConfiguration();
     cy.get(this.selectors.globalMenuManagement)
       .scrollIntoView()
       .should("exist")
@@ -63,26 +65,8 @@ class AdminPage {
     return new MenuConfigPage();
   }
 
-  goToNonConformConfigPage() {
-    this.ensureAdminShell();
-    cy.contains("span", "Menu Configuration")
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
-    cy.get("[data-cy='nonConformMenuMgmnt']")
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
-
-    return new MenuConfigPage();
-  }
-
   goToPatientConfigPage() {
-    this.ensureAdminShell();
-    cy.contains("span", "Menu Configuration")
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
+    this.openMenuConfiguration();
     cy.get("[data-cy='patientMenuMgmnt']")
       .scrollIntoView()
       .should("exist")
@@ -92,11 +76,7 @@ class AdminPage {
   }
 
   goToStudyConfigPage() {
-    this.ensureAdminShell();
-    cy.contains("span", "Menu Configuration")
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
+    this.openMenuConfiguration();
     cy.get("[data-cy='studyMenuMgmnt']")
       .scrollIntoView()
       .should("exist")
@@ -106,25 +86,13 @@ class AdminPage {
   }
 
   goToBillingConfigPage() {
-    this.ensureAdminShell();
-    cy.contains("span", "Menu Configuration")
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
+    this.openMenuConfiguration();
     cy.get("[data-cy='billingMenuMgmnt']")
       .scrollIntoView()
       .should("exist")
       .click({ force: true });
 
     return new MenuConfigPage();
-  }
-
-  goToUserManagementPage() {
-    cy.get(this.selectors.userManagement)
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
-    return new UserManagementPage();
   }
 
   goToReflexTestsManagement() {

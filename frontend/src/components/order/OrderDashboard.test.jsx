@@ -6,11 +6,13 @@ import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../languages/en.json";
+import { ConfigurationContext as SiteConfigurationContext } from "../layout/contexts";
 
 const {
   push,
   location,
   loadOrder,
+  resetOrder,
   addNotification,
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
@@ -18,6 +20,7 @@ const {
   push: vi.fn(),
   location: { pathname: "/order/clinical", search: "" },
   loadOrder: vi.fn().mockResolvedValue(),
+  resetOrder: vi.fn(),
   addNotification: vi.fn(),
   getFromOpenElisServer: vi.fn(),
   postToOpenElisServerJsonResponse: vi.fn(),
@@ -29,9 +32,10 @@ vi.mock("react-router-dom", () => ({
 }));
 vi.mock("./OrderContext", () => ({
   useWorkflowPrefix: () => "/order/clinical",
-  useOrderContext: () => ({ loadOrder, resetOrder: vi.fn() }),
+  useOrderContext: () => ({ loadOrder, resetOrder }),
 }));
 vi.mock("../layout/Layout", () => ({
+  ConfigurationContext: React.createContext({}),
   NotificationContext: React.createContext({
     notificationVisible: false,
     setNotificationVisible: vi.fn(),
@@ -91,6 +95,32 @@ const ORDERS = [
     priority: "routine",
     stepProgress: { enter: true, collect: true, label: true, qa: true },
   },
+  {
+    id: "5",
+    labNumber: "LAB-REFERRED",
+    patientName: "Dorothy Vaughan",
+    priority: "routine",
+    workflowType: "clinical",
+    progressStatus: "SAMPLES_PREPARED",
+    complete: true,
+    status: "referred_out",
+    referralSummary: { referredTests: 2, totalTests: 2, referredTo: "CEDRES" },
+    stepProgress: { enter: true, collect: true, label: true },
+    sampleCheckEnabled: true,
+  },
+  {
+    id: "6",
+    labNumber: "LAB-SPLIT",
+    patientName: "Annie Easley",
+    priority: "routine",
+    workflowType: "clinical",
+    progressStatus: "SAMPLES_PREPARED",
+    complete: false,
+    status: "pending_qa",
+    referralSummary: { referredTests: 1, totalTests: 3, referredTo: "CEDRES" },
+    stepProgress: { enter: true, collect: true, label: true },
+    sampleCheckEnabled: true,
+  },
 ];
 
 const renderDashboard = () =>
@@ -108,6 +138,7 @@ const listed = (labNumber) => screen.findByText(labNumber, LAB_CELL);
 beforeEach(() => {
   push.mockClear();
   loadOrder.mockClear();
+  resetOrder.mockClear();
   addNotification.mockClear();
   postToOpenElisServerJsonResponse.mockReset();
   getFromOpenElisServer.mockReset();
@@ -166,6 +197,20 @@ describe("the order status column", () => {
     ).toBeNull();
   });
 
+  // Enter Order opens a new order itself when it is reached without one; a
+  // reset here first made it reset again.
+  it("opens Enter Order for a new order and leaves the reset to it", async () => {
+    renderDashboard();
+    await listed("LAB-ENTERED");
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "New Order" }));
+
+    expect(push).toHaveBeenCalledWith("/order/clinical/enter");
+    expect(resetOrder).not.toHaveBeenCalled();
+  });
+
   it("continues an entered order at Prepare Samples", async () => {
     renderDashboard();
     await listed("LAB-ENTERED");
@@ -207,9 +252,12 @@ describe("cancelling an order", () => {
       name: /Cancel order$/,
     });
     expect(confirm).toBeDisabled();
+    expect(
+      within(dialog).getByLabelText(/^Reason for cancelling/),
+    ).toHaveAttribute("aria-required", "true");
 
     await user.selectOptions(
-      within(dialog).getByLabelText("Reason for cancelling"),
+      within(dialog).getByLabelText(/^Reason for cancelling/),
       "Duplicate order",
     );
     expect(confirm).toBeEnabled();
@@ -251,7 +299,7 @@ describe("cancelling an order", () => {
       name: "Cancel order LAB-ENTERED?",
     });
     await user.selectOptions(
-      within(dialog).getByLabelText("Reason for cancelling"),
+      within(dialog).getByLabelText(/^Reason for cancelling/),
       "Other",
     );
     const confirm = within(dialog).getByRole("button", {
@@ -259,7 +307,7 @@ describe("cancelling an order", () => {
     });
     expect(confirm).toBeDisabled();
     await user.type(
-      within(dialog).getByLabelText("Describe the reason"),
+      within(dialog).getByLabelText(/^Describe the reason/),
       "Patient seen elsewhere",
     );
     await user.click(confirm);
@@ -291,7 +339,7 @@ describe("cancelling an order", () => {
       name: "Cancel order LAB-ENTERED?",
     });
     await user.selectOptions(
-      within(dialog).getByLabelText("Reason for cancelling"),
+      within(dialog).getByLabelText(/^Reason for cancelling/),
       "Request withdrawn",
     );
     await user.click(
@@ -327,5 +375,158 @@ describe("arriving from a step", () => {
 
     expect(screen.getByText("Order LAB-DONE complete")).toBeInTheDocument();
     expect(rowOf("LAB-DONE")).toHaveClass("order-highlighted");
+  });
+});
+
+// OGC-1423: the dashboard tells a fully referred order from a split one.
+describe("referred orders", () => {
+  it("shows Referred out for an order whose every test is referred, and the referral line on a split order", async () => {
+    renderDashboard();
+    await listed("LAB-REFERRED");
+    const referred = rowOf("LAB-REFERRED");
+    expect(within(referred).getByText("Referred out")).toBeInTheDocument();
+    expect(
+      within(referred).getByTestId("order-referral-line"),
+    ).toHaveTextContent("All 2 tests referred to CEDRES");
+    const split = rowOf("LAB-SPLIT");
+    expect(within(split).queryByText("Referred out")).toBeNull();
+    expect(within(split).getByTestId("order-referral-line")).toHaveTextContent(
+      "1 of 3 tests referred to CEDRES",
+    );
+    expect(
+      within(rowOf("LAB-ENTERED")).queryByTestId("order-referral-line"),
+    ).toBeNull();
+  });
+
+  it("offers Has referred tests next to Referred Out in the status filter", async () => {
+    renderDashboard();
+    await listed("LAB-ENTERED");
+    await userEvent.click(
+      document.getElementById("status-filter").querySelector("button"),
+    );
+    const labels = screen
+      .getAllByRole("option")
+      .map((option) => option.textContent.trim());
+    expect(labels).toEqual(
+      expect.arrayContaining(["Has referred tests", "Referred Out"]),
+    );
+  });
+
+  it("keeps the rows the server returned for a typed search", async () => {
+    renderDashboard();
+    await listed("LAB-REFERRED");
+    const search = screen.getByRole("searchbox", { name: /filter table/i });
+    await userEvent.type(search, "LAB-REFERRED");
+
+    await waitFor(() => {
+      expect(
+        getFromOpenElisServer.mock.calls.some(([url]) =>
+          url.includes("search=LAB-REFERRED"),
+        ),
+      ).toBe(true);
+    });
+    // Before the fix the table also ran Carbon's own text filter over cells
+    // that are rendered elements, so every row the server matched was hidden.
+    expect(await listed("LAB-REFERRED")).toBeInTheDocument();
+    expect(screen.queryByText("No orders found")).toBeNull();
+  });
+
+  it("takes the filter labels from the message bundle", async () => {
+    render(
+      <IntlProvider
+        locale="en"
+        messages={{
+          ...messages,
+          "order.dashboard.status.hasReferred": "Avec tests référés",
+          "order.dashboard.priority.routine": "Routinier",
+        }}
+      >
+        <OrderDashboard />
+      </IntlProvider>,
+    );
+    await listed("LAB-ENTERED");
+    await userEvent.click(
+      document.getElementById("status-filter").querySelector("button"),
+    );
+    expect(
+      screen.getByRole("option", { name: "Avec tests référés" }),
+    ).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(
+      document.getElementById("priority-filter").querySelector("button"),
+    );
+    expect(
+      screen.getByRole("option", { name: "Routinier" }),
+    ).toBeInTheDocument();
+  });
+});
+
+// OGC-1657 walk: Last Updated read "2026-11-18 13:38:44.439" on every site.
+describe("the Last Updated column", () => {
+  it("shows the time in the site's date format", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/order/dashboard")) {
+        callback({
+          orders: [{ ...ORDERS[0], lastUpdated: "2026-03-05 13:38:44.439" }],
+          paging: { currentPage: 1, totalPages: 1 },
+        });
+      }
+    });
+    render(
+      <SiteConfigurationContext.Provider
+        value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <OrderDashboard />
+        </IntlProvider>
+      </SiteConfigurationContext.Provider>,
+    );
+
+    await listed("LAB-ENTERED");
+    expect(
+      within(rowOf("LAB-ENTERED")).getByText("05/03/2026 13:38"),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the patient column of an order taken without a patient (OGC-1239)", () => {
+  const withoutPatient = {
+    id: "9",
+    labNumber: "LAB-NOPATIENT",
+    patientName: null,
+    noPatientReasonCode: "MANUAL",
+    noPatientReason: "Unconscious, unidentified",
+    priority: "routine",
+    workflowType: "clinical",
+    progressStatus: "ENTERED",
+    complete: false,
+    stepProgress: { enter: true },
+    sampleCheckEnabled: true,
+  };
+
+  beforeEach(() => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/order/dashboard")) {
+        callback({
+          orders: [withoutPatient, ORDERS[0]],
+          paging: { currentPage: 1, totalPages: 1 },
+        });
+      }
+    });
+  });
+
+  it("says the order has no patient and why, and names the others", async () => {
+    renderDashboard();
+    await listed("LAB-NOPATIENT");
+
+    expect(
+      within(rowOf("LAB-NOPATIENT")).getByTestId("no-patient-tag"),
+    ).toHaveTextContent("No patient: Unconscious, unidentified");
+    expect(
+      within(rowOf("LAB-ENTERED")).getByText("Ada Lovelace"),
+    ).toBeInTheDocument();
+    expect(
+      within(rowOf("LAB-ENTERED")).queryByTestId("no-patient-tag"),
+    ).not.toBeInTheDocument();
   });
 });

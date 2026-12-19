@@ -22,12 +22,11 @@ import {
   useState,
 } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import UserSessionDetailsContext from "../../UserSessionDetailsContext";
-import OrderReferralRequest from "../addOrder/OrderReferralRequest";
 import CustomCheckBox from "../common/CustomCheckBox";
 import CustomDatePicker from "../common/CustomDatePicker";
 import { NotificationKinds } from "../common/CustomNotification";
 import CustomSelect from "../common/CustomSelect";
+import SearchableSelect from "../common/SearchableSelect";
 import CustomTextInput from "../common/CustomTextInput";
 import CustomTimePicker from "../common/CustomTimePicker";
 import { sampleTypeTestsStructure } from "../data/SampleEntryTestsForTypeProvider";
@@ -47,7 +46,6 @@ const matchingByName = (entries, term) => {
 };
 
 const SampleType = (props) => {
-  const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const { configurationProperties } = useContext(ConfigurationContext);
 
   const intl = useIntl();
@@ -56,13 +54,7 @@ const SampleType = (props) => {
   const sampleTypesRef = useRef(null);
   const sampleTypeTestsFetchRef = useRef(0);
 
-  const {
-    index,
-    rejectSampleReasons,
-    sample,
-    domain,
-    allowReferral = true,
-  } = props;
+  const { index, rejectSampleReasons, sample, domain } = props;
 
   const [sampleTypes, setSampleTypes] = useState([]);
   const [selectedSampleType, setSelectedSampleType] = useState({
@@ -76,20 +68,9 @@ const SampleType = (props) => {
   const [selectedTests, setSelectedTests] = useState(sample?.tests || []);
   const [testsLoadState, setTestsLoadState] = useState("idle");
   const [testsRetry, setTestsRetry] = useState(0);
-  const [referralListsFailed, setReferralListsFailed] = useState(false);
-  const [requestTestReferral, setRequestTestReferral] = useState(
-    sample?.requestReferralEnabled === true,
-  );
-  const [referralReasons, setReferralReasons] = useState([]);
-  const [referralOrganizations, setReferralOrganizations] = useState([]);
-  const [testSearchTerm, setTestSearchTerm] = useState("");
-  const [referralRequests, setReferralRequests] = useState(
-    sample?.referralItems || [],
-  );
   const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
-  const [rejectionReasonsDisabled, setRejectionReasonsDisabled] =
-    useState(true);
+  const [testSearchTerm, setTestSearchTerm] = useState("");
   const [selectedPanels, setSelectedPanels] = useState(sample?.panels || []);
   const [panelSearchTerm, setPanelSearchTerm] = useState("");
   const [uomList, setUomList] = useState([]);
@@ -115,8 +96,6 @@ const SampleType = (props) => {
         },
   );
   const [loading, setLoading] = useState(true);
-
-  const defaultSelect = { id: "", value: "Choose Rejection Reason" };
 
   function handleCollectionDate(date) {
     setSampleXml({
@@ -249,24 +228,6 @@ const SampleType = (props) => {
     updateSampleXml(sampleXml, index);
   }, [sampleXml]);
 
-  const handleReferralRequest = () => {
-    setRequestTestReferral(!requestTestReferral);
-    if (selectedTests.length > 0) {
-      const defaultReferralRequest = [];
-      selectedTests.map((test) => {
-        defaultReferralRequest.push({
-          reasonForReferral: referralReasons[0]?.id ?? "",
-          referrer:
-            userSessionDetails.firstName + " " + userSessionDetails.lastName,
-          institute: referralOrganizations[0]?.id ?? "",
-          sentDate: "",
-          testId: test.id,
-        });
-      });
-      setReferralRequests(defaultReferralRequest);
-    }
-  };
-
   const handleTestSearchChange = (event) => {
     setTestSearchTerm(event.target.value);
   };
@@ -347,23 +308,9 @@ const SampleType = (props) => {
     );
   };
 
-  function removeReferralRequest(test) {
-    let index = 0;
-    for (let x in referralRequests) {
-      if (referralRequests[x].testId === test.id) {
-        const newReferralRequests = referralRequests;
-        newReferralRequests.splice(index, 1);
-        setReferralRequests([...newReferralRequests]);
-        break;
-      }
-      index++;
-    }
-  }
-
   const handleFetchSampleTypeTests = (e, index) => {
     setSelectedTests([]);
     setSelectedPanels([]);
-    setReferralRequests([]);
     setTestSearchTerm("");
     setPanelSearchTerm("");
     const { value } = e.target;
@@ -395,45 +342,12 @@ const SampleType = (props) => {
   };
 
   useEffect(() => {
-    if (props.sample.referralItems?.length > 0 && referralReasons.length > 0) {
-      setRequestTestReferral(props.sample.requestReferralEnabled);
-      setReferralRequests(props.sample.referralItems);
-    }
-  }, [referralReasons]);
-
-  useEffect(() => {
     props.sampleTypeObject({
-      requestReferralEnabled: requestTestReferral,
+      requestReferralEnabled: false,
+      referralItems: [],
       sampleObjectIndex: index,
     });
-    if (!requestTestReferral) {
-      setReferralRequests([]);
-    }
-  }, [requestTestReferral]);
-
-  useEffect(() => {
-    props.sampleTypeObject({
-      referralItems: referralRequests,
-      sampleObjectIndex: index,
-    });
-  }, [referralRequests]);
-
-  const displayReferralReasonsOptions = (res) => {
-    if (componentMounted.current) {
-      setReferralReasons(Array.isArray(res) ? res : []);
-      if (!Array.isArray(res)) {
-        setReferralListsFailed(true);
-      }
-    }
-  };
-  const displayReferralOrgOptions = (res) => {
-    if (componentMounted.current) {
-      setReferralOrganizations(Array.isArray(res) ? res : []);
-      if (!Array.isArray(res)) {
-        setReferralListsFailed(true);
-      }
-    }
-  };
+  }, []);
 
   function handleRejection(checked) {
     if (checked) {
@@ -448,7 +362,6 @@ const SampleType = (props) => {
       ...sampleXml,
       rejected: checked,
     });
-    setRejectionReasonsDisabled(!rejectionReasonsDisabled);
   }
 
   const removedPanelFromSelectedPanels = (panel) => {
@@ -540,21 +453,21 @@ const SampleType = (props) => {
   }, [selectedSampleType.id, testsRetry]);
 
   useEffect(() => {
-    getFromOpenElisServer(`/rest/UomCreate`, fetchUomCreate);
+    getFromOpenElisServer("/rest/uom", fetchUomList);
   }, []);
 
-  const fetchUomCreate = (res) => {
-    if (componentMounted.current && res) {
-      setUomList(res.existingUomList || []);
+  const fetchUomList = (res) => {
+    if (componentMounted.current) {
+      setUomList(Array.isArray(res) ? res : []);
     }
   };
 
   useEffect(() => {
     props.sampleTypeObject({
-      sampleRejected: !rejectionReasonsDisabled,
+      sampleRejected: Boolean(sampleXml.rejected),
       sampleObjectIndex: index,
     });
-  }, [rejectionReasonsDisabled]);
+  }, [sampleXml.rejected]);
 
   useEffect(() => {
     props.sampleTypeObject({
@@ -573,25 +486,8 @@ const SampleType = (props) => {
     }
   }, [selectedPanels, sampleTypeTests]);
 
-  const loadReferralLists = () => {
-    getFromOpenElisServer(
-      "/rest/displayList/REFERRAL_REASONS",
-      displayReferralReasonsOptions,
-    );
-    getFromOpenElisServer(
-      "/rest/displayList/REFERRAL_ORGANIZATIONS",
-      displayReferralOrgOptions,
-    );
-  };
-
-  const retryReferralLists = () => {
-    setReferralListsFailed(false);
-    loadReferralLists();
-  };
-
   useEffect(() => {
     componentMounted.current = true;
-    loadReferralLists();
     const sampleTypesEndpoint =
       domain === "E"
         ? "/rest/environmental-sample-types"
@@ -651,15 +547,22 @@ const SampleType = (props) => {
 
         <CustomCheckBox
           id={"reject_" + index}
+          checked={Boolean(sampleXml.rejected)}
           onChange={(value) => handleRejection(value)}
           label={intl.formatMessage({ id: "sample.reject.label" })}
         />
         {sampleXml.rejected && (
           <CustomSelect
             id={"rejectedReasonId_" + index}
+            labelText={intl.formatMessage({ id: "sample.reject.reason.label" })}
+            aria-required="true"
             options={rejectSampleReasons}
-            disabled={rejectionReasonsDisabled}
+            disabled={!sampleXml.rejected}
             value={sampleXml.rejectionReason}
+            invalid={!sampleXml.rejectionReason}
+            invalidText={intl.formatMessage({
+              id: "sample.reject.reasonRequired",
+            })}
             onChange={(e) => handleReasons(e)}
           />
         )}
@@ -679,11 +582,11 @@ const SampleType = (props) => {
             })}
           />
 
-          <CustomSelect
+          <SearchableSelect
             id={"uomId_" + index}
             labelText={intl.formatMessage({ id: "sample.uom.label" })}
+            placeholder={intl.formatMessage({ id: "sample.uom.search" })}
             options={uomList}
-            disabled={false}
             value={sampleXml.uom}
             onChange={(value) => handleUom(value)}
           />
@@ -846,10 +749,10 @@ const SampleType = (props) => {
               orderLabelText={intl.formatMessage({
                 id: "barcode.labels.order.row",
               })}
-              specimenLabelFormatter={(sampleNumber) =>
+              specimenLabelFormatter={() =>
                 intl.formatMessage(
                   { id: "barcode.labels.sample.row" },
-                  { sampleNumber },
+                  { sampleNumber: index + 1 },
                 )
               }
               runningTotalLabel={intl.formatMessage({
@@ -1096,45 +999,6 @@ const SampleType = (props) => {
               );
             })}
         </div>
-
-        {allowReferral && (
-          <div className="requestTestReferral">
-            <Checkbox
-              id={`useReferral_` + index}
-              labelText={intl.formatMessage({
-                id: "label.refertest.referencelab",
-              })}
-              checked={requestTestReferral}
-              disabled={referralListsFailed && !requestTestReferral}
-              onChange={handleReferralRequest}
-            />
-            {referralListsFailed && (
-              <div data-testid={"sample-referral-lists-failed-" + index}>
-                <InlineNotification
-                  kind="warning"
-                  lowContrast
-                  hideCloseButton
-                  title={intl.formatMessage({
-                    id: "sample.referral.listsFailed",
-                  })}
-                />
-                <Button kind="tertiary" size="sm" onClick={retryReferralLists}>
-                  <FormattedMessage id="common.retry" />
-                </Button>
-              </div>
-            )}
-            {requestTestReferral === true && (
-              <OrderReferralRequest
-                index={index}
-                selectedTests={selectedTests}
-                referralReasons={referralReasons}
-                referralOrganizations={referralOrganizations}
-                referralRequests={referralRequests}
-                setReferralRequests={setReferralRequests}
-              />
-            )}
-          </div>
-        )}
       </div>
     </>
   );

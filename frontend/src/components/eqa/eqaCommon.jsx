@@ -1,6 +1,7 @@
 import React from "react";
-import { Tag } from "@carbon/react";
+import { InlineNotification, Loading, Tag } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { csvCell, downloadBlob } from "../utils/Utils";
 
 /**
  * Presentation bits every EQA page repeats. Carbon's own text token rather than a
@@ -62,19 +63,7 @@ export const calendarOnlyInput = {
 export const isDispatched = (row) =>
   row.boxState === "SENT" || !!row.shippedDate;
 
-/** RFC 4180 cell: everything quoted, embedded quotes doubled. */
-export const csvCell = (value) =>
-  `"${String(value ?? "").replace(/"/g, '""')}"`;
-
-/** Hands the browser a Blob to save under filename. */
-export const downloadBlob = (blob, filename) => {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
-};
+export { csvCell, downloadBlob };
 
 /** Hands the browser a CSV without a round trip to the server. */
 export const downloadCsv = (content, filename) =>
@@ -94,5 +83,34 @@ export const CycleStatusTag = ({ status }) => {
         defaultMessage: key.replace(/_/g, " "),
       })}
     </Tag>
+  );
+};
+
+export const SchemeTestsNotice = ({ status, count }) => {
+  const intl = useIntl();
+  if (status === "loading") {
+    return <Loading withOverlay={false} small />;
+  }
+  if (status !== "failed" && count > 0) {
+    return null;
+  }
+  return (
+    <InlineNotification
+      kind={status === "failed" ? "error" : "warning"}
+      lowContrast
+      hideCloseButton
+      title={
+        status === "failed"
+          ? intl.formatMessage({
+              id: "eqa.wizard.schemeTestsFailed",
+              defaultMessage:
+                "The scheme's tests could not be loaded. Reload the page to try again.",
+            })
+          : intl.formatMessage({
+              id: "eqa.wizard.noSchemeTests",
+              defaultMessage: "This scheme has no tests a panel can use.",
+            })
+      }
+    />
   );
 };

@@ -1,61 +1,82 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Button,
   ComboBox,
+  DismissibleTag,
   FilterableMultiSelect,
   InlineNotification,
   Link as CarbonLink,
   Loading,
-  Tag,
+  ProgressIndicator,
+  ProgressStep,
   TextInput,
 } from "@carbon/react";
 import { ArrowRight, Close } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
-import { Link as RouterLink, useHistory, useLocation } from "react-router-dom";
+import {
+  Link as RouterLink,
+  Redirect,
+  useHistory,
+  useLocation,
+} from "react-router-dom";
 
 import {
   createAnalyzer,
+  activateAnalyzer,
   getAnalyzer,
   getAnalyzerLabUnits,
+  applyAnalyzerMapping,
   getAnalyzerTypeCatalog,
-  getAnalyzerTypeMapping,
-  selectAnalyzerSiteBinding,
+  getAnalyzerTypeRevision,
   updateAnalyzer,
 } from "../../../services/analyzerService";
-import {
-  formatRecognitionCondition,
-  formatRecognitionMode,
-} from "../AnalyzerTypeManagement/recognitionText";
+import { analyzerErrorText } from "../analyzerErrors";
 import { includesComboBoxText } from "../comboBoxSearch";
-import AnalyzerConnectionSetup, {
-  needsMappingVerification,
-} from "./AnalyzerConnectionSetup";
+import AnalyzerPageHeader from "../AnalyzerPageHeader";
+import AnalyzerTypeMappingEditor from "../AnalyzerTypeMapping/AnalyzerTypeMappingEditor";
+import AnalyzerAssaysSetup from "./AnalyzerAssaysSetup";
+import AnalyzerConnectionSetup from "./AnalyzerConnectionSetup";
 
 import "./AnalyzerSetup.scss";
 
-const SETUP_STEPS = ["instrument", "verify", "connect"];
+const SETUP_STEPS = ["instrument", "connect", "assays", "verify"];
 
+/**
+ * The analyzer setup as its own page: the four steps as a progress indicator
+ * on the left, the current step's form on the right. The URL carries the
+ * step and the analyzer (`?setup=<step>&analyzerId=…&profile=…&revision=…`),
+ * so every step can be bookmarked and the browser's Back works.
+ */
 const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
   const intl = useIntl();
   const history = useHistory();
   const location = useLocation();
   const currentIndex = Math.max(SETUP_STEPS.indexOf(currentStep), 0);
-  const [analyzerName, setAnalyzerName] = useState("");
+  const [analyzerName, setAnalyzerName] = useState(
+    () => new URLSearchParams(location.search).get("name") || "",
+  );
   const [profileCatalog, setProfileCatalog] = useState(null);
   const [labUnits, setLabUnits] = useState([]);
-  const [selectedLabUnitIds, setSelectedLabUnitIds] = useState([]);
+  const [selectedLabUnitIds, setSelectedLabUnitIds] = useState(() =>
+    (new URLSearchParams(location.search).get("labUnits") || "")
+      .split(",")
+      .filter(Boolean),
+  );
   const [candidate, setCandidate] = useState(null);
-  const [mappingResult, setMappingResult] = useState({
-    requestKey: null,
+  // What the mapping editor embedded in Verify last reported.
+  const [verifyState, setVerifyState] = useState({
     mapping: null,
-    error: false,
+    dirty: false,
   });
+  const reportVerifyMapping = useCallback(
+    (mapping, dirty) => setVerifyState({ mapping, dirty }),
+    [],
+  );
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [bindingSelectionError, setBindingSelectionError] = useState(false);
   const [selectingBinding, setSelectingBinding] = useState(false);
-  const [connectReadiness, setConnectReadiness] = useState(null);
 
   const analyzerId = new URLSearchParams(location.search).get("analyzerId");
 
@@ -105,18 +126,43 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     [profileCatalog],
   );
 
+  const [pinnedType, setPinnedType] = useState(null);
+
   const selectedType = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const profileId = candidate?.profileId || params.get("profile");
     const revision = Number(
       candidate?.profileRevision || params.get("revision"),
     );
-    return (
-      (profileCatalog?.types || []).find(
-        (type) => type.profileId === profileId && type.revision === revision,
-      ) || null
+    const listed = (profileCatalog?.types || []).find(
+      (type) => type.profileId === profileId && type.revision === revision,
     );
-  }, [candidate, location.search, profileCatalog]);
+    if (listed) {
+      return listed;
+    }
+    return pinnedType?.profileId === profileId &&
+      Number(pinnedType.revision) === revision
+      ? pinnedType
+      : null;
+  }, [candidate, location.search, pinnedType, profileCatalog]);
+
+  const newerRevision = useMemo(() => {
+    if (!selectedType || selectedType !== pinnedType) {
+      return null;
+    }
+    return (profileCatalog?.types || [])
+      .filter(
+        (type) =>
+          type.profileId === selectedType.profileId &&
+          type.status === "ACTIVE" &&
+          type.revision > selectedType.revision,
+      )
+      .reduce(
+        (latest, type) =>
+          !latest || type.revision > latest.revision ? type : latest,
+        null,
+      );
+  }, [pinnedType, profileCatalog, selectedType]);
 
   const selectedLabUnits = useMemo(
     () =>
@@ -126,29 +172,45 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     [labUnits, selectedLabUnitIds],
   );
 
-  const mappingRoute = useMemo(() => {
-    const params = new URLSearchParams(location.search);
-    const profileId = params.get("profile");
-    const revision = Number(params.get("revision"));
-    const valid =
-      Boolean(profileId) && Number.isInteger(revision) && revision >= 1;
-    return {
-      profileId,
-      revision,
-      valid,
-      requestKey: valid ? `${profileId}@${revision}` : null,
-    };
-  }, [location.search]);
-
   const candidateProfileValid =
     Boolean(candidate?.profileId) &&
     Number.isInteger(Number(candidate?.profileRevision)) &&
     Number(candidate?.profileRevision) >= 1;
-  const candidateMatchesMappingRoute =
-    Boolean(analyzerId) &&
-    String(candidate?.id) === String(analyzerId) &&
-    candidate?.profileId === mappingRoute.profileId &&
-    Number(candidate?.profileRevision) === mappingRoute.revision;
+
+  useEffect(() => {
+    if (!profileCatalog || !candidateProfileValid) {
+      return undefined;
+    }
+    const profileId = candidate.profileId;
+    const revision = Number(candidate.profileRevision);
+    const revisions = (profileCatalog.types || []).filter(
+      (type) => type.profileId === profileId,
+    );
+    if (
+      revisions.length === 0 ||
+      revisions.some((type) => type.revision === revision)
+    ) {
+      return undefined;
+    }
+    let current = true;
+    getAnalyzerTypeRevision(profileId, revision, (type) => {
+      if (
+        current &&
+        type?.profileId === profileId &&
+        Number(type.revision) === revision
+      ) {
+        setPinnedType(type);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [
+    candidate?.profileId,
+    candidate?.profileRevision,
+    candidateProfileValid,
+    profileCatalog,
+  ]);
 
   useEffect(() => {
     if (!candidateProfileValid) {
@@ -179,83 +241,36 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     location.search,
   ]);
 
-  useEffect(() => {
-    if (
-      currentStep !== "verify" ||
-      !mappingRoute.valid ||
-      !candidateMatchesMappingRoute
-    ) {
-      return;
-    }
+  const mapping = verifyState.mapping;
 
-    getAnalyzerTypeMapping(
-      mappingRoute.profileId,
-      mappingRoute.revision,
-      (response) => {
-        const error =
-          !response ||
-          response.error ||
-          !Array.isArray(response.tests) ||
-          response.profileId !== mappingRoute.profileId ||
-          response.profileRevision !== mappingRoute.revision;
-        setMappingResult({
-          requestKey: mappingRoute.requestKey,
-          mapping: error ? null : response,
-          error,
-        });
-      },
-    );
-  }, [candidateMatchesMappingRoute, currentStep, mappingRoute]);
-
-  const mappingMatchesRoute =
-    mappingResult.requestKey === mappingRoute.requestKey;
-  const mapping = mappingMatchesRoute ? mappingResult.mapping : null;
-  const mappingLoading =
-    currentStep === "verify" &&
-    Boolean(analyzerId) &&
-    !saveError &&
-    (!candidate ||
-      (candidateProfileValid && !candidateMatchesMappingRoute) ||
-      (candidateMatchesMappingRoute && !mappingMatchesRoute));
-  const mappingLoadError =
-    currentStep === "verify" &&
-    (!analyzerId ||
-      (saveError && !candidate) ||
-      (candidate && !candidateProfileValid) ||
-      (candidateMatchesMappingRoute &&
-        mappingMatchesRoute &&
-        mappingResult.error));
-
+  // Continue needs every record of the assays this instrument runs mapped, the
+  // mapping saved and confirmed. Assays that are off are not mapped here.
   const verification = useMemo(() => {
     if (!mapping) {
-      return {
-        testsReady: 0,
-        testsTotal: 0,
-        resultsReady: 0,
-        resultsTotal: 0,
-        complete: false,
-      };
+      return { assaysOn: 0, unresolved: 0, confirmed: false, complete: false };
     }
-
-    const resultRows = mapping.tests.flatMap((test) => test.results || []);
-    const testIsReady = (test) =>
-      test.mappingState === "EXCLUDED" ||
-      (test.mappingState === "BOUND" && Boolean(test.testId));
-    const resultIsReady = (result) =>
-      result.mappingState === "EXCLUDED" ||
-      (result.mappingState === "BOUND" && Boolean(result.resultOptionId));
-    const testsReady = mapping.tests.filter(testIsReady).length;
-    const resultsReady = resultRows.filter(resultIsReady).length;
-
+    const enabledCodes = new Set(
+      mapping.tests
+        .filter((test) => !test.subIdentity && test.enabled !== false)
+        .map((test) => test.sourceRowKey),
+    );
+    const rows = mapping.tests.filter((test) =>
+      enabledCodes.has(test.sourceRowKey),
+    );
+    const unresolved =
+      rows.filter((test) => test.mappingState === "UNRESOLVED").length +
+      rows
+        .flatMap((test) => test.results || [])
+        .filter((result) => result.mappingState === "UNRESOLVED").length;
+    const confirmed =
+      !verifyState.dirty && mapping.confirmation?.state === "CURRENT";
     return {
-      testsReady,
-      testsTotal: mapping.tests.length,
-      resultsReady,
-      resultsTotal: resultRows.length,
-      complete:
-        mapping.tests.length > 0 && mapping.confirmation?.state === "CURRENT",
+      assaysOn: enabledCodes.size,
+      unresolved,
+      confirmed,
+      complete: enabledCodes.size > 0 && unresolved === 0 && confirmed,
     };
-  }, [mapping]);
+  }, [mapping, verifyState.dirty]);
 
   const typeLabel = (type) =>
     type
@@ -269,6 +284,27 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
           },
         )
       : "";
+
+  // The name on its own line, what tells two types apart beneath it.
+  const typeOption = (type) =>
+    type ? (
+      <span className="analyzer-setup__type-option">
+        <span className="analyzer-setup__type-option-name">
+          {type.displayName}
+        </span>
+        <span className="cds--visually-hidden"> · </span>
+        <span className="analyzer-setup__type-option-detail">
+          {intl.formatMessage(
+            { id: "analyzer.setup.instrument.typeOption.detail" },
+            {
+              manufacturer: type.manufacturer || "-",
+              protocol: type.protocol,
+              revision: type.revision,
+            },
+          )}
+        </span>
+      </span>
+    ) : null;
 
   const selectType = (type) => {
     const params = new URLSearchParams(location.search);
@@ -307,7 +343,7 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
         response.error ||
         Number(response.statusCode) >= 400
       ) {
-        setSaveError(true);
+        setSaveError(response || true);
         return;
       }
 
@@ -322,11 +358,11 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
         search: instrumentParams.toString(),
       });
 
-      const verifyParams = new URLSearchParams(instrumentParams);
-      verifyParams.set("setup", "verify");
+      const connectParams = new URLSearchParams(instrumentParams);
+      connectParams.set("setup", "connect");
       history.push({
         pathname: location.pathname,
-        search: verifyParams.toString(),
+        search: connectParams.toString(),
       });
     };
 
@@ -340,31 +376,33 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
   const returnParams = new URLSearchParams(location.search);
   returnParams.delete("profile");
   returnParams.delete("revision");
+  if (!candidate?.id) {
+    returnParams.delete("name");
+    returnParams.delete("labUnits");
+    if (analyzerName.trim()) {
+      returnParams.set("name", analyzerName.trim());
+    }
+    if (selectedLabUnitIds.length > 0) {
+      returnParams.set("labUnits", selectedLabUnitIds.join(","));
+    }
+  }
   const returnTo = `${location.pathname}?${returnParams.toString()}`;
   const createTypeTarget = `/analyzers/types?action=create&returnTo=${encodeURIComponent(
     returnTo,
   )}`;
-  const currentSetupUrl = `${location.pathname}${location.search}`;
-  const mappingEditorTarget = mappingRoute.valid
-    ? `/analyzers/types/${encodeURIComponent(
-        mappingRoute.profileId,
-      )}/mapping?revision=${mappingRoute.revision}&returnTo=${encodeURIComponent(
-        currentSetupUrl,
-      )}`
-    : "/analyzers/types";
 
-  const continueToConnect = () => {
+  const finishSetup = () => {
     if (!verification.complete || selectingBinding) {
       return;
     }
     setSelectingBinding(true);
     setBindingSelectionError(false);
-    selectAnalyzerSiteBinding(
+    applyAnalyzerMapping(
       candidate.id,
       {
-        siteBindingId: mapping.siteBindingId,
-        revision: mapping.siteBindingRevision,
-        bindingFingerprint: mapping.bindingFingerprint,
+        mappingId: mapping.mappingId,
+        revision: mapping.mappingRevision,
+        mappingFingerprint: mapping.mappingFingerprint,
       },
       (response) => {
         setSelectingBinding(false);
@@ -373,18 +411,43 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
           response.error ||
           Number(response.statusCode) >= 400
         ) {
-          setBindingSelectionError(true);
+          setBindingSelectionError(response || true);
           return;
         }
         setCandidate(response);
-        const params = new URLSearchParams(location.search);
-        params.set("setup", "connect");
-        history.push({
-          pathname: location.pathname,
-          search: params.toString(),
+        if (
+          response.status === "ACTIVE" &&
+          response.connection?.actualRuntimeState === "ACTIVE"
+        ) {
+          onClose?.({ kind: "updated", name: response.name });
+          return;
+        }
+        setSelectingBinding(true);
+        activateAnalyzer(candidate.id, (result) => {
+          setSelectingBinding(false);
+          if (
+            result?.activated &&
+            result.status === "ACTIVE" &&
+            String(result.analyzerId) === String(candidate.id)
+          ) {
+            onClose?.({ kind: "activated", name: response.name });
+          } else {
+            setBindingSelectionError(result || true);
+          }
         });
       },
     );
+  };
+
+  // A reset analyzer has no analyzer type; setup starts again at the instrument step.
+  const reloadAfterReset = () => {
+    getAnalyzer(candidate.id, (response) => {
+      const analyzer = response?.analyzers?.[0] || response;
+      if (analyzer?.id) {
+        setCandidate(analyzer);
+      }
+      editStep("instrument");
+    });
   };
 
   const editStep = (step) => {
@@ -393,28 +456,59 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     history.push({ pathname: location.pathname, search: params.toString() });
   };
 
+  // A step after Instrument needs an analyzer; a link that skips ahead
+  // without one lands on the first step instead of waiting for nothing.
+  if (currentIndex > 0 && !analyzerId) {
+    const params = new URLSearchParams(location.search);
+    params.set("setup", "instrument");
+    return (
+      <Redirect
+        to={{ pathname: location.pathname, search: params.toString() }}
+      />
+    );
+  }
+
+  const stepTitle = (step) =>
+    intl.formatMessage({ id: `analyzer.setup.${step}.title` });
+  const stepSecondary = (step, state) => {
+    if (step === "instrument" && state === "complete" && candidate?.name) {
+      return candidate.name;
+    }
+    return undefined;
+  };
+  const pageTitle = candidate?.name
+    ? intl.formatMessage(
+        { id: "analyzer.setup.title.named" },
+        { name: candidate.name },
+      )
+    : intl.formatMessage({ id: "analyzer.setup.title" });
+
   return (
     <section
       className="analyzer-setup"
       aria-labelledby="analyzer-setup-title"
       data-testid="analyzer-setup"
     >
-      <header className="analyzer-setup__header">
-        <h2 id="analyzer-setup-title">
-          {intl.formatMessage({ id: "analyzer.setup.title" })}
-        </h2>
-        <Button
-          kind="ghost"
-          size="sm"
-          hasIconOnly
-          renderIcon={Close}
-          iconDescription={intl.formatMessage({
-            id: "analyzer.setup.close",
-          })}
-          onClick={onClose}
-          data-testid="analyzer-setup-close"
-        />
-      </header>
+      <AnalyzerPageHeader
+        breadcrumbs={[
+          { label: "home.label", link: "/" },
+          { label: "analyzer.page.hierarchy.root", link: "/analyzers" },
+          { label: pageTitle, isCurrentPage: true },
+        ]}
+        title={pageTitle}
+        titleId="analyzer-setup-title"
+        subtitle={intl.formatMessage({ id: "analyzer.setup.subtitle" })}
+        actions={
+          <Button
+            kind="ghost"
+            renderIcon={Close}
+            onClick={() => onClose()}
+            data-testid="analyzer-setup-close"
+          >
+            {intl.formatMessage({ id: "analyzer.setup.close" })}
+          </Button>
+        }
+      />
 
       {saveError && (
         <InlineNotification
@@ -425,418 +519,308 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
           title={intl.formatMessage({
             id: "analyzer.setup.instrument.saveError",
           })}
+          subtitle={analyzerErrorText(intl, saveError, null)}
         />
       )}
 
-      <ol
-        className="analyzer-setup__steps"
-        aria-label={intl.formatMessage({ id: "analyzer.setup.steps" })}
-      >
-        {SETUP_STEPS.map((step, index) => {
-          const state =
-            index < currentIndex
-              ? "complete"
-              : index === currentIndex
-                ? "current"
-                : "future";
-
-          return (
-            <li
-              key={step}
-              className={`analyzer-setup__step analyzer-setup__step--${state}`}
-              aria-current={state === "current" ? "step" : undefined}
-              aria-disabled={state === "future" ? true : undefined}
-            >
-              <div className="analyzer-setup__step-heading">
-                <span className="analyzer-setup__step-number" aria-hidden>
-                  {index + 1}
-                </span>
-                <h3>
-                  {intl.formatMessage({ id: `analyzer.setup.${step}.title` })}
-                </h3>
-                {state === "complete" && (
-                  <Button
-                    type="button"
-                    kind="ghost"
-                    size="sm"
-                    className="analyzer-setup__step-edit"
-                    aria-label={intl.formatMessage(
-                      { id: "analyzer.setup.step.edit" },
-                      {
-                        step: intl.formatMessage({
-                          id: `analyzer.setup.${step}.title`,
-                        }),
-                      },
-                    )}
-                    onClick={() => editStep(step)}
-                  >
-                    {intl.formatMessage({ id: "button.edit" })}
-                  </Button>
-                )}
-              </div>
-              {state === "current" && step === "instrument" && (
-                <div className="analyzer-setup__instrument">
-                  <ComboBox
-                    id="analyzer-setup-type"
-                    titleText={intl.formatMessage({
-                      id: "analyzer.setup.instrument.type",
-                    })}
-                    placeholder={intl.formatMessage({
-                      id: "analyzer.setup.instrument.type.placeholder",
-                    })}
-                    helperText={intl.formatMessage({
-                      id: "analyzer.setup.instrument.type.helper",
-                    })}
-                    items={activeTypes}
-                    selectedItem={selectedType}
-                    itemToString={typeLabel}
-                    shouldFilterItem={includesComboBoxText}
-                    onChange={({ selectedItem }) => selectType(selectedItem)}
-                    invalid={submitAttempted && !selectedType}
-                    invalidText={intl.formatMessage({
-                      id: "analyzer.setup.instrument.type.required",
-                    })}
-                  />
-                  <TextInput
-                    id="analyzer-setup-name"
-                    labelText={intl.formatMessage({
-                      id: "analyzer.setup.instrument.name",
-                    })}
-                    value={analyzerName}
-                    onChange={(event) => setAnalyzerName(event.target.value)}
-                    invalid={submitAttempted && !analyzerName.trim()}
-                    invalidText={intl.formatMessage({
-                      id: "analyzer.setup.instrument.name.required",
-                    })}
-                  />
-                  <FilterableMultiSelect
-                    id="analyzer-setup-lab-units"
-                    titleText={intl.formatMessage({
-                      id: "analyzer.setup.instrument.labUnits",
-                    })}
-                    label={intl.formatMessage({
-                      id: "analyzer.setup.instrument.labUnits.placeholder",
-                    })}
-                    items={labUnits}
-                    selectedItems={selectedLabUnits}
-                    itemToString={(unit) => unit?.name || ""}
-                    onChange={({ selectedItems }) =>
-                      setSelectedLabUnitIds(
-                        (selectedItems || []).map((unit) => String(unit.id)),
+      <div className="analyzer-setup__body">
+        <ProgressIndicator
+          vertical
+          currentIndex={currentIndex}
+          aria-label={intl.formatMessage({ id: "analyzer.setup.steps" })}
+          className="analyzer-setup__steps"
+          onChange={(index) => {
+            if (index < currentIndex) editStep(SETUP_STEPS[index]);
+          }}
+        >
+          {SETUP_STEPS.map((step, index) => {
+            const state =
+              index < currentIndex
+                ? "complete"
+                : index === currentIndex
+                  ? "current"
+                  : "future";
+            return (
+              <ProgressStep
+                key={step}
+                label={stepTitle(step)}
+                secondaryLabel={stepSecondary(step, state)}
+                complete={state === "complete"}
+                current={state === "current"}
+                disabled={state === "future"}
+                aria-label={
+                  state === "complete"
+                    ? intl.formatMessage(
+                        { id: "analyzer.setup.step.edit" },
+                        { step: stepTitle(step) },
                       )
-                    }
-                    invalid={submitAttempted && selectedLabUnitIds.length === 0}
-                    invalidText={intl.formatMessage({
-                      id: "analyzer.setup.instrument.labUnits.required",
-                    })}
-                  />
-                  <div className="analyzer-setup__instrument-actions">
-                    <CarbonLink as={RouterLink} to={createTypeTarget}>
-                      {intl.formatMessage({
-                        id: "analyzer.setup.instrument.notListed",
-                      })}
-                    </CarbonLink>
-                    <Button
-                      type="button"
-                      renderIcon={ArrowRight}
-                      disabled={submitting}
-                      onClick={submitInstrument}
-                    >
-                      {intl.formatMessage({
-                        id: submitting
-                          ? "analyzer.setup.instrument.saving"
-                          : "analyzer.setup.instrument.continue",
-                      })}
-                    </Button>
-                  </div>
+                    : undefined
+                }
+                data-testid={`analyzer-setup-progress-${step}`}
+              />
+            );
+          })}
+        </ProgressIndicator>
+
+        <div
+          className="analyzer-setup__content"
+          data-testid={`analyzer-setup-step-${currentStep}`}
+        >
+          <h2 className="analyzer-setup__step-title">
+            <span className="analyzer-setup__step-count">
+              {intl.formatMessage(
+                { id: "analyzer.setup.step.count" },
+                { number: currentIndex + 1, total: SETUP_STEPS.length },
+              )}
+            </span>
+            {stepTitle(currentStep)}
+          </h2>
+
+          {currentStep === "instrument" && (
+            <div className="analyzer-setup__instrument">
+              <ComboBox
+                id="analyzer-setup-type"
+                titleText={intl.formatMessage({
+                  id: "analyzer.setup.instrument.type",
+                })}
+                placeholder={intl.formatMessage({
+                  id: "analyzer.setup.instrument.type.placeholder",
+                })}
+                helperText={intl.formatMessage({
+                  id: candidate?.profileId
+                    ? "analyzer.setup.instrument.type.helper.existing"
+                    : "analyzer.setup.instrument.type.helper",
+                })}
+                items={activeTypes}
+                selectedItem={selectedType}
+                itemToString={typeLabel}
+                itemToElement={typeOption}
+                shouldFilterItem={includesComboBoxText}
+                onChange={({ selectedItem }) => selectType(selectedItem)}
+                readOnly={Boolean(candidate?.profileId)}
+                invalid={submitAttempted && !selectedType}
+                invalidText={intl.formatMessage({
+                  id: "analyzer.setup.instrument.type.required",
+                })}
+              />
+              {submitAttempted && !selectedType && candidate?.profileId && (
+                <InlineNotification
+                  kind="error"
+                  lowContrast
+                  hideCloseButton
+                  title={intl.formatMessage({
+                    id: "analyzer.setup.instrument.type.unavailable",
+                  })}
+                />
+              )}
+              {newerRevision && (
+                <InlineNotification
+                  kind="info"
+                  lowContrast
+                  hideCloseButton
+                  title={intl.formatMessage(
+                    { id: "analyzer.setup.instrument.olderRevision" },
+                    {
+                      name: selectedType.displayName,
+                      revision: selectedType.revision,
+                      latest: newerRevision.revision,
+                    },
+                  )}
+                />
+              )}
+              <TextInput
+                id="analyzer-setup-name"
+                labelText={intl.formatMessage({
+                  id: "analyzer.setup.instrument.name",
+                })}
+                value={analyzerName}
+                onChange={(event) => setAnalyzerName(event.target.value)}
+                invalid={submitAttempted && !analyzerName.trim()}
+                invalidText={intl.formatMessage({
+                  id: "analyzer.setup.instrument.name.required",
+                })}
+              />
+              <FilterableMultiSelect
+                id="analyzer-setup-lab-units"
+                titleText={intl.formatMessage({
+                  id: "analyzer.setup.instrument.labUnits",
+                })}
+                label={intl.formatMessage({
+                  id: "analyzer.setup.instrument.labUnits.placeholder",
+                })}
+                items={labUnits}
+                selectedItems={selectedLabUnits}
+                itemToString={(unit) => unit?.name || ""}
+                onChange={({ selectedItems }) =>
+                  setSelectedLabUnitIds(
+                    (selectedItems || []).map((unit) => String(unit.id)),
+                  )
+                }
+                invalid={submitAttempted && selectedLabUnitIds.length === 0}
+                invalidText={intl.formatMessage({
+                  id: "analyzer.setup.instrument.labUnits.required",
+                })}
+              />
+              {selectedLabUnits.length > 0 && (
+                <div
+                  className="analyzer-setup__lab-unit-tags"
+                  data-testid="analyzer-setup-lab-unit-tags"
+                >
+                  {selectedLabUnits.map((unit) => {
+                    const remove = intl.formatMessage(
+                      { id: "analyzer.setup.instrument.labUnits.remove" },
+                      { name: unit.name },
+                    );
+                    return (
+                      <DismissibleTag
+                        key={unit.id}
+                        type="gray"
+                        size="sm"
+                        text={unit.name}
+                        title={remove}
+                        dismissTooltipLabel={remove}
+                        onClose={() =>
+                          setSelectedLabUnitIds((ids) =>
+                            ids.filter((id) => id !== String(unit.id)),
+                          )
+                        }
+                      />
+                    );
+                  })}
                 </div>
               )}
-              {state === "complete" && step === "instrument" && candidate && (
-                <dl
-                  className="analyzer-setup__instrument-summary"
-                  aria-label={intl.formatMessage({
-                    id: "analyzer.setup.instrument.summary",
-                  })}
+              <div className="analyzer-setup__instrument-actions">
+                {!candidate?.profileId && (
+                  <CarbonLink as={RouterLink} to={createTypeTarget}>
+                    {intl.formatMessage({
+                      id: "analyzer.setup.instrument.notListed",
+                    })}
+                  </CarbonLink>
+                )}
+                <Button
+                  type="button"
+                  renderIcon={ArrowRight}
+                  disabled={submitting}
+                  onClick={submitInstrument}
                 >
-                  <div>
-                    <dt>
-                      {intl.formatMessage({
-                        id: "analyzer.setup.instrument.name",
-                      })}
-                    </dt>
-                    <dd>{candidate.name}</dd>
-                  </div>
-                  <div>
-                    <dt>
-                      {intl.formatMessage({
-                        id: "analyzer.setup.instrument.type",
-                      })}
-                    </dt>
-                    <dd>{typeLabel(selectedType)}</dd>
-                  </div>
-                  <div>
-                    <dt>
-                      {intl.formatMessage({
-                        id: "analyzer.setup.instrument.labUnits",
-                      })}
-                    </dt>
-                    <dd>
-                      {selectedLabUnits.map((unit) => unit.name).join(", ")}
-                    </dd>
-                  </div>
-                </dl>
-              )}
-              {state === "current" && step === "verify" && (
-                <div className="analyzer-setup__verify">
-                  {mappingLoading ? (
-                    <Loading
-                      small
-                      withOverlay={false}
-                      description={intl.formatMessage({
-                        id: "analyzer.setup.verify.loading",
-                      })}
-                    />
-                  ) : mappingLoadError || !mapping ? (
+                  {intl.formatMessage({
+                    id: submitting
+                      ? "analyzer.setup.instrument.saving"
+                      : "analyzer.setup.instrument.continueToConnect",
+                  })}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {currentStep === "assays" &&
+            (candidate ? (
+              <AnalyzerAssaysSetup
+                analyzerId={String(candidate.id)}
+                onContinue={() => editStep("verify")}
+              />
+            ) : (
+              <Loading
+                small
+                withOverlay={false}
+                description={intl.formatMessage({
+                  id: "analyzer.setup.assays.loading",
+                })}
+              />
+            ))}
+
+          {currentStep === "verify" && (
+            <div className="analyzer-setup__verify">
+              {candidate ? (
+                <>
+                  <AnalyzerTypeMappingEditor
+                    analyzerId={String(candidate.id)}
+                    embedded
+                    onMappingChange={reportVerifyMapping}
+                    statusText={
+                      mapping && !verification.complete
+                        ? intl.formatMessage(
+                            {
+                              id:
+                                verification.assaysOn === 0
+                                  ? "analyzer.setup.verify.noAssays"
+                                  : verification.unresolved > 0
+                                    ? "analyzer.setup.verify.unresolved"
+                                    : "analyzer.setup.verify.confirm",
+                            },
+                            { count: verification.unresolved },
+                          )
+                        : null
+                    }
+                    nextAction={{
+                      label: intl.formatMessage({
+                        id: selectingBinding
+                          ? "analyzer.setup.verify.finishingActivation"
+                          : "analyzer.setup.verify.finishAndActivate",
+                      }),
+                      icon: ArrowRight,
+                      disabled: !verification.complete || selectingBinding,
+                      onClick: finishSetup,
+                    }}
+                  />
+                  {bindingSelectionError && (
                     <InlineNotification
                       kind="error"
                       lowContrast
                       hideCloseButton
                       title={intl.formatMessage({
-                        id: "analyzer.setup.verify.loadError",
+                        id: "analyzer.setup.verify.selectionError",
                       })}
+                      subtitle={analyzerErrorText(
+                        intl,
+                        bindingSelectionError,
+                        null,
+                      )}
                     />
-                  ) : (
-                    <>
-                      <div className="analyzer-setup__verify-heading">
-                        <div>
-                          <h4>
-                            {intl.formatMessage({
-                              id: "analyzer.setup.verify.heading",
-                            })}
-                          </h4>
-                          <p>
-                            {intl.formatMessage(
-                              { id: "analyzer.setup.verify.profile" },
-                              {
-                                name: mapping.displayName,
-                                protocol: mapping.protocol,
-                                revision: mapping.profileRevision,
-                              },
-                            )}
-                          </p>
-                        </div>
-                        <Tag
-                          type={
-                            mapping.confirmation?.state === "CURRENT"
-                              ? "green"
-                              : "warm-gray"
-                          }
-                        >
-                          {intl.formatMessage({
-                            id: `analyzerType.mappingEditor.confirmation.summary.${String(
-                              mapping.confirmation?.state || "UNCONFIRMED",
-                            ).toLowerCase()}`,
-                          })}
-                        </Tag>
-                      </div>
-
-                      {!verification.complete && (
-                        <InlineNotification
-                          kind="warning"
-                          lowContrast
-                          hideCloseButton
-                          title={intl.formatMessage({
-                            id: "analyzer.setup.verify.attention",
-                          })}
-                        />
-                      )}
-
-                      <dl
-                        className="analyzer-setup__verify-counts"
-                        aria-label={intl.formatMessage({
-                          id: "analyzer.setup.verify.counts",
-                        })}
-                      >
-                        <div>
-                          <dt>
-                            {intl.formatMessage({
-                              id: "analyzerType.mappingEditor.tests",
-                            })}
-                          </dt>
-                          <dd>
-                            {intl.formatMessage(
-                              { id: "analyzer.setup.verify.testsReady" },
-                              {
-                                ready: verification.testsReady,
-                                total: verification.testsTotal,
-                              },
-                            )}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>
-                            {intl.formatMessage({
-                              id: "analyzerType.mappingEditor.results",
-                            })}
-                          </dt>
-                          <dd>
-                            {intl.formatMessage(
-                              { id: "analyzer.setup.verify.resultsReady" },
-                              {
-                                ready: verification.resultsReady,
-                                total: verification.resultsTotal,
-                              },
-                            )}
-                          </dd>
-                        </div>
-                      </dl>
-
-                      <section
-                        className="analyzer-setup__verify-recognition"
-                        aria-labelledby="analyzer-setup-recognition"
-                      >
-                        <div className="analyzer-setup__verify-recognition-heading">
-                          <h4 id="analyzer-setup-recognition">
-                            {intl.formatMessage({
-                              id: "analyzerType.recognition.heading",
-                            })}
-                          </h4>
-                          <Tag type="blue">
-                            {formatRecognitionMode(
-                              intl,
-                              mapping.controlRecognition.mode,
-                              mapping.controlRecognition.conditions,
-                            )}
-                          </Tag>
-                        </div>
-                        {mapping.controlRecognition.mode === "NONE" ? (
-                          <p>
-                            {intl.formatMessage({
-                              id: "analyzerType.recognition.mode.none",
-                            })}
-                          </p>
-                        ) : mapping.controlRecognition.conditions.length ===
-                          0 ? (
-                          <InlineNotification
-                            kind="warning"
-                            lowContrast
-                            hideCloseButton
-                            title={intl.formatMessage({
-                              id: "analyzerType.recognition.mode.unconfigured",
-                            })}
-                          />
-                        ) : (
-                          <ul>
-                            {mapping.controlRecognition.conditions.map(
-                              (condition) => (
-                                <li key={condition.key}>
-                                  {formatRecognitionCondition(intl, condition)}
-                                </li>
-                              ),
-                            )}
-                          </ul>
-                        )}
-                      </section>
-
-                      {mapping.confirmation?.state === "CURRENT" &&
-                        mapping.confirmation.confirmedByDisplayName &&
-                        mapping.confirmation.confirmedAt && (
-                          <InlineNotification
-                            kind="success"
-                            lowContrast
-                            hideCloseButton
-                            title={intl.formatMessage({
-                              id: "analyzerType.mappingEditor.confirmation.current",
-                            })}
-                            subtitle={intl.formatMessage(
-                              {
-                                id: "analyzerType.mappingEditor.confirmation.by",
-                              },
-                              {
-                                actor:
-                                  mapping.confirmation.confirmedByDisplayName,
-                                date: intl.formatDate(
-                                  mapping.confirmation.confirmedAt,
-                                  {
-                                    year: "numeric",
-                                    month: "short",
-                                    day: "numeric",
-                                    hour: "numeric",
-                                    minute: "2-digit",
-                                  },
-                                ),
-                              },
-                            )}
-                          />
-                        )}
-
-                      {bindingSelectionError && (
-                        <InlineNotification
-                          kind="error"
-                          lowContrast
-                          hideCloseButton
-                          title={intl.formatMessage({
-                            id: "analyzer.setup.verify.selectionError",
-                          })}
-                        />
-                      )}
-                    </>
                   )}
-
-                  <div className="analyzer-setup__verify-actions">
-                    <CarbonLink as={RouterLink} to={mappingEditorTarget}>
-                      {intl.formatMessage({
-                        id: "analyzer.setup.verify.review",
-                      })}
-                    </CarbonLink>
-                    <Button
-                      type="button"
-                      renderIcon={ArrowRight}
-                      disabled={!verification.complete || selectingBinding}
-                      onClick={continueToConnect}
-                    >
-                      {intl.formatMessage({
-                        id: selectingBinding
-                          ? "analyzer.setup.verify.selecting"
-                          : "analyzer.setup.verify.continue",
-                      })}
-                    </Button>
-                  </div>
-                </div>
-              )}
-              {state === "complete" && step === "verify" && (
-                <p className="analyzer-setup__verify-summary">
-                  {intl.formatMessage({
-                    id: needsMappingVerification(connectReadiness)
-                      ? "analyzer.setup.verify.summary.stale"
-                      : "analyzer.setup.verify.summary",
+                </>
+              ) : (
+                <Loading
+                  small
+                  withOverlay={false}
+                  description={intl.formatMessage({
+                    id: "analyzer.setup.verify.loading",
                   })}
-                </p>
+                />
               )}
-              {state === "current" &&
-                step === "connect" &&
-                (candidate ? (
-                  <AnalyzerConnectionSetup
-                    key={`${candidate.id}:${candidate.profileId}:${candidate.profileRevision}`}
-                    candidate={candidate}
-                    onCandidateChange={setCandidate}
-                    onClose={onClose}
-                    onVerifyMappings={() => editStep("verify")}
-                    onReadinessChange={setConnectReadiness}
-                  />
-                ) : (
-                  <Loading
-                    small
-                    withOverlay={false}
-                    description={intl.formatMessage({
-                      id: "analyzer.setup.connect.loading",
-                    })}
-                  />
-                ))}
-            </li>
-          );
-        })}
-      </ol>
+            </div>
+          )}
+
+          {currentStep === "connect" &&
+            (candidate ? (
+              <AnalyzerConnectionSetup
+                protocol={selectedType?.protocol}
+                key={`${candidate.id}:${candidate.profileId}:${candidate.profileRevision}`}
+                candidate={candidate}
+                onCandidateChange={setCandidate}
+                onClose={onClose}
+                onVerifyMappings={() => editStep("verify")}
+                onProfileReset={reloadAfterReset}
+                onContinue={
+                  candidate.status === "ACTIVE"
+                    ? undefined
+                    : (saved) => {
+                        setCandidate(saved);
+                        editStep("assays");
+                      }
+                }
+              />
+            ) : (
+              <Loading
+                small
+                withOverlay={false}
+                description={intl.formatMessage({
+                  id: "analyzer.setup.connect.loading",
+                })}
+              />
+            ))}
+        </div>
+      </div>
     </section>
   );
 };

@@ -1,7 +1,9 @@
 `Publish images / Deploy testing` deploys each tested `develop` commit to the
 testing VM using that commit's own `docker-compose.yml` and
-`docker-compose.analyzers.yml`, with the five application images pinned to their
-published digests.
+`docker-compose.analyzers.yml`, with its images pinned to their published
+digests. The Bridge and mock images are the ones end-to-end testing built from
+the `tools/openelis-analyzer-bridge` and `tools/analyzer-mock-server` submodule
+commits, published beside the application images.
 
 ## Deploy now
 
@@ -20,30 +22,37 @@ running containers.
 ## Server configuration
 
 The job builds `deploy-bundle.tgz` (both compose files, `volume/`, the analyzer
-seed script, shared harness catalog initializer, molecular catalog configuration
-and the Bridge profiles at the submodule pin). On the VM,
-`deploy-published-testing.py` unpacks it into `<site>/releases/<sha>/` and runs
-Compose as project `openelis-testing`, so named volumes persist across releases.
-The site directory (`TESTING_SITE_PATH`, default
-`/home/ubuntu/openelis-testing`) holds what belongs to the host:
+seed script, shared harness catalog initializer, the analyzer dictionary and the
+Bridge profiles at the submodule pin). On the VM, `deploy-published-testing.py`
+unpacks it into `<site>/releases/<sha>/` and runs Compose as project
+`openelis-testing`, so named volumes persist across releases. The site directory
+(`TESTING_SITE_PATH`, default `/home/ubuntu/openelis-testing`) holds what
+belongs to the host:
 
 - `.env` (required): passed as the Compose env file.
+- `secrets/initial-admin-password` (required by default): the initial
+  application password, configured privately as for a normal installation. Set
+  `OE_INITIAL_ADMIN_PASSWORD_FILE` for a different file. Relative paths are
+  resolved against this persistent site directory; absolute paths stay absolute.
+  The deployment override passes the absolute filename to Compose. Password
+  bytes are never packaged into a release directory or deployment artifact.
 - `docker-compose.site.yml` (optional): applied after the release's files, for
   certificates, proxy configuration and other host-specific settings. Compose
   resolves its relative paths against the release, so use absolute paths.
 - `lucene/`: the search index, linked into every release.
 - `configuration/backend/`: writable catalog files, linked into every release.
-  The shared `harness-catalog-init` service copies the same molecular tests and
-  result configuration used in core development and CI, before OE2 starts. Other
-  catalog domains use bundled application defaults. Ordinary deployments
-  preserve edited files. The nightly reset restores the versioned baseline.
-- `.openelis-ci/`: the image override and `target.json`.
+  The shared `harness-catalog-init` service copies the same analyzer dictionary
+  used in core development and CI, before OE2 starts. Other catalog domains use
+  bundled application defaults. Ordinary deployments preserve edited files. The
+  nightly reset restores the versioned baseline.
+- `.openelis-ci/`: the image override, deployment lock and `target.json`.
 
 After the application reports ready, the deploy creates missing default
-analyzers (`seed-analyzers.sh --ensure-connections --no-mock-network`). It never
-selects, excludes or confirms mapping rows. Existing connections retain their
-configuration and activation state. New connections await the normal lab-facing
-review and activation workflow, just as in `scripts/dev-stack`.
+analyzers
+(`seed-analyzers.sh --ensure-connections --no-mock-network --leave-in-setup`).
+It never selects, excludes or confirms mapping rows. Existing connections retain
+their configuration and activation state. New connections await the normal
+lab-facing review and activation workflow.
 
 CI owns new-analyzer creation, default-mapping and clinical result workflow
 validation. Deployment checks image identity and application readiness, then
@@ -60,11 +69,12 @@ namespace.
 The site's `.env` also configures the API account used by the Bridge, seeding,
 and connection initialization. Set `TEST_USER` and `TEST_PASS` to an existing
 OpenELIS account. If unset, `OE_ADMIN_USERNAME` and `OE_ADMIN_PASSWORD` are
-used, then the standard testing defaults. These settings do not change the
-account's password in OpenELIS. `ASTM_SIMULATOR_HTTP_PORT` (default `8085`) sets
-the mock's loopback port. The deployer uses Compose's environment parser for
-these values and passes credentials to the seed subprocess through its
-environment, not command arguments.
+used, then the configured initial administrator password file. On a populated
+database, configure the existing account's current credentials explicitly: the
+bootstrap file does not change its password. `ASTM_SIMULATOR_HTTP_PORT` (default
+`8085`) sets the mock's loopback port. The deployer uses Compose's environment
+parser for these values and passes credentials to the seed subprocess through
+its environment, not command arguments.
 
 Optional readiness variables are:
 
@@ -74,6 +84,22 @@ Optional readiness variables are:
 | `TESTING_READINESS_TIMEOUT`  | `300` seconds                                                    |
 | `TESTING_READINESS_JSON_KEY` | `status` (supports dotted nested keys)                           |
 | `TESTING_READINESS_EXPECTED` | `"UP"` (JSON-encoded value)                                      |
+
+Deployment requires an HTTPS readiness URL with a certificate trusted by the VM.
+Readiness, authenticated smoke requests and analyzer seeding all verify
+certificates. The authenticated smoke client refuses redirects and never sends
+credentials to the mock. An HTTP URL or an insecure deployment request is
+rejected before deployment changes begin.
+
+For a private certificate authority, install its certificate in the VM's trust
+store. A manual invocation can instead use the standard `SSL_CERT_FILE`
+environment variable; the script supplies that same trust file to the seed
+process through `CURL_CA_BUNDLE`. Deployment has no insecure override. The local
+development harness keeps its separate, explicit self-signed mode.
+
+The workflow creates a private, randomly named remote working directory with
+`mktemp -d`, retains diagnostics in the job artifact and removes the directory
+even when deployment fails. Runtime files and keys stay in the installation.
 
 Diagnostics include Compose status, logs for the application, Bridge and mock,
 readiness, and the previous image selection. Rollback is manual because older
@@ -86,10 +112,9 @@ node --test .github/scripts/publish-checkpoints.test.cjs
 python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 ```
 
-The Python tests require PyYAML and use temporary localhost HTTP servers. Docker
-operations are mocked; the tests do not deploy to the testing VM.
-`test_analyzer_overlay.py` needs network access to list the Bridge and mock
-release tags.
+The Python tests require PyYAML and OpenSSL and use temporary localhost HTTP and
+HTTPS servers with disposable certificates. Docker operations are mocked; the
+tests do not deploy to the testing VM.
 
 ## Nightly clean baseline
 
@@ -101,21 +126,21 @@ Ordinary deployments preserve data and never invoke the reset.
 
 The reset uses the recorded deployed release and every container's actual image
 ID. It does not fetch develop, pull new images, rebuild or change the software
-version. It shares `/tmp/openelis-testing-deploy.lock` with deployment. It
-removes only the testing project's application/FHIR database, Bridge state and
-queues, analyzer-import files and reporting data, and clears the site's catalog
+version. It shares `.openelis-ci/deploy.lock` with deployment. It removes only
+the testing project's application/FHIR database, Bridge state and queues,
+analyzer-import files and reporting data, and clears the site's catalog
 overrides and search index. Certificates, keys, `.env` and host configuration
 remain. The shared harness initializer restores catalog configuration, normal
 application startup populates the database, and the existing setup API script
 creates fresh analyzers. No SQL fixtures, mapping repairs or manufactured
 confirmations run.
 
-The baseline contains the application's initial reference/demo data and four
-analyzer instances: GeneXpert, FluoroCycler, QuantStudio 5 and QuantStudio 7.
-Fresh instances await ordinary review and activation in the UI. Testing uses
-published application images, the pinned Bridge/mock, and shared harness catalog
-initialization. Source mounts, CI-only fixture services and development-only
-scenario endpoints are not required for manual analyzer use.
+The baseline contains the application's initial reference/demo data and five
+analyzers including GeneXpert, FluoroCycler, both QuantStudio models and Mindray
+BC-5380. Fresh instances await ordinary review and activation in the UI. Testing
+uses published application images, the pinned Bridge/mock, and shared harness
+catalog initialization. Source mounts, CI-only fixture services and
+development-only scenario endpoints are not required for manual analyzer use.
 
 Visit `/testing-baseline/` for the deployed version, last successful reset and
 latest reset outcome. JSON is available at `/testing-baseline/status.json`. Full

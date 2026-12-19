@@ -8,8 +8,9 @@ import {
   shortestHoldingMinutes,
   daysBetweenIsoDates,
   formatIsoDateForBackend,
-  isCollectionDateBeforeAdmissionDate,
+  isClockTime,
   normalizeDateForState,
+  stampSampleTimes,
   todayLocalIso,
 } from "./dateUtils";
 
@@ -51,17 +52,7 @@ describe("order date utilities", () => {
     expect(normalizeDateForState("2026-08-13", "fr-FR")).toBe("2026-08-13");
   });
 
-  it("detects a collection date before admission without rejecting empty dates", () => {
-    expect(
-      isCollectionDateBeforeAdmissionDate("2026-08-02", "2026-08-03"),
-    ).toBe(true);
-    expect(
-      isCollectionDateBeforeAdmissionDate("2026-08-03", "2026-08-03"),
-    ).toBe(false);
-    expect(isCollectionDateBeforeAdmissionDate("", "2026-08-03")).toBe(false);
-  });
-
-  it("computes calendar days between admission and collection", () => {
+  it("computes calendar days between two ISO dates", () => {
     expect(daysBetweenIsoDates("2026-08-03", "2026-08-07")).toBe(4);
     expect(daysBetweenIsoDates("", "2026-08-07")).toBeNull();
   });
@@ -132,4 +123,89 @@ describe("test holding limits", () => {
     expect(formatHoldingMinutes(150)).toBe("2 h 30 min");
     expect(formatHoldingMinutes(null)).toBe("");
   });
+
+  it("words a holding time in the reader's language (OGC-1443)", () => {
+    const intl = {
+      formatMessage: ({ id }, values) =>
+        ({
+          "sample.handling.holding.minutes": `${values.minutes} minutes`,
+          "sample.handling.holding.hours": `${values.hours} heures`,
+          "sample.handling.holding.hoursMinutes": `${values.hours} h ${values.minutes}`,
+        })[id],
+    };
+    expect(formatHoldingMinutes(30, intl)).toBe("30 minutes");
+    expect(formatHoldingMinutes(120, intl)).toBe("2 heures");
+    expect(formatHoldingMinutes(150, intl)).toBe("2 h 30");
+  });
+});
+
+describe("sample times filled at save", () => {
+  const stamped = (sample) =>
+    stampSampleTimes({ sampleTypeId: "7", ...sample }, "2026-12-09", "17:39");
+
+  it("collects a sample whose receipt was typed at that receipt, not at the save time", () => {
+    expect(
+      stamped({ receivedDate: "2026-12-09", receivedTime: "09:20" }),
+    ).toMatchObject({
+      collectionDate: "2026-12-09",
+      collectionTime: "09:20",
+      receivedDate: "2026-12-09",
+      receivedTime: "09:20",
+    });
+  });
+
+  it("stamps the lab's clock on a sample with no times", () => {
+    expect(stamped({})).toMatchObject({
+      collectionDate: "2026-12-09",
+      collectionTime: "17:39",
+      receivedDate: "2026-12-09",
+      receivedTime: "17:39",
+    });
+  });
+
+  it("keeps every time the user typed", () => {
+    const typed = {
+      collectionDate: "2026-12-08",
+      collectionTime: "07:15",
+      receivedDate: "2026-12-09",
+      receivedTime: "09:20",
+    };
+    expect(stamped(typed)).toMatchObject(typed);
+  });
+
+  it("gives a collection time on the receipt day the receipt's time", () => {
+    expect(
+      stamped({
+        collectionDate: "2026-12-09",
+        receivedDate: "2026-12-09",
+        receivedTime: "09:20",
+      }).collectionTime,
+    ).toBe("09:20");
+  });
+
+  it("gives a collection date on another day the lab's clock time", () => {
+    expect(
+      stamped({
+        collectionDate: "2026-12-08",
+        receivedDate: "2026-12-09",
+        receivedTime: "09:20",
+      }).collectionTime,
+    ).toBe("17:39");
+  });
+});
+
+describe("sample times (OGC-1657)", () => {
+  it.each(["00:00", "9:05", "09:05", "23:59", "", "  ", null, undefined])(
+    "takes %j",
+    (text) => {
+      expect(isClockTime(text)).toBe(true);
+    },
+  );
+
+  it.each(["1430", "24:00", "25:99", "12:60", "12:5", "noon", "12:30:00"])(
+    "refuses %j",
+    (text) => {
+      expect(isClockTime(text)).toBe(false);
+    },
+  );
 });

@@ -21,6 +21,7 @@ import org.openelisglobal.common.services.DisplayListService.ListType;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
+import org.openelisglobal.dataexchange.order.ElectronicOrderRequests;
 import org.openelisglobal.dataexchange.order.ElectronicOrderSortOrderCategoryConvertor;
 import org.openelisglobal.dataexchange.order.form.ElectronicOrderPaging;
 import org.openelisglobal.dataexchange.order.form.ElectronicOrderViewForm;
@@ -70,6 +71,7 @@ public class RestElectronicOrdersController extends BaseController {
     private FhirUtil fhirUtil;
     @Autowired
     private FhirConfig fhirConfig;
+    ElectronicOrderRequests orderRequests = new ElectronicOrderRequests();
 
     @InitBinder
     public void initBinder(final WebDataBinder webdataBinder) {
@@ -157,8 +159,10 @@ public class RestElectronicOrdersController extends BaseController {
             if (useAllInfo) {
                 IGenericClient fhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
 
-                ServiceRequest serviceRequest = fhirClient.read().resource(ServiceRequest.class)
-                        .withId(electronicOrder.getExternalId()).execute();
+                ServiceRequest serviceRequest = orderRequests
+                        .find(fhirClient, electronicOrder.getExternalId(), electronicOrder)
+                        .map(ElectronicOrderRequests.Found::request).orElseThrow(() -> new ResourceNotFoundException(
+                                "ServiceRequest for order " + electronicOrder.getExternalId()));
                 if (serviceRequest.getRequisition() != null) {
                     displayItem.setReferringLabNumber(serviceRequest.getRequisition().getValue());
                 }
@@ -179,16 +183,18 @@ public class RestElectronicOrdersController extends BaseController {
                     displayItem.setTestName(test.getLocalizedTestName().getLocalizedValue());
                 }
 
-                String patientUuid = serviceRequest.getSubject().getReferenceElement().getIdPart();
-                org.hl7.fhir.r4.model.Patient fhirPatient = fhirClient.read()
-                        .resource(org.hl7.fhir.r4.model.Patient.class).withId(patientUuid).execute();
+                if (FhirUtil.refersToPatient(serviceRequest.getSubject())) {
+                    String patientUuid = serviceRequest.getSubject().getReferenceElement().getIdPart();
+                    org.hl7.fhir.r4.model.Patient fhirPatient = fhirClient.read()
+                            .resource(org.hl7.fhir.r4.model.Patient.class).withId(patientUuid).execute();
 
-                for (Identifier identifier : fhirPatient.getIdentifier()) {
-                    if ("passport".equals(identifier.getSystem())) {
-                        displayItem.setPassportNumber(identifier.getId());
-                    }
-                    if ((fhirConfig.getOeFhirSystem() + "/pat_subjectNumber").equals(identifier.getSystem())) {
-                        displayItem.setSubjectNumber(identifier.getId());
+                    for (Identifier identifier : fhirPatient.getIdentifier()) {
+                        if ("passport".equals(identifier.getSystem())) {
+                            displayItem.setPassportNumber(identifier.getId());
+                        }
+                        if ((fhirConfig.getOeFhirSystem() + "/pat_subjectNumber").equals(identifier.getSystem())) {
+                            displayItem.setSubjectNumber(identifier.getId());
+                        }
                     }
                 }
             }

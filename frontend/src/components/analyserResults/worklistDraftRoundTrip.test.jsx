@@ -24,7 +24,10 @@ vi.mock("../utils/Utils", async (importOriginal) => {
   };
 });
 
-import { getFromOpenElisServer } from "../utils/Utils";
+import {
+  getFromOpenElisServer,
+  postToOpenElisServerFullResponse,
+} from "../utils/Utils";
 
 const heldResult = {
   id: "1004",
@@ -58,6 +61,18 @@ const mappedResult = {
   sampleGroupingNumber: 1,
 };
 
+const numericResult = {
+  id: "1006",
+  analyzerId: "2001",
+  accessionNumber: "ACC654321",
+  testName: "Glucose",
+  result: "5.6",
+  testResultType: "N",
+  readOnly: false,
+  isControl: false,
+  sampleGroupingNumber: 1,
+};
+
 /** Returns the way the mapping editor does: to `returnTo`, carrying its state. */
 const MappingPage = () => {
   const location = useLocation();
@@ -71,7 +86,7 @@ const MappingPage = () => {
 
 const renderWorklist = () => {
   const history = createMemoryHistory({
-    initialEntries: ["/AnalyzerResults?id=2001"],
+    initialEntries: ["/analyzers/2001/results"],
   });
   render(
     <Router history={history}>
@@ -87,10 +102,10 @@ const renderWorklist = () => {
         >
           <IntlProvider locale="en" messages={messages}>
             <Switch>
-              <Route path="/AnalyzerResults">
+              <Route path="/analyzers/:analyzerId/results">
                 <Index />
               </Route>
-              <Route path="/analyzers/types/:profileId/mapping">
+              <Route path="/analyzers/:analyzerId/mapping">
                 <MappingPage />
               </Route>
             </Switch>
@@ -106,7 +121,7 @@ const acceptBox = () => document.getElementById("resultList1005.isAccepted");
 
 const visitMappingAndReturn = async () => {
   fireEvent.click(
-    await screen.findByRole("link", { name: "Review Analyzer Type mapping" }),
+    await screen.findByRole("link", { name: "Review analyzer mapping" }),
   );
   fireEvent.click(
     await screen.findByRole("link", { name: "Back to worklist" }),
@@ -139,15 +154,16 @@ describe("Analyzer worklist review choices across mapping visits", () => {
     expect(acceptBox()).toBeChecked();
   });
 
-  it("shows a restored acceptance on the grouping's checkbox after its held row is recovered", async () => {
+  it("keeps a restored acceptance on its own test after a held sibling is recovered", async () => {
     renderWorklist();
     await waitFor(() => expect(acceptBox()).toBeInTheDocument());
     fireEvent.click(acceptBox());
 
     fireEvent.click(
-      await screen.findByRole("link", { name: "Review Analyzer Type mapping" }),
+      await screen.findByRole("link", { name: "Review analyzer mapping" }),
     );
-    // Correcting the mapping recovers the held row; it now leads its grouping.
+    // Correcting the mapping recovers the held row, a different test on the
+    // same specimen, which is decided on its own.
     getFromOpenElisServer.mockImplementation((_url, callback) =>
       callback({
         type: "GeneXpert",
@@ -162,12 +178,50 @@ describe("Analyzer worklist review choices across mapping visits", () => {
       await screen.findByRole("link", { name: "Back to worklist" }),
     );
 
-    const groupingAccept = await waitFor(() => {
+    const recoveredAccept = await waitFor(() => {
       const box = document.getElementById("resultList1004.isAccepted");
       expect(box).toBeInTheDocument();
       return box;
     });
-    expect(groupingAccept).toBeChecked();
-    expect(acceptBox()).not.toBeInTheDocument();
+    expect(recoveredAccept).not.toBeChecked();
+    expect(acceptBox()).toBeChecked();
+  });
+
+  it("puts the instrument's value back on a retyped result after a mapping visit", async () => {
+    getFromOpenElisServer.mockImplementation((_url, callback) =>
+      callback({
+        type: "GeneXpert",
+        resultList: [
+          { ...heldResult },
+          { ...mappedResult },
+          { ...numericResult },
+        ],
+        paging: { currentPage: 1, totalPages: 1 },
+      }),
+    );
+    renderWorklist();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit the result for Glucose",
+      }),
+    );
+    fireEvent.change(screen.getByDisplayValue("5.6"), {
+      target: { value: "25" },
+    });
+
+    await visitMappingAndReturn();
+    expect(await screen.findByDisplayValue("25")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Put back the instrument's value" }),
+    );
+    fireEvent.click(document.getElementById("resultList1006.isAccepted"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const submitted = JSON.parse(
+      postToOpenElisServerFullResponse.mock.calls[0][1],
+    );
+    expect(submitted.resultList.find((row) => row.id === "1006").result).toBe(
+      "5.6",
+    );
   });
 });

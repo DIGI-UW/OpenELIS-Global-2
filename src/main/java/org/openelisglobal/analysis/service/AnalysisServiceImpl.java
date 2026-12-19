@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.apache.commons.validator.GenericValidator;
@@ -25,6 +26,7 @@ import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.panel.valueholder.Panel;
 import org.openelisglobal.referencetables.service.ReferenceTablesService;
+import org.openelisglobal.reports.valueholder.DocumentTrack;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.service.ResultServiceImpl;
 import org.openelisglobal.result.valueholder.Result;
@@ -60,6 +62,9 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     @Autowired
     private NoteService noteService;
 
+    @Autowired
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
     private static String TABLE_REFERENCE_ID;
     private final String DEFAULT_ANALYSIS_TYPE = "MANUAL";
 
@@ -80,11 +85,17 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     }
 
     @Override
+    @Transactional
     public String insert(Analysis analysis) {
         if (analysis.getFhirUuid() == null) {
             analysis.setFhirUuid(UUID.randomUUID());
         }
-        return super.insert(analysis);
+        String id = super.insert(analysis);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new org.openelisglobal.analysis.valueholder.AnalysisCreatedEvent(analysis,
+                    analysis.getSysUserId()));
+        }
+        return id;
     }
 
     /**
@@ -92,7 +103,7 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
      * "Variable" sample item, otherwise the sample item's own type. Blank when the
      * analysis has no sample item, which leaves the caller on the catalog summary.
      */
-    private String specimenNameFor(Analysis analysis) {
+    public static String specimenNameFor(Analysis analysis) {
         if (analysis.getSampleItem() == null) {
             return null;
         }
@@ -293,8 +304,40 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
         if (sample == null) {
             return false;
         }
-        return SpringContext.getBean(IReportTrackingService.class).getLastReportForSample(sample,
-                ReportTrackingService.ReportType.PATIENT) != null;
+        // The Report Print Queue's own definition of printed (OGC-431 FR-9.3): the
+        // last printed version matches what is released now.
+        org.openelisglobal.common.services.IStatusService statusService = SpringContext
+                .getBean(org.openelisglobal.common.services.IStatusService.class);
+        List<String> excluded = List.of(
+                statusService.getStatusID(org.openelisglobal.common.services.StatusService.AnalysisStatus.Canceled),
+                statusService
+                        .getStatusID(org.openelisglobal.common.services.StatusService.AnalysisStatus.SampleRejected));
+        return SpringContext.getBean(org.openelisglobal.reportqueue.dao.ReportQueueQueryDAO.class).isPrinted(
+                Long.valueOf(sample.getId()),
+                statusService.getStatusID(org.openelisglobal.common.services.StatusService.AnalysisStatus.Finalized),
+                excluded);
+    }
+
+    @Override
+    public boolean releasedResultHasBeenReported(Analysis analysis) {
+        if (analysis == null) {
+            return false;
+        }
+        if (analysis.isCorrectedSincePatientReport()) {
+            return true;
+        }
+        if (analysis.getReleasedDate() == null) {
+            return false;
+        }
+        org.openelisglobal.sample.valueholder.Sample sample = SpringContext
+                .getBean(org.openelisglobal.analysis.service.AnalysisAnchorService.class).resolveSample(analysis);
+        if (sample == null) {
+            return false;
+        }
+        DocumentTrack lastReport = SpringContext.getBean(IReportTrackingService.class).getLastReportForSample(sample,
+                ReportTrackingService.ReportType.PATIENT);
+        return lastReport != null && lastReport.getReportTime() != null
+                && !lastReport.getReportTime().before(analysis.getReleasedDate());
     }
 
     @Override
@@ -563,6 +606,15 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     @Transactional(readOnly = true)
     public void getData(Analysis analysis) {
         getBaseObjectDAO().getData(analysis);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Analysis getStoredCopy(String analysisId) {
+        Analysis storedState = new Analysis();
+        storedState.setId(analysisId);
+        getBaseObjectDAO().getData(storedState);
+        return storedState;
     }
 
     @Override
@@ -1023,6 +1075,49 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     @Override
     @Transactional(readOnly = true)
     public Analysis getAnalysisBySampleItemAndTest(String sampleItemId, String testId) {
-        return baseObjectDAO.getAnalysisBySampleItemAndTest(sampleItemId, testId);
+        List<Analysis> analyses = baseObjectDAO.getAnalysesBySampleItemAndTest(sampleItemId, testId);
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        for (Analysis analysis : analyses) {
+            if (!statusService.matches(analysis.getStatusId(), StatusService.AnalysisStatus.Canceled)) {
+                return analysis;
+            }
+        }
+        return analyses.isEmpty() ? null : analyses.get(0);
+    }
+
+    @Override
+    public List<Analysis> withoutReorderedCancellations(List<Analysis> analyses) {
+        if (analyses == null) {
+            return null;
+        }
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        List<Analysis> kept = new ArrayList<>();
+        for (Analysis analysis : analyses) {
+            if (!statusService.matches(analysis.getStatusId(), StatusService.AnalysisStatus.Canceled)
+                    || !orderedAgain(analysis, analyses, statusService)) {
+                kept.add(analysis);
+            }
+        }
+        return kept;
+    }
+
+    private boolean orderedAgain(Analysis cancelled, List<Analysis> analyses, IStatusService statusService) {
+        for (Analysis other : analyses) {
+            if (Long.parseLong(other.getId()) > Long.parseLong(cancelled.getId())
+                    && Objects.equals(sampleItemIdOf(other), sampleItemIdOf(cancelled))
+                    && Objects.equals(testIdOf(other), testIdOf(cancelled))
+                    && !statusService.matches(other.getStatusId(), StatusService.AnalysisStatus.Canceled)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String sampleItemIdOf(Analysis analysis) {
+        return analysis.getSampleItem() == null ? null : analysis.getSampleItem().getId();
+    }
+
+    private static String testIdOf(Analysis analysis) {
+        return analysis.getTest() == null ? null : analysis.getTest().getId();
     }
 }

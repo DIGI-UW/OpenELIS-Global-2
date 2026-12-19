@@ -43,6 +43,12 @@ class TestingResetTest(unittest.TestCase):
             {"type": "bind", "source": str(self.site / "lucene"), "target": "/var/lib/lucene_index"}]},
             "certs": {}, "openelis-analyzer-bridge": {}}, "volumes": {
                 key: {"name": "testing_" + key} for key in resetter.DATA_VOLUMES}}
+        (self.site / "secrets").mkdir()
+        (self.site / "secrets/initial-admin-password").write_text("test-bootstrap")
+        for key, mounts in resetter.DATA_MOUNTS.items():
+            for service, target in mounts:
+                definition = self.config["services"].setdefault(service, {})
+                definition.setdefault("volumes", []).append({"type": "volume", "source": key, "target": target})
         self.commands = []
         self.foreign_volume = False
         self.wrong_image = False
@@ -86,7 +92,7 @@ class TestingResetTest(unittest.TestCase):
         self.assertEqual(2, len(clean))
         self.assertTrue(all("--entrypoint" in args and "sha256:oe" in args for args in clean))
         seed = next(args for args in self.commands if args[:1] == ["env"])
-        self.assertEqual(["--ensure-connections", "--no-mock-network"], seed[-2:])
+        self.assertEqual(["--ensure-connections", "--no-mock-network", "--leave-in-setup"], seed[-3:])
         self.assertNotIn("--activate", seed)
         self.assertLess(self.commands.index(stop), self.commands.index(remove))
         self.assertLess(self.commands.index(remove), self.commands.index(up))
@@ -98,6 +104,13 @@ class TestingResetTest(unittest.TestCase):
         self.assertNotIn("analyzerDelivery", json.loads((self.state / "target.json").read_text())["verification"])
         self.assertIn("private-local-setting", (self.site / ".env").read_text())
         self.assertNotIn("private-local-setting", (self.state / "public/index.html").read_text())
+
+    def test_overlay_cannot_replace_the_database_mount(self):
+        mount = self.config["services"]["db.openelis.org"]["volumes"][0]
+        mount.update(type="bind", source=str(self.site / "other-database"))
+        with self.assertRaisesRegex(ValueError, "Unexpected baseline storage"):
+            self.reset()
+        self.assertFalse(any("stop" in args or "rm" in args for args in self.commands))
 
     def test_foreign_volume_or_wrong_deployed_image_stops_before_deletion(self):
         for field in ("foreign_volume", "wrong_image"):
@@ -159,7 +172,7 @@ class TestingResetTest(unittest.TestCase):
         initializer = overlay["services"]["harness-catalog-init"]
         self.assertEqual({"file": "./projects/analyzer-harness/docker-compose.base.yml",
                           "service": "harness-catalog-init"}, initializer["extends"])
-        self.assertIn("./projects/analyzer-harness/config-templates:/templates:ro", initializer["volumes"])
+        self.assertIn("./projects/analyzer-harness/dictionary:/dictionary:ro", initializer["volumes"])
         self.assertEqual("service_completed_successfully",
                          overlay["services"]["oe.openelis.org"]["depends_on"]["harness-catalog-init"]["condition"])
         for domain in ("tests", "test-results"):

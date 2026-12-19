@@ -20,10 +20,17 @@ export type RowEditState =
   | "EDITING_DIRTY"
   // A saved result with a referral waiting to be saved alongside it. Savable,
   // but the result itself stays locked and the save is not a revision of it.
-  | "DISPOSITION_PENDING";
+  | "DISPOSITION_PENDING"
+  // OGC-1200 FR-D3: an analyzer value for this pending test is waiting in a
+  // run. It is resulted from the run, never entered around it here.
+  | "WAITING"
+  | "IN_CASE";
 
 export type RowEditEvent =
   | { type: "VALUE_CHANGED" }
+  // The value was emptied and nothing else on the row was changed. A first
+  // entry is then untouched again; a saved result being edited is changed.
+  | { type: "VALUE_CLEARED" }
   // Something recorded about the analysis that is not its result: referring the
   // test out. Kept separate from a value change because a saved result must
   // stay read-only until Edit, and because signing this is not signing a
@@ -35,9 +42,25 @@ export type RowEditEvent =
   | { type: "SAVE_SUCCEEDED" }
   | { type: "SAVE_REJECTED_STALE" };
 
-/** Initial state from the loaded row: saved value present ⇒ SAVED else EMPTY. */
-export function initialRowState(hasSavedValue: boolean): RowEditState {
-  return hasSavedValue ? "SAVED" : "EMPTY";
+/**
+ * Initial state from the loaded row: saved value present ⇒ SAVED, unless the
+ * run it came from holds its test undecided (FR-C4: held rows offer no edit),
+ * which is WAITING; otherwise WAITING when a run holds its analyzer value, else
+ * EMPTY.
+ */
+export function initialRowState(
+  hasSavedValue: boolean,
+  waitingInRun = false,
+  heldInRun = false,
+  inCase = false,
+): RowEditState {
+  if (inCase) {
+    return "IN_CASE";
+  }
+  if (hasSavedValue) {
+    return heldInRun ? "WAITING" : "SAVED";
+  }
+  return waitingInRun ? "WAITING" : "EMPTY";
 }
 
 /** Fields are writable only in EMPTY/DIRTY (un-resulted) or while editing. */
@@ -97,6 +120,9 @@ export function nextRowState(
   state: RowEditState,
   event: RowEditEvent,
 ): RowEditState {
+  if (state === "WAITING" || state === "IN_CASE") {
+    return state;
+  }
   switch (event.type) {
     case "VALUE_CHANGED":
       if (state === "EMPTY") {
@@ -104,6 +130,11 @@ export function nextRowState(
       }
       // A row opened for editing becomes savable at the first actual change,
       // and not before.
+      return state === "EDITING" ? "EDITING_DIRTY" : state;
+    case "VALUE_CLEARED":
+      if (state === "DIRTY") {
+        return "EMPTY";
+      }
       return state === "EDITING" ? "EDITING_DIRTY" : state;
     case "DISPOSITION_CHANGED":
       // On a row still being entered, a referral is part of that entry. On one

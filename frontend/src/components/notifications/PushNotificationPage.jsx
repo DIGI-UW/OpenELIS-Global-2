@@ -13,6 +13,7 @@ import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import { NotificationContext } from "../layout/Layout";
 import AutoComplete from "../common/AutoComplete";
+import { RequiredMarker } from "../common/RequiredMarker";
 
 export default function PushNotificationPage() {
   const [data, setData] = useState({
@@ -34,19 +35,32 @@ export default function PushNotificationPage() {
       postToOpenElisServer(
         `/rest/notification/${userId}`,
         JSON.stringify(data),
-        (_) => {
+        (status) => {
+          const saved = status === 200 || status === 502 || status === 504;
           addNotification({
             title: intl.formatMessage({
               id: "notification.title",
             }),
             message: intl.formatMessage({
-              id: `notify.user.success.notification`,
+              id:
+                status === 200
+                  ? "notify.user.success.notification"
+                  : saved
+                    ? "notify.user.saved.notDelivered"
+                    : "notify.user.error.notSaved",
             }),
-            kind: NotificationKinds.success,
+            kind:
+              status === 200
+                ? NotificationKinds.success
+                : saved
+                  ? NotificationKinds.warning
+                  : NotificationKinds.error,
           });
           setNotificationVisible(true);
-          setData({ message: "" });
-          setError("");
+          if (saved) {
+            setData({ message: "" });
+            setError("");
+          }
         },
       );
     } else {
@@ -126,7 +140,7 @@ export default function PushNotificationPage() {
             style={{ display: "block", marginBottom: "5px" }}
           >
             <FormattedMessage id="notify.user.by" />
-            <span style={{ color: "red", marginLeft: "5px" }}>*</span>
+            <RequiredMarker />
           </label>
           <Column lg={8} md={4} sm={4}>
             <AutoComplete
@@ -152,7 +166,7 @@ export default function PushNotificationPage() {
           onClick={submit}
           style={{ marginBottom: "20px" }}
         >
-          Submit
+          <FormattedMessage id="label.button.submit" />
         </Button>
       </div>
     </div>

@@ -14,6 +14,17 @@ import {
  * EMPTY → DIRTY → SAVED(read-only) → (Edit) → EDITING → SAVED.
  */
 describe("editState machine", () => {
+  it("keeps a row resulted in its microbiology case closed to entry", () => {
+    const inCase = initialRowState(false, false, false, true);
+    expect(inCase).toBe("IN_CASE");
+    expect(initialRowState(true, false, false, true)).toBe("IN_CASE");
+    expect(isRowEditable(inCase)).toBe(false);
+    expect(showSave(inCase)).toBe(false);
+    expect(showEdit(inCase)).toBe(false);
+    expect(nextRowState(inCase, { type: "VALUE_CHANGED" })).toBe("IN_CASE");
+    expect(nextRowState(inCase, { type: "EDIT_CLICKED" })).toBe("IN_CASE");
+  });
+
   it("starts SAVED for a row with a stored value, EMPTY otherwise", () => {
     expect(initialRowState(true)).toBe("SAVED");
     expect(initialRowState(false)).toBe("EMPTY");
@@ -62,6 +73,28 @@ describe("editState machine", () => {
     expect(showSave(changed)).toBe(true);
     expect(isRowEditable(changed)).toBe(true);
     expect(showEdit(changed)).toBe(false);
+  });
+
+  it("a first entry cleared back to nothing has nothing to save", () => {
+    const cleared = nextRowState("DIRTY", { type: "VALUE_CLEARED" });
+    expect(cleared).toBe("EMPTY");
+    expect(showSave(cleared)).toBe(false);
+    expect(isRowEditable(cleared)).toBe(true);
+    expect(nextRowState("EMPTY", { type: "VALUE_CLEARED" })).toBe("EMPTY");
+  });
+
+  it("clearing a saved result being edited is still a change to save", () => {
+    expect(nextRowState("EDITING", { type: "VALUE_CLEARED" })).toBe(
+      "EDITING_DIRTY",
+    );
+    expect(nextRowState("EDITING_DIRTY", { type: "VALUE_CLEARED" })).toBe(
+      "EDITING_DIRTY",
+    );
+    expect(nextRowState("SAVED", { type: "VALUE_CLEARED" })).toBe("SAVED");
+    expect(nextRowState("DISPOSITION_PENDING", { type: "VALUE_CLEARED" })).toBe(
+      "DISPOSITION_PENDING",
+    );
+    expect(nextRowState("WAITING", { type: "VALUE_CLEARED" })).toBe("WAITING");
   });
 
   it("a further change to an already-dirty editor stays savable", () => {
@@ -166,5 +199,32 @@ describe("editState machine", () => {
   it("Edit only applies to a SAVED row", () => {
     expect(nextRowState("EMPTY", { type: "EDIT_CLICKED" })).toBe("EMPTY");
     expect(nextRowState("DIRTY", { type: "EDIT_CLICKED" })).toBe("DIRTY");
+  });
+});
+
+describe("OGC-1200 WAITING: a pending test whose analyzer value waits in a run", () => {
+  it("starts WAITING only when nothing is saved and a run holds its value", () => {
+    expect(initialRowState(false, true)).toBe("WAITING");
+    expect(initialRowState(true, true)).toBe("SAVED");
+    expect(initialRowState(false, false)).toBe("EMPTY");
+  });
+
+  it("starts a saved result held while the run holds its test undecided (FR-C4)", () => {
+    expect(initialRowState(true, true, true)).toBe("WAITING");
+    expect(initialRowState(true, false, false)).toBe("SAVED");
+  });
+
+  it("is neither editable nor savable, and no event moves it", () => {
+    expect(isRowEditable("WAITING")).toBe(false);
+    expect(showSave("WAITING")).toBe(false);
+    expect(showEdit("WAITING")).toBe(false);
+    for (const type of [
+      "VALUE_CHANGED",
+      "DISPOSITION_CHANGED",
+      "EDIT_CLICKED",
+      "SAVE_SUCCEEDED",
+    ] as const) {
+      expect(nextRowState("WAITING", { type })).toBe("WAITING");
+    }
   });
 });

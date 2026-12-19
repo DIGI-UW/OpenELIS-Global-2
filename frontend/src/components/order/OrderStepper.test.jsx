@@ -35,6 +35,8 @@ const renderStepper = (props) =>
 
 beforeEach(() => {
   location.pathname = "/order/clinical/collect";
+  orderContextValue.labNumber = "LAB-1";
+  orderContextValue.isDirty = false;
   orderContextValue.stepProgress = {};
   orderContextValue.progress = { status: null };
   orderContextValue.sampleCheckEnabled = true;
@@ -43,7 +45,7 @@ beforeEach(() => {
 // OGC-1266 FR-A12: three clinical steps, the last only while the sample
 // acceptance setting is not Off (FR-F1).
 describe("stepsForPath", () => {
-  it("names the clinical steps Enter Order, Prepare Samples, Sample check", () => {
+  it("names the clinical steps Enter Order, Prepare Samples, Sample Check", () => {
     expect(stepsForPath("/order/clinical/enter").map((s) => s.key)).toEqual([
       "enter",
       "prepare",
@@ -51,7 +53,7 @@ describe("stepsForPath", () => {
     ]);
     expect(
       stepsForPath("/order/clinical/enter").map((s) => messages[s.label]),
-    ).toEqual(["Enter Order", "Prepare Samples", "Sample check"]);
+    ).toEqual(["Enter Order", "Prepare Samples", "Sample Check"]);
   });
 
   it("drops the clinical Sample check when it is off", () => {
@@ -124,11 +126,50 @@ describe("the stepper's step notes", () => {
     expect(screen.getByText("Not started")).toBeInTheDocument();
   });
 
+  // An order is saved only at the end of Enter Order, so the next step can be
+  // open on an order not saved yet. Carbon draws every earlier step as done.
+  it("flags Enter Order with its unsaved changes on a later step of an order not saved yet", () => {
+    orderContextValue.labNumber = null;
+    orderContextValue.isDirty = true;
+    renderStepper({ currentStep: 1 });
+
+    const enter = screen.getByTestId("order-step-enter");
+    expect(enter).toHaveTextContent("Unsaved changes");
+    expect(enter.querySelector(".cds--progress__warning")).not.toBeNull();
+  });
+
+  it("flags Enter Order as not started on a later step of an untouched order", () => {
+    orderContextValue.labNumber = null;
+    renderStepper({ currentStep: 1 });
+
+    const enter = screen.getByTestId("order-step-enter");
+    expect(enter).toHaveTextContent("Not started");
+    expect(enter.querySelector(".cds--progress__warning")).not.toBeNull();
+  });
+
+  it("leaves Enter Order unflagged while it is the open step or the order is saved", () => {
+    orderContextValue.labNumber = null;
+    orderContextValue.isDirty = true;
+    const { unmount } = renderStepper({ currentStep: 0 });
+    expect(
+      screen
+        .getByTestId("order-step-enter")
+        .querySelector(".cds--progress__warning"),
+    ).toBeNull();
+    unmount();
+
+    orderContextValue.labNumber = "LAB-1";
+    renderStepper({ currentStep: 1 });
+    const enter = screen.getByTestId("order-step-enter");
+    expect(enter).toHaveTextContent("Done");
+    expect(enter.querySelector(".cds--progress__warning")).toBeNull();
+  });
+
   it("shows two clinical steps when the Sample check is off", () => {
     orderContextValue.sampleCheckEnabled = false;
     renderStepper({ currentStep: 1 });
 
     expect(screen.getByText("Prepare Samples")).toBeInTheDocument();
-    expect(screen.queryByText("Sample check")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sample Check")).not.toBeInTheDocument();
   });
 });

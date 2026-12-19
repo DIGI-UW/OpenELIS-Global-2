@@ -19,6 +19,7 @@ import {
   Form,
   FormGroup,
   TextInput,
+  ComboBox,
   Dropdown,
   Button,
   Loading,
@@ -69,6 +70,7 @@ const ControlLotSetup = () => {
   const [existingLot, setExistingLot] = useState(null);
   const [analyzers, setAnalyzers] = useState([]);
   const [tests, setTests] = useState([]);
+  const [qcStrains, setQcStrains] = useState([]);
   const [statisticsModalOpen, setStatisticsModalOpen] = useState(false);
   const [statisticsConfig, setStatisticsConfig] = useState({
     calculationMethod: "MANUFACTURER_FIXED",
@@ -103,6 +105,16 @@ const ControlLotSetup = () => {
     },
   ];
 
+  const frequencyOptions = [
+    "DAILY",
+    "PER_SHIFT",
+    "CUSTOM_HOURS",
+    "PER_RUN",
+  ].map((id) => ({
+    id,
+    label: intl.formatMessage({ id: `qc.controlLot.frequency.${id}` }),
+  }));
+
   // Validation schema
   const validationSchema = Yup.object().shape({
     lotNumber: Yup.string().required(
@@ -125,6 +137,53 @@ const ControlLotSetup = () => {
     testId: Yup.string().required(
       intl.formatMessage({ id: "qc.controlLot.validation.testRequired" }),
     ),
+    // OGC-427: a custom window needs its length; a shift needs a positive one.
+    qcFrequencyHours: Yup.number()
+      .transform((value, original) => (original === "" ? undefined : value))
+      .when("qcFrequencyType", {
+        is: "CUSTOM_HOURS",
+        then: (schema) =>
+          schema
+            .required(
+              intl.formatMessage({
+                id: "qc.controlLot.validation.frequencyHoursRequired",
+              }),
+            )
+            .positive(
+              intl.formatMessage({
+                id: "qc.controlLot.validation.frequencyHoursRequired",
+              }),
+            )
+            .integer(
+              intl.formatMessage({
+                id: "qc.controlLot.validation.frequencyHoursRequired",
+              }),
+            ),
+        otherwise: (schema) => schema.notRequired(),
+      }),
+    shiftDefinitionHours: Yup.number()
+      .transform((value, original) => (original === "" ? undefined : value))
+      .when("qcFrequencyType", {
+        is: "PER_SHIFT",
+        then: (schema) =>
+          schema
+            .required(
+              intl.formatMessage({
+                id: "qc.controlLot.validation.shiftHoursRequired",
+              }),
+            )
+            .positive(
+              intl.formatMessage({
+                id: "qc.controlLot.validation.shiftHoursRequired",
+              }),
+            )
+            .integer(
+              intl.formatMessage({
+                id: "qc.controlLot.validation.shiftHoursRequired",
+              }),
+            ),
+        otherwise: (schema) => schema.notRequired(),
+      }),
   });
 
   // Load existing lot for edit
@@ -166,6 +225,17 @@ const ControlLotSetup = () => {
     });
   }, []);
 
+  useEffect(() => {
+    getFromOpenElisServer(
+      "/rest/microbiology/reference/qc-strains",
+      (response) => {
+        if (Array.isArray(response)) {
+          setQcStrains(response);
+        }
+      },
+    );
+  }, []);
+
   // Load all tests on mount
   useEffect(() => {
     getFromOpenElisServer("/rest/displayList/ALL_TESTS", (response) => {
@@ -189,6 +259,16 @@ const ControlLotSetup = () => {
             : "",
         testId: existingLot.testId != null ? String(existingLot.testId) : "",
         isActive: existingLot.status === "ACTIVE",
+        qcFrequencyType: existingLot.qcFrequencyType || "DAILY",
+        qcFrequencyHours:
+          existingLot.qcFrequencyHours != null
+            ? String(existingLot.qcFrequencyHours)
+            : "",
+        shiftDefinitionHours:
+          existingLot.shiftDefinitionHours != null
+            ? String(existingLot.shiftDefinitionHours)
+            : "8",
+        qcRequired: existingLot.qcRequired !== false,
       };
     }
     return {
@@ -199,6 +279,10 @@ const ControlLotSetup = () => {
       analyzerId: "",
       testId: "",
       isActive: true,
+      qcFrequencyType: "DAILY",
+      qcFrequencyHours: "",
+      shiftDefinitionHours: "8",
+      qcRequired: true,
     };
   };
 
@@ -255,6 +339,15 @@ const ControlLotSetup = () => {
       manufacturerStdDev: statisticsConfig.standardDeviation,
       activationDate: new Date().toISOString(),
       status: values.isActive ? "ACTIVE" : "EXPIRED",
+      qcFrequencyType: values.qcFrequencyType,
+      qcFrequencyHours:
+        values.qcFrequencyType === "CUSTOM_HOURS" && values.qcFrequencyHours
+          ? parseInt(values.qcFrequencyHours, 10)
+          : null,
+      shiftDefinitionHours: values.shiftDefinitionHours
+        ? parseInt(values.shiftDefinitionHours, 10)
+        : 8,
+      qcRequired: values.qcRequired,
     };
 
     postToOpenElisServerFullResponse(
@@ -263,6 +356,7 @@ const ControlLotSetup = () => {
       async (response) => {
         if (response && response.ok) {
           history.push("/analyzers/qc/control-lots");
+          return;
         } else {
           // Surface the backend's specific message (it returns the validation
           // reason as the 400 body) rather than a generic "save failed".
@@ -383,6 +477,7 @@ const ControlLotSetup = () => {
           handleBlur,
           handleSubmit,
           setFieldValue,
+          setFieldTouched,
           isSubmitting,
         }) => (
           <Form onSubmit={handleSubmit} data-testid="control-lot-setup-form">
@@ -412,24 +507,62 @@ const ControlLotSetup = () => {
               {/* Control Material */}
               <Column lg={8} md={4} sm={4}>
                 <FormGroup legendText="">
-                  <TextInput
-                    id="control-material"
-                    name="controlMaterial"
-                    labelText={intl.formatMessage({
-                      id: "qc.controlLot.field.material",
-                    })}
-                    placeholder={intl.formatMessage({
-                      id: "qc.controlLot.field.materialPlaceholder",
-                    })}
-                    value={values.controlMaterial}
-                    onChange={handleChange}
-                    onBlur={handleBlur}
-                    invalid={
-                      touched.controlMaterial && !!errors.controlMaterial
-                    }
-                    invalidText={errors.controlMaterial}
-                    data-testid="control-lot-material-input"
-                  />
+                  {qcStrains.length > 0 &&
+                  values.analyzerId === BENCH_ANALYZER_ID ? (
+                    <ComboBox
+                      id="control-material"
+                      titleText={intl.formatMessage({
+                        id: "qc.controlLot.field.material",
+                      })}
+                      placeholder={intl.formatMessage({
+                        id: "qc.controlLot.field.materialPlaceholder",
+                      })}
+                      helperText={intl.formatMessage({
+                        id: "qc.controlLot.field.materialQcStrainHelper",
+                      })}
+                      allowCustomValue
+                      items={qcStrains}
+                      selectedItem={values.controlMaterial || null}
+                      shouldFilterItem={({ item, inputValue }) =>
+                        item
+                          .toLowerCase()
+                          .includes((inputValue || "").toLowerCase())
+                      }
+                      onChange={({ selectedItem }) =>
+                        setFieldValue("controlMaterial", selectedItem || "")
+                      }
+                      onInputChange={(text) =>
+                        setFieldValue("controlMaterial", text || "")
+                      }
+                      inputProps={{
+                        onBlur: () => setFieldTouched("controlMaterial", true),
+                      }}
+                      invalid={
+                        touched.controlMaterial && !!errors.controlMaterial
+                      }
+                      invalidText={errors.controlMaterial}
+                      data-testid="control-lot-material-input"
+                    />
+                  ) : (
+                    <TextInput
+                      id="control-material"
+                      name="controlMaterial"
+                      labelText={intl.formatMessage({
+                        id: "qc.controlLot.field.material",
+                      })}
+                      placeholder={intl.formatMessage({
+                        id: "qc.controlLot.field.materialPlaceholder",
+                      })}
+                      value={values.controlMaterial}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      invalid={
+                        touched.controlMaterial && !!errors.controlMaterial
+                      }
+                      invalidText={errors.controlMaterial}
+                      data-testid="control-lot-material-input"
+                    />
+                  )}
                 </FormGroup>
               </Column>
 
@@ -446,9 +579,11 @@ const ControlLotSetup = () => {
                     })}
                     items={controlLevelOptions}
                     itemToString={(item) => item?.label || ""}
-                    selectedItem={controlLevelOptions.find(
-                      (o) => o.id === values.controlLevel,
-                    )}
+                    selectedItem={
+                      controlLevelOptions.find(
+                        (o) => o.id === values.controlLevel,
+                      ) ?? null
+                    }
                     onChange={({ selectedItem }) =>
                       setFieldValue("controlLevel", selectedItem?.id || "")
                     }
@@ -494,9 +629,10 @@ const ControlLotSetup = () => {
                     })}
                     items={analyzerOptions}
                     itemToString={(item) => item?.name || ""}
-                    selectedItem={analyzerOptions.find(
-                      (a) => a.id === values.analyzerId,
-                    )}
+                    selectedItem={
+                      analyzerOptions.find((a) => a.id === values.analyzerId) ??
+                      null
+                    }
                     onChange={({ selectedItem }) => {
                       setFieldValue(
                         "analyzerId",
@@ -522,9 +658,22 @@ const ControlLotSetup = () => {
                     })}
                     items={tests}
                     itemToString={(item) => item?.value || item?.name || ""}
-                    selectedItem={tests.find((t) => t.id === values.testId)}
+                    selectedItem={
+                      tests.find((t) => t.id === values.testId) ?? null
+                    }
                     onChange={({ selectedItem }) =>
                       setFieldValue("testId", selectedItem?.id || "")
+                    }
+                    helperText={
+                      qcStrains.some(
+                        (strain) =>
+                          strain.toLowerCase() ===
+                          values.controlMaterial.trim().toLowerCase(),
+                      )
+                        ? intl.formatMessage({
+                            id: "qc.controlLot.field.testAstQcHelper",
+                          })
+                        : undefined
                     }
                     invalid={touched.testId && !!errors.testId}
                     invalidText={errors.testId}
@@ -550,6 +699,102 @@ const ControlLotSetup = () => {
                     toggled={values.isActive}
                     onToggle={(checked) => setFieldValue("isActive", checked)}
                     data-testid="control-lot-active-toggle"
+                  />
+                </FormGroup>
+              </Column>
+
+              {/* QC frequency rule (OGC-427 FR-QC-001) */}
+              <Column lg={8} md={4} sm={4}>
+                <FormGroup legendText="">
+                  <Dropdown
+                    id="qc-frequency-type"
+                    titleText={intl.formatMessage({
+                      id: "qc.controlLot.field.frequency",
+                    })}
+                    label={intl.formatMessage({
+                      id: "qc.controlLot.field.frequency",
+                    })}
+                    helperText={intl.formatMessage({
+                      id: "qc.controlLot.field.frequencyHelper",
+                    })}
+                    items={frequencyOptions}
+                    itemToString={(item) => item?.label || ""}
+                    selectedItem={frequencyOptions.find(
+                      (option) => option.id === values.qcFrequencyType,
+                    )}
+                    onChange={({ selectedItem }) =>
+                      setFieldValue(
+                        "qcFrequencyType",
+                        selectedItem?.id || "DAILY",
+                      )
+                    }
+                    data-testid="control-lot-frequency-dropdown"
+                  />
+                </FormGroup>
+              </Column>
+              {values.qcFrequencyType === "CUSTOM_HOURS" && (
+                <Column lg={8} md={4} sm={4}>
+                  <FormGroup legendText="">
+                    <TextInput
+                      id="qc-frequency-hours"
+                      name="qcFrequencyHours"
+                      type="number"
+                      min={1}
+                      labelText={intl.formatMessage({
+                        id: "qc.controlLot.field.frequencyHours",
+                      })}
+                      value={values.qcFrequencyHours}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      invalid={
+                        touched.qcFrequencyHours && !!errors.qcFrequencyHours
+                      }
+                      invalidText={errors.qcFrequencyHours}
+                      data-testid="control-lot-frequency-hours-input"
+                    />
+                  </FormGroup>
+                </Column>
+              )}
+              {values.qcFrequencyType === "PER_SHIFT" && (
+                <Column lg={8} md={4} sm={4}>
+                  <FormGroup legendText="">
+                    <TextInput
+                      id="qc-shift-hours"
+                      name="shiftDefinitionHours"
+                      type="number"
+                      min={1}
+                      labelText={intl.formatMessage({
+                        id: "qc.controlLot.field.shiftHours",
+                      })}
+                      value={values.shiftDefinitionHours}
+                      onChange={handleChange}
+                      onBlur={handleBlur}
+                      invalid={
+                        touched.shiftDefinitionHours &&
+                        !!errors.shiftDefinitionHours
+                      }
+                      invalidText={errors.shiftDefinitionHours}
+                      data-testid="control-lot-shift-hours-input"
+                    />
+                  </FormGroup>
+                </Column>
+              )}
+              <Column lg={8} md={4} sm={4}>
+                <FormGroup legendText="">
+                  <Toggle
+                    id="qc-required"
+                    labelText={intl.formatMessage({
+                      id: "qc.controlLot.field.qcRequired",
+                    })}
+                    labelA={intl.formatMessage({
+                      id: "qc.controlLot.field.qcRequired.off",
+                    })}
+                    labelB={intl.formatMessage({
+                      id: "qc.controlLot.field.qcRequired.on",
+                    })}
+                    toggled={values.qcRequired}
+                    onToggle={(checked) => setFieldValue("qcRequired", checked)}
+                    data-testid="control-lot-qc-required-toggle"
                   />
                 </FormGroup>
               </Column>

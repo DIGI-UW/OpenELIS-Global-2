@@ -8,7 +8,9 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
@@ -167,7 +169,9 @@ public class NceEnhancementRestController extends BaseRestController {
                 linkedSpec.analysisId = specimen.getAnalysisId();
 
                 // Get sample item details
-                SampleItem sampleItem = sampleItemService.get(String.valueOf(specimen.getSampleItemId()));
+                SampleItem sampleItem = specimen.getSampleItemId() != null
+                        ? findOrNull(() -> sampleItemService.get(String.valueOf(specimen.getSampleItemId())))
+                        : null;
                 if (sampleItem != null) {
                     linkedSpec.sampleType = sampleItem.getTypeOfSample() != null
                             ? sampleItem.getTypeOfSample().getDescription()
@@ -290,6 +294,7 @@ public class NceEnhancementRestController extends BaseRestController {
                     NceCategoryDTO dto = new NceCategoryDTO();
                     dto.id = String.valueOf(cat.getId());
                     dto.name = cat.getLocalizedName();
+                    dto.displayKey = cat.getDisplayKey();
 
                     List<NceType> types = nceTypeService.getNceTypesByCategoryId(cat.getId());
                     dto.types = types.stream()
@@ -298,6 +303,7 @@ public class NceEnhancementRestController extends BaseRestController {
                                 NceTypeDTO typeDto = new NceTypeDTO();
                                 typeDto.id = String.valueOf(type.getId());
                                 typeDto.name = type.getLocalizedName();
+                                typeDto.displayKey = type.getDisplayKey();
                                 return typeDto;
                             }).collect(Collectors.toList());
 
@@ -315,7 +321,7 @@ public class NceEnhancementRestController extends BaseRestController {
      */
     @GetMapping(value = "/attachments/{attachmentId}/download")
     public ResponseEntity<Resource> downloadAttachment(@PathVariable Integer attachmentId) {
-        NceAttachment attachment = nceAttachmentService.get(attachmentId);
+        NceAttachment attachment = findOrNull(() -> nceAttachmentService.get(attachmentId));
         if (attachment == null) {
             return ResponseEntity.notFound().build();
         }
@@ -368,7 +374,7 @@ public class NceEnhancementRestController extends BaseRestController {
         }
 
         // Validate NCE exists
-        NcEvent event = ncEventService.get(historyRequest.nceId);
+        NcEvent event = findOrNull(() -> ncEventService.get(historyRequest.nceId));
         if (event == null) {
             return ResponseEntity.status(404).body(Map.of("error", "NCE not found"));
         }
@@ -424,13 +430,13 @@ public class NceEnhancementRestController extends BaseRestController {
             return ResponseEntity.badRequest().body(Map.of("error", "assignedTo must be a valid numeric ID"));
         }
 
-        NcEvent event = ncEventService.get(assignRequest.nceId);
+        NcEvent event = findOrNull(() -> ncEventService.get(assignRequest.nceId));
         if (event == null) {
             return ResponseEntity.status(404).body(Map.of("error", "NCE not found"));
         }
 
         // Validate assignee exists
-        SystemUser assignee = systemUserService.get(assignRequest.assignedTo);
+        SystemUser assignee = findOrNull(() -> systemUserService.get(assignRequest.assignedTo));
         if (assignee == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "User not found"));
         }
@@ -502,12 +508,14 @@ public class NceEnhancementRestController extends BaseRestController {
     public static class NceCategoryDTO {
         public String id;
         public String name;
+        public String displayKey;
         public List<NceTypeDTO> types;
     }
 
     public static class NceTypeDTO {
         public String id;
         public String name;
+        public String displayKey;
     }
 
     public static class NceDashboardItemDTO {
@@ -593,6 +601,14 @@ public class NceEnhancementRestController extends BaseRestController {
     public static class AssignRequest {
         public Integer nceId;
         public String assignedTo;
+    }
+
+    private <T> T findOrNull(Supplier<T> lookup) {
+        try {
+            return lookup.get();
+        } catch (ObjectNotFoundException e) {
+            return null;
+        }
     }
 
     public static class UserDTO {

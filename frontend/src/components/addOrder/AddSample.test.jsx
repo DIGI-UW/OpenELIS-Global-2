@@ -4,7 +4,8 @@
  * never leave tests in the order, and Back never brings them back.
  */
 import React, { useState } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
@@ -29,7 +30,11 @@ vi.mock("../common/CustomTimePicker", () => ({ default: () => <div /> }));
 vi.mock("../storage/LocationPicker/LocationPickerInline", () => ({
   default: () => <div />,
 }));
-vi.mock("../barcodeWorkflow/LabelsSection", () => ({ default: () => <div /> }));
+vi.mock("../barcodeWorkflow/LabelsSection", () => ({
+  default: ({ specimenLabelFormatter }) => (
+    <div>{specimenLabelFormatter ? specimenLabelFormatter(1) : null}</div>
+  ),
+}));
 vi.mock("./GpsCoordinatesCapture", () => ({ default: () => <div /> }));
 
 import AddSample from "./AddSample";
@@ -64,7 +69,7 @@ const emptySample = () => ({
 
 let latestSamples;
 
-function Harness({ initialSamples, showStep = true, allowReferral }) {
+function Harness({ initialSamples, showStep = true }) {
   const [samples, setSamples] = useState(initialSamples);
   latestSamples = samples;
   return (
@@ -75,7 +80,6 @@ function Harness({ initialSamples, showStep = true, allowReferral }) {
           setSamples={setSamples}
           error={() => null}
           domain="C"
-          allowReferral={allowReferral}
         />
       )}
     </IntlProvider>
@@ -92,8 +96,8 @@ const answerImmediately = (url, callback) => {
     callback(TESTS_BY_TYPE[match[1]]);
     return;
   }
-  if (url === "/rest/UomCreate") {
-    callback({ existingUomList: [] });
+  if (url === "/rest/uom") {
+    callback([]);
     return;
   }
   callback([]);
@@ -127,6 +131,13 @@ beforeEach(() => {
 });
 
 describe("AddSample test search (OGC-1387)", () => {
+  test("each sample's specimen labels are numbered by its place on the form", () => {
+    render(<Harness initialSamples={[emptySample(), emptySample()]} />);
+
+    expect(screen.getByText("Sample labels sample 1")).toBeInTheDocument();
+    expect(screen.getByText("Sample labels sample 2")).toBeInTheDocument();
+  });
+
   test("changing the sample type clears the search and its results", () => {
     render(<Harness initialSamples={[emptySample()]} />);
     chooseSampleType("4");
@@ -264,13 +275,31 @@ describe("AddSample carries what the step shows (OGC-1388)", () => {
     expect(latestSamples[0].sampleRejected).toBe(false);
   });
 
-  test("the reference-lab referral is offered unless the screen turns it off", () => {
-    const { unmount } = render(<Harness initialSamples={[emptySample()]} />);
-    expect(document.getElementById("useReferral_0")).toBeInTheDocument();
-    unmount();
+  // OGC-1488: a reason is required to submit, so Back must leave it choosable.
+  test("Next then Back keeps Reject ticked and its reason choosable", () => {
+    const { rerender } = render(<Harness initialSamples={[emptySample()]} />);
+    act(() => {
+      fireEvent.click(document.getElementById("reject_0"));
+    });
 
-    render(<Harness initialSamples={[emptySample()]} allowReferral={false} />);
+    rerender(<Harness initialSamples={[emptySample()]} showStep={false} />);
+    rerender(<Harness initialSamples={[emptySample()]} showStep />);
+
+    expect(document.getElementById("reject_0")).toBeChecked();
+    expect(document.getElementById("rejectedReasonId_0")).toBeEnabled();
+    expect(latestSamples[0].sampleRejected).toBe(true);
+  });
+
+  test("the sample step offers no reference-lab referral and never fetches its lists (OGC-1239)", () => {
+    render(<Harness initialSamples={[emptySample()]} />);
+
     expect(document.getElementById("useReferral_0")).not.toBeInTheDocument();
+    const fetched = utilsMock.getFromOpenElisServer.mock.calls.map(
+      ([url]) => url,
+    );
+    expect(fetched.some((url) => url.includes("REFERRAL"))).toBe(false);
+    expect(latestSamples[0].requestReferralEnabled).toBe(false);
+    expect(latestSamples[0].referralItems).toEqual([]);
   });
 
   test("the samples it starts from are never modified", () => {
@@ -284,14 +313,6 @@ describe("AddSample carries what the step shows (OGC-1388)", () => {
 });
 
 describe("AddSample when a request fails or is slow (OGC-1389)", () => {
-  const failing = (pattern) => (url, callback) => {
-    if (pattern.test(url)) {
-      callback(undefined);
-      return;
-    }
-    answerImmediately(url, callback);
-  };
-
   test("a failed test list keeps the step, names the sample type and retries", () => {
     let fail = true;
     utilsMock.getFromOpenElisServer.mockImplementation((url, callback) => {
@@ -345,45 +366,39 @@ describe("AddSample when a request fails or is slow (OGC-1389)", () => {
       ["TMCH"],
     );
   });
+});
 
-  test("failed referral lists disable the referral instead of crashing", () => {
-    let listsFail = true;
+describe("AddSample unit of measure (OGC-1515)", () => {
+  test("the unit is searched by typing and stored with the sample", async () => {
     utilsMock.getFromOpenElisServer.mockImplementation((url, callback) => {
-      if (/REFERRAL_(REASONS|ORGANIZATIONS)/.test(url) && listsFail) {
-        callback(undefined);
-        return;
-      }
-      if (/REFERRAL_(REASONS|ORGANIZATIONS)/.test(url)) {
-        callback([{ id: "1", value: "Test not performed" }]);
+      if (url === "/rest/uom") {
+        callback([
+          { id: "1", value: "mL" },
+          { id: "2", value: "µL" },
+          { id: "3", value: "Tube" },
+          { id: "4", value: "Millimètre" },
+        ]);
         return;
       }
       answerImmediately(url, callback);
     });
     render(<Harness initialSamples={[emptySample()]} />);
-    chooseSampleType("4");
-    toggleTest("18");
-
-    expect(document.getElementById("useReferral_0")).toBeDisabled();
-    expect(
-      screen.getByText(
-        "The referral reasons or laboratories could not be loaded. Everything you entered is kept; press Retry to refer a test.",
-      ),
-    ).toBeInTheDocument();
-
-    listsFail = false;
-    act(() => {
-      fireEvent.click(
-        document
-          .querySelector('[data-testid="sample-referral-lists-failed-0"]')
-          .querySelector("button"),
-      );
+    const unit = screen.getByRole("combobox", {
+      name: "Sample Unit Of Measure",
     });
 
-    expect(document.getElementById("useReferral_0")).toBeEnabled();
-    expect(
-      screen.queryByText(
-        "The referral reasons or laboratories could not be loaded. Everything you entered is kept; press Retry to refer a test.",
-      ),
-    ).not.toBeInTheDocument();
+    await userEvent.type(unit, "MILLIMETRE");
+    const units = within(
+      document.getElementById(unit.getAttribute("aria-controls")),
+    );
+    expect(units.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Millimètre",
+    ]);
+    await userEvent.clear(unit);
+    await userEvent.type(unit, "ml");
+    await userEvent.click(units.getByRole("option", { name: "mL" }));
+
+    expect(unit).toHaveValue("mL");
+    expect(latestSamples[0].sampleXML.uom).toBe("1");
   });
 });

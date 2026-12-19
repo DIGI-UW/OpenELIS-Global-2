@@ -14,6 +14,7 @@
 package org.openelisglobal.result.dao;
 
 import java.sql.Date;
+import java.util.Collection;
 import java.util.List;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.dao.BaseDAO;
@@ -53,6 +54,13 @@ public interface ResultDAO extends BaseDAO<Result, String> {
 
     List<Result> getResultsByAnalysis(Analysis analysis) throws LIMSRuntimeException;
 
+    /**
+     * The ids of the analysis's results an instrument stored from a run other than
+     * these, that no other record refers to beyond their signatures and referral
+     * results (OGC-1667).
+     */
+    List<String> getReplaceableInstrumentResultIds(String analysisId, Collection<Long> exceptRunIds);
+
     List<Result> getReportableResultsByAnalysis(Analysis analysis) throws LIMSRuntimeException;
 
     Result getResultForAnalyteInAnalysisSet(String analyteId, List<String> analysisIDList) throws LIMSRuntimeException;
@@ -81,4 +89,10 @@ public interface ResultDAO extends BaseDAO<Result, String> {
             throws LIMSRuntimeException;
 
     List<Result> getResultsByPatientUuid(String patientUuid) throws LIMSRuntimeException;
+
+    /**
+     * The value stored for the result, read without flushing the changes the caller
+     * is about to save; null when the row does not exist.
+     */
+    String getStoredValue(String resultId);
 }

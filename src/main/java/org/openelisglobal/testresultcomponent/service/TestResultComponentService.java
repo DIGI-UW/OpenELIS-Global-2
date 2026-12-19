@@ -16,6 +16,20 @@ public interface TestResultComponentService extends BaseObjectService<TestResult
     TestResultComponent getByTestIdAndCode(String testId, String code);
 
     /**
+     * OGC-1608: the active required components of a test that hold no result. While
+     * one remains the test is not complete: it is not released, and the patient
+     * report prints the component as in progress. A number that an instrument
+     * mapping in force sends with a call is not awaited once that call holds a
+     * normal answer, such as not detected: the instrument sends no number with it.
+     *
+     * @param resultByComponentId the value each component holds (a dictionary
+     *                            answer by its id); a component without a result is
+     *                            left out
+     */
+    List<TestResultComponent> getRequiredComponentsWithoutResult(String testId,
+            Map<String, String> resultByComponentId);
+
+    /**
      * Reconciles a test's active components to the desired set: a desired component
      * whose id matches an existing active row is updated in place; one without a
      * matching id is inserted; an existing active component absent from the desired
@@ -44,11 +58,13 @@ public interface TestResultComponentService extends BaseObjectService<TestResult
      * Reconcile the test's PRIMARY component from its legacy data so edits made on
      * the old Test Add/Modify page surface in the new editor. Creates the PRIMARY
      * component if the test has none (legacy-created tests), then sets its
-     * unit-of-measure ({@code test.uom_id}), result type and significant digits
-     * (from the test's {@code test_result} rows), and repoints the test's options
-     * ({@code test_result}) and ranges ({@code result_limits}) that legacy wrote
-     * with a NULL {@code component_id} onto the PRIMARY component. The inverse of
-     * the new-editor save; mirrors the M1 backfill, scoped to one test.
+     * unit-of-measure ({@code test.uom_id}), result type and reporting decimal
+     * places (from the test's {@code test_result} rows), and repoints the test's
+     * options ({@code test_result}) and ranges ({@code result_limits}) that legacy
+     * wrote with a NULL {@code component_id} onto the PRIMARY component. The
+     * inverse of the new-editor save; mirrors the M1 backfill, scoped to one test.
      */
     void syncPrimaryComponentFromLegacy(String testId, String sysUserId);
+
+    void syncDictionaryNormals(String testId, String sysUserId);
 }

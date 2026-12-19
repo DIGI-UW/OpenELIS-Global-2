@@ -11,6 +11,9 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.NonNull;
 import org.apache.http.impl.client.CloseableHttpClient;
+import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
+import org.hl7.fhir.r4.model.Questionnaire;
+import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.itech.fhir.dataexport.api.service.DataExportService;
 import org.itech.fhir.dataexport.core.dao.DataExportTaskDAO;
 import org.itech.fhir.dataexport.core.service.DataExportTaskService;
@@ -21,6 +24,8 @@ import org.openelisglobal.analyzer.service.BridgeProfileCatalogService;
 import org.openelisglobal.barcode.controller.PrintBarcodeController;
 import org.openelisglobal.common.paging.PagingProperties;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory;
+import org.openelisglobal.common.service.AccessionService;
+import org.openelisglobal.common.service.AccessionServiceImpl;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.RequesterService;
 import org.openelisglobal.common.services.SampleOrderService;
@@ -29,6 +34,10 @@ import org.openelisglobal.configuration.service.CatalogImportServiceImpl;
 import org.openelisglobal.configuration.service.ConfigurationInitializationService;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
+import org.openelisglobal.fhir.springserialization.QuestionnaireDeserializer;
+import org.openelisglobal.fhir.springserialization.QuestionnaireResponseDeserializer;
+import org.openelisglobal.fhir.springserialization.QuestionnaireResponseSerializer;
+import org.openelisglobal.fhir.springserialization.QuestionnaireSerializer;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.service.AnalysisNotificationConfigService;
 import org.openelisglobal.notification.service.TestNotificationConfigService;
@@ -44,6 +53,7 @@ import org.openelisglobal.reports.service.WHONetReportServiceImpl;
 import org.openelisglobal.result.controller.AnalyzerResultsController;
 import org.openelisglobal.result.controller.rest.AccessionResultsRestController;
 import org.openelisglobal.role.service.RoleService;
+import org.openelisglobal.sample.controller.rest.SamplePatientEntryRestController;
 import org.openelisglobal.security.certs.service.TruststoreService;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.ozeki.sms.service.OzekiMessageOutService;
@@ -66,12 +76,16 @@ import org.springframework.http.converter.json.MappingJackson2HttpMessageConvert
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.validation.Validator;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
 @Import(org.openelisglobal.common.rest.provider.SampleEntryTestsForTypeProviderRestController.class)
 @ComponentScan(basePackages = { "org.openelisglobal.spring", "org.openelisglobal.common.services",
+        // Exclude test classes that end with 'Test' to avoid classpath scanning errors
+        // Regex matches any class name ending with 'Test' in any package.
         "org.openelisglobal.samplebatchentry.service", "org.openelisglobal.patient",
         "org.openelisglobal.patientidentity", "org.openelisglobal.gender", "org.openelisglobal.patientidentitytype",
         "org.openelisglobal.patienttype", "org.openelisglobal.address", "org.openelisglobal.dictionary",
@@ -100,6 +114,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
         "org.openelisglobal.testterminology.service", "org.openelisglobal.testterminology.daoimpl",
         "org.openelisglobal.sampletypeterminology.service", "org.openelisglobal.sampletypeterminology.daoimpl",
         "org.openelisglobal.panelterminology.service", "org.openelisglobal.panelterminology.daoimpl",
+        "org.openelisglobal.dictionaryterminology.service", "org.openelisglobal.dictionaryterminology.daoimpl",
         "org.openelisglobal.testreagentlink.service", "org.openelisglobal.testreagentlink.daoimpl",
         "org.openelisglobal.testalertrule", "org.openelisglobal.testcatalog.service",
         "org.openelisglobal.testcatalog.dao", "org.openelisglobal.analyzerimport", "org.openelisglobal.analyzer",
@@ -118,7 +133,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
         "org.openelisglobal.testconfiguration", "org.openelisglobal.usertestsection",
         "org.openelisglobal.testcalculated", "org.openelisglobal.odoo", "org.openelisglobal.ocl",
         "org.openelisglobal.storage", "org.openelisglobal.notebook", "org.openelisglobal.coldstorage",
-        "org.openelisglobal.labelpreset", "org.openelisglobal.accreditation.service",
+        "org.openelisglobal.labelpreset", "org.openelisglobal.orderentry", "org.openelisglobal.accreditation.service",
         "org.openelisglobal.accreditation.daoimpl", "org.openelisglobal.alert", "org.openelisglobal.notification",
         "org.openelisglobal.shipment", "org.openelisglobal.reportdefinition", "org.openelisglobal.scheduler",
         "org.openelisglobal.sitebranding", "org.openelisglobal.resultvalidation", "org.openelisglobal.fhir.providers",
@@ -129,7 +144,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
         "org.openelisglobal.sampleacceptance", "org.openelisglobal.sampletyperequest",
         "org.openelisglobal.resultreporting.service", "org.openelisglobal.security", "org.openelisglobal.genericsample",
         "org.openelisglobal.questionnaire", "org.openelisglobal.qa", "org.openelisglobal.microbiology",
-        "org.openelisglobal.batchworkplan" }, excludeFilters = {
+        "org.openelisglobal.batchworkplan", "org.openelisglobal.resultrun", "org.openelisglobal.containertype",
+        "org.openelisglobal.validationpolicy", "org.openelisglobal.facilityregistry", "org.openelisglobal.reportqueue",
+        "org.openelisglobal.delivery", "org.openelisglobal.workplan.daoimpl", "org.openelisglobal.dashboard",
+        "org.openelisglobal.textmacro.service", "org.openelisglobal.textmacro.daoimpl" }, excludeFilters = {
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.patient.controller.*"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.organization.controller.*"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.sample.controller.[BS].*"),
@@ -167,7 +185,9 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
                 // that otherwise collide with production services.
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.compliance.controller.rest.ComplianceReportReissueSecurityTest.*"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.analyzer.controller.AnalyzerPluginConfigRestControllerSecurityTest.*"),
-                @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.alert.controller.rest.AlertRestControllerSecurityTest.*") })
+                @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.alert.controller.rest.AlertRestControllerSecurityTest.*"),
+                // Exclude any test class ending with 'Test'
+                @ComponentScan.Filter(type = FilterType.REGEX, pattern = ".*Test$") })
 @EnableWebMvc
 public class AppTestConfig implements WebMvcConfigurer {
 
@@ -234,7 +254,7 @@ public class AppTestConfig implements WebMvcConfigurer {
         return mock(FhirConfig.class);
     }
 
-    @Bean()
+    @Bean(name = { "closeableHttpClient", "localFhirHttpClient", "partnerFhirHttpClient" })
     @Profile("test")
     public CloseableHttpClient closeableHttpClient() {
         return mock(CloseableHttpClient.class);
@@ -363,6 +383,10 @@ public class AppTestConfig implements WebMvcConfigurer {
         // test mapper is exactly how an un-PUT-able GET representation shipped
         // in the alert-rule endpoints (OGC-949).
         builder.failOnUnknownProperties(true);
+        builder.serializerByType(Questionnaire.class, new QuestionnaireSerializer());
+        builder.deserializerByType(Questionnaire.class, new QuestionnaireDeserializer());
+        builder.serializerByType(QuestionnaireResponse.class, new QuestionnaireResponseSerializer());
+        builder.deserializerByType(QuestionnaireResponse.class, new QuestionnaireResponseDeserializer());
 
         MappingJackson2HttpMessageConverter jsonConverter = new MappingJackson2HttpMessageConverter(builder.build());
         jsonConverter.setSupportedMediaTypes(supportedMediaTypes);
@@ -528,5 +552,45 @@ public class AppTestConfig implements WebMvcConfigurer {
     @Profile("test")
     public DataExportTaskDAO dataExportTaskDAO() {
         return mock(DataExportTaskDAO.class);
+    }
+
+    /**
+     * Explicit bean because the component scan excludes
+     * {@code org.openelisglobal.sample.controller.*} (a sibling controller in that
+     * package breaks the test context). Registering just this one lets MockMvc
+     * exercise /rest/SamplePatientEntry end to end — real Jackson binding, real
+     * Bean-Validation groups, real BindingResult-to-400 mapping — which direct
+     * controller invocation cannot reach. Same rationale as
+     * {@link #resultEntryRestController()}.
+     */
+    @Bean
+    public SamplePatientEntryRestController samplePatientEntryRestController() {
+        return new SamplePatientEntryRestController();
+    }
+
+    /**
+     * {@code org.openelisglobal.common.service} (singular) is not in the component
+     * scan, so this service — which every accession-number generator resolves at
+     * runtime via {@code SpringContext.getBean(AccessionService.class)} — has no
+     * bean and the lookup throws. Register it explicitly so accession generation
+     * and the "lab number already used" check behave as they do in production. Its
+     * own dependency, {@code AccessionDAO}, lives in the scanned
+     * {@code common.dao}.
+     */
+    @Bean
+    public AccessionService accessionService() {
+        return new AccessionServiceImpl();
+    }
+
+    @Bean
+    public LocalValidatorFactoryBean mvcValidator() {
+        LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
+        validator.setMessageInterpolator(new ParameterMessageInterpolator());
+        return validator;
+    }
+
+    @Override
+    public Validator getValidator() {
+        return mvcValidator();
     }
 }

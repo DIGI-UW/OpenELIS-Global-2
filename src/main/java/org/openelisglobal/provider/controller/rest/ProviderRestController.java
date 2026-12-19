@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.person.valueholder.Person;
@@ -18,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +42,7 @@ public class ProviderRestController {
     private ProviderTitleService providerTitleService;
 
     @GetMapping(value = "/Provider/raw/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public ResponseEntity<Provider> getProvider(@PathVariable String id) {
         Provider provider = providerService.get(id);
@@ -47,6 +50,7 @@ public class ProviderRestController {
     }
 
     @GetMapping(value = "/Provider/Person/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public ResponseEntity<Person> getPerson(@PathVariable String id) {
         Person person = personService.get(id);
@@ -54,6 +58,7 @@ public class ProviderRestController {
     }
 
     @PostMapping(value = "/Provider/FhirUuid", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public ResponseEntity<?> insertOrUpdateProviderByFhirUuid(@RequestParam(required = false) UUID fhirUuid,
             @RequestBody Provider provider) {
@@ -68,7 +73,16 @@ public class ProviderRestController {
         }
     }
 
+    static final int MAX_SEARCH_PAGE_SIZE = 200;
+
+    /**
+     * Providers matching a name or a phone number, one page of {@code pageSize}
+     * rows (1 to {@value #MAX_SEARCH_PAGE_SIZE}). The unfiltered list pages at
+     * {@code page.defaultPageSize}, which the response then reports as its page
+     * size, so its start rows line up with what the DAO returns.
+     */
     @GetMapping(value = "/provider/search", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'REPORTS', 'ADMIN')")
     public ResponseEntity<Map<String, Object>> searchProviders(@RequestParam(required = false) String search,
             @RequestParam(required = false) String phone, @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize) {
@@ -76,13 +90,18 @@ public class ProviderRestController {
         try {
             List<Provider> providers;
             int totalCount;
+            page = Math.max(page, 1);
+            boolean byPhone = !GenericValidator.isBlankOrNull(phone);
+            boolean byName = !byPhone && !GenericValidator.isBlankOrNull(search);
+            pageSize = byPhone || byName ? Math.min(Math.max(pageSize, 1), MAX_SEARCH_PAGE_SIZE)
+                    : Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"));
             int startRecNo = ((page - 1) * pageSize) + 1;
 
-            if (!GenericValidator.isBlankOrNull(phone)) {
-                providers = providerService.getPagesOfSearchedProvidersByPhone(startRecNo, phone);
+            if (byPhone) {
+                providers = providerService.getPagesOfSearchedProvidersByPhone(startRecNo, pageSize, phone);
                 totalCount = providerService.getTotalSearchedProviderCountByPhone(phone);
-            } else if (!GenericValidator.isBlankOrNull(search)) {
-                providers = providerService.getPagesOfSearchedProviders(startRecNo, search);
+            } else if (byName) {
+                providers = providerService.getPagesOfSearchedProviders(startRecNo, pageSize, search);
                 totalCount = providerService.getTotalSearchedProviderCount(search);
             } else {
                 providers = providerService.getPageOfProviders(startRecNo);
@@ -126,7 +145,7 @@ public class ProviderRestController {
                 }
 
                 providerData.put("externalId", provider.getExternalId());
-                providerData.put("isActive", "Y".equals(provider.getActive()));
+                providerData.put("isActive", Boolean.TRUE.equals(provider.getActive()));
 
                 results.add(providerData);
             }

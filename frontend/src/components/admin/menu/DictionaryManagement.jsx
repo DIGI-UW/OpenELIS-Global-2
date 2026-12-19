@@ -25,6 +25,7 @@ import {
   TableHeader,
   TableRow,
   TableSelectRow,
+  Tag,
   TextInput,
 } from "@carbon/react";
 import React, { useContext, useEffect, useRef, useState } from "react";
@@ -34,6 +35,8 @@ import {
   NotificationKinds,
 } from "../../common/CustomNotification";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import { RequiredMarker, requiredProps } from "../../common/RequiredMarker";
+import SearchableSelect from "../../common/SearchableSelect";
 import { ConfigurationContext, NotificationContext } from "../../layout/Layout";
 import "../../Style.css";
 import {
@@ -41,6 +44,31 @@ import {
   postToOpenElisServer,
   postToOpenElisServerFullResponse,
 } from "../../utils/Utils";
+
+/**
+ * One row of the dictionary list. The origin of the entry's label tells a
+ * shipped translation from the lab's override or the site's own value
+ * (OGC-1507). An entry with no category shows `notAvailable`, in the reader's
+ * language.
+ */
+const toMenuRow = (item, notAvailable) => ({
+  id: item.id,
+  dictEntry: item.dictEntry,
+  labelOrigin: item.labelOrigin || "SITE_VALUE",
+  localAbbreviation: item.localAbbreviation,
+  isActive: item.isActive,
+  loincCode: item.loincCode || "",
+  categoryName: item.dictionaryCategory
+    ? item.dictionaryCategory.categoryName
+    : notAvailable,
+  lastupdated: item.lastupdated,
+});
+
+const ORIGIN_TAG = {
+  SHIPPED: { type: "blue", id: "translation.origin.shipped" },
+  SITE_OVERRIDE: { type: "purple", id: "translation.origin.siteOverride" },
+  SITE_VALUE: { type: "gray", id: "translation.origin.siteValue" },
+};
 
 function DictionaryManagement() {
   const intl = useIntl();
@@ -61,6 +89,7 @@ function DictionaryManagement() {
   const [dictionaryNumber, setDictionaryNumber] = useState("");
   const [dictionaryEntry, setDictionaryEntry] = useState("");
   const [localAbbreviation, setLocalAbbreviation] = useState("");
+  const [containerPopulation, setContainerPopulation] = useState("");
   const [isActive, setIsActive] = useState("");
   const [loincCode, setLoincCode] = useState("");
 
@@ -74,6 +103,7 @@ function DictionaryManagement() {
   const [modifyButton, setModifyButton] = useState(true);
   const [deactivateButton, setDeactivateButton] = useState(true);
   const [editMode, setEditMode] = useState(true);
+  const [touched, setTouched] = useState({});
 
   const startingRecNo = startingRecNoFor(page, serverPageSize);
   const [panelSearchTerm, setPanelSearchTerm] = useState("");
@@ -110,18 +140,22 @@ function DictionaryManagement() {
     };
   }, [panelSearchTerm, startingRecNo]);
 
+  // Only an active entry on screen can be deactivated; the list not shown may be stale.
+  const activeSelectedIds = () => {
+    const rowsOnScreen = isSearching ? searchedMenuList : dictionaryMenuList;
+    return selectedRowIds.filter((id) =>
+      rowsOnScreen.some((row) => row.id === id && row.isActive === "Y"),
+    );
+  };
+
   useEffect(() => {
     if (selectedRowIds.length === 1) {
       setModifyButton(false);
     } else {
       setModifyButton(true);
     }
-    if (selectedRowIds.length === 0) {
-      setDeactivateButton(true);
-    } else {
-      setDeactivateButton(false);
-    }
-  }, [selectedRowIds]);
+    setDeactivateButton(activeSelectedIds().length === 0);
+  }, [selectedRowIds, dictionaryMenuList, searchedMenuList, isSearching]);
 
   const yesOrNo = [
     {
@@ -172,17 +206,9 @@ function DictionaryManagement() {
           );
         }
         if (res.menuList) {
-          const menuList = res.menuList.map((item) => ({
-            id: item.id,
-            dictEntry: item.dictEntry,
-            localAbbreviation: item.localAbbreviation,
-            isActive: item.isActive,
-            loincCode: item.loincCode || "",
-            categoryName: item.dictionaryCategory
-              ? item.dictionaryCategory.categoryName
-              : "not available",
-            lastupdated: item.lastupdated,
-          }));
+          const menuList = res.menuList.map((item) =>
+            toMenuRow(item, intl.formatMessage({ id: "not.available" })),
+          );
           setDictionaryMenuList(menuList);
         }
       }
@@ -216,17 +242,9 @@ function DictionaryManagement() {
           );
         }
         if (res.menuList) {
-          const menuList = res.menuList.map((item) => ({
-            id: item.id,
-            dictEntry: item.dictEntry,
-            localAbbreviation: item.localAbbreviation,
-            isActive: item.isActive,
-            loincCode: item.loincCode || "",
-            categoryName: item.dictionaryCategory
-              ? item.dictionaryCategory.categoryName
-              : "not available",
-            lastupdated: item.lastupdated,
-          }));
+          const menuList = res.menuList.map((item) =>
+            toMenuRow(item, intl.formatMessage({ id: "not.available" })),
+          );
           setSearchedMenuList(menuList);
         }
       }
@@ -267,6 +285,7 @@ function DictionaryManagement() {
     selectedDictionaryCategoryId: category?.id,
     dictEntry: dictionaryEntry,
     localAbbreviation: localAbbreviation,
+    containerPopulation: containerPopulation || null,
     isActive: isActive.id,
     loincCode: loincCode.trim() || null,
     dirtyFormFields: "",
@@ -328,6 +347,7 @@ function DictionaryManagement() {
       selectedDictionaryCategoryId: category.id,
       dictEntry: dictionaryEntry,
       localAbbreviation: localAbbreviation,
+      containerPopulation: containerPopulation || null,
       isActive: isActive.id,
       loincCode: loincCode.trim() || null,
       dirtyFormFields: dirtyFields,
@@ -349,7 +369,7 @@ function DictionaryManagement() {
           id={cell.id}
           checked={selectedRowIds.includes(row.id)}
           name="selectRowRadio"
-          ariaLabel="selectRow"
+          ariaLabel={intl.formatMessage({ id: "label.table.selectRow" })}
           onSelect={(e) => {
             e.stopPropagation();
             if (selectedRowIds.includes(row.id)) {
@@ -369,9 +389,19 @@ function DictionaryManagement() {
         <TableCell key={cell.id}>
           <img
             src={cell.value}
-            alt="Config Image"
+            alt={intl.formatMessage({ id: "admin.config.image.current" })}
             style={{ maxWidth: "50px" }}
           />
+        </TableCell>
+      );
+    }
+    if (cell.info.header === "labelOrigin") {
+      const origin = ORIGIN_TAG[cell.value] || ORIGIN_TAG.SITE_VALUE;
+      return (
+        <TableCell key={cell.id} data-cy={`cell-labelOrigin-${row.id}`}>
+          <Tag type={origin.type} size="sm">
+            <FormattedMessage id={origin.id} />
+          </Tag>
         </TableCell>
       );
     }
@@ -389,6 +419,7 @@ function DictionaryManagement() {
       setDictionaryEntry(res.dictEntry);
       setIsActive(yesOrNo.find((item) => item.id === res.isActive));
       setLocalAbbreviation(res.localAbbreviation);
+      setContainerPopulation(res.containerPopulation || "");
       setLoincCode(res.loincCode || "");
     }
   };
@@ -422,9 +453,10 @@ function DictionaryManagement() {
 
   const handleDeactivation = async (event) => {
     event.preventDefault();
-    if (selectedRowIds.length > 0) {
+    const activeIds = activeSelectedIds();
+    if (activeIds.length > 0) {
       postToOpenElisServer(
-        `/rest/DeleteDictionary?ID=${selectedRowIds.join(",")}`,
+        `/rest/DeleteDictionary?ID=${activeIds.join(",")}`,
         {},
         handleDelete,
       );
@@ -507,7 +539,10 @@ function DictionaryManagement() {
                   data-cy="addButton"
                   style={{ width: isMobile ? "100%" : "auto" }}
                   disabled={!editMode}
-                  onClick={() => setOpen(true)}
+                  onClick={() => {
+                    setTouched({});
+                    setOpen(true);
+                  }}
                 >
                   {intl.formatMessage({
                     id: "admin.page.configuration.formEntryConfigMenu.button.add",
@@ -546,6 +581,13 @@ function DictionaryManagement() {
                   onRequestSubmit={
                     editMode ? handleSubmitModal : handleUpdateModal
                   }
+                  primaryButtonDisabled={
+                    !category?.id ||
+                    !isActive?.id ||
+                    !String(dictionaryEntry || "").trim() ||
+                    !String(localAbbreviation || "").trim() ||
+                    String(localAbbreviation).length > 60
+                  }
                 >
                   <TextInput
                     data-modal-primary-focus
@@ -560,31 +602,80 @@ function DictionaryManagement() {
                       marginBottom: "1rem",
                     }}
                   />
-                  <Dropdown
-                    id="description"
-                    label=""
-                    type="default"
-                    items={categoryDescription}
-                    titleText={intl.formatMessage({
-                      id: "dictionary.category.label",
-                    })}
-                    itemToString={(item) => (item ? item.description : "")}
-                    onChange={({ selectedItem }) => {
-                      setCategory(selectedItem);
-                    }}
-                    selectedItem={category}
-                    size="md"
-                    style={{
-                      marginBottom: "1rem",
-                    }}
-                  />
+                  <div style={{ marginBottom: "1rem" }}>
+                    <SearchableSelect
+                      id="description"
+                      required
+                      labelText={intl.formatMessage({
+                        id: "dictionary.category.label",
+                      })}
+                      options={categoryDescription.map((item) => ({
+                        id: item.id,
+                        value: item.description,
+                      }))}
+                      value={category?.id ?? ""}
+                      invalid={(touched.category || !editMode) && !category?.id}
+                      invalidText={intl.formatMessage({
+                        id: "dictionary.error.categoryRequired",
+                      })}
+                      onChange={(id) => {
+                        const selectedItem =
+                          categoryDescription.find(
+                            (item) => String(item.id) === id,
+                          ) || "";
+                        setCategory(selectedItem);
+                        if (selectedItem?.categoryName !== "Sample Container")
+                          setContainerPopulation("");
+                      }}
+                      onBlur={() =>
+                        setTouched((prev) => ({ ...prev, category: true }))
+                      }
+                      size="md"
+                    />
+                  </div>
+                  {category?.categoryName === "Sample Container" && (
+                    <Dropdown
+                      id="container-population"
+                      titleText={intl.formatMessage({
+                        id: "dictionary.containerPopulation",
+                      })}
+                      label={intl.formatMessage({
+                        id: "dictionary.containerPopulation.unspecified",
+                      })}
+                      items={["", "ADULT", "PAEDIATRIC"]}
+                      selectedItem={containerPopulation}
+                      itemToString={(item) =>
+                        intl.formatMessage({
+                          id: `dictionary.containerPopulation.${item || "unspecified"}`,
+                        })
+                      }
+                      onChange={({ selectedItem }) => {
+                        setContainerPopulation(selectedItem || "");
+                        dirtyFieldsRef.current.add("containerPopulation");
+                      }}
+                    />
+                  )}
                   <TextInput
                     id="dictEntry"
-                    labelText={intl.formatMessage({
-                      id: "dictionary.dictEntry",
-                    })}
+                    {...requiredProps()}
+                    labelText={
+                      <>
+                        {intl.formatMessage({ id: "dictionary.dictEntry" })}
+                        <RequiredMarker />
+                      </>
+                    }
                     value={dictionaryEntry}
+                    invalid={
+                      (touched.dictEntry || !editMode) &&
+                      !String(dictionaryEntry || "").trim()
+                    }
+                    invalidText={intl.formatMessage({
+                      id: "dictionary.error.dictEntryRequired",
+                    })}
                     onChange={(e) => setDictionaryEntry(e.target.value)}
+                    onBlur={() =>
+                      setTouched((prev) => ({ ...prev, dictEntry: true }))
+                    }
                     style={{
                       marginBottom: "1rem",
                     }}
@@ -594,9 +685,14 @@ function DictionaryManagement() {
                     type="default"
                     label=""
                     items={yesOrNo}
-                    titleText={intl.formatMessage({
-                      id: "dictionary.category.isActive",
-                    })}
+                    titleText={
+                      <>
+                        {intl.formatMessage({
+                          id: "dictionary.category.isActive",
+                        })}
+                        <RequiredMarker />
+                      </>
+                    }
                     itemToString={(item) => (item ? item.id : "")}
                     onChange={({ selectedItem }) => {
                       setIsActive(selectedItem);
@@ -609,11 +705,30 @@ function DictionaryManagement() {
                   />
                   <TextInput
                     id="localAbbrev"
-                    labelText={intl.formatMessage({
-                      id: "dictionary.category.localAbbreviation",
-                    })}
+                    {...requiredProps()}
+                    labelText={
+                      <>
+                        {intl.formatMessage({
+                          id: "dictionary.category.localAbbreviation",
+                        })}
+                        <RequiredMarker />
+                      </>
+                    }
                     value={localAbbreviation}
+                    invalid={
+                      ((touched.localAbbrev || !editMode) &&
+                        !String(localAbbreviation || "").trim()) ||
+                      String(localAbbreviation || "").length > 60
+                    }
+                    invalidText={intl.formatMessage({
+                      id: String(localAbbreviation || "").trim()
+                        ? "dictionary.error.localAbbreviationTooLong"
+                        : "dictionary.error.localAbbreviationRequired",
+                    })}
                     onChange={(e) => setLocalAbbreviation(e.target.value)}
+                    onBlur={() =>
+                      setTouched((prev) => ({ ...prev, localAbbrev: true }))
+                    }
                     style={{
                       marginBottom: "1rem",
                     }}
@@ -714,6 +829,10 @@ function DictionaryManagement() {
                 {
                   key: "dictEntry",
                   header: intl.formatMessage({ id: "dictionary.dictEntry" }),
+                },
+                {
+                  key: "labelOrigin",
+                  header: intl.formatMessage({ id: "translation.origin" }),
                 },
                 {
                   key: "localAbbreviation",

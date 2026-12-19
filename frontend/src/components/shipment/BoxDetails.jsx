@@ -41,8 +41,10 @@ import SampleAssignmentModal from "./SampleAssignmentModal";
 import ShipmentNavigation from "./ShipmentNavigation";
 import { generateLabelPDF, generateManifestPDF } from "./utils/pdfGenerator";
 
+import useInAppNavigation from "../common/useInAppNavigation";
 const BoxDetails = () => {
   const intl = useIntl();
+  const navigate = useInAppNavigation();
   const { boxId } = useParams();
   const { addNotification } = useContext(NotificationContext);
 
@@ -136,11 +138,16 @@ const BoxDetails = () => {
     setShowRemoveModal(true);
   };
 
+  /**
+   * Removal names the sample's row in the box (boxSampleItemId), which is what
+   * the endpoint looks up; the sample item's own id found nothing, so every
+   * removal failed with a 404 (OGC-1239). A refusal shows the server's reason.
+   */
   const handleRemoveSample = () => {
     if (!sampleToRemove) return;
 
     postToOpenElisServerJsonResponse(
-      `/rest/box-sample/items/${sampleToRemove.sampleItemId || sampleToRemove.id}/remove`,
+      `/rest/box-sample/items/${sampleToRemove.boxSampleItemId ?? sampleToRemove.id}/remove`,
       JSON.stringify({}),
       (response) => {
         if (response.error) {
@@ -150,6 +157,7 @@ const BoxDetails = () => {
             title: intl.formatMessage({ id: "notification.error" }),
             message:
               response.message ||
+              (typeof response.error === "string" ? response.error : null) ||
               intl.formatMessage({ id: "shipment.error.removeSample" }),
           });
         } else {
@@ -607,9 +615,9 @@ const BoxDetails = () => {
                       onCloseButtonClick={() => setReconcileBlockCount(null)}
                       actions={
                         <NotificationActionButton
-                          onClick={() =>
-                            (window.location.href = `/SampleShipment/reference-lab-results?view=returned&boxId=${boxId}`)
-                          }
+                          onClick={navigate(
+                            `/SampleShipment/reference-lab-results?view=returned&boxId=${boxId}`,
+                          )}
                         >
                           {intl.formatMessage({
                             id: "referral.box.viewBlockedReferrals",

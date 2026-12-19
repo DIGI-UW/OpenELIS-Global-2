@@ -1,5 +1,4 @@
 import React, { useContext, useState, useEffect, useRef } from "react";
-import { useHistory } from "react-router-dom";
 import { ConfigurationContext, NotificationContext } from "../layout/Layout";
 import {
   Button,
@@ -28,6 +27,7 @@ import PatientInfo from "../addOrder/PatientInfo";
 import { createOrderEntryValidationSchema } from "../formModel/validationSchema/OrderEntryValidationSchema";
 import LabelsSection from "../barcodeWorkflow/LabelsSection";
 import PostSavePrintDialog from "../barcodeWorkflow/PostSavePrintDialog";
+import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 
 const normalizeQuantity = (value) => {
   const parsed = Number.parseInt(value, 10);
@@ -82,11 +82,11 @@ const SampleBatchEntry = (props) => {
   const { configurationProperties } = useContext(ConfigurationContext);
   const intl = useIntl();
   const componentMounted = useRef(false);
-  const history = useHistory();
-  const [siteNames, setSiteNames] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [showSampleComponent, setShowSampleComponent] = useState(false);
+
+  const [, setSiteNames] = useState([]);
+  const [, setDepartments] = useState([]);
+  const [loading] = useState(false);
+  const [showSampleComponent] = useState(false);
   const [generatedLabNos, setGeneratedLabNos] = useState([]);
   const [saveResponse, setSaveResponse] = useState(null);
   const [errors, setErrors] = useState([]);
@@ -457,10 +457,11 @@ const SampleBatchEntry = (props) => {
                       onKeyPress={handleKeyPress}
                       labelText={
                         <>
-                          <FormattedMessage id="sample.label.labnumber" />{" "}
-                          <span className="requiredlabel">*</span>
+                          <FormattedMessage id="sample.label.labnumber" />
+                          <RequiredMarker />
                         </>
                       }
+                      {...requiredProps()}
                       id="labNo"
                     />
                     <Link
@@ -535,10 +536,11 @@ const SampleBatchEntry = (props) => {
                       onKeyPress={handleKeyPress}
                       labelText={
                         <>
-                          <FormattedMessage id="sample.label.labnumber" />{" "}
-                          <span className="requiredlabel">*</span>
+                          <FormattedMessage id="sample.label.labnumber" />
+                          <RequiredMarker />
                         </>
                       }
+                      {...requiredProps()}
                       id="labNo"
                     />
                     <FormattedMessage id="label.order.scan.text" />{" "}

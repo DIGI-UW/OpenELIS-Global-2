@@ -17,6 +17,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroAstReadingDAO;
+import org.openelisglobal.microbiology.dao.MicroAstRunAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroAstRunDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseOrderDetailDAO;
@@ -34,6 +35,7 @@ import org.openelisglobal.microbiology.form.MicroWhonetWarningForm;
 import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
+import org.openelisglobal.microbiology.valueholder.MicroAstRunAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstRunStatus;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseOrderDetail;
@@ -49,6 +51,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService {
+    private static final Comparator<String> LENGTH_THEN_TEXT = Comparator.comparingInt(String::length)
+            .thenComparing(Comparator.naturalOrder());
 
     private static final String ALL = "ALL";
     private static final String NONE = "NONE";
@@ -65,6 +69,12 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
             FIRST_ISOLATE_14_DAY, 14, FIRST_ISOLATE_30_DAY, 30);
     private static final Set<String> WHONET_INTERPRETATIONS = Set.of("S", "I", "R");
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroSurveillanceDAO surveillance;
+    @org.springframework.beans.factory.annotation.Value("${org.openelisglobal.microbiology.whonet.reportingTracks:Bacterial}")
+    private String reportingTracks = "Bacterial";
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.program.service.ProgramService programs;
     private final MicroCaseDAO caseDAO;
     private final MicroCaseOrderDetailDAO caseOrderDetailDAO;
     private final MicroIsolateDAO isolateDAO;
@@ -74,11 +84,13 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     private final MicroPatientOriginDAO patientOriginDAO;
     private final MicroAntibioticDAO antibioticDAO;
     private final MicroWorklistContextDAO worklistContextDAO;
+    private final MicroAstRunAntibioticDAO orderedAgentDAO;
 
     public MicroWhonetDatasetServiceImpl(MicroCaseDAO caseDAO, MicroCaseOrderDetailDAO caseOrderDetailDAO,
             MicroIsolateDAO isolateDAO, MicroAstRunDAO astRunDAO, MicroAstReadingDAO astReadingDAO,
             MicroOrganismDAO organismDAO, MicroPatientOriginDAO patientOriginDAO, MicroAntibioticDAO antibioticDAO,
-            MicroWorklistContextDAO worklistContextDAO) {
+            MicroWorklistContextDAO worklistContextDAO, MicroAstRunAntibioticDAO orderedAgentDAO) {
+        this.orderedAgentDAO = orderedAgentDAO;
         this.caseDAO = caseDAO;
         this.caseOrderDetailDAO = caseOrderDetailDAO;
         this.isolateDAO = isolateDAO;
@@ -94,71 +106,75 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     @Transactional(readOnly = true)
     public MicroWhonetDataset compile(MicroWhonetExportQueryForm requestedQuery) {
         NormalizedQuery query = normalize(requestedQuery);
-        Population population = loadPopulation(query);
-
-        List<Candidate> candidates = new ArrayList<>();
-        for (MicroCase microCase : population.cases) {
-            PatientContext context = population.contextsByCase.getOrDefault(microCase.getId(), new PatientContext());
-            for (MicroIsolate isolate : valuesFor(population.isolatesByCase, microCase.getId())) {
-                candidates.add(new Candidate(microCase, isolate, context));
-            }
-        }
-        candidates = candidates.stream().filter(
-                candidate -> query.specimen.isEmpty() || query.specimen.contains(candidate.context.specimenTypeId))
-                .toList();
-        int afterSpecimen = candidates.size();
-        candidates = candidates.stream().filter(
-                candidate -> query.organism.isEmpty() || query.organism.contains(candidate.isolate.getOrganismId()))
-                .toList();
-        int afterOrganism = candidates.size();
-        candidates = candidates.stream()
-                .filter(candidate -> query.origin.isEmpty() || query.origin.contains(candidate.context.patientOrigin))
-                .toList();
-        int afterPatientOrigin = candidates.size();
-        int clinicalPurposeCases = countCasesWithPurpose(population.cases, population.contextsByCase,
-                MicroCulturePurpose.CLINICAL_DIAGNOSTIC.name());
-        int screeningPurposeCases = countCasesWithPurpose(population.cases, population.contextsByCase,
-                MicroCulturePurpose.ACTIVE_SCREENING.name());
-        int unspecifiedPurposeCases = population.cases.size() - clinicalPurposeCases - screeningPurposeCases;
-        candidates = candidates.stream().filter(candidate -> isPurposeIncluded(candidate.context.culturePurpose,
-                query.includeScreening, query.includeUnspecified)).toList();
-        int afterCulturePurpose = candidates.size();
-        candidates = candidates.stream()
-                .filter(candidate -> query.significance.contains(candidate.isolate.getSignificance())).toList();
-        int afterSignificance = candidates.size();
-        Map<String, MicroWhonetWarningForm> warnings = new LinkedHashMap<>();
-        String dedupBasis = NONE.equals(query.dedup) ? COLLECTION_DATE : query.dedupBasis;
-        List<Candidate> candidatesWithoutDedupDate = candidates.stream()
-                .filter(candidate -> dedupTimestamp(candidate, dedupBasis) == null).toList();
-        for (Candidate candidate : candidatesWithoutDedupDate) {
-            String label = hasText(candidate.context.accessionNumber) ? candidate.context.accessionNumber
-                    : candidate.isolate.getIsolateLabel();
-            addWarning(warnings, "DEDUPLICATION_DATE_REQUIRED", null, candidate.microCase.getId(), label, 1);
-        }
-        candidates = candidates.stream().filter(candidate -> dedupTimestamp(candidate, dedupBasis) != null).toList();
-        if (!NONE.equals(query.dedup) && query.excludeContaminants) {
-            candidates = candidates.stream().filter(candidate -> !MicroIsolateSignificance.CONTAMINANT.name()
-                    .equals(candidate.isolate.getSignificance())).toList();
-        }
-        AstData astData = !NONE.equals(query.dedup) && SENSITIVE.equals(query.profileSensitivity)
-                ? loadReportableAstData(candidates)
-                : null;
-        candidates = deduplicate(candidates, query, astData);
-        if (astData == null) {
-            astData = loadReportableAstData(candidates);
-        }
+        Selection selection = select(query, windowDays(query));
+        Population population = selection.population();
+        List<Candidate> candidates = selection.candidates();
+        AstData astData = selection.astData();
+        Map<String, MicroWhonetWarningForm> warnings = selection.warnings();
+        List<Candidate> candidatesWithoutDedupDate = selection.candidatesWithoutDedupDate();
+        int afterSpecimen = selection.afterSpecimen();
+        int afterOrganism = selection.afterOrganism();
+        int afterPatientOrigin = selection.afterPatientOrigin();
+        int clinicalPurposeCases = selection.clinicalPurposeCases();
+        int screeningPurposeCases = selection.screeningPurposeCases();
+        int unspecifiedPurposeCases = selection.unspecifiedPurposeCases();
+        int afterCulturePurpose = selection.afterCulturePurpose();
+        int afterSignificance = selection.afterSignificance();
 
         List<WHONetRow> exportRows = new ArrayList<>();
         List<MicroWhonetPreviewRowForm> previewRows = new ArrayList<>();
+        var originMappings = indexBy(patientOriginDAO.getByCodes(population.contextsByCase.values().stream()
+                .map(c -> c.patientOrigin).filter(this::hasText).distinct().toList()), MicroPatientOrigin::getCode);
+        for (var context : population.contextsByCase.values()) {
+            var origin = originMappings.get(context.patientOrigin);
+            context.originCode = origin == null ? "" : safe(origin.getWhonetCode());
+        }
+        for (var c : population.cases) {
+            var context = population.contextsByCase.get(c.getId());
+            if (!context.negative || !query.organism.isEmpty()
+                    || !query.specimen.isEmpty() && !query.specimen.contains(context.specimenTypeId)
+                    || !query.origin.isEmpty() && !query.origin.contains(context.patientOrigin)
+                    || !MicroSurveillancePopulation.whonetPurpose(c.getCulturePurpose(), context.environmental,
+                            query.includeEnvironmentalIsolates, query.includeScreening,
+                            query.surveyProgramIds.contains(c.getProgramId())))
+                continue;
+            if (context.environmental && !hasText(context.originCode)) {
+                addWarning(warnings, "ORIGIN_MAPPING_REQUIRED", "patient-origins", "ENVIRONMENTAL", context.siteName,
+                        1);
+                continue;
+            }
+            if (!hasText(context.specimenType)) {
+                addWarning(warnings, "SPECIMEN_MAPPING_REQUIRED", "specimen-types", context.specimenTypeId,
+                        context.specimenTypeLabel, 1);
+                continue;
+            }
+            exportRows.add(new WHONetRow(context.nationalId, context.firstName, context.lastName, context.gender,
+                    context.birthDate, context.enteredDate, context.accessionNumber, context.collectionDate,
+                    context.specimenType, "", "", "NEGATIVE", "", context.latitude, context.longitude)
+                    .microbiologyContext(context.originCode, context.culturePurpose, "LOCAL", context.siteCode,
+                            context.siteName));
+            var previewRow = new MicroWhonetPreviewRowForm();
+            previewRow.caseId = c.getId();
+            previewRow.accessionNumber = context.accessionNumber;
+            previewRow.specimenType = context.specimenType;
+            previewRow.interpretation = "NEGATIVE";
+            previewRows.add(previewRow);
+        }
         int exportableIsolates = 0;
         int excludedRows = candidatesWithoutDedupDate.size();
         for (Candidate candidate : candidates) {
             List<MicroAstReading> readings = readingsFor(candidate, astData);
-            if (!hasText(candidate.context.specimenType)) {
+            if (candidate.context.environmental && !hasText(candidate.context.originCode)) {
+                excludedRows += Math.max(1, readings.size());
+                addWarning(warnings, "ORIGIN_MAPPING_REQUIRED", "patient-origins", "ENVIRONMENTAL",
+                        candidate.context.siteName, Math.max(1, readings.size()));
+                continue;
+            }
+            if (!hasText(candidate.specimenType())) {
                 int excluded = Math.max(1, readings.size());
                 excludedRows += excluded;
-                addWarning(warnings, "SPECIMEN_MAPPING_REQUIRED", "specimen-types", candidate.context.specimenTypeId,
-                        candidate.context.specimenTypeLabel, excluded);
+                addWarning(warnings, "SPECIMEN_MAPPING_REQUIRED", "specimen-types", candidate.specimenTypeId(),
+                        candidate.specimenTypeLabel(), excluded);
                 continue;
             }
             Optional<MicroOrganism> organism = Optional
@@ -172,6 +188,25 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                 addWarning(warnings, "ORGANISM_MAPPING_REQUIRED", "organisms", candidate.isolate.getOrganismId(),
                         organism.map(MicroOrganism::getDisplayName).orElse(candidate.isolate.getIsolateLabel()),
                         excluded);
+                continue;
+            }
+            if (readings.isEmpty() && "NTM".equals(organism.get().getSusceptibilityProtocol())) {
+                var context = candidate.context;
+                exportRows.add(new WHONetRow(context.nationalId, context.firstName, context.lastName, context.gender,
+                        context.birthDate, context.enteredDate, context.accessionNumber, context.collectionDate,
+                        candidate.specimenType(), "", organism.get().getWhonetCode(), "NTM", "", context.latitude,
+                        context.longitude)
+                        .microbiologyContext(context.originCode, context.culturePurpose, candidate.external ? "EXTERNAL"
+                                : candidate.isolate.getReceivedFromOrganizationId() == null ? "LOCAL" : "REFERRED_IN",
+                                context.siteCode, context.siteName));
+                var row = new MicroWhonetPreviewRowForm();
+                row.caseId = candidate.microCase.getId();
+                row.isolateId = candidate.isolate.getId();
+                row.accessionNumber = context.accessionNumber;
+                row.organismCode = organism.get().getWhonetCode();
+                row.interpretation = "NTM";
+                previewRows.add(row);
+                exportableIsolates++;
                 continue;
             }
             if (readings.isEmpty()) {
@@ -188,17 +223,31 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                             antibiotic.map(MicroAntibiotic::getDisplayName).orElse(reading.getAntibioticId()), 1);
                     continue;
                 }
-                String interpretation = toWhonetInterpretation(
-                        hasText(reading.getOverrideInterpretation()) ? reading.getOverrideInterpretation()
-                                : reading.getInterpretation());
+                String interpretation = interpretationOf(reading);
                 if (!WHONET_INTERPRETATIONS.contains(interpretation)) {
                     excludedRows++;
                     addWarning(warnings, "AST_INTERPRETATION_REQUIRED", null, reading.getId(),
                             antibiotic.get().getDisplayName(), 1);
                     continue;
                 }
-                exportRows.add(toWhonetRow(candidate, organism.get(), antibiotic.get(), reading, interpretation));
-                previewRows.add(toPreviewRow(candidate, organism.get(), antibiotic.get(), reading, interpretation));
+                exportRows.add(
+                        toWhonetRow(candidate, organism.get(), antibiotic.get(), reading.getMethod(), interpretation));
+                previewRows.add(
+                        toPreviewRow(candidate, organism.get(), antibiotic.get(), reading.getMethod(), interpretation));
+            }
+            var listed = readings.stream().map(MicroAstReading::getAntibioticId).collect(Collectors.toSet());
+            for (var agent : notTestedFor(candidate, astData)) {
+                if (!listed.add(agent.getAntibioticId()))
+                    continue;
+                Optional<MicroAntibiotic> antibiotic = optionalReference(agent.getAntibioticId(), antibioticDAO::get);
+                if (antibiotic.isEmpty() || !hasText(antibiotic.get().getWhonetCode())) {
+                    excludedRows++;
+                    addWarning(warnings, "ANTIBIOTIC_MAPPING_REQUIRED", "antibiotics", agent.getAntibioticId(),
+                            antibiotic.map(MicroAntibiotic::getDisplayName).orElse(agent.getAntibioticId()), 1);
+                    continue;
+                }
+                exportRows.add(toWhonetRow(candidate, organism.get(), antibiotic.get(), "", ""));
+                previewRows.add(toPreviewRow(candidate, organism.get(), antibiotic.get(), "", ""));
             }
             if (exportRows.size() > rowsBefore) {
                 exportableIsolates++;
@@ -233,10 +282,103 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         int first = Math.min((query.page - 1) * query.pageSize, previewRows.size());
         int last = Math.min(first + query.pageSize, previewRows.size());
         preview.rows.addAll(previewRows.subList(first, last));
-        return new MicroWhonetDataset(preview, exportRows,
-                new MicroWhonetExportSelection(query.specimen, query.organism, query.origin, query.significance,
-                        query.includeScreening, query.includeUnspecified, query.dedupBasis, query.dedupScope,
-                        query.excludeContaminants, query.profileSensitivity));
+        var exportSelection = new MicroWhonetExportSelection(query.specimen, query.organism, query.origin,
+                query.significance, query.includeScreening, query.includeUnspecified, query.dedupBasis,
+                query.dedupScope, query.excludeContaminants, query.profileSensitivity);
+        exportSelection.setIncludeEnvironmentalIsolates(query.includeEnvironmentalIsolates);
+        exportSelection.setSurveyProgramIds(query.surveyProgramIds);
+        return new MicroWhonetDataset(preview, exportRows, exportSelection);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FirstIsolate> selectFirstIsolates(LocalDate from, LocalDate to) {
+        MicroWhonetExportQueryForm defaults = new MicroWhonetExportQueryForm();
+        defaults.from = from.toString();
+        defaults.to = to.toString();
+        Selection selection = select(normalize(defaults), (int) ChronoUnit.DAYS.between(from, to) + 1);
+        return selection.candidates().stream()
+                .map(candidate -> new FirstIsolate(candidate.isolate.getId(), candidate.isolate.getOrganismId(),
+                        readingsFor(candidate, selection.astData()).stream()
+                                .filter(reading -> hasText(reading.getAntibioticId()))
+                                .map(reading -> new AstResult(reading.getAntibioticId(), interpretationOf(reading)))
+                                .filter(result -> WHONET_INTERPRETATIONS.contains(result.interpretation())).toList()))
+                .toList();
+    }
+
+    private Selection select(NormalizedQuery query, int windowDays) {
+        Population population = loadPopulation(query);
+
+        var originalSpecimens = surveillance.originalSpecimens(population.cases.stream().map(MicroCase::getId).toList())
+                .stream().collect(Collectors.toMap(v -> (String) v[0], Function.identity()));
+        var externalSamples = Set
+                .copyOf(surveillance.externalSampleIds(population.cases.stream().map(MicroCase::getId).toList()));
+        List<Candidate> candidates = new ArrayList<>();
+        for (MicroCase microCase : population.cases) {
+            PatientContext context = population.contextsByCase.getOrDefault(microCase.getId(), new PatientContext());
+            if (context.negative)
+                continue;
+            for (MicroIsolate isolate : valuesFor(population.isolatesByCase, microCase.getId())) {
+                var original = originalSpecimens.get(isolate.getId());
+                boolean received = isolate.getReceivedFromOrganizationId() != null;
+                candidates.add(new Candidate(microCase, isolate, context,
+                        received ? original == null ? "" : safe((String) original[1]) : context.specimenTypeId,
+                        received ? original == null ? "" : safe((String) original[2]) : context.specimenType,
+                        received ? original == null ? "" : safe((String) original[3]) : context.specimenTypeLabel,
+                        externalSamples.contains(safe(isolate.getSampleItemId()))
+                                || externalSamples.contains(safe(isolate.getSourceSampleItemId()))));
+            }
+        }
+        candidates = candidates.stream()
+                .filter(candidate -> query.specimen.isEmpty() || query.specimen.contains(candidate.specimenTypeId()))
+                .toList();
+        int afterSpecimen = candidates.size();
+        candidates = candidates.stream().filter(
+                candidate -> query.organism.isEmpty() || query.organism.contains(candidate.isolate.getOrganismId()))
+                .toList();
+        int afterOrganism = candidates.size();
+        candidates = candidates.stream()
+                .filter(candidate -> query.origin.isEmpty() || query.origin.contains(candidate.context.patientOrigin))
+                .toList();
+        int afterPatientOrigin = candidates.size();
+        int clinicalPurposeCases = countCasesWithPurpose(population.cases, population.contextsByCase,
+                MicroCulturePurpose.DIAGNOSTIC.name());
+        int screeningPurposeCases = countCasesWithPurpose(population.cases, population.contextsByCase,
+                MicroCulturePurpose.SCREENING.name());
+        int unspecifiedPurposeCases = population.cases.size() - clinicalPurposeCases - screeningPurposeCases;
+        candidates = candidates.stream()
+                .filter(candidate -> MicroSurveillancePopulation.whonetPurpose(candidate.context.culturePurpose,
+                        candidate.context.environmental, query.includeEnvironmentalIsolates, query.includeScreening,
+                        query.surveyProgramIds.contains(candidate.microCase.getProgramId())))
+                .toList();
+        int afterCulturePurpose = candidates.size();
+        candidates = candidates.stream()
+                .filter(candidate -> query.significance.contains(candidate.isolate.getSignificance())).toList();
+        int afterSignificance = candidates.size();
+        Map<String, MicroWhonetWarningForm> warnings = new LinkedHashMap<>();
+        String dedupBasis = NONE.equals(query.dedup) ? COLLECTION_DATE : query.dedupBasis;
+        List<Candidate> candidatesWithoutDedupDate = candidates.stream()
+                .filter(candidate -> dedupTimestamp(candidate, dedupBasis) == null).toList();
+        for (Candidate candidate : candidatesWithoutDedupDate) {
+            String label = hasText(candidate.context.accessionNumber) ? candidate.context.accessionNumber
+                    : candidate.isolate.getIsolateLabel();
+            addWarning(warnings, "DEDUPLICATION_DATE_REQUIRED", null, candidate.microCase.getId(), label, 1);
+        }
+        candidates = candidates.stream().filter(candidate -> dedupTimestamp(candidate, dedupBasis) != null).toList();
+        if (!NONE.equals(query.dedup) && query.excludeContaminants) {
+            candidates = candidates.stream().filter(candidate -> !MicroIsolateSignificance.CONTAMINANT.name()
+                    .equals(candidate.isolate.getSignificance())).toList();
+        }
+        AstData astData = !NONE.equals(query.dedup) && SENSITIVE.equals(query.profileSensitivity)
+                ? loadReportableAstData(candidates)
+                : null;
+        candidates = deduplicate(candidates, query, astData, windowDays);
+        if (astData == null) {
+            astData = loadReportableAstData(candidates);
+        }
+        return new Selection(population, candidates, astData, warnings, candidatesWithoutDedupDate, afterSpecimen,
+                afterOrganism, afterPatientOrigin, clinicalPurposeCases, screeningPurposeCases, unspecifiedPurposeCases,
+                afterCulturePurpose, afterSignificance);
     }
 
     @Override
@@ -244,6 +386,9 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     public MicroWhonetFilterOptionsForm getFilterOptions(MicroWhonetExportQueryForm requestedQuery) {
         Population population = loadPopulation(normalize(requestedQuery));
         MicroWhonetFilterOptionsForm options = new MicroWhonetFilterOptionsForm();
+        options.surveyPrograms = programs.getAll().stream()
+                .filter(p -> p.isShowOnMicroCase() && "Y".equals(p.getIsActive()))
+                .map(p -> new MicroWhonetFilterOptionForm(p.getId(), p.getProgramName())).toList();
 
         Map<String, String> specimenLabels = new HashMap<>();
         for (PatientContext context : population.contextsByCase.values()) {
@@ -281,11 +426,21 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     }
 
     private Population loadPopulation(NormalizedQuery query) {
-        List<MicroCase> cases = caseDAO.getFinalizedBacteriologyByCollectionDateRange(query.fromInclusive,
-                query.toExclusive);
+        List<MicroCase> cases = caseDAO.getFinalizedByCollectionDateRange(query.fromInclusive, query.toExclusive);
         if (cases.isEmpty()) {
             return new Population(List.of(), Map.of(), List.of(), Map.of(), Map.of());
         }
+        Set<String> eqa = Set.copyOf(surveillance.eqaCaseIds(cases.stream().map(MicroCase::getId).toList()));
+        cases = cases.stream().filter(c -> !eqa.contains(c.getId())).toList();
+        var metadata = surveillance.contexts(cases.stream().map(MicroCase::getId).toList()).stream()
+                .collect(Collectors.toMap(v -> (String) v[0], Function.identity()));
+        Set<String> tracks = java.util.Arrays.stream(reportingTracks.split(",")).map(String::trim)
+                .collect(Collectors.toSet());
+        cases = cases.stream()
+                .filter(c -> metadata.containsKey(c.getId()) && tracks.contains(metadata.get(c.getId())[2]))
+                .filter(c -> query.includeEnvironmentalIsolates || org.openelisglobal.common.domain.Domain.fromRaw(
+                        (String) metadata.get(c.getId())[1]) != org.openelisglobal.common.domain.Domain.ENVIRONMENTAL)
+                .toList();
         List<String> caseIds = cases.stream().map(MicroCase::getId).toList();
         List<String> sampleItemIds = cases.stream().map(MicroCase::getSampleItemId).filter(this::hasText).distinct()
                 .toList();
@@ -295,12 +450,44 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                 MicroCaseOrderDetail::getCaseId);
         Map<String, PatientContext> contextsByCase = new LinkedHashMap<>();
         for (MicroCase microCase : cases) {
-            contextsByCase.put(microCase.getId(),
-                    patientContext(patientContextsBySampleItem.get(microCase.getSampleItemId()),
-                            detailsByCase.get(microCase.getId())));
+            var context = patientContext(patientContextsBySampleItem.get(microCase.getSampleItemId()),
+                    detailsByCase.get(microCase.getId()));
+            context.culturePurpose = microCase.getCulturePurpose();
+            var meta = metadata.get(microCase.getId());
+            context.track = (String) meta[2];
+            context.environmental = org.openelisglobal.common.domain.Domain
+                    .fromRaw((String) meta[1]) == org.openelisglobal.common.domain.Domain.ENVIRONMENTAL;
+            if (context.environmental) {
+                context.patientId = "";
+                context.nationalId = "";
+                context.firstName = "";
+                context.lastName = "";
+                context.gender = "";
+                context.birthDate = "";
+                context.siteCode = safe((String) meta[3]);
+                context.siteName = safe((String) meta[4]);
+                context.latitude = safe((String) meta[5]);
+                context.longitude = safe((String) meta[6]);
+                context.patientOrigin = "ENVIRONMENTAL";
+            }
+            contextsByCase.put(microCase.getId(), context);
         }
         Map<String, List<MicroIsolate>> isolatesByCase = groupBy(isolateDAO.getByCaseIds(caseIds),
                 MicroIsolate::getCaseId);
+        var outcomes = surveillance.outcomes(caseIds).stream().collect(
+                Collectors.groupingBy(v -> (String) v[0], Collectors.mapping(v -> (String) v[1], Collectors.toList())));
+        for (var c : cases) {
+            var cultureOutcomes = outcomes.getOrDefault(c.getId(), List.of());
+            var caseIsolates = valuesFor(isolatesByCase, c.getId());
+            contextsByCase.get(c.getId()).negative = !cultureOutcomes.isEmpty() && ((caseIsolates.isEmpty()
+                    && cultureOutcomes.stream().allMatch(o -> "NO_GROWTH".equals(o) || "CONTAMINATED".equals(o)))
+                    || (!caseIsolates.isEmpty()
+                            && caseIsolates.stream().allMatch(i -> "CONTAMINANT".equals(i.getSignificance()))));
+        }
+        cases = cases.stream().filter(c -> !MicroSurveillancePopulation.excludedCulture(
+                contextsByCase.get(c.getId()).track, outcomes.getOrDefault(c.getId(), List.of()),
+                valuesFor(isolatesByCase, c.getId()).stream().anyMatch(i -> i.getReceivedFromOrganizationId() != null)))
+                .toList();
         List<MicroIsolate> allIsolates = cases.stream()
                 .flatMap(value -> valuesFor(isolatesByCase, value.getId()).stream()).toList();
         List<String> organismIds = allIsolates.stream().map(MicroIsolate::getOrganismId).filter(this::hasText)
@@ -343,8 +530,9 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         int pageSize = List.of(20, 50, 100).contains(query.pageSize) ? query.pageSize : 20;
         ZoneId zone = ZoneId.systemDefault();
         return new NormalizedQuery(from, to, specimen, organism, origin, significance, query.includeScreening,
-                query.includeUnspecified, dedup, dedupBasis, dedupScope, query.excludeContaminants, profileSensitivity,
-                page, pageSize, Timestamp.from(from.atStartOfDay(zone).toInstant()),
+                query.includeUnspecified, query.includeEnvironmentalIsolates, normalizeValues(query.surveyProgramIds),
+                dedup, dedupBasis, dedupScope, query.excludeContaminants, profileSensitivity, page, pageSize,
+                Timestamp.from(from.atStartOfDay(zone).toInstant()),
                 Timestamp.from(to.plusDays(1).atStartOfDay(zone).toInstant()));
     }
 
@@ -397,26 +585,37 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         }
     }
 
-    private List<Candidate> deduplicate(List<Candidate> candidates, NormalizedQuery query, AstData astData) {
+    private static int windowDays(NormalizedQuery query) {
+        return NONE.equals(query.dedup) ? 0 : FIRST_ISOLATE_WINDOWS.get(query.dedup);
+    }
+
+    private List<Candidate> deduplicate(List<Candidate> candidates, NormalizedQuery query, AstData astData,
+            int windowDays) {
         String basis = NONE.equals(query.dedup) ? COLLECTION_DATE : query.dedupBasis;
-        List<Candidate> sorted = candidates.stream()
-                .sorted(Comparator.comparing((Candidate value) -> dedupTimestamp(value, basis))
-                        .thenComparing(value -> value.microCase.getId()).thenComparing(value -> value.isolate.getId()))
-                .toList();
+        List<Candidate> sorted = candidates.stream().sorted(Comparator
+                .comparing((Candidate value) -> dedupTimestamp(value, basis))
+                .thenComparing(value -> hasText(value.context.accessionNumber) ? value.context.accessionNumber : null,
+                        Comparator.nullsLast(LENGTH_THEN_TEXT))
+                .thenComparing(value -> value.context.specimenNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(value -> value.microCase.getCreatedAt(), Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(value -> value.isolate.getIsolateLabel(), LENGTH_THEN_TEXT)).toList();
         if (NONE.equals(query.dedup)) {
             return sorted;
         }
-        int windowDays = FIRST_ISOLATE_WINDOWS.get(query.dedup);
         Map<String, LocalDate> firstByPatientOrganism = new HashMap<>();
         List<Candidate> included = new ArrayList<>();
         for (Candidate candidate : sorted) {
+            if (candidate.context.environmental) {
+                included.add(candidate);
+                continue;
+            }
             String patientKey = hasText(candidate.context.patientId) ? candidate.context.patientId
                     : "UNKNOWN:" + candidate.isolate.getId();
             String organismKey = hasText(candidate.isolate.getOrganismId()) ? candidate.isolate.getOrganismId()
                     : "UNKNOWN:" + candidate.isolate.getId();
             String key = patientKey + "|" + organismKey;
             if (SAME_SOURCE.equals(query.dedupScope)) {
-                String sourceKey = hasText(candidate.context.specimenTypeId) ? candidate.context.specimenTypeId
+                String sourceKey = hasText(candidate.specimenTypeId()) ? candidate.specimenTypeId()
                         : "UNKNOWN:" + candidate.isolate.getId();
                 key += "|SOURCE:" + sourceKey;
             }
@@ -447,10 +646,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
 
     private String susceptibilityProfile(Candidate candidate, AstData astData) {
         return readingsFor(candidate, astData).stream().filter(reading -> hasText(reading.getAntibioticId()))
-                .map(reading -> Map.entry(reading.getAntibioticId(),
-                        toWhonetInterpretation(
-                                hasText(reading.getOverrideInterpretation()) ? reading.getOverrideInterpretation()
-                                        : reading.getInterpretation())))
+                .map(reading -> Map.entry(reading.getAntibioticId(), interpretationOf(reading)))
                 .filter(entry -> WHONET_INTERPRETATIONS.contains(entry.getValue()))
                 .map(entry -> entry.getKey() + "=" + entry.getValue()).distinct().sorted()
                 .collect(Collectors.joining(";"));
@@ -459,7 +655,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     private AstData loadReportableAstData(List<Candidate> candidates) {
         List<String> isolateIds = candidates.stream().map(value -> value.isolate.getId()).distinct().toList();
         if (isolateIds.isEmpty()) {
-            return new AstData(Map.of(), Map.of());
+            return new AstData(Map.of(), Map.of(), Map.of());
         }
         Map<String, List<MicroAstRun>> runsByIsolate = groupBy(astRunDAO.getByIsolateIds(isolateIds),
                 MicroAstRun::getIsolateId);
@@ -467,14 +663,20 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                 .flatMap(candidate -> valuesFor(runsByIsolate, candidate.isolate.getId()).stream())
                 .filter(this::isReportableReviewed).toList();
         List<String> runIds = reportableRuns.stream().map(MicroAstRun::getId).toList();
-        Map<String, List<MicroAstReading>> readingsByRun = runIds.isEmpty() ? Map.of()
-                : groupBy(astReadingDAO.getByRunIds(runIds), MicroAstReading::getAstRunId);
-        return new AstData(groupBy(reportableRuns, MicroAstRun::getIsolateId), readingsByRun);
+        Map<String, List<MicroAstReading>> readingsByRun = groupBy(astReadingDAO.getSelectedByRunIds(runIds),
+                MicroAstReading::getAstRunId);
+        return new AstData(groupBy(reportableRuns, MicroAstRun::getIsolateId), readingsByRun,
+                groupBy(orderedAgentDAO.getNotTestedByRunIds(runIds), MicroAstRunAntibiotic::getAstRunId));
     }
 
     private List<MicroAstReading> readingsFor(Candidate candidate, AstData astData) {
         return valuesFor(astData.reportableRunsByIsolate, candidate.isolate.getId()).stream()
                 .flatMap(run -> valuesFor(astData.readingsByRun, run.getId()).stream()).toList();
+    }
+
+    private List<MicroAstRunAntibiotic> notTestedFor(Candidate candidate, AstData astData) {
+        return valuesFor(astData.reportableRunsByIsolate, candidate.isolate.getId()).stream()
+                .flatMap(run -> valuesFor(astData.notTestedByRun, run.getId()).stream()).toList();
     }
 
     private PatientContext patientContext(MicroWhonetPatientContext source, MicroCaseOrderDetail orderDetail) {
@@ -492,6 +694,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         context.collectionDate = source == null || source.collectionDate() == null ? ""
                 : source.collectionDate().toLocalDateTime().toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE);
         context.collectionTimestamp = source == null ? null : source.collectionDate();
+        context.specimenNumber = source == null ? null : specimenNumber(source.sortOrder());
         context.specimenTypeId = source == null ? "" : safe(source.specimenTypeId());
         context.specimenTypeLabel = source == null ? "" : safe(source.specimenTypeLabel());
         context.specimenType = source == null ? "" : safe(source.specimenTypeCode());
@@ -503,25 +706,29 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     }
 
     private WHONetRow toWhonetRow(Candidate candidate, MicroOrganism organism, MicroAntibiotic antibiotic,
-            MicroAstReading reading, String interpretation) {
+            String method, String interpretation) {
         PatientContext context = candidate.context;
         return new WHONetRow(context.nationalId, context.firstName, context.lastName, context.gender, context.birthDate,
-                context.enteredDate, context.accessionNumber, context.collectionDate, context.specimenType,
-                antibiotic.getWhonetCode(), organism.getWhonetCode(), interpretation, safe(reading.getMethod()),
-                context.latitude, context.longitude);
+                context.enteredDate, context.accessionNumber, context.collectionDate, candidate.specimenType(),
+                antibiotic.getWhonetCode(), organism.getWhonetCode(), interpretation, safe(method), context.latitude,
+                context.longitude)
+                .microbiologyContext(context.originCode, context.culturePurpose,
+                        candidate.external ? "EXTERNAL"
+                                : candidate.isolate.getReceivedFromOrganizationId() != null ? "REFERRED_IN" : "LOCAL",
+                        context.siteCode, context.siteName);
     }
 
     private MicroWhonetPreviewRowForm toPreviewRow(Candidate candidate, MicroOrganism organism,
-            MicroAntibiotic antibiotic, MicroAstReading reading, String interpretation) {
+            MicroAntibiotic antibiotic, String method, String interpretation) {
         MicroWhonetPreviewRowForm row = new MicroWhonetPreviewRowForm();
         row.caseId = candidate.microCase.getId();
         row.isolateId = candidate.isolate.getId();
         row.accessionNumber = candidate.context.accessionNumber;
-        row.specimenType = candidate.context.specimenType;
+        row.specimenType = candidate.specimenType();
         row.organismCode = organism.getWhonetCode();
         row.antibioticCode = antibiotic.getWhonetCode();
         row.interpretation = interpretation;
-        row.method = reading.getMethod();
+        row.method = method;
         return row;
     }
 
@@ -537,14 +744,9 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         }).count();
     }
 
-    private boolean isPurposeIncluded(String purpose, boolean includeScreening, boolean includeUnspecified) {
-        if (MicroCulturePurpose.CLINICAL_DIAGNOSTIC.name().equals(purpose)) {
-            return true;
-        }
-        if (MicroCulturePurpose.ACTIVE_SCREENING.name().equals(purpose)) {
-            return includeScreening;
-        }
-        return includeUnspecified;
+    private String interpretationOf(MicroAstReading reading) {
+        return toWhonetInterpretation(hasText(reading.getOverrideInterpretation()) ? reading.getOverrideInterpretation()
+                : reading.getInterpretation());
     }
 
     private String toWhonetInterpretation(String interpretation) {
@@ -608,6 +810,14 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         return values.getOrDefault(key, List.of());
     }
 
+    private static Integer specimenNumber(String sortOrder) {
+        try {
+            return sortOrder == null ? null : Integer.valueOf(sortOrder.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private boolean hasText(String value) {
         return value != null && !value.trim().isEmpty();
     }
@@ -618,8 +828,9 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
 
     private record NormalizedQuery(LocalDate from, LocalDate to, List<String> specimen, List<String> organism,
             List<String> origin, List<String> significance, boolean includeScreening, boolean includeUnspecified,
-            String dedup, String dedupBasis, String dedupScope, boolean excludeContaminants, String profileSensitivity,
-            int page, int pageSize, Timestamp fromInclusive, Timestamp toExclusive) {
+            boolean includeEnvironmentalIsolates, List<String> surveyProgramIds, String dedup, String dedupBasis,
+            String dedupScope, boolean excludeContaminants, String profileSensitivity, int page, int pageSize,
+            Timestamp fromInclusive, Timestamp toExclusive) {
     }
 
     private record Population(List<MicroCase> cases, Map<String, List<MicroIsolate>> isolatesByCase,
@@ -627,14 +838,27 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
             Map<String, MicroOrganism> organismsById) {
     }
 
-    private record Candidate(MicroCase microCase, MicroIsolate isolate, PatientContext context) {
+    private record Candidate(MicroCase microCase, MicroIsolate isolate, PatientContext context, String specimenTypeId,
+            String specimenType, String specimenTypeLabel, boolean external) {
+    }
+
+    private record Selection(Population population, List<Candidate> candidates, AstData astData,
+            Map<String, MicroWhonetWarningForm> warnings, List<Candidate> candidatesWithoutDedupDate, int afterSpecimen,
+            int afterOrganism, int afterPatientOrigin, int clinicalPurposeCases, int screeningPurposeCases,
+            int unspecifiedPurposeCases, int afterCulturePurpose, int afterSignificance) {
     }
 
     private record AstData(Map<String, List<MicroAstRun>> reportableRunsByIsolate,
-            Map<String, List<MicroAstReading>> readingsByRun) {
+            Map<String, List<MicroAstReading>> readingsByRun, Map<String, List<MicroAstRunAntibiotic>> notTestedByRun) {
     }
 
     private static class PatientContext {
+        private boolean environmental;
+        private boolean negative;
+        private String originCode;
+        private String track;
+        private String siteCode = "";
+        private String siteName = "";
         private String patientId;
         private String nationalId;
         private String firstName;
@@ -645,6 +869,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         private String enteredDate;
         private String collectionDate;
         private Timestamp collectionTimestamp;
+        private Integer specimenNumber;
         private String specimenTypeId;
         private String specimenTypeLabel;
         private String specimenType;

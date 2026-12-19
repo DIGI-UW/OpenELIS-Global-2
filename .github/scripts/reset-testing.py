@@ -24,7 +24,13 @@ def load_module(name, filename):
 deployment = load_module("deployment", "deploy-published-testing.py")
 readiness = load_module("readiness", "check-readiness.py")
 DATA_VOLUMES = {"db-data", "bridge-state", "analyzer-imports", "reporting-data"}
-LOCK = "/tmp/openelis-testing-deploy.lock"
+DATA_MOUNTS = {
+    "db-data": [("db.openelis.org", "/var/lib/postgresql/data")],
+    "reporting-data": [("oe.openelis.org", "/var/lib/openelis-global/reporting")],
+    "bridge-state": [("openelis-analyzer-bridge", "/data/openelis-analyzer-bridge")],
+    "analyzer-imports": [("openelis-analyzer-bridge", "/data/analyzer-imports"),
+                         ("astm-simulator", "/data/analyzer-imports")],
+}
 
 
 def now():
@@ -71,6 +77,11 @@ def reset_plan(site):
         labels = metadata.get("Labels") or {}
         if labels.get("com.docker.compose.project") != deployment.PROJECT or labels.get("com.docker.compose.volume") != key:
             raise ValueError(f"Volume {name} does not belong to this testing stack")
+        for service, destination in DATA_MOUNTS[key]:
+            matches = [mount for mount in config["services"][service].get("volumes", [])
+                       if mount.get("target") == destination]
+            if len(matches) != 1 or matches[0].get("type") != "volume" or matches[0].get("source") != key:
+                raise ValueError(f"Unexpected baseline storage for {service} at {destination}")
         volumes.append(name)
     # Refuse an overlay that relocates reset data into unowned host storage.
     for service in config["services"].values():
@@ -107,6 +118,8 @@ def reset_plan(site):
             raise ValueError(f"Running {service} differs from the recorded deployment")
     contract = target.get("readinessContract") or {"url": target["verification"]["url"]}
     readiness.validate_contract(**contract)
+    if urllib.parse.urlsplit(contract["url"]).scheme != "https" or contract.get("insecure"):
+        raise ValueError("Testing reset requires verified HTTPS")
     return {"target": target, "release": release, "compose": compose, "volumes": volumes,
             "directories": directories, "catalog": catalog, "images": images, "readiness": contract}
 
@@ -142,8 +155,8 @@ def reset(site, scheduled=False):
             raise RuntimeError("Application did not become ready after baseline reset")
         deployment.run(["env", "BASE_URL=" + origin, "MOCK_URL=" + settings["MOCK_URL"], "bash",
                         str(plan["release"] / deployment.SEED_SCRIPT), "--ensure-connections",
-                        "--no-mock-network"], plan["release"],
-                       env={**os.environ, **settings})
+                        "--no-mock-network", "--leave-in-setup"], plan["release"],
+                       env={**os.environ, **settings, "DEV_STACK_TLS": "verified"})
         report.update(state="ready", finishedAt=now(), message="Baseline loaded through normal configuration and setup APIs; new analyzers await ordinary review and activation")
         target = plan["target"]
         target["lastResetAt"] = report["finishedAt"]
@@ -177,7 +190,7 @@ def main():
     if args.action == "reset" and not args.yes:
         parser.error("Reset discards synthetic data; pass --yes")
     try:
-        with open(LOCK, "w", encoding="utf-8") as lock:
+        with (state / "deploy.lock").open("a", encoding="utf-8") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if args.action == "reset":
                 reset(site, args.scheduled)

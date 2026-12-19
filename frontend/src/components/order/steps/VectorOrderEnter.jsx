@@ -16,9 +16,10 @@ import SaveFailureNotice, { saveFailureMessage } from "../SaveFailureNotice";
 import InlineNceForm from "../../nonconform/common/InlineNceForm";
 import { useOrderContext } from "../OrderContext";
 import { useNewOrderReset } from "../useNewOrderReset";
+import { useExternalOrder } from "../useExternalOrder";
 import {
   describeUnmetRequirements,
-  hasRequesterOrRequestor,
+  fieldOrderRequirements,
 } from "../saveRequirements";
 import SaveRequirementsNotice from "../SaveRequirementsNotice";
 import { NotificationContext } from "../../layout/Layout";
@@ -27,12 +28,14 @@ import {
   NotificationKinds,
 } from "../../common/CustomNotification";
 import LabNumberField from "./sections/LabNumberField";
+import ExternalOrderSection from "./sections/ExternalOrderSection";
 import OrderAttachmentsSection from "./sections/OrderAttachmentsSection";
 import VectorSection from "./sections/VectorSection";
 import RequesterSection from "./sections/RequesterSection";
 import ProgramSection from "./sections/ProgramSection";
 import SampleTestSection from "./sections/SampleTestSection";
 import "../order-workflow.scss";
+import { orderSavedMessage } from "../orderSavedMessage";
 
 const WORKFLOW_TYPE = "vector";
 const WORKFLOW_PREFIX = "/order/vector";
@@ -59,12 +62,15 @@ const VectorOrderEnter = () => {
     useContext(NotificationContext);
 
   const isNewOrder = useNewOrderReset(WORKFLOW_PREFIX);
+  const externalOrder = useExternalOrder({
+    workflowType: WORKFLOW_TYPE,
+    isNewOrder,
+  });
 
   // Initialise empty — populated by the sync effect below after the mount
   // reset runs, preventing stale cross-domain lab numbers from bleeding in.
   const [localLabNumber, setLocalLabNumber] = useState("");
   const [printLabelsExpanded, setPrintLabelsExpanded] = useState(false);
-  const [errors, setErrors] = useState({});
   const [showNceForm, setShowNceForm] = useState(false);
 
   // Seed workflowType + clear patient status on mount.
@@ -122,24 +128,15 @@ const VectorOrderEnter = () => {
     envFields.vecCollectionSiteName ||
     envFields.vecOrganismGroupId
   );
-  const hasSampleTypes = samples.some((s) => s.sampleTypeId);
-  const saveRequirements = [
-    {
-      met: Boolean(localLabNumber),
-      labelId: "order.save.requirement.labNumber",
-    },
-    {
-      met: hasCollectionSite,
-      labelId: "order.save.requirement.collectionSite",
-    },
-    {
-      met: hasRequesterOrRequestor(orderData?.sampleOrderItems),
-      labelId: "order.save.requirement.requesterOrRequestor",
-    },
-    { met: hasSampleTypes, labelId: "order.save.requirement.sampleType" },
-  ];
+  const saveRequirements = fieldOrderRequirements({
+    labNumber: localLabNumber,
+    hasSite: hasCollectionSite,
+    siteLabelId: "order.save.requirement.collectionSite",
+    sampleOrderItems: orderData?.sampleOrderItems,
+    samples,
+  });
   const canSave = saveRequirements.every((requirement) => requirement.met);
-  const canProceed = canSave;
+  const canProceed = canSave && externalOrder.awaitingSpecimen.length === 0;
 
   const handleSave = async () => {
     if (!canSave) {
@@ -156,7 +153,10 @@ const VectorOrderEnter = () => {
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "save.order.success.msg" }),
+        message: orderSavedMessage(
+          intl,
+          labNumber || orderData?.sampleOrderItems?.labNo,
+        ),
       });
       setNotificationVisible(true);
     } catch (error) {
@@ -175,9 +175,11 @@ const VectorOrderEnter = () => {
     try {
       await saveOrderEntry();
       markStepComplete("enter");
+      const savedLabNumber =
+        labNumber || orderData?.sampleOrderItems?.labNo || "";
       history.push(
-        labNumber
-          ? `/order/vector/label?order=${encodeURIComponent(labNumber)}`
+        savedLabNumber
+          ? `/order/vector/label?order=${encodeURIComponent(savedLabNumber)}`
           : "/order/vector/label",
       );
     } catch (error) {
@@ -221,6 +223,20 @@ const VectorOrderEnter = () => {
     }
   };
 
+  if (externalOrder.holdsForm) {
+    return (
+      <OrderWorkflowLayout
+        title="order.step.enter"
+        canProceed={false}
+        canSave={false}
+        onSave={handleSave}
+        onSaveAndNext={handleSaveAndNext}
+      >
+        <ExternalOrderSection externalOrder={externalOrder} />
+      </OrderWorkflowLayout>
+    );
+  }
+
   return (
     <OrderWorkflowLayout
       title="order.step.enter"
@@ -261,6 +277,10 @@ const VectorOrderEnter = () => {
       <SaveFailureNotice inlineFields={["sampleOrderItems.labNo"]} />
 
       <Stack gap={7}>
+        <ExternalOrderSection
+          externalOrder={externalOrder}
+          isReadOnly={isReadOnly && !isEditMode}
+        />
         {/* Lab Number */}
         <Tile className="order-section">
           <h4 className="section-title">
@@ -276,7 +296,7 @@ const VectorOrderEnter = () => {
                 value={localLabNumber}
                 onLabNumberChange={handleLabNumberChange}
                 disabled={isReadOnly && !isEditMode}
-                autoGenerate={isNewOrder}
+                autoGenerate={isNewOrder && !externalOrder.labNo}
                 invalid={Boolean(fieldErrors?.["sampleOrderItems.labNo"])}
                 invalidText={fieldErrors?.["sampleOrderItems.labNo"]}
               />
@@ -353,14 +373,17 @@ const VectorOrderEnter = () => {
         <RequesterSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
+          restoreRemembered={isNewOrder && !externalOrder.loaded}
         />
 
         {/* Program Selection */}
         <ProgramSection
           orderData={orderData}
           setOrderData={setOrderData}
+          seedOrderData={seedOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           domain="VECTOR"
         />

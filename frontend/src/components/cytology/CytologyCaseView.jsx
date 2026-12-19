@@ -1,3 +1,4 @@
+import ClinicalAttachmentPreview from "../common/ClinicalAttachment/ClinicalAttachmentPreview";
 import React, { useContext, useState, useEffect, useRef } from "react";
 import { useParams } from "react-router-dom";
 import config from "../../config.json";
@@ -19,6 +20,7 @@ import {
   RadioButtonGroup,
   RadioButton,
   InlineLoading,
+  InlineNotification,
 } from "@carbon/react";
 import { Launch, Subtract } from "@carbon/react/icons";
 import {
@@ -33,10 +35,12 @@ import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import { FormattedMessage, useIntl } from "react-intl";
 import ConfirmPopup from "../common/ConfirmPopup";
 import PatientHeader from "../common/PatientHeader";
+import PriorResultsPanel from "../common/PriorResultsPanel";
 import QuestionnaireResponse from "../common/QuestionnaireResponse";
 import "../pathology/PathologyDashboard.css";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import PostSavePrintDialog from "../barcodeWorkflow/PostSavePrintDialog";
+import { buildSpecimenPrintLabels } from "../barcodeWorkflow/specimenPrintLabels";
 let breadcrumbs = [
   { label: "home.label", link: "/" },
   { label: "cytology.label.dashboard", link: "/CytologyDashboard" },
@@ -85,6 +89,7 @@ function CytologyCaseView() {
   const [technicianUsers, setTechnicianUsers] = useState([]);
   const [pathologistUsers, setPathologistUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [reportTypes, setReportTypes] = useState([]);
   const [slidesToAdd, setSlidesToAdd] = useState(1);
@@ -112,14 +117,18 @@ function CytologyCaseView() {
   async function displayStatus(response) {
     var body = await response.json();
     console.debug(body);
-    setIsSubmitting(false);
     var status = response.status;
     setNotificationVisible(true);
     if (status == "200") {
-      const save1 = document.getElementById("pathology_save");
-      const save2 = document.getElementById("pathology_save2");
-      save1.disabled = true;
-      save2.disabled = true;
+      getFromOpenElisServer(
+        "/rest/cytology/caseView/" + cytologySampleId,
+        (savedCase) => {
+          if (savedCase) {
+            setInitialPathologySampleInfo(savedCase);
+          }
+          setIsSubmitting(false);
+        },
+      );
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -129,10 +138,16 @@ function CytologyCaseView() {
         body?.postSavePrintDialog || buildFallbackPostSavePrintDialog(),
       );
     } else {
+      setIsSubmitting(false);
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "error.save.msg" }),
+        message: intl.formatMessage({
+          id:
+            body?.messageKey === "clinicalAttachment.uploadHint"
+              ? "clinicalAttachment.uploadHint"
+              : "error.save.msg",
+        }),
       });
     }
   }
@@ -155,13 +170,10 @@ function CytologyCaseView() {
           accessionNumber,
         )}&type=order&quantity=1`,
       },
-      {
-        labelType: "specimen",
-        quantity: 1,
-        printUrl: `/LabelMakerServlet?labNo=${encodeURIComponent(
-          accessionNumber,
-        )}&type=specimen&quantity=1`,
-      },
+      ...buildSpecimenPrintLabels(
+        accessionNumber,
+        pathologySampleInfo.sampleItemSortOrders,
+      ),
       {
         labelType: "slide",
         quantity: slideQuantity,
@@ -220,7 +232,7 @@ function CytologyCaseView() {
       reader.onerror = reject;
     });
 
-  const save = (e) => {
+  const save = (_e) => {
     if (isSubmitting) {
       return;
     }
@@ -315,6 +327,11 @@ function CytologyCaseView() {
   };
 
   const setInitialPathologySampleInfo = (e) => {
+    if (!e) {
+      setLoadFailed(true);
+      setLoading(false);
+      return;
+    }
     if (
       hasRole(userSessionDetails, "Cytopathologist") &&
       !e.assignedPathologistId &&
@@ -409,6 +426,33 @@ function CytologyCaseView() {
     };
   }, []);
 
+  if (loadFailed) {
+    return (
+      <>
+        <PageBreadCrumb breadcrumbs={breadcrumbs} />
+        <Grid fullWidth={true}>
+          <Column lg={16} md={8} sm={4}>
+            <Section>
+              <Section>
+                <Heading>
+                  <FormattedMessage id="cytology.label.title" />
+                </Heading>
+              </Section>
+            </Section>
+          </Column>
+          <Column lg={16} md={8} sm={4}>
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage({ id: "caseView.error.loadFailed" })}
+            />
+          </Column>
+        </Grid>
+      </>
+    );
+  }
+
   return (
     <>
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
@@ -444,6 +488,7 @@ function CytologyCaseView() {
               >
                 {" "}
               </PatientHeader>
+              <PriorResultsPanel bench="cytology" caseId={cytologySampleId} />
             </Section>
           </Section>
           <Section>
@@ -459,7 +504,7 @@ function CytologyCaseView() {
           </Section>
         </Column>
       </Grid>
-      <Grid fullWidth={true} className="orderLegendBody">
+      <Grid fullWidth={true} className="orderLegendBody case-view-order-band">
         {notificationVisible === true ? <AlertDialog /> : ""}
         {loading && <Loading description="Loading Dasboard..." />}
         <ConfirmPopup
@@ -637,6 +682,9 @@ function CytologyCaseView() {
                     </Column>
                     <Column lg={3} md={1} sm={2}>
                       <FileUploader
+                        labelDescription={intl.formatMessage({
+                          id: "clinicalAttachment.uploadHint",
+                        })}
                         style={{ marginTop: "-10px" }}
                         buttonLabel={
                           <FormattedMessage id="label.button.uploadfile" />
@@ -669,27 +717,13 @@ function CytologyCaseView() {
                     <Column lg={2} md={1} sm={2}>
                       {pathologySampleInfo.slides[index].image && (
                         <>
-                          <Button
-                            onClick={() => {
-                              var win = window.open();
-                              win.document.write(
-                                '<iframe src="' +
-                                  slide.fileType +
-                                  ";base64," +
-                                  slide.image +
-                                  '" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>',
-                              );
-                            }}
-                          >
-                            <Launch />{" "}
-                            <FormattedMessage id="pathology.label.view" />
-                          </Button>
+                          <ClinicalAttachmentPreview attachment={slide} />
                         </>
                       )}
                     </Column>
                     <Column lg={2} md={1} sm={2}>
                       <Button
-                        onClick={(e) => {
+                        onClick={(_e) => {
                           window.open(
                             config.serverBaseUrl +
                               "/LabelMakerServlet?labelType=slide&code=" +
@@ -825,6 +859,9 @@ function CytologyCaseView() {
 
                     <Column lg={3} md={1} sm={2}>
                       <FileUploader
+                        labelDescription={intl.formatMessage({
+                          id: "clinicalAttachment.uploadHint",
+                        })}
                         style={{ marginTop: "-20px" }}
                         buttonLabel={
                           <FormattedMessage id="label.button.uploadfile" />
@@ -868,21 +905,7 @@ function CytologyCaseView() {
                       <>
                         {!reportParams[index]?.submited && (
                           <Column lg={2} md={1} sm={2}>
-                            <Button
-                              onClick={() => {
-                                var win = window.open();
-                                win.document.write(
-                                  '<iframe src="' +
-                                    report.fileType +
-                                    ";base64," +
-                                    report.image +
-                                    '" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>',
-                                );
-                              }}
-                            >
-                              <Launch />{" "}
-                              <FormattedMessage id="pathology.label.view" />
-                            </Button>
+                            <ClinicalAttachmentPreview attachment={report} />
                           </Column>
                         )}
                       </>
@@ -907,7 +930,7 @@ function CytologyCaseView() {
                       <Button
                         disabled={reportParams[index]?.submited}
                         id={"generate_report_" + index}
-                        onClick={(e) => {
+                        onClick={(_e) => {
                           setLoadingReport(true);
                           const form = {
                             report: "PatientCytologyReport",
@@ -1118,7 +1141,7 @@ function CytologyCaseView() {
                                   r.resultType === "DICTIONARY",
                               );
                             var diagnosisResultMap = {};
-                            var newDiagnosisResultMaps = [];
+                            var newDiagnosisResultMaps;
                             diagnosisResultMap.category =
                               "EPITHELIAL_CELL_ABNORMALITY";
                             diagnosisResultMap.resultType = "DICTIONARY";
@@ -1306,7 +1329,7 @@ function CytologyCaseView() {
                                   r.resultType === "TEXT",
                               );
                             var diagnosisResultMap = {};
-                            var newDiagnosisResultMaps = [];
+                            var newDiagnosisResultMaps;
                             diagnosisResultMap.category =
                               "EPITHELIAL_CELL_ABNORMALITY";
                             diagnosisResultMap.resultType = "TEXT";
@@ -1371,7 +1394,7 @@ function CytologyCaseView() {
                                   "NON_NEOPLASTIC_CELLULAR_VARIATIONS",
                               );
                             var diagnosisResultMap = {};
-                            var newDiagnosisResultMaps = [];
+                            var newDiagnosisResultMaps;
                             diagnosisResultMap.category =
                               "NON_NEOPLASTIC_CELLULAR_VARIATIONS";
                             diagnosisResultMap.resultType = "DICTIONARY";
@@ -1475,7 +1498,7 @@ function CytologyCaseView() {
                                   r.category === "REACTIVE_CELLULAR_CHANGES",
                               );
                             var diagnosisResultMap = {};
-                            var newDiagnosisResultMaps = [];
+                            var newDiagnosisResultMaps;
                             diagnosisResultMap.category =
                               "REACTIVE_CELLULAR_CHANGES";
                             diagnosisResultMap.resultType = "DICTIONARY";
@@ -1576,7 +1599,7 @@ function CytologyCaseView() {
                                 (r) => r.category === "ORGANISMS",
                               );
                             var diagnosisResultMap = {};
-                            var newDiagnosisResultMaps = [];
+                            var newDiagnosisResultMaps;
                             diagnosisResultMap.category = "ORGANISMS";
                             diagnosisResultMap.resultType = "DICTIONARY";
                             diagnosisResultMap.results = changes.selectedItems;
@@ -1675,7 +1698,7 @@ function CytologyCaseView() {
                                 (r) => r.category === "OTHER",
                               );
                             var diagnosisResultMap = {};
-                            var newDiagnosisResultMaps = [];
+                            var newDiagnosisResultMaps;
                             diagnosisResultMap.category = "OTHER";
                             diagnosisResultMap.resultType = "DICTIONARY";
                             diagnosisResultMap.results = changes.selectedItems;

@@ -7,20 +7,27 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+import org.hibernate.ObjectNotFoundException;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.rest.util.DashboardPage;
 import org.openelisglobal.common.rest.util.DashboardPaging;
 import org.openelisglobal.program.bean.ImmunohistochemistryDashBoardCount;
 import org.openelisglobal.program.service.ImmunohistochemistryDisplayService;
 import org.openelisglobal.program.service.ImmunohistochemistrySampleService;
+import org.openelisglobal.program.service.ProgramSampleLabUnitScope;
 import org.openelisglobal.program.valueholder.immunohistochemistry.ImmunohistochemistryCaseViewDisplayItem;
 import org.openelisglobal.program.valueholder.immunohistochemistry.ImmunohistochemistryDisplayItem;
+import org.openelisglobal.program.valueholder.immunohistochemistry.ImmunohistochemistrySample;
 import org.openelisglobal.program.valueholder.immunohistochemistry.ImmunohistochemistrySample.ImmunohistochemistryStatus;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,6 +45,8 @@ public class ImmunohistochemistryController extends BaseRestController {
     private ImmunohistochemistryDisplayService immunohistochemistryDisplayService;
     @Autowired
     private SystemUserService systemUserService;
+    @Autowired
+    private ProgramSampleLabUnitScope programSampleLabUnitScope;
 
     /**
      * Ids of the cases the last search found, in pages of paging.results.pageSize.
@@ -64,8 +73,11 @@ public class ImmunohistochemistryController extends BaseRestController {
         } else {
             pageNumber = 1;
             List<ImmunohistochemistryStatus> requested = statuses == null ? List.of() : Arrays.asList(statuses);
-            pageIds = dashboardPaging.cache(session, immunohistochemistrySampleService
-                    .searchWithStatusAndTerm(requested, searchTerm).stream().map(e -> e.getId()).toList());
+            pageIds = dashboardPaging.cache(session,
+                    programSampleLabUnitScope
+                            .visible(getSysUserId(request),
+                                    immunohistochemistrySampleService.searchWithStatusAndTerm(requested, searchTerm))
+                            .stream().map(e -> e.getId()).toList());
         }
         List<ImmunohistochemistryDisplayItem> items = pageIds.stream()
                 .map(immunohistochemistryDisplayService::convertToDisplayItem).collect(Collectors.toList());
@@ -75,7 +87,12 @@ public class ImmunohistochemistryController extends BaseRestController {
 
     @GetMapping(value = "/rest/immunohistochemistry/dashboard/count", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
-    public ResponseEntity<ImmunohistochemistryDashBoardCount> getFilteredImmunohistochemistryEntries() {
+    public ResponseEntity<ImmunohistochemistryDashBoardCount> getFilteredImmunohistochemistryEntries(
+            HttpServletRequest request) {
+        String user = getSysUserId(request);
+        if (programSampleLabUnitScope.isRestricted(user)) {
+            return ResponseEntity.ok(visibleCount(user));
+        }
         ImmunohistochemistryDashBoardCount count = new ImmunohistochemistryDashBoardCount();
         count.setInProgress(immunohistochemistrySampleService
                 .getCountWithStatus(Arrays.asList(ImmunohistochemistryStatus.IN_PROGRESS)));
@@ -92,11 +109,35 @@ public class ImmunohistochemistryController extends BaseRestController {
         return ResponseEntity.ok(count);
     }
 
+    /** The dashboard tiles counted over the cases the user may read. */
+    private ImmunohistochemistryDashBoardCount visibleCount(String user) {
+        ImmunohistochemistryDashBoardCount count = new ImmunohistochemistryDashBoardCount();
+        count.setInProgress(
+                programSampleLabUnitScope
+                        .count(user,
+                                () -> immunohistochemistrySampleService
+                                        .getWithStatus(Arrays.asList(ImmunohistochemistryStatus.IN_PROGRESS)),
+                                c -> true));
+        count.setAwaitingReview(
+                programSampleLabUnitScope.count(user,
+                        () -> immunohistochemistrySampleService
+                                .getWithStatus(Arrays.asList(ImmunohistochemistryStatus.READY_PATHOLOGIST)),
+                        c -> true));
+        Timestamp weekAgo = Timestamp.from(Instant.now().minus(7, ChronoUnit.DAYS));
+        count.setComplete(programSampleLabUnitScope.count(user,
+                () -> immunohistochemistrySampleService
+                        .getWithStatus(Arrays.asList(ImmunohistochemistryStatus.COMPLETED)),
+                c -> c.getLastupdated() != null && !c.getLastupdated().before(weekAgo)));
+        return count;
+    }
+
     @PostMapping(value = "/rest/immunohistochemistry/assignTechnician", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseEntity<String> assignTechnician(@RequestParam Integer immunohistochemistrySampleId,
             HttpServletRequest request) {
         String currentUserId = getSysUserId(request);
+        programSampleLabUnitScope.requireVisible(currentUserId,
+                immunohistochemistrySampleService.get(immunohistochemistrySampleId));
         immunohistochemistrySampleService.assignTechnician(immunohistochemistrySampleId,
                 systemUserService.get(currentUserId));
         return ResponseEntity.ok("ok");
@@ -107,6 +148,8 @@ public class ImmunohistochemistryController extends BaseRestController {
     public ResponseEntity<String> assignPathologist(@RequestParam Integer immunohistochemistrySampleId,
             HttpServletRequest request) {
         String currentUserId = getSysUserId(request);
+        programSampleLabUnitScope.requireVisible(currentUserId,
+                immunohistochemistrySampleService.get(immunohistochemistrySampleId));
         immunohistochemistrySampleService.assignPathologist(immunohistochemistrySampleId,
                 systemUserService.get(currentUserId));
         return ResponseEntity.ok("ok");
@@ -115,7 +158,10 @@ public class ImmunohistochemistryController extends BaseRestController {
     @GetMapping(value = "/rest/immunohistochemistry/caseView/{immunohistochemistrySampleId}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ImmunohistochemistryCaseViewDisplayItem getFilteredImmunohistochemistryEntries(
-            @PathVariable("immunohistochemistrySampleId") Integer immunohistochemistrySampleId) {
+            @PathVariable("immunohistochemistrySampleId") Integer immunohistochemistrySampleId,
+            HttpServletRequest request) {
+        programSampleLabUnitScope.requireVisible(getSysUserId(request),
+                immunohistochemistrySampleService.get(immunohistochemistrySampleId));
         return immunohistochemistryDisplayService.convertToCaseDisplayItem(immunohistochemistrySampleId);
     }
 
@@ -124,9 +170,29 @@ public class ImmunohistochemistryController extends BaseRestController {
     public ImmunohistochemistrySampleForm getFilteredImmunohistochemistryEntries(
             @PathVariable("immunohistochemistrySampleId") Integer immunohistochemistrySampleId,
             @RequestBody ImmunohistochemistrySampleForm form, HttpServletRequest request) {
+        programSampleLabUnitScope.requireVisible(getSysUserId(request),
+                immunohistochemistrySampleService.get(immunohistochemistrySampleId));
         form.setSystemUserId(this.getSysUserId(request));
         immunohistochemistrySampleService.updateWithFormValues(immunohistochemistrySampleId, form);
 
         return form;
+    }
+
+    /**
+     * An immunohistochemistry case id nothing carries is not found, not a server
+     * error. Any other missing row (a user id posted with a save, for one) says
+     * nothing about the case, so it stays the server error the application answers
+     * for any unexpected failure; a handler declared here is the only one Spring
+     * tries, so it is answered here rather than rethrown.
+     */
+    @ExceptionHandler(ObjectNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> notFound(ObjectNotFoundException e) {
+        if (ImmunohistochemistrySample.class.getName().equals(e.getEntityName())) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "No immunohistochemistry case with id " + e.getIdentifier()));
+        }
+        LogEvent.logError(e);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("status",
+                HttpStatus.INTERNAL_SERVER_ERROR.value(), "error", HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase()));
     }
 }

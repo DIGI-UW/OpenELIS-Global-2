@@ -23,7 +23,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.commons.validator.GenericValidator;
-import org.jfree.util.Log;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.project.service.ProjectService;
@@ -61,7 +61,7 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
             form.setUseDashboard(Boolean.TRUE);
             form.setProjectCodeList(getProjectList());
         } catch (RuntimeException e) {
-            Log.error("Error in CIDashboard.setRequestParemeters: ", e);
+            LogEvent.logError("Error in CIDashboard.setRequestParemeters: ", e);
         }
     }
 
@@ -111,7 +111,7 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
      *         otherwise
      */
     private boolean validateProject() {
-        if (isBlankOrNull(projectStr) || "0".equals(Integer.getInteger(projectStr).toString())) {
+        if (isBlankOrNull(projectStr) || "0".equals(projectStr.trim())) {
             add1LineErrorMessage("report.error.message.project.missing");
             return false;
         }
@@ -129,7 +129,7 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
             csvColumnBuilder = getColumnBuilder();
             csvColumnBuilder.buildDataSource();
         } catch (SQLException e) {
-            Log.error("Error in " + this.getClass().getSimpleName() + ".createReportItems: ", e);
+            LogEvent.logError("Error in " + this.getClass().getSimpleName() + ".createReportItems: ", e);
             add1LineErrorMessage("report.error.message.general.error");
         }
     }
@@ -146,7 +146,7 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
             if (splitLine[0].equals(currentAccessionNumber)) {
                 merge(splitBase, splitLine);
             } else {
-                if (currentAccessionNumber != null && writeAble(splitBase[16].trim())) {
+                if (currentAccessionNumber != null && splitBase.length > 16 && writeAble(splitBase[16].trim())) {
 
                     writeConsolidatedBaseToBuffer(buffer, splitBase);
                 }
@@ -154,7 +154,7 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
                 currentAccessionNumber = splitBase[0];
             }
         }
-        if (writeAble(splitBase[16].trim())) {
+        if (currentAccessionNumber != null && splitBase.length > 16 && writeAble(splitBase[16].trim())) {
             writeConsolidatedBaseToBuffer(buffer, splitBase);
         }
     }

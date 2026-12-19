@@ -48,6 +48,20 @@ public class BridgeAnalyzerConnectionClientTest {
     }
 
     @Test
+    public void readsAConnectionThatCarriesFieldsANewerBridgeAdds() throws Exception {
+        ObjectNode view = fixture("analyzer-connection.json");
+        view.put("addedByANewerBridge", true);
+        ((ObjectNode) view.path("readiness")).put("addedByANewerBridge", "x");
+        ((ObjectNode) view.path("profileRef")).put("addedByANewerBridge", 1);
+        when(httpClient.get(eq(BASE_URL + "/api/connections/" + CONNECTION_ID), eq(Duration.ofSeconds(10))))
+                .thenReturn(success(view));
+
+        ObjectNode connection = client.getConnection(CONNECTION_ID);
+
+        assertEquals(4, connection.path("configRevision").asInt());
+    }
+
+    @Test
     public void createsAndUpdatesUsingOnlyGenericConnectionDocuments() throws Exception {
         ObjectNode create = fixture("connection-create.json");
         ObjectNode update = fixture("connection-update.json");
@@ -96,6 +110,33 @@ public class BridgeAnalyzerConnectionClientTest {
         assertEquals("ACTIVATE", body.path("action").asText());
         assertEquals(4, body.path("expectedConfigRevision").asInt());
         assertEquals("APPLIED", acknowledgement.path("outcome").asText());
+    }
+
+    @Test
+    public void saysTheBridgeNoLongerHasAConnectionItAnswersNotFoundFor() throws Exception {
+        when(httpClient.get(eq(BASE_URL + "/api/connections/" + CONNECTION_ID), eq(Duration.ofSeconds(10))))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(404, "{\"error\":\"Unknown connection\"}"));
+
+        BridgeAnalyzerConnectionException exception = assertThrows(BridgeAnalyzerConnectionException.class,
+                () -> client.getConnection(CONNECTION_ID));
+
+        assertEquals("analyzer.bridge.connection.notFound", exception.messageKey());
+    }
+
+    @Test
+    public void keepsOtherRefusalsApartFromAMissingConnection() throws Exception {
+        when(httpClient.get(eq(BASE_URL + "/api/connections/" + CONNECTION_ID), eq(Duration.ofSeconds(10))))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(503, ""));
+        when(httpClient.post(eq(BASE_URL + "/api/connections"), org.mockito.ArgumentMatchers.anyString(),
+                eq(Duration.ofSeconds(10)))).thenReturn(new BridgeHttpClient.BridgeResponse(404, ""));
+
+        assertEquals("analyzer.bridge.connection.httpStatus",
+                assertThrows(BridgeAnalyzerConnectionException.class, () -> client.getConnection(CONNECTION_ID))
+                        .messageKey());
+        assertEquals("a create names no connection, so its 404 is not one gone missing",
+                "analyzer.bridge.connection.httpStatus",
+                assertThrows(BridgeAnalyzerConnectionException.class,
+                        () -> client.createConnection(fixture("connection-create.json"))).messageKey());
     }
 
     @Test

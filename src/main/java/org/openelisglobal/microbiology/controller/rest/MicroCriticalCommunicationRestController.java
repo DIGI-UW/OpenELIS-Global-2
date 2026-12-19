@@ -43,14 +43,7 @@ public class MicroCriticalCommunicationRestController extends MicrobiologyRestCo
             @RequestBody MicroCriticalCommunicationRequestForm request, HttpServletRequest httpRequest) {
         return ResponseEntity.ok(toForm(communicationService.logCommunication(caseId, targetType(request.targetType),
                 request.targetId, request.recipient, request.recipientContact, request.communicationMethod,
-                request.message, request.followUpNeeded, authenticatedUserId(httpRequest))));
-    }
-
-    @PutMapping("/critical-communications/{communicationId}/acknowledge")
-    public ResponseEntity<MicroCriticalCommunicationForm> acknowledge(@PathVariable String communicationId,
-            @RequestBody MicroCriticalCommunicationRequestForm request, HttpServletRequest httpRequest) {
-        return ResponseEntity
-                .ok(toForm(communicationService.acknowledge(communicationId, authenticatedUserId(httpRequest))));
+                request.outcome, request.message, request.followUpNeeded, authenticatedUserId(httpRequest))));
     }
 
     @PutMapping("/critical-communications/{communicationId}/close")
@@ -76,6 +69,7 @@ public class MicroCriticalCommunicationRestController extends MicrobiologyRestCo
         form.recipient = communication.getRecipient();
         form.recipientContact = communication.getRecipientContact();
         form.communicationMethod = communication.getCommunicationMethod();
+        form.outcome = communication.getOutcome();
         form.message = communication.getMessage();
         form.communicatedAt = communication.getCommunicatedAt();
         form.communicatedBy = communication.getCommunicatedBy();
@@ -84,6 +78,7 @@ public class MicroCriticalCommunicationRestController extends MicrobiologyRestCo
         form.acknowledgedBy = communication.getAcknowledgedBy();
         form.closedAt = communication.getClosedAt();
         form.closedBy = communication.getClosedBy();
+        form.closedByDisplay = communicationService.userDisplay(communication.getClosedBy());
         form.resolutionNote = communication.getResolutionNote();
         form.alertId = communication.getAlertId();
         form.followUpNeeded = Boolean.TRUE.equals(communication.getFollowUpNeeded());

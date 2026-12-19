@@ -12,6 +12,89 @@ examples.
 
 ---
 
+## Backend Test Patterns
+
+The backend has four test styles. Pick the lightest one that still covers the
+behavior. **If the test does not query the database, it should not extend
+`BaseWebContextSensitiveTest`.**
+
+| Pattern             | Base class                                               | When to use                                            |
+| ------------------- | -------------------------------------------------------- | ------------------------------------------------------ |
+| Full DB integration | `extends BaseWebContextSensitiveTest`                    | Service, DAO, or controller tests that need a real DB  |
+| Security slice      | `extends SecuritySliceMockMvcTest`                       | Controller tests that verify auth/role enforcement     |
+| Standalone MockMvc  | `@RunWith(MockitoJUnitRunner.class)` + `standaloneSetup` | Controller tests that verify response shape without DB |
+| Plain JUnit         | No runner                                                | Pure logic, no Spring, no DB                           |
+
+### Full DB integration
+
+Use this when the test must hit PostgreSQL. `RoleServiceTest` is the pattern:
+
+```java
+public class RoleServiceTest extends BaseWebContextSensitiveTest {
+    @Autowired
+    RoleService roleService;
+
+    @Before
+    public void setUp() throws Exception {
+        executeDataSetWithStateManagement("testdata/role.xml");
+    }
+}
+```
+
+### Security slice
+
+Use `SecuritySliceMockMvcTest` when the test is about auth or roles, not
+business data. `AnalyzerIngressSecurityTest` is the pattern:
+
+```java
+public class AnalyzerIngressSecurityTest extends SecuritySliceMockMvcTest {
+    @Test
+    public void missingCredentialsFailClosed() throws Exception {
+        mockMvc.perform(post("/rest/analyzer/events/ast"))
+                .andExpect(status().isUnauthorized());
+    }
+}
+```
+
+### Standalone MockMvc
+
+Use Mockito plus `MockMvcBuilders.standaloneSetup` for controller HTTP shape
+with no Spring context and no DB. `QCRestControllerTest` is the pattern:
+
+```java
+@RunWith(MockitoJUnitRunner.class)
+public class QCRestControllerTest {
+    @Mock
+    private QCControlLotService controlLotService;
+
+    @InjectMocks
+    private QCRestController controller;
+
+    private MockMvc mockMvc;
+
+    @Before
+    public void setUp() {
+        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+    }
+}
+```
+
+### Plain JUnit
+
+Use a plain class with `@Test` methods for pure logic. `StringUtilTest` is the
+pattern:
+
+```java
+public class StringUtilTest {
+    @Test
+    public void isNullorNill_shouldReturnTrueForNull() {
+        assertTrue(StringUtil.isNullorNill(null));
+    }
+}
+```
+
+---
+
 ## Test Slicing Decision Tree
 
 **CRITICAL**: Use focused test slices when possible for faster execution.
@@ -22,11 +105,11 @@ Spring Boot). Spring Boot test slices (`@WebMvcTest`, `@DataJpaTest`,
 `BaseWebContextSensitiveTest` for Spring-context tests.
 
 1. **Testing REST controller HTTP layer only?** → Use
-   `BaseWebContextSensitiveTest` + MockMvc ✅
+   `BaseWebContextSensitiveTest` + MockMvc
 2. **Testing DAO/persistence layer only?** → Use `BaseWebContextSensitiveTest` +
-   real DAO beans ✅
+   real DAO beans
 3. **Testing complete workflow (service → DAO → DB)?** → Use
-   `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
 
 **When to Use Each**:
 
@@ -50,16 +133,15 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
   @Autowired
   private MockMvc mockMvc;
 
-  @MockBean // ✅ Mock service for HTTP-only tests
-  private StorageLocationService storageLocationService;
 }
 ```
 
 **Key Points**:
 
-- Use `@MockBean` for Spring context mocking
+- Do not mock beans here; `TestArchitectureRulesTest` rejects it
 - Focus on routing/validation/status codes/JSON shape
-- This test does NOT prove persistence (service is mocked)
+- To test the HTTP layer with a mocked service, write a standalone MockMvc test
+  with `@Mock`
 
 ### DAO Tests (Persistence layer)
 
@@ -96,30 +178,19 @@ public class StorageLocationServiceIntegrationTest extends BaseWebContextSensiti
 - Prefer DBUnit-managed datasets for setup/cleanup; otherwise do targeted
   cleanup
 
-### @MockBean vs @Mock
+### Mocking
 
-**@MockBean**: Use in Spring context tests (extends
-`BaseWebContextSensitiveTest`)
-
-```java
-@MockBean  // ✅ Spring context test
-private StorageLocationService storageLocationService;
-```
-
-**@Mock**: Use in isolated unit tests (`@RunWith(MockitoJUnitRunner.class)`)
+`BaseWebContextSensitiveTest` subclasses use real beans: no `@MockitoBean` or
+`@MockitoSpyBean` (`TestArchitectureRulesTest` enforces this). To mock a
+collaborator, write an isolated test with `@Mock`:
 
 ```java
-@Mock  // ✅ Isolated unit test
+@Mock  // Isolated unit test
 private StorageLocationDAO storageLocationDAO;
 
 @InjectMocks
 private StorageLocationServiceImpl storageLocationService;
 ```
-
-**Decision Tree**:
-
-1. Spring context test? → Use `@MockBean` ✅
-2. Isolated unit test? → Use `@Mock` ✅
 
 ---
 
@@ -238,7 +309,7 @@ StorageRoom room = StorageRoomBuilder.create()
 **DON'T**: Use hardcoded values or direct entity construction.
 
 ```java
-// ❌ BAD
+// BAD
 StorageRoom room = new StorageRoom();
 room.setId("ROOM-001");
 room.setName("Main Laboratory");
@@ -339,15 +410,14 @@ public void tearDown() throws Exception {
 
 ## Anti-Patterns Checklist
 
-- [ ] ❌ Using `@Mock` in Spring context tests (use `@MockBean`)
-- [ ] ❌ Using `@MockBean` in isolated unit tests (use `@Mock`)
-- [ ] ❌ Introducing Spring Boot test slices (`@WebMvcTest`, `@DataJpaTest`,
+- [ ] Mocking beans in `BaseWebContextSensitiveTest` subclasses
+- [ ] Introducing Spring Boot test slices (`@WebMvcTest`, `@DataJpaTest`,
       `@SpringBootTest`) in this repo
-- [ ] ❌ Hardcoded test data instead of builders/factories
-- [ ] ❌ Testing implementation details instead of behavior
-- [ ] ❌ Inconsistent test naming (use
+- [ ] Hardcoded test data instead of builders/factories
+- [ ] Testing implementation details instead of behavior
+- [ ] Inconsistent test naming (use
       `test{MethodName}_{Scenario}_{ExpectedResult}`)
-- [ ] ❌ Not using builders/factories for test data
+- [ ] Not using builders/factories for test data
 
 ---
 
@@ -355,13 +425,12 @@ public void tearDown() throws Exception {
 
 ### Which Test Base to Use?
 
-1. **Need Spring context?** → `BaseWebContextSensitiveTest` ✅
-2. **Isolated unit logic only?** → `@RunWith(MockitoJUnitRunner.class)` ✅
+1. **Need Spring context?** → `BaseWebContextSensitiveTest`
+2. **Isolated unit logic only?** → `@RunWith(MockitoJUnitRunner.class)`
 
-### Which Mock Annotation to Use?
+### Need a Mock?
 
-1. **Spring context test?** (`BaseWebContextSensitiveTest`) → `@MockBean` ✅
-2. **Isolated unit test?** (`@RunWith(MockitoJUnitRunner.class)`) → `@Mock` ✅
+Use an isolated test (`@RunWith(MockitoJUnitRunner.class)`) with `@Mock`
 
 ---
 

@@ -27,6 +27,7 @@ import {
 } from "@carbon/react";
 import { Add } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import { useHistory } from "react-router-dom";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import PageTitle from "../../common/PageTitle/PageTitle";
@@ -48,11 +49,12 @@ const headers = [
   { key: "status", header: "qc.controlLot.field.status" },
   { key: "calculationMethod", header: "qc.controlLot.statistics.method" },
   { key: "expirationDate", header: "qc.controlLot.field.expiration" },
-  { key: "actions", header: "" },
+  { key: "actions", header: "", isSortable: false },
 ];
 
 const ControlLotList = () => {
   const intl = useIntl();
+  const { formatDay } = useSiteDateFormat();
   const history = useHistory();
 
   const [lots, setLots] = useState([]);
@@ -134,14 +136,12 @@ const ControlLotList = () => {
           defaultMessage: lot.calculationMethod,
         })
       : "-",
-    expirationDate: lot.expirationDate
-      ? new Date(lot.expirationDate).toLocaleDateString()
-      : "-",
+    expirationDate: formatDay(lot.expirationDate) || "-",
     actions: lot.id,
   }));
 
   const translatedHeaders = headers.map((h) => ({
-    key: h.key,
+    ...h,
     header: h.header
       ? intl.formatMessage({ id: h.header, defaultMessage: h.header })
       : "",

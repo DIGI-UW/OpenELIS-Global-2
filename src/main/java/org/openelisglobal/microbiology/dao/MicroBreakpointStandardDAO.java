@@ -12,6 +12,11 @@ public interface MicroBreakpointStandardDAO extends BaseDAO<MicroBreakpointStand
 
     Optional<MicroBreakpointStandard> findByAuthorityAndVersion(String authority, String version);
 
+    /** Every edition of that WHONET year, from any package. */
+    List<MicroBreakpointStandard> findWhonetEditions(String authority, String year);
+
+    Optional<MicroBreakpointStandard> findByAuthorityAndConfigurationHash(String authority, String configurationHash);
+
     List<MicroBreakpointStandard> getActiveForAuthority(String authority);
 
     List<MicroBreakpointStandard> search(String q, String status, String authority, String sort, int offset, int limit);

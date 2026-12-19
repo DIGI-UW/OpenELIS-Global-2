@@ -218,20 +218,21 @@ public class TestModifyEntryRestController extends BaseController {
             bean.setLoinc(test.getLoinc());
             bean.setActive(test.isActive() ? "Active" : "Not active");
             bean.setUom(testService.getUOM(test, false));
-            if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(resultType)
-                    && testResultService.getAllActiveTestResultsPerTest(test).size() != 0) {
-                bean.setSignificantDigits(
-                        testResultService.getAllActiveTestResultsPerTest(test).get(0).getSignificantDigits());
-                bean.setHasLimitValues(true);
-                bean.setResultLimits(getResultLimits(test, bean.getSignificantDigits()));
+            if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(resultType)) {
+                List<TestResult> testResults = testResultService.getAllActiveTestResultsPerTest(test);
+                if (testResults.size() > 0) {
+                    bean.setReportingDecimalPlaces(testResults.get(0).getReportingDecimalPlaces());
+                    bean.setHasLimitValues(true);
+                    bean.setResultLimits(getResultLimits(test, bean.getReportingDecimalPlaces()));
+                }
             }
             bean.setHasDictionaryValues(
                     TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(bean.getResultType()));
             if (bean.isHasDictionaryValues()) {
-                bean.setDictionaryValues(createDictionaryValues(testService, test));
+                List<TestResult> testResultList = testService.getPossibleTestResults(test);
+                bean.setDictionaryValues(createDictionaryValues(testResultList));
                 bean.setReferenceValue(createReferenceValueForDictionaryType(test));
-                bean.setDictionaryIds(createDictionaryIds(testService, test));
-                bean.setReferenceId(createReferenceIdForDictionaryType(test));
+                bean.setDictionaryIds(createDictionaryIds(testResultList));
                 bean.setReferenceId(getDictionaryIdByDictEntry(bean.getReferenceValue(), bean.getDictionaryIds(),
                         bean.getDictionaryValues()));
             }
@@ -264,7 +265,7 @@ public class TestModifyEntryRestController extends BaseController {
         return beanList;
     }
 
-    private List<ResultLimitBean> getResultLimits(Test test, String significantDigits) {
+    private List<ResultLimitBean> getResultLimits(Test test, String reportingDecimalPlaces) {
         List<ResultLimitBean> limitBeans = new ArrayList<>();
 
         List<ResultLimit> resultLimitList = SpringContext.getBean(ResultLimitService.class).getResultLimits(test);
@@ -279,13 +280,13 @@ public class TestModifyEntryRestController extends BaseController {
         for (ResultLimit limit : resultLimitList) {
             ResultLimitBean bean = new ResultLimitBean();
             bean.setNormalRange(SpringContext.getBean(ResultLimitService.class).getDisplayReferenceRange(limit,
-                    significantDigits, "-"));
+                    reportingDecimalPlaces, "-"));
             bean.setValidRange(SpringContext.getBean(ResultLimitService.class).getDisplayValidRange(limit,
-                    significantDigits, "-"));
+                    reportingDecimalPlaces, "-"));
             bean.setReportingRange(SpringContext.getBean(ResultLimitService.class).getDisplayReportingRange(limit,
-                    significantDigits, "-"));
+                    reportingDecimalPlaces, "-"));
             bean.setCriticalRange(SpringContext.getBean(ResultLimitService.class).getDisplayCriticalRange(limit,
-                    significantDigits, "-"));
+                    reportingDecimalPlaces, "-"));
             bean.setGender(limit.getGender());
             bean.setAgeRange(SpringContext.getBean(ResultLimitService.class).getDisplayAgeRange(limit, "-"));
             limitBeans.add(bean);
@@ -315,9 +316,8 @@ public class TestModifyEntryRestController extends BaseController {
         return null;
     }
 
-    private List<String> createDictionaryValues(TestService testService, Test test) {
+    private List<String> createDictionaryValues(List<TestResult> testResultList) {
         List<String> dictionaryList = new ArrayList<>();
-        List<TestResult> testResultList = testService.getPossibleTestResults(test);
         for (TestResult testResult : testResultList) {
             CollectionUtils.addIgnoreNull(dictionaryList, getDictionaryValue(testResult));
         }
@@ -352,17 +352,8 @@ public class TestModifyEntryRestController extends BaseController {
         return null;
     }
 
-    private String createReferenceIdForDictionaryType(Test test) {
-        ResultLimit limit = dictionaryResultLimit(test);
-        if (limit == null) {
-            return "n/a";
-        }
-        return SpringContext.getBean(ResultLimitService.class).getDisplayReferenceRange(limit, null, null);
-    }
-
-    private List<String> createDictionaryIds(TestService testService, Test test) {
+    private List<String> createDictionaryIds(List<TestResult> testResultList) {
         List<String> dictionaryList = new ArrayList<>();
-        List<TestResult> testResultList = testService.getPossibleTestResults(test);
         for (TestResult testResult : testResultList) {
             CollectionUtils.addIgnoreNull(dictionaryList, getDictionaryId(testResult));
         }
@@ -576,7 +567,7 @@ public class TestModifyEntryRestController extends BaseController {
         }
     }
 
-    private void createTestResults(ArrayList<TestResult> testResults, String significantDigits,
+    private void createTestResults(ArrayList<TestResult> testResults, String reportingDecimalPlaces,
             TestAddParams testAddParams) {
         TypeOfTestResultServiceImpl.ResultType type = SpringContext.getBean(TypeOfTestResultService.class)
                 .getResultTypeById(testAddParams.resultTypeId);
@@ -587,7 +578,7 @@ public class TestModifyEntryRestController extends BaseController {
             testResult.setTestResultType(type.getCharacterValue());
             testResult.setSortOrder("1");
             testResult.setIsActive(true);
-            testResult.setSignificantDigits(significantDigits);
+            testResult.setReportingDecimalPlaces(reportingDecimalPlaces);
             testResults.add(testResult);
         } else if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(type.getCharacterValue())) {
             int sortOrder = 10;
@@ -622,7 +613,7 @@ public class TestModifyEntryRestController extends BaseController {
         Double highReportingRange = null;
         Double lowCritical = null;
         Double highCritical = null;
-        String significantDigits = testAddParams.significantDigits;
+        String reportingDecimalPlaces = testAddParams.reportingDecimalPlaces;
         boolean numericResults = TypeOfTestResultServiceImpl.ResultType.isNumericById(testAddParams.resultTypeId);
         boolean dictionaryResults = TypeOfTestResultServiceImpl.ResultType
                 .isDictionaryVarientById(testAddParams.resultTypeId);
@@ -686,7 +677,7 @@ public class TestModifyEntryRestController extends BaseController {
             testSet.sampleTypeTest = typeOfSampleTest;
 
             createPanelItems(testSet.panelItems, testAddParams);
-            createTestResults(testSet.testResults, significantDigits, testAddParams);
+            createTestResults(testSet.testResults, reportingDecimalPlaces, testAddParams);
             if (numericResults) {
                 testSet.resultLimits = createResultLimits(lowValid, highValid, lowReportingRange, highReportingRange,
                         testAddParams, highCritical, lowCritical);
@@ -777,7 +768,7 @@ public class TestModifyEntryRestController extends BaseController {
                 testAddParams.highReportingRange = obj.get("highReportingRange").toString();
                 testAddParams.lowCritical = obj.get("lowCritical").toString();
                 testAddParams.highCritical = obj.get("highCritical").toString();
-                testAddParams.significantDigits = obj.get("significantDigits").toString();
+                testAddParams.reportingDecimalPlaces = obj.get("reportingDecimalPlaces").toString();
                 extractLimits(obj, parser, testAddParams);
             } else if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVarientById(testAddParams.resultTypeId)) {
                 JSONArray dictionaryArray = (JSONArray) obj.get("dictionary");
