@@ -78,6 +78,7 @@ public class MicroCriticalCommunicationRestController extends MicrobiologyRestCo
         form.acknowledgedBy = communication.getAcknowledgedBy();
         form.closedAt = communication.getClosedAt();
         form.closedBy = communication.getClosedBy();
+        form.closedByDisplay = communicationService.userDisplay(communication.getClosedBy());
         form.resolutionNote = communication.getResolutionNote();
         form.alertId = communication.getAlertId();
         form.followUpNeeded = Boolean.TRUE.equals(communication.getFollowUpNeeded());
