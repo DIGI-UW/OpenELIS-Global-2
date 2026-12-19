@@ -10,6 +10,7 @@ import org.openelisglobal.common.controller.BaseMenuController;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.form.AdminOptionMenuForm;
 import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.validator.BaseErrors;
 import org.openelisglobal.dataexchange.fhir.exception.FhirTransformationException;
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
 import org.springframework.web.bind.WebDataBinder;
@@ -164,6 +166,7 @@ public class OrganizationMenuRestController extends BaseMenuController<Organizat
 
     // gnr: Deactivate not Delete
     @PostMapping(value = "/DeleteOrganization")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Object> showDeleteOrganization(HttpServletRequest request,
             @RequestParam(value = ID, required = false) @Pattern(regexp = "[a-zA-Z0-9, -]*") String id,
             @RequestBody OrganizationMenuForm form, BindingResult result) throws LIMSRuntimeException {
@@ -192,6 +195,8 @@ public class OrganizationMenuRestController extends BaseMenuController<Organizat
             // delete
             // Organization");
             organizationService.deactivateOrganizations(organizations);
+            DisplayListService.getInstance().refreshList(DisplayListService.ListType.SAMPLE_PATIENT_REFERRING_CLINIC);
+            DisplayListService.getInstance().refreshList(DisplayListService.ListType.REFERRAL_ORGANIZATIONS);
             return ResponseEntity.ok(form);
             // LogEvent.logInfo(this.getClass().getSimpleName(), "method unkown", "Just
             // deleted

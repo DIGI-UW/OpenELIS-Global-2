@@ -23,9 +23,6 @@ import net.sf.jasperreports.engine.JRDataSource;
 import net.sf.jasperreports.engine.data.JRBeanCollectionDataSource;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.valueholder.Analysis;
-import org.openelisglobal.common.constants.Constants;
-import org.openelisglobal.common.services.IStatusService;
-import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -44,25 +41,7 @@ import org.openelisglobal.test.valueholder.Test;
 
 public class PatientCILNSPClinical extends PatientReport implements IReportCreator, IReportParameterSetter {
 
-    private static Set<String> analysisStatusIds;
     protected List<ClinicalPatientData> clinicalReportItems;
-
-    static {
-        analysisStatusIds = new HashSet<>();
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.BiologistRejected));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NonConforming_depricated));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance));
-        analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled));
-        analysisStatusIds
-                .add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalRejected));
-    }
-
-    static final String configName = ConfigurationProperties.getInstance().getPropertyValue(Property.configurationName);
 
     public PatientCILNSPClinical() {
         super();
@@ -80,15 +59,7 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         reportParameters.put("billingNumberLabel",
                 SpringContext.getBean(LocalizationService.class).getLocalizedValueById(ConfigurationProperties
                         .getInstance().getPropertyValue(Property.BILLING_REFERENCE_NUMBER_LABEL)));
-        reportParameters.put("footerName", getFooterName());
-    }
-
-    private Object getFooterName() {
-        if (configName.equals("CI IPCI") || configName.equals("CI LNSP")) {
-            return "CILNSPFooter.jasper";
-        } else {
-            return "";
-        }
+        reportParameters.put("footerName", cilnspFooterName());
     }
 
     @Override
@@ -101,10 +72,11 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         Set<SampleItem> sampleSet = new HashSet<>();
 
         boolean isConfirmationSample = sampleService.isConfirmationSample(currentSample);
-        List<Analysis> analysisList = analysisService
-                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), analysisStatusIds);
-        List<Analysis> filteredAnalysisList = userService.filterAnalysesByLabUnitRoles(systemUserId, analysisList,
-                Constants.ROLE_REPORTS);
+        List<Analysis> analysisList = analysisService.withoutReorderedCancellations(
+                analysisService.getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample),
+                        PatientClinicalReport.reportedAnalysisStatusIds()));
+        analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
+        List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>(filteredAnalysisList.size());
         currentConclusion = null;
         for (Analysis analysis : filteredAnalysisList) {
@@ -113,6 +85,15 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
                 sampleSet.add(analysis.getSampleItem());
                 if (analysis.getTest() != null) {
                     currentAnalysis = analysis;
+                    var microReport = microbiologyReports().issuedForAnalysis(analysis.getId());
+                    if (microReport != null) {
+                        if (reportedMicroCases.add(microReport.caseId)) {
+                            var data = buildMicrobiologyPatientData(microReport, hasParentResult);
+                            reportItems.add(data);
+                            currentSampleReportItems.add(data);
+                        }
+                        continue;
+                    }
                     ClinicalPatientData resultsData = buildClinicalPatientData(hasParentResult);
                     if (isConfirmationSample) {
                         String alerts = resultsData.getAlerts();
@@ -155,6 +136,11 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         data.setAnalysisStatus(MessageUtil.getMessage("report.test.status.inProgress"));
     }
 
+    @Override
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return hasSeveralComponents(test);
+    }
+
     // addReferredTests method in both PatientClinical and PatientCILNSPClinical are
     // nearly identical and
     // should be refactored to use the same code.
@@ -163,6 +149,14 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         NoteService noteService = SpringContext.getBean(NoteService.class);
         String note = noteService.getNotesAsString(currentAnalysis, false, true, "<br/>", FILTER, true);
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>();
+        if (reportsReferredTestFromItsOwnResults(currentAnalysis.getTest())) {
+            if (!parentData.getComponents().isEmpty()) {
+                parentData.setNote(noteWithReferralAttribution(parentData.getNote(), referral));
+            }
+            reportItems.add(parentData);
+            currentSampleReportItems.add(parentData);
+            return currentSampleReportItems;
+        }
 
         if (!referralResults.isEmpty()) {
             boolean referralTestAssigned = false;
@@ -191,7 +185,7 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
                 copyParentData(data, parentData);
 
                 data.setResult(reportReferralResultValue);
-                data.setNote(note);
+                data.setNote(noteWithReferralAttribution(note, referral));
                 data.setSampleType(parentData.getSampleType());
                 data.setSampleId(parentData.getSampleId());
                 String testId = referralResult.getTestId();
@@ -228,24 +222,6 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
             }
         }
         return currentSampleReportItems;
-    }
-
-    private void copyParentData(ClinicalPatientData data, ClinicalPatientData parentData) {
-        data.setContactInfo(parentData.getContactInfo());
-        data.setSiteInfo(parentData.getSiteInfo());
-        data.setReceivedDate(parentData.getReceivedDate());
-        data.setDob(parentData.getDob());
-        data.setAge(parentData.getAge());
-        data.setGender(parentData.getGender());
-        data.setNationalId(parentData.getNationalId());
-        data.setPatientName(parentData.getPatientName());
-        data.setFirstName(parentData.getFirstName());
-        data.setLastName(parentData.getLastName());
-        data.setDept(parentData.getDept());
-        data.setCommune(parentData.getCommune());
-        data.setStNumber(parentData.getStNumber());
-        data.setAccessionNumber(parentData.getAccessionNumber());
-        data.setLabOrderType(parentData.getLabOrderType());
     }
 
     @Override
@@ -310,7 +286,7 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
                 ClinicalPatientData marker = new ClinicalPatientData(data);
                 ResultService resultResultService = SpringContext.getBean(ResultService.class);
                 Result result = data.getParentResult();
-                marker.setTestName(resultResultService.getSimpleResultValue(result));
+                marker.setTestName(resultResultService.formatSimpleResultForDisplay(result));
                 marker.setResult(null);
                 marker.setTestRefRange(null);
                 marker.setParentMarker(true);

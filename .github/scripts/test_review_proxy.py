@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGE = os.environ.get("NGINX_TEST_IMAGE", "nginx:1.27-alpine")
 PROFILES = {
     "development": "volume/nginx/nginx.conf",
+    "domain": "volume/nginx/nginx.conf.template",
     "production": "volume/nginx/nginx-prod.conf",
     "installer": "install/installerTemplate/linux/templates/nginx.conf",
 }
@@ -52,16 +53,20 @@ class ReviewMountTest(unittest.TestCase):
                 return "fixture-" + key.replace("_", "-")
             installer = root / "installer.yml"
             installer.write_text(re.sub(r"\[%\s*(\w+)\s*%\]", substitute, template))
+            harness = ROOT / "projects/analyzer-harness"
+            dev = tuple(harness / f"docker-compose.{part}.yml" for part in ("dev", "base", "analyzer-test"))
             profiles = [
-                (ROOT / "dev.docker-compose.yml",),
-                (ROOT / "dev.docker-compose.yml", ROOT / "docker-compose.letsencrypt.yml"),
+                dev,
+                (*dev, harness / "docker-compose.letsencrypt.yml", harness / "docker-compose.worktree.yml"),
+                (ROOT / "build.docker-compose.yml",),
                 (ROOT / "docker-compose.yml",),
                 (installer,),
             ]
             for files in profiles:
                 for override in (None, str(root / "custom-review")):
                     with self.subTest(files=files, override=override):
-                        environment = dict(os.environ)
+                        environment = dict(os.environ, POSTGRES_PASSWORD="fixture", OE_DB_PASSWORD="fixture",
+                                           ADMIN_PASSWORD="fixture", LETSENCRYPT_DOMAIN="fixture.test")
                         environment.pop("REVIEW_CONFIG_DIR", None)
                         if override:
                             environment["REVIEW_CONFIG_DIR"] = override
@@ -186,6 +191,11 @@ class ReviewProxyTest(unittest.TestCase):
         review = root / "review"
         review.mkdir()
         config = ROOT / PROFILES[profile]
+        rendered = (config.read_text().replace("${OE_HTTPS_PORT}", "443")
+                    .replace("${LETSENCRYPT_DOMAIN}", "fixture.test")
+                    .replace("${LETSENCRYPT_BRIDGE_DOMAIN}", "bridge.fixture.test"))
+        config = root / "nginx.conf"
+        config.write_text(rendered)
         original = config.read_bytes()
         # The reference runs the same config with the two optional includes absent.
         baseline = root / "baseline.conf"
@@ -193,7 +203,7 @@ class ReviewProxyTest(unittest.TestCase):
                                    original.decode(), flags=re.MULTILINE))
         reference = self.start_proxy(baseline, review, self.network + "-" + profile + "-baseline")
         candidate = self.start_proxy(config, review, self.network + "-" + profile)
-        hosts = ["fixture.test", "storage.openelis-global.org"] if profile == "development" else ["fixture.test"]
+        hosts = ["fixture.test", "storage.openelis-global.org"] if profile in ("development", "domain") else ["fixture.test"]
         for proxy in (reference, candidate):
             self.await_response(proxy, lambda r: r[0] == 200 and r[2] == HTML)
         before = json.loads(run("docker", "inspect", candidate[0], self.upstream).stdout)
@@ -243,6 +253,9 @@ class ReviewProxyTest(unittest.TestCase):
 
     def test_development_hooks(self):
         self.exercise_profile("development")
+
+    def test_domain_hooks(self):
+        self.exercise_profile("domain")
 
     def test_production_hooks(self):
         self.exercise_profile("production")

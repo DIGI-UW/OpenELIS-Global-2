@@ -1,25 +1,27 @@
 package org.openelisglobal.shipment.service;
 
-import com.itextpdf.text.BaseColor;
-import com.itextpdf.text.Chunk;
-import com.itextpdf.text.Document;
-import com.itextpdf.text.DocumentException;
-import com.itextpdf.text.Element;
-import com.itextpdf.text.Font;
-import com.itextpdf.text.Font.FontFamily;
-import com.itextpdf.text.PageSize;
-import com.itextpdf.text.Paragraph;
-import com.itextpdf.text.Phrase;
-import com.itextpdf.text.pdf.PdfPCell;
-import com.itextpdf.text.pdf.PdfPTable;
-import com.itextpdf.text.pdf.PdfWriter;
+import java.awt.Color;
 import java.io.ByteArrayOutputStream;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Date;
 import java.util.List;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.shipment.valueholder.BoxSampleItem;
 import org.openelisglobal.shipment.valueholder.ShippingBox;
+import org.openpdf.text.Chunk;
+import org.openpdf.text.Document;
+import org.openpdf.text.DocumentException;
+import org.openpdf.text.Element;
+import org.openpdf.text.Font;
+import org.openpdf.text.PageSize;
+import org.openpdf.text.Paragraph;
+import org.openpdf.text.Phrase;
+import org.openpdf.text.pdf.PdfPCell;
+import org.openpdf.text.pdf.PdfPTable;
+import org.openpdf.text.pdf.PdfWriter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,13 +37,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ManifestPDFServiceImpl implements ManifestPDFService {
 
-    private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     // Fonts
-    private static final Font TITLE_FONT = new Font(FontFamily.HELVETICA, 18, Font.BOLD);
-    private static final Font HEADER_FONT = new Font(FontFamily.HELVETICA, 12, Font.BOLD);
-    private static final Font NORMAL_FONT = new Font(FontFamily.HELVETICA, 10, Font.NORMAL);
-    private static final Font SMALL_FONT = new Font(FontFamily.HELVETICA, 8, Font.NORMAL);
+    private static final Font TITLE_FONT = new Font(Font.HELVETICA, 18, Font.BOLD);
+    private static final Font HEADER_FONT = new Font(Font.HELVETICA, 12, Font.BOLD);
+    private static final Font NORMAL_FONT = new Font(Font.HELVETICA, 10, Font.NORMAL);
+    private static final Font SMALL_FONT = new Font(Font.HELVETICA, 8, Font.NORMAL);
 
     @Autowired
     private ShippingBoxService shippingBoxService;
@@ -168,7 +170,7 @@ public class ManifestPDFServiceImpl implements ManifestPDFService {
         addInfoRow(table, "Temperature:", temperature);
 
         // Created date
-        String createdDate = box.getCreatedDate() != null ? DATE_FORMAT.format(box.getCreatedDate()) : "-";
+        String createdDate = box.getCreatedDate() != null ? formatDate(box.getCreatedDate()) : "-";
         addInfoRow(table, "Created:", createdDate);
 
         // Created by
@@ -239,7 +241,7 @@ public class ManifestPDFServiceImpl implements ManifestPDFService {
             String referralTest = "-";
             addDataCell(table, referralTest);
 
-            String addedDate = item.getAddedDate() != null ? DATE_FORMAT.format(item.getAddedDate()) : "-";
+            String addedDate = item.getAddedDate() != null ? formatDate(item.getAddedDate()) : "-";
             addDataCell(table, addedDate);
         }
 
@@ -251,7 +253,7 @@ public class ManifestPDFServiceImpl implements ManifestPDFService {
      */
     private void addHeaderCell(PdfPTable table, String text) {
         PdfPCell cell = new PdfPCell(new Phrase(text, HEADER_FONT));
-        cell.setBackgroundColor(new BaseColor(200, 200, 200));
+        cell.setBackgroundColor(new Color(200, 200, 200));
         cell.setPadding(8f);
         cell.setHorizontalAlignment(Element.ALIGN_CENTER);
         table.addCell(cell);
@@ -288,8 +290,12 @@ public class ManifestPDFServiceImpl implements ManifestPDFService {
         }
 
         // Generated timestamp
-        footer.add(new Chunk("Generated: " + DATE_FORMAT.format(new java.util.Date()), SMALL_FONT));
+        footer.add(new Chunk("Generated: " + formatDate(new java.util.Date()), SMALL_FONT));
 
         return footer;
+    }
+
+    private static String formatDate(Date date) {
+        return DATE_FORMAT.format(Instant.ofEpochMilli(date.getTime()).atZone(ZoneId.systemDefault()));
     }
 }

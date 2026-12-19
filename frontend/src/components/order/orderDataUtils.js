@@ -1,29 +1,7 @@
 import { createSampleOrderFormValues } from "../formModel/innitialValues/OrderEntryFormValues";
-import { defaultMicrobiologyOrderDetail } from "../microbiology/MicrobiologyOrderDetailFields";
 
 export const buildLoadedOrderData = (response, prior = {}) => {
   const defaults = createSampleOrderFormValues();
-  // The server returns microbiology details only for an order it considers
-  // microbiology, so their absence is meaningful and is preserved here.
-  const loadedMicrobiologyOrderDetail = {
-    ...(response.orderData?.microbiologyOrderDetail || {}),
-    ...(response.microbiologyOrderDetail || {}),
-  };
-  let microbiologyOrderDetail;
-  if (Object.keys(loadedMicrobiologyOrderDetail).length > 0) {
-    microbiologyOrderDetail = {
-      ...defaultMicrobiologyOrderDetail,
-      ...loadedMicrobiologyOrderDetail,
-      culturePurpose: Object.prototype.hasOwnProperty.call(
-        loadedMicrobiologyOrderDetail,
-        "culturePurpose",
-      )
-        ? loadedMicrobiologyOrderDetail.culturePurpose || ""
-        : defaultMicrobiologyOrderDetail.culturePurpose,
-    };
-    delete microbiologyOrderDetail.criticalNotificationPreference;
-  }
-
   return {
     ...defaults,
     sampleTypes: prior.sampleTypes,
@@ -32,7 +10,6 @@ export const buildLoadedOrderData = (response, prior = {}) => {
     referralOrganizations: prior.referralOrganizations,
     referralReasons: prior.referralReasons,
     ...(response.orderData || {}),
-    ...(microbiologyOrderDetail ? { microbiologyOrderDetail } : {}),
     patientProperties: {
       ...defaults.patientProperties,
       ...(response.patientProperties || {}),
@@ -48,65 +25,44 @@ export const buildLoadedOrderData = (response, prior = {}) => {
         ...(response.sampleOrderItems?.environmentalFields || {}),
       },
       labNo: response.labNumber,
-      microbiologyProgramId:
-        response.sampleOrderItems?.programCode?.toUpperCase() === "MICROBIOLOGY"
-          ? response.sampleOrderItems?.programId
-          : undefined,
     },
   };
 };
 
-export const hasCultureWorkflowTest = (samples = []) =>
-  samples.some((sample) =>
-    (sample.tests || []).some((test) => test.cultureWorkflowType),
-  );
+const sameName = (typed, stored) =>
+  (typed || "").trim() === (stored || "").trim();
 
 /**
- * The single microbiology decision on the client: a selected culture-workflow
- * test, or an explicitly selected Microbiology program as the documented
- * fallback. Readiness and the submitted payload read this. Section visibility
- * also reads it, widened where a section has already resolved the program list.
+ * The order's requester fields, now naming the provider a save stored
+ * (OGC-1239).
+ *
+ * A provider typed in by hand has no id until a save creates it. The order
+ * kept only the typed name, so every later save of the order (Prepare
+ * Samples, Sample Check, Save and exit) asked the server for a new provider,
+ * and the order ended up pointing at a copy made by its last save. The reload
+ * after a save names the provider the order holds; it is adopted only when the
+ * order has none yet and it carries the name that was typed, so a provider
+ * picked from the list, the unknown provider of an order without one, and a
+ * name changed since the save all stay as they are. Returns the same object
+ * when nothing changes.
  */
-export const isMicrobiologyOrder = (orderData, samples = []) => {
-  if (hasCultureWorkflowTest(samples)) {
-    return true;
+export const withSavedProvider = (sampleOrderItems = {}, stored = {}) => {
+  const typedSomeone =
+    (sampleOrderItems.providerFirstName || "").trim() ||
+    (sampleOrderItems.providerLastName || "").trim();
+  if (
+    sampleOrderItems.providerPersonId ||
+    !stored?.providerPersonId ||
+    !typedSomeone ||
+    !sameName(sampleOrderItems.providerFirstName, stored.providerFirstName) ||
+    !sameName(sampleOrderItems.providerLastName, stored.providerLastName)
+  ) {
+    return sampleOrderItems;
   }
-  const sampleOrderItems = orderData?.sampleOrderItems || {};
-  return (
-    Boolean(sampleOrderItems.microbiologyProgramId) &&
-    String(sampleOrderItems.programId || "") ===
-      String(sampleOrderItems.microbiologyProgramId)
-  );
-};
-
-/**
- * Microbiology details are submitted only for an order that qualifies, so a
- * routine order carries none even if the form still holds values.
- */
-export const buildSubmittedMicrobiologyOrderDetail = (orderData, samples) =>
-  isMicrobiologyOrder(orderData, samples)
-    ? buildSubmissionMicrobiologyOrderDetail(orderData?.microbiologyOrderDetail)
-    : undefined;
-
-export const isMicrobiologyOrderReady = (orderData, samples) => {
-  if (!isMicrobiologyOrder(orderData, samples)) {
-    return true;
-  }
-  const sampleOrderItems = orderData?.sampleOrderItems || {};
-  return (
-    String(sampleOrderItems.programId || "") ===
-    String(sampleOrderItems.microbiologyProgramId || "")
-  );
-};
-
-export const buildSubmissionMicrobiologyOrderDetail = (detail = {}) => {
-  const submission = { ...detail };
-  delete submission.criticalNotificationPreference;
-  submission.admissionDate =
-    detail.patientOrigin === "OUTPATIENT" || !detail.admissionDate
-      ? null
-      : detail.admissionDate;
-  return submission;
+  return {
+    ...sampleOrderItems,
+    providerPersonId: String(stored.providerPersonId),
+  };
 };
 
 export const buildSubmissionSampleOrderItems = (sampleOrderItems = {}) => {
@@ -117,8 +73,6 @@ export const buildSubmissionSampleOrderItems = (sampleOrderItems = {}) => {
     "paymentStatus",
     "program",
     "programCode",
-    "microbiologyProgramId",
-    "microbiologyPreviousProgramId",
     "domain",
   ].forEach((field) => delete serializableItems[field]);
 
@@ -130,5 +84,6 @@ export const buildSubmissionSampleOrderItems = (sampleOrderItems = {}) => {
     providersList: [],
     paymentOptions: [],
     testLocationCodeList: [],
+    otherTestLocationCodeId: "",
   };
 };

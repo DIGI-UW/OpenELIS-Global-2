@@ -1,6 +1,5 @@
 package org.openelisglobal.reports.controller;
 
-import com.itextpdf.text.DocumentException;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,12 +23,17 @@ import org.openelisglobal.common.form.BaseForm;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IReportTrackingService;
 import org.openelisglobal.common.services.ReportTrackingService.ReportType;
+import org.openelisglobal.reportqueue.service.ReportQueueService;
+import org.openelisglobal.reportqueue.service.ReportQueueService.NothingReleasedException;
 import org.openelisglobal.reports.action.implementation.IReportCreator;
 import org.openelisglobal.reports.action.implementation.IReportParameterSetter;
+import org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit;
 import org.openelisglobal.reports.action.implementation.ReportImplementationFactory;
 import org.openelisglobal.reports.form.ReportForm;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openpdf.text.DocumentException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
@@ -39,6 +43,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.SessionAttributes;
 import org.springframework.web.bind.support.SessionStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
 
 @Controller
@@ -105,42 +110,89 @@ public class ReportController extends BaseController {
     private void printReport(HttpServletRequest request, HttpServletResponse response, ReportForm form) {
         IReportCreator reportCreator = ReportImplementationFactory.getReportCreator(request.getParameter("report"));
 
-        if (reportCreator != null) {
-            reportCreator.setSystemUserId(getSysUserId(request));
-            reportCreator.setRequestedReport(request.getParameter("report"));
-            reportCreator.initializeReport(form);
-            reportCreator.setReportPath(getReportPath());
+        if (reportCreator == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "Report not found or has been removed: " + request.getParameter("report"));
+        }
 
-            HashMap<String, String> parameterMap = (HashMap<String, String>) reportCreator.getReportParameters();
-            parameterMap.put("SUBREPORT_DIR", getReportPath());
-            parameterMap.put("imagesPath", getImagesPath());
+        if ("patient".equals(request.getParameter("type"))
+                && PatientCILNSPClinical_vreduit.REPORT_NAME.equals(request.getParameter("report"))
+                && printThroughQueue(request, response, form, reportCreator)) {
+            return;
+        }
 
-            try {
-                response.setContentType(reportCreator.getContentType());
-                String responseHeaderName = reportCreator.getResponseHeaderName();
-                String responseHeaderContent = reportCreator.getResponseHeaderContent();
-                if (!GenericValidator.isBlankOrNull(responseHeaderName)
-                        && !GenericValidator.isBlankOrNull(responseHeaderContent)) {
-                    response.setHeader(responseHeaderName, responseHeaderContent);
-                }
+        reportCreator.setSystemUserId(getSysUserId(request));
+        reportCreator.setRequestedReport(request.getParameter("report"));
+        reportCreator.initializeReport(form);
+        reportCreator.setReportPath(getReportPath());
 
-                byte[] bytes = reportCreator.runReport();
+        HashMap<String, String> parameterMap = (HashMap<String, String>) reportCreator.getReportParameters();
+        parameterMap.put("SUBREPORT_DIR", getReportPath());
+        parameterMap.put("imagesPath", getImagesPath());
 
-                response.setContentLength(bytes.length);
-
-                ServletOutputStream servletOutputStream = response.getOutputStream();
-
-                servletOutputStream.write(bytes, 0, bytes.length);
-                servletOutputStream.flush();
-                servletOutputStream.close();
-            } catch (IOException | SQLException | JRException | DocumentException | ParseException e) {
-                LogEvent.logError(e);
+        try {
+            response.setContentType(reportCreator.getContentType());
+            String responseHeaderName = reportCreator.getResponseHeaderName();
+            String responseHeaderContent = reportCreator.getResponseHeaderContent();
+            if (!GenericValidator.isBlankOrNull(responseHeaderName)
+                    && !GenericValidator.isBlankOrNull(responseHeaderContent)) {
+                response.setHeader(responseHeaderName, responseHeaderContent);
             }
+
+            byte[] bytes = reportCreator.runReport();
+
+            response.setContentLength(bytes.length);
+
+            ServletOutputStream servletOutputStream = response.getOutputStream();
+
+            servletOutputStream.write(bytes, 0, bytes.length);
+            servletOutputStream.flush();
+            servletOutputStream.close();
+        } catch (IOException | SQLException | JRException | DocumentException | ParseException e) {
+            LogEvent.logError(e);
         }
 
         if ("patient".equals(request.getParameter("type"))) {
             trackReports(reportCreator, request.getParameter("report"), ReportType.PATIENT);
         }
+    }
+
+    /**
+     * The patient report prints through the Report Print Queue pipeline (OGC-431
+     * FR-6.8): the form only selects the orders, then each order is rendered,
+     * versioned and archived on its own and the PDFs are joined. Returns false when
+     * the form selects no order, or when none of them has a released result yet, so
+     * the plain path prints what it always printed: its message, or the preliminary
+     * report that is not worth archiving.
+     */
+    private boolean printThroughQueue(HttpServletRequest request, HttpServletResponse response, ReportForm form,
+            IReportCreator reportCreator) {
+        reportCreator.setSystemUserId(getSysUserId(request));
+        reportCreator.setRequestedReport(request.getParameter("report"));
+        reportCreator.initializeReport(form);
+        List<String> orders = reportCreator.getReportedOrders();
+        if (orders == null || orders.isEmpty()) {
+            return false;
+        }
+        byte[] bytes;
+        try {
+            bytes = SpringContext.getBean(ReportQueueService.class).printPatientReports(orders, getSysUserId(request));
+        } catch (NothingReleasedException e) {
+            LogEvent.logInfo(getClass().getSimpleName(), "printThroughQueue",
+                    "nothing released on " + e.getMessage() + ", printing the preliminary report");
+            return false;
+        }
+        try {
+            response.setContentType("application/pdf");
+            response.setContentLength(bytes.length);
+            ServletOutputStream servletOutputStream = response.getOutputStream();
+            servletOutputStream.write(bytes, 0, bytes.length);
+            servletOutputStream.flush();
+            servletOutputStream.close();
+        } catch (IOException e) {
+            LogEvent.logError(e);
+        }
+        return true;
     }
 
     private void trackReports(IReportCreator reportCreator, String reportName, ReportType type) {

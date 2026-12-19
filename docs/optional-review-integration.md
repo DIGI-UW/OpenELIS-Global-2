@@ -52,7 +52,7 @@ Run the isolated proxy checks with Docker and OpenSSL available:
 python3 -m unittest discover -s .github/scripts -p test_review_proxy.py -v
 ```
 
-The tests start Nginx and a local application fixture, using the actual three
+The tests start Nginx and a local application fixture, using the actual four
 proxy configurations and generated certificates. They compare disabled page,
 asset, API and submission-path responses with the same proxy without the hooks;
 then test repeated enable/disable reloads, one script injection, unaffected

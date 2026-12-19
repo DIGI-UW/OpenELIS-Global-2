@@ -7,6 +7,7 @@
   "overAllOptions": "All",
   "sample": "Serum",
   "searchTest": "Amylase(Serum)",
+  "calcResultTest": "Triglicerides(Serum)",
   "relation": "Is greater than",
   "numericValue": "0",
   "internalNote": "Internal Use Only",
@@ -14,6 +15,6 @@
   "mtcFunction": "Plus",
   "secMtcFunction": "Does Not Equal",
   "mathFunction": "Mathematical Function",
-  "patientAttribute": "Patient Age(Years)",
+  "patientAttribute": "AGE",
   "finalResult": "Completed Successfully"
 }

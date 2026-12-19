@@ -18,11 +18,13 @@ import {
   isUserCertified,
   getSessionStatus,
   executeSignature,
+  executeResultSignatures,
   certifyUser,
   SignatureMeaning,
   DEFAULT_CERTIFICATION_TEXT,
   ESignatureError,
 } from "./api";
+import "./ESignatureModal.css";
 
 /**
  * ESignatureModal - Modal component for electronic signature ceremony.
@@ -34,12 +36,18 @@ import {
  *
  * Props:
  * - open: boolean - Whether the modal is open
- * - onClose: function - Called when modal is closed (cancelled)
- * - onSuccess: function(signature) - Called when signature is successfully executed
+ * - onClose: function - Called when the modal is cancelled (not after a signature)
+ * - onSuccess: function(signature) - Called when signature is successfully executed;
+ *   the caller closes the modal
  * - meaning: string - The signature meaning (AUTHORED, VALIDATED_AND_RELEASED, REJECTED)
  * - context: string - Description of what is being signed (displayed to user)
  * - recordType: string - The type of record being signed (e.g., "RESULT")
  * - recordId: number - The ID of the record being signed
+ * - results: Array<{analysisId, meaning, label}> - Results signed in this one
+ *   ceremony, each listed with its meaning; onSuccess then receives one
+ *   signing grant per result, in the same order, which each result's own save
+ *   presents so its signature is recorded with that save. Replaces meaning,
+ *   recordType and recordId.
  */
 const ESignatureModal = ({
   open,
@@ -49,6 +57,7 @@ const ESignatureModal = ({
   context,
   recordType,
   recordId,
+  results,
 }) => {
   const intl = useIntl();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
@@ -169,6 +178,7 @@ const ESignatureModal = ({
 
       // After certification, proceed to signature
       setPassword("");
+      setEnteredUsername(userName);
       setFlowStep("fullAuth");
     } catch (err) {
       handleApiError(err);
@@ -213,20 +223,28 @@ const ESignatureModal = ({
     setError(null);
 
     try {
-      const signature = await executeSignature({
-        username: enteredUsername.trim(),
-        password,
-        signatureMeaning: meaning,
-        recordType,
-        recordId,
-        rejectionReason:
-          meaning === SignatureMeaning.REJECTED ? rejectionReason : null,
-      });
+      const signature = results
+        ? await executeResultSignatures({
+            username: enteredUsername.trim(),
+            password,
+            results: results.map((result) => ({
+              analysisId: result.analysisId,
+              meaning: result.meaning,
+            })),
+          })
+        : await executeSignature({
+            username: enteredUsername.trim(),
+            password,
+            signatureMeaning: meaning,
+            recordType,
+            recordId,
+            rejectionReason:
+              meaning === SignatureMeaning.REJECTED ? rejectionReason : null,
+          });
 
       if (onSuccess) {
         onSuccess(signature);
       }
-      onClose();
     } catch (err) {
       handleApiError(err);
     } finally {
@@ -283,8 +301,8 @@ const ESignatureModal = ({
     }
   };
 
-  const getMeaningLabel = () => {
-    switch (meaning) {
+  const getMeaningLabel = (shown = meaning) => {
+    switch (shown) {
       case SignatureMeaning.AUTHORED:
         return intl.formatMessage({
           id: "esig.meaning.authored",
@@ -305,10 +323,22 @@ const ESignatureModal = ({
           id: "esig.meaning.rejected",
           defaultMessage: "Rejected",
         });
+      case SignatureMeaning.REVIEWED:
+        return intl.formatMessage({
+          id: "esig.meaning.reviewed",
+          defaultMessage: "Reviewed",
+        });
       default:
-        return meaning;
+        return shown;
     }
   };
+
+  const getMeaningsLabel = () =>
+    results
+      ? [...new Set(results.map((result) => result.meaning))]
+          .map((shown) => getMeaningLabel(shown))
+          .join(", ")
+      : getMeaningLabel();
 
   const getModalTitle = () => {
     if (flowStep === "certification") {
@@ -367,6 +397,7 @@ const ESignatureModal = ({
         })}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
+        onKeyDown={submitOnEnter}
         invalid={!!error && !password}
       />
     </Stack>
@@ -386,6 +417,16 @@ const ESignatureModal = ({
         </p>
       )}
 
+      {results && (
+        <ul className="esig-results" data-testid="esig-results">
+          {results.map((result, index) => (
+            <li key={`${result.analysisId}-${index}`}>
+              {result.label}: {getMeaningLabel(result.meaning)}
+            </li>
+          ))}
+        </ul>
+      )}
+
       <p>
         <strong>
           <FormattedMessage
@@ -393,7 +434,7 @@ const ESignatureModal = ({
             defaultMessage="Signature Meaning:"
           />
         </strong>{" "}
-        {getMeaningLabel()}
+        {getMeaningsLabel()}
       </p>
 
       {flowStep === "fullAuth" && (
@@ -438,6 +479,7 @@ const ESignatureModal = ({
           })}
           value={enteredUsername}
           onChange={(e) => setEnteredUsername(e.target.value)}
+          onKeyDown={submitOnEnter}
           invalid={!!error && !enteredUsername.trim()}
           autoFocus
         />
@@ -456,6 +498,7 @@ const ESignatureModal = ({
         })}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
+        onKeyDown={submitOnEnter}
         invalid={!!error && !password}
         autoFocus={flowStep === "passwordOnly"}
       />
@@ -513,6 +556,13 @@ const ESignatureModal = ({
     }
   };
 
+  const submitOnEnter = (e) => {
+    if (e.key === "Enter" && !isLoading && flowStep !== "loading") {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
+
   const getSubmitLabel = () => {
     if (flowStep === "certification") {
       return intl.formatMessage({
@@ -527,7 +577,12 @@ const ESignatureModal = ({
   };
 
   return (
-    <ComposedModal open={open} onClose={onClose} size="sm">
+    <ComposedModal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      className="esignature-modal"
+    >
       <ModalHeader
         title={getModalTitle()}
         label={

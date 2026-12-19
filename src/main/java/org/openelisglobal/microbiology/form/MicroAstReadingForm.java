@@ -25,7 +25,13 @@ public class MicroAstReadingForm {
     public String analyzerResultReference;
     public String overrideInterpretation;
     public String overrideReason;
+    public String overrideRuleId;
     public Timestamp createdAt;
     public String createdBy;
+    public Timestamp enteredInErrorAt;
+    public String enteredInErrorBy;
+    public String enteredInErrorByDisplay;
+    public String enteredInErrorReason;
+    public String historyStatus;
     public List<MicroAstOverrideEventForm> overrideHistory = new ArrayList<>();
 }

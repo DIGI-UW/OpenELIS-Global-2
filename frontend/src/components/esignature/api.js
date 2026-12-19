@@ -94,6 +94,42 @@ export const executeSignature = async (signatureData) => {
 };
 
 /**
+ * Sign results in one ceremony: the credentials are checked once and each
+ * result gets a one-time signing grant. A result's save presents its grant
+ * and the server records the result's signature with that save, so a result
+ * that is never saved carries no signature.
+ * @param {Object} request - The signature request data
+ * @param {string} request.username - The signer's username
+ * @param {string} request.password - The signer's password
+ * @param {Array<{analysisId: number, meaning: string}>} request.results - The
+ *   results to sign, each with the meaning its own save would carry
+ * @returns {Promise<Array<{analysisId: number, meaning: string,
+ *   signingGrant: string}>>} One grant per result, in the order of the results
+ */
+export const executeResultSignatures = async (request) => {
+  return new Promise((resolve, reject) => {
+    postToOpenElisServerJsonResponse(
+      "/rest/esig/sign-results",
+      JSON.stringify(request),
+      (json) => {
+        if (Array.isArray(json)) {
+          resolve(json);
+          return;
+        }
+        reject(
+          new ESignatureError(
+            json?.error || "UNKNOWN_ERROR",
+            json?.message || "Failed to execute signature",
+            json?.status || json?.statusCode,
+          ),
+        );
+      },
+      null,
+    );
+  });
+};
+
+/**
  * Complete first-use certification for a user.
  * @param {Object} certificationData - The certification request data
  * @param {string} certificationData.username - The username
@@ -178,6 +214,7 @@ export const SignatureMeaning = {
   MODIFIED: "MODIFIED",
   VALIDATED_AND_RELEASED: "VALIDATED_AND_RELEASED",
   REJECTED: "REJECTED",
+  REVIEWED: "REVIEWED",
 };
 
 /**

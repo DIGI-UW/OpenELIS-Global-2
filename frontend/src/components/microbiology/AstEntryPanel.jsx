@@ -46,7 +46,6 @@ const measurementTypeForTechnique = (technique) =>
 
 const AstEntryPanel = ({
   caseId,
-  workflowType,
   isolates = [],
   service,
   saving: caseSaving,
@@ -79,8 +78,7 @@ const AstEntryPanel = ({
   const [selectedAnalyzerId, setSelectedAnalyzerId] = useState("");
   const [analyzerCardId, setAnalyzerCardId] = useState("");
   const [rawValue, setRawValue] = useState("4");
-  const [overrideInterpretation, setOverrideInterpretation] =
-    useState("RESISTANT");
+  const [overrideInterpretation, setOverrideInterpretation] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
   const [expandedHistoryReadingId, setExpandedHistoryReadingId] = useState("");
   const [revertReason, setRevertReason] = useState("");
@@ -114,10 +112,7 @@ const AstEntryPanel = ({
   );
 
   useEffect(() => {
-    if (!workflowType) {
-      return;
-    }
-    service.getAstPanels(workflowType).then((items = []) => {
+    service.getAstPanels().then((items = []) => {
       setPanels(items);
       if (items.length > 0) {
         setSelectedPanelId((current) => current || items[0].id);
@@ -143,7 +138,7 @@ const AstEntryPanel = ({
         }
       });
     }
-  }, [service, workflowType]);
+  }, [service]);
 
   useEffect(() => {
     if (
@@ -1434,6 +1429,12 @@ const AstEntryPanel = ({
                           setOverrideInterpretation(event.target.value)
                         }
                       >
+                        <SelectItem
+                          value=""
+                          text={intl.formatMessage({
+                            id: "microbiology.m6.choose",
+                          })}
+                        />
                         {OVERRIDE_OPTIONS.map((option) => (
                           <SelectItem
                             key={option}
@@ -1460,6 +1461,7 @@ const AstEntryPanel = ({
                             busy ||
                             readOnly ||
                             isReviewed ||
+                            !overrideInterpretation ||
                             !overrideReason.trim()
                           }
                         >

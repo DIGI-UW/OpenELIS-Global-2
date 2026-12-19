@@ -3,6 +3,7 @@ package org.openelisglobal.organisation;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.util.List;
@@ -10,6 +11,7 @@ import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
@@ -209,4 +211,162 @@ public class OrganizationServiceTest extends BaseWebContextSensitiveTest {
         assertTrue(organizationList.size() > 0);
     }
 
+    @Test
+    public void testGetOrganizationByCode() {
+        Organization organization = organisationService.getOrganizationByCode("CHC003");
+        assertNotNull(organization);
+        assertEquals("5", organization.getId());
+    }
+
+    @Test
+    public void testSearchOrganizationsWithTypes() {
+        List<Organization> organizations = organisationService.searchOrganizationsWithTypes("Health");
+        assertNotNull(organizations);
+        assertEquals(2, organizations.size());
+    }
+
+    @Test
+    public void testActivateOrganizations_WhenOrgNameContainsGivenOrganizationName() {
+        List<Organization> organizations = organisationService.getAll();
+        List<String> organizationNames = organizations.stream().map(Organization::getOrganizationName).toList();
+        organisationService.activateOrganizations(organizationNames);
+        organizations = organisationService.getAll();
+        organizations.forEach(organization -> {
+            assertEquals("Y", organization.getIsActive());
+        });
+    }
+
+    @Test
+    public void testGetOrganizationByLocalAbbreviation() {
+        Organization org = organisationService.get("4");
+        Organization organization = organisationService.getOrganizationByLocalAbbreviation(org, true);
+        assertNotNull(organization);
+    }
+
+    @Test
+    public void testGetAllOrganizations() {
+        List<Organization> organizations = organisationService.getAllOrganizations();
+        assertNotNull(organizations);
+        assertFalse(organizations.isEmpty());
+        assertEquals(3, organizations.size());
+    }
+
+    @Test
+    public void testGetOrganizationsByTypeName_ShouldReturnOrganizationsWithOrderPropertyAndTypeName() {
+        String[] typeNames = { "Healthcare", "referingClinic" };
+        List<Organization> organizations = organisationService.getOrganizationsByTypeName("lastupdated", typeNames);
+        assertNotNull(organizations);
+        assertFalse(organizations.isEmpty());
+        assertEquals(2, organizations.size());
+    }
+
+    @Test
+    public void testSave_ShouldThrowExceptionForDuplicateRecords() {
+        Organization organization = new Organization();
+        organization.setId("8");
+        organization.setOrganizationName("Global Health Org");
+        organization.setIsActive("Y");
+        organization.setMlsSentinelLabFlag("N");
+        organization.setOrganization(organisationService.get("3"));
+
+        assertThrows(LIMSDuplicateRecordException.class, () -> {
+            organisationService.save(organization);
+        });
+    }
+
+    @Test
+    public void testSave_ShouldTreatDifferentCaseAndSurroundingSpacesAsDuplicate() {
+        Organization organization = new Organization();
+        organization.setId("8");
+        organization.setOrganizationName("  global HEALTH org  ");
+        organization.setIsActive("Y");
+        organization.setMlsSentinelLabFlag("N");
+        organization.setOrganization(organisationService.get("3"));
+
+        assertThrows(LIMSDuplicateRecordException.class, () -> {
+            organisationService.save(organization);
+        });
+    }
+
+    @Test
+    public void testUpdate_ShouldThrowExceptionForDuplicateRecords() {
+        Organization organization = new Organization();
+        organization.setId("8");
+        organization.setOrganizationName("Global Health Org");
+        organization.setIsActive("Y");
+        organization.setMlsSentinelLabFlag("N");
+        organization.setOrganization(organisationService.get("3"));
+
+        assertThrows(LIMSDuplicateRecordException.class, () -> {
+            organisationService.update(organization);
+        });
+    }
+
+    @Test
+    public void testInsert_ShouldThrowExceptionForDuplicateRecords() {
+        Organization organization = new Organization();
+        organization.setId("8");
+        organization.setOrganizationName("Global Health Org");
+        organization.setIsActive("Y");
+        organization.setMlsSentinelLabFlag("N");
+        organization.setOrganization(organisationService.get("3"));
+
+        assertThrows(LIMSDuplicateRecordException.class, () -> {
+            organisationService.insert(organization);
+        });
+    }
+
+    @Test
+    public void testGetTotalSearchedOrganizationCount_ReturnNumberOfSearchResults() {
+        int resultCount = organisationService.getTotalSearchedOrganizationCount("Health");
+        assertEquals(3, resultCount);
+    }
+
+    @Test
+    public void testGetOrganizationByName() {
+        Organization organization = organisationService.get("3");
+        Organization returnedOrg = organisationService.getOrganizationByName(organization, true);
+        assertNotNull(returnedOrg);
+    }
+
+    @Test
+    public void testGetActiveOrganizationByName() {
+        Organization organization = organisationService.get("3");
+        Organization returnedOrg = organisationService.getActiveOrganizationByName(organization, true);
+        assertNotNull(returnedOrg);
+    }
+
+    @Test
+    public void delete_shouldSoftDeleteBySettingIsActiveToN() {
+        Organization organization = organisationService.getOrganizationById("3");
+        assertNotNull("Precondition: organization must exist", organization);
+
+        organization.setSysUserId("1");
+        organisationService.delete(organization);
+
+        Organization afterDelete = organisationService.getOrganizationById("3");
+        assertNotNull("Record should still exist after soft delete", afterDelete);
+        assertEquals("isActive should be N after soft delete", "N", afterDelete.getIsActive());
+    }
+
+    @Test
+    public void getOrganizationByCode_shouldReturnOrganizationMatchingCode() {
+        // Get a real org that has a code set in the fixture
+        Organization orgWithCode = organisationService.getOrganizationById("3");
+        assertNotNull("Precondition: org must exist", orgWithCode);
+
+        String code = orgWithCode.getCode();
+
+        // Fail loudly if fixture org 3 has no code — silent pass is worse than a
+        // clear failure that tells the next developer to fix the fixture
+        assertNotNull("Precondition: org ID 3 must have a non-null code in the fixture — "
+                + "update testdata/organization.xml to add a code value", code);
+        assertFalse("Precondition: org ID 3 must have a non-empty code in the fixture — "
+                + "update testdata/organization.xml to add a code value", code.isEmpty());
+
+        // Now actually validate the lookup
+        Organization found = organisationService.getOrganizationByCode(code);
+        assertNotNull("Should find organization by its own code", found);
+        assertEquals("Found org should match the original org ID", "3", found.getId());
+    }
 }

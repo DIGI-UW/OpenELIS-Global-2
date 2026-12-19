@@ -1,4 +1,4 @@
-import React, { useContext, useState, useEffect, useRef } from "react";
+import React, { useContext, useState, useEffect, useMemo, useRef } from "react";
 import {
   Grid,
   Column,
@@ -16,6 +16,8 @@ import {
   PasswordInput,
   Checkbox,
   FormGroup,
+  InlineNotification,
+  Modal,
 } from "@carbon/react";
 import { FormattedMessage, injectIntl, useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
@@ -35,6 +37,7 @@ import {
 } from "../../utils/useServerData";
 import CustomDatePicker from "../../common/CustomDatePicker";
 import AutoComplete from "../../common/AutoComplete";
+import { RequiredMarker, requiredProps } from "../../common/RequiredMarker";
 
 const breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -45,19 +48,172 @@ const breadcrumbs = [
   },
 ];
 
-const passwordPatternRegex = /^(?=.*[*$#!])(?=.*[a-zA-Z0-9]).{7,}$/;
-const loginNameRegex = /^[a-zA-Z]+$/;
+// The server's rule (HaitiPasswordValidation, used by the shipped CDI setting):
+// 7+ letters, digits, _ or *$#!, with at least one of *$#!. Accepting other
+// characters here let a save through that the server then refused.
+const passwordPatternRegex = /^(?=.*[*$#!])[A-Za-z0-9_*$#!]{7,}$/;
+// The shipped site setting "userNameCharset" (checked by NameValidator
+// USERNAME), used until the site's own arrives with the configuration
+// properties.
+const SHIPPED_LOGIN_NAME_CHARSET = "a-zàâçéèêëîïôûùüÿñæœ ._@-";
+// login_user.login_name and system_user.login_name are varchar(30).
+const LOGIN_NAME_MAX_LENGTH = 30;
+
+/**
+ * The saved notice the last save left up (OGC-1786), with the queue's remove
+ * function. It outlives the form: the notice follows the admin to the user
+ * list, and the save of the next form opened must still take it back.
+ */
+let savedNotice = null;
+
+/**
+ * The site's login name characters (OGC-1786) and the pattern the server
+ * checks them with on save: its userNameCharset as a case-insensitive
+ * character class. A form stricter than the server refused logins the site
+ * allows (digits, for one) and marked stored ones such as qa_recept invalid.
+ * The site's setting is always the one named; one the browser cannot read
+ * gets no pattern, so the server alone checks it on save.
+ */
+const loginNameRule = (siteCharset) =>
+  siteCharset
+    ? { charset: siteCharset, pattern: charsetPattern(siteCharset) }
+    : {
+        charset: SHIPPED_LOGIN_NAME_CHARSET,
+        pattern: charsetPattern(SHIPPED_LOGIN_NAME_CHARSET),
+      };
+
+const compiledOrNull = (source, flags) => {
+  try {
+    return new RegExp(source, flags);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A character class as a whole-value pattern, or null if the browser cannot
+ * read it. Unicode mode refuses escapes Java reads (\_ for one), so the class
+ * is read without it when it must be.
+ */
+const charsetPattern = (charset) =>
+  compiledOrNull(`^[${charset}]+$`, "iu") ??
+  compiledOrNull(`^[${charset}]+$`, "i");
+
+/**
+ * The allowed characters as a reader sees them: ranges and runs of letters
+ * kept together, each other character on its own (an escaped one without its
+ * backslash), and whether a space is allowed, since a space does not show in a
+ * list.
+ */
+const describeLoginNameCharset = (charset) => {
+  const chars = Array.from(charset);
+  const parts = [];
+  let letters = "";
+  let spaces = false;
+  const endLetters = () => {
+    if (letters) {
+      parts.push(letters);
+      letters = "";
+    }
+  };
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === "\\" && i + 1 < chars.length) {
+      endLetters();
+      parts.push(chars[i + 1]);
+      i += 1;
+    } else if (chars[i + 1] === "-" && i + 2 < chars.length) {
+      endLetters();
+      parts.push(`${c}-${chars[i + 2]}`);
+      i += 2;
+    } else if (c === " ") {
+      spaces = true;
+    } else if (/\p{L}/u.test(c)) {
+      letters += c;
+    } else {
+      endLetters();
+      parts.push(c);
+    }
+  }
+  endLetters();
+  return { characters: parts.join(" "), spaces };
+};
+
+/**
+ * Why a login name cannot be saved, as a message id and its values, or null
+ * when it can. Spaces around it do not count: the server trims them, and so
+ * does sign-in.
+ */
+const loginNameProblem = (loginName, rule) => {
+  const value = (loginName || "").trim();
+  if (value.length > LOGIN_NAME_MAX_LENGTH) {
+    return {
+      id: "systemuser.loginName.tooLong",
+      values: { count: value.length, max: LOGIN_NAME_MAX_LENGTH },
+    };
+  }
+  if (rule.pattern && !rule.pattern.test(value)) {
+    return {
+      id: "systemuser.loginName.charset",
+      values: { allowed: rule.allowed },
+    };
+  }
+  return null;
+};
 const nameRegex = /^(?=.*[a-zA-Z])[a-zA-Z .'_@-]*$/;
+const ALL_LAB_UNITS = "AllLabUnits";
+const ALL_LAB_UNITS_EXCLUSIVE_ERROR = "labUnitRoles.allLabUnitsExclusive";
+// Only this forward means the user was written; a refused save answers 400
+// with the reason in the user's language (OGC-1545).
+const SAVED_USER_FORWARD = "redirect:/UnifiedSystemUser";
+
+const labUnitRoleIds = (labUnitRoles) =>
+  (labUnitRoles || []).map((role) => role.roleId);
+
+// A lab unit with no roles on offer must not read as "everything selected".
+const hasEveryLabUnitRole = (selectedRoles, roleIds) =>
+  roleIds.length > 0 &&
+  roleIds.every((roleId) => (selectedRoles || []).includes(roleId));
+
+const toggleEveryLabUnitRole = (selectedRoles, roleIds) => {
+  const currentRoles = selectedRoles || [];
+  return hasEveryLabUnitRole(currentRoles, roleIds)
+    ? currentRoles.filter((roleId) => !roleIds.includes(roleId))
+    : currentRoles.concat(
+        roleIds.filter((roleId) => !currentRoles.includes(roleId)),
+      );
+};
 
 function UserAddModify() {
-  const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+  const {
+    notificationVisible,
+    setNotificationVisible,
+    addNotification,
+    removeNotification,
+  } = useContext(NotificationContext);
   const { configurationProperties } = useContext(ConfigurationContext);
 
   const componentMounted = useRef(false);
   const intl = useIntl();
+  const siteLoginNameCharset = configurationProperties?.USER_NAME_CHARSET;
+  const loginRule = useMemo(() => {
+    const { charset, pattern } = loginNameRule(siteLoginNameCharset);
+    const { characters, spaces } = describeLoginNameCharset(charset);
+    return {
+      pattern,
+      allowed: spaces
+        ? intl.formatMessage(
+            { id: "systemuser.loginName.allowedWithSpaces" },
+            { characters },
+          )
+        : characters,
+    };
+  }, [siteLoginNameCharset, intl]);
 
-  const [saveButton, setSaveButton] = useState(true);
+  const [, setSaveButton] = useState(true);
+  // The server's refusal of the login, shown under the field (OGC-1593): the
+  // site's userNameCharset can be stricter than the pattern checked here.
+  const [loginNameRefusal, setLoginNameRefusal] = useState(null);
   const [validation, setValidation] = useState({
     validatepassword: false,
     password: false,
@@ -81,6 +237,7 @@ function UserAddModify() {
   const [selectedTestSectionLabUnits, setSelectedTestSectionLabUnits] =
     useState({});
   const [selectedTestSectionList, setSelectedTestSectionList] = useState([]);
+  const [pendingAllLabUnitsKey, setPendingAllLabUnitsKey] = useState(null);
   const [passwordTouched, setPasswordTouched] = useState({
     userPassword: false,
     confirmPassword: false,
@@ -97,16 +254,51 @@ function UserAddModify() {
     return "0";
   })();
 
-  const { data: readUser } = useServerData(
+  const {
+    data: readUser,
+    isPreviousData: readUserIsPrevious,
+    isFetchedAfterMount: readUserIsFresh,
+    isError: readUserFailed,
+  } = useServerData(
     ID ? `/rest/UnifiedSystemUser?ID=${ID}&startingRecNo=1&roleFilter=` : null,
   );
   const invalidateServerData = useInvalidateServerData();
+  const loadedUserFor = useRef(null);
+  const reloadUser = useRef(false);
+  const savingUser = useRef(false);
 
-  useEffect(() => {
-    if (readUser) {
-      handleUserData(readUser);
+  /**
+   * The saved notice stays until it is closed (OGC-1786), so the form takes it
+   * back itself once it no longer applies: when the next save starts and when
+   * the form hides the notices. Left queued, it showed again beside the next
+   * notice. It is taken back only through the queue that holds it.
+   */
+  const dropSavedNotice = () => {
+    if (savedNotice && removeNotification === savedNotice.remove) {
+      removeNotification(savedNotice.id);
     }
-  }, [readUser]);
+    savedNotice = null;
+  };
+
+  const hideNotices = () => {
+    dropSavedNotice();
+    setNotificationVisible(false);
+  };
+
+  // The form is seeded once per user from a read made after mount (never from
+  // the cached copy of an earlier visit) and again after a save. Every other
+  // read arrives while the user may be typing and must not replace their input.
+  useEffect(() => {
+    if (!readUser || readUserIsPrevious || !readUserIsFresh) {
+      return;
+    }
+    if (loadedUserFor.current === ID && !reloadUser.current) {
+      return;
+    }
+    loadedUserFor.current = ID;
+    reloadUser.current = false;
+    handleUserData(readUser);
+  }, [readUser, readUserIsPrevious, readUserIsFresh, ID]);
 
   useEffect(() => {
     if (!ID) {
@@ -119,16 +311,16 @@ function UserAddModify() {
       setIsLoading(true);
     } else {
       setUserData(res);
-      if (res.loginUserId) {
-        setValidation({
-          validatepassword: true,
-          password: true,
-          password2: true,
-          loginName: true,
-          firstName: true,
-          secondName: true,
-        });
-      }
+      const hasLogin = Boolean(res.loginUserId);
+      setValidation((prev) => ({
+        ...prev,
+        validatepassword: hasLogin,
+        password: hasLogin,
+        password2: hasLogin,
+        loginName: hasLogin || Boolean(res.userLoginName),
+        firstName: Boolean(res.userFirstName),
+        secondName: Boolean(res.userLastName),
+      }));
       var KeyList = [];
       Object.keys(res.selectedTestSectionLabUnits).map((key) =>
         KeyList.push(key),
@@ -256,7 +448,12 @@ function UserAddModify() {
           };
         });
         const updatedTestSections = [
-          { id: "AllLabUnits", value: "All Lab Units" },
+          {
+            id: "AllLabUnits",
+            value: intl.formatMessage({
+              id: "label.testCatalog.list.filter.allLabUnits",
+            }),
+          },
           ...testSections,
         ];
         setUserDataShow((prevUserDataShow) => ({
@@ -300,9 +497,9 @@ function UserAddModify() {
         userDataShow.userPassword &&
         userDataShow.userPassword === userDataShow.confirmPassword
       ) {
-        setValidation({ ...validation, validatepassword: true });
+        setValidation((prev) => ({ ...prev, validatepassword: true }));
       } else {
-        setValidation({ ...validation, validatepassword: false });
+        setValidation((prev) => ({ ...prev, validatepassword: false }));
       }
     }
   }, [userDataShow]);
@@ -337,60 +534,99 @@ function UserAddModify() {
   }, [selectedTestSectionLabUnits]);
 
   function userSavePostCall() {
+    if (savingUser.current) {
+      return;
+    }
+    savingUser.current = true;
+    dropSavedNotice();
     setIsLoading(true);
+    const savedLoginName = (userDataPost?.userLoginName || "").trim();
     postToOpenElisServerJsonResponse(
       `/rest/UnifiedSystemUser`,
       JSON.stringify(userDataPost),
       (res) => {
-        userSavePostCallback(res);
+        userSavePostCallback(res, savedLoginName);
       },
     );
   }
 
-  function userSavePostCallback(res) {
-    if (res) {
-      addNotification({
+  /**
+   * The saved notice names the login the server stored (OGC-1786), so the
+   * admin can hand the user the exact value to sign in with. It stays until
+   * closed: a success notice closes after two seconds, too soon to copy from.
+   */
+  function userSavePostCallback(res, savedLoginName) {
+    savingUser.current = false;
+    const responseStatus = res?.statusCode ?? res?.status ?? 200;
+    const saved =
+      res && responseStatus < 400 && res.forward === SAVED_USER_FORWARD;
+    if (saved) {
+      const savedNoticeId = addNotification({
         title: intl.formatMessage({
           id: "notification.title",
         }),
-        message: intl.formatMessage({
-          id: "notification.user.post.save.success",
-        }),
+        message: intl.formatMessage(
+          {
+            id:
+              ID === "0"
+                ? "systemuser.saved.added"
+                : "systemuser.saved.updated",
+          },
+          { loginName: savedLoginName },
+        ),
         kind: NotificationKinds.success,
+        timeout: 0,
       });
+      savedNotice = { id: savedNoticeId, remove: removeNotification };
       setNotificationVisible(true);
+      reloadUser.current = true;
       invalidateServerData();
     } else {
+      if (res?.errorKey === "errors.loginName.charset" && res?.error) {
+        setLoginNameRefusal(res.error);
+      }
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "server.error.msg" }),
+        message:
+          res?.error === ALL_LAB_UNITS_EXCLUSIVE_ERROR
+            ? intl.formatMessage({
+                id: "systemuserrole.allLabUnits.exclusive.error",
+              })
+            : res?.errorKey && res?.error
+              ? res.error
+              : intl.formatMessage({ id: "server.error.msg" }),
       });
       setNotificationVisible(true);
     }
   }
 
+  /**
+   * The box keeps what the admin typed, so a space inside a login stays where
+   * it was typed (OGC-1786: trimming on every key dropped it). The login sent
+   * on Save is that text trimmed, which the box shows once the admin leaves it.
+   */
   function handleUserLoginNameChange(e) {
-    const value = e.target.value.trim();
-    const isValid = loginNameRegex.test(value);
+    setLoginNameRefusal(null);
+    const typed = e.target.value;
+    const value = typed.trim();
+    const problem = loginNameProblem(value, loginRule);
 
-    if (!value || (value && !isValid)) {
+    if (problem) {
       if (!notificationVisible) {
         setNotificationVisible(true);
         addNotification({
           title: intl.formatMessage({ id: "notification.title" }),
-          message: intl.formatMessage({
-            id: "notification.invalid.loginName",
-          }),
+          message: intl.formatMessage({ id: problem.id }, problem.values),
           kind: NotificationKinds.info,
         });
       }
       setSaveButton(true);
-      setValidation({ ...validation, loginName: false });
+      setValidation((prev) => ({ ...prev, loginName: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setSaveButton(false);
-      setValidation({ ...validation, loginName: true });
+      setValidation((prev) => ({ ...prev, loginName: true }));
       setUserDataPost((prevUserDataPost) => ({
         ...prevUserDataPost,
         userLoginName: value,
@@ -399,8 +635,16 @@ function UserAddModify() {
 
     setUserDataShow((prevUserData) => ({
       ...prevUserData,
-      userLoginName: value,
+      userLoginName: typed,
     }));
+  }
+
+  function handleUserLoginNameBlur() {
+    setUserDataShow((prevUserData) =>
+      prevUserData?.userLoginName
+        ? { ...prevUserData, userLoginName: prevUserData.userLoginName.trim() }
+        : prevUserData,
+    );
   }
 
   function handleUserPasswordChange(e) {
@@ -423,11 +667,11 @@ function UserAddModify() {
         });
       }
       setSaveButton(true);
-      setValidation({ ...validation, password: false });
+      setValidation((prev) => ({ ...prev, password: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setSaveButton(false);
-      setValidation({ ...validation, password: true });
+      setValidation((prev) => ({ ...prev, password: true }));
       setUserDataPost((prevUserDataPost) => ({
         ...prevUserDataPost,
         userPassword: value,
@@ -460,11 +704,11 @@ function UserAddModify() {
         });
       }
       setSaveButton(true);
-      setValidation({ ...validation, password2: false });
+      setValidation((prev) => ({ ...prev, password2: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setSaveButton(false);
-      setValidation({ ...validation, password2: true });
+      setValidation((prev) => ({ ...prev, password2: true }));
       setUserDataPost((prevUserDataPost) => ({
         ...prevUserDataPost,
         confirmPassword: value,
@@ -493,11 +737,11 @@ function UserAddModify() {
         });
       }
       setSaveButton(true);
-      setValidation({ ...validation, firstName: false });
+      setValidation((prev) => ({ ...prev, firstName: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setSaveButton(false);
-      setValidation({ ...validation, firstName: true });
+      setValidation((prev) => ({ ...prev, firstName: true }));
       setUserDataPost((prevUserDataPost) => ({
         ...prevUserDataPost,
         userFirstName: value,
@@ -526,15 +770,15 @@ function UserAddModify() {
         });
       }
       setSaveButton(true);
-      setValidation({ ...validation, secondName: false });
+      setValidation((prev) => ({ ...prev, secondName: false }));
     } else {
-      setNotificationVisible(false);
+      hideNotices();
       setUserDataPost((prevUserDataPost) => ({
         ...prevUserDataPost,
         userLastName: value,
       }));
       setSaveButton(false);
-      setValidation({ ...validation, secondName: true });
+      setValidation((prev) => ({ ...prev, secondName: true }));
     }
 
     setUserDataShow((prevUserData) => ({
@@ -545,7 +789,7 @@ function UserAddModify() {
 
   function handleExpirationDateChange(date) {
     setSaveButton(false);
-    setValidation({ ...validation, expDate: true });
+    setValidation((prev) => ({ ...prev, expDate: true }));
     setUserDataPost((prevUserDataPost) => ({
       ...prevUserDataPost,
       expirationDate: date,
@@ -558,7 +802,7 @@ function UserAddModify() {
 
   function handleTimeoutChange(e) {
     setSaveButton(false);
-    setValidation({ ...validation, timeout: true });
+    setValidation((prev) => ({ ...prev, timeout: true }));
     setUserDataPost((prevUserDataPost) => ({
       ...prevUserDataPost,
       timeout: e.target.value,
@@ -571,7 +815,7 @@ function UserAddModify() {
 
   function handleAccountActiveChange(e) {
     setSaveButton(false);
-    setValidation({ ...validation, active: true });
+    setValidation((prev) => ({ ...prev, active: true }));
     setUserDataPost((prevUserDataPost) => ({
       ...prevUserDataPost,
       accountActive: e.target.value,
@@ -584,7 +828,7 @@ function UserAddModify() {
 
   function handleAccountDisabledChange(e) {
     setSaveButton(false);
-    setValidation({ ...validation, disabled: true });
+    setValidation((prev) => ({ ...prev, disabled: true }));
     setUserDataPost((prevUserDataPost) => ({
       ...prevUserDataPost,
       accountDisabled: e.target.value,
@@ -597,7 +841,7 @@ function UserAddModify() {
 
   function handleAccountLockedChange(e) {
     setSaveButton(false);
-    setValidation({ ...validation, locked: true });
+    setValidation((prev) => ({ ...prev, locked: true }));
     setUserDataPost((prevUserDataPost) => ({
       ...prevUserDataPost,
       accountLocked: e.target.value,
@@ -611,14 +855,14 @@ function UserAddModify() {
   function handleCopyUserPermissionsChange() {
     if (copyUserPermission.length > 0) {
       setSaveButton(false);
-      setValidation({ ...validation, copy: true });
+      setValidation((prev) => ({ ...prev, copy: true }));
     }
   }
 
   function handleAutoCompleteCopyUserPermissionsChange(selectedUserId) {
     setCopyUserPermission(selectedUserId);
     setSaveButton(false);
-    setValidation({ ...validation, autoCopy: true });
+    setValidation((prev) => ({ ...prev, autoCopy: true }));
   }
 
   function handleCopyUserPermissionsChangeClick() {
@@ -663,11 +907,47 @@ function UserAddModify() {
       selectedRoles: updatedRoles,
     }));
     setSaveButton(false);
-    setValidation({ ...validation, checkBox: true });
+    setValidation((prev) => ({ ...prev, checkBox: true }));
+  }
+
+  const hasAllLabUnitsRow = Object.keys(selectedTestSectionLabUnits).includes(
+    ALL_LAB_UNITS,
+  );
+
+  const labUnitName = (key) =>
+    userDataShow?.testSections?.find((section) => section.id === key)?.value ||
+    key;
+
+  const roleName = (roleId) =>
+    userDataShow?.labUnitRoles?.find((role) => role.roleId === roleId)
+      ?.roleName || roleId;
+
+  const scopedGrantsReplacedBy = (key) =>
+    Object.entries(selectedTestSectionLabUnits)
+      .filter(([unit]) => unit !== key && unit !== ALL_LAB_UNITS)
+      .map(([unit, roles]) => ({
+        id: unit,
+        unit: labUnitName(unit),
+        roles: roles.map(roleName),
+      }));
+
+  function applyAllLabUnits() {
+    setSelectedTestSectionLabUnits({ [ALL_LAB_UNITS]: [] });
+    setSelectedTestSectionList([ALL_LAB_UNITS]);
+    setPendingAllLabUnitsKey(null);
+    setSaveButton(false);
+    setValidation((prev) => ({ ...prev, testSection: true }));
   }
 
   function handleTestSectionsSelectChange(e, key) {
     const selectedValue = e.target.value;
+    if (
+      selectedValue === ALL_LAB_UNITS &&
+      scopedGrantsReplacedBy(key).length > 0
+    ) {
+      setPendingAllLabUnitsKey(key);
+      return;
+    }
     const index = selectedTestSectionList.indexOf(key);
     if (index != -1) {
       const testSectionList = [...selectedTestSectionList];
@@ -676,7 +956,12 @@ function UserAddModify() {
     }
 
     if (Object.keys(selectedTestSectionLabUnits).includes(selectedValue)) {
-      alert(`Section ${selectedValue} is already selected.`);
+      alert(
+        intl.formatMessage(
+          { id: "unifiedSystemUser.labUnit.alreadySelected" },
+          { section: selectedValue },
+        ),
+      );
       const updatedSelections = { ...selectedTestSectionLabUnits };
       delete updatedSelections[selectedValue];
       setSelectedTestSectionLabUnits(updatedSelections);
@@ -697,7 +982,7 @@ function UserAddModify() {
 
     setSelectedTestSectionLabUnits(updatedTestSectionLabUnits);
     setSaveButton(false);
-    setValidation({ ...validation, testSection: true });
+    setValidation((prev) => ({ ...prev, testSection: true }));
   }
 
   const addRoleToSelectedUnits = (key, roleIdToAdd) => {
@@ -707,7 +992,7 @@ function UserAddModify() {
       if (!currentRoles.includes(roleIdToAdd)) {
         updatedUnits[key] = [...currentRoles, roleIdToAdd];
         setSaveButton(false);
-        setValidation({ ...validation, role: true });
+        setValidation((prev) => ({ ...prev, role: true }));
       }
       return updatedUnits;
     });
@@ -721,15 +1006,19 @@ function UserAddModify() {
           (roleId) => roleId !== roleIdToRemove,
         );
         setSaveButton(false);
-        setValidation({ ...validation, removeSelected: true });
+        setValidation((prev) => ({ ...prev, removeSelected: true }));
       }
       return updatedUnits;
     });
   };
 
   const addNewSection = () => {
+    if (hasAllLabUnitsRow) {
+      return;
+    }
     const newSectionsToAdd = userDataShow.testSections.filter(
       (section) =>
+        section.id !== ALL_LAB_UNITS &&
         !Object.keys(selectedTestSectionLabUnits).includes(section.id),
     );
 
@@ -757,13 +1046,33 @@ function UserAddModify() {
     }
   };
 
-  if (!isLoading) {
+  if (!isLoading || (!userData && !readUserFailed)) {
     return (
       <>
         <Loading />
       </>
     );
   }
+
+  if (readUserFailed && ID !== "0") {
+    return (
+      <div className="adminPageContent">
+        <PageBreadCrumb breadcrumbs={breadcrumbs} />
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          data-testid="user-not-found"
+          title={intl.formatMessage({ id: "user.notFound" })}
+        />
+      </div>
+    );
+  }
+
+  const availableLabUnitRoleIds = labUnitRoleIds(userDataShow?.labUnitRoles);
+  const shownLoginNameProblem = userDataShow?.userLoginName
+    ? loginNameProblem(userDataShow.userLoginName, loginRule)
+    : null;
 
   return (
     <>
@@ -795,26 +1104,39 @@ function UserAddModify() {
               >
                 <Grid fullWidth={true}>
                   <Column lg={8} md={4} sm={4}>
-                    <>
+                    <label htmlFor="login-name">
                       <FormattedMessage id="login.login.name" />
-                      <span className="requiredlabel">*</span> :
-                    </>
+                      <RequiredMarker /> :
+                    </label>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
                     <TextInput
                       id="login-name"
+                      {...requiredProps()}
                       className="defalut"
                       type="text"
                       labelText=""
                       placeholder={intl.formatMessage({
                         id: "login.login.name",
                       })}
-                      invalid={
-                        userDataShow &&
-                        userDataShow.userLoginName &&
-                        !loginNameRegex.test(userDataShow.userLoginName)
+                      helperText={intl.formatMessage(
+                        { id: "systemuser.loginName.helper" },
+                        {
+                          count: (userDataShow?.userLoginName || "").trim()
+                            .length,
+                          max: LOGIN_NAME_MAX_LENGTH,
+                          allowed: loginRule.allowed,
+                        },
+                      )}
+                      invalid={!!loginNameRefusal || !!shownLoginNameProblem}
+                      invalidText={
+                        loginNameRefusal ||
+                        (shownLoginNameProblem &&
+                          intl.formatMessage(
+                            { id: shownLoginNameProblem.id },
+                            shownLoginNameProblem.values,
+                          ))
                       }
-                      // invalidText={errors.order}
                       required={true}
                       value={
                         userDataShow && userDataShow.userLoginName
@@ -822,6 +1144,7 @@ function UserAddModify() {
                           : ""
                       }
                       onChange={(e) => handleUserLoginNameChange(e)}
+                      onBlur={handleUserLoginNameBlur}
                     />
                   </Column>
                 </Grid>
@@ -854,14 +1177,15 @@ function UserAddModify() {
                 <br />
                 <Grid fullWidth={true}>
                   <Column lg={8} md={4} sm={4}>
-                    <>
+                    <label htmlFor="login-password">
                       <FormattedMessage id="login.login.password" />
-                      <span className="requiredlabel">*</span> :
-                    </>
+                      <RequiredMarker /> :
+                    </label>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
                     <PasswordInput
                       id="login-password"
+                      {...requiredProps()}
                       className="defalut"
                       type="password"
                       labelText=""
@@ -870,10 +1194,12 @@ function UserAddModify() {
                       })}
                       required={true}
                       invalid={
-                        passwordTouched.userPassword &&
-                        userDataShow &&
-                        userDataShow.userPassword &&
-                        !passwordPatternRegex.test(userDataShow.userPassword)
+                        !!(
+                          passwordTouched.userPassword &&
+                          userDataShow &&
+                          userDataShow.userPassword &&
+                          !passwordPatternRegex.test(userDataShow.userPassword)
+                        )
                       }
                       // invalidText={errors.order}
                       value={
@@ -888,14 +1214,15 @@ function UserAddModify() {
                 <br />
                 <Grid fullWidth={true}>
                   <Column lg={8} md={4} sm={4}>
-                    <>
+                    <label htmlFor="login-repeat-password">
                       <FormattedMessage id="login.login.repeat.password" />
-                      <span className="requiredlabel">*</span> :
-                    </>
+                      <RequiredMarker /> :
+                    </label>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
                     <PasswordInput
                       id="login-repeat-password"
+                      {...requiredProps()}
                       className="defalut"
                       type="password"
                       labelText=""
@@ -904,16 +1231,18 @@ function UserAddModify() {
                       })}
                       required={true}
                       invalid={
-                        (passwordTouched.confirmPassword &&
-                          userDataShow &&
-                          userDataShow.userPassword &&
-                          userDataShow.confirmPassword &&
-                          !passwordPatternRegex.test(
-                            userDataShow.confirmPassword,
-                          )) ||
-                        (passwordTouched.confirmPassword &&
-                          userDataShow.confirmPassword !==
-                            userDataShow.userPassword)
+                        !!(
+                          (passwordTouched.confirmPassword &&
+                            userDataShow &&
+                            userDataShow.userPassword &&
+                            userDataShow.confirmPassword &&
+                            !passwordPatternRegex.test(
+                              userDataShow.confirmPassword,
+                            )) ||
+                          (passwordTouched.confirmPassword &&
+                            userDataShow.confirmPassword !==
+                              userDataShow.userPassword)
+                        )
                       }
                       // invalidText={errors.order}
                       value={
@@ -929,14 +1258,16 @@ function UserAddModify() {
 
                 <Grid fullWidth={true}>
                   <Column lg={8} md={4} sm={4}>
-                    <>
+                    <label htmlFor="first-name">
                       <FormattedMessage id="login.login.first" />
-                      <span className="requiredlabel">*</span> :
-                    </>
+                      <RequiredMarker /> :
+                    </label>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
                     <TextInput
                       id="first-name"
+                      maxLength={30}
+                      {...requiredProps()}
                       className="defalut"
                       type="text"
                       labelText=""
@@ -945,9 +1276,11 @@ function UserAddModify() {
                       })}
                       required={true}
                       invalid={
-                        userDataShow &&
-                        userDataShow.userFirstName &&
-                        !nameRegex.test(userDataShow.userFirstName)
+                        !!(
+                          userDataShow &&
+                          userDataShow.userFirstName &&
+                          !nameRegex.test(userDataShow.userFirstName)
+                        )
                       }
                       // invalidText={errors.order}
                       value={
@@ -962,14 +1295,16 @@ function UserAddModify() {
                 <br />
                 <Grid fullWidth={true}>
                   <Column lg={8} md={4} sm={4}>
-                    <>
+                    <label htmlFor="last-name">
                       <FormattedMessage id="login.login.last" />
-                      <span className="requiredlabel">*</span> :
-                    </>
+                      <RequiredMarker /> :
+                    </label>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
                     <TextInput
                       id="last-name"
+                      maxLength={30}
+                      {...requiredProps()}
                       className="defalut"
                       type="text"
                       labelText=""
@@ -978,9 +1313,11 @@ function UserAddModify() {
                       })}
                       required={true}
                       invalid={
-                        userDataShow &&
-                        userDataShow.userLastName &&
-                        !nameRegex.test(userDataShow.userLastName)
+                        !!(
+                          userDataShow &&
+                          userDataShow.userLastName &&
+                          !nameRegex.test(userDataShow.userLastName)
+                        )
                       }
                       // invalidText={errors.order}
                       value={
@@ -995,14 +1332,15 @@ function UserAddModify() {
                 <br />
                 <Grid fullWidth={true}>
                   <Column lg={8} md={4} sm={4}>
-                    <>
+                    <label htmlFor="password-expire-date">
                       <FormattedMessage id="login.password.expired.date" />
-                      <span className="requiredlabel">*</span> :
-                    </>
+                      <RequiredMarker /> :
+                    </label>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
                     <CustomDatePicker
                       id="password-expire-date"
+                      {...requiredProps()}
                       className="defalut"
                       labelText=""
                       required={true}
@@ -1020,14 +1358,15 @@ function UserAddModify() {
                 <br />
                 <Grid fullWidth={true}>
                   <Column lg={8} md={4} sm={4}>
-                    <>
+                    <label htmlFor="login-timeout">
                       <FormattedMessage id="login.timeout" />
-                      <span className="requiredlabel">*</span> :
-                    </>
+                      <RequiredMarker /> :
+                    </label>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
                     <TextInput
                       id="login-timeout"
+                      {...requiredProps()}
                       className="defalut"
                       type="number"
                       placeholder={intl.formatMessage({
@@ -1052,7 +1391,7 @@ function UserAddModify() {
                   <Column lg={8} md={4} sm={4}>
                     <>
                       <FormattedMessage id="login.account.locked" />
-                      <span className="requiredlabel">*</span> :
+                      <RequiredMarker announce /> :
                     </>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
@@ -1084,7 +1423,7 @@ function UserAddModify() {
                   <Column lg={8} md={4} sm={4}>
                     <>
                       <FormattedMessage id="login.account.disabled" />
-                      <span className="requiredlabel">*</span> :
+                      <RequiredMarker announce /> :
                     </>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
@@ -1116,7 +1455,7 @@ function UserAddModify() {
                   <Column lg={8} md={4} sm={4}>
                     <>
                       <FormattedMessage id="systemuser.isActive" />
-                      <span className="requiredlabel">*</span> :
+                      <RequiredMarker announce /> :
                     </>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
@@ -1165,7 +1504,7 @@ function UserAddModify() {
                     <FormattedMessage id="systemuserrole.instruction.2" />
                     <br />
                     <br />
-                    <FormattedMessage id="systemuserrole.instruction.3" />
+                    <FormattedMessage id="systemuserrole.instruction.labUnitRoles" />
                     <br />
                     <br />
                     <FormattedMessage id="systemuserrole.instruction.4" />
@@ -1256,6 +1595,13 @@ function UserAddModify() {
                 <Grid fullWidth={true}>
                   <Column lg={8} md={4} sm={4}>
                     <FormattedMessage id="systemuserrole.roles.labunit" />
+                    <br />
+                    <span
+                      className="cds--label"
+                      data-testid="all-lab-units-exclusive-info"
+                    >
+                      <FormattedMessage id="systemuserrole.allLabUnits.exclusive.info" />
+                    </span>
                   </Column>
                 </Grid>
                 <br />
@@ -1270,13 +1616,11 @@ function UserAddModify() {
                         <Select
                           id={`select-${key}`}
                           noLabel={true}
-                          defaultValue={
-                            userDataShow &&
-                            userDataShow.testSections &&
-                            userDataShow.testSections.length > 0
-                              ? userDataShow.testSections.find(
-                                  (section) => section.id === key,
-                                )?.id || userDataShow.testSections[0].id
+                          value={
+                            userDataShow?.testSections?.some(
+                              (section) => section.id === key,
+                            )
+                              ? key
                               : ""
                           }
                           onChange={(e) =>
@@ -1314,38 +1658,26 @@ function UserAddModify() {
                         <Checkbox
                           id={`all-permissions-${key}`}
                           data-testid={`all-permissions-${(userDataShow?.testSections?.find((s) => s.id === key)?.value || key).replace(/\s+/g, "-")}`}
-                          labelText={"All Permissions"}
-                          checked={["4", "5", "7", "10"].every(
-                            (num) =>
-                              selectedTestSectionLabUnits[key] &&
-                              selectedTestSectionLabUnits[key].includes(num),
+                          labelText={intl.formatMessage({
+                            id: "unifiedSystemUser.labUnit.allPermissions",
+                          })}
+                          checked={hasEveryLabUnitRole(
+                            selectedTestSectionLabUnits[key],
+                            availableLabUnitRoleIds,
                           )}
                           onChange={() => {
-                            const numbersToAdd = ["4", "5", "7", "10"];
-                            const updatedRoles = selectedTestSectionLabUnits[
-                              key
-                            ]
-                              ? [...selectedTestSectionLabUnits[key]]
-                              : [];
-                            const numbersToRemove = numbersToAdd.filter((num) =>
-                              updatedRoles.includes(num),
-                            );
-                            if (numbersToRemove.length > 0) {
-                              numbersToRemove.forEach((num) => {
-                                const index = updatedRoles.indexOf(num);
-                                if (index !== -1) {
-                                  updatedRoles.splice(index, 1);
-                                }
-                              });
-                            } else {
-                              updatedRoles.push(...numbersToAdd);
-                            }
                             setSelectedTestSectionLabUnits((prev) => ({
                               ...prev,
-                              [key]: updatedRoles,
+                              [key]: toggleEveryLabUnitRole(
+                                prev[key],
+                                availableLabUnitRoleIds,
+                              ),
                             }));
                             setSaveButton(false);
-                            setValidation({ ...validation, selectedLab: true });
+                            setValidation((prev) => ({
+                              ...prev,
+                              selectedLab: true,
+                            }));
                           }}
                         />
                         <FormGroup
@@ -1362,12 +1694,11 @@ function UserAddModify() {
                                 id={`${section.elementID}-${key}`}
                                 value={section.roleId}
                                 labelText={section.roleName}
-                                checked={
-                                  selectedTestSectionLabUnits[key] &&
-                                  selectedTestSectionLabUnits[key].includes(
+                                checked={Boolean(
+                                  selectedTestSectionLabUnits[key]?.includes(
                                     section.roleId,
-                                  )
-                                }
+                                  ),
+                                )}
                                 onChange={() => {
                                   if (
                                     selectedTestSectionLabUnits[key]?.includes(
@@ -1413,12 +1744,50 @@ function UserAddModify() {
                     <Button
                       data-cy="addNewPermission"
                       onClick={addNewSection}
+                      disabled={hasAllLabUnitsRow}
                       type="button"
                     >
                       <FormattedMessage id="systemuserrole.newpermissions" />
                     </Button>
                   </Column>
                 </Grid>
+                <Modal
+                  open={pendingAllLabUnitsKey !== null}
+                  danger
+                  size="sm"
+                  modalHeading={intl.formatMessage({
+                    id: "systemuserrole.allLabUnits.confirm.title",
+                  })}
+                  primaryButtonText={intl.formatMessage({
+                    id: "systemuserrole.allLabUnits.confirm.primary",
+                  })}
+                  secondaryButtonText={intl.formatMessage({
+                    id: "label.button.cancel",
+                  })}
+                  onRequestSubmit={applyAllLabUnits}
+                  onRequestClose={() => setPendingAllLabUnitsKey(null)}
+                  onSecondarySubmit={() => setPendingAllLabUnitsKey(null)}
+                >
+                  <p>
+                    <FormattedMessage id="systemuserrole.allLabUnits.confirm.body" />
+                  </p>
+                  <UnorderedList>
+                    {pendingAllLabUnitsKey !== null &&
+                      scopedGrantsReplacedBy(pendingAllLabUnitsKey).map(
+                        (grant) => (
+                          <ListItem key={grant.id}>
+                            {grant.unit}
+                            {": "}
+                            {grant.roles.length > 0
+                              ? grant.roles.join(", ")
+                              : intl.formatMessage({
+                                  id: "systemuserrole.allLabUnits.confirm.noPermissions",
+                                })}
+                          </ListItem>
+                        ),
+                      )}
+                  </UnorderedList>
+                </Modal>
                 <hr />
                 <br />
                 <Grid fullWidth={true}>

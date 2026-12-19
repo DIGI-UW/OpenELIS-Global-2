@@ -18,4 +18,13 @@ public interface NceTypeService extends BaseObjectService<NceType, Integer> {
     List<NceType> getNceTypesByCategoryId(Integer categoryId);
 
     List<IdValuePair> getActiveTypesAsIdValuePairs();
+
+    /**
+     * The types an existing event may be set to: the active ones, plus the event's
+     * own when it has since been deactivated, so the event still shows and keeps
+     * it.
+     *
+     * @param savedTypeId the event's type, or null
+     */
+    List<IdValuePair> getSelectableTypesAsIdValuePairs(Integer savedTypeId);
 }

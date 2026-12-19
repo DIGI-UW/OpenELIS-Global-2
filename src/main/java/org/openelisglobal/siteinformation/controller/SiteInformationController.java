@@ -5,11 +5,15 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.lang.reflect.InvocationTargetException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.StaleObjectStateException;
+import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.controller.BaseController;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.services.DisplayListService;
@@ -20,16 +24,17 @@ import org.openelisglobal.common.util.URLUtil;
 import org.openelisglobal.common.validator.BaseErrors;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
-import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.siteinformation.form.SiteInformationForm;
 import org.openelisglobal.siteinformation.service.SiteInformationDomainService;
+import org.openelisglobal.siteinformation.service.SiteInformationInstructions;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.validator.SiteInformationFormValidator;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.siteinformation.valueholder.SiteInformationDomain;
+import org.openelisglobal.validation.constraintvalidator.NameValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindingResult;
@@ -74,6 +79,18 @@ public class SiteInformationController extends BaseController {
     }
 
     private static final String ACCESSION_NUMBER_PREFIX = "Accession number prefix";
+
+    /**
+     * The title of the list each setting page belongs to, by the page's form
+     * action. Only Site Information and Result Configuration titled their setting
+     * pages; every other setting page showed the site's name.
+     */
+    private static final Map<String, String> LIST_TITLE_KEYS = Map.of("NonConformityConfiguration",
+            "nonConformityConfiguration.browse.title", "WorkplanConfiguration", "workplanConfiguration.browse.title",
+            "PrintedReportsConfiguration", "printedReportsConfiguration.browse.title", "SampleEntryConfig",
+            "sample.entry.browse.title", "MenuStatementConfig", "MenuStatementConfig.browse.title",
+            "PatientConfiguration", "patientEntryConfiguration.browse.title", "ValidationConfiguration",
+            "validationconfiguration.browse.title");
     private SiteInformationDomain SITE_IDENTITY_DOMAIN;
     private SiteInformationDomain RESULT_CONFIG_DOMAIN;
 
@@ -103,6 +120,7 @@ public class SiteInformationController extends BaseController {
         // not checked at this stage)
         SiteInformationForm newForm = resetSessionFormToType(oldForm, SiteInformationForm.class);
         setupFormForRequest(newForm, request);
+        addFlashMsgsToRequest(request);
 
         String id = request.getParameter(ID);
 
@@ -153,6 +171,8 @@ public class SiteInformationController extends BaseController {
             } else {
                 request.setAttribute("key", "resultConfiguration.edit.title");
             }
+        } else {
+            request.setAttribute("key", LIST_TITLE_KEYS.get(newForm.getFormAction()));
         }
 
         return findForward(FWD_SUCCESS, newForm);
@@ -210,12 +230,7 @@ public class SiteInformationController extends BaseController {
     }
 
     private String getInstruction(SiteInformation siteInformation) {
-        String instruction = MessageUtil.getMessage(siteInformation.getInstructionKey());
-        if (GenericValidator.isBlankOrNull(instruction)) {
-            instruction = MessageUtil.getMessage(siteInformation.getDescriptionKey());
-        }
-
-        return GenericValidator.isBlankOrNull(instruction) ? siteInformation.getDescription() : instruction;
+        return SiteInformationInstructions.describe(siteInformation);
     }
 
     private void setLocalizationValues(SiteInformationForm form, SiteInformation siteInformation) {
@@ -240,6 +255,7 @@ public class SiteInformationController extends BaseController {
         formValidator.validate(form, result);
         if (result.hasErrors()) {
             saveErrors(result);
+            redirectAttributes.addFlashAttribute(Constants.REQUEST_ERRORS, result);
             return findForward(FWD_FAIL_INSERT, form);
         }
         String forward;
@@ -267,6 +283,9 @@ public class SiteInformationController extends BaseController {
             redirectAttributes.addFlashAttribute(FWD_SUCCESS, true);
             // signal to remove form from session
             status.setComplete();
+        } else if (FWD_FAIL_INSERT.equals(forward)) {
+            redirectAttributes.addFlashAttribute(Constants.REQUEST_ERRORS,
+                    request.getAttribute(Constants.REQUEST_ERRORS));
         }
         return findForward(forward, form);
     }
@@ -279,7 +298,7 @@ public class SiteInformationController extends BaseController {
         if (localizationService.languageChanged(localization, newLocalization)) {
             Errors errors;
             for (Locale locale : newLocalization.getAllActiveLocales()) {
-                localization.setLocalizedValue(locale, newLocalization.getLocalizedValue(locale));
+                localization.setLocalizedValue(locale.getLanguage(), newLocalization.getLocalizedValue(locale));
             }
             try {
                 localizationService.update(localization);
@@ -356,6 +375,14 @@ public class SiteInformationController extends BaseController {
     private boolean isValid(HttpServletRequest request, String name, String value, Errors errors) {
         if (GenericValidator.isBlankOrNull(name)) {
             errors.reject("error.SiteInformation.name.required");
+            saveErrors(errors);
+
+            return false;
+        }
+
+        if (NameValidator.isCharacterListSetting(name) && !NameValidator.isReadableCharacterList(value)) {
+            errors.reject("error.SiteInformation.charset.unreadable", new Object[] { value == null ? "" : value },
+                    "error.SiteInformation.charset.unreadable");
             saveErrors(errors);
 
             return false;
@@ -478,8 +505,7 @@ public class SiteInformationController extends BaseController {
             String url = pathNoSuffix + "Menu";
             return "redirect:" + url;
         } else if (FWD_FAIL_INSERT.equals(forward)) {
-            String url = pathNoSuffix;
-            return "redirect:" + url;
+            return "redirect:" + pathNoSuffix + settingQuery();
         } else if (FWD_CANCEL.equals(forward)) {
             String prefix = "Cancel";
             String url = pathNoSuffix.substring(pathNoSuffix.indexOf(prefix) + prefix.length()) + "Menu";
@@ -487,6 +513,16 @@ public class SiteInformationController extends BaseController {
         } else {
             return "PageNotFound";
         }
+    }
+
+    /**
+     * The query that reopens the setting a refused save was for. The refusal used
+     * to redirect to the page with no setting, so the admin saw an empty form and
+     * not the reason, which the redirect now carries as a flash attribute.
+     */
+    private String settingQuery() {
+        String id = request.getParameter(ID);
+        return GenericValidator.isBlankOrNull(id) ? "" : "?" + ID + "=" + URLEncoder.encode(id, StandardCharsets.UTF_8);
     }
 
     @Override

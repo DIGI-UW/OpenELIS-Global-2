@@ -11,6 +11,7 @@ import {
   Layer,
   Link as CarbonLink,
   Loading,
+  MultiSelect,
   Pagination,
   ProgressIndicator,
   ProgressStep,
@@ -32,6 +33,7 @@ import { useIntl } from "react-intl";
 import { Link as RouterLink, useHistory, useLocation } from "react-router-dom";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import MicrobiologySurveillanceFilters from "./MicrobiologySurveillanceFilters";
+import OfflineNotice, { useOnline } from "./OfflineNotice";
 import * as defaultService from "./WhonetService";
 import {
   buildWhonetSearch,
@@ -41,6 +43,7 @@ import {
   toWhonetRequest,
 } from "./WhonetRoutes";
 import "./WhonetExport.scss";
+import { labNow } from "../utils/labClock";
 
 const formatRequestError = (intl, error) => {
   if (error?.code === "MICROBIOLOGY_REFERENCE_INVALID") {
@@ -58,6 +61,7 @@ const formatRequestError = (intl, error) => {
 };
 
 const mappingRepairMessage = {
+  "patient-origins": "microbiology.whonet.mapping.fixOrigin",
   organisms: "microbiology.whonet.mapping.fixOrganism",
   antibiotics: "microbiology.whonet.mapping.fixAntibiotic",
   "specimen-types": "microbiology.whonet.mapping.fixSpecimen",
@@ -72,6 +76,7 @@ const emptyFilterOptions = {
 
 const WhonetExport = ({ service = defaultService, now }) => {
   const intl = useIntl();
+  const online = useOnline();
   const history = useHistory();
   const location = useLocation();
   const [preview, setPreview] = useState(null);
@@ -82,7 +87,7 @@ const WhonetExport = ({ service = defaultService, now }) => {
   const [filterOptionsError, setFilterOptionsError] = useState("");
   const [filterOptions, setFilterOptions] = useState(emptyFilterOptions);
   const [filterOptionsLoading, setFilterOptionsLoading] = useState(false);
-  const referenceNow = useMemo(() => now || new Date(), [now]);
+  const referenceNow = useMemo(() => now || labNow(), [now]);
 
   const state = useMemo(
     () => parseWhonetSearch(location.search, referenceNow),
@@ -141,7 +146,14 @@ const WhonetExport = ({ service = defaultService, now }) => {
     return () => {
       active = false;
     };
-  }, [intl, invalidPeriod, request.from, request.to, service]);
+  }, [
+    intl,
+    invalidPeriod,
+    request.from,
+    request.to,
+    request.includeEnvironmentalIsolates,
+    service,
+  ]);
 
   useEffect(() => {
     if (state.step !== "preview") {
@@ -307,7 +319,7 @@ const WhonetExport = ({ service = defaultService, now }) => {
     : [];
 
   return (
-    <main className="whonet-export" data-testid="whonet-export">
+    <div className="whonet-export" data-testid="whonet-export">
       <PageBreadCrumb
         breadcrumbs={[
           { label: "home.label", link: "/Dashboard" },
@@ -652,16 +664,35 @@ const WhonetExport = ({ service = defaultService, now }) => {
                 }
               />
               <Checkbox
-                id="whonet-include-unspecified"
+                id="whonet-include-environmental"
                 aria-label={intl.formatMessage({
-                  id: "microbiology.whonet.culturePurpose.includeUnspecified",
+                  id: "microbiology.whonet.includeEnvironmental",
                 })}
                 labelText={intl.formatMessage({
-                  id: "microbiology.whonet.culturePurpose.includeUnspecified",
+                  id: "microbiology.whonet.includeEnvironmental",
                 })}
-                checked={state.includeUnspecified}
+                checked={state.includeEnvironmentalIsolates}
                 onChange={(_, { checked }) =>
-                  updateConfiguration({ includeUnspecified: checked })
+                  updateConfiguration({ includeEnvironmentalIsolates: checked })
+                }
+              />
+              <MultiSelect
+                id="whonet-survey-programs"
+                titleText={intl.formatMessage({
+                  id: "microbiology.whonet.surveyPrograms",
+                })}
+                label={intl.formatMessage({
+                  id: "microbiology.whonet.selectSurveyPrograms",
+                })}
+                items={filterOptions.surveyPrograms || []}
+                itemToString={(item) => item?.label || ""}
+                selectedItems={(filterOptions.surveyPrograms || []).filter(
+                  (item) => state.surveyProgramIds.includes(item.id),
+                )}
+                onChange={({ selectedItems }) =>
+                  updateConfiguration({
+                    surveyProgramIds: selectedItems.map((item) => item.id),
+                  })
                 }
               />
             </fieldset>
@@ -723,7 +754,7 @@ const WhonetExport = ({ service = defaultService, now }) => {
                 </div>
                 <Button
                   renderIcon={Download}
-                  disabled={!preview.canGenerate || generating}
+                  disabled={!preview.canGenerate || generating || !online}
                   onClick={generate}
                 >
                   {intl.formatMessage({
@@ -731,6 +762,7 @@ const WhonetExport = ({ service = defaultService, now }) => {
                   })}
                 </Button>
               </div>
+              <OfflineNotice />
 
               <div className="whonet-export__metrics">
                 {metrics.map(([key, value, label]) => (
@@ -851,7 +883,7 @@ const WhonetExport = ({ service = defaultService, now }) => {
           )}
         </Column>
       </Grid>
-    </main>
+    </div>
   );
 };
 

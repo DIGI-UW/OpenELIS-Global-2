@@ -34,10 +34,12 @@ import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
+import org.openelisglobal.dataexchange.order.ElectronicOrderRequests;
 import org.openelisglobal.dataexchange.order.ElectronicOrderSortOrderCategoryConvertor;
 import org.openelisglobal.dataexchange.order.form.ElectronicOrderViewForm;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderDisplayItem;
+import org.openelisglobal.dataexchange.service.order.ElectronicOrderLabUnitScope;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.util.OrganizationTypeList;
@@ -73,6 +75,8 @@ public class StudyElectronicOrdersController extends BaseController {
     @Autowired
     private ElectronicOrderService electronicOrderService;
     @Autowired
+    private ElectronicOrderLabUnitScope electronicOrderLabUnitScope;
+    @Autowired
     private PatientService patientService;
     @Autowired
     private TestService testService;
@@ -91,6 +95,7 @@ public class StudyElectronicOrdersController extends BaseController {
 
     @Value("${org.openelisglobal.fhir.subscriber}")
     private String defaultRemoteServer;
+    ElectronicOrderRequests orderRequests = new ElectronicOrderRequests();
 
     @InitBinder
     public void initBinder(final WebDataBinder webdataBinder) {
@@ -178,7 +183,8 @@ public class StudyElectronicOrdersController extends BaseController {
             List<ElectronicOrder> electronicOrders;
             List<ElectronicOrderDisplayItem> eOrderDisplayItems;
 
-            electronicOrders = electronicOrderService.searchForElectronicOrders(form);
+            electronicOrders = electronicOrderLabUnitScope.restrictToUserLabUnits(
+                    electronicOrderService.searchForElectronicOrders(form), getSysUserId(request));
             eOrderDisplayItems = convertToDisplayItem(electronicOrders, form.getUseAllInfo());
             form.setSearchFinished(true);
             form.seteOrders(eOrderDisplayItems);
@@ -239,15 +245,19 @@ public class StudyElectronicOrdersController extends BaseController {
             }
             IGenericClient fhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
 
-            ServiceRequest serviceRequest = fhirClient.read().resource(ServiceRequest.class)
-                    .withId(electronicOrder.getExternalId()).execute();
+            ServiceRequest serviceRequest = orderRequests
+                    .find(fhirClient, electronicOrder.getExternalId(), electronicOrder)
+                    .map(ElectronicOrderRequests.Found::request).orElseThrow(() -> new ResourceNotFoundException(
+                            "ServiceRequest for order " + electronicOrder.getExternalId()));
             if (serviceRequest.getRequisition() != null) {
                 displayItem.setReferringLabNumber(serviceRequest.getRequisition().getValue());
             }
-            org.hl7.fhir.r4.model.Patient fhirPatient = fhirClient.read() //
-                    .resource(org.hl7.fhir.r4.model.Patient.class) //
-                    .withId(serviceRequest.getSubject().getReferenceElement().getIdPart()) //
-                    .execute();
+            org.hl7.fhir.r4.model.Patient fhirPatient = FhirUtil.refersToPatient(serviceRequest.getSubject())
+                    ? fhirClient.read() //
+                            .resource(org.hl7.fhir.r4.model.Patient.class) //
+                            .withId(serviceRequest.getSubject().getReferenceElement().getIdPart()) //
+                            .execute()
+                    : null;
             if (fhirPatient != null) {
                 for (Identifier identifier : fhirPatient.getIdentifier()) {
                     // get patient UPID

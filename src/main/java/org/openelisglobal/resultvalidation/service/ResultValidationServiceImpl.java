@@ -21,12 +21,14 @@ import org.openelisglobal.result.valueholder.QcEvaluation;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.dao.ValidationQcAcknowledgmentDAO;
+import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.resultvalidation.exception.QcAcknowledgmentRequiredException;
 import org.openelisglobal.resultvalidation.valueholder.ValidationQcAcknowledgment;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,11 +42,19 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     private TestNotificationService testNotificationService;
 
     @Autowired
+    private ResultSelfValidationPolicy selfValidationPolicy;
+
+    @Autowired
     private ValidationQcAcknowledgmentDAO qcAcknowledgmentDAO;
     @Autowired
     private AuditTrailService auditTrailService;
+    @org.springframework.context.annotation.Lazy
+    @Autowired
+    private org.openelisglobal.resultrun.service.RunQcService runQcService;
     @Autowired
     private org.openelisglobal.qc.dao.SampleItemQcProfileDAO sampleItemQcProfileDAO;
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
 
     public ResultValidationServiceImpl(AnalysisService analysisService, ResultService resultService,
             NoteService noteService, SampleService sampleService, TestNotificationService testNotificationService) {
@@ -61,6 +71,20 @@ public class ResultValidationServiceImpl implements ResultValidationService {
             ArrayList<Result> resultUpdateList, List<AnalysisItem> resultItemList, ArrayList<Sample> sampleUpdateList,
             ArrayList<Note> noteUpdateList, IResultSaveService resultSaveService, List<IResultUpdate> updaters,
             String sysUserId) {
+        java.util.Set<String> checked = new java.util.HashSet<>();
+        for (Analysis analysis : analysisUpdateList) {
+            selfValidationPolicy.requireCaseWriteAccess(analysis, sysUserId,
+                    org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
+            checked.add(analysis.getId());
+            if (getFinalizedStatusId().equals(analysis.getStatusId()))
+                selfValidationPolicy.requireAnotherValidator(analysis, sysUserId);
+        }
+        for (Result result : java.util.stream.Stream.concat(resultUpdateList.stream(), deletableList.stream())
+                .toList()) {
+            if (result.getAnalysis() != null && checked.add(result.getAnalysis().getId()))
+                selfValidationPolicy.requireCaseWriteAccess(result.getAnalysis(), sysUserId,
+                        org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
+        }
         ResultSaveService.removeDeletedResultsInTransaction(deletableList, sysUserId);
 
         // S-08 FR-04 release gate: refuse to release any analysis in this batch if its
@@ -72,11 +96,16 @@ public class ResultValidationServiceImpl implements ResultValidationService {
         // they aren't mistaken for released patient results, but lets the sample roll
         // up
         // to "Finished" via the existing finished-status check below.
-        transitionQcAnalysesInBatch(analysisUpdateList, sysUserId);
+        java.util.Map<String, Analysis> storedQcStates = transitionQcAnalysesInBatch(analysisUpdateList, sysUserId);
 
         // update analysis
         for (Analysis analysis : analysisUpdateList) {
-            analysisService.update(analysis);
+            Analysis storedQcState = storedQcStates.get(analysis.getId());
+            if (storedQcState != null) {
+                analysisService.updateAgainst(analysis, storedQcState);
+            } else {
+                analysisService.update(analysis);
+            }
         }
 
         for (Result resultUpdate : resultUpdateList) {
@@ -98,6 +127,9 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 }
             }
         }
+
+        runQcService.parentResultsSaved(resultUpdateList.stream().map(Result::getAnalysis)
+                .filter(java.util.Objects::nonNull).map(Analysis::getId).toList(), sysUserId);
 
         checkIfSamplesFinished(resultItemList, sampleUpdateList);
 
@@ -122,6 +154,8 @@ public class ResultValidationServiceImpl implements ResultValidationService {
         for (IResultUpdate updater : updaters) {
             updater.transactionalUpdate(resultSaveService);
         }
+
+        eventPublisher.publishEvent(ResultsValidatedEvent.finalized(analysisUpdateList));
     }
 
     private boolean isResultAnalysisFinalized(Result result, List<Analysis> analysisUpdateList) {
@@ -178,11 +212,19 @@ public class ResultValidationServiceImpl implements ResultValidationService {
      * Transitions QC analyses (BLANK / DUPLICATE / CONTROL) on any sample whose
      * client analyses are being released to Finalized status, so the sample as a
      * whole can roll up to "Finished". {@code released_date} is intentionally left
-     * null — QC results aren't released to patients.
+     * null — QC results aren't released to patients. A cancelled QC analysis stays
+     * cancelled.
+     *
+     * @return each transitioned analysis as stored before the transition, by id, so
+     *         its update is audited against the status it left: the analysis is
+     *         changed in place in this session, where the audit's own re-read would
+     *         return the changed instance
      */
-    private void transitionQcAnalysesInBatch(List<Analysis> analysisUpdateList, String sysUserId) {
+    private java.util.Map<String, Analysis> transitionQcAnalysesInBatch(List<Analysis> analysisUpdateList,
+            String sysUserId) {
+        java.util.Map<String, Analysis> storedStates = new java.util.HashMap<>();
         if (analysisUpdateList == null || analysisUpdateList.isEmpty()) {
-            return;
+            return storedStates;
         }
         String finalizedStatusId = getFinalizedStatusId();
         java.util.Set<String> samplesBeingReleased = new java.util.HashSet<>();
@@ -193,9 +235,10 @@ public class ResultValidationServiceImpl implements ResultValidationService {
             }
         }
         if (samplesBeingReleased.isEmpty()) {
-            return;
+            return storedStates;
         }
 
+        String canceledStatusId = SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
         java.util.Set<String> alreadyInUpdateList = new java.util.HashSet<>();
         for (Analysis a : analysisUpdateList) {
             alreadyInUpdateList.add(a.getId());
@@ -213,7 +256,7 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 if (alreadyInUpdateList.contains(sibling.getId())) {
                     continue;
                 }
-                if (finalizedStatusId.equals(sibling.getStatusId())) {
+                if (finalizedStatusId.equals(sibling.getStatusId()) || canceledStatusId.equals(sibling.getStatusId())) {
                     continue;
                 }
                 Integer sampleItemIdInt;
@@ -225,6 +268,7 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 if (sampleItemQcProfileDAO.findBySampleItemId(sampleItemIdInt).isEmpty()) {
                     continue;
                 }
+                storedStates.put(sibling.getId(), analysisService.getStoredCopy(sibling.getId()));
                 sibling.setStatusId(finalizedStatusId);
                 sibling.setSysUserId(sysUserId);
                 // released_date intentionally left null — these are QC results, not
@@ -232,6 +276,7 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 analysisUpdateList.add(sibling);
             }
         }
+        return storedStates;
     }
 
     /**

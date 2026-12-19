@@ -15,14 +15,13 @@ package org.openelisglobal.reports.action.implementation;
 
 import jakarta.annotation.PostConstruct;
 import java.sql.Date;
-import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IllegalFormatException;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +35,7 @@ import org.openelisglobal.address.valueholder.AddressPart;
 import org.openelisglobal.address.valueholder.PersonAddress;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
@@ -47,13 +47,14 @@ import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.TableIdService;
-import org.openelisglobal.common.services.TestIdentityService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
@@ -73,14 +74,21 @@ import org.openelisglobal.provider.valueholder.Provider;
 import org.openelisglobal.referral.service.ReferralReasonService;
 import org.openelisglobal.referral.service.ReferralResultService;
 import org.openelisglobal.referral.service.ReferralService;
+import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralResult;
 import org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPatientData;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportComponentLine;
 import org.openelisglobal.reports.form.ReportForm;
 import org.openelisglobal.reports.form.ReportForm.DateType;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
+import org.openelisglobal.resultlimit.valueholder.ResultLimitSelection;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.util.AccessionNumberUtil;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -99,11 +107,9 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.openelisglobal.unitofmeasure.service.UnitOfMeasureService;
 import org.openelisglobal.unitofmeasure.valueholder.UnitOfMeasure;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 public abstract class PatientReport extends Report {
-
-    // not threadSafe, use this classes formatTwoDecimals method when using this
-    private static final DecimalFormat twoDecimalFormat = new DecimalFormat("#.##");
 
     private static String ADDRESS_DEPT_ID;
     private static String ADDRESS_COMMUNE_ID;
@@ -129,6 +135,7 @@ public abstract class PatientReport extends Report {
     protected SampleOrganizationService sampleOrganizationService = SpringContext
             .getBean(SampleOrganizationService.class);
     protected UserService userService = SpringContext.getBean(UserService.class);;
+    private Set<String> reportUserTestIds;
     private List<String> handledOrders;
     private List<Analysis> updatedAnalysis = new ArrayList<>();
 
@@ -152,6 +159,11 @@ public abstract class PatientReport extends Report {
     protected String completionDate;
     protected Sample currentSample;
     protected Patient currentPatient;
+    /**
+     * The no-patient decision of the current sample when it has no patient: an
+     * order taken without one on purpose (OGC-1239). Null otherwise.
+     */
+    protected SampleOrderOverride currentNoPatientDecision;
     protected Boolean onlyResultsForReportBySite = false;
 
     protected static final NoteType[] FILTER = { NoteType.EXTERNAL, NoteType.REJECTION_REASON,
@@ -191,16 +203,103 @@ public abstract class PatientReport extends Report {
         return true;
     }
 
+    /**
+     * The analyses of one sample that the report's reader may see, keeping only
+     * tests in their Reports lab units.
+     *
+     * <p>
+     * The set of allowed tests is resolved once per report rather than once per
+     * sample: resolving it re-reads every test in the reader's lab units, so a
+     * patient with hundreds of samples read the whole catalogue hundreds of times
+     * and the report took minutes, long past the point where the browser gives up.
+     * A report instance serves a single request, so the set cannot go stale within
+     * one run.
+     */
+    protected Set<String> reportedMicroCases = new HashSet<>();
+
+    protected List<Analysis> includeIssuedMicrobiologyAnalyses(List<Analysis> analyses) {
+        var combined = new ArrayList<>(analyses);
+        for (var anchor : microbiologyReports().issuedAnalysesForSample(currentSample.getId()))
+            if (combined.stream().noneMatch(a -> a.getId().equals(anchor.getId())))
+                combined.add(anchor);
+        return combined;
+    }
+
+    protected org.openelisglobal.microbiology.service.MicroPatientReportService microbiologyReports() {
+        return SpringContext.getBean(org.openelisglobal.microbiology.service.MicroPatientReportService.class);
+    }
+
+    protected ClinicalPatientData buildMicrobiologyPatientData(
+            org.openelisglobal.microbiology.form.MicroPatientReportForm report, boolean hasParentResult) {
+        String key = convertToAlphaNumericDisplay(currentSample);
+        Boolean completeBefore = sampleCompleteMap.get(key);
+        ClinicalPatientData data = buildClinicalPatientData(hasParentResult);
+        sampleCompleteMap.put(key, Boolean.TRUE.equals(completeBefore) && !"PRELIMINARY".equals(report.releaseType));
+        data.setMicrobiologyRows(org.openelisglobal.microbiology.service.MicroPatientReportRows.of(report));
+        data.setTestSection(report.labUnitName);
+        data.setSectionSortOrder(SpringContext.getBean(org.openelisglobal.test.service.TestSectionService.class)
+                .get(report.labUnitId).getSortOrderInt());
+        data.setPanel(null);
+        data.setPanelName(null);
+        data.setParentResult(null);
+        data.setNote(null);
+        return data;
+    }
+
+    protected List<Analysis> filterAnalysesForReportUser(List<Analysis> analyses) {
+        if (analyses == null) {
+            return new ArrayList<>();
+        }
+        if (reportUserTestIds == null) {
+            reportUserTestIds = userService.getTestIdsInUserLabUnits(systemUserId, Constants.ROLE_REPORTS);
+        }
+        List<Analysis> allowed = new ArrayList<>(analyses.size());
+        var microReports = SpringContext
+                .getBean(org.openelisglobal.microbiology.service.MicroPatientReportService.class);
+        for (Analysis analysis : analyses) {
+            Boolean caseAccess = microReports.mayReportAnalysis(analysis.getId(), systemUserId);
+            if (caseAccess != null ? caseAccess
+                    : analysis.getTest() != null && reportUserTestIds.contains(analysis.getTest().getId())) {
+                allowed.add(analysis);
+            }
+        }
+        return allowed;
+    }
+
     protected String convertToAlphaNumericDisplay(Sample currentSample) {
-        String displayAccesionNumber = "";
+        String accessionNumber = sampleService.getAccessionNumber(currentSample);
         if (AccessionFormat.ALPHANUM.toString()
                 .equals(ConfigurationProperties.getInstance().getPropertyValue(Property.AccessionFormat))) {
-            displayAccesionNumber = AlphanumAccessionValidator
-                    .convertAlphaNumLabNumForDisplay(sampleService.getAccessionNumber(currentSample).split("-")[0]);
-        } else {
-            displayAccesionNumber = sampleService.getAccessionNumber(currentSample).split("-")[0];
+            return AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(accessionNumber);
         }
-        return displayAccesionNumber;
+        return accessionNumber;
+    }
+
+    /**
+     * A referred test's row takes the order's details from the row of the test it
+     * was referred from: patient, site, dates and the order's own identifiers.
+     */
+    protected void copyParentData(ClinicalPatientData data, ClinicalPatientData parentData) {
+        data.setContactInfo(parentData.getContactInfo());
+        data.setSiteInfo(parentData.getSiteInfo());
+        data.setReceivedDate(parentData.getReceivedDate());
+        data.setDob(parentData.getDob());
+        data.setAge(parentData.getAge());
+        data.setGender(parentData.getGender());
+        data.setNationalId(parentData.getNationalId());
+        data.setPatientName(parentData.getPatientName());
+        data.setFirstName(parentData.getFirstName());
+        data.setLastName(parentData.getLastName());
+        data.setDept(parentData.getDept());
+        data.setCommune(parentData.getCommune());
+        data.setStNumber(parentData.getStNumber());
+        data.setSubjectNumber(parentData.getSubjectNumber());
+        data.setBillingNumber(parentData.getBillingNumber());
+        data.setLabOrderType(parentData.getLabOrderType());
+        data.setOrderDate(parentData.getOrderDate());
+        data.setContactTracingIndexName(parentData.getContactTracingIndexName());
+        data.setContactTracingIndexRecordNumber(parentData.getContactTracingIndexRecordNumber());
+        data.setAccessionNumber(parentData.getAccessionNumber());
     }
 
     public void setRequestParameters(ReportForm form) {
@@ -279,7 +378,8 @@ public abstract class PatientReport extends Report {
                 sampleCompleteMap.put(convertToAlphaNumericDisplay(sample), Boolean.TRUE);
                 findCompletionDate();
                 findPatientFromSample();
-                if (currentPatient == null) {
+                findNoPatientDecision();
+                if (!hasSubject()) {
                     continue;
                 }
                 findContactInfo();
@@ -290,6 +390,9 @@ public abstract class PatientReport extends Report {
                 add1LineErrorMessage("report.error.message.noPrintableItems");
             } else {
                 postSampleBuild();
+                // OGC-686: after the last report item, so the test set is complete.
+                // Not in postSampleBuild — that is abstract in five subclasses.
+                addAccreditationParameters();
             }
         }
 
@@ -328,7 +431,10 @@ public abstract class PatientReport extends Report {
             Set<String> analysisStatusIds = new HashSet<>();
             analysisStatusIds.add(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
             sampleList = sampleList.stream().filter(
-                    e -> (analysisService.getAnalysesBySampleIdAndStatusId(e.getId(), analysisStatusIds).size() > 0))
+                    e -> (analysisService.getAnalysesBySampleIdAndStatusId(e.getId(), analysisStatusIds).size() > 0
+                            || !SpringContext
+                                    .getBean(org.openelisglobal.microbiology.service.MicroPatientReportService.class)
+                                    .issuedAnalysesForSample(e.getId()).isEmpty()))
                     .collect(Collectors.toList());
         }
 
@@ -345,13 +451,18 @@ public abstract class PatientReport extends Report {
         completionDate = date == null ? null : DateUtil.convertSqlDateToStringDate(date);
     }
 
+    /**
+     * The current order's patient department and commune. They are cleared first,
+     * so an order with no patient, printed after one with a patient in the same
+     * run, does not carry that patient's address (OGC-1239 review).
+     */
     private void findPatientInfo() {
+        patientDept = "";
+        patientCommune = "";
         if (patientService.getPerson(currentPatient) == null) {
             return;
         }
 
-        patientDept = "";
-        patientCommune = "";
         if (ADDRESS_DEPT_ID != null) {
             PersonAddress deptAddress = addressService
                     .getByPersonIdAndPartId(patientService.getPerson(currentPatient).getId(), ADDRESS_DEPT_ID);
@@ -448,10 +559,8 @@ public abstract class PatientReport extends Report {
         }
 
         if (lowerNumber.length() != upperNumber.length()
-                || AccessionNumberUtil.correctFormat(lowerNumber,
-                        false) != IAccessionNumberValidator.ValidationResults.SUCCESS
-                || AccessionNumberUtil.correctFormat(lowerNumber,
-                        false) != IAccessionNumberValidator.ValidationResults.SUCCESS) {
+                || !(isInCurrentFormat(lowerNumber) && isInCurrentFormat(upperNumber)
+                        || isRecordedLabNumber(lowerNumber) && isRecordedLabNumber(upperNumber))) {
             add1LineErrorMessage("report.error.message.accession.not.valid");
             return false;
         }
@@ -463,6 +572,19 @@ public abstract class PatientReport extends Report {
         }
 
         return true;
+    }
+
+    private boolean isInCurrentFormat(String labNumber) {
+        return AccessionNumberUtil.correctFormat(labNumber,
+                false) == IAccessionNumberValidator.ValidationResults.SUCCESS;
+    }
+
+    /**
+     * Orders keep the lab number they were given, so a number in a format the site
+     * no longer uses is still a valid search when an order holds it.
+     */
+    private boolean isRecordedLabNumber(String labNumber) {
+        return sampleService.getSampleByAccessionNumber(labNumber) != null;
     }
 
     private List<Sample> findReportSamples(String lowerNumber, String upperNumber) {
@@ -550,7 +672,58 @@ public abstract class PatientReport extends Report {
         return identity;
     }
 
+    /**
+     * Looks up the no-patient decision of the current sample when it has no
+     * patient, so an order taken without one prints instead of being skipped.
+     */
+    protected void findNoPatientDecision() {
+        currentNoPatientDecision = currentPatient != null || currentSample == null ? null
+                : SpringContext.getBean(SampleOrderOverrideService.class)
+                        .findBySampleIdAndType(Long.valueOf(currentSample.getId()), OverrideType.NO_PATIENT)
+                        .orElse(null);
+    }
+
+    /**
+     * Whether the current sample is reported: it has a patient, or it was taken
+     * without one on purpose. Any other sample without a patient (an environmental
+     * one) has no patient report.
+     */
+    protected boolean hasSubject() {
+        return currentPatient != null || currentNoPatientDecision != null;
+    }
+
+    /**
+     * The screens' labels in the reader's language, for what the report prints as
+     * the screens show it: every language the interface ships, and a site's
+     * reworded labels.
+     */
+    private static UiMessages screenLabels() {
+        return UiMessages.cached(LocaleContextHolder.getLocale());
+    }
+
+    /**
+     * What stands in for the patient's name on an order taken without one, in the
+     * words of the tag the order screens show: "No patient (EQA)" for an EQA panel,
+     * otherwise "No patient" with the reason the user recorded. A decision saved
+     * without a reason stores its code as the reason, which is not printed as if
+     * typed.
+     */
+    static String noPatientName(SampleOrderOverride decision, UiMessages labels) {
+        if (decision.getReasonCode() == OverrideReasonCode.EQA) {
+            return labels.get("order.noPatient.badge.eqa");
+        }
+        String reason = decision.getReason() == null ? "" : decision.getReason().trim();
+        boolean typed = !reason.isEmpty()
+                && (decision.getReasonCode() == null || !reason.equals(decision.getReasonCode().name()));
+        String label = labels.get("order.noPatient.badge");
+        return typed ? label + ": " + reason : label;
+    }
+
     protected void setPatientName(ClinicalPatientData data) {
+        if (currentPatient == null && currentNoPatientDecision != null) {
+            data.setPatientName(noPatientName(currentNoPatientDecision, screenLabels()));
+            return;
+        }
         data.setPatientName(patientService.getLastFirstName(currentPatient));
         data.setFirstName(patientService.getFirstName(currentPatient));
         data.setLastName(patientService.getLastName(currentPatient));
@@ -560,8 +733,13 @@ public abstract class PatientReport extends Report {
         List<Result> resultList = analysisService.getResults(currentAnalysis);
 
         Test test = analysisService.getTest(currentAnalysis);
+        // OGC-686: the one place every printed analysis of this family passes
+        // through with its test in hand. The recorder filters to claimable statuses
+        // itself.
+        recordAccreditationCandidate(currentAnalysis, test);
         NoteService noteService = SpringContext.getBean(NoteService.class);
-        String note = noteService.getNotesAsString(currentAnalysis, true, true, "<br/>", FILTER, true);
+        String note = withRangeNotAppliedNote(
+                noteService.getNotesAsString(currentAnalysis, true, true, "<br/>", FILTER, true), resultList);
         if (note != null) {
             data.setNote(note);
         }
@@ -573,7 +751,7 @@ public abstract class PatientReport extends Report {
         if (SpringContext.getBean(IStatusService.class).matches(analysisService.getStatusId(currentAnalysis),
                 AnalysisStatus.Canceled)) {
             data.setResult(MessageUtil.getMessage("report.test.status.canceled"));
-        } else if (currentAnalysis.isReferredOut()) {
+        } else if (currentAnalysis.isReferredOut() && !reportsReferredTestFromItsOwnResults(test)) {
             setReferredOutResult(data);
             return;
             /*
@@ -593,7 +771,14 @@ public abstract class PatientReport extends Report {
             if (sampleCompleteMap != null) {
                 sampleCompleteMap.put(convertToAlphaNumericDisplay(currentSample), Boolean.FALSE);
             }
-            setEmptyResult(data);
+            List<TestResultComponent> activeComponents = SpringContext.getBean(TestResultComponentService.class)
+                    .getActiveComponentsByTestId(test.getId());
+            if (activeComponents.size() > 1 && SpringContext.getBean(IStatusService.class)
+                    .matches(analysisService.getStatusId(currentAnalysis), AnalysisStatus.TechnicalAcceptance)) {
+                buildMultiComponentRow(resultList, activeComponents, data, true);
+            } else {
+                setEmptyResult(data);
+            }
         } else {
             if (resultList.isEmpty()) {
                 setEmptyResult(data);
@@ -601,12 +786,12 @@ public abstract class PatientReport extends Report {
                 boolean perComponent = setAppropriateResults(resultList, data);
                 Result result = resultList.get(0);
                 setCorrectedStatus(result, data);
+                data.setFinishDate(analysisService.getCompletedDateForDisplay(currentAnalysis));
                 if (!perComponent) {
                     setNormalRange(data, test, result);
+                    data.setResult(getAugmentedResult(data, result));
+                    data.setAlerts(getResultFlag(result, null, data));
                 }
-                data.setResult(getAugmentedResult(data, result));
-                data.setFinishDate(analysisService.getCompletedDateForDisplay(currentAnalysis));
-                data.setAlerts(getResultFlag(result, null, data));
             }
         }
 
@@ -616,6 +801,35 @@ public abstract class PatientReport extends Report {
 
     protected void setReferredOutResult(ClinicalPatientData data) {
         data.setResult(MessageUtil.getMessage("report.test.status.inProgress"));
+    }
+
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return false;
+    }
+
+    protected static boolean hasSeveralComponents(Test test) {
+        return SpringContext.getBean(TestResultComponentService.class).getActiveComponentsByTestId(test.getId())
+                .size() > 1;
+    }
+
+    /**
+     * A result that came back from a reference laboratory prints on the patient
+     * report like any other, so the clinician has the value, but the report has to
+     * say who produced it. Returns the row's note with that attribution appended.
+     */
+    protected String noteWithReferralAttribution(String note, Referral referral) {
+        if (referral == null || referral.getOrganization() == null) {
+            return note;
+        }
+        String labName = referral.getOrganization().getOrganizationName();
+        if (GenericValidator.isBlankOrNull(labName)) {
+            return note;
+        }
+        // The note prints through Jasper's styled-text parser, which reads '<' and
+        // '&' as markup.
+        String attribution = MessageUtil.getMessage("report.referral.performedBy") + " "
+                + labName.replace("&", "&amp;").replace("<", "&lt;");
+        return GenericValidator.isBlankOrNull(note) ? attribution : note + "<br/>" + attribution;
     }
 
     protected void setEmptyResult(ClinicalPatientData data) {
@@ -638,23 +852,34 @@ public abstract class PatientReport extends Report {
         data.setUom(uom);
     }
 
-    private String getAugmentedResult(ClinicalPatientData data, Result result) {
-        String resultValue = data.getResult();
-        if (TestIdentityService.getInstance().isTestNumericViralLoad(analysisService.getTest(currentAnalysis))) {
-            try {
-                resultValue += " (" + formatTwoDecimals(Math.log10(Double.parseDouble(resultValue))) + ")log ";
-            } catch (IllegalFormatException e) {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "getAugmentedResult", e.getMessage());
-                // no-op
-            }
-        }
-
-        return resultValue + (augmentResultWithFlag() ? getResultFlag(result, null) : "");
+    private String formatPatientReportResult(Result result) {
+        return formatPatientReportResult(result, true);
     }
 
-    // thread safe implementation
-    protected synchronized String formatTwoDecimals(Double value) {
-        return twoDecimalFormat.format(value);
+    private String formatPatientReportResult(Result result, boolean allowCalculatedLog) {
+        if (!"N".equals(result.getResultType()) && !"A".equals(result.getResultType())) {
+            return SpringContext.getBean(ResultService.class).formatResultForDisplay(result, true);
+        }
+        TestResultComponent component = result.getTestResult() == null
+                || result.getTestResult().getComponentId() == null ? null
+                        : SpringContext.getBean(TestResultComponentService.class)
+                                .get(result.getTestResult().getComponentId());
+        if (component == null && result.getAnalysis() != null && result.getAnalysis().getTest() != null) {
+            component = SpringContext.getBean(TestResultComponentService.class)
+                    .getActiveComponentsByTestId(result.getAnalysis().getTest().getId()).stream()
+                    .filter(TestResultComponent::getIsPrimary).findFirst().orElse(null);
+        }
+        if ("A".equals(result.getResultType())
+                && (!allowCalculatedLog || component == null || !component.getDisplayLog10())) {
+            return SpringContext.getBean(ResultService.class).formatResultForDisplay(result, true);
+        }
+        return org.openelisglobal.reports.action.implementation.reportBeans.NumericReportDisplay.format(result,
+                allowCalculatedLog && component != null && component.getDisplayLog10());
+    }
+
+    private String getAugmentedResult(ClinicalPatientData data, Result result) {
+        String resultValue = data.getResult();
+        return resultValue + (augmentResultWithFlag() ? getResultFlag(result, null) : "");
     }
 
     protected String getResultFlag(Result result, String imbed) {
@@ -668,11 +893,16 @@ public abstract class PatientReport extends Report {
                     && !GenericValidator.isBlankOrNull(result.getValue())) {
                 if (result.getMinNormal() != null & result.getMaxNormal() != null
                         && (result.getMinNormal() != 0.0 || result.getMaxNormal() != 0.0)) {
-                    if (Double.valueOf(result.getValue(true)) < result.getMinNormal()) {
+                    double reported = Double.valueOf(StringUtil.getActualNumericValue(result.getValue()));
+                    if (reported < result.getMinNormal()) {
                         flag = "B";
-                    } else if (Double.valueOf(result.getValue(true)) > result.getMaxNormal()) {
+                    } else if (reported > result.getMaxNormal()) {
                         flag = "E";
                     }
+                }
+                String critical = criticalAlertFlag(result);
+                if (!GenericValidator.isBlankOrNull(critical)) {
+                    flag = critical;
                 }
             } else if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(result.getResultType())) {
                 boolean isAbnormal;
@@ -691,6 +921,7 @@ public abstract class PatientReport extends Report {
             if (!GenericValidator.isBlankOrNull(flag)) {
                 if (data != null) {
                     data.setAbnormalResult(Boolean.TRUE);
+                    data.setFlagCode(flag);
                 }
                 if (!GenericValidator.isBlankOrNull(imbed)) {
                     return " <b>" + flag + "," + imbed + "</b>";
@@ -708,6 +939,77 @@ public abstract class PatientReport extends Report {
         }
 
         return "";
+    }
+
+    /**
+     * Appends the reason no reference range was applied when the patient's sex or
+     * birth date is missing and the test has a range that depends on it, or when
+     * the order has no patient and every range of the test depends on one, in the
+     * words the Results and Validation screens show. Evaluated when the report is
+     * built, so recording the missing value later removes it. Every result with a
+     * value is checked, since each part of a multi-part test has its own ranges; a
+     * part left off the report is skipped, and a reason shared by several parts is
+     * given once.
+     */
+    protected String withRangeNotAppliedNote(String note, List<Result> resultList) {
+        if (currentAnalysis == null || !hasSubject() || resultList == null) {
+            return note;
+        }
+        ResultLimitService resultLimitService = SpringContext.getBean(ResultLimitService.class);
+        Set<String> reasons = new LinkedHashSet<>();
+        for (Result result : resultList) {
+            if (result == null || GenericValidator.isBlankOrNull(result.getValue())) {
+                continue;
+            }
+            try {
+                if (isLeftOffReport(result)) {
+                    continue;
+                }
+                ResultLimitSelection selection = resultLimitService.selectResultLimitForResult(currentAnalysis, result,
+                        currentPatient, null);
+                if (selection.isRangeNotApplied()) {
+                    reasons.add(screenLabels().get(selection.getReason().getMessageKey()));
+                }
+            } catch (RuntimeException e) {
+                LogEvent.logError("No range-not-applied note for analysis " + currentAnalysis.getId(), e);
+            }
+        }
+        if (reasons.isEmpty()) {
+            return note;
+        }
+        String reason = String.join("<br/>", reasons);
+        return GenericValidator.isBlankOrNull(note) ? reason : note + "<br/>" + reason;
+    }
+
+    /** A non-primary part flagged not to print (OGC-1127) is not on the report. */
+    private boolean isLeftOffReport(Result result) {
+        String componentId = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
+        if (componentId == null) {
+            return false;
+        }
+        TestResultComponent component = SpringContext.getBean(TestResultComponentService.class).get(componentId);
+        return component != null && !component.getIsPrimary() && !component.getShowOnReport();
+    }
+
+    /**
+     * OGC-1121 — BB / EE mark a value beyond the authored critical bound of the
+     * result's own range, the tier the B / E letters cannot express. The result row
+     * carries no critical snapshot, so the bound is read from the range the catalog
+     * resolves for this analysis and patient today.
+     */
+    protected String criticalAlertFlag(Result result) {
+        if (currentAnalysis == null || result == null) {
+            return "";
+        }
+        try {
+            ResultLimit limit = SpringContext.getBean(ResultLimitService.class).getResultLimitForResult(currentAnalysis,
+                    result, currentPatient);
+            return ResultAlertFlags.criticalLetter(limit, StringUtil.getActualNumericValue(result.getValue()));
+        } catch (RuntimeException e) {
+            LogEvent.logError("No critical alert flag for analysis " + currentAnalysis.getId() + ", result "
+                    + result.getId() + ": the report prints the value without it", e);
+            return "";
+        }
     }
 
     protected String getRange(Result result) {
@@ -751,7 +1053,7 @@ public abstract class PatientReport extends Report {
                     }
                 } else {
                     ResultService resultResultService = SpringContext.getBean(ResultService.class);
-                    reportResult = resultResultService.getResultValue(result, true);
+                    reportResult = formatPatientReportResult(result);
                     // TODO - how is this used. Selection types can also have
                     // UOM and reference ranges
                     data.setHasRangeAndUOM(
@@ -861,18 +1163,35 @@ public abstract class PatientReport extends Report {
      * cell, and the matching line in the Unit and Reference-value cells. A
      * component carries its own unit, and its own range for the patient's age and
      * sex, this specimen and that component — resolved through the same selection
-     * Results Entry and Validation use, so all three agree.
+     * Results Entry and Validation use, so all three agree. A component without a
+     * result is left out (OGC-1608), unless the test is not released yet and still
+     * waits on the component, a required one: it then prints as in progress.
      */
     private void buildMultiComponentRow(List<Result> resultList, List<TestResultComponent> components,
             ClinicalPatientData data) {
+        buildMultiComponentRow(resultList, components, data, false);
+    }
+
+    /**
+     * @param validatedOnly the analysis is not released yet: its components are
+     *                      validated one by one, so a component prints its value
+     *                      only once it was validated on its own and otherwise
+     *                      prints its own status: awaiting validation with a value,
+     *                      in progress without one when the test waits on it
+     */
+    private void buildMultiComponentRow(List<Result> resultList, List<TestResultComponent> components,
+            ClinicalPatientData data, boolean validatedOnly) {
         ResultService resultResultService = SpringContext.getBean(ResultService.class);
         ResultLimitService resultLimitService = SpringContext.getBean(ResultLimitService.class);
         UnitOfMeasureService unitOfMeasureService = SpringContext.getBean(UnitOfMeasureService.class);
-        String testUom = getUnitOfMeasure(analysisService.getTest(currentAnalysis));
 
         StringBuilder results = new StringBuilder();
         StringBuilder uoms = new StringBuilder();
         StringBuilder ranges = new StringBuilder();
+        List<String> alerts = new ArrayList<>();
+        List<ReportComponentLine> lines = new ArrayList<>();
+        Set<String> awaitedComponentIds = validatedOnly ? requiredComponentsWithoutResult(resultList, components)
+                : Set.of();
         for (TestResultComponent component : components) {
             // OGC-1127: a component flagged not to print is omitted from the report.
             // The primary is always kept so the test never renders with no result.
@@ -881,36 +1200,53 @@ public abstract class PatientReport extends Report {
             }
             List<Result> componentResults = new ArrayList<>();
             for (Result result : resultList) {
-                if (result.getParentResult() != null) {
-                    continue;
-                }
-                String componentId = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
-                if (componentId == null ? component.getIsPrimary() : component.getId().equals(componentId)) {
+                if (belongsToComponent(result, component)) {
                     componentResults.add(result);
                 }
             }
-            if (componentResults.isEmpty()) {
-                continue;
-            }
-            String componentValue = formatComponentResults(component, componentResults, resultResultService);
+            String componentValue = componentResults.isEmpty() ? null
+                    : formatComponentResults(component, componentResults, resultResultService,
+                            !hasReceivedLog(component, components, resultList));
+            String status = null;
             if (GenericValidator.isBlankOrNull(componentValue)) {
+                if (!awaitedComponentIds.contains(component.getId())) {
+                    continue;
+                }
+                status = componentInProgressText();
+            } else if (validatedOnly
+                    && componentResults.stream().noneMatch(result -> result.getValidatedDate() != null)) {
+                status = componentAwaitingValidationText();
+            }
+            if (status != null) {
+                results.append(component.getLocalizedLabel()).append(": ").append(status).append("\n");
+                uoms.append("\n");
+                ranges.append("\n");
+                lines.add(new ReportComponentLine(component.getLocalizedLabel(), status, "", "", ""));
                 continue;
             }
-            results.append(component.getLabel()).append(": ").append(componentValue).append("\n");
-
-            String componentUom = componentUomName(component, unitOfMeasureService);
-            uoms.append(GenericValidator.isBlankOrNull(componentUom) ? testUom : componentUom).append("\n");
-
             Result first = componentResults.get(0);
             ResultLimit limit = resultLimitService.getResultLimitForResult(currentAnalysis, first, currentPatient,
                     component.getId());
-            String significantDigits = first.getTestResult() == null ? "0"
-                    : first.getTestResult().getSignificantDigits();
+            String letter = ResultAlertFlags.componentLetter(limit, first.getResultType(),
+                    StringUtil.getActualNumericValue(first.getValue()));
+            alerts.add(letter);
+            results.append(component.getLocalizedLabel()).append(": ").append(componentValue);
+            if (!letter.isEmpty()) {
+                results.append(" <b>").append(letter).append("</b>");
+            }
+            results.append("\n");
+
+            String uom = componentUomName(component, unitOfMeasureService);
+            uoms.append(uom).append("\n");
+
+            String reportingDecimalPlaces = first.getTestResult() == null ? null
+                    : first.getTestResult().getReportingDecimalPlaces();
             String range = limit == null ? ""
-                    : resultLimitService.getDisplayReferenceRange(limit,
-                            GenericValidator.isBlankOrNull(significantDigits) ? "0" : significantDigits, " - ");
+                    : resultLimitService.getDisplayReferenceRange(limit, reportingDecimalPlaces, " - ");
             ranges.append(range).append("\n");
+            lines.add(new ReportComponentLine(component.getLocalizedLabel(), componentValue, letter, range, uom));
         }
+        data.setComponents(lines);
         trimTrailingNewline(results);
         trimTrailingNewline(uoms);
         trimTrailingNewline(ranges);
@@ -919,6 +1255,23 @@ public abstract class PatientReport extends Report {
         data.setUom(uoms.toString());
         data.setTestRefRange(ranges.toString());
         data.setHasRangeAndUOM(ranges.length() > 0 || uoms.length() > 0);
+        if (alerts.stream().anyMatch(letter -> !letter.isEmpty())) {
+            data.setAbnormalResult(Boolean.TRUE);
+            data.setAlerts(" <b>" + ResultAlertFlags.ABNORMAL + "</b>");
+        }
+    }
+
+    /** What a component without a result prints in place of its value. */
+    protected String componentInProgressText() {
+        return MessageUtil.getMessage("report.test.status.inProgress");
+    }
+
+    /**
+     * What a component whose value is entered but not validated prints in place of
+     * its value.
+     */
+    protected String componentAwaitingValidationText() {
+        return MessageUtil.getMessage("report.test.status.waitingValidation");
     }
 
     private static void trimTrailingNewline(StringBuilder builder) {
@@ -958,11 +1311,12 @@ public abstract class PatientReport extends Report {
             if (componentResults.isEmpty()) {
                 continue;
             }
-            String componentValue = formatComponentResults(component, componentResults, resultResultService);
+            String componentValue = formatComponentResults(component, componentResults, resultResultService,
+                    !hasReceivedLog(component, components, resultList));
             if (GenericValidator.isBlankOrNull(componentValue)) {
                 continue;
             }
-            reportBuilder.append(component.getLabel()).append(": ").append(componentValue).append("\n");
+            reportBuilder.append(component.getLocalizedLabel()).append(": ").append(componentValue).append("\n");
         }
         if (reportBuilder.length() > 0) {
             reportBuilder.setLength(reportBuilder.length() - 1);
@@ -970,8 +1324,49 @@ public abstract class PatientReport extends Report {
         return reportBuilder.toString();
     }
 
+    private boolean hasReceivedLog(TestResultComponent component, List<TestResultComponent> components,
+            List<Result> results) {
+        String sourceCode = component.getLog10SourceComponentCode();
+        if (sourceCode == null) {
+            return false;
+        }
+        return components.stream().filter(source -> sourceCode.equals(source.getCode()))
+                .anyMatch(source -> results.stream().anyMatch(result -> belongsToComponent(result, source)
+                        && !GenericValidator.isBlankOrNull(result.getEnteredValue())));
+    }
+
+    /**
+     * The required components the test still waits on (OGC-1608), as Results Entry
+     * and Validation decide it.
+     */
+    private Set<String> requiredComponentsWithoutResult(List<Result> resultList, List<TestResultComponent> components) {
+        if (components.isEmpty()) {
+            return Set.of();
+        }
+        Map<String, String> componentResults = new HashMap<>();
+        for (TestResultComponent component : components) {
+            resultList.stream()
+                    .filter(result -> belongsToComponent(result, component)
+                            && !GenericValidator.isBlankOrNull(result.getValue()))
+                    .findFirst().ifPresent(result -> componentResults.put(component.getId(), result.getValue()));
+        }
+        return SpringContext.getBean(TestResultComponentService.class)
+                .getRequiredComponentsWithoutResult(components.get(0).getTestId(), componentResults).stream()
+                .map(TestResultComponent::getId).collect(Collectors.toSet());
+    }
+
+    private boolean belongsToComponent(Result result, TestResultComponent component) {
+        if (result.getParentResult() != null) {
+            return false;
+        }
+        // Legacy results without a component association belong to the primary,
+        // both when printed and when deciding whether a received log is present.
+        String componentId = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
+        return componentId == null ? component.getIsPrimary() : component.getId().equals(componentId);
+    }
+
     private String formatComponentResults(TestResultComponent component, List<Result> componentResults,
-            ResultService resultResultService) {
+            ResultService resultResultService, boolean allowCalculatedLog) {
         if (TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(component.getResultType())) {
             Collections.sort(componentResults, new Comparator<Result>() {
                 @Override
@@ -1012,7 +1407,7 @@ public abstract class PatientReport extends Report {
             dictionaryService.getData(dictionary);
             return dictionary.getId() != null ? dictionary.getLocalizedName() : "";
         }
-        return resultResultService.getResultValue(result, true);
+        return formatPatientReportResult(result, allowCalculatedLog);
     }
 
     protected void setCollectionTime(Set<SampleItem> sampleSet, List<ClinicalPatientData> currentSampleReportItems,
@@ -1051,6 +1446,7 @@ public abstract class PatientReport extends Report {
      * @see PatientReport#initializeReportItems()
      */
     protected void initializeReportItems() {
+        reportedMicroCases = new HashSet<>();
         reportItems = new ArrayList<>();
     }
 
@@ -1083,9 +1479,11 @@ public abstract class PatientReport extends Report {
 
         if (doAnalysis) {
             testName = getTestName(hasParent);
-            // Not sure if it is a bug in escapeHtml but the wrong markup is
-            // generated
-            testName = StringEscapeUtils.escapeHtml4(testName).replace("&mu", "&micro");
+            if (escapesTestNameAsHtml()) {
+                // Not sure if it is a bug in escapeHtml but the wrong markup is
+                // generated
+                testName = StringEscapeUtils.escapeHtml4(testName).replace("&mu", "&micro");
+            }
         }
 
         if (FormFields.getInstance().useField(Field.SampleEntryUseReceptionHour)) {
@@ -1111,8 +1509,11 @@ public abstract class PatientReport extends Report {
         data.setHealthDistrict(getLazyPatientIdentity(currentPatient, healthDistrict,
                 PatientServiceImpl.getPatientHealthDistrictIdentity()));
 
-        data.setLabOrderType(observationHistoryService.getValueForSample(ObservationType.PROGRAM,
-                sampleService.getId(currentSample)));
+        String orderProgram = observationHistoryService.getValueForSample(ObservationType.PROGRAM,
+                sampleService.getId(currentSample));
+        data.setLabOrderType(GenericValidator.isBlankOrNull(orderProgram)
+                ? microbiologyReports().programNames(sampleService.getId(currentSample))
+                : orderProgram);
         data.setTestName(testName);
         data.setPatientSiteNumber(observationHistoryService.getValueForSample(ObservationType.REFERRERS_PATIENT_ID,
                 sampleService.getId(currentSample)));
@@ -1188,6 +1589,16 @@ public abstract class PatientReport extends Report {
      */
     protected boolean appendSampleTypeToTestName() {
         return false;
+    }
+
+    /**
+     * Whether this report's template renders the Test column as HTML. The patient
+     * templates do, so an accented name has to arrive escaped. A template that
+     * prints the column as plain text must turn this off, or it shows the escape
+     * sequence itself rather than the character.
+     */
+    protected boolean escapesTestNameAsHtml() {
+        return true;
     }
 
     private String getTestName(boolean indent) {

@@ -27,12 +27,39 @@ import {
 } from "../utils/Utils";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import SampleBatchEntry from "./SampleBatchEntry";
+import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
+
+// Each study form maps its checkbox ids to project-data flags; the study's
+// single test is ordered exactly when its own flag is ticked.
+const STUDY_FORMS = {
+  EID: {
+    dataKey: "_ProjectDataEID",
+    flags: {
+      eid_dryTubeTaken: "dryTubeTaken",
+      eid_dbsTaken: "dbsTaken",
+      eid_dnaPCR: "dnaPCR",
+    },
+    testFlag: "dnaPCR",
+    test: { value: "DNA PCR", id: "eid_dnaPCR" },
+  },
+  viralLoad: {
+    dataKey: "_ProjectDataVL",
+    flags: {
+      vl_dryTubeTaken: "dryTubeTaken",
+      vl_edtaTubeTaken: "edtaTubeTaken",
+      vl_dbsTaken: "dbsTaken",
+      vl_viralLoadTest: "viralLoadTest",
+    },
+    testFlag: "viralLoadTest",
+    test: { id: "vl_viralLoadTest", value: "Viral Load Test" },
+  },
+};
 
 const SampleBatchEntrySetup = () => {
   const [orderFormValues, setOrderFormValues] = useState(
     BatchOrderEntryFormValues,
   );
-  const [status, setStatus] = useState("");
+  const [, setStatus] = useState("");
   const { configurationProperties } = useContext(ConfigurationContext);
   const { notificationVisible } = useContext(NotificationContext);
   const intl = useIntl();
@@ -42,11 +69,11 @@ const SampleBatchEntrySetup = () => {
   const [departments, setDepartments] = useState([]);
   const [facilityChecked, setFacilityChecked] = useState(false);
   const [patientChecked, setPatientChecked] = useState(false);
-  const [selectedMethod, setSelectedMethod] = useState("");
+  const [, setSelectedMethod] = useState("");
   const [selectedForm, setSelectedForm] = useState("");
   const [innitialized, setInnitialized] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [showSampleComponent, setShowSampleComponent] = useState(false);
+  const [loading] = useState(false);
+  const [showSampleComponent] = useState(false);
   const [postRequestMade, setPostRequestMade] = useState(false);
 
   let breadcrumbs = [
@@ -89,19 +116,6 @@ const SampleBatchEntrySetup = () => {
         referringSiteDepartmentName: depart.value,
       },
     });
-  }
-
-  function handleSiteName(e) {
-    setOrderFormValues({
-      ...orderFormValues,
-      facilityIDCheck: true,
-      sampleOrderItems: {
-        ...orderFormValues.sampleOrderItems,
-        referringSiteName: e.target.value,
-        referringSiteId: "",
-      },
-    });
-    setFacilityChecked(true);
   }
 
   function handleDatePickerChange(datePicker, date) {
@@ -231,64 +245,20 @@ const SampleBatchEntrySetup = () => {
 
   const handleCheckboxChange = (event) => {
     const { id, checked } = event.target;
-
-    let updatedOrderFormValues = { ...orderFormValues };
-
-    switch (selectedForm) {
-      case "EID":
-        updatedOrderFormValues.tests = checked
-          ? [{ value: "DNA PCR", id: "eid_dnaPCR" }]
-          : [];
-        updatedOrderFormValues.testSectionList = checked
-          ? [{ value: "DNA PCR", id: "eid_dnaPCR" }]
-          : [];
-        break;
-      case "viralLoad":
-        updatedOrderFormValues.tests = checked
-          ? [{ id: "vl_viralLoadTest", value: "Viral Load Test" }]
-          : [];
-        updatedOrderFormValues.testSectionList = checked
-          ? [{ id: "vl_viralLoadTest", value: "Viral Load Test" }]
-          : [];
-        break;
-      default:
-        break;
+    const study = STUDY_FORMS[selectedForm];
+    const flag = study?.flags[id];
+    if (!flag) {
+      return;
     }
 
-    if (selectedForm === "EID") {
-      switch (id) {
-        case "eid_dryTubeTaken":
-          updatedOrderFormValues._ProjectDataEID.dryTubeTaken = checked;
-          break;
-        case "eid_dbsTaken":
-          updatedOrderFormValues._ProjectDataEID.dbsTaken = checked;
-          break;
-        case "eid_dnaPCR":
-          updatedOrderFormValues._ProjectDataEID.dnaPCR = checked;
-          break;
-        default:
-          break;
-      }
-    } else if (selectedForm === "viralLoad") {
-      switch (id) {
-        case "vl_dryTubeTaken":
-          updatedOrderFormValues._ProjectDataVL.dryTubeTaken = checked;
-          break;
-        case "vl_edtaTubeTaken":
-          updatedOrderFormValues._ProjectDataVL.edtaTubeTaken = checked;
-          break;
-        case "vl_dbsTaken":
-          updatedOrderFormValues._ProjectDataVL.dbsTaken = checked;
-          break;
-        case "vl_viralLoadTest":
-          updatedOrderFormValues._ProjectDataVL.viralLoadTest = checked;
-          break;
-        default:
-          break;
-      }
-    }
-
-    setOrderFormValues(updatedOrderFormValues);
+    const projectData = { ...orderFormValues[study.dataKey], [flag]: checked };
+    const tests = projectData[study.testFlag] ? [study.test] : [];
+    setOrderFormValues({
+      ...orderFormValues,
+      [study.dataKey]: projectData,
+      tests,
+      testSectionList: tests,
+    });
   };
 
   function handleReceptionTime(e) {
@@ -323,7 +293,7 @@ const SampleBatchEntrySetup = () => {
   async function handleSubmitButton1() {
     try {
       const body = JSON.stringify(orderFormValues);
-      const response = await postToOpenElisServerFullResponse(
+      await postToOpenElisServerFullResponse(
         "/rest/SampleBatchEntry",
         body,
         displayStatus,
@@ -459,11 +429,12 @@ const SampleBatchEntrySetup = () => {
                   <Column lg={8}></Column>
                   <Column lg={10} md={6} sm={4}>
                     <Select
+                      {...requiredProps()}
                       id="form-dropdown"
                       labelText={
                         <>
                           <FormattedMessage id="order.form.label" />
-                          <span className="requiredlabel">*</span>
+                          <RequiredMarker />
                         </>
                       }
                       onChange={handleFormChange}

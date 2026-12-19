@@ -9,7 +9,7 @@
 
 import React, { useState, useEffect, useLayoutEffect } from "react";
 import {
-  Button,
+  Link,
   Tag,
   Tile,
   Tabs,
@@ -119,7 +119,7 @@ const InstrumentDetailPage = () => {
               label: "analyzer.page.hierarchy.root",
               link: analyzerReturnPath,
             },
-            { label: "qc.dashboard.title", link: "/analyzers/qc/db" },
+            { label: "qc.dashboard.title", link: "/qa/qc/dashboard" },
             {
               label: "qc.instrument.notFound",
               isCurrentPage: true,
@@ -153,7 +153,7 @@ const InstrumentDetailPage = () => {
           },
           {
             label: "qc.dashboard.title",
-            link: "/analyzers/qc/db",
+            link: "/qa/qc/dashboard",
           },
           { label: instrumentName, isCurrentPage: true },
         ]}
@@ -234,6 +234,19 @@ const InstrumentDetailPage = () => {
                 <div className="instrument-detail-analyte-card__time">
                   {formatTimestamp(analyte.lastRunTime, intl)}
                 </div>
+                {analyte.lastRunId && (
+                  <div className="instrument-detail-analyte-card__time">
+                    <Link
+                      href={`/Results?run=${analyte.lastRunId}`}
+                      data-testid={`analyte-run-${analyte.testId}`}
+                    >
+                      {intl.formatMessage(
+                        { id: "qc.instrumentDetail.analyte.run" },
+                        { run: `RUN-${analyte.lastRunId}` },
+                      )}
+                    </Link>
+                  </div>
+                )}
               </Tile>
             ))}
           </div>
@@ -266,14 +279,6 @@ const InstrumentDetailPage = () => {
           </TabPanels>
         </Tabs>
       </div>
-
-      <Button
-        className="instrument-detail-back-button"
-        kind="secondary"
-        onClick={() => history.push("/analyzers/qc/db")}
-      >
-        {intl.formatMessage({ id: "qc.dashboard.title" })}
-      </Button>
     </div>
   );
 };

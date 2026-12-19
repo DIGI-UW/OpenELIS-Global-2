@@ -8,12 +8,17 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
+import org.openelisglobal.qa.security.QaPermissions;
+import org.openelisglobal.qaevent.bean.CapaRegisterItem;
 import org.openelisglobal.qaevent.service.NCEventService;
+import org.openelisglobal.qaevent.service.NceActionLogService;
 import org.openelisglobal.qaevent.service.NceAttachmentService;
 import org.openelisglobal.qaevent.service.NceCategoryService;
 import org.openelisglobal.qaevent.service.NceHistoryService;
@@ -21,6 +26,7 @@ import org.openelisglobal.qaevent.service.NceNumberGeneratorService;
 import org.openelisglobal.qaevent.service.NceSpecimenService;
 import org.openelisglobal.qaevent.service.NceTypeService;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
+import org.openelisglobal.qaevent.valueholder.NceActionLog;
 import org.openelisglobal.qaevent.valueholder.NceAttachment;
 import org.openelisglobal.qaevent.valueholder.NceCategory;
 import org.openelisglobal.qaevent.valueholder.NceHistory;
@@ -39,6 +45,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -67,6 +74,9 @@ public class NceEnhancementRestController extends BaseRestController {
     private NCEventService ncEventService;
 
     @Autowired
+    private NceActionLogService nceActionLogService;
+
+    @Autowired
     private NceSpecimenService nceSpecimenService;
 
     @Autowired
@@ -92,10 +102,23 @@ public class NceEnhancementRestController extends BaseRestController {
 
     private static final int USER_AUTOCOMPLETE_RESULT_LIMIT = 25;
 
+    // Add server-side pagination if CAPA volume ever exceeds this cap.
+    private static final int CAPA_REGISTER_LIMIT = 500;
+
     @GetMapping(value = "/generate-number", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> generateNceNumber() {
         String nceNumber = nceNumberGeneratorService.generateNceNumber();
         return ResponseEntity.ok(Map.of("nceNumber", nceNumber));
+    }
+
+    /**
+     * Cross-NCE CAPA Register (OGC-707): all corrective/preventive actions with
+     * their parent NCE.
+     */
+    @GetMapping(value = "/capa-register", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize(QaPermissions.VIEW_QMS)
+    public ResponseEntity<List<CapaRegisterItem>> getCapaRegister() {
+        return ResponseEntity.ok(nceActionLogService.getCapaRegister(CAPA_REGISTER_LIMIT));
     }
 
     @GetMapping(value = "/dashboard", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -120,6 +143,9 @@ public class NceEnhancementRestController extends BaseRestController {
             item.immediateAction = event.getImmediateAction();
             item.suspectedCauses = event.getSuspectedCauses();
             item.proposedAction = event.getProposedAction();
+            item.triggerSourceType = event.getTriggerSourceType();
+            item.affectedSamplesCapReason = event.getAffectedSamplesCapReason();
+            item.effective = event.getEffective();
 
             // Fetch assigned user name
             if (event.getAssignedTo() != null) {
@@ -143,7 +169,9 @@ public class NceEnhancementRestController extends BaseRestController {
                 linkedSpec.analysisId = specimen.getAnalysisId();
 
                 // Get sample item details
-                SampleItem sampleItem = sampleItemService.get(String.valueOf(specimen.getSampleItemId()));
+                SampleItem sampleItem = specimen.getSampleItemId() != null
+                        ? findOrNull(() -> sampleItemService.get(String.valueOf(specimen.getSampleItemId())))
+                        : null;
                 if (sampleItem != null) {
                     linkedSpec.sampleType = sampleItem.getTypeOfSample() != null
                             ? sampleItem.getTypeOfSample().getDescription()
@@ -197,6 +225,7 @@ public class NceEnhancementRestController extends BaseRestController {
                 historyDTO.id = String.valueOf(history.getId());
                 historyDTO.activity = history.getActivity();
                 historyDTO.description = history.getDescription();
+                historyDTO.newValue = history.getNewValue();
                 historyDTO.timestamp = history.getTimestamp() != null ? history.getTimestamp().toInstant().toString()
                         : null;
 
@@ -230,6 +259,26 @@ public class NceEnhancementRestController extends BaseRestController {
             item.notes = noteDTOs;
             item.notesCount = noteDTOs.size();
 
+            // Fetch corrective/preventive actions (CAPA) so the dashboard CAPA
+            // tab/count reflects nce_action_log (the CAPA Register reads the same rows).
+            // N+1: one query per NCE. Switch to a bulk grouped query like
+            // getCapaRegister if NCE volume ever makes this slow.
+            List<NceActionLog> actionLogs = nceActionLogService.getNceActionLogByNceId(event.getId());
+            List<ActionLogDTO> actionLogDTOs = new ArrayList<>();
+            for (NceActionLog log : actionLogs) {
+                ActionLogDTO logDTO = new ActionLogDTO();
+                logDTO.id = log.getId();
+                logDTO.correctiveAction = log.getCorrectiveAction();
+                logDTO.actionType = log.getActionType();
+                logDTO.personResponsible = log.getPersonResponsible();
+                logDTO.dueDate = log.getDueDate() != null ? log.getDueDate().toLocalDate().toString() : null;
+                logDTO.dateCompleted = log.getDateCompleted() != null ? log.getDateCompleted().toLocalDate().toString()
+                        : null;
+                actionLogDTOs.add(logDTO);
+            }
+            item.actionLogs = actionLogDTOs;
+            item.capaCount = actionLogDTOs.size();
+
             nceList.add(item);
         }
 
@@ -245,6 +294,7 @@ public class NceEnhancementRestController extends BaseRestController {
                     NceCategoryDTO dto = new NceCategoryDTO();
                     dto.id = String.valueOf(cat.getId());
                     dto.name = cat.getLocalizedName();
+                    dto.displayKey = cat.getDisplayKey();
 
                     List<NceType> types = nceTypeService.getNceTypesByCategoryId(cat.getId());
                     dto.types = types.stream()
@@ -253,6 +303,7 @@ public class NceEnhancementRestController extends BaseRestController {
                                 NceTypeDTO typeDto = new NceTypeDTO();
                                 typeDto.id = String.valueOf(type.getId());
                                 typeDto.name = type.getLocalizedName();
+                                typeDto.displayKey = type.getDisplayKey();
                                 return typeDto;
                             }).collect(Collectors.toList());
 
@@ -270,7 +321,7 @@ public class NceEnhancementRestController extends BaseRestController {
      */
     @GetMapping(value = "/attachments/{attachmentId}/download")
     public ResponseEntity<Resource> downloadAttachment(@PathVariable Integer attachmentId) {
-        NceAttachment attachment = nceAttachmentService.get(attachmentId);
+        NceAttachment attachment = findOrNull(() -> nceAttachmentService.get(attachmentId));
         if (attachment == null) {
             return ResponseEntity.notFound().build();
         }
@@ -323,7 +374,7 @@ public class NceEnhancementRestController extends BaseRestController {
         }
 
         // Validate NCE exists
-        NcEvent event = ncEventService.get(historyRequest.nceId);
+        NcEvent event = findOrNull(() -> ncEventService.get(historyRequest.nceId));
         if (event == null) {
             return ResponseEntity.status(404).body(Map.of("error", "NCE not found"));
         }
@@ -379,13 +430,13 @@ public class NceEnhancementRestController extends BaseRestController {
             return ResponseEntity.badRequest().body(Map.of("error", "assignedTo must be a valid numeric ID"));
         }
 
-        NcEvent event = ncEventService.get(assignRequest.nceId);
+        NcEvent event = findOrNull(() -> ncEventService.get(assignRequest.nceId));
         if (event == null) {
             return ResponseEntity.status(404).body(Map.of("error", "NCE not found"));
         }
 
         // Validate assignee exists
-        SystemUser assignee = systemUserService.get(assignRequest.assignedTo);
+        SystemUser assignee = findOrNull(() -> systemUserService.get(assignRequest.assignedTo));
         if (assignee == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "User not found"));
         }
@@ -457,12 +508,14 @@ public class NceEnhancementRestController extends BaseRestController {
     public static class NceCategoryDTO {
         public String id;
         public String name;
+        public String displayKey;
         public List<NceTypeDTO> types;
     }
 
     public static class NceTypeDTO {
         public String id;
         public String name;
+        public String displayKey;
     }
 
     public static class NceDashboardItemDTO {
@@ -481,13 +534,29 @@ public class NceEnhancementRestController extends BaseRestController {
         public String immediateAction;
         public String suspectedCauses;
         public String proposedAction;
+        public String triggerSourceType;
+        public String affectedSamplesCapReason;
+        // effectiveness verdict ("Yes"/"No", null while the review is due) —
+        // drives the QA Overview's reviews-due counter
+        public String effective;
         public String assignedTo;
         public String assignedToName;
         public int notesCount;
+        public int capaCount;
         public List<NoteDTO> notes;
         public List<LinkedSpecimenDTO> linkedSpecimens;
         public List<AttachmentDTO> attachments;
         public List<HistoryDTO> history;
+        public List<ActionLogDTO> actionLogs;
+    }
+
+    public static class ActionLogDTO {
+        public Integer id;
+        public String correctiveAction;
+        public String actionType;
+        public String personResponsible;
+        public String dueDate;
+        public String dateCompleted;
     }
 
     public static class NoteDTO {
@@ -501,6 +570,8 @@ public class NceEnhancementRestController extends BaseRestController {
         public String id;
         public String activity;
         public String description;
+        /** Structured transition target (e.g. "Completed", "CAPA") when present. */
+        public String newValue;
         public String timestamp;
         public String userName;
     }
@@ -530,6 +601,14 @@ public class NceEnhancementRestController extends BaseRestController {
     public static class AssignRequest {
         public Integer nceId;
         public String assignedTo;
+    }
+
+    private <T> T findOrNull(Supplier<T> lookup) {
+        try {
+            return lookup.get();
+        } catch (ObjectNotFoundException e) {
+            return null;
+        }
     }
 
     public static class UserDTO {

@@ -3,8 +3,11 @@ import SearchPatientForm from "../patient/SearchPatientForm";
 import { Button, Column, Grid, Form } from "@carbon/react";
 import { FormattedMessage } from "react-intl";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
+import useInAppNavigation from "../common/useInAppNavigation";
+import { labNumberForSearch } from "../utils/Utils";
 
 function SearchOrder() {
+  const navigate = useInAppNavigation();
   const [selectedPatient, setSelectedPatient] = useState({});
   const componentMounted = useRef(false);
   const [accessionNumber, setAccessionNumber] = useState("");
@@ -25,14 +28,14 @@ function SearchOrder() {
 
   const openPatientResults = (patientId) => {
     if (patientId) {
-      window.location.href = "/ModifyOrder?patientId=" + patientId;
+      navigate("/ModifyOrder?patientId=" + patientId)();
     }
   };
 
   const handleSearch = (e) => {
     e.preventDefault();
-    var labNumber = accessionNumber ? accessionNumber.split("-")[0] : "";
-    window.location.href = "/ModifyOrder?accessionNumber=" + labNumber;
+    var labNumber = labNumberForSearch(accessionNumber);
+    navigate("/ModifyOrder?accessionNumber=" + labNumber)();
   };
 
   return (

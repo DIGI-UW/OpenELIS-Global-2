@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.patient.action.bean.PatientSearch;
@@ -51,7 +52,8 @@ public class NonConformingEventsCorrectionActionRestController extends BaseRestC
 
         searchResults = ncEventService.getAllMatching(searchParameters);
 
-        System.out.println("search Results Size" + searchResults.size());
+        LogEvent.logDebug(this.getClass().getSimpleName(), "getNCECorrectionActions",
+                "search Results Size: " + searchResults.size());
 
         nceForm.setnceEventsSearchResults(searchResults);
         nceForm.setReportingUnits(
@@ -82,7 +84,12 @@ public class NonConformingEventsCorrectionActionRestController extends BaseRestC
             HttpServletRequest request) {
 
         form.setCurrentUserId(getSysUserId(request));
-        boolean updated = nonConformingEventWorker.updateCorrectiveAction(form);
+        // Only an "effective = Yes" verdict resolves/closes the NCE. A "No" verdict
+        // (or no answer) goes through updateCorrectiveAction, which records the
+        // verdict when present without closing, so an "ineffective" review is never
+        // discarded.
+        boolean updated = "Yes".equalsIgnoreCase(form.getEffective()) ? nonConformingEventWorker.resolveNCEvent(form)
+                : nonConformingEventWorker.updateCorrectiveAction(form);
 
         if (updated) {
             return ResponseEntity.ok().body(Map.of("success", true));

@@ -118,6 +118,21 @@ describe("TATDetailListTab", () => {
     });
   });
 
+  // OGC-1239 A3: the lab number opened the retired Add Order screen, which
+  // never read accessionNumber and showed a blank new order.
+  test("links each lab number to that order in Modify Order", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      callback(mockData);
+    });
+
+    renderWithIntl(
+      <TATDetailListTab filters={mockFilters} buildQueryString={mockBuildQueryString} />,
+    );
+
+    const link = await screen.findByRole("link", { name: "LAB-002" });
+    expect(link).toHaveAttribute("href", "/ModifyOrder?accessionNumber=LAB-002");
+  });
+
   test("formats TAT values as hours and minutes", async () => {
     getFromOpenElisServer.mockImplementation((url, callback) => {
       callback(mockData);
@@ -204,7 +219,7 @@ describe("TATDetailListTab", () => {
     });
   });
 
-  test("shows no results when data is empty", async () => {
+  test("shows a designed empty state when data is empty", async () => {
     getFromOpenElisServer.mockImplementation((url, callback) => {
       callback({ totalCount: 0, page: 0, pageSize: 25, results: [] });
     });
@@ -214,8 +229,11 @@ describe("TATDetailListTab", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/No results found/i)).toBeInTheDocument();
+      expect(screen.getByText("No results in this window")).toBeInTheDocument();
     });
+    expect(
+      screen.getByText(/Turnaround times appear here/),
+    ).toBeInTheDocument();
   });
 
   test("fetches data with correct query params", () => {

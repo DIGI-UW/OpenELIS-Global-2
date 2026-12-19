@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Button, FileUploaderButton, Tag } from "@carbon/react";
+import { Button, FileUploaderButton, Modal, Tag } from "@carbon/react";
+import { TrashCan } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ReferenceSection from "./ReferenceSection";
 import SampleStatusBlock, { QuantitySnapshot } from "./SampleStatusBlock";
@@ -9,6 +10,7 @@ import {
   scopedAttachmentUploadUrl,
 } from "../attachmentScope";
 import {
+  deleteFromOpenElisServer,
   getFromOpenElisServer,
   postToOpenElisServerFormData,
   postToOpenElisServerJsonResponse,
@@ -32,6 +34,7 @@ import {
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import { isStorageAssignmentSuccess } from "../../storage/LocationPicker/storageAssignmentResponse";
+import { sampleItemStatusLabel } from "../../storage/sampleItemStatus";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import config from "../../../config.json";
@@ -73,13 +76,20 @@ export const useOrderContext = (accessionNumber?: string): OrderContext => {
   useEffect(() => {
     if (!accessionNumber) {
       setState({ loaded: true });
-      return;
+      return undefined;
     }
+    let active = true;
     getFromOpenElisServer(
       `/rest/order/search?labNumber=${accessionNumber}`,
-      (body: { sampleOrderItems?: SampleOrderItems }) =>
-        setState({ sampleOrderItems: body?.sampleOrderItems, loaded: true }),
+      (body: { sampleOrderItems?: SampleOrderItems }) => {
+        if (active) {
+          setState({ sampleOrderItems: body?.sampleOrderItems, loaded: true });
+        }
+      },
     );
+    return () => {
+      active = false;
+    };
   }, [accessionNumber]);
   return state;
 };
@@ -202,6 +212,7 @@ export const ProgrammeSection: React.FC<
 };
 
 interface StorageLocation extends QuantitySnapshot {
+  status?: string;
   hierarchicalPath?: string;
   positionCoordinate?: string;
   notes?: string;
@@ -215,8 +226,7 @@ export interface LocationPickerConfirm {
 }
 
 /**
- * The old Results page's confirm-to-REST translation
- * (SearchResultForm.handleLocationAssignment), extracted verbatim: deepest
+ * The confirm-to-REST translation inherited from the old Results page: deepest
  * assignable level wins, movement (a location already exists) goes to /move
  * with a defaulted reason, first assignment goes to /assign. Returns null
  * when nothing assignable was selected.
@@ -257,6 +267,8 @@ export const StorageSection: React.FC<
     sampleType?: string;
     editable?: boolean;
     actions?: React.ReactNode;
+    /** Changes when another section changed the item, such as an aliquot taken. */
+    refreshToken?: number;
   }
 > = ({
   open,
@@ -266,6 +278,7 @@ export const StorageSection: React.FC<
   sampleType,
   editable,
   actions,
+  refreshToken,
 }) => {
   const intl = useIntl();
   const [location, setLocation] = useState<StorageLocation | null>(null);
@@ -280,7 +293,7 @@ export const StorageSection: React.FC<
       `/rest/storage/sample-items/${sampleItemId}`,
       (body: StorageLocation) => setLocation(body || {}),
     );
-  }, [sampleItemId, refreshKey]);
+  }, [sampleItemId, refreshKey, refreshToken]);
   if (!sampleItemId) {
     return null;
   }
@@ -366,11 +379,11 @@ export const StorageSection: React.FC<
       {pickerOpen && (
         <LocationPickerModal
           isOpen={pickerOpen}
-          sample={{
-            id: sampleItemId,
-            sampleAccessionNumber: accessionNumber || "",
-            sampleType: sampleType || "",
-            status: "Active",
+          occupantType="SAMPLE_ITEM"
+          occupant={{
+            label: accessionNumber || "",
+            type: sampleType || "",
+            status: sampleItemStatusLabel(location?.status, intl),
           }}
           currentLocation={
             path
@@ -430,6 +443,8 @@ export const AttachmentsSection: React.FC<
   const intl = useIntl();
   const [files, setFiles] = useState<AttachmentDto[] | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AttachmentDto | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
   const loadFiles = React.useCallback(() => {
     if (!accessionNumber) {
@@ -477,6 +492,30 @@ export const AttachmentsSection: React.FC<
           setError(
             intl.formatMessage({
               id: "label.results.attachments.uploadFailed",
+            }),
+          );
+        }
+      },
+    );
+  };
+
+  const handleConfirmDelete = () => {
+    if (!deleteTarget || deleting) {
+      return;
+    }
+    setDeleting(true);
+    setError("");
+    deleteFromOpenElisServer(
+      `/rest/order/attachments/${encodeURIComponent(deleteTarget.id)}`,
+      (status: number) => {
+        setDeleting(false);
+        setDeleteTarget(null);
+        if (status >= 200 && status < 300) {
+          loadFiles();
+        } else {
+          setError(
+            intl.formatMessage({
+              id: "order.attachment.delete.failed",
             }),
           );
         }
@@ -542,6 +581,25 @@ export const AttachmentsSection: React.FC<
           >
             <FormattedMessage id="label.results.attachments.download" />
           </Button>
+          {editable !== false &&
+            Boolean(file.analysisId) &&
+            (!analysisId || String(file.analysisId) === String(analysisId)) && (
+              <Button
+                kind="ghost"
+                size="sm"
+                hasIconOnly
+                renderIcon={TrashCan}
+                iconDescription={intl.formatMessage({
+                  id: "order.attachment.action.delete",
+                  defaultMessage: "Delete attachment",
+                })}
+                data-testid={`attachment-delete-${file.id}`}
+                onClick={() => {
+                  setError("");
+                  setDeleteTarget(file);
+                }}
+              />
+            )}
         </div>
       ))}
       {count === 0 && (
@@ -549,23 +607,60 @@ export const AttachmentsSection: React.FC<
           <FormattedMessage id="label.results.attachments.empty" />
         </div>
       )}
-      {/* always available — attaching documents the result; the old page
-          never gated upload on the row's edit state */}
-      <div className="unifiedFieldSpacer">
-        <FileUploaderButton
-          labelText={intl.formatMessage({
-            id: "label.results.attachments.add",
-          })}
-          accept={ATTACHMENT_ACCEPT}
-          multiple={false}
-          disabled={uploading}
-          onChange={handleUpload}
-          disableLabelChanges
-          size="sm"
-          data-testid="attachment-upload"
-        />
-      </div>
+      {/* Results entry offers upload whatever the row's edit state, as the old
+          page did; a review-only caller (validation) passes editable={false}
+          and gets the list without the button. */}
+      {editable !== false && (
+        <div className="unifiedFieldSpacer">
+          <FileUploaderButton
+            labelText={intl.formatMessage({
+              id: "label.results.attachments.add",
+            })}
+            accept={ATTACHMENT_ACCEPT}
+            multiple={false}
+            disabled={uploading}
+            onChange={handleUpload}
+            disableLabelChanges
+            size="sm"
+            data-testid="attachment-upload"
+          />
+        </div>
+      )}
       {error && <div className="unifiedSampleStatusError">{error}</div>}
+      {deleteTarget && (
+        <Modal
+          open={Boolean(deleteTarget)}
+          modalHeading={intl.formatMessage({
+            id: "order.attachment.delete.confirm.title",
+            defaultMessage: "Delete attachment",
+          })}
+          primaryButtonText={intl.formatMessage({
+            id: "label.delete",
+            defaultMessage: "Delete",
+          })}
+          secondaryButtonText={intl.formatMessage({
+            id: "label.cancel",
+            defaultMessage: "Cancel",
+          })}
+          danger
+          size="sm"
+          primaryButtonDisabled={deleting}
+          onRequestClose={() => {
+            if (!deleting) {
+              setDeleteTarget(null);
+            }
+          }}
+          onRequestSubmit={handleConfirmDelete}
+        >
+          <p>
+            <FormattedMessage
+              id="order.attachment.delete.confirm.body"
+              defaultMessage='Are you sure you want to delete "{fileName}"? This cannot be undone.'
+              values={{ fileName: deleteTarget.fileName || "" }}
+            />
+          </p>
+        </Modal>
+      )}
     </ReferenceSection>
   );
 };

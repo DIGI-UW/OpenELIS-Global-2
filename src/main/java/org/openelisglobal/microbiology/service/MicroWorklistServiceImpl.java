@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -7,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.openelisglobal.microbiology.dao.MicroAstPanelDAO;
@@ -23,8 +25,6 @@ import org.openelisglobal.microbiology.dao.MicroWorklistContextDAO;
 import org.openelisglobal.microbiology.form.MicroWhonetFilterOptionForm;
 import org.openelisglobal.microbiology.form.MicroWhonetFilterOptionsForm;
 import org.openelisglobal.microbiology.form.MicroWorklistActivityContext;
-import org.openelisglobal.microbiology.form.MicroWorklistCultureTimingContext;
-import org.openelisglobal.microbiology.form.MicroWorklistInoculationContext;
 import org.openelisglobal.microbiology.form.MicroWorklistPageForm;
 import org.openelisglobal.microbiology.form.MicroWorklistQueryForm;
 import org.openelisglobal.microbiology.form.MicroWorklistRecentActivityContext;
@@ -44,7 +44,6 @@ import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroPatientOrigin;
-import org.openelisglobal.microbiology.valueholder.MicroWorkflowType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -88,11 +87,20 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         if (AST_GRAIN.equals(normalized.grain) && "reviewed".equals(normalized.status)) {
             return getReviewedAstWorklistPage(normalized);
         }
-        List<MicroCase> worklistCases = caseDAO.getOpenCases();
+        List<MicroCase> sourceCases = new ArrayList<>(caseDAO.getOpenCases());
+        if (AST_GRAIN.equals(normalized.grain) && "all".equals(normalized.status)) {
+            Set<String> openIds = sourceCases.stream().map(MicroCase::getId).collect(Collectors.toSet());
+            caseDAO.getClosedByCollectionDateRange(
+                    normalized.from.isEmpty() ? null
+                            : Timestamp.valueOf(LocalDate.parse(normalized.from).atStartOfDay()),
+                    normalized.to.isEmpty() ? null
+                            : Timestamp.valueOf(LocalDate.parse(normalized.to).plusDays(1).atStartOfDay()))
+                    .stream().filter(c -> !openIds.contains(c.getId())).forEach(sourceCases::add);
+        }
+        List<MicroCase> worklistCases = sourceCases.stream().filter(c -> normalized.permittedLabUnitIds == null
+                || normalized.permittedLabUnitIds.contains(c.getLabUnitId())).toList();
         List<String> caseIds = worklistCases.stream().map(MicroCase::getId).toList();
         List<String> sampleItemIds = worklistCases.stream().map(MicroCase::getSampleItemId).distinct().toList();
-        Map<String, List<MicroCase>> casesBySampleItem = groupBy(caseDAO.getBySampleItemIds(sampleItemIds),
-                MicroCase::getSampleItemId);
         Map<String, List<MicroIsolate>> isolatesByCase = groupBy(isolateDAO.getByCaseIds(caseIds),
                 MicroIsolate::getCaseId);
         List<String> isolateIds = isolatesByCase.values().stream().flatMap(List::stream).map(MicroIsolate::getId)
@@ -108,13 +116,6 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
                 : Map.of();
         Map<String, MicroWorklistActivityContext> activityContextByCase = indexBy(
                 contextDAO.getLatestActivityContexts(caseIds), MicroWorklistActivityContext::caseId);
-        Map<String, MicroWorklistInoculationContext> inoculationContextByCase = indexBy(
-                contextDAO.getFirstInoculationContexts(caseIds), MicroWorklistInoculationContext::caseId);
-        List<String> methodIds = worklistCases.stream().map(MicroCase::getCultureMethodId)
-                .filter(methodId -> methodId != null && !methodId.isBlank()).distinct().toList();
-        Map<String, MicroWorklistCultureTimingContext> timingContextByMethodAndWorkflow = indexBy(
-                contextDAO.getCultureTimingContexts(methodIds),
-                timing -> cultureTimingKey(timing.methodId(), timing.workflowType()));
         List<MicroWorklistRecentActivityContext> recentActivityContexts = contextDAO.getRecentActivityContexts(caseIds,
                 RECENT_ACTIVITY_LIMIT);
         List<String> panelIds = runsByIsolate.values().stream().flatMap(List::stream).map(MicroAstRun::getPanelId)
@@ -122,11 +123,9 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         Map<String, MicroAstPanel> panelsById = indexBy(panelDAO.getByIds(panelIds), MicroAstPanel::getId);
         List<MicroWorklistRowForm> rows = AST_GRAIN.equals(normalized.grain)
                 ? toAstRows(worklistCases, isolatesByCase, runsByIsolate)
-                : toCultureRows(worklistCases, isolatesByCase, runsByIsolate, communicationsByCase, casesBySampleItem);
+                : toCultureRows(worklistCases, isolatesByCase, runsByIsolate, communicationsByCase);
         applyOrganismLabels(rows);
         enrichRows(rows, specimenContextBySampleItem, activityContextByCase, panelsById, orderDetailsByCase);
-        enrichCultureTiming(rows, indexBy(worklistCases, MicroCase::getId), inoculationContextByCase,
-                timingContextByMethodAndWorkflow);
         Map<String, String> patientOriginLabels = AST_GRAIN.equals(normalized.grain) ? patientOriginLabels(rows)
                 : Map.of();
         MicroWhonetFilterOptionsForm surveillanceOptions = AST_GRAIN.equals(normalized.grain)
@@ -153,8 +152,11 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     }
 
     private MicroWorklistPageForm getReviewedAstWorklistPage(MicroWorklistQueryForm query) {
-        MicroReviewedAstWorklistQuery reviewedQuery = new MicroReviewedAstWorklistQuery(query.workflow, query.stage,
-                query.urgency, query.due, query.q, query.sort, (query.page - 1) * query.pageSize, query.pageSize);
+        MicroReviewedAstWorklistQuery reviewedQuery = new MicroReviewedAstWorklistQuery(query.stage, query.urgency,
+                query.due, query.q, query.sort, (query.page - 1) * query.pageSize, query.pageSize,
+                query.permittedLabUnitIds,
+                query.from.isEmpty() ? null : Timestamp.valueOf(LocalDate.parse(query.from).atStartOfDay()),
+                query.to.isEmpty() ? null : Timestamp.valueOf(LocalDate.parse(query.to).plusDays(1).atStartOfDay()));
         List<MicroReviewedAstWorklistRow> selected = astRunDAO.getReviewedWorklistPage(reviewedQuery);
         List<MicroCase> cases = selected.stream().map(MicroReviewedAstWorklistRow::microCase).collect(
                 Collectors.toMap(MicroCase::getId, Function.identity(), (first, ignored) -> first, LinkedHashMap::new))
@@ -189,7 +191,6 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     private MicroWorklistQueryForm queryWithoutActionFilters(MicroWorklistQueryForm query) {
         MicroWorklistQueryForm summaryQuery = new MicroWorklistQueryForm();
         summaryQuery.grain = query.grain;
-        summaryQuery.workflow = query.workflow;
         summaryQuery.from = query.from;
         summaryQuery.to = query.to;
         summaryQuery.specimen = query.specimen;
@@ -299,21 +300,22 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         if (query == null) {
             return normalized;
         }
+        normalized.permittedLabUnitIds = query.permittedLabUnitIds;
         normalized.grain = AST_GRAIN.equals(query.grain) ? AST_GRAIN : CULTURES_GRAIN;
         normalized.status = statusForGrain(normalized.grain, query.status);
-        normalized.from = AST_GRAIN.equals(normalized.grain) ? filterDate(query.from) : "";
-        normalized.to = AST_GRAIN.equals(normalized.grain) ? filterDate(query.to) : "";
+        boolean periodApplies = AST_GRAIN.equals(normalized.grain)
+                && List.of("reviewed", "all").contains(normalized.status);
+        normalized.from = periodApplies ? filterDate(query.from) : "";
+        normalized.to = periodApplies ? filterDate(query.to) : "";
         normalized.specimen = AST_GRAIN.equals(normalized.grain) ? filterValues(query.specimen) : List.of();
         normalized.organism = AST_GRAIN.equals(normalized.grain) ? filterValues(query.organism) : List.of();
         normalized.origin = AST_GRAIN.equals(normalized.grain) ? filterValues(query.origin) : List.of();
         normalized.significance = AST_GRAIN.equals(normalized.grain) ? filterValues(query.significance) : List.of();
-        normalized.workflow = filterText(query.workflow);
         normalized.stage = filterText(query.stage);
         normalized.urgency = filterText(query.urgency);
         normalized.due = filterText(query.due);
         normalized.q = text(query.q);
-        normalized.sort = query.sort != null && List.of("priority", "newest", "workflow").contains(query.sort)
-                ? query.sort
+        normalized.sort = query.sort != null && List.of("priority", "newest").contains(query.sort) ? query.sort
                 : "priority";
         normalized.page = Math.max(1, query.page);
         normalized.pageSize = Math.max(1, Math.min(100, query.pageSize));
@@ -325,10 +327,7 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
                 && MicroAstRunStatus.REVIEWED.name().equals(row.astStatus)) {
             return false;
         }
-        if (!query.status.isEmpty() && !matchesStatus(row, query.status)) {
-            return false;
-        }
-        if (!query.workflow.isEmpty() && !query.workflow.equals(row.workflowType)) {
+        if (!query.status.isEmpty() && !"all".equals(query.status) && !matchesStatus(row, query.status)) {
             return false;
         }
         if (!query.stage.isEmpty() && !query.stage.equals(row.stage)) {
@@ -364,9 +363,9 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
             return true;
         }
         String searchable = String
-                .join(" ", safe(row.caseId), safe(row.sampleItemId), safe(row.workflowType), safe(row.stage),
-                        safe(row.dueAction), safe(row.urgency), safe(row.isolateLabel), safe(row.organismDisplay),
-                        safe(row.panelId), safe(row.astStatus), safe(row.accessionNumber), safe(row.patientDisplay),
+                .join(" ", safe(row.caseId), safe(row.sampleItemId), safe(row.stage), safe(row.dueAction),
+                        safe(row.urgency), safe(row.isolateLabel), safe(row.organismDisplay), safe(row.panelId),
+                        safe(row.astStatus), safe(row.accessionNumber), safe(row.patientDisplay),
                         safe(row.specimenDisplay), safe(row.panelName), safe(row.lastActivityBy))
                 .toLowerCase(Locale.ROOT);
         return searchable.contains(query.q.toLowerCase(Locale.ROOT));
@@ -375,7 +374,7 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     private String statusForGrain(String grain, String value) {
         String status = text(value).toLowerCase(Locale.ROOT);
         List<String> allowed = AST_GRAIN.equals(grain)
-                ? List.of("pending-setup", "in-progress", "results-in", "reviewed")
+                ? List.of("all", "pending-setup", "in-progress", "results-in", "reviewed")
                 : List.of("incubating", "positive", "growth", "ready");
         return allowed.contains(status) ? status : "";
     }
@@ -410,15 +409,12 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     }
 
     private Comparator<MicroWorklistRowForm> comparatorFor(String sort) {
-        Comparator<MicroWorklistRowForm> priority = Comparator.comparingInt(this::urgencyRank)
-                .thenComparingInt(this::actionRank)
+        Comparator<MicroWorklistRowForm> priority = Comparator.comparingInt(this::priorityRank)
+                .thenComparingInt(this::urgencyRank).thenComparingInt(this::actionRank)
                 .thenComparing(row -> row.createdAt, Comparator.nullsLast(Comparator.naturalOrder()));
         if ("newest".equals(sort)) {
             return Comparator.comparing((MicroWorklistRowForm row) -> row.createdAt,
                     Comparator.nullsLast(Comparator.reverseOrder())).thenComparing(priority);
-        }
-        if ("workflow".equals(sort)) {
-            return Comparator.comparing((MicroWorklistRowForm row) -> safe(row.workflowType)).thenComparing(priority);
         }
         return priority;
     }
@@ -452,13 +448,12 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
     }
 
     private MicroWorklistRowForm toRow(MicroCase microCase, List<MicroIsolate> isolates, List<MicroAstRun> runs,
-            List<MicroCriticalCommunication> communications, List<MicroCase> siblingCases) {
+            List<MicroCriticalCommunication> communications) {
         MicroWorklistRowForm row = new MicroWorklistRowForm();
         row.rowId = microCase.getId();
         row.grain = CULTURES_GRAIN;
         row.caseId = microCase.getId();
         row.sampleItemId = microCase.getSampleItemId();
-        row.workflowType = microCase.getWorkflowType();
         row.stage = microCase.getStage();
         row.priority = microCase.getPriority();
         row.createdAt = microCase.getCreatedAt();
@@ -466,24 +461,17 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         row.hasOpenCriticalCommunication = hasOpenCriticalCommunication(communications);
         row.dueAction = dueAction(microCase, isolates, runs, row.needsAstReview);
         row.urgency = urgency(microCase, row.needsAstReview, row.hasOpenCriticalCommunication);
-        for (MicroCase sibling : siblingCases) {
-            if (!sibling.getId().equals(microCase.getId())) {
-                row.siblingWorkflows.add(sibling.getWorkflowType());
-            }
-        }
         return row;
     }
 
     private List<MicroWorklistRowForm> toCultureRows(List<MicroCase> openCases,
             Map<String, List<MicroIsolate>> isolatesByCase, Map<String, List<MicroAstRun>> runsByIsolate,
-            Map<String, List<MicroCriticalCommunication>> communicationsByCase,
-            Map<String, List<MicroCase>> casesBySampleItem) {
+            Map<String, List<MicroCriticalCommunication>> communicationsByCase) {
         List<MicroWorklistRowForm> rows = new ArrayList<>();
         for (MicroCase microCase : openCases) {
             List<MicroIsolate> isolates = valuesFor(isolatesByCase, microCase.getId());
             rows.add(toRow(microCase, isolates, valuesFor(runsByIsolate, isolates),
-                    valuesFor(communicationsByCase, microCase.getId()),
-                    valuesFor(casesBySampleItem, microCase.getSampleItemId())));
+                    valuesFor(communicationsByCase, microCase.getId())));
         }
         return rows;
     }
@@ -520,7 +508,6 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         row.grain = AST_GRAIN;
         row.caseId = microCase.getId();
         row.sampleItemId = microCase.getSampleItemId();
-        row.workflowType = microCase.getWorkflowType();
         row.stage = microCase.getStage();
         row.priority = microCase.getPriority();
         row.isolateId = isolate.getId();
@@ -677,9 +664,6 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
 
     private String dueAction(MicroCase microCase, List<MicroIsolate> isolates, List<MicroAstRun> runs,
             boolean needsAstReview) {
-        if (MicroWorkflowType.UNASSIGNED.name().equals(microCase.getWorkflowType())) {
-            return "NEEDS_WORKFLOW";
-        }
         if (needsAstReview) {
             return "AST_REVIEW";
         }
@@ -707,36 +691,6 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         return "CASE_REVIEW";
     }
 
-    private void enrichCultureTiming(List<MicroWorklistRowForm> rows, Map<String, MicroCase> casesById,
-            Map<String, MicroWorklistInoculationContext> inoculationContextByCase,
-            Map<String, MicroWorklistCultureTimingContext> timingContextByMethodAndWorkflow) {
-        long millisPerDay = 24L * 60 * 60 * 1000;
-        long now = System.currentTimeMillis();
-        for (MicroWorklistRowForm row : rows) {
-            if (!CULTURES_GRAIN.equals(row.grain) || !MicroCaseStage.INCUBATING.name().equals(row.stage)) {
-                continue;
-            }
-            MicroCase microCase = casesById.get(row.caseId);
-            MicroWorklistInoculationContext inoculation = inoculationContextByCase.get(row.caseId);
-            if (microCase == null || inoculation == null || inoculation.firstInoculatedAt() == null
-                    || microCase.getCultureMethodId() == null) {
-                continue;
-            }
-            MicroWorklistCultureTimingContext timing = timingContextByMethodAndWorkflow
-                    .get(cultureTimingKey(microCase.getCultureMethodId(), microCase.getWorkflowType()));
-            if (timing == null || timing.maxIncubationDays() == null) {
-                continue;
-            }
-            long elapsed = Math.max(0, now - inoculation.firstInoculatedAt().getTime());
-            row.incubationDay = (int) (elapsed / millisPerDay) + 1;
-            row.maxIncubationDays = timing.maxIncubationDays();
-        }
-    }
-
-    private String cultureTimingKey(String methodId, String workflowType) {
-        return safe(methodId) + "|" + safe(workflowType);
-    }
-
     private String urgency(MicroCase microCase, boolean needsAstReview, boolean hasOpenCriticalCommunication) {
         if (needsAstReview || hasOpenCriticalCommunication || "STAT".equals(microCase.getPriority())
                 || "URGENT".equals(microCase.getPriority())) {
@@ -745,22 +699,23 @@ public class MicroWorklistServiceImpl implements MicroWorklistService {
         return "ROUTINE";
     }
 
+    private int priorityRank(MicroWorklistRowForm row) {
+        return "STAT".equals(row.priority) ? 0 : "URGENT".equals(row.priority) ? 1 : 2;
+    }
+
     private int urgencyRank(MicroWorklistRowForm row) {
         return "HIGH".equals(row.urgency) ? 0 : 1;
     }
 
     private int actionRank(MicroWorklistRowForm row) {
-        if ("NEEDS_WORKFLOW".equals(row.dueAction)) {
+        if ("AST_REVIEW".equals(row.dueAction)) {
             return 0;
         }
-        if ("AST_REVIEW".equals(row.dueAction)) {
+        if ("SETUP".equals(row.dueAction)) {
             return 1;
         }
-        if ("SETUP".equals(row.dueAction)) {
-            return 2;
-        }
         if ("ISOLATE_ID".equals(row.dueAction)) {
-            return 3;
+            return 2;
         }
         if ("AST_ENTRY".equals(row.dueAction)) {
             return 4;

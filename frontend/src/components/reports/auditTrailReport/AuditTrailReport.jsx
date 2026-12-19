@@ -15,6 +15,7 @@ import {
   Button,
   TableHead,
   Loading,
+  InlineNotification,
 } from "@carbon/react";
 import "../../Style.css";
 
@@ -25,9 +26,13 @@ import { getFromOpenElisServer } from "../../utils/Utils";
 import { auditTrailHeaderData } from "./AuditTrailTableHeader";
 import config from "../../../config.json";
 
+/** The lab numbers the audit trail endpoint accepts; it refuses others with 400. */
+const LAB_NUMBER_PATTERN = /^[a-zA-Z0-9-]+$/;
+
 const AuditTrailReport = ({ id }) => {
   const [labNo, setLabNo] = useState("");
   const [isLabNoError, setIsLabNoError] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [showNotification, setShowNotification] = useState(false);
   const [auditTrailItems, setAuditTrailItems] = useState([]);
@@ -42,13 +47,28 @@ const AuditTrailReport = ({ id }) => {
       setAuditTrailItems([]);
       return;
     }
+    if (!LAB_NUMBER_PATTERN.test(labNo)) {
+      setIsLabNoError("label.audittrail.labNo.invalidaccessionnumber");
+      setLoadFailed(false);
+      setData(null);
+      setAuditTrailItems([]);
+      return;
+    }
     setIsLabNoError(null);
+    setLoadFailed(false);
     setIsLoading(true);
 
     getFromOpenElisServer(
-      "/rest/AuditTrailReport?accessionNumber=" + labNo,
+      "/rest/AuditTrailReport?accessionNumber=" + encodeURIComponent(labNo),
       (data) => {
-        if (!data.log) {
+        if (data === undefined) {
+          setLoadFailed(true);
+          setData(null);
+          setAuditTrailItems([]);
+          setIsLoading(false);
+          return;
+        }
+        if (!data?.log) {
           setIsLabNoError("label.audittrail.labNo.invalidaccessionnumber");
           setData(null);
           setAuditTrailItems([]);
@@ -68,7 +88,11 @@ const AuditTrailReport = ({ id }) => {
                 hour12: false,
               },
             ); // Convert timestamp to localized format (DD/MM/YYYY HH:mm)
-            return { ...item, id: index + 1, timeStamp: formattedTimeStamp };
+            return {
+              ...item,
+              id: String(index + 1),
+              timeStamp: formattedTimeStamp,
+            };
           });
 
           setIsLabNoError(null);
@@ -86,12 +110,10 @@ const AuditTrailReport = ({ id }) => {
       <br />
       <Grid fullWidth={true}>
         <Column lg={4} md={4} sm={4}>
-          <Section>
-            <Section>
-              <Heading>
-                <FormattedMessage id={id} />
-              </Heading>
-            </Section>
+          <Section level={1}>
+            <Heading className="page-heading-04">
+              <FormattedMessage id={id} />
+            </Heading>
           </Section>
           <br />
         </Column>
@@ -112,16 +134,10 @@ const AuditTrailReport = ({ id }) => {
               onChange={(event, rowVal) =>
                 setLabNo(rowVal ? rowVal : event?.target?.value)
               }
-              invalid={
-                isLabNoError
-                  ? intl.formatMessage({
-                      id: "label.audittrail.labNo.missing",
-                    })
-                  : ""
+              invalid={Boolean(isLabNoError)}
+              invalidText={
+                isLabNoError ? intl.formatMessage({ id: isLabNoError }) : ""
               }
-              invalidText={intl.formatMessage({
-                id: `${isLabNoError}`,
-              })}
             />
           </Column>
         </Grid>
@@ -142,6 +158,14 @@ const AuditTrailReport = ({ id }) => {
           </Column>
         </Grid>
       </Form>
+      {loadFailed && (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: "label.audittrail.loadFailed" })}
+        />
+      )}
       <br />
       {auditTrailItems.length > 0 && data && (
         <Grid fullWidth={true}>
@@ -152,7 +176,7 @@ const AuditTrailReport = ({ id }) => {
                 window.open(
                   config.serverBaseUrl +
                     "/rest/AuditTrailReport/exportCsv?accessionNumber=" +
-                    labNo,
+                    encodeURIComponent(labNo),
                   "_blank",
                 )
               }
@@ -166,7 +190,7 @@ const AuditTrailReport = ({ id }) => {
                 window.open(
                   config.serverBaseUrl +
                     "/rest/AuditTrailReport/exportPdf?accessionNumber=" +
-                    labNo,
+                    encodeURIComponent(labNo),
                   "_blank",
                 )
               }
@@ -207,7 +231,7 @@ const AuditTrailReport = ({ id }) => {
                 </span>
               </div>
               <div style={{ marginBottom: "10px", color: "#555" }}>
-                {data?.sampleOrderItems.priority}
+                {data?.sampleOrderItems?.priority}
               </div>
             </Column>
             <Column lg={8} style={{ marginBottom: "20px" }}>
@@ -247,7 +271,7 @@ const AuditTrailReport = ({ id }) => {
                 </span>
               </div>
               <div style={{ marginBottom: "10px" }}>
-                {data?.sampleOrderItems.referringSiteName}
+                {data?.sampleOrderItems?.referringSiteName}
               </div>
             </Column>
 
@@ -284,7 +308,7 @@ const AuditTrailReport = ({ id }) => {
       <Column lg={16}>
         <DataTable
           rows={auditTrailItems ?? []}
-          headers={auditTrailHeaderData}
+          headers={auditTrailHeaderData(intl)}
           isSortable
         >
           {({ rows, headers, getHeaderProps, getTableProps }) => (
