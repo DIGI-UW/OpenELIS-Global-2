@@ -1,6 +1,7 @@
 package org.openelisglobal.esig.service;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,67 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
      */
     ElectronicSignature executeSignature(String username, String password, SignatureMeaning meaning, String recordType,
             Long recordId, String rejectionReason, String clientIp, String userAgent);
+
+    /** The most results one ceremony can sign together. */
+    int MAX_RESULT_SIGNATURES = 500;
+
+    /**
+     * One result a ceremony signs: its analysis, and the meaning its own save would
+     * carry (AUTHORED for a new result, MODIFIED for a change to a saved one).
+     */
+    record ResultSignature(Long analysisId, SignatureMeaning meaning) {
+    }
+
+    /** How long a result's signing grant can be used after its ceremony. */
+    Duration SIGNING_GRANT_LIFETIME = Duration.ofMinutes(15);
+
+    /**
+     * A result signed in a ceremony, waiting for its save: the grant the save
+     * presents so that its signature is recorded with it.
+     */
+    record ResultSigningGrant(Long analysisId, SignatureMeaning meaning, String signingGrant) {
+    }
+
+    /**
+     * Sign results in one ceremony (Results Entry). The credentials are checked
+     * once and each result gets a grant of its own, in the order given; no
+     * signature is recorded yet. Each result's save presents its grant (see
+     * {@link #grantedResultRecorder}) and its RESULT signature, dated when this
+     * ceremony ran, is recorded in that save's own transaction, so a result that is
+     * never saved has no signature. An analysis may appear more than once, once for
+     * each of its result parts saved.
+     *
+     * @param username  username of the user signing
+     * @param password  the user's password
+     * @param results   the results to sign, at most {@link #MAX_RESULT_SIGNATURES}
+     * @param clientIp  client IP address
+     * @param userAgent browser user agent
+     * @return one grant per result, in the order of {@code results}
+     * @throws IllegalArgumentException if the list is empty or too long, names an
+     *                                  analysis that does not exist, a meaning is
+     *                                  not one a result entry signs, the user is
+     *                                  not certified or the credentials are invalid
+     * @throws IllegalStateException    if e-signatures are disabled
+     */
+    List<ResultSigningGrant> grantResultSignatures(String username, String password, List<ResultSignature> results,
+            String clientIp, String userAgent);
+
+    /**
+     * The step that records a granted result signature inside the result save's own
+     * transaction: the signature, dated when its ceremony ran, and the result it
+     * signs. A grant is used once: it is taken here, so a save refused after this
+     * point, or rolled back, records no signature and needs a new ceremony.
+     *
+     * @param signingGrant the grant the save presents, or null for none
+     * @param sysUserId    the saving user
+     * @param analysisId   the analysis the save writes
+     * @return the step, which records nothing when no grant is presented
+     * @throws IllegalArgumentException if the grant is unknown, used, older than
+     *                                  {@link #SIGNING_GRANT_LIFETIME}, or was
+     *                                  given to another user or for another
+     *                                  analysis
+     */
+    IResultUpdate grantedResultRecorder(String signingGrant, String sysUserId, String analysisId);
 
     // ========================
     // Signature Queries
