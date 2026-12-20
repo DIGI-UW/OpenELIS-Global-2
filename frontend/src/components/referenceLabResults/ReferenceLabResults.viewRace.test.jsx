@@ -7,7 +7,8 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryHistory } from "history";
+import { MemoryRouter, Router } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../languages/en.json";
 import { getFromOpenElisServer, putToOpenElisServer } from "../utils/Utils";
@@ -99,8 +100,9 @@ describe("ReferenceLabResults view switching race conditions", () => {
     expect(returnedReq).toBeDefined();
     expect(outstandingReq.signal.aborted).toBe(true);
 
-    // Returned resolves first, then the stale Outstanding response arrives late
-    // (simulating a transport/mock that still invokes the callback after abort).
+    // Returned resolves first, then the stale Outstanding callback is simulated
+    // because the real getFromOpenElisServer does not call back after abort;
+    // this exercises the request-id guard.
     act(() => returnedReq.callback(RETURNED));
     expect(screen.getByText("DEV-RET-1")).toBeInTheDocument();
 
@@ -158,5 +160,163 @@ describe("ReferenceLabResults view switching race conditions", () => {
     ]);
     expect(screen.getByText("DEV-OUT-1")).toBeInTheDocument();
     expect(screen.queryByText("DEV-RET-1")).not.toBeInTheDocument();
+  });
+
+  it("stays in loading state when a stale Outstanding response arrives before Returned finishes", async () => {
+    const pendingByUrl = {};
+    getFromOpenElisServer.mockImplementation((url, callback, signal) => {
+      if (url === "/rest/displayList/REFERRAL_ORGANIZATIONS")
+        return callback([]);
+      if (url === "/rest/reference-lab-results/metrics")
+        return callback({ outstanding: 1, returned: 1 });
+      pendingByUrl[url] = { callback, signal };
+    });
+
+    renderPage("outstanding");
+    const outstandingReq =
+      pendingByUrl["/rest/reference-lab-results/referrals?view=outstanding"];
+    expect(outstandingReq).toBeDefined();
+
+    await userEvent.click(
+      screen.getByRole("radio", {
+        name: new RegExp(messages["referral.chip.returned"]),
+      }),
+    );
+
+    const returnedReq =
+      pendingByUrl["/rest/reference-lab-results/referrals?view=returned"];
+    expect(returnedReq).toBeDefined();
+    expect(outstandingReq.signal.aborted).toBe(true);
+
+    // Resolve the stale Outstanding callback while Returned is still pending.
+    act(() => outstandingReq.callback(OUTSTANDING));
+    expect(screen.queryByText("DEV-OUT-1")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    // Now resolve Returned and verify only the Returned row is shown.
+    act(() => returnedReq.callback(RETURNED));
+    expect(screen.getByText("DEV-RET-1")).toBeInTheDocument();
+    expect(screen.queryByText("DEV-OUT-1")).not.toBeInTheDocument();
+  });
+
+  it("ignores an older metrics response that arrives after a newer one", async () => {
+    const pendingMetricsCallbacks = [];
+    let initialMetricsResolved = false;
+
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/displayList/REFERRAL_ORGANIZATIONS")
+        return callback([]);
+      if (url === "/rest/reference-lab-results/metrics") {
+        if (!initialMetricsResolved) {
+          initialMetricsResolved = true;
+          return callback({ outstanding: 1, returned: 1 });
+        }
+        pendingMetricsCallbacks.push(callback);
+        return;
+      }
+      if (url.startsWith("/rest/reference-lab-results/referrals")) {
+        return callback(url.includes("view=returned") ? RETURNED : OUTSTANDING);
+      }
+      return callback([]);
+    });
+
+    const acceptCallbacks = [];
+    putToOpenElisServer.mockImplementation((_url, _body, callback) => {
+      acceptCallbacks.push(callback);
+    });
+
+    renderPage("returned");
+    await screen.findByText("DEV-RET-1");
+
+    // Trigger two Accept actions so two metrics refetches are in flight.
+    const returnedRow = screen.getByText("DEV-RET-1").closest("tr");
+    await userEvent.click(returnedRow.querySelector("button"));
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["referral.action.acceptToAnalysis"],
+      }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["referral.action.acceptToAnalysis"],
+      }),
+    );
+    expect(acceptCallbacks).toHaveLength(2);
+
+    act(() => {
+      acceptCallbacks[0](204);
+      acceptCallbacks[1](204);
+    });
+    expect(pendingMetricsCallbacks).toHaveLength(2);
+
+    const [olderMetricsCallback, newerMetricsCallback] =
+      pendingMetricsCallbacks;
+
+    // Resolve the newer metrics response first, then the older one.
+    act(() => newerMetricsCallback({ outstanding: 9, returned: 4 }));
+    const outstandingTile = screen.getByRole("button", {
+      name: new RegExp(messages["referral.metric.outstanding"]),
+    });
+    const returnedTile = screen.getByRole("button", {
+      name: new RegExp(messages["referral.metric.returned"]),
+    });
+    expect(outstandingTile).toHaveTextContent("9");
+    expect(returnedTile).toHaveTextContent("4");
+
+    act(() => olderMetricsCallback({ outstanding: 2, returned: 7 }));
+    expect(outstandingTile).toHaveTextContent("9");
+    expect(returnedTile).toHaveTextContent("4");
+  });
+
+  it("clears rows and shows loading when the view changes via router history", () => {
+    const pendingByUrl = {};
+    getFromOpenElisServer.mockImplementation((url, callback, signal) => {
+      if (url === "/rest/displayList/REFERRAL_ORGANIZATIONS")
+        return callback([]);
+      if (url === "/rest/reference-lab-results/metrics")
+        return callback({ outstanding: 1, returned: 1 });
+      pendingByUrl[url] = { callback, signal };
+    });
+
+    const history = createMemoryHistory({
+      initialEntries: [
+        "/SampleShipment/reference-lab-results?view=outstanding",
+      ],
+    });
+    const { container } = render(
+      <Router history={history}>
+        <NotificationContext.Provider value={{ addNotification: vi.fn() }}>
+          <IntlProvider locale="en" messages={messages}>
+            <ReferenceLabResults />
+          </IntlProvider>
+        </NotificationContext.Provider>
+      </Router>,
+    );
+
+    const outstandingReq =
+      pendingByUrl["/rest/reference-lab-results/referrals?view=outstanding"];
+    expect(outstandingReq).toBeDefined();
+
+    act(() => outstandingReq.callback(OUTSTANDING));
+    expect(screen.getByText("DEV-OUT-1")).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+
+    // Navigate via router history (like browser Back/Forward), not via the chip.
+    act(() =>
+      history.push("/SampleShipment/reference-lab-results?view=returned"),
+    );
+
+    expect(screen.queryByText("DEV-OUT-1")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(container.querySelector(".cds--loading")).toBeInTheDocument();
+
+    const returnedReq =
+      pendingByUrl["/rest/reference-lab-results/referrals?view=returned"];
+    expect(returnedReq).toBeDefined();
+
+    act(() => returnedReq.callback(RETURNED));
+    expect(screen.getByText("DEV-RET-1")).toBeInTheDocument();
+    expect(screen.queryByText("DEV-OUT-1")).not.toBeInTheDocument();
+    expect(container.querySelector(".cds--loading")).not.toBeInTheDocument();
   });
 });
