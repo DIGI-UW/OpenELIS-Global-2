@@ -90,7 +90,12 @@ import ExpandedPanel, {
 import { ReferralDraft, datePlaceholderId } from "./ReferralAction";
 import { NceDisposition, dispositionRequests } from "./nceDisposition";
 import { SectionLayout, loadSectionLayout } from "./sectionLayout";
-import { FlagChip, accentClass } from "./flags";
+import {
+  FlagChip,
+  RangeStatusChip,
+  accentClass,
+  rangeStatusFor,
+} from "./flags";
 import { resultFlagFor } from "./resultFlagFor";
 import Avatar from "./Avatar";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -977,7 +982,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       return next;
     });
   };
-  const fullWidth = canBatch ? 12 : 11;
+  const fullWidth = canBatch ? 13 : 12;
   const [pagerResets, setPagerResets] = useState(0);
   /**
    * Another server page replaces the rows on screen, so it asks first like a
@@ -2544,6 +2549,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                     <FormattedMessage id="label.results.flag" />
                   </TableHeader>
                   <TableHeader>
+                    <FormattedMessage id="label.results.rangeStatus" />
+                  </TableHeader>
+                  <TableHeader>
                     <FormattedMessage id="label.results.actions" />
                   </TableHeader>
                 </TableRow>
@@ -2555,12 +2563,14 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                   const stale = staleInfo[key];
                   const reviewer = presence[row.analysisId];
                   const isExpanded = expandedRowKey === key;
-                  const flag = resultFlagFor({
+                  const flagInput = {
                     ...row,
                     resultValue: isRowEditable(state)
                       ? row.resultValue
                       : (row.rawResultValue ?? row.resultValue),
-                  });
+                  };
+                  const flag = resultFlagFor(flagInput);
+                  const rangeStatus = rangeStatusFor(flagInput);
                   return (
                     <React.Fragment key={key}>
                       <TableRow>
@@ -2746,6 +2756,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                         </TableCell>
                         <TableCell>
                           <FlagChip flag={flag} />
+                        </TableCell>
+                        <TableCell>
+                          <RangeStatusChip status={rangeStatus} />
                         </TableCell>
                         <TableCell>
                           {showEdit(state) && (
