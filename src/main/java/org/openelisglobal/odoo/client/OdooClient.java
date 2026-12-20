@@ -49,7 +49,11 @@ public class OdooClient {
 
     private static final String SERVER_COMMON_URL = "%s/xmlrpc/2/common";
 
-    private static final int CONNECT_TIMEOUT_MILLIS = 10_000;
+    /**
+     * Limits both the connection and the wait for the login answer. The application
+     * start waits for the login, so it must not wait without a limit.
+     */
+    int loginTimeoutMillis = 10_000;
 
     public OdooClient(String url, String database, String username, String password) {
         this.url = url;
@@ -96,7 +100,8 @@ public class OdooClient {
             try {
                 XmlRpcClientConfigImpl xmlRpcClientCommonConfig = new XmlRpcClientConfigImpl();
                 xmlRpcClientCommonConfig.setEnabledForExtensions(false);
-                xmlRpcClientCommonConfig.setConnectionTimeout(CONNECT_TIMEOUT_MILLIS);
+                xmlRpcClientCommonConfig.setConnectionTimeout(loginTimeoutMillis);
+                xmlRpcClientCommonConfig.setReplyTimeout(loginTimeoutMillis);
                 xmlRpcClientCommonConfig.setServerURL(new URL(String.format(SERVER_COMMON_URL, getUrl())));
                 uid = (Integer) client.execute(xmlRpcClientCommonConfig, "authenticate",
                         asList(getDatabase(), getUsername(), getPassword(), emptyMap()));

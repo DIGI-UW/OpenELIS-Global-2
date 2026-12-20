@@ -14,6 +14,9 @@ import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.xmlrpc.XmlRpcException;
 import org.junit.Test;
@@ -96,6 +99,38 @@ public class RealOdooClientTest {
             assertEquals(2, delays.size());
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test(timeout = 30_000)
+    public void triesAgainWhenTheServerAcceptsTheCallButDoesNotAnswer() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        CountDownLatch testDone = new CountDownLatch(1);
+        ExecutorService executor = Executors.newCachedThreadPool();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(executor);
+        server.createContext("/xmlrpc/2/common", exchange -> {
+            calls.incrementAndGet();
+            try {
+                testDone.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            OdooClient client = clientFor(server);
+            client.loginTimeoutMillis = 300;
+
+            assertFalse(new RealOdooClient(client, delays::add).isAvailable());
+
+            assertEquals(3, calls.get());
+            assertEquals(2, delays.size());
+        } finally {
+            testDone.countDown();
+            server.stop(0);
+            executor.shutdownNow();
         }
     }
 
