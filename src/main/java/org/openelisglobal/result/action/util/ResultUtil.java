@@ -724,7 +724,9 @@ public class ResultUtil {
      * (OGC-1226 FR-7, one predicate for the lane and for automation): the lab has
      * not asked to validate everything, the test's limit does not insist on it, and
      * {@link ValidationSignals#isClearAtEntry} says clear. Everything else waits
-     * for a validator.
+     * for a validator. A save that carries no result (a note on its own) leaves the
+     * test not started even where every result is validated: there is nothing for a
+     * validator to release, unless the technician accepts it as it stands.
      *
      * <p>
      * With useMultiLevelValidation on, the validation policy (OGC-1364) replaces
@@ -748,10 +750,12 @@ public class ResultUtil {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalRejected);
         } else if (testResult.isShadowRejected()) {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
-        } else if (alwaysValidate || !testResult.isValid() || ResultUtil.isForcedToAcceptance(testResult)) {
+        }
+        boolean noResult = noResults(testResult.getShadowResultValue(), testResult.getMultiSelectResultValues(),
+                testResult.getResultType());
+        if ((alwaysValidate && !noResult) || !testResult.isValid() || ResultUtil.isForcedToAcceptance(testResult)) {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance);
-        } else if (noResults(testResult.getShadowResultValue(), testResult.getMultiSelectResultValues(),
-                testResult.getResultType())) {
+        } else if (noResult) {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted);
         } else {
             ResultLimit resultLimit = GenericValidator.isBlankOrNull(testResult.getResultLimitId()) ? null

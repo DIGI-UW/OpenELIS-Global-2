@@ -247,6 +247,30 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void save_ofANoteAloneOnATestNotStarted_keepsItOutOfValidationWhereEveryResultIsValidated()
+            throws Exception {
+        jdbc.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision, status_id,"
+                + " analysis_type, is_reportable, lastupdated) VALUES (9603, 601, 1, 1, 0, ?::numeric,"
+                + " 'MANUAL', 'Y', NOW())", statusService.getStatusID(AnalysisStatus.NotStarted));
+        String validateAll = ConfigurationProperties.getInstance().getPropertyValue(Property.ALWAYS_VALIDATE_RESULTS);
+        ConfigurationProperties.getInstance().setPropertyValue(Property.ALWAYS_VALIDATE_RESULTS, "true");
+        try {
+            mockMvc.perform(post("/rest/results-entry/analysis/9603/result").contentType(MediaType.APPLICATION_JSON)
+                    .content(saveBodyWithExtras("9603", "", "1", "", currentToken("9603"),
+                            "\"note\":\"Sample label checked\",\"noteVisibility\":\"I\"").replace("13333", "12345"))
+                    .session(session)).andExpect(status().isOk());
+        } finally {
+            ConfigurationProperties.getInstance().setPropertyValue(Property.ALWAYS_VALIDATE_RESULTS, validateAll);
+        }
+
+        assertEquals("a note is no result for a validator to release",
+                statusService.getStatusID(AnalysisStatus.NotStarted),
+                analysisService.getStatusId(analysisService.get("9603")));
+        assertEquals("the note itself is kept", List.of("Sample label checked"),
+                jdbc.queryForList("SELECT text FROM clinlims.note WHERE reference_id = 9603", String.class));
+    }
+
+    @Test
     public void save_withCurrentToken_persistsValue_andNeverTouchesOtherAnalyses() throws Exception {
         String otherValueBefore = resultService.get("4").getValue();
         Timestamp otherLastupdatedBefore = analysisService.get("2").getLastupdated();
