@@ -148,7 +148,28 @@ jobs:
           ' _ {} < /tmp/e2e-image-map/e2e-image-map-base.txt
 
       - name: Start containers
-        run: docker compose -f build.docker-compose.yml up -d --no-build --wait --wait-timeout 600
+        run: |
+          # GitHub's hosted runners sometimes refuse a published host port with
+          # "address already in use" although nothing in this stack holds it.
+          # Report who holds the web ports, then start again. Any other failure
+          # ends the step at once.
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if docker compose -f build.docker-compose.yml up -d --no-build --wait --wait-timeout 600 2>&1 | tee /tmp/compose-up.log; then
+              exit 0
+            fi
+            echo "::group::Host ports after failed start (attempt $attempt)"
+            sudo ss -H -tanp '( sport = :443 or sport = :80 )' || true
+            docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
+            sudo journalctl -u docker --since "-2min" --no-pager | tail -40 || true
+            echo "::endgroup::"
+            if ! grep -q 'address already in use' /tmp/compose-up.log; then
+              exit 1
+            fi
+            echo "::warning::A host port was in use on the runner (attempt $attempt of 3)."
+            sleep 10
+          done
+          exit 1
 
       - name: Load test fixtures into database
         run: |
