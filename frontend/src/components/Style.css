@@ -246,6 +246,18 @@ li.clickableUserDetails:hover {
   background-color: #bfc2bc;
 }
 
+/* Carbon fixes a single date picker at 288px; a questionnaire's date fills its
+   column like the other questions. */
+.questionnaireDate .cds--date-picker.cds--date-picker--single,
+.questionnaireDate .cds--date-picker-container,
+.questionnaireDate
+  .cds--date-picker.cds--date-picker--single
+  .cds--date-picker__input {
+  width: 100%;
+  max-width: none;
+  inline-size: 100%;
+}
+
 .resultPageContent {
   margin-left: 1%;
   margin-right: 0%;
