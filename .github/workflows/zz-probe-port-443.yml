@@ -52,7 +52,8 @@ jobs:
           grep -q 'attempt 1 of 3' /tmp/case1.log
           grep -q 'python3' /tmp/case1.log
           ! grep -q 'attempt 2 of 3' /tmp/case1.log
-          docker compose -f build.docker-compose.yml ps --format '{{.Ports}}' | grep -q '0.0.0.0:443->443'
+          docker port case1-web-1 443
+          docker port case1-web-1 443 | grep -q ':443'
           docker compose -f build.docker-compose.yml down -v
 
       - name: "Case 2: the port stays held"
