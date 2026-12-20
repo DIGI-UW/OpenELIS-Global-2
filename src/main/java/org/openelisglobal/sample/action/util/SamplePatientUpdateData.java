@@ -27,6 +27,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.openelisglobal.address.valueholder.OrganizationAddress;
+import org.openelisglobal.clinicalfinding.bean.ClinicalFindingSelection;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.log.LogEvent;
@@ -120,6 +121,7 @@ public class SamplePatientUpdateData {
     private ProgramSampleService programSampleService = SpringContext.getBean(ProgramSampleService.class);
     private List<ObservationHistory> observations = new ArrayList<>();
     private List<String> clearedObservationTypeIds = new ArrayList<>();
+    private List<ClinicalFindingSelection> clinicalFindings;
     private List<OrganizationAddress> orgAddressExtra = new ArrayList<>();
     private final String currentUserId;
 
@@ -303,6 +305,14 @@ public class SamplePatientUpdateData {
 
     public List<ObservationHistory> getObservations() {
         return observations;
+    }
+
+    /**
+     * OGC-1686: the clinical findings the save sends, or null when it sends none,
+     * which leaves the order's findings as they are.
+     */
+    public List<ClinicalFindingSelection> getClinicalFindings() {
+        return clinicalFindings;
     }
 
     /**
@@ -923,6 +933,7 @@ public class SamplePatientUpdateData {
             SampleOrderItem sampleOrder) {
         createPopulatedSample(receivedDate, sampleOrder);
         addObservations(sampleOrder, trackPayments);
+        clinicalFindings = sampleOrder == null ? null : sampleOrder.getClinicalFindings();
 
         SampleAddService sampleAddService = new SampleAddService(sampleXML, currentUserId, getSample(), receivedDate);
         List<SampleTestCollection> sampleItems = sampleAddService.createSampleTestCollection();
