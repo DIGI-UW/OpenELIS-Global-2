@@ -46,6 +46,7 @@ import {
   positionToCoordinate,
   selectionToHierarchicalPath,
 } from "../../storage/LocationPicker/locationSelectionMapper";
+import { openPopupSafe } from "../../utils/popupSafe";
 import {
   postToOpenElisServerJsonResponse,
   patchToOpenElisServerJsonResponse,
@@ -471,17 +472,7 @@ const OrderLabel = () => {
   // hand back a stub window rather than null, which the old null-only check
   // read as success and reported labels as printed that never were.
   const openPrintWindow = (url) => {
-    let printWindow;
-    try {
-      printWindow = window.open(url, "_blank");
-    } catch {
-      printWindow = null;
-    }
-    const blocked =
-      !printWindow ||
-      printWindow.closed ||
-      typeof printWindow.closed === "undefined";
-    if (blocked) {
+    if (!openPopupSafe(url)) {
       console.warn("OrderLabel: print window was blocked for", url);
       // Falling back to a link the user clicks themselves: a user-initiated
       // navigation is not subject to the popup blocker, so a blocked user can

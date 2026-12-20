@@ -1,12 +1,21 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FormattedMessage, injectIntl, useIntl } from "react-intl";
 import { Form, Grid, Column, Section, Button } from "@carbon/react";
 import CustomLabNumberInput from "../../common/CustomLabNumberInput";
 import config from "../../../config.json";
+import { PopupBlockedLinks } from "../../common/PopupBlockedLinks";
+import { usePopupWithFallback } from "../../common/usePopupWithFallback";
 
 function ReportByLabNo(props) {
   const intl = useIntl();
   const [values, setValues] = useState({ from: "", to: "" });
+  const { openPopups, blockedItems, clearBlockedItems } =
+    usePopupWithFallback();
+
+  // The link opens the report as it was asked for, so a changed form drops it
+  useEffect(() => {
+    clearBlockedItems();
+  }, [values]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -23,7 +32,7 @@ function ReportByLabNo(props) {
     const baseUrl = `${config.serverBaseUrl}/ReportPrint`;
     const url = `${baseUrl}?${baseParams}&accessionDirect=${values.from}&highAccessionDirect=${values.to}`;
 
-    window.open(url, "_blank");
+    openPopups([{ url }]);
   };
 
   const isButtonDisabled = !values.from && !values.to;
@@ -84,6 +93,7 @@ function ReportByLabNo(props) {
         <Grid fullWidth={true}>
           <Column lg={16} md={8} sm={4}>
             <Section>
+              <PopupBlockedLinks items={blockedItems} />
               <Button
                 data-cy="printableVersion"
                 type="submit"

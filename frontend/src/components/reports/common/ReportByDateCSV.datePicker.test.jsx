@@ -44,6 +44,7 @@ describe("ReportByDateCSV dates picked last", () => {
           notifications: [],
           addNotification: vi.fn(),
           removeNotification: vi.fn(),
+          setNotificationVisible: vi.fn(),
         }}
       >
         <IntlProvider locale="en" messages={messages}>

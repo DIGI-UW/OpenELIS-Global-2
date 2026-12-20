@@ -3791,6 +3791,8 @@
   "label.print.error": "Error generating label. Please try again.",
   "label.print.error.popupBlocked": "Popup blocked. Please allow popups for this site to print labels.",
   "label.print.openDirectly": "Open the labels in a new tab",
+  "popup.blocked.message": "Popup blocked. Allow popups for this site, or use the link below.",
+  "popup.blocked.openDirectly": "Open the document in a new tab",
   "label.print.generating": "Generating...",
   "label.print.success": "Label printed successfully",
   "label.print.description": "Print labels for orders and samples",

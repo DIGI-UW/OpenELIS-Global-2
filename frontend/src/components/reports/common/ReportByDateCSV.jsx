@@ -12,7 +12,8 @@ import {
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import "../../Style.css";
-import { AlertDialog } from "../../common/CustomNotification";
+import { PopupBlockedLinks } from "../../common/PopupBlockedLinks";
+import { usePopupWithFallback } from "../../common/usePopupWithFallback";
 import CustomDatePicker from "../../common/CustomDatePicker";
 import config from "../../../config.json";
 import { encodeDate, getFromOpenElisServer } from "../../utils/Utils";
@@ -21,7 +22,8 @@ import SearchableSelect from "../../common/SearchableSelect";
 const ReportByDateCSV = (props) => {
   const intl = useIntl();
   const [loading, setLoading] = useState(false);
-  const [notificationVisible, setNotificationVisible] = useState(false);
+  const { openPopups, blockedItems, clearBlockedItems } =
+    usePopupWithFallback();
   const [statusOptions, setStatusOptions] = useState([]);
 
   const [reportFormValues, setReportFormValues] = useState(() => {
@@ -50,6 +52,16 @@ const ReportByDateCSV = (props) => {
       [datePicker]: updatedDate,
     }));
   };
+
+  // The link opens the report as it was asked for, so a changed form drops it
+  useEffect(() => {
+    clearBlockedItems();
+  }, [
+    reportFormValues.startDate,
+    reportFormValues.endDate,
+    reportFormValues.studyType,
+    reportFormValues.dateType,
+  ]);
 
   const handleSubmit = () => {
     if (!reportFormValues.startDate || !reportFormValues.endDate) {
@@ -99,9 +111,8 @@ const ReportByDateCSV = (props) => {
         : `vlStudyType=${reportFormValues.studyType}`;
     const url = `${baseUrl}?${baseParams}&upperDateRange=${reportFormValues.endDate}&lowerDateRange=${reportFormValues.startDate}&${additionalParams}`;
 
-    window.open(url, "_blank");
+    openPopups([{ url }]);
     setLoading(false);
-    setNotificationVisible(true);
   };
 
   useEffect(() => {
@@ -138,7 +149,6 @@ const ReportByDateCSV = (props) => {
           </FormLabel>
         </Column>
       </Grid>
-      {notificationVisible && <AlertDialog />}
       {loading && <Loading />}
       <Grid fullWidth={true}>
         <Column lg={16} md={6} sm={4}>
@@ -247,6 +257,7 @@ const ReportByDateCSV = (props) => {
                 </div>
               )}
 
+              <PopupBlockedLinks items={blockedItems} />
               <Button
                 data-cy="printableVersion"
                 type="button"
