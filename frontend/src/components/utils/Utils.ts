@@ -225,7 +225,6 @@ export const getFromOpenElisServer = <T = LegacyApiResponse>(
     },
   )
     .then((response) => {
-      console.debug("checking response");
       // if (response.url.includes("LoginPage")) {
       //     throw "No Login Session";
       // }
@@ -948,8 +947,6 @@ export function encodeDate(dateString: string): string {
 }
 
 export function getDifferenceInDays(date1: string, date2: string): number {
-  console.log("secondDate", date2);
-
   // Function to parse dates in DD/MM/YYYY format
   function parseDate(dateStr: string): Date {
     const [day, month, year] = dateStr.split("/").map(Number);

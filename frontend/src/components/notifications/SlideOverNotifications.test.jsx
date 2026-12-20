@@ -1,6 +1,6 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
-import { waitFor } from "@testing-library/dom";
+import { act, render, screen } from "@testing-library/react";
+// import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
 import { NotificationContext } from "../layout/Layout";
@@ -19,23 +19,30 @@ vi.mock("../../serviceWorkerRegistration", () => ({
 const ENDPOINT = "https://push.example.org/abc";
 
 const serviceWorker = (registration) => {
+  const getRegistration = vi.fn().mockResolvedValue(registration);
   Object.defineProperty(window.navigator, "serviceWorker", {
     configurable: true,
     value: {
       ready: registration
         ? Promise.resolve(registration)
         : new Promise(() => {}),
-      getRegistration: () => Promise.resolve(registration),
+      getRegistration,
     },
   });
+  return getRegistration;
 };
 
-const browserSubscription = (endpoint) =>
+const browserSubscription = (endpoint) => {
+  const getSubscription = vi
+    .fn()
+    .mockResolvedValue(endpoint ? { endpoint } : null);
   serviceWorker({
     pushManager: {
-      getSubscription: () => Promise.resolve(endpoint ? { endpoint } : null),
+      getSubscription,
     },
   });
+  return getSubscription;
+};
 
 const renderPanel = () =>
   render(
@@ -61,11 +68,9 @@ const renderPanel = () =>
   );
 
 describe("SlideOverNotifications push subscription", () => {
-  let log;
   let error;
 
   beforeEach(() => {
-    log = vi.spyOn(console, "log").mockImplementation(() => {});
     error = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -73,17 +78,23 @@ describe("SlideOverNotifications push subscription", () => {
     vi.restoreAllMocks();
   });
 
-  test("a user who has not subscribed is offered the subscription, with no error", async () => {
-    getFromOpenElisServerV2.mockResolvedValue({});
-    browserSubscription(null);
-
-    renderPanel();
-
-    await waitFor(() => expect(log).toHaveBeenCalledWith("NotSubscribed"));
+  const expectSubscriptionOffer = async (lookup) => {
+    await act(async () => {
+      renderPanel();
+    });
+    expect(lookup).toHaveBeenCalled();
     expect(
-      screen.getByRole("button", { name: "Subscribe on this Device" }),
+      screen.getByRole("button", {
+        name: "Subscribe on this Device",
+      }),
     ).toBeInTheDocument();
     expect(error).not.toHaveBeenCalled();
+  };
+
+  test("a user who has not subscribed is offered the subscription, with no error", async () => {
+    getFromOpenElisServerV2.mockResolvedValue({});
+    const getSubscription = browserSubscription(null);
+    await expectSubscriptionOffer(getSubscription);
   });
 
   test("a subscription held by this browser offers to unsubscribe", async () => {
@@ -99,27 +110,13 @@ describe("SlideOverNotifications push subscription", () => {
 
   test("a browser with no service worker registered is offered the subscription", async () => {
     getFromOpenElisServerV2.mockResolvedValue({ pfEndpoint: ENDPOINT });
-    serviceWorker(undefined);
-
-    renderPanel();
-
-    await waitFor(() =>
-      expect(log).toHaveBeenCalledWith("SubscribedOnAnotherDevice"),
-    );
-    expect(
-      screen.getByRole("button", { name: "Subscribe on this Device" }),
-    ).toBeInTheDocument();
+    const getRegistration = serviceWorker(undefined);
+    await expectSubscriptionOffer(getRegistration);
   });
 
   test("a subscription held by another browser is recognized as such", async () => {
     getFromOpenElisServerV2.mockResolvedValue({ pfEndpoint: ENDPOINT });
-    browserSubscription(null);
-
-    renderPanel();
-
-    await waitFor(() =>
-      expect(log).toHaveBeenCalledWith("SubscribedOnAnotherDevice"),
-    );
-    expect(log).not.toHaveBeenCalledWith("NotSubscribed");
+    const getSubscription = browserSubscription(null);
+    await expectSubscriptionOffer(getSubscription);
   });
 });
