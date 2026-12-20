@@ -94,7 +94,8 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
      * regular-expression character class such as {@code a-z ._@-}), for messages
      * that tell the user what to type.
      *
-     * <p>A setting that is missing, empty or cannot be read as a character class
+     * <p>
+     * A setting that is missing, empty or cannot be read as a character class
      * (OGC-1786: a range written high to low such as {@code z-a} made every user
      * save fail) gives way to the built-in default for that name type, so the
      * characters named are always the ones checked: {@value #DEFAULT_NAME_CHARSET}
