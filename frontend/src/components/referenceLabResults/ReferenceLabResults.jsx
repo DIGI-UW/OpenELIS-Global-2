@@ -136,6 +136,11 @@ const ReferenceLabResults = () => {
   const [markLostTarget, setMarkLostTarget] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
 
+  const activeViewRef = useRef(activeView);
+  activeViewRef.current = activeView;
+  const referralsRequestIdRef = useRef(0);
+  const referralsAbortRef = useRef(null);
+
   const toggleExpand = useCallback((id) => {
     setExpandedRow((prev) => (prev === id ? null : id));
   }, []);
@@ -153,20 +158,41 @@ const ReferenceLabResults = () => {
     }
   }, []);
 
+  const loadReferrals = useCallback(
+    (view) => {
+      if (referralsAbortRef.current) {
+        referralsAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      referralsAbortRef.current = controller;
+      const requestId = ++referralsRequestIdRef.current;
+
+      getFromOpenElisServer(
+        `/rest/reference-lab-results/referrals?view=${view}`,
+        (response) => {
+          if (
+            !componentMounted.current ||
+            requestId !== referralsRequestIdRef.current
+          ) {
+            return;
+          }
+          showReferrals(response);
+          setLoading(false);
+        },
+        controller.signal,
+      );
+    },
+    [showReferrals],
+  );
+
   const refetchReferrals = useCallback(() => {
-    getFromOpenElisServer(
-      `/rest/reference-lab-results/referrals?view=${activeView}`,
-      (response) => {
-        if (!componentMounted.current) return;
-        showReferrals(response);
-      },
-    );
+    loadReferrals(activeViewRef.current);
     getFromOpenElisServer("/rest/reference-lab-results/metrics", (response) => {
       if (componentMounted.current && response) {
         setMetrics(response);
       }
     });
-  }, [activeView, showReferrals]);
+  }, [loadReferrals]);
 
   const acceptReferral = useCallback(
     (row) => {
@@ -277,6 +303,9 @@ const ReferenceLabResults = () => {
     componentMounted.current = true;
     return () => {
       componentMounted.current = false;
+      if (referralsAbortRef.current) {
+        referralsAbortRef.current.abort();
+      }
     };
   }, []);
 
@@ -299,15 +328,11 @@ const ReferenceLabResults = () => {
   }, []);
 
   useEffect(() => {
-    getFromOpenElisServer(
-      `/rest/reference-lab-results/referrals?view=${activeView}`,
-      (response) => {
-        if (!componentMounted.current) return;
-        showReferrals(response);
-        setLoading(false);
-      },
-    );
-  }, [activeView, showReferrals]);
+    setLoading(true);
+    setReferrals([]);
+    setExpandedRow(null);
+    loadReferrals(activeView);
+  }, [activeView, loadReferrals]);
 
   const clearFilters = useCallback(() => {
     setFilterRefLab(null);
