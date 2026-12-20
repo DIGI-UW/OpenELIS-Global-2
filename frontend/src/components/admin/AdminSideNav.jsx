@@ -124,7 +124,10 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
   const labUnitEditorMatch = location.pathname.match(
     /\/LabUnitManagement\/([^/]+)/,
   );
-  const editorLabUnitId = labUnitEditorMatch ? labUnitEditorMatch[1] : null;
+  const editorLabUnitId =
+    labUnitEditorMatch && labUnitEditorMatch[1] !== "import-export"
+      ? labUnitEditorMatch[1]
+      : null;
 
   // Whether the shell is showing Lab Units, selected or not — mirrors the panel
   // and sample-type contexts so the plain /LabUnitManagement list greys out the

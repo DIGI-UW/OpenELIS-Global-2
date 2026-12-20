@@ -8,6 +8,7 @@ export const LAB_UNIT_SECTIONS = [
   "basic-info",
   "assigned-tests",
   "display-order",
+  "import-export",
 ];
 
 export const DEFAULT_LAB_UNIT_SECTION = LAB_UNIT_SECTIONS[0]; // "basic-info"
