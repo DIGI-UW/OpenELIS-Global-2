@@ -10,12 +10,12 @@ SARS-CoV-2 PCR,N,,,1,Y,Y,N,1,,SARS-CoV-2 Ct
 SARS-CoV-2 PCR,N,,,1,Y,Y,N,1,,SARS-CoV-2 EndPt
 SARS-CoV-2 PCR,D,Positive,Analyzer harness answers,1,N,Y,N,,,E
 SARS-CoV-2 PCR,D,Negative,Analyzer harness answers,2,N,Y,Y,,,E
-SARS-CoV-2 PCR,N,,,1,Y,Y,N,1,,E Ct
-SARS-CoV-2 PCR,N,,,1,Y,Y,N,1,,E EndPt
+SARS-CoV-2 PCR,N,,,1,Y,Y,N,,,E Ct
+SARS-CoV-2 PCR,N,,,1,Y,Y,N,,,E EndPt
 SARS-CoV-2 PCR,D,Positive,Analyzer harness answers,1,N,Y,N,,,N2
 SARS-CoV-2 PCR,D,Negative,Analyzer harness answers,2,N,Y,Y,,,N2
-SARS-CoV-2 PCR,N,,,1,Y,Y,N,1,,N2 Ct
-SARS-CoV-2 PCR,N,,,1,Y,Y,N,1,,N2 EndPt
+SARS-CoV-2 PCR,N,,,1,Y,Y,N,,,N2 Ct
+SARS-CoV-2 PCR,N,,,1,Y,Y,N,,,N2 EndPt
 Influenza A PCR,D,Positive,Analyzer harness answers,1,N,Y,N,,,
 Influenza A PCR,D,Negative,Analyzer harness answers,2,N,Y,Y,,,
 Influenza A PCR,D,Invalid,Analyzer harness answers,3,N,Y,N,,,
