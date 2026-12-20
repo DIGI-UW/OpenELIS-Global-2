@@ -186,6 +186,7 @@ public class PanelConfigurationHandler implements DomainConfigurationHandler {
             rowTransaction.close();
         }
 
+        typeOfSampleService.clearCache();
         DisplayListService.getInstance().refreshLists();
         summary.log(getClass().getSimpleName());
         lastSummary = summary;

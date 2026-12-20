@@ -13,6 +13,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
+import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -51,6 +53,9 @@ public class CatalogCsvLoaderIntegrationTest extends BaseWebContextSensitiveTest
     private DomainConfigurationHandler panelHandler;
 
     @Autowired
+    private TypeOfSampleService typeOfSampleService;
+
+    @Autowired
     private DataSource dataSource;
 
     private JdbcTemplate jdbc;
@@ -66,6 +71,7 @@ public class CatalogCsvLoaderIntegrationTest extends BaseWebContextSensitiveTest
     @After
     public void tearDown() {
         cleanup();
+        typeOfSampleService.clearCache();
     }
 
     @Test
@@ -455,6 +461,47 @@ public class CatalogCsvLoaderIntegrationTest extends BaseWebContextSensitiveTest
                     places.put(rs.getString(1).substring(PREFIX.length()), rs.getInt(2));
                 }, PREFIX + "Order Panel");
         return places;
+    }
+
+    /**
+     * OGC-1798: the test editor, the calculated values and the lab-order search
+     * read a test's or a panel's specimens through the sample-type cache. A test or
+     * panel the loader writes is seen there at once, as one made in the editor is,
+     * not only after a Basic Info save or a restart.
+     */
+    @Test
+    public void aLoadedTestAndPanelAreSeenThroughTheSampleTypeCacheAtOnce() throws Exception {
+        loadSampleTypes();
+        String serumId = sampleTypeId(PREFIX + "Serum");
+        typeOfSampleService.getActiveTestsBySampleTypeId(serumId, false);
+        typeOfSampleService.getTypeOfSampleForTest("1");
+        typeOfSampleService.getTypeOfSampleForPanelId("1");
+
+        load(testHandler, TESTS_HEADER + PREFIX + "Cached," + SECTION + "," + PREFIX + "Serum,,Y,Y,906,,,,,,\n",
+                "tests.csv");
+        String testId = String.valueOf(testRow(PREFIX + "Cached").get("id"));
+
+        assertEquals("the specimen's active tests", List.of(testId), typeOfSampleService
+                .getActiveTestsBySampleTypeId(serumId, false).stream().map(test -> test.getId()).toList());
+        assertEquals("the test's specimens", List.of(serumId), ids(typeOfSampleService.getTypeOfSampleForTest(testId)));
+
+        typeOfSampleService.getTypeOfSampleForPanelId("1");
+        load(panelHandler, "panelName,sampleTypes,tests,isActive,sortOrder\n" + PREFIX + "Cached Panel," + PREFIX
+                + "Serum," + PREFIX + "Cached,Y,98\n", "panels.csv");
+        String panelId = String.valueOf(jdbc.queryForObject("SELECT id FROM clinlims.panel WHERE name = ?", Long.class,
+                PREFIX + "Cached Panel"));
+
+        assertEquals("the panel's specimens", List.of(serumId),
+                ids(typeOfSampleService.getTypeOfSampleForPanelId(panelId)));
+    }
+
+    private String sampleTypeId(String description) {
+        return String.valueOf(jdbc.queryForObject("SELECT id FROM clinlims.type_of_sample WHERE description = ?",
+                Long.class, description));
+    }
+
+    private static List<String> ids(List<TypeOfSample> types) {
+        return types == null ? List.of() : types.stream().map(TypeOfSample::getId).toList();
     }
 
     private void loadSampleTypes() throws Exception {
