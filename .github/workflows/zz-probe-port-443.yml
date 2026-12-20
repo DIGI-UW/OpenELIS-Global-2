@@ -8,72 +8,80 @@ permissions:
   contents: read
 
 jobs:
-  retry:
-    name: Exercise the start step of ci/e2e-runner-failures
-    runs-on: ubuntu-latest
+  outbound:
+    name: Does outbound HTTPS from a container occupy host port 443
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ci/e2e-runner-failures
-
-      - name: Extract the Cypress start step
+      - name: Runner facts
         run: |
-          python3 - <<'PY'
-          import yaml
-          d = yaml.safe_load(open(".github/workflows/e2e-cypress-deprecated.yml"))
-          steps = [s for j in d["jobs"].values() for s in j.get("steps", []) if s.get("name") == "Start containers"]
-          assert len(steps) == 1, steps
-          open("/tmp/start-step.sh", "w").write(steps[0]["run"])
-          PY
-          cat /tmp/start-step.sh
+          docker version --format 'client {{.Client.Version}} server {{.Server.Version}}'
+          echo "== processes"
+          ps -eo pid,user,args --sort=pid | grep -v -E '\]$' | cut -c1-160 | head -120
+          echo "== nat and mangle rules"
+          sudo iptables-save -t nat 2>/dev/null | cut -c1-200 || true
+          sudo iptables-save -t mangle 2>/dev/null | cut -c1-200 || true
+          echo "== nft"
+          sudo nft list ruleset 2>/dev/null | grep -n -i -E 'tproxy|redirect|443|table|chain' | cut -c1-200 | head -80 || true
           docker pull -q nginx:1.27-alpine
+          docker pull -q alpine:3.20
 
-      - name: "Case 1: the port is held for a few seconds, then freed"
+      - name: "Control: publish 443 with no outbound traffic"
         run: |
-          mkdir -p /tmp/case1 && cd /tmp/case1
-          printf 'services:\n  web:\n    image: nginx:1.27-alpine\n    ports: ["80:80", "443:443"]\n' > build.docker-compose.yml
-          sudo python3 -c "import socket,time; s=socket.socket(); s.bind(('0.0.0.0',443)); s.listen(); time.sleep(6)" &
-          sleep 1
-          set +e
-          bash -e /tmp/start-step.sh > /tmp/case1.log 2>&1
-          code=$?
-          set -e
-          cat /tmp/case1.log
-          docker compose -f build.docker-compose.yml ps
-          test "$code" = 0
-          grep -q 'attempt 1 of 3' /tmp/case1.log
-          grep -q 'python3' /tmp/case1.log
-          ! grep -q 'attempt 2 of 3' /tmp/case1.log
-          docker compose -f build.docker-compose.yml ps --format '{{.Ports}}' | grep -q '0.0.0.0:443->443'
-          docker compose -f build.docker-compose.yml down -v
+          docker run -d --name web -p 443:443 nginx:1.27-alpine >/dev/null && echo "published" || echo "FAILED"
+          docker rm -f web >/dev/null
 
-      - name: "Case 2: the port stays held"
+      - name: "Host holds an outbound connection to port 443"
         run: |
-          mkdir -p /tmp/case2 && cd /tmp/case2
-          cp /tmp/case1/build.docker-compose.yml .
-          sudo python3 -c "import socket,time; s=socket.socket(); s.bind(('0.0.0.0',443)); s.listen(); time.sleep(120)" &
-          sleep 1
-          set +e
-          bash -e /tmp/start-step.sh > /tmp/case2.log 2>&1
-          code=$?
-          set -e
-          tail -40 /tmp/case2.log
-          test "$code" = 1
-          grep -q 'attempt 3 of 3' /tmp/case2.log
-          sudo pkill -f 'socket.socket' || true
-          docker compose -f build.docker-compose.yml down -v
+          (sleep 25 | nc github.com 443 >/dev/null 2>&1) &
+          sleep 2
+          echo "== sockets with local port 443"
+          sudo ss -H -tanp 'sport = :443' || true
+          echo "== sockets to remote port 443"
+          sudo ss -H -tanp 'dport = :443' | head -10 || true
+          if err=$(docker run -d --name web -p 443:443 nginx:1.27-alpine 2>&1 >/dev/null); then echo "published"; else echo "FAILED: $err"; sudo ss -H -tanp 'sport = :443' || true; fi
+          docker rm -f web >/dev/null 2>&1 || true
+          wait || true
 
-      - name: "Case 3: a container is unhealthy, no port conflict"
+      - name: "A container holds outbound connections to port 443"
         run: |
-          mkdir -p /tmp/case3 && cd /tmp/case3
-          printf 'services:\n  web:\n    image: nginx:1.27-alpine\n    healthcheck:\n      test: ["CMD", "false"]\n      interval: 1s\n      retries: 1\n' > build.docker-compose.yml
-          set +e
-          bash -e /tmp/start-step.sh > /tmp/case3.log 2>&1
-          code=$?
-          set -e
-          tail -30 /tmp/case3.log
-          test "$code" = 1
-          grep -q 'Host ports after failed start (attempt 1)' /tmp/case3.log
-          ! grep -q 'attempt 1 of 3' /tmp/case3.log
-          docker compose -f build.docker-compose.yml down -v
+          docker run -d --name out alpine:3.20 sh -c 'while true; do (sleep 25 | nc github.com 443 >/dev/null 2>&1); done' >/dev/null
+          sleep 3
+          failures=0
+          for i in $(seq 1 12); do
+            echo "-- try $i: sockets with local port 443"
+            sudo ss -H -tanp 'sport = :443' || true
+            if err=$(docker run -d --name web -p 443:443 nginx:1.27-alpine 2>&1 >/dev/null); then
+              echo "published"
+            else
+              failures=$((failures + 1))
+              echo "FAILED: $err"
+              sudo ss -H -tanp 'sport = :443' || true
+              sudo conntrack -L -p tcp --dport 443 2>/dev/null | head -5 || true
+            fi
+            docker rm -f web >/dev/null 2>&1 || true
+            sleep 2
+          done
+          echo "tries: 12, failures: $failures"
+          docker rm -f out >/dev/null
+
+      - name: "A container on a user network makes many HTTPS requests"
+        run: |
+          docker network create probe >/dev/null
+          docker run -d --name out --network probe alpine:3.20 sh -c 'while true; do wget -q -T 10 -O /dev/null https://github.com/ ; wget -q -T 10 -O /dev/null https://repo.maven.apache.org/maven2/ ; done' >/dev/null
+          sleep 3
+          failures=0
+          for i in $(seq 1 40); do
+            if ! err=$(docker run -d --name web --network probe -p 80:80 -p 443:443 nginx:1.27-alpine 2>&1 >/dev/null); then
+              failures=$((failures + 1))
+              echo "FAILED on try $i: $err"
+              sudo ss -H -tanp 'sport = :443' || true
+            fi
+            docker rm -f web >/dev/null 2>&1 || true
+          done
+          echo "tries: 40, failures: $failures"
+          docker rm -f out >/dev/null
