@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   InlineNotification,
@@ -173,6 +173,7 @@ const ValidationReviewPanel = ({
   qcAck,
   onActionDone,
   onNoteChange,
+  onNotePendingChange,
   onStale,
   onQcHold,
 }) => {
@@ -220,6 +221,9 @@ const ValidationReviewPanel = ({
     row.noteVisibility === NOTE_INTERNAL ? NOTE_INTERNAL : NOTE_EXTERNAL,
   );
   const [visibilityChosen, setVisibilityChosen] = useState(false);
+  const [notePending, setNotePending] = useState(false);
+  const [filedNce, setFiledNce] = useState(null);
+  const sentNceRef = useRef(null);
 
   const publishNote = (text, visibility) => {
     if (onNoteChange) {
@@ -229,6 +233,10 @@ const ValidationReviewPanel = ({
   const changeNoteText = (text) => {
     setNoteText(text);
     publishNote(text, noteVisibility);
+  };
+  const changeNotePending = (pending) => {
+    setNotePending(pending);
+    onNotePendingChange?.(row.id, pending);
   };
   const changeNoteVisibility = (visibility, chosen) => {
     setNoteVisibility(visibility);
@@ -321,6 +329,16 @@ const ValidationReviewPanel = ({
       nceNumber: nceNumber || "",
     });
 
+  /**
+   * A rejection is sent with the note as it reads once its NCE is filed; a
+   * phrase code still waiting in the note is expanded first.
+   */
+  useEffect(() => {
+    if (!filedNce || notePending || sentNceRef.current === filedNce) return;
+    sentNceRef.current = filedNce;
+    rejectWithNce(filedNce.nceNumber);
+  }, [filedNce, notePending]);
+
   const release = (signature) =>
     submit("release", {
       ...actionPayload(row, {
@@ -352,15 +370,20 @@ const ValidationReviewPanel = ({
   const reviewBlocked = Boolean(review.blockedReason) && !selfValidationBlocked;
   const releaseBlocked =
     busy ||
+    notePending ||
     qcHoldBlocksRelease ||
     selfValidationBlocked ||
     reviewBlocked ||
     (review.finalLevel && qcAckBlocksRelease);
   const reasonMissing = notesRequired && !noteText.trim();
   const modificationBlocked =
-    busy || !editableHere || !String(newValue ?? "").trim() || reasonMissing;
+    busy ||
+    notePending ||
+    !editableHere ||
+    !String(newValue ?? "").trim() ||
+    reasonMissing;
   const retestNoteMissing = retestNoteRequired && !noteText.trim();
-  const retestBlocked = busy || retestNoteMissing;
+  const retestBlocked = busy || notePending || retestNoteMissing;
   const inSideMode = modifying || retesting || rejecting;
 
   const signContext = review.finalLevel
@@ -644,7 +667,7 @@ const ValidationReviewPanel = ({
               }}
               accessionNumber={row.accessionNumber}
               onClose={() => setRejecting(false)}
-              onSubmitSuccess={(nceNumber) => rejectWithNce(nceNumber)}
+              onSubmitSuccess={(nceNumber) => setFiledNce({ nceNumber })}
             />
           </div>
         )}
@@ -672,6 +695,7 @@ const ValidationReviewPanel = ({
             rows={2}
             value={noteText}
             onChange={(event) => changeNoteText(event.target.value)}
+            onPendingChange={changeNotePending}
             invalid={
               (modifying && reasonMissing) || (retesting && retestNoteMissing)
             }

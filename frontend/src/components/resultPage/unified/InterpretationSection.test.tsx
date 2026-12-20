@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -341,5 +341,61 @@ describe("InterpretationSection phrases", () => {
       "RESULT_INTERPRETATION",
       expect.any(AbortSignal),
     );
+  });
+
+  it("tells the page while a code typed in the interpretation waits for the phrases", async () => {
+    getMock.mockReset();
+    getMock.mockImplementation((_url: string, cb: (body: unknown) => void) =>
+      cb([]),
+    );
+    const macros = getTextMacros as ReturnType<typeof vi.fn>;
+    macros.mockReset();
+    let arrive: () => void = () => undefined;
+    macros.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rpt",
+                code: ".rpt",
+                expansionText: "Repeated and confirmed.",
+                category: "RESULT_NOTES",
+              },
+            ]);
+        }),
+    );
+    const onPendingChange = vi.fn();
+    const Harness = () => {
+      const [draft, setDraft] = React.useState<string | null>("");
+      return (
+        <InterpretationSection
+          testId="7"
+          componentId="A"
+          draft={draft}
+          onDraftChange={setDraft}
+          editable
+          openOverride={true}
+          onToggle={vi.fn()}
+          onPendingChange={onPendingChange}
+        />
+      );
+    };
+    const user = userEvent.setup();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <Harness />
+      </IntlProvider>,
+    );
+
+    const field = screen.getByLabelText("Interpretation (free text)");
+    await user.click(field);
+    await user.type(field, ".rpt ");
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+
+    await act(async () => arrive());
+
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    expect(field).toHaveValue("Repeated and confirmed. ");
   });
 });

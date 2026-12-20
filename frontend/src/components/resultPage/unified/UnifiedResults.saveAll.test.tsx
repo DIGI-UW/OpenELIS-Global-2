@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
+import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { Router } from "react-router-dom";
 import { createMemoryHistory, MemoryHistory } from "history";
@@ -36,6 +37,7 @@ const { utilsMock, notify, esig, rowButton } = vi.hoisted(() => ({
     postToOpenElisServerJsonResponse: vi.fn(),
     postToOpenElisServerFormData: vi.fn(),
     deleteFromOpenElisServer: vi.fn(),
+    fetchFromOpenElisServer: vi.fn(),
   },
   notify: { addNotification: vi.fn(), setNotificationVisible: vi.fn() },
   esig: {
@@ -83,15 +85,18 @@ vi.mock("../../esignature/ESignatureButton", () => ({
     onSign,
     onBeforeSign,
     results,
+    disabled,
   }: {
     children?: React.ReactNode;
     onSign: (signed: unknown) => void;
     onBeforeSign?: () => Promise<void>;
     results?: unknown;
+    disabled?: boolean;
   }) => (
     <button
       type="button"
       data-testid="save-button"
+      disabled={disabled}
       onClick={async () => {
         if (rowButton.runsBeforeSign) {
           try {
@@ -1132,5 +1137,45 @@ describe("OGC-1766: Save all on the unified Results page", () => {
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it("a row's Save and Save all wait while a code typed in its note waits for the phrases (OGC-1684)", async () => {
+    let arrive: () => void = () => undefined;
+    utilsMock.fetchFromOpenElisServer.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rpt",
+                code: ".rpt",
+                expansionText: "Repeated and confirmed.",
+                category: "RESULT_NOTES",
+              },
+            ]);
+        }),
+    );
+    renderPage();
+    answerSaves();
+    const user = userEvent.setup();
+
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    const note = screen.getByLabelText("Notes");
+    await user.click(note);
+    await user.type(note, ".rpt ");
+
+    expect(saveAll()).toBeDisabled();
+    const saves = screen.getAllByTestId("save-button");
+    expect(saves.length).toBeGreaterThan(0);
+    saves.forEach((save) => expect(save).toBeDisabled());
+
+    await act(async () => arrive());
+
+    expect(note).toHaveValue("Repeated and confirmed. ");
+    expect(saveAll()).toBeEnabled();
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.note).toBe("Repeated and confirmed.");
   });
 });

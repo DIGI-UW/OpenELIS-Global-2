@@ -32,18 +32,24 @@ const renderField = ({
   initialValue = "",
   maxLength,
   context = "MICROBIOLOGY_CULTURE_READING",
+  onPendingChange,
 } = {}) => {
   const Harness = () => {
     const [value, setValue] = React.useState(initialValue);
     return (
-      <MacroTextArea
-        id="reading-note"
-        labelText="Reading note"
-        context={context}
-        maxLength={maxLength}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-      />
+      <>
+        <button type="button">Before</button>
+        <MacroTextArea
+          id="reading-note"
+          labelText="Reading note"
+          context={context}
+          maxLength={maxLength}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onPendingChange={onPendingChange}
+        />
+        <button type="button">After</button>
+      </>
     );
   };
   return render(
@@ -464,6 +470,174 @@ describe("MacroTextArea", () => {
       await act(async () => settle().reject(new Error("offline")));
 
       expect(field).toHaveValue("Seen .gpc ");
+    });
+
+    it("drops the code on Escape: the Space is typed and no phrase replaces the code", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc {Escape}");
+      expect(field).toHaveValue("Seen .gpc ");
+
+      await act(async () => settle().resolve(macros));
+
+      expect(field).toHaveValue("Seen .gpc ");
+    });
+
+    it("drops the code on Escape after the list was closed", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc{Escape} {Escape}");
+      expect(field).toHaveValue("Seen .gpc ");
+
+      await act(async () => settle().resolve(macros));
+
+      expect(field).toHaveValue("Seen .gpc ");
+    });
+
+    it("lets Tab move on at once, as it does when no phrase uses the code", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .zz");
+      await user.tab();
+
+      expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+      await act(async () => settle().resolve(macros));
+      expect(field).toHaveValue("Seen .zz");
+      expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+    });
+
+    it("tells the form a code waits for the phrases, and when it no longer does", async () => {
+      const settle = deferredLoad();
+      const onPendingChange = vi.fn();
+      const user = userEvent.setup();
+      renderField({ onPendingChange });
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc");
+      expect(onPendingChange).not.toHaveBeenCalled();
+      await user.keyboard(" ");
+      expect(onPendingChange).toHaveBeenLastCalledWith(true);
+
+      await act(async () => settle().resolve(macros));
+
+      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+      expect(onPendingChange).toHaveBeenCalledTimes(2);
+      expect(field).toHaveValue("Seen Gram-positive cocci ");
+    });
+
+    it("tells the form when Escape drops the code", async () => {
+      deferredLoad();
+      const onPendingChange = vi.fn();
+      const user = userEvent.setup();
+      renderField({ onPendingChange });
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc ");
+      expect(onPendingChange).toHaveBeenLastCalledWith(true);
+      await user.keyboard("{Escape}");
+
+      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it("tells the form when the field goes away with a code still waiting", async () => {
+      deferredLoad();
+      const onPendingChange = vi.fn();
+      const user = userEvent.setup();
+      const { unmount } = renderField({ onPendingChange });
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc ");
+      act(() => unmount());
+
+      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it("types the Space when the field's phrases change while a code waits", async () => {
+      deferredLoad();
+      const onPendingChange = vi.fn();
+      const user = userEvent.setup();
+      const Switching = () => {
+        const [value, setValue] = React.useState("");
+        const [retest, setRetest] = React.useState(false);
+        return (
+          <>
+            <MacroTextArea
+              id="review-note"
+              labelText="Note"
+              context={retest ? "VALIDATION_RETEST_NOTE" : "VALIDATION_NOTE"}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              onPendingChange={onPendingChange}
+            />
+            <button type="button" onClick={() => setRetest(true)}>
+              Send for retest
+            </button>
+          </>
+        );
+      };
+      render(
+        <IntlProvider locale="en" messages={messages}>
+          <Switching />
+        </IntlProvider>,
+      );
+
+      const field = screen.getByLabelText("Note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc ");
+      await user.click(screen.getByRole("button", { name: "Send for retest" }));
+
+      expect(field).toHaveValue("Seen .gpc ");
+      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it("types the Space when the user leaves a field whose form does not wait", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField();
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc ");
+      await user.click(screen.getByRole("button", { name: "After" }));
+      expect(field).toHaveValue("Seen .gpc ");
+
+      await act(async () => settle().resolve(macros));
+
+      expect(field).toHaveValue("Seen .gpc ");
+    });
+
+    it("expands the code of a field whose form waits after the user left it, without taking the focus back", async () => {
+      const settle = deferredLoad();
+      const user = userEvent.setup();
+      renderField({ onPendingChange: vi.fn() });
+
+      const field = screen.getByLabelText("Reading note");
+      await user.click(field);
+      await user.type(field, "Seen .gpc ");
+      const after = screen.getByRole("button", { name: "After" });
+      await user.click(after);
+      expect(field).toHaveValue("Seen .gpc");
+
+      await act(async () => settle().resolve(macros));
+      await nextFrame();
+
+      expect(field).toHaveValue("Seen Gram-positive cocci ");
+      expect(after).toHaveFocus();
     });
   });
 });

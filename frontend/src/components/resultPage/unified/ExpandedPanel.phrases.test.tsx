@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
@@ -33,11 +33,22 @@ const noop = () => undefined;
 
 type NoteDraft = { text: string; visibility: "I" | "E" };
 
-const Harness = ({ onNote }: { onNote: (draft: NoteDraft) => void }) => {
+const Harness = ({
+  onNote,
+  onPhrasePendingChange,
+  sectionLayout = {},
+}: {
+  onNote: (draft: NoteDraft) => void;
+  onPhrasePendingChange?: (field: string, pending: boolean) => void;
+  sectionLayout?: Record<string, boolean>;
+}) => {
   const [noteDraft, setNoteDraft] = React.useState<NoteDraft>({
     text: "",
     visibility: "E",
   });
+  const [interpretationDraft, setInterpretationDraft] = React.useState<
+    string | null
+  >(null);
   return (
     <IntlProvider locale="en" messages={messages}>
       <ExpandedPanel
@@ -49,7 +60,7 @@ const Harness = ({ onNote }: { onNote: (draft: NoteDraft) => void }) => {
         analyzers={[]}
         noteDraft={noteDraft}
         dilutionDraft={{ measuredValue: "", factor: "" }}
-        sectionLayout={{}}
+        sectionLayout={sectionLayout}
         onSectionLayoutChange={noop}
         onFieldChange={noop}
         onValueChange={noop}
@@ -69,13 +80,14 @@ const Harness = ({ onNote }: { onNote: (draft: NoteDraft) => void }) => {
         rejectReasons={[]}
         rejectDraft={null}
         onRejectDraftChange={noop}
-        interpretationDraft={null}
-        onInterpretationDraftChange={noop}
+        interpretationDraft={interpretationDraft}
+        onInterpretationDraftChange={setInterpretationDraft}
         nceDisposition="NONE"
         onNceDispositionChange={noop}
         nceRejectReasonId=""
         onNceRejectReasonChange={noop}
         onNceApplyDisposition={noop}
+        onPhrasePendingChange={onPhrasePendingChange}
       />
     </IntlProvider>
   );
@@ -129,5 +141,83 @@ describe("ExpandedPanel note phrases", () => {
       text: "Glucose Haemolysed sample, interpret with caution.",
       visibility: "E",
     });
+  });
+
+  it("tells the page while a code typed in the note waits for the phrases", async () => {
+    let arrive: () => void = noop;
+    getTextMacrosMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rpt",
+                code: ".rpt",
+                expansionText: "Repeated and confirmed.",
+                category: "RESULT_NOTES",
+              },
+            ]);
+        }),
+    );
+    const onPhrasePendingChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Harness
+        onNote={vi.fn()}
+        onPhrasePendingChange={onPhrasePendingChange}
+      />,
+    );
+
+    const note = screen.getByLabelText("Notes");
+    await user.click(note);
+    await user.type(note, ".rpt ");
+    expect(onPhrasePendingChange).toHaveBeenLastCalledWith("note", true);
+
+    await act(async () => arrive());
+
+    expect(onPhrasePendingChange).toHaveBeenLastCalledWith("note", false);
+    expect(note).toHaveValue("Repeated and confirmed. ");
+  });
+
+  it("tells the page while a code typed in the interpretation waits for the phrases", async () => {
+    let arrive: () => void = noop;
+    getTextMacrosMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rpt",
+                code: ".rpt",
+                expansionText: "Repeated and confirmed.",
+                category: "RESULT_NOTES",
+              },
+            ]);
+        }),
+    );
+    const onPhrasePendingChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Harness
+        onNote={vi.fn()}
+        onPhrasePendingChange={onPhrasePendingChange}
+        sectionLayout={{ interpretation: true }}
+      />,
+    );
+
+    const interpretation = screen.getByLabelText("Interpretation (free text)");
+    await user.click(interpretation);
+    await user.type(interpretation, ".rpt ");
+    expect(onPhrasePendingChange).toHaveBeenLastCalledWith(
+      "interpretation",
+      true,
+    );
+
+    await act(async () => arrive());
+
+    expect(onPhrasePendingChange).toHaveBeenLastCalledWith(
+      "interpretation",
+      false,
+    );
   });
 });

@@ -11,7 +11,9 @@ import {
  * a result-note phrase without ticking a field, a code reused in another
  * category saves with a warning, the Results note lists the phrases under
  * their category, a code two of its categories share opens the list instead
- * of expanding, and the note keeps the phrase text, never the code.
+ * of expanding, and the note keeps the phrase text, never the code. In
+ * Validation the note offers both categories, and Send for retest waits while
+ * a code typed before the phrases loaded waits for them.
  */
 
 const API = "/api/OpenELIS-Global";
@@ -253,7 +255,7 @@ test.describe("OGC-1684: phrases in the Results and Validation notes", () => {
       await expect(main.getByText(code, { exact: true })).toHaveCount(0);
     });
 
-    await test.step("the Validation note offers the same phrases", async () => {
+    await test.step("the Validation note offers the phrases of both categories", async () => {
       await page.goto(
         `/validation?type=order&accessionNumber=${encodeURIComponent(accession)}`,
         { waitUntil: "domcontentloaded" },
@@ -271,7 +273,40 @@ test.describe("OGC-1684: phrases in the Results and Validation notes", () => {
       ).toHaveText(new RegExp(resultNoteText.replace(/\./g, "\\.")), {
         timeout: UI_TIMEOUT,
       });
+      await expect(
+        page.getByRole("group", { name: "Reporting" }).getByRole("option"),
+      ).toHaveText(new RegExp(reportingText.replace(/\./g, "\\.")));
       await validationNote.press("Escape");
+    });
+
+    await test.step("Send for retest waits while a code typed before the phrases loaded waits for them", async () => {
+      let letPhrasesThrough: () => void = () => undefined;
+      const phrasesHeld = new Promise<void>((resolve) => {
+        letPhrasesThrough = resolve;
+      });
+      const retestPhrases = (url: URL) =>
+        url.pathname.endsWith("/rest/text-macros") &&
+        url.searchParams.get("context") === "VALIDATION_RETEST_NOTE";
+      await page.route(retestPhrases, async (route) => {
+        await phrasesHeld;
+        await route.continue();
+      });
+      await main.getByTestId("review-retest").click();
+      const benchNote = main
+        .getByTestId("review-note-composer")
+        .getByRole("textbox");
+      const confirm = main.getByTestId("review-confirm-retest");
+      await benchNote.fill("");
+      await benchNote.pressSequentially(`${code} `);
+      await expect(benchNote).toHaveValue(code);
+      await expect(confirm).toBeDisabled();
+
+      letPhrasesThrough();
+
+      await expect(confirm).toBeEnabled({ timeout: UI_TIMEOUT });
+      await expect(benchNote).toHaveValue(`${code} `);
+      await main.getByTestId("review-cancel-retest").click();
+      await page.unroute(retestPhrases);
     });
   });
 });

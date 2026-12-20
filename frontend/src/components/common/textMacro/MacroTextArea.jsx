@@ -44,9 +44,27 @@ const caretAfterHeldEdit = (typedOn, heldToken, editCaret, delta) => {
   return editCaret;
 };
 
+/**
+ * A text area that expands phrase codes. A code typed with Space before the
+ * phrases have loaded waits for them; onPendingChange(true) and then (false)
+ * tell the form while it waits, and a form that passes it holds every action
+ * that reads the text until then. Without onPendingChange, leaving the field
+ * types the waiting Space, so a form that reads the text at once gets what
+ * was typed. Escape, or a change of the field's context, drops the wait and
+ * types the Space. A Tab is never held: it moves on as it does without a
+ * phrase for the code.
+ */
 const MacroTextArea = forwardRef(
   (
-    { context, value = "", onChange, onKeyDown, helperText, ...textAreaProps },
+    {
+      context,
+      value = "",
+      onChange,
+      onKeyDown,
+      onPendingChange,
+      helperText,
+      ...textAreaProps
+    },
     ref,
   ) => {
     const intl = useIntl();
@@ -61,12 +79,27 @@ const MacroTextArea = forwardRef(
     const [announcement, setAnnouncement] = useState("");
     const requestRef = useRef(null);
     const heldKeyRef = useRef(null);
+    const [pending, setPending] = useState(false);
+    const pendingChangeRef = useRef(onPendingChange);
+    pendingChangeRef.current = onPendingChange;
+    const settleHeldRef = useRef(null);
 
     useImperativeHandle(ref, () => inputRef.current);
 
+    const hold = (held) => {
+      heldKeyRef.current = held;
+      setPending(Boolean(held));
+    };
+
+    useEffect(() => {
+      if (!pending) return undefined;
+      pendingChangeRef.current?.(true);
+      return () => pendingChangeRef.current?.(false);
+    }, [pending]);
+
     useEffect(() => {
       requestRef.current?.abort();
-      heldKeyRef.current = null;
+      settleHeldRef.current?.(false);
       setMacros([]);
       setLoaded(false);
       setLoading(false);
@@ -128,6 +161,7 @@ const MacroTextArea = forwardRef(
         event.preventDefault();
         setOpen(false);
         setSharedCode(null);
+        settleHeldRef.current?.(false);
       };
       // Carbon Modal closes on Escape from a document capture listener; only a window capture listener runs first.
       window.addEventListener("keydown", closeList, true);
@@ -140,9 +174,12 @@ const MacroTextArea = forwardRef(
 
     const replaceToken = (
       macro,
-      suffix = "",
-      replacementToken = token,
-      caretFor = (expansion) => expansion.caret,
+      {
+        suffix = "",
+        replacementToken = token,
+        caretFor = (expansion) => expansion.caret,
+        refocus = true,
+      } = {},
     ) => {
       if (!replacementToken) return false;
       const expansion = expandMacroToken(
@@ -175,10 +212,12 @@ const MacroTextArea = forwardRef(
           { code: macro.code },
         ),
       );
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        inputRef.current?.setSelectionRange(caret, caret);
-      });
+      if (refocus) {
+        requestAnimationFrame(() => {
+          inputRef.current?.focus();
+          inputRef.current?.setSelectionRange(caret, caret);
+        });
+      }
       return true;
     };
 
@@ -194,7 +233,7 @@ const MacroTextArea = forwardRef(
       onChange(event);
     };
 
-    const expandExactCode = (currentToken, key, caretFor) => {
+    const expandExactCode = (currentToken, key, options = {}) => {
       const exact = currentToken
         ? macros.filter((macro) => sameCode(macro, currentToken.token))
         : [];
@@ -212,18 +251,28 @@ const MacroTextArea = forwardRef(
       }
       return (
         exact.length === 1 &&
-        replaceToken(exact[0], key === " " ? " " : "", currentToken, caretFor)
+        replaceToken(exact[0], {
+          ...options,
+          suffix: key === " " ? " " : "",
+          replacementToken: currentToken,
+        })
       );
     };
 
-    useEffect(() => {
+    /**
+     * Ends the wait of a code held with Space: expands the code when asked
+     * and a phrase uses it, otherwise types the Space. The caret and the focus
+     * are left where the user put them.
+     */
+    const settleHeld = (expand) => {
       const held = heldKeyRef.current;
-      if (loading || !held) return;
-      heldKeyRef.current = null;
-      const { token: heldToken, key } = held;
+      if (!held) return;
+      hold(null);
+      const heldToken = held.token;
       if (value.slice(heldToken.start, heldToken.end) !== heldToken.token) {
         return;
       }
+      const focused = document.activeElement === inputRef.current;
       const typedOn = inputRef.current?.selectionStart;
       const keepCaret = (editCaret, nextValue) =>
         caretAfterHeldEdit(
@@ -233,19 +282,27 @@ const MacroTextArea = forwardRef(
           nextValue.length - value.length,
         );
       if (
-        expandExactCode(heldToken, key, (expansion) =>
-          keepCaret(expansion.caret, expansion.value),
-        ) ||
-        key !== " "
+        expand &&
+        expandExactCode(heldToken, " ", {
+          caretFor: (expansion) => keepCaret(expansion.caret, expansion.value),
+          refocus: focused,
+        })
       ) {
         return;
       }
       const nextValue = `${value.slice(0, heldToken.end)} ${value.slice(heldToken.end)}`;
       const caret = keepCaret(heldToken.end + 1, nextValue);
       emitValue(nextValue);
-      requestAnimationFrame(() => {
-        inputRef.current?.setSelectionRange(caret, caret);
-      });
+      if (focused) {
+        requestAnimationFrame(() => {
+          inputRef.current?.setSelectionRange(caret, caret);
+        });
+      }
+    };
+    settleHeldRef.current = settleHeld;
+
+    useEffect(() => {
+      if (!loading) settleHeld(true);
     });
 
     const handleKeyDown = (event) => {
@@ -256,11 +313,15 @@ const MacroTextArea = forwardRef(
       setToken(currentToken);
       const expandKey = event.key === " " || event.key === "Tab";
 
-      if (expandKey && loading && heldKeyRef.current) {
-        heldKeyRef.current = null;
-      } else if (expandKey && loading && currentToken?.token.length > 1) {
+      if (event.key === " " && loading && heldKeyRef.current) {
+        hold(null);
+      } else if (
+        event.key === " " &&
+        loading &&
+        currentToken?.token.length > 1
+      ) {
         event.preventDefault();
-        heldKeyRef.current = { token: currentToken, key: event.key };
+        hold({ token: currentToken });
         return;
       }
       if (expandKey && expandExactCode(currentToken, event.key)) {
@@ -291,6 +352,7 @@ const MacroTextArea = forwardRef(
       if (event.key === "Escape") {
         setOpen(false);
         setSharedCode(null);
+        settleHeld(false);
       }
       onKeyDown?.(event);
     };
@@ -309,6 +371,10 @@ const MacroTextArea = forwardRef(
           onFocus={(event) => {
             load();
             textAreaProps.onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            if (!pendingChangeRef.current) settleHeld(false);
+            textAreaProps.onBlur?.(event);
           }}
           onChange={updateToken}
           onKeyDown={handleKeyDown}

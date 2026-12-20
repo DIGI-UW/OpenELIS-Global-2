@@ -460,6 +460,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     {},
   );
   const [savingAll, setSavingAll] = useState(false);
+  const [phrasesPending, setPhrasesPending] = useState<Record<string, true>>(
+    {},
+  );
   const saveAllRef = useRef<{
     rows: SaveAllRow[];
     issues: Record<string, string>;
@@ -1179,6 +1182,28 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       }
     },
     [markRowDirty],
+  );
+
+  /**
+   * OGC-1684: a phrase code typed in a row's note or interpretation before the
+   * phrases loaded waits for them; the row's Save and Save all wait with it,
+   * so a save never sends the code instead of the phrase.
+   */
+  const handlePhrasePendingChange = useCallback(
+    (key: string, field: string, pending: boolean) => {
+      const id = `${key}|${field}`;
+      setPhrasesPending((current) => {
+        if (Boolean(current[id]) === pending) return current;
+        const next = { ...current };
+        if (pending) {
+          next[id] = true;
+        } else {
+          delete next[id];
+        }
+        return next;
+      });
+    },
+    [],
   );
 
   // FR-E3: the disposition chosen alongside an NCE applies once the NCE is
@@ -2501,7 +2526,11 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             <ESignatureBatchButton
               data-testid="save-all"
               size="md"
-              disabled={!unsavedRows.length || savingAll}
+              disabled={
+                !unsavedRows.length ||
+                savingAll ||
+                Object.keys(phrasesPending).length > 0
+              }
               context={saveAllLabel}
               prepare={prepareSaveAll}
               onSign={saveAll}
@@ -2566,6 +2595,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                 {pagedRows.map((row) => {
                   const key = worklistRowKey(row);
                   const state = rowStates[key] || "EMPTY";
+                  const phrasePending = Object.keys(phrasesPending).some((id) =>
+                    id.startsWith(`${key}|`),
+                  );
                   const stale = staleInfo[key];
                   const reviewer = presence[row.analysisId];
                   const isExpanded = expandedRowKey === key;
@@ -2788,6 +2820,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               results={[signedResult(row, state)]}
                               onBeforeSign={() => beforeSign(row)}
                               onSign={(signature) => handleSave(row, signature)}
+                              disabled={phrasePending}
                               size="sm"
                             >
                               <FormattedMessage
@@ -2893,6 +2926,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                                   reasonId,
                                 )
                               }
+                              onPhrasePendingChange={(field, pending) =>
+                                handlePhrasePendingChange(key, field, pending)
+                              }
                               onRowHoldChange={(waitingRun) =>
                                 handleRowHoldChange(row, waitingRun)
                               }
@@ -2926,6 +2962,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                                       onSign={(signature) =>
                                         handleSave(row, signature)
                                       }
+                                      disabled={phrasePending}
                                       size="sm"
                                     >
                                       <FormattedMessage

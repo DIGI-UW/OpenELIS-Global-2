@@ -39,6 +39,8 @@ interface InterpretationSectionProps {
   editable: boolean;
   openOverride: boolean | undefined;
   onToggle: (open: boolean) => void;
+  /** Called with true while a phrase code in the text waits for the phrases, then false. */
+  onPendingChange?: (pending: boolean) => void;
 }
 
 const InterpretationSection: React.FC<InterpretationSectionProps> = ({
@@ -52,6 +54,7 @@ const InterpretationSection: React.FC<InterpretationSectionProps> = ({
   editable,
   openOverride,
   onToggle,
+  onPendingChange,
 }) => {
   const intl = useIntl();
   const [buckets, setBuckets] = useState<InterpretationBucket[]>([]);
@@ -175,6 +178,7 @@ const InterpretationSection: React.FC<InterpretationSectionProps> = ({
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
               onDraftChange(e.target.value)
             }
+            onPendingChange={onPendingChange}
           />
         </div>
       </div>
