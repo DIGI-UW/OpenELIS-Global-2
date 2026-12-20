@@ -222,6 +222,8 @@ function CreatePatientForm(props: CreatePatientFormProps) {
       : message;
   const nationalIdRequired =
     configurationProperties.PATIENT_NATIONAL_ID_REQUIRED !== "false";
+  const patientImageUploadEnabled =
+    configurationProperties.PATIENT_IMAGE_UPLOAD_ENABLED !== "false";
   const patientSexRequired =
     configurationProperties.PATIENT_SEX_REQUIRED !== "false";
   const patientAgeRequired =

@@ -13,12 +13,14 @@ const PatientImageSelector = ({
   label = "",
   required = false,
   disabled = false,
+  allowUpload = true,
 }: {
   value?: string | null;
   onChange: (imageData: string) => void;
   label?: string;
   required?: boolean;
   disabled?: boolean;
+  allowUpload?: boolean;
 }) => {
   const intl = useIntl();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -101,6 +103,7 @@ const PatientImageSelector = ({
             onClose={() => setIsModalOpen(false)}
             onImageSelect={handleImageSelect}
             currentImage={value}
+            allowUpload={allowUpload}
           />
 
           <Modal

@@ -309,6 +309,7 @@ public abstract class ConfigurationProperties {
         // Distinct from GPS_ENABLED above (which is sample-level transit/cold-chain
         // capture).
         PATIENT_GPS_CAPTURE_ENABLED("patientGpsCaptureEnabled", "text"),
+        PATIENT_IMAGE_UPLOAD_ENABLED("patientImageUploadEnabled", "text"),
         USE_NEW_ADDRESS_HIERARCHY("useNewAddressHierarchy", "text"), // if true, use new configurable address hierarchy
         EQA_ENABLED("eqaEnabled", "text"), // if true, EQA checkbox appears on order entry to mark sample as EQA
         ORDER_ENTRY_WORKFLOW_TYPE("orderEntryWorkflowType", "text"), // Controls order entry workflow: "Clinical",
