@@ -2,6 +2,7 @@ import React, {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,6 +33,34 @@ const groupByCategory = (items) => {
 const sameCode = (macro, code) =>
   macro.code.toLowerCase() === code.toLowerCase();
 
+/** Codes whose field unmounted while they waited for the phrases, by field id. */
+const unmountedWaits = new Map();
+
+/**
+ * The text once a waiting code is settled without its field: the phrase when
+ * exactly one uses the code and it fits, otherwise the code and the Space typed
+ * after it. Null when the code is no longer where it was typed.
+ */
+const settledText = (value, token, phrases, maxLength) => {
+  if (value.slice(token.start, token.end) !== token.token) return null;
+  const exact = (phrases || []).filter((macro) => sameCode(macro, token.token));
+  const expansion =
+    exact.length === 1 ? expandMacroToken(value, token, exact[0], " ") : null;
+  if (expansion && !(maxLength && expansion.value.length > maxLength)) {
+    return expansion.value;
+  }
+  return `${value.slice(0, token.end)} ${value.slice(token.end)}`;
+};
+
+const settleWait = (wait, phrases) => {
+  if (unmountedWaits.get(wait.id) === wait) unmountedWaits.delete(wait.id);
+  wait.settled = true;
+  wait.text = settledText(wait.value, wait.token, phrases, wait.maxLength);
+  if (wait.text != null) wait.onChange({ target: { value: wait.text } });
+  wait.onPendingChange?.(false);
+  wait.followers.forEach((follow) => follow(wait.text));
+};
+
 /**
  * The caret after a held code is expanded or its Space typed. A caret the user
  * typed on past the code keeps its place in the text after it, a caret moved
@@ -53,6 +82,13 @@ const caretAfterHeldEdit = (typedOn, heldToken, editCaret, delta) => {
  * was typed. Escape, or a change of the field's context, drops the wait and
  * types the Space. A Tab is never held: it moves on as it does without a
  * phrase for the code.
+ *
+ * A field that unmounts while a code waits (a collapsed row) lets the phrase
+ * request finish and settles the code through the last onChange and
+ * onPendingChange it was given, so the form still gets the phrase; a code
+ * several phrases share, which needs a choice, gets its Space. A field mounted
+ * again with the same id and the same text follows that wait: it stays
+ * read-only and pending until the phrase arrives, then takes it as well.
  */
 const MacroTextArea = forwardRef(
   (
@@ -83,6 +119,19 @@ const MacroTextArea = forwardRef(
     const pendingChangeRef = useRef(onPendingChange);
     pendingChangeRef.current = onPendingChange;
     const settleHeldRef = useRef(null);
+    const phrasesRef = useRef(null);
+    const unmountedRef = useRef(false);
+    const latestRef = useRef(null);
+    latestRef.current = {
+      value,
+      onChange,
+      id: textAreaProps.id,
+      maxLength: textAreaProps.maxLength,
+    };
+    const [waitingFor, setWaitingFor] = useState(() => {
+      const wait = textAreaProps.id && unmountedWaits.get(textAreaProps.id);
+      return wait && wait.value === value ? wait : null;
+    });
 
     useImperativeHandle(ref, () => inputRef.current);
 
@@ -91,11 +140,21 @@ const MacroTextArea = forwardRef(
       setPending(Boolean(held));
     };
 
+    useLayoutEffect(
+      () => () => {
+        unmountedRef.current = true;
+      },
+      [],
+    );
+
+    const waiting = pending || Boolean(waitingFor);
     useEffect(() => {
-      if (!pending) return undefined;
+      if (!waiting) return undefined;
       pendingChangeRef.current?.(true);
-      return () => pendingChangeRef.current?.(false);
-    }, [pending]);
+      return () => {
+        if (!unmountedRef.current) pendingChangeRef.current?.(false);
+      };
+    }, [waiting]);
 
     useEffect(() => {
       requestRef.current?.abort();
@@ -104,8 +163,54 @@ const MacroTextArea = forwardRef(
       setLoaded(false);
       setLoading(false);
       setOpen(false);
-      return () => requestRef.current?.abort();
+      return () => {
+        if (!(unmountedRef.current && heldKeyRef.current)) {
+          requestRef.current?.abort();
+        }
+      };
     }, [context]);
+
+    useEffect(
+      () => () => {
+        const held = heldKeyRef.current;
+        if (!held || !phrasesRef.current) return;
+        const latest = latestRef.current;
+        const wait = {
+          id: latest.id,
+          token: held.token,
+          value: latest.value,
+          maxLength: latest.maxLength,
+          onChange: latest.onChange,
+          onPendingChange: pendingChangeRef.current,
+          followers: new Set(),
+        };
+        if (wait.id) unmountedWaits.set(wait.id, wait);
+        phrasesRef.current.then((phrases) => settleWait(wait, phrases));
+      },
+      [],
+    );
+
+    useEffect(() => {
+      if (!waitingFor) return undefined;
+      const follow = (text) => {
+        if (unmountedRef.current) {
+          pendingChangeRef.current?.(false);
+          return;
+        }
+        if (text != null && latestRef.current.value === waitingFor.value) {
+          latestRef.current.onChange({ target: { value: text } });
+        }
+        setWaitingFor(null);
+      };
+      if (waitingFor.settled) {
+        follow(waitingFor.text);
+        return undefined;
+      }
+      waitingFor.followers.add(follow);
+      return () => {
+        if (!unmountedRef.current) waitingFor.followers.delete(follow);
+      };
+    }, [waitingFor]);
 
     const load = () => {
       if (loaded || loading) return;
@@ -113,20 +218,26 @@ const MacroTextArea = forwardRef(
       const controller = new AbortController();
       requestRef.current = controller;
       setLoading(true);
-      getTextMacros(context, controller.signal)
-        .then((items) => {
-          setMacros(Array.isArray(items) ? items : items?.items || []);
+      const phrases = getTextMacros(context, controller.signal).then(
+        (items) => (Array.isArray(items) ? items : items?.items || []),
+        (error) => {
+          if (error.name !== "AbortError" && !unmountedRef.current) {
+            setAnnouncement(
+              intl.formatMessage({ id: "textMacro.runtime.loadError" }),
+            );
+          }
+          return null;
+        },
+      );
+      phrasesRef.current = phrases;
+      phrases.then((items) => {
+        if (unmountedRef.current || controller.signal.aborted) return;
+        if (items) {
+          setMacros(items);
           setLoaded(true);
-        })
-        .catch((error) => {
-          if (error.name === "AbortError") return;
-          setAnnouncement(
-            intl.formatMessage({ id: "textMacro.runtime.loadError" }),
-          );
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
+        }
+        setLoading(false);
+      });
     };
 
     const groups = useMemo(() => {
@@ -306,6 +417,10 @@ const MacroTextArea = forwardRef(
     });
 
     const handleKeyDown = (event) => {
+      if (waitingFor) {
+        onKeyDown?.(event);
+        return;
+      }
       const currentToken = getMacroToken(
         value,
         event.currentTarget.selectionStart ?? value.length,
@@ -368,6 +483,7 @@ const MacroTextArea = forwardRef(
           }
           ref={inputRef}
           value={value}
+          readOnly={Boolean(waitingFor) || textAreaProps.readOnly}
           onFocus={(event) => {
             load();
             textAreaProps.onFocus?.(event);

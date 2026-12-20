@@ -553,18 +553,190 @@ describe("MacroTextArea", () => {
       expect(onPendingChange).toHaveBeenLastCalledWith(false);
     });
 
-    it("tells the form when the field goes away with a code still waiting", async () => {
-      deferredLoad();
-      const onPendingChange = vi.fn();
-      const user = userEvent.setup();
-      const { unmount } = renderField({ onPendingChange });
+    describe("when the field goes away while the code waits", () => {
+      const Row = ({ id, stored, onStore, onPendingChange }) => {
+        const [text, setText] = React.useState(stored);
+        return (
+          <MacroTextArea
+            id={id}
+            labelText={`Note ${id}`}
+            context="MICROBIOLOGY_CULTURE_READING"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              onStore(event.target.value);
+            }}
+            onPendingChange={onPendingChange}
+          />
+        );
+      };
 
-      const field = screen.getByLabelText("Reading note");
-      await user.click(field);
-      await user.type(field, "Seen .gpc ");
-      act(() => unmount());
+      const renderRows = ({ pendingA = vi.fn(), pendingB = vi.fn() } = {}) => {
+        const Page = () => {
+          const [stored, setStored] = React.useState({ a: "", b: "" });
+          const [shown, setShown] = React.useState("a");
+          const store = (key) => (text) =>
+            setStored((current) => ({ ...current, [key]: text }));
+          return (
+            <>
+              {shown === "a" && (
+                <Row
+                  id="row-note"
+                  stored={stored.a}
+                  onStore={store("a")}
+                  onPendingChange={pendingA}
+                />
+              )}
+              {shown === "b" && (
+                <Row
+                  id="row-note"
+                  stored={stored.b}
+                  onStore={store("b")}
+                  onPendingChange={pendingB}
+                />
+              )}
+              <button type="button" onClick={() => setShown(null)}>
+                Collapse
+              </button>
+              <button type="button" onClick={() => setShown("a")}>
+                Show A
+              </button>
+              <button type="button" onClick={() => setShown("b")}>
+                Show B
+              </button>
+              <output data-testid="stored-a">{stored.a}</output>
+              <output data-testid="stored-b">{stored.b}</output>
+            </>
+          );
+        };
+        return render(
+          <IntlProvider locale="en" messages={messages}>
+            <Page />
+          </IntlProvider>,
+        );
+      };
 
-      expect(onPendingChange).toHaveBeenLastCalledWith(false);
+      const typeAndCollapse = async (user, text) => {
+        const field = screen.getByLabelText("Note row-note");
+        await user.click(field);
+        await user.type(field, text);
+        await user.click(screen.getByRole("button", { name: "Collapse" }));
+        expect(screen.queryByLabelText("Note row-note")).toBeNull();
+      };
+
+      it("finishes the phrase request and gives the form the phrase, then tells it the wait is over", async () => {
+        const settle = deferredLoad();
+        const pendingA = vi.fn();
+        const user = userEvent.setup();
+        renderRows({ pendingA });
+
+        await typeAndCollapse(user, "Seen .gpc ");
+        expect(screen.getByTestId("stored-a")).toHaveTextContent(
+          /^Seen \.gpc$/,
+        );
+        expect(pendingA).toHaveBeenLastCalledWith(true);
+        expect(getTextMacros.mock.calls[0][1].aborted).toBe(false);
+
+        await act(async () => settle().resolve(macros));
+
+        expect(screen.getByTestId("stored-a").textContent).toBe(
+          "Seen Gram-positive cocci ",
+        );
+        expect(pendingA).toHaveBeenLastCalledWith(false);
+      });
+
+      it("types the Space when the phrases cannot load", async () => {
+        const settle = deferredLoad();
+        const pendingA = vi.fn();
+        const user = userEvent.setup();
+        renderRows({ pendingA });
+
+        await typeAndCollapse(user, "Seen .gpc ");
+        await act(async () => settle().reject(new Error("offline")));
+
+        expect(screen.getByTestId("stored-a").textContent).toBe("Seen .gpc ");
+        expect(pendingA).toHaveBeenLastCalledWith(false);
+      });
+
+      it("types the Space for a code two phrases share, which needs a choice", async () => {
+        const settle = deferredLoad();
+        const user = userEvent.setup();
+        renderRows();
+
+        await typeAndCollapse(user, "Seen .gpc ");
+        await act(async () =>
+          settle().resolve([
+            ...macros,
+            { ...macros[0], id: "gpc-culture", category: "CULTURE" },
+          ]),
+        );
+
+        expect(screen.getByTestId("stored-a").textContent).toBe("Seen .gpc ");
+      });
+
+      it("a field shown again follows the wait: read-only and waiting, then it shows the phrase", async () => {
+        const settle = deferredLoad();
+        const pendingA = vi.fn();
+        const user = userEvent.setup();
+        renderRows({ pendingA });
+
+        await typeAndCollapse(user, "Seen .gpc ");
+        expect(pendingA.mock.calls).toEqual([[true]]);
+        await user.click(screen.getByRole("button", { name: "Show A" }));
+        const field = screen.getByLabelText("Note row-note");
+        expect(field).toHaveValue("Seen .gpc");
+        expect(field).toHaveAttribute("readonly");
+        expect(pendingA.mock.calls).toEqual([[true], [true]]);
+        await user.type(field, "x ");
+        expect(field).toHaveValue("Seen .gpc");
+
+        await act(async () => settle().resolve(macros));
+
+        expect(field).toHaveValue("Seen Gram-positive cocci ");
+        expect(field).not.toHaveAttribute("readonly");
+        expect(pendingA).toHaveBeenLastCalledWith(false);
+        expect(screen.getByTestId("stored-a").textContent).toBe(
+          "Seen Gram-positive cocci ",
+        );
+      });
+
+      it("a field shown again and gone again before the phrases arrive still ends its wait", async () => {
+        const settle = deferredLoad();
+        const pendingA = vi.fn();
+        const user = userEvent.setup();
+        renderRows({ pendingA });
+
+        await typeAndCollapse(user, "Seen .gpc ");
+        await user.click(screen.getByRole("button", { name: "Show A" }));
+        await user.click(screen.getByRole("button", { name: "Collapse" }));
+
+        await act(async () => settle().resolve(macros));
+
+        expect(screen.getByTestId("stored-a").textContent).toBe(
+          "Seen Gram-positive cocci ",
+        );
+        expect(pendingA).toHaveBeenLastCalledWith(false);
+      });
+
+      it("another row's field with the same id is left alone", async () => {
+        const settle = deferredLoad();
+        const pendingB = vi.fn();
+        const user = userEvent.setup();
+        renderRows({ pendingB });
+
+        await typeAndCollapse(user, "Seen .gpc ");
+        await user.click(screen.getByRole("button", { name: "Show B" }));
+        const field = screen.getByLabelText("Note row-note");
+        expect(field).not.toHaveAttribute("readonly");
+
+        await act(async () => settle().resolve(macros));
+
+        expect(screen.getByTestId("stored-a").textContent).toBe(
+          "Seen Gram-positive cocci ",
+        );
+        expect(field).toHaveValue("");
+        expect(pendingB).not.toHaveBeenCalled();
+      });
     });
 
     it("types the Space when the field's phrases change while a code waits", async () => {

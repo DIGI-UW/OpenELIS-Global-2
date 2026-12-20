@@ -13,7 +13,8 @@ import {
  * their category, a code two of its categories share opens the list instead
  * of expanding, and the note keeps the phrase text, never the code. In
  * Validation the note offers both categories, and Send for retest waits while
- * a code typed before the phrases loaded waits for them.
+ * a code typed before the phrases loaded waits for them. A row collapsed while
+ * such a code waits keeps its Save waiting, then saves the phrase.
  */
 
 const API = "/api/OpenELIS-Global";
@@ -24,6 +25,10 @@ const stamp = Date.now().toString(36).slice(-7);
 const code = `.p${stamp}`;
 const resultNoteText = `Repeated and confirmed ${stamp}.`;
 const reportingText = `Recollection recommended ${stamp}.`;
+const collapseCode = `.c${stamp}`;
+const collapseText = `Checked twice ${stamp}.`;
+const testName = `Phrase note ${stamp}`;
+let numericTestId = "";
 
 async function createNumericTest(page: Page, name: string): Promise<string> {
   const result = await page.evaluate(
@@ -121,11 +126,12 @@ async function addPhrase(
   page: Page,
   category: string,
   text: string,
+  phraseCode = code,
 ): Promise<void> {
   const main = page.getByRole("main");
   await main.getByRole("button", { name: "Add phrase" }).click();
   const dialog = page.getByRole("dialog", { name: "Add phrase" });
-  await dialog.getByLabel("Shortcut code").fill(code);
+  await dialog.getByLabel("Shortcut code").fill(phraseCode);
   await dialog.getByLabel("Category").selectOption(category);
   await dialog.getByLabel("Phrase text").fill(text);
   await expect(dialog.getByText(/^Offered in: Results: notes/)).toBeVisible();
@@ -179,14 +185,22 @@ test.describe("OGC-1684: phrases in the Results and Validation notes", () => {
         ),
       ).toBeVisible();
     });
+
+    await test.step("a phrase with a code of its own saves", async () => {
+      await addPhrase(page, "RESULT_NOTES", collapseText, collapseCode);
+      await page.getByRole("searchbox").fill(collapseCode);
+      await expect(page.getByRole("main").getByText(collapseText)).toBeVisible({
+        timeout: UI_TIMEOUT,
+      });
+    });
   });
 
   test("the Results note groups the phrases, opens the list for the shared code and keeps the text; Validation offers them too", async ({
     page,
   }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    const testName = `Phrase note ${stamp}`;
     const testId = await createNumericTest(page, testName);
+    numericTestId = testId;
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
     const accession = await createSampleOrder(page, {
@@ -308,5 +322,67 @@ test.describe("OGC-1684: phrases in the Results and Validation notes", () => {
       await main.getByTestId("review-cancel-retest").click();
       await page.unroute(retestPhrases);
     });
+  });
+
+  test("a row collapsed while a code in its note waits for the phrases keeps Save waiting, then saves the phrase", async ({
+    page,
+  }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const accession = await createSampleOrder(page, {
+      labNo: "",
+      receivedDate: `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}`,
+      receivedTime: `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}`,
+      sampleTypeId: SERUM_SAMPLE_TYPE_ID,
+      testIds: numericTestId,
+    });
+    const main = page.getByRole("main");
+    let letPhrasesThrough: () => void = () => undefined;
+    const phrasesHeld = new Promise<void>((resolve) => {
+      letPhrasesThrough = resolve;
+    });
+    const notePhrases = (url: URL) =>
+      url.pathname.endsWith("/rest/text-macros") &&
+      url.searchParams.get("context") === "RESULT_NOTE";
+    await page.route(notePhrases, async (route) => {
+      await phrasesHeld;
+      await route.continue();
+    });
+
+    await page.goto(
+      `/Results?accessionNumber=${encodeURIComponent(accession)}`,
+      {
+        waitUntil: "domcontentloaded",
+      },
+    );
+    const row = main.getByRole("row").filter({ hasText: testName }).first();
+    await expect(row).toBeVisible({ timeout: NAV_TIMEOUT });
+    await row.locator('input[id^="unifiedResultValue-"]').fill("60");
+    await row.getByRole("button", { name: /expand row/i }).click();
+    const note = main.locator('textarea[id^="note-text-"]');
+    await expect(note).toBeVisible({ timeout: UI_TIMEOUT });
+    await note.click();
+    await note.pressSequentially(`${collapseCode} `);
+    await expect(note).toHaveValue(collapseCode);
+
+    await row.getByRole("button", { name: /collapse row/i }).click();
+    await expect(note).toHaveCount(0);
+    const save = row.getByRole("button", { name: /^save$/i });
+    await expect(save).toBeDisabled();
+
+    letPhrasesThrough();
+    await expect(save).toBeEnabled({ timeout: UI_TIMEOUT });
+    const sent = page.waitForRequest(
+      (request) =>
+        request.url().includes("/rest/results-entry/analysis/") &&
+        request.method() === "POST",
+      { timeout: LONG_TIMEOUT },
+    );
+    await save.click({ noWaitAfter: true });
+    const body = JSON.parse((await sent).postData() || "{}");
+    expect(body.testResult.resultValue).toBe("60");
+    expect(body.testResult.note).toBe(collapseText);
+    await page.unroute(notePhrases);
   });
 });

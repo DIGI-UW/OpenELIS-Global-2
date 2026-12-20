@@ -230,12 +230,19 @@ const ValidationReviewPanel = ({
       onNoteChange(row.id, text, visibility);
     }
   };
+  const mountedRef = useRef(true);
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
   const changeNoteText = (text) => {
-    setNoteText(text);
+    if (mountedRef.current) setNoteText(text);
     publishNote(text, noteVisibility);
   };
   const changeNotePending = (pending) => {
-    setNotePending(pending);
+    if (mountedRef.current) setNotePending(pending);
     onNotePendingChange?.(row.id, pending);
   };
   const changeNoteVisibility = (visibility, chosen) => {
@@ -830,7 +837,7 @@ const ValidationReviewPanel = ({
             <Button
               kind="tertiary"
               size="sm"
-              disabled={busy}
+              disabled={busy || notePending}
               onClick={() => {
                 setModifying(true);
                 if (!visibilityChosen) {
@@ -846,7 +853,7 @@ const ValidationReviewPanel = ({
             <Button
               kind="danger--tertiary"
               size="sm"
-              disabled={busy}
+              disabled={busy || notePending}
               onClick={() => {
                 setRetesting(true);
                 if (!visibilityChosen) {
@@ -896,7 +903,7 @@ const ValidationReviewPanel = ({
               <Button
                 kind="ghost"
                 size="sm"
-                disabled={busy}
+                disabled={busy || notePending}
                 onClick={() => {
                   setRetesting(false);
                   setErrorKey("");
@@ -930,7 +937,7 @@ const ValidationReviewPanel = ({
             <Button
               kind="ghost"
               size="sm"
-              disabled={busy}
+              disabled={busy || notePending}
               onClick={() => {
                 setModifying(false);
                 setNewValue(modifyStartValue(row));

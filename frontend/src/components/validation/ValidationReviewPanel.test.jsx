@@ -1137,6 +1137,95 @@ describe("ValidationReviewPanel phrases (OGC-1684)", () => {
 
       expect(onNotePendingChange).toHaveBeenLastCalledWith(3, false);
     });
+
+    it("the buttons that change what the note is for wait too, so the code is never left as text", async () => {
+      const user = userEvent.setup();
+      renderPanel(row());
+
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Validation note"),
+        ".rev",
+      );
+      expect(screen.getByTestId("review-modify")).toBeDisabled();
+      expect(screen.getByTestId("review-retest")).toBeDisabled();
+      await act(async () => arrive());
+      expect(screen.getByTestId("review-modify")).not.toBeDisabled();
+      expect(screen.getByLabelText("Validation note")).toHaveValue(
+        "Reviewed against the previous result. ",
+      );
+
+      await user.click(screen.getByTestId("review-retest"));
+      await user.clear(screen.getByLabelText("Note for the bench"));
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Note for the bench"),
+        ".dil",
+      );
+      expect(screen.getByTestId("review-cancel-retest")).toBeDisabled();
+      await act(async () => arrive());
+      expect(screen.getByTestId("review-cancel-retest")).not.toBeDisabled();
+      await user.click(screen.getByTestId("review-cancel-retest"));
+
+      await user.click(screen.getByTestId("review-modify"));
+      await user.clear(screen.getByLabelText("Reason for modification"));
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Reason for modification"),
+        ".tx",
+      );
+      expect(screen.getByTestId("review-cancel-modification")).toBeDisabled();
+      await act(async () => arrive());
+      expect(
+        screen.getByTestId("review-cancel-modification"),
+      ).not.toBeDisabled();
+    });
+
+    it("a row collapsed while its note waits gives the page the phrase, then ends the wait", async () => {
+      const onNoteChange = vi.fn();
+      const onNotePendingChange = vi.fn();
+      const consoleError = vi.spyOn(console, "error");
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <IntlProvider locale="en" messages={messages}>
+          <MemoryRouter>
+            <ValidationReviewPanel
+              data={row({ id: 3 })}
+              rows={[row({ id: 3 })]}
+              configurationProperties={{}}
+              qcAck={{ required: false, satisfied: true }}
+              onActionDone={vi.fn()}
+              onNoteChange={onNoteChange}
+              onNotePendingChange={onNotePendingChange}
+            />
+          </MemoryRouter>
+        </IntlProvider>,
+      );
+
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Validation note"),
+        ".rev",
+      );
+      act(() => unmount());
+      expect(onNotePendingChange).toHaveBeenLastCalledWith(3, true);
+      expect(onNoteChange).toHaveBeenLastCalledWith(3, ".rev", "E");
+
+      await act(async () => arrive());
+
+      expect(onNoteChange).toHaveBeenLastCalledWith(
+        3,
+        "Reviewed against the previous result. ",
+        "E",
+      );
+      expect(onNotePendingChange).toHaveBeenLastCalledWith(3, false);
+      expect(
+        consoleError.mock.calls.filter((call) =>
+          String(call[0]).includes("unmounted component"),
+        ),
+      ).toEqual([]);
+      consoleError.mockRestore();
+    });
   });
 
   it("offers validation phrases in the note, bench phrases for a retest and reasons for a change", async () => {

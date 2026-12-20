@@ -1178,4 +1178,41 @@ describe("OGC-1766: Save all on the unified Results page", () => {
     await waitFor(() => expect(savesTo("801")).toHaveLength(1));
     expect(payload("801").testResult.note).toBe("Repeated and confirmed.");
   });
+
+  it("a row closed by opening another while its note's code waits still saves the phrase (OGC-1684)", async () => {
+    let arrive: () => void = () => undefined;
+    utilsMock.fetchFromOpenElisServer.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rpt",
+                code: ".rpt",
+                expansionText: "Repeated and confirmed.",
+                category: "RESULT_NOTES",
+              },
+            ]);
+        }),
+    );
+    renderPage();
+    answerSaves();
+    const user = userEvent.setup();
+
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByRole("button", { name: "Expand row" })[0]);
+    const note = screen.getByLabelText("Notes");
+    await user.click(note);
+    await user.type(note, ".rpt ");
+    fireEvent.click(screen.getAllByRole("button", { name: "Expand row" })[0]);
+    expect(note).not.toBeInTheDocument();
+    expect(saveAll()).toBeDisabled();
+
+    await act(async () => arrive());
+
+    expect(saveAll()).toBeEnabled();
+    fireEvent.click(saveAll());
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.note).toBe("Repeated and confirmed.");
+  });
 });
