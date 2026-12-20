@@ -8,3 +8,4 @@ Analyzer harness answers,Indeterminate,IND,Y,6,
 Analyzer harness answers,Pass,PASS,Y,7,LA10392-1
 Analyzer harness answers,Fail,FAIL,Y,8,LA25389-0
 Analyzer harness answers,Not applicable,NA,Y,9,
+Analyzer harness answers,Presumptive positive,PPOS,Y,10,LA31317-3
