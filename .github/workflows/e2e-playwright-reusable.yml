@@ -297,6 +297,9 @@ jobs:
               exit 1
             fi
             echo "::warning::A host port was in use on the runner (attempt $attempt of 3)."
+            # Docker 29 starts a container whose first start failed without its
+            # published ports, so it has to be created again.
+            docker ps -aq --filter status=created | xargs -r docker rm -f
             sleep 10
           done
           exit 1
