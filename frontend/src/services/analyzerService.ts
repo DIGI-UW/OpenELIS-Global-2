@@ -322,6 +322,21 @@ export interface AnalyzerProfileDraftResponse extends AnalyzerApiError {
   validationIssues?: string[];
 }
 
+/** A Bridge draft without its profile body. */
+export interface AnalyzerTypeDraftSummary {
+  draftId: string;
+  displayName: string;
+  kind: "CREATE" | "DUPLICATE" | "UPDATE" | string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface AnalyzerTypeDraftDiscardView {
+  discarded: boolean;
+  error?: string;
+  statusCode?: number;
+}
+
 export interface AnalyzerControlRecognitionCondition {
   key?: string | null;
   kind: string;
@@ -1038,6 +1053,47 @@ export const getAnalyzerTypeDraft = (
     `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}`,
     callback,
   );
+};
+
+export const listAnalyzerTypeDrafts = (
+  search: string,
+  callback: DataCallback<AnalyzerTypeDraftSummary[] | undefined>,
+) => {
+  getFromOpenElisServer(
+    `/rest/analyzer-types/drafts?search=${encodeURIComponent(search)}`,
+    callback,
+  );
+};
+
+/** Discards a draft that was never published, which frees its name. */
+export const deleteAnalyzerTypeDraft = (
+  draftId: string,
+  callback: DataCallback<AnalyzerTypeDraftDiscardView>,
+) => {
+  fetch(
+    config.serverBaseUrl +
+      `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}`,
+    {
+      credentials: "include",
+      method: "DELETE",
+      headers: { "X-CSRF-Token": localStorage.getItem("CSRF") || "" },
+    },
+  )
+    .then(async (response) => {
+      if (response.ok) {
+        callback({ discarded: true });
+        return;
+      }
+      const json = await response.json().catch(() => ({}));
+      callback({
+        discarded: false,
+        error: json?.error,
+        statusCode: response.status,
+      });
+    })
+    .catch((error: Error) => {
+      callback({ discarded: false, error: error.message || "Network error" });
+    });
 };
 
 export const updateAnalyzerTypeDraft = (

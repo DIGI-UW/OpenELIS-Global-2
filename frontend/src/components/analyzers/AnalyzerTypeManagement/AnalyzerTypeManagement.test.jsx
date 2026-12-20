@@ -18,6 +18,7 @@ import {
   getAnalyzerTypeControlRecognition,
   getAnalyzerTypeDraft,
   getAnalyzerTypeRevision,
+  listAnalyzerTypeDrafts,
   publishAnalyzerTypeDraft,
   updateAnalyzerTypeControlRecognition,
   updateSharedAnalyzerType,
@@ -36,6 +37,8 @@ vi.mock("../../../services/analyzerService", () => ({
   getAnalyzerTypeDraft: vi.fn(),
   updateAnalyzerTypeDraft: vi.fn(),
   getAnalyzerTypeRevision: vi.fn(),
+  deleteAnalyzerTypeDraft: vi.fn(),
+  listAnalyzerTypeDrafts: vi.fn(),
   publishAnalyzerTypeDraft: vi.fn(),
   updateAnalyzerTypeControlRecognition: vi.fn(),
   updateSharedAnalyzerType: vi.fn(),
@@ -627,6 +630,76 @@ describe("AnalyzerTypeManagement", () => {
     expect(new URLSearchParams(window.location.search).get("returnTo")).toBe(
       "/analyzers/types",
     );
+  });
+
+  describe("drafts view", () => {
+    beforeEach(() => {
+      listAnalyzerTypeDrafts.mockImplementation((search, cb) =>
+        cb([
+          {
+            draftId: "draft-9",
+            displayName: "Unfinished analyzer",
+            kind: "CREATE",
+            updatedBy: "admin",
+            updatedAt: "2026-12-01T10:00:00Z",
+          },
+        ]),
+      );
+    });
+
+    it("swaps the types table for the drafts, keeps the view in the URL and swaps back", async () => {
+      renderPage();
+      await screen.findByText("Cepheid GeneXpert MTB/RIF");
+
+      await userEvent.click(screen.getByRole("button", { name: "Drafts" }));
+
+      expect(await screen.findByText("Unfinished analyzer")).toBeVisible();
+      expect(
+        screen.queryByText("Cepheid GeneXpert MTB/RIF"),
+      ).not.toBeInTheDocument();
+      expect(new URLSearchParams(window.location.search).get("view")).toBe(
+        "drafts",
+      );
+      expect(
+        screen.getByRole("button", { name: "Create type" }),
+      ).toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Analyzer types" }),
+      );
+
+      expect(
+        await screen.findByText("Cepheid GeneXpert MTB/RIF"),
+      ).toBeVisible();
+      expect(window.location.search).not.toContain("view=drafts");
+    });
+
+    it("opens on the drafts when the address asks for them", async () => {
+      window.history.replaceState({}, "", "/analyzers/types?view=drafts");
+      renderPage();
+
+      expect(await screen.findByText("Unfinished analyzer")).toBeVisible();
+    });
+
+    it("edits a draft on its own page and returns to the drafts view", async () => {
+      window.history.replaceState({}, "", "/analyzers/types?view=drafts");
+      renderPage();
+
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: "Edit Unfinished analyzer",
+        }),
+      );
+
+      await waitFor(() =>
+        expect(window.location.pathname).toBe(
+          "/analyzers/types/drafts/draft-9",
+        ),
+      );
+      expect(new URLSearchParams(window.location.search).get("returnTo")).toBe(
+        "/analyzers/types?view=drafts",
+      );
+    });
   });
 
   it("duplicates an active type and opens the copy's draft on its own page", async () => {

@@ -8,6 +8,12 @@ public interface BridgeProfileManagementService {
 
     JsonNode getDraft(String draftId);
 
+    /** Every Bridge-owned draft; the Bridge does not page. */
+    JsonNode listDrafts();
+
+    /** Discards a draft that was never published, freeing its display name. */
+    void deleteDraft(String draftId);
+
     JsonNode getControlRecognition(String draftId);
 
     JsonNode updateDraft(String draftId, JsonNode profile, String actor);

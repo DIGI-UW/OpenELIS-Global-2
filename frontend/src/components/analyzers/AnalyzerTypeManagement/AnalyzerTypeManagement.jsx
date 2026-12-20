@@ -24,8 +24,10 @@ import {
 } from "@carbon/react";
 import {
   Add,
+  ArrowLeft,
   CheckmarkFilled,
   Copy,
+  Edit,
   WarningAltFilled,
 } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -34,6 +36,7 @@ import AnalyzerCountChips from "../AnalyzerCountChips";
 import AnalyzerPageHeader from "../AnalyzerPageHeader";
 import { safeInternalPath } from "../../utils/UrlUtils";
 import { getAnalyzerTypeCatalog } from "../../../services/analyzerService";
+import AnalyzerTypeDraftList from "./AnalyzerTypeDraftList";
 import AnalyzerTypeLifecycleModals from "./AnalyzerTypeLifecycleModals";
 import "./AnalyzerTypeManagement.scss";
 
@@ -90,6 +93,11 @@ const AnalyzerTypeManagement = () => {
   const location = useLocation();
   const filters = useMemo(
     () => readFilters(location.search),
+    [location.search],
+  );
+  // The drafts view shares this page's address, so reload and Back keep it.
+  const showDrafts = useMemo(
+    () => new URLSearchParams(location.search).get("view") === "drafts",
     [location.search],
   );
   const [catalog, setCatalog] = useState(null);
@@ -181,6 +189,20 @@ const AnalyzerTypeManagement = () => {
   const handleDraftCreated = useCallback(
     (draftId) => history.push(draftLocation(draftId)),
     [draftLocation, history],
+  );
+
+  const handleDraftDiscardError = useCallback(
+    (detail) =>
+      setNotification({
+        kind: "error",
+        titleId: "analyzerType.drafts.discard.error",
+        detail:
+          detail ||
+          intl.formatMessage({
+            id: "analyzerType.drafts.discard.error.subtitle",
+          }),
+      }),
+    [intl],
   );
 
   const handleActionSuccess = useCallback(
@@ -387,6 +409,22 @@ const AnalyzerTypeManagement = () => {
               <>
                 <Button
                   kind="secondary"
+                  renderIcon={showDrafts ? ArrowLeft : Edit}
+                  data-testid="analyzer-type-drafts-toggle"
+                  onClick={() =>
+                    updateQuery("view", showDrafts ? "" : "drafts")
+                  }
+                >
+                  <FormattedMessage
+                    id={
+                      showDrafts
+                        ? "analyzerType.button.backToTypes"
+                        : "analyzerType.button.drafts"
+                    }
+                  />
+                </Button>
+                <Button
+                  kind="secondary"
                   renderIcon={Copy}
                   onClick={() => openAction("duplicate")}
                 >
@@ -412,379 +450,419 @@ const AnalyzerTypeManagement = () => {
             />
           )}
 
-          <AnalyzerCountChips
-            testId="analyzer-type-views"
-            label={intl.formatMessage({ id: "analyzerType.view.label" })}
-            chips={VIEWS.map((view) => ({
-              id: view,
-              value: viewCounts[view],
-              label: intl.formatMessage({ id: `analyzerType.view.${view}` }),
-              current: filters.view === view,
-              warning: view === "needsMapping" && viewCounts[view] > 0,
-              testId: `analyzer-type-view-${view}`,
-              onSelect: () => updateQuery("view", view),
-            }))}
-          />
-
-          <div className="analyzer-type-filters">
-            <Search
-              id="analyzer-type-search"
-              size="lg"
-              labelText={intl.formatMessage({
-                id: "analyzerType.search.label",
-              })}
-              placeholder={intl.formatMessage({
-                id: "analyzerType.search.placeholder",
-              })}
-              value={filters.query}
-              onChange={(event) => updateQuery("q", event.target.value, true)}
+          {showDrafts ? (
+            <AnalyzerTypeDraftList
+              onEdit={(draftId) => history.push(draftLocation(draftId))}
+              onError={handleDraftDiscardError}
             />
-            <Select
-              id="analyzer-type-source"
-              aria-label={intl.formatMessage({
-                id: "analyzerType.filter.source",
-              })}
-              labelText={intl.formatMessage({
-                id: "analyzerType.filter.source",
-              })}
-              value={filters.source}
-              onChange={(event) => updateQuery("source", event.target.value)}
-            >
-              <SelectItem
-                value="ALL"
-                text={intl.formatMessage({
-                  id: "analyzerType.filter.all",
-                })}
-              />
-              <SelectItem
-                value="SITE"
-                text={intl.formatMessage({
-                  id: "analyzerType.source.site",
-                })}
-              />
-              <SelectItem
-                value="SHIPPED"
-                text={intl.formatMessage({
-                  id: "analyzerType.source.shipped",
-                })}
-              />
-            </Select>
-            <Select
-              id="analyzer-type-protocol"
-              aria-label={intl.formatMessage({
-                id: "analyzerType.filter.protocol",
-              })}
-              labelText={intl.formatMessage({
-                id: "analyzerType.filter.protocol",
-              })}
-              value={filters.protocol}
-              onChange={(event) => updateQuery("protocol", event.target.value)}
-            >
-              <SelectItem
-                value="ALL"
-                text={intl.formatMessage({
-                  id: "analyzerType.filter.all",
-                })}
-              />
-              <SelectItem value="ASTM" text="ASTM" />
-              <SelectItem value="HL7" text="HL7" />
-              <SelectItem value="FILE" text={protocolLabel("FILE")} />
-            </Select>
-          </div>
-
-          {loadError && (
-            <ActionableNotification
-              inline
-              kind="error"
-              lowContrast
-              title={intl.formatMessage({
-                id: "analyzerType.notification.loadError",
-              })}
-              subtitle={intl.formatMessage({
-                id: "analyzerType.notification.loadError.subtitle",
-              })}
-              actionButtonLabel={intl.formatMessage({
-                id: "common.retry",
-              })}
-              onActionButtonClick={retryLoad}
-            />
-          )}
-
-          {catalog?.bridgeConfigured === false && (
-            <InlineNotification
-              kind="info"
-              lowContrast
-              hideCloseButton
-              data-testid="analyzer-types-bridge-not-configured"
-              title={intl.formatMessage({
-                id: "analyzer.bridgePairing.error.notConfigured",
-              })}
-            />
-          )}
-
-          {catalog?.bridgeConfigured !== false &&
-            catalog?.bridgePaired === false && (
-              <InlineNotification
-                kind="warning"
-                lowContrast
-                hideCloseButton
-                data-testid="analyzer-types-bridge-not-paired"
-                title={intl.formatMessage({
-                  id: "analyzer.bridgePairing.unpaired.title",
-                })}
-                subtitle={intl.formatMessage({
-                  id: "analyzerType.bridgeNotPaired.subtitle",
-                })}
-              />
-            )}
-
-          {catalog?.issues?.length > 0 && (
-            <div className="analyzer-type-page__catalog-issues">
-              <InlineNotification
-                kind="warning"
-                lowContrast
-                hideCloseButton
-                title={intl.formatMessage({
-                  id: "analyzerType.notification.catalogIssues",
-                })}
-                subtitle={intl.formatMessage({
-                  id: "analyzerType.notification.catalogIssues.subtitle",
-                })}
-              />
-              <ul>
-                {catalog.issues.map((issue) => (
-                  <li key={issue.source}>
-                    <code>{issue.source}</code>: {issue.reason}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {loading ? (
-            <div className="analyzer-type-page__loading">
-              <Loading
-                withOverlay={false}
-                description={intl.formatMessage({
-                  id: "analyzerType.loading",
-                })}
-              />
-            </div>
           ) : (
-            !loadError && (
-              <DataTable rows={rows} headers={headers}>
-                {({
-                  rows: carbonRows,
-                  headers: carbonHeaders,
-                  getTableProps,
-                  getHeaderProps,
-                  getRowProps,
-                }) => (
-                  <TableContainer className="analyzer-type-table">
-                    <Table {...getTableProps()} size="lg">
-                      <TableHead>
-                        <TableRow>
-                          {carbonHeaders.map((header) => (
-                            <TableHeader
-                              key={header.key}
-                              {...getHeaderProps({ header })}
-                            >
-                              {header.header}
-                            </TableHeader>
-                          ))}
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {carbonRows.length === 0 ? (
-                          <TableRow>
-                            <TableCell colSpan={headers.length}>
-                              {(catalog?.types || []).length === 0 ? (
-                                <p className="analyzer-type-page__empty">
-                                  <strong>
-                                    <FormattedMessage id="analyzerType.none.title" />
-                                  </strong>
-                                  {catalog?.bridgeConfigured !== false &&
-                                    catalog?.bridgePaired !== false && (
-                                      <>
-                                        {" "}
-                                        <FormattedMessage id="analyzerType.none.subtitle" />
-                                      </>
-                                    )}
-                                </p>
-                              ) : (
-                                <p className="analyzer-type-page__empty">
-                                  <strong>
-                                    <FormattedMessage id="analyzerType.empty.title" />
-                                  </strong>{" "}
-                                  <FormattedMessage id="analyzerType.empty.subtitle" />
-                                </p>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        ) : (
-                          carbonRows.map((row) => {
-                            const type = typesById.get(row.id);
-                            if (!type) return null;
-                            return (
-                              <TableRow key={row.id} {...getRowProps({ row })}>
-                                <TableCell>
-                                  <div className="analyzer-type-name">
-                                    <CarbonLink
-                                      as={Link}
-                                      to={mappingPath(type)}
-                                      className="analyzer-type-name__link"
-                                    >
-                                      {type.displayName}
-                                    </CarbonLink>
-                                    <div className="analyzer-type-name__meta">
-                                      {[
-                                        type.manufacturer,
-                                        type.model,
-                                        protocolLabel(type.protocol),
-                                        intl.formatMessage(
-                                          { id: "analyzerType.revision" },
-                                          { revision: type.revision },
-                                        ),
-                                      ]
-                                        .filter(Boolean)
-                                        .join(" · ")}
-                                    </div>
-                                    <div className="analyzer-type-name__tags">
+            <>
+              <AnalyzerCountChips
+                testId="analyzer-type-views"
+                label={intl.formatMessage({ id: "analyzerType.view.label" })}
+                chips={VIEWS.map((view) => ({
+                  id: view,
+                  value: viewCounts[view],
+                  label: intl.formatMessage({
+                    id: `analyzerType.view.${view}`,
+                  }),
+                  current: filters.view === view,
+                  warning: view === "needsMapping" && viewCounts[view] > 0,
+                  testId: `analyzer-type-view-${view}`,
+                  onSelect: () => updateQuery("view", view),
+                }))}
+              />
+
+              <div className="analyzer-type-filters">
+                <Search
+                  id="analyzer-type-search"
+                  size="lg"
+                  labelText={intl.formatMessage({
+                    id: "analyzerType.search.label",
+                  })}
+                  placeholder={intl.formatMessage({
+                    id: "analyzerType.search.placeholder",
+                  })}
+                  value={filters.query}
+                  onChange={(event) =>
+                    updateQuery("q", event.target.value, true)
+                  }
+                />
+                <Select
+                  id="analyzer-type-source"
+                  aria-label={intl.formatMessage({
+                    id: "analyzerType.filter.source",
+                  })}
+                  labelText={intl.formatMessage({
+                    id: "analyzerType.filter.source",
+                  })}
+                  value={filters.source}
+                  onChange={(event) =>
+                    updateQuery("source", event.target.value)
+                  }
+                >
+                  <SelectItem
+                    value="ALL"
+                    text={intl.formatMessage({
+                      id: "analyzerType.filter.all",
+                    })}
+                  />
+                  <SelectItem
+                    value="SITE"
+                    text={intl.formatMessage({
+                      id: "analyzerType.source.site",
+                    })}
+                  />
+                  <SelectItem
+                    value="SHIPPED"
+                    text={intl.formatMessage({
+                      id: "analyzerType.source.shipped",
+                    })}
+                  />
+                </Select>
+                <Select
+                  id="analyzer-type-protocol"
+                  aria-label={intl.formatMessage({
+                    id: "analyzerType.filter.protocol",
+                  })}
+                  labelText={intl.formatMessage({
+                    id: "analyzerType.filter.protocol",
+                  })}
+                  value={filters.protocol}
+                  onChange={(event) =>
+                    updateQuery("protocol", event.target.value)
+                  }
+                >
+                  <SelectItem
+                    value="ALL"
+                    text={intl.formatMessage({
+                      id: "analyzerType.filter.all",
+                    })}
+                  />
+                  <SelectItem value="ASTM" text="ASTM" />
+                  <SelectItem value="HL7" text="HL7" />
+                  <SelectItem value="FILE" text={protocolLabel("FILE")} />
+                </Select>
+              </div>
+
+              {loadError && (
+                <ActionableNotification
+                  inline
+                  kind="error"
+                  lowContrast
+                  title={intl.formatMessage({
+                    id: "analyzerType.notification.loadError",
+                  })}
+                  subtitle={intl.formatMessage({
+                    id: "analyzerType.notification.loadError.subtitle",
+                  })}
+                  actionButtonLabel={intl.formatMessage({
+                    id: "common.retry",
+                  })}
+                  onActionButtonClick={retryLoad}
+                />
+              )}
+
+              {catalog?.bridgeConfigured === false && (
+                <InlineNotification
+                  kind="info"
+                  lowContrast
+                  hideCloseButton
+                  data-testid="analyzer-types-bridge-not-configured"
+                  title={intl.formatMessage({
+                    id: "analyzer.bridgePairing.error.notConfigured",
+                  })}
+                />
+              )}
+
+              {catalog?.bridgeConfigured !== false &&
+                catalog?.bridgePaired === false && (
+                  <InlineNotification
+                    kind="warning"
+                    lowContrast
+                    hideCloseButton
+                    data-testid="analyzer-types-bridge-not-paired"
+                    title={intl.formatMessage({
+                      id: "analyzer.bridgePairing.unpaired.title",
+                    })}
+                    subtitle={intl.formatMessage({
+                      id: "analyzerType.bridgeNotPaired.subtitle",
+                    })}
+                  />
+                )}
+
+              {catalog?.issues?.length > 0 && (
+                <div className="analyzer-type-page__catalog-issues">
+                  <InlineNotification
+                    kind="warning"
+                    lowContrast
+                    hideCloseButton
+                    title={intl.formatMessage({
+                      id: "analyzerType.notification.catalogIssues",
+                    })}
+                    subtitle={intl.formatMessage({
+                      id: "analyzerType.notification.catalogIssues.subtitle",
+                    })}
+                  />
+                  <ul>
+                    {catalog.issues.map((issue) => (
+                      <li key={issue.source}>
+                        <code>{issue.source}</code>: {issue.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {loading ? (
+                <div className="analyzer-type-page__loading">
+                  <Loading
+                    withOverlay={false}
+                    description={intl.formatMessage({
+                      id: "analyzerType.loading",
+                    })}
+                  />
+                </div>
+              ) : (
+                !loadError && (
+                  <DataTable rows={rows} headers={headers}>
+                    {({
+                      rows: carbonRows,
+                      headers: carbonHeaders,
+                      getTableProps,
+                      getHeaderProps,
+                      getRowProps,
+                    }) => (
+                      <TableContainer className="analyzer-type-table">
+                        <Table {...getTableProps()} size="lg">
+                          <TableHead>
+                            <TableRow>
+                              {carbonHeaders.map((header) => (
+                                <TableHeader
+                                  key={header.key}
+                                  {...getHeaderProps({ header })}
+                                >
+                                  {header.header}
+                                </TableHeader>
+                              ))}
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {carbonRows.length === 0 ? (
+                              <TableRow>
+                                <TableCell colSpan={headers.length}>
+                                  {(catalog?.types || []).length === 0 ? (
+                                    <p className="analyzer-type-page__empty">
+                                      <strong>
+                                        <FormattedMessage id="analyzerType.none.title" />
+                                      </strong>
+                                      {catalog?.bridgeConfigured !== false &&
+                                        catalog?.bridgePaired !== false && (
+                                          <>
+                                            {" "}
+                                            <FormattedMessage id="analyzerType.none.subtitle" />
+                                          </>
+                                        )}
+                                    </p>
+                                  ) : (
+                                    <p className="analyzer-type-page__empty">
+                                      <strong>
+                                        <FormattedMessage id="analyzerType.empty.title" />
+                                      </strong>{" "}
+                                      <FormattedMessage id="analyzerType.empty.subtitle" />
+                                    </p>
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            ) : (
+                              carbonRows.map((row) => {
+                                const type = typesById.get(row.id);
+                                if (!type) return null;
+                                return (
+                                  <TableRow
+                                    key={row.id}
+                                    {...getRowProps({ row })}
+                                  >
+                                    <TableCell>
+                                      <div className="analyzer-type-name">
+                                        <CarbonLink
+                                          as={Link}
+                                          to={mappingPath(type)}
+                                          className="analyzer-type-name__link"
+                                        >
+                                          {type.displayName}
+                                        </CarbonLink>
+                                        <div className="analyzer-type-name__meta">
+                                          {[
+                                            type.manufacturer,
+                                            type.model,
+                                            protocolLabel(type.protocol),
+                                            intl.formatMessage(
+                                              { id: "analyzerType.revision" },
+                                              { revision: type.revision },
+                                            ),
+                                          ]
+                                            .filter(Boolean)
+                                            .join(" · ")}
+                                        </div>
+                                        <div className="analyzer-type-name__tags">
+                                          <Tag
+                                            size="sm"
+                                            type={
+                                              type.source === "SHIPPED"
+                                                ? "blue"
+                                                : "teal"
+                                            }
+                                          >
+                                            <FormattedMessage
+                                              id={
+                                                type.source === "SHIPPED"
+                                                  ? "analyzerType.source.shipped"
+                                                  : "analyzerType.source.site"
+                                              }
+                                            />
+                                          </Tag>
+                                          {type.parentProfileId && (
+                                            <span className="analyzer-type-name__lineage">
+                                              <FormattedMessage
+                                                id="analyzerType.lineage"
+                                                values={{
+                                                  profileId:
+                                                    type.parentProfileId,
+                                                  revision: type.parentRevision,
+                                                }}
+                                              />
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell>
+                                      <div className="analyzer-type-mapping-cell">
+                                        {mappingLine(
+                                          type.testMappings,
+                                          "tests",
+                                        )}
+                                        {mappingLine(
+                                          type.resultMappings,
+                                          "values",
+                                        )}
+                                      </div>
+                                    </TableCell>
+                                    <TableCell>
+                                      <FormattedMessage
+                                        id="analyzerType.usedBy"
+                                        values={{ count: type.usedBy }}
+                                      />
+                                    </TableCell>
+                                    <TableCell>
                                       <Tag
-                                        size="sm"
                                         type={
-                                          type.source === "SHIPPED"
-                                            ? "blue"
-                                            : "teal"
+                                          type.status === "ACTIVE"
+                                            ? "green"
+                                            : "gray"
                                         }
                                       >
                                         <FormattedMessage
                                           id={
-                                            type.source === "SHIPPED"
-                                              ? "analyzerType.source.shipped"
-                                              : "analyzerType.source.site"
+                                            type.status === "ACTIVE"
+                                              ? "analyzerType.status.active"
+                                              : "analyzerType.status.inactive"
                                           }
                                         />
                                       </Tag>
-                                      {type.parentProfileId && (
-                                        <span className="analyzer-type-name__lineage">
-                                          <FormattedMessage
-                                            id="analyzerType.lineage"
-                                            values={{
-                                              profileId: type.parentProfileId,
-                                              revision: type.parentRevision,
-                                            }}
-                                          />
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="analyzer-type-mapping-cell">
-                                    {mappingLine(type.testMappings, "tests")}
-                                    {mappingLine(type.resultMappings, "values")}
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <FormattedMessage
-                                    id="analyzerType.usedBy"
-                                    values={{ count: type.usedBy }}
-                                  />
-                                </TableCell>
-                                <TableCell>
-                                  <Tag
-                                    type={
-                                      type.status === "ACTIVE"
-                                        ? "green"
-                                        : "gray"
-                                    }
-                                  >
-                                    <FormattedMessage
-                                      id={
-                                        type.status === "ACTIVE"
-                                          ? "analyzerType.status.active"
-                                          : "analyzerType.status.inactive"
-                                      }
-                                    />
-                                  </Tag>
-                                </TableCell>
-                                <TableCell>
-                                  <OverflowMenu
-                                    flipped
-                                    size="sm"
-                                    aria-label={intl.formatMessage(
-                                      { id: "analyzerType.actions.ariaLabel" },
-                                      { name: type.displayName },
-                                    )}
-                                    iconDescription={intl.formatMessage(
-                                      { id: "analyzerType.actions.ariaLabel" },
-                                      { name: type.displayName },
-                                    )}
-                                  >
-                                    <OverflowMenuItem
-                                      itemText={intl.formatMessage({
-                                        id: "analyzerType.action.editMappings",
-                                      })}
-                                      onClick={() =>
-                                        history.push(mappingPath(type))
-                                      }
-                                    />
-                                    <OverflowMenuItem
-                                      itemText={intl.formatMessage({
-                                        id: "analyzerType.button.duplicate",
-                                      })}
-                                      onClick={() =>
-                                        openAction("duplicate", type.profileId)
-                                      }
-                                    />
-                                    {type.source === "SITE" &&
-                                      type.status === "ACTIVE" && (
+                                    </TableCell>
+                                    <TableCell>
+                                      <OverflowMenu
+                                        flipped
+                                        size="sm"
+                                        aria-label={intl.formatMessage(
+                                          {
+                                            id: "analyzerType.actions.ariaLabel",
+                                          },
+                                          { name: type.displayName },
+                                        )}
+                                        iconDescription={intl.formatMessage(
+                                          {
+                                            id: "analyzerType.actions.ariaLabel",
+                                          },
+                                          { name: type.displayName },
+                                        )}
+                                      >
                                         <OverflowMenuItem
                                           itemText={intl.formatMessage({
-                                            id: "analyzerType.action.updateShared",
+                                            id: "analyzerType.action.editMappings",
                                           })}
                                           onClick={() =>
-                                            openAction("update", type.profileId)
+                                            history.push(mappingPath(type))
                                           }
                                         />
-                                      )}
-                                    <OverflowMenuItem
-                                      itemText={intl.formatMessage({
-                                        id: "analyzerType.action.history",
-                                      })}
-                                      onClick={() =>
-                                        openAction("history", type.profileId)
-                                      }
-                                    />
-                                    <OverflowMenuItem
-                                      itemText={intl.formatMessage({
-                                        id:
-                                          type.status === "ACTIVE"
-                                            ? "analyzerType.action.deactivate"
-                                            : "analyzerType.action.reactivate",
-                                      })}
-                                      onClick={() =>
-                                        openAction(
-                                          type.status === "ACTIVE"
-                                            ? "deactivate"
-                                            : "reactivate",
-                                          type.profileId,
-                                        )
-                                      }
-                                    />
-                                  </OverflowMenu>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })
-                        )}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                )}
-              </DataTable>
-            )
+                                        <OverflowMenuItem
+                                          itemText={intl.formatMessage({
+                                            id: "analyzerType.button.duplicate",
+                                          })}
+                                          onClick={() =>
+                                            openAction(
+                                              "duplicate",
+                                              type.profileId,
+                                            )
+                                          }
+                                        />
+                                        {type.source === "SITE" &&
+                                          type.status === "ACTIVE" && (
+                                            <OverflowMenuItem
+                                              itemText={intl.formatMessage({
+                                                id: "analyzerType.action.updateShared",
+                                              })}
+                                              onClick={() =>
+                                                openAction(
+                                                  "update",
+                                                  type.profileId,
+                                                )
+                                              }
+                                            />
+                                          )}
+                                        <OverflowMenuItem
+                                          itemText={intl.formatMessage({
+                                            id: "analyzerType.action.history",
+                                          })}
+                                          onClick={() =>
+                                            openAction(
+                                              "history",
+                                              type.profileId,
+                                            )
+                                          }
+                                        />
+                                        <OverflowMenuItem
+                                          itemText={intl.formatMessage({
+                                            id:
+                                              type.status === "ACTIVE"
+                                                ? "analyzerType.action.deactivate"
+                                                : "analyzerType.action.reactivate",
+                                          })}
+                                          onClick={() =>
+                                            openAction(
+                                              type.status === "ACTIVE"
+                                                ? "deactivate"
+                                                : "reactivate",
+                                              type.profileId,
+                                            )
+                                          }
+                                        />
+                                      </OverflowMenu>
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })
+                            )}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                    )}
+                  </DataTable>
+                )
+              )}
+            </>
           )}
         </Column>
       </Grid>

@@ -214,11 +214,63 @@ public class AnalyzerTypeRestControllerTest {
     }
 
     @Test
-    public void controllerExposesNoHardDeleteOrLegacyInstanceCrud() {
+    public void controllerDeletesOnlyDraftsAndExposesNoLegacyInstanceCrud() {
         for (Method method : AnalyzerTypeRestController.class.getDeclaredMethods()) {
-            assertFalse(method.isAnnotationPresent(DeleteMapping.class));
+            DeleteMapping delete = method.getAnnotation(DeleteMapping.class);
+            if (delete != null) {
+                assertEquals("/drafts/{draftId}", delete.value()[0]);
+            }
             assertFalse(method.getName().toLowerCase().contains("instance"));
         }
+    }
+
+    @Test
+    public void listDraftsReturnsSummariesNewestFirstWithoutTheProfileBodies() throws Exception {
+        when(managementService.listDrafts()).thenReturn(drafts(draft("old", "Alpha", "2026-08-01T10:00:00Z"),
+                draft("new", "Beta", "2026-08-03T10:00:00Z"), draft("mid", "Gamma", "2026-08-02T10:00:00Z")));
+
+        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts(null).getBody();
+
+        assertEquals(List.of("new", "mid", "old"),
+                page.stream().map(AnalyzerTypeRestController.DraftSummary::draftId).toList());
+        AnalyzerTypeRestController.DraftSummary first = page.get(0);
+        assertEquals("Beta", first.displayName());
+        assertEquals("CREATE", first.kind());
+        assertEquals("17", first.updatedBy());
+        assertEquals("2026-08-03T10:00:00Z", first.updatedAt());
+    }
+
+    @Test
+    public void listDraftsSearchMatchesTheDraftNameIgnoringCase() throws Exception {
+        when(managementService.listDrafts()).thenReturn(drafts(draft("a", "Site Mindray", "2026-08-01T10:00:00Z"),
+                draft("b", "GeneXpert", "2026-08-02T10:00:00Z")));
+
+        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts("  mindRAY ").getBody();
+
+        assertEquals(1, page.size());
+        assertEquals("a", page.get(0).draftId());
+    }
+
+    @Test
+    public void discardDraftForwardsTheIdAndAnswersNoContent() {
+        ResponseEntity<Void> result = controller.discardDraft("draft-1");
+
+        assertEquals(HttpStatus.NO_CONTENT, result.getStatusCode());
+        verify(managementService).deleteDraft("draft-1");
+    }
+
+    @Test
+    public void discardDraftPassesABridgeNotFoundThrough() {
+        org.mockito.Mockito.doThrow(new BridgeProfileManagementException(404, "Unknown profile draft: gone"))
+                .when(managementService).deleteDraft("gone");
+
+        BridgeProfileManagementException thrown = org.junit.Assert.assertThrows(BridgeProfileManagementException.class,
+                () -> controller.discardDraft("gone"));
+        ResponseEntity<AnalyzerTypeRestController.ErrorResponse> result = controller
+                .handleProfileManagementError(thrown);
+
+        assertEquals(HttpStatus.NOT_FOUND, result.getStatusCode());
+        assertEquals("Unknown profile draft: gone", result.getBody().error());
     }
 
     @Test
@@ -228,6 +280,16 @@ public class AnalyzerTypeRestControllerTest {
 
         assertEquals(HttpStatus.BAD_GATEWAY, result.getStatusCode());
         assertEquals("Bridge unavailable", result.getBody().error());
+    }
+
+    private JsonNode draft(String draftId, String displayName, String updatedAt) throws Exception {
+        return objectMapper.readTree(("{\"draftId\":\"%s\",\"kind\":\"CREATE\",\"updatedBy\":\"17\","
+                + "\"updatedAt\":\"%s\",\"profile\":{\"profileMeta\":{\"displayName\":\"%s\"}}}")
+                .formatted(draftId, updatedAt, displayName));
+    }
+
+    private JsonNode drafts(JsonNode... drafts) {
+        return objectMapper.valueToTree(drafts);
     }
 
     private static MockHttpServletRequest authenticatedRequest(int systemUserId) {
