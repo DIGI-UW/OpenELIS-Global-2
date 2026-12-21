@@ -5,9 +5,19 @@
 
 name: Publishing / Dev Images / Frontend
 
+# scripts/dev-stack mounts src and public over the image, and the development
+# server never loads the test suites, so a change there leaves the image as it
+# was. Every other frontend path rebuilds it.
 on:
   push:
     branches: [develop]
+    paths:
+      - "frontend/**"
+      - "!frontend/src/**"
+      - "!frontend/public/**"
+      - "!frontend/playwright/**"
+      - "!frontend/cypress/**"
+      - ".github/workflows/publish-dev-frontend-images.yml"
   workflow_dispatch:
 
 env:

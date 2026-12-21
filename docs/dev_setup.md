@@ -65,7 +65,9 @@ on the machine; later runs in the same terminal reuse the local images and print
 their build date. A terminal counts as pulled only when every pull succeeded,
 and a light `up` does not count for a later full one. Run `up --pull` to pull
 again at any time. `DEV_STACK_IMAGE_NAMESPACE` and `DEV_STACK_IMAGE_TAG` select
-other published images.
+other published images. The backend and frontend development images are
+published only when a file inside them changes, so their build date can be much
+older than the latest commit on `develop`.
 
 Run `up --build` to build those images from the checkout instead. That is only
 needed when a change lives inside an image rather than in the mounted WAR or
