@@ -4,23 +4,41 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.action.service.ActionService;
 import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.sampleqaevent.service.SampleQaEventService;
 import org.openelisglobal.sampleqaeventaction.service.SampleQaEventActionService;
 import org.openelisglobal.sampleqaeventaction.valueholder.SampleQaEventAction;
+import org.openelisglobal.systemuser.service.SystemUserService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 public class SampleQaEventActionServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private SampleQaEventActionService sampleQaEventActionService;
+
+    @Autowired
+    private SampleQaEventService sampleQaEventService;
+
+    @Autowired
+    private ActionService actionService;
+
+    @Autowired
+    private SystemUserService systemUserService;
+
+    @Autowired
+    private DataSource dataSource;
 
     private List<SampleQaEventAction> sampleQaEventActions;
     private List<String> orderProperties;
@@ -220,4 +238,26 @@ public class SampleQaEventActionServiceTest extends BaseWebContextSensitiveTest 
         assertEquals(0, delectedSampleQaEventActions.size());
     }
 
+    @Test
+    public void insert_ShouldGenerateIdAndPersistSampleQaEventActionAndUserJoinColumns() {
+        SampleQaEventAction eventAction = new SampleQaEventAction();
+        eventAction.setSampleQaEvent(sampleQaEventService.get("1001"));
+        eventAction.setAction(actionService.get("2002"));
+        eventAction.setSystemUser(systemUserService.get("503"));
+        eventAction.setCreatedDate(Date.valueOf("2025-07-03"));
+        eventAction.setSysUserId("1");
+
+        String id = sampleQaEventActionService.insert(eventAction);
+
+        assertNotNull(id);
+        assertTrue(Integer.parseInt(id) > 3);
+        SampleQaEventAction reloaded = sampleQaEventActionService.get(id);
+        assertEquals("2025-07-03", new Date(reloaded.getCreatedDate().getTime()).toString());
+        Map<String, Object> row = new JdbcTemplate(dataSource).queryForMap(
+                "SELECT sample_qaevent_id, action_id, sys_user_id FROM clinlims.sample_qaevent_action WHERE id = ?",
+                Integer.parseInt(id));
+        assertEquals(1001, ((Number) row.get("sample_qaevent_id")).intValue());
+        assertEquals(2002, ((Number) row.get("action_id")).intValue());
+        assertEquals(503, ((Number) row.get("sys_user_id")).intValue());
+    }
 }
