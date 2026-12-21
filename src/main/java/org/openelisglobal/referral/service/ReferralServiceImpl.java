@@ -285,9 +285,9 @@ public class ReferralServiceImpl extends AuditableBaseObjectServiceImpl<Referral
         return referralItem;
     }
 
-    private String getAppropriateResultValue(List<Result> results) {
+    String getAppropriateResultValue(List<Result> results) {
         Result result = results.get(0);
-        if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(result.getResultType())) {
+        if (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(result.getResultType())) {
             if (!GenericValidator.isBlankOrNull(result.getValue()) && !"0".equals(result.getValue())) {
                 Dictionary dictionary = dictionaryService.get(result.getValue());
                 if (dictionary != null) {
@@ -298,10 +298,10 @@ public class ReferralServiceImpl extends AuditableBaseObjectServiceImpl<Referral
             StringBuilder multiResult = new StringBuilder();
 
             for (Result subResult : results) {
-                if (!GenericValidator.isBlankOrNull(result.getValue()) && !"0".equals(result.getValue())) {
+                if (!GenericValidator.isBlankOrNull(subResult.getValue()) && !"0".equals(subResult.getValue())) {
                     Dictionary dictionary = dictionaryService.get(subResult.getValue());
 
-                    if (dictionary.getId() != null) {
+                    if (dictionary != null && dictionary.getId() != null) {
                         multiResult.append(dictionary.getLocalizedName());
                         multiResult.append(", ");
                     }
