@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <!--
+      #5312: FHIR lookups by fhir_uuid scanned these tables. A plain CREATE INDEX
+      runs in the changeset's transaction, so an interrupted upgrade leaves no
+      index behind and the changeset runs again on the next start. Liquibase runs
+      before the application takes traffic, so the write lock is not felt.
+    -->
+
+    <changeSet id="064-add-analysis-fhir-uuid-index" author="openelisglobal">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="analysis" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="analysis" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <createIndex schemaName="clinlims" tableName="analysis" indexName="idx_analysis_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+        <rollback>
+            <dropIndex schemaName="clinlims" tableName="analysis" indexName="idx_analysis_fhir_uuid"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="064-add-result-fhir-uuid-index" author="openelisglobal">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="result" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="result" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <createIndex schemaName="clinlims" tableName="result" indexName="idx_result_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+        <rollback>
+            <dropIndex schemaName="clinlims" tableName="result" indexName="idx_result_fhir_uuid"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="064-add-sample-fhir-uuid-index" author="openelisglobal">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="sample" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="sample" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <createIndex schemaName="clinlims" tableName="sample" indexName="idx_sample_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+        <rollback>
+            <dropIndex schemaName="clinlims" tableName="sample" indexName="idx_sample_fhir_uuid"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="064-add-sample-item-fhir-uuid-index" author="openelisglobal">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="sample_item" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="sample_item" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <createIndex schemaName="clinlims" tableName="sample_item" indexName="idx_sample_item_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+        <rollback>
+            <dropIndex schemaName="clinlims" tableName="sample_item" indexName="idx_sample_item_fhir_uuid"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="064-add-patient-fhir-uuid-index" author="openelisglobal">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="patient" columnName="fhir_uuid"/>
+            <not>
+                <indexExists schemaName="clinlims" tableName="patient" columnNames="fhir_uuid"/>
+            </not>
+        </preConditions>
+        <createIndex schemaName="clinlims" tableName="patient" indexName="idx_patient_fhir_uuid">
+            <column name="fhir_uuid"/>
+        </createIndex>
+        <rollback>
+            <dropIndex schemaName="clinlims" tableName="patient" indexName="idx_patient_fhir_uuid"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

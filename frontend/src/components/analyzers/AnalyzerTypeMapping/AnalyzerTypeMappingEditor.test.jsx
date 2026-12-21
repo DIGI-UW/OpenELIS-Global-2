@@ -324,8 +324,11 @@ describe("AnalyzerTypeMappingEditor", () => {
       "pagination.page-number": "Numéro de page",
     });
     const table = await screen.findByRole("table", {
-      name: "Received held results for RAW-A",
+      name: "Received values for RAW-A",
     });
+    expect(
+      screen.getByRole("heading", { name: "Received values" }),
+    ).toBeVisible();
     expect(table).toHaveTextContent("value-0");
     expect(screen.getByText("Éléments 1–10 sur 11")).toBeVisible();
     expect(screen.getByText("sur 2 pages")).toBeVisible();
@@ -372,7 +375,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("table", { name: "Received held results for RAW-A" }),
+      screen.getByRole("table", { name: "Received values for RAW-A" }),
     ).toHaveTextContent("1,4");
     expect(
       screen.getByRole("link", { name: "Review analyzer type" }),
@@ -401,7 +404,7 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
     renderEditor();
     const table = await screen.findByRole("table", {
-      name: "Received held results for RAW-B",
+      name: "Received values for RAW-B",
     });
     expect(table).toHaveTextContent("1,4");
     expect(table).toHaveTextContent("1.4");
@@ -456,6 +459,37 @@ describe("AnalyzerTypeMappingEditor", () => {
       results: [],
       ...overrides,
     });
+    it("focuses only the bookmarked component when two records carry the same answer", async () => {
+      const component = (subIdentity, componentId) =>
+        recordRow(subIdentity, {
+          componentId,
+          resultType: "qualitative",
+          results: [
+            {
+              rawValue: "NEG",
+              mappingState: "UNRESOLVED",
+              resultOptionId: null,
+            },
+          ],
+        });
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback({
+          ...mapping,
+          tests: [component("E", "comp-call"), component("N2", "comp-ept")],
+        }),
+      );
+      renderEditor(
+        "/analyzers/501/mapping?focusTest=HIVVL&focusSubIdentity=E&focusValue=NEG",
+      );
+      await waitFor(() =>
+        expect(
+          within(rowFor("HIVVL E")).getByRole("combobox", {
+            name: "OpenELIS result for NEG",
+          }),
+        ).toHaveFocus(),
+      );
+    });
+
     const viralLoadMapping = {
       ...mapping,
       tests: [
@@ -612,7 +646,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       await pick(call, "RNA call", "Copies/mL");
       // Two sibling grids in the same named CSS area overlap in the browser.
       const values = screen
-        .getByRole("table", { name: `Received held results for ${code}` })
+        .getByRole("table", { name: `Received values for ${code}` })
         .closest(".analyzer-type-mapping__row-values");
       expect(values).toContainElement(
         screen.getByRole("combobox", { name: "OpenELIS result for DETECTED" }),
@@ -1441,6 +1475,16 @@ describe("AnalyzerTypeMappingEditor", () => {
     expect(confirmAnalyzerMapping.mock.calls[0][1]).not.toHaveProperty(
       "recognitionFingerprint",
     );
+  });
+
+  it("will not offer Confirm for a mapping that was never saved", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({ ...mapping, mappingId: null, mappingFingerprint: null }),
+    );
+    renderEditor();
+    expect(
+      await screen.findByRole("button", { name: "Confirm mapping" }),
+    ).toBeDisabled();
   });
 
   it("confirms partial mappings without excluding unresolved rows", async () => {
