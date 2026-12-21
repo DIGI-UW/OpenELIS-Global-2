@@ -147,9 +147,7 @@ export default function SlideOverNotifications(props) {
       postToOpenElisServer(
         "/rest/notification/subscribe",
         JSON.stringify(data),
-        (res) => {
-          // Response handling is not required here.
-        },
+        () => {},
       );
 
       // Set the loading state to false

@@ -77,23 +77,22 @@ describe("SlideOverNotifications push subscription", () => {
     vi.restoreAllMocks();
   });
 
-  const expectSubscriptionOffer = async (lookup) => {
+  const renderSettled = async () => {
     await act(async () => {
       renderPanel();
     });
-    expect(lookup).toHaveBeenCalled();
-    expect(
-      screen.getByRole("button", {
-        name: "Subscribe on this Device",
-      }),
-    ).toBeInTheDocument();
-    expect(error).not.toHaveBeenCalled();
   };
+
+  const subscribeButton = () =>
+    screen.queryByRole("button", { name: "Subscribe on this Device" });
 
   test("a user who has not subscribed is offered the subscription, with no error", async () => {
     getFromOpenElisServerV2.mockResolvedValue({});
     const getSubscription = browserSubscription(null);
-    await expectSubscriptionOffer(getSubscription);
+    await renderSettled();
+    expect(getSubscription).toHaveBeenCalled();
+    expect(subscribeButton()).toBeInTheDocument();
+    expect(error).not.toHaveBeenCalled();
   });
 
   test("a subscription held by this browser offers to unsubscribe", async () => {
@@ -110,12 +109,18 @@ describe("SlideOverNotifications push subscription", () => {
   test("a browser with no service worker registered is offered the subscription", async () => {
     getFromOpenElisServerV2.mockResolvedValue({ pfEndpoint: ENDPOINT });
     const getRegistration = serviceWorker(undefined);
-    await expectSubscriptionOffer(getRegistration);
+    await renderSettled();
+    expect(getRegistration).toHaveBeenCalled();
+    expect(subscribeButton()).toBeInTheDocument();
+    expect(error).not.toHaveBeenCalled();
   });
 
-  test("a subscription held by another browser is recognized as such", async () => {
+  test("a subscription held by another browser offers this browser the subscription", async () => {
     getFromOpenElisServerV2.mockResolvedValue({ pfEndpoint: ENDPOINT });
     const getSubscription = browserSubscription(null);
-    await expectSubscriptionOffer(getSubscription);
+    await renderSettled();
+    expect(getSubscription).toHaveBeenCalled();
+    expect(subscribeButton()).toBeInTheDocument();
+    expect(error).not.toHaveBeenCalled();
   });
 });
