@@ -68,11 +68,7 @@ interface ResultReportingResponse extends ResultReportingFormFields {
 }
 
 /** Body posted back to /rest/ResultReportingConfiguration. */
-interface ResultReportingPayload extends ResultReportingFormFields {
-  reports?: ReportItem[];
-  hourList?: IdValuePair[];
-  minList?: IdValuePair[];
-}
+type ResultReportingPayload = ResultReportingResponse;
 
 function ResultReportingConfiguration() {
   const { notificationVisible, setNotificationVisible, addNotification } =
@@ -198,10 +194,16 @@ function ResultReportingConfiguration() {
   };
 
   const resetToDefault = () => {
-    // Non-null assertions keep the original runtime behaviour if the data has not loaded.
-    setReportsShow(reportsResp!.reports!);
-    setReportsShowHourList(reportsResp!.hourList!);
-    setReportsShowMinList(reportsResp!.minList!);
+    if (
+      !reportsResp?.reports ||
+      !reportsResp.hourList ||
+      !reportsResp.minList
+    ) {
+      return;
+    }
+    setReportsShow(reportsResp.reports);
+    setReportsShowHourList(reportsResp.hourList);
+    setReportsShowMinList(reportsResp.minList);
     setSaveButton(true);
   };
 

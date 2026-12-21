@@ -13,10 +13,7 @@ import {
   postToOpenElisServerJsonResponse,
 } from "../../../utils/Utils";
 import { createQueryClient } from "../../../utils/queryClient";
-import {
-  NotificationContext,
-  type NotificationContextValue,
-} from "../../../layout/contexts";
+import { NotificationContext } from "../../../layout/contexts";
 import ResultReportingConfiguration from "../ResultReportingConfiguration";
 
 vi.mock("../../../utils/Utils", async () => {
@@ -77,13 +74,13 @@ describe("ResultReportingConfiguration", () => {
         <IntlProvider locale="en" messages={messages}>
           <QueryClientProvider client={createQueryClient()}>
             <NotificationContext.Provider
-              value={
-                {
-                  notificationVisible: false,
-                  setNotificationVisible: vi.fn(),
-                  addNotification: vi.fn(),
-                } as unknown as NotificationContextValue
-              }
+              value={{
+                notificationVisible: false,
+                setNotificationVisible: vi.fn(),
+                notifications: [],
+                addNotification: vi.fn(),
+                removeNotification: vi.fn(),
+              }}
             >
               <ResultReportingConfiguration />
             </NotificationContext.Provider>
