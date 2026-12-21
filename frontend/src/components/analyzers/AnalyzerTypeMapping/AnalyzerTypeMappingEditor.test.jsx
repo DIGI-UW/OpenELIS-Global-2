@@ -1477,6 +1477,16 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
   });
 
+  it("will not offer Confirm for a mapping that was never saved", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({ ...mapping, mappingId: null, mappingFingerprint: null }),
+    );
+    renderEditor();
+    expect(
+      await screen.findByRole("button", { name: "Confirm mapping" }),
+    ).toBeDisabled();
+  });
+
   it("confirms partial mappings without excluding unresolved rows", async () => {
     renderEditor();
     const button = await screen.findByRole("button", {
