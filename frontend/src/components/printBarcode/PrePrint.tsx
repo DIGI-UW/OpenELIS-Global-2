@@ -3,24 +3,53 @@ import { FormattedMessage, useIntl, injectIntl } from "react-intl";
 import { Grid, Column, NumberInput, Button } from "@carbon/react";
 import config from "../../config.json";
 import { getFromOpenElisServer } from "../utils/Utils";
-import { sampleTypeTestsStructure } from "../data/SampleEntryTestsForTypeProvider";
+import {
+  sampleTypeTestsStructure,
+  type SampleTypeTest,
+} from "../data/SampleEntryTestsForTypeProvider";
 import AutoComplete from "../common/AutoComplete";
 import SearchableSelect from "../common/SearchableSelect";
 import SearchableCheckboxList from "../common/SearchableCheckboxList";
 import "../Style.css";
 
+/** An entry of a display list, such as a sample type or a referring site. */
+interface ListOption {
+  id: string;
+  value: string;
+}
+
+/**
+ * A panel as `/rest/sample-type-tests` sends it. The server names the key `id`;
+ * the placeholder in `sampleTypeTestsStructure` has none.
+ */
+interface PanelOption {
+  id?: string;
+  name: string;
+  /** Test ids separated by commas */
+  testIds: string;
+}
+
+type TestOption = Pick<SampleTypeTest, "id" | "name">;
+
+interface SampleTypeTests {
+  panels: PanelOption[];
+  tests: TestOption[];
+}
+
 const PrePrint = () => {
   const intl = useIntl();
   const componentMounted = useRef(false);
-  const [sampleTypes, setSampleTypes] = useState([]);
-  const [selectedSampleTypeId, setSelectedSampleTypeId] = useState(null);
+  const [sampleTypes, setSampleTypes] = useState<ListOption[] | undefined>([]);
+  const [selectedSampleTypeId, setSelectedSampleTypeId] = useState<
+    string | null
+  >(null);
 
-  const [sampleTypeTests, setSampleTypeTests] = useState(
+  const [sampleTypeTests, setSampleTypeTests] = useState<SampleTypeTests>(
     sampleTypeTestsStructure,
   );
-  const [selectedTests, setSelectedTests] = useState([]);
-  const [selectedPanels, setSelectedPanels] = useState([]);
-  const [handTickedTests, setHandTickedTests] = useState([]);
+  const [selectedTests, setSelectedTests] = useState<string[]>([]);
+  const [selectedPanels, setSelectedPanels] = useState<PanelOption[]>([]);
+  const [handTickedTests, setHandTickedTests] = useState<string[]>([]);
 
   const [labelSets, setLabelSets] = useState(1);
   const [orderLabelsPerSet, setOrderLabelsPerSet] = useState(1);
@@ -29,11 +58,11 @@ const PrePrint = () => {
 
   const [source, setSource] = useState("about:blank");
   const [renderBarcode, setRenderBarcode] = useState(false);
-  const [siteNames, setSiteNames] = useState([]);
+  const [siteNames, setSiteNames] = useState<ListOption[]>([]);
 
-  const getSiteList = (response) => {
+  const getSiteList = (response: ListOption[] | undefined) => {
     if (componentMounted.current) {
-      setSiteNames(response);
+      setSiteNames(response ?? []);
     }
   };
 
@@ -48,13 +77,13 @@ const PrePrint = () => {
     };
   }, []);
 
-  const panelTestIds = (panel) =>
+  const panelTestIds = (panel: PanelOption) =>
     panel.testIds
       .split(",")
       .map((id) => id.trim())
       .filter((id) => sampleTypeTests.tests.some((test) => test.id === id));
 
-  const togglePanel = (panel, checked) => {
+  const togglePanel = (panel: PanelOption, checked: boolean) => {
     const others = selectedPanels.filter((item) => item.id !== panel.id);
     const ids = panelTestIds(panel);
     if (checked) {
@@ -77,7 +106,7 @@ const PrePrint = () => {
     }
   };
 
-  const toggleTest = (test, checked) => {
+  const toggleTest = (test: TestOption, checked: boolean) => {
     setHandTickedTests((prev) =>
       checked
         ? [...prev.filter((id) => id !== test.id), test.id]
@@ -92,15 +121,15 @@ const PrePrint = () => {
     );
   };
 
-  const fetchSamplesTypes = (res) => {
+  const fetchSamplesTypes = (res: ListOption[] | undefined) => {
     setSampleTypes(res);
   };
 
-  const fetchSampleTypeTests = (res) => {
-    setSampleTypeTests(res);
+  const fetchSampleTypeTests = (res: SampleTypeTests | undefined) => {
+    setSampleTypeTests(res ?? sampleTypeTestsStructure);
   };
 
-  const chooseSampleType = (id) => {
+  const chooseSampleType = (id: string) => {
     setSelectedSampleTypeId(id || null);
     setSampleTypeTests(sampleTypeTestsStructure);
     setSelectedTests([]);
@@ -112,9 +141,9 @@ const PrePrint = () => {
     const selectedTestIds = selectedTests.join(",");
     const params = new URLSearchParams({
       prePrinting: "true",
-      numSetsOfLabels: labelSets,
-      numOrderLabelsPerSet: orderLabelsPerSet,
-      numSpecimenLabelsPerSet: specimenLabelsPerSet,
+      numSetsOfLabels: String(labelSets),
+      numOrderLabelsPerSet: String(orderLabelsPerSet),
+      numSpecimenLabelsPerSet: String(specimenLabelsPerSet),
       facilityName: facilityId,
       testIds: selectedTestIds,
     });
@@ -150,7 +179,7 @@ const PrePrint = () => {
               max={100}
               defaultValue={1}
               value={labelSets}
-              onChange={(_, state) => setLabelSets(state.value)}
+              onChange={(_, state) => setLabelSets(Number(state.value))}
               label={intl.formatMessage({
                 id: "label.barcode.labelsets",
               })}
@@ -168,7 +197,7 @@ const PrePrint = () => {
               max={100}
               defaultValue={1}
               value={orderLabelsPerSet}
-              onChange={(_, state) => setOrderLabelsPerSet(state.value)}
+              onChange={(_, state) => setOrderLabelsPerSet(Number(state.value))}
               label={intl.formatMessage({
                 id: "label.barcode.orderlabel",
               })}
@@ -185,7 +214,9 @@ const PrePrint = () => {
               max={100}
               defaultValue={1}
               value={specimenLabelsPerSet}
-              onChange={(_, state) => setSpecimenLabelsPerSet(state.value)}
+              onChange={(_, state) =>
+                setSpecimenLabelsPerSet(Number(state.value))
+              }
               label={intl.formatMessage({
                 id: "label.barcode.specimenlabel",
               })}
@@ -216,7 +247,7 @@ const PrePrint = () => {
               id="siteName"
               allowFreeText={false}
               value={facilityId}
-              onSelect={(id) => setFacilityId(id)}
+              onSelect={(id: string) => setFacilityId(id)}
               label={
                 <>
                   <FormattedMessage id="order.search.site.name" />{" "}
