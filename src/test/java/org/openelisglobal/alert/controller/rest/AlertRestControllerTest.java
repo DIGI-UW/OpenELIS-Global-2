@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -25,11 +27,16 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.annotation.Rollback;
+import org.springframework.transaction.annotation.Transactional;
 
 public class AlertRestControllerTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private AlertService alertService;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private MockHttpSession session;
 
@@ -52,6 +59,54 @@ public class AlertRestControllerTest extends BaseWebContextSensitiveTest {
         httpSession.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, sc);
         httpSession.setAttribute(IActionConstants.USER_SESSION_DATA, usd);
         return httpSession;
+    }
+
+    @Test
+    @Transactional
+    @Rollback
+    public void getAlertById_shouldReturnPersistedAlert() throws Exception {
+        String message = "Temperature threshold violated";
+        Alert alert = alertService.createAlert(AlertType.FREEZER_TEMPERATURE, "Freezer", 101L, AlertSeverity.CRITICAL,
+                message, "{}");
+        entityManager.flush();
+        entityManager.clear();
+
+        mockMvc.perform(get("/rest/alerts/{id}", alert.getId()).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(alert.getId()))
+                .andExpect(jsonPath("$.alertType").value("FREEZER_TEMPERATURE"))
+                .andExpect(jsonPath("$.alertEntityType").value("Freezer"))
+                .andExpect(jsonPath("$.alertEntityId").value(101)).andExpect(jsonPath("$.severity").value("CRITICAL"))
+                .andExpect(jsonPath("$.status").value("OPEN")).andExpect(jsonPath("$.message").value(message));
+    }
+
+    @Test
+    @Transactional
+    @Rollback
+    public void getAlertById_withUnknownId_shouldReturn404() throws Exception {
+        mockMvc.perform(get("/rest/alerts/{id}", -1).session(session)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @Transactional
+    @Rollback
+    public void countActiveAlerts_shouldCountOnlyOpenAndAcknowledgedAlertsForTheEntity() throws Exception {
+        alertService.createAlert(AlertType.FREEZER_TEMPERATURE, "Freezer", 101L, AlertSeverity.CRITICAL,
+                "Temperature threshold violated", "{}");
+        Alert acknowledged = alertService.createAlert(AlertType.FREEZER_HUMIDITY, "Freezer", 101L,
+                AlertSeverity.CRITICAL, "Humidity threshold violated", "{}");
+        alertService.acknowledgeAlert(acknowledged.getId(), 1, "Humidity is being checked");
+        Alert resolved = alertService.createAlert(AlertType.FREEZER_OFFLINE, "Freezer", 101L, AlertSeverity.CRITICAL,
+                "Freezer offline", "{}");
+        alertService.resolveAlert(resolved.getId(), 1, "Connection restored");
+        alertService.createAlert(AlertType.FREEZER_TEMPERATURE, "Freezer", 102L, AlertSeverity.CRITICAL,
+                "Another freezer exceeded its threshold", "{}");
+        alertService.createAlert(AlertType.CRITICAL_RESULT, "ANALYSIS", 101L, AlertSeverity.CRITICAL,
+                "Critical result awaiting notification", "{}");
+        entityManager.flush();
+
+        mockMvc.perform(
+                get("/rest/alerts/count").param("entityType", "Freezer").param("entityId", "101").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2));
     }
 
     @Test

@@ -237,6 +237,30 @@ describe("a directory the Bridge accepts only under its import folders", () => {
     expect(outside("data/analyzer-imports/qs5")).toBe(true);
   });
 
+  it("checks Windows drive paths without changing the selected folder", () => {
+    const windows = { ...directory, allowedRoots: ["C:\\Lab Imports"] };
+    const outside = (path) =>
+      invalidConnectionFields([windows], { directory: path }).length > 0;
+    const folder = "c:/lab imports\\QS5";
+    expect(outside(folder)).toBe(false);
+    expect(
+      invalidConnectionFields([{ ...directory, allowedRoots: ["C:/"] }], {
+        directory: folder,
+      }),
+    ).toHaveLength(0);
+    expect(outside("C:\\Lab Imports")).toBe(false);
+    expect(outside("C:\\Lab Imports-old\\QS5")).toBe(true);
+    expect(outside("C:\\Lab Imports\\..\\state")).toBe(true);
+    expect(outside("D:\\Lab Imports\\QS5")).toBe(true);
+    expect(outside("C:Lab Imports\\QS5")).toBe(true);
+    expect(outside("/Lab Imports/QS5")).toBe(true);
+    expect(serializeConnectionValues([windows], { directory: folder })).toEqual(
+      {
+        directory: folder,
+      },
+    );
+  });
+
   it("accepts any absolute folder when the Bridge accepts the whole filesystem", () => {
     const anywhere = { ...directory, allowedRoots: ["/"] };
 
