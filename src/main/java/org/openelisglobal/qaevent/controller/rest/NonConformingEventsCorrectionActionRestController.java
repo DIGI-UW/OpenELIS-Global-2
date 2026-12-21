@@ -42,11 +42,13 @@ public class NonConformingEventsCorrectionActionRestController extends BaseRestC
         Map<String, Object> searchParameters = new HashMap<>();
         List<NcEvent> searchResults = new ArrayList<>();
 
-        searchParameters.put("status", status);
+        if (status != null && !status.isBlank()) {
+            searchParameters.put("status", status);
+        }
 
-        if (!"".equalsIgnoreCase(labNumber)) {
+        if (labNumber != null && !labNumber.isBlank()) {
             searchParameters.put("labOrderNumber", labNumber);
-        } else if (!"".equalsIgnoreCase(nceNumber)) {
+        } else if (nceNumber != null && !nceNumber.isBlank()) {
             searchParameters.put("nceNumber", nceNumber);
         }
 
