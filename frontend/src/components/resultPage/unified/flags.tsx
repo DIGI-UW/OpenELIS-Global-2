@@ -11,6 +11,7 @@ import {
 } from "@carbon/icons-react";
 // icon type for the range status map (#2895)
 import type { CarbonIconType } from "@carbon/icons-react";
+import { normalizeScientificNotation } from "../scientificNotation";
 
 /**
  * OGC-1022 (R3, FR-L1) — result flags as leading icon + Carbon Tag + bold text
@@ -85,8 +86,10 @@ export const rangeStatusFor = (
     return null;
   }
   const raw = String(row.resultValue ?? "").trim();
-  const qualifier = raw.startsWith("<") ? "<" : raw.startsWith(">") ? ">" : "";
-  const value = toNumber(qualifier ? raw.slice(1) : raw);
+  const qualifier = (raw.match(/^(<=|>=|<|>)/) || [""])[0];
+  const value = toNumber(
+    normalizeScientificNotation(raw.slice(qualifier.length).trim()),
+  );
   if (!Number.isFinite(value)) {
     return null;
   }
@@ -101,12 +104,19 @@ export const rangeStatusFor = (
   if (hasLow && hasHigh && low >= high) {
     return null;
   }
-  // ">x" is High only when x already reaches the upper bound; "<x" is Low only at or under the lower bound
+  // ">x" is High only when x already reaches the upper bound; "<x" is Low only at or under the lower bound.
+  // ">=x" and "<=x" may be x itself, so x must lie beyond the bound.
   if (qualifier === ">") {
     return hasHigh && value >= high ? "HIGH" : null;
   }
+  if (qualifier === ">=") {
+    return hasHigh && value > high ? "HIGH" : null;
+  }
   if (qualifier === "<") {
     return hasLow && value <= low ? "LOW" : null;
+  }
+  if (qualifier === "<=") {
+    return hasLow && value < low ? "LOW" : null;
   }
   if (hasLow && value < low) {
     return "LOW";

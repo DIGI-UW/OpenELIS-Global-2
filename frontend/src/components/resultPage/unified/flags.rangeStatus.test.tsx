@@ -56,6 +56,31 @@ describe("rangeStatusFor", () => {
     expect(rangeStatusFor(numericRow({ resultValue: "<5" }))).toBeNull();
   });
 
+  it("reads <= and >= the way the result flag does", () => {
+    expect(rangeStatusFor(numericRow({ resultValue: ">=10" }))).toBe("HIGH");
+    expect(rangeStatusFor(numericRow({ resultValue: "<=2" }))).toBe("LOW");
+    expect(rangeStatusFor(numericRow({ resultValue: "<= 2" }))).toBe("LOW");
+    // the value may be the bound itself, which is Normal
+    expect(rangeStatusFor(numericRow({ resultValue: ">=7" }))).toBeNull();
+    expect(rangeStatusFor(numericRow({ resultValue: "<=3" }))).toBeNull();
+  });
+
+  it("reads scientific notation", () => {
+    const range = { lowerNormalRange: 100, upperNormalRange: 1000 };
+    expect(
+      rangeStatusFor(numericRow({ ...range, resultValue: "1.2×10²" })),
+    ).toBe("NORMAL");
+    expect(rangeStatusFor(numericRow({ ...range, resultValue: "2e3" }))).toBe(
+      "HIGH",
+    );
+    expect(
+      rangeStatusFor(numericRow({ ...range, resultValue: "5 x 10^1" })),
+    ).toBe("LOW");
+    expect(
+      rangeStatusFor(numericRow({ ...range, resultValue: ">1.5×10³" })),
+    ).toBe("HIGH");
+  });
+
   it("shows nothing for a result that is not numeric", () => {
     expect(rangeStatusFor(numericRow({ resultType: "D" }))).toBeNull();
     expect(rangeStatusFor(numericRow({ resultValue: "Positive" }))).toBeNull();
