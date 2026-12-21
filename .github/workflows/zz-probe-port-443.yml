@@ -8,82 +8,58 @@ permissions:
   contents: read
 
 jobs:
-  retry:
-    name: Exercise the start step of ci/e2e-runner-failures
+  bind:
+    name: Proxy ports of ci/e2e-proxy-loopback-port beside a held 127.0.0.2:443
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-latest]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ci/e2e-runner-failures
+          ref: ci/e2e-proxy-loopback-port
 
-      - name: Extract the Cypress start step
+      - name: Build a one-service stack from the real proxy port lines
         run: |
           python3 - <<'PY'
-          import yaml
-          d = yaml.safe_load(open(".github/workflows/e2e-cypress-deprecated.yml"))
-          steps = [s for j in d["jobs"].values() for s in j.get("steps", []) if s.get("name") == "Start containers"]
-          assert len(steps) == 1, steps
-          open("/tmp/start-step.sh", "w").write(steps[0]["run"])
+          import re
+          text = open("build.docker-compose.yml").read()
+          ports = re.findall(r'^\s+- ("\$\{OE_PROXY_BIND_ADDRESS[^\n]*")$', text, re.M)
+          assert len(ports) == 2, ports
+          open("/tmp/probe.yml", "w").write(
+              "services:\n  proxy:\n    image: nginx:1.27-alpine\n    ports:\n"
+              + "".join(f"      - {p}\n" for p in ports))
+          print(open("/tmp/probe.yml").read())
           PY
-          printf 'import socket, time\ns = socket.socket()\ns.bind(("0.0.0.0", 443))\ns.listen()\ntime.sleep(600)\n' > /tmp/holder.py
-          docker version --format 'server {{.Server.Version}}'
           docker pull -q nginx:1.27-alpine
-
-      - name: "Case 1: the port is held through the first attempt, then freed"
-        run: |
-          mkdir -p /tmp/case1 && cd /tmp/case1
-          printf 'services:\n  web:\n    image: nginx:1.27-alpine\n    ports: ["80:80", "443:443"]\n' > build.docker-compose.yml
+          echo "What already listens on 443 on this runner:"
+          sudo ss -H -tlnp '( sport = :443 )' || true
+          printf 'import socket, time\ns = socket.socket()\ns.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\ns.bind(("127.0.0.2", 443))\ns.listen()\ntime.sleep(600)\n' > /tmp/holder.py
           sudo python3 /tmp/holder.py &
           sleep 1
-          : > /tmp/case1.log
-          (until grep -q 'attempt 1 of 3' /tmp/case1.log; do sleep 0.2; done; sudo pkill -f /tmp/holder.py) &
-          set +e
-          bash -e /tmp/start-step.sh > /tmp/case1.log 2>&1
-          code=$?
-          set -e
-          cat /tmp/case1.log
-          echo "exit code: $code"
-          test "$code" = 0
-          grep -q 'attempt 1 of 3' /tmp/case1.log
-          grep -q 'python3' /tmp/case1.log
-          ! grep -q 'attempt 2 of 3' /tmp/case1.log
-          docker port case1-web-1 443
-          docker port case1-web-1 443 | grep -q ':443'
-          docker compose -f build.docker-compose.yml down -v
+          sudo ss -H -tlnp '( sport = :443 )'
 
-      - name: "Case 2: the port stays held"
+      - name: "Control: published on every address, the start is refused"
         run: |
-          mkdir -p /tmp/case2 && cd /tmp/case2
-          cp /tmp/case1/build.docker-compose.yml .
-          sudo python3 /tmp/holder.py &
-          sleep 1
           set +e
-          bash -e /tmp/start-step.sh > /tmp/case2.log 2>&1
+          docker compose -p control -f /tmp/probe.yml up -d > /tmp/control.log 2>&1
           code=$?
           set -e
-          tail -45 /tmp/case2.log
-          echo "exit code: $code"
-          sudo pkill -f /tmp/holder.py || true
-          test "$code" = 1
-          grep -q 'attempt 3 of 3' /tmp/case2.log
-          docker compose -f build.docker-compose.yml down -v
+          cat /tmp/control.log
+          test "$code" != 0
+          grep -q 'address already in use' /tmp/control.log
+          docker compose -p control -f /tmp/probe.yml down -v
 
-      - name: "Case 3: a container is unhealthy, no port conflict"
+      - name: "Fix: published on 127.0.0.1, the start succeeds and localhost reaches it"
+        env:
+          OE_PROXY_BIND_ADDRESS: 127.0.0.1
         run: |
-          mkdir -p /tmp/case3 && cd /tmp/case3
-          printf 'services:\n  web:\n    image: nginx:1.27-alpine\n    healthcheck:\n      test: ["CMD", "false"]\n      interval: 1s\n      retries: 1\n' > build.docker-compose.yml
-          set +e
-          bash -e /tmp/start-step.sh > /tmp/case3.log 2>&1
-          code=$?
-          set -e
-          tail -30 /tmp/case3.log
-          echo "exit code: $code"
-          test "$code" = 1
-          grep -q 'Host ports after failed start (attempt 1)' /tmp/case3.log
-          ! grep -q 'attempt 1 of 3' /tmp/case3.log
-          docker compose -f build.docker-compose.yml down -v
+          docker compose -p fix -f /tmp/probe.yml up -d
+          docker port fix-proxy-1
+          docker port fix-proxy-1 443 | grep -qx '127.0.0.1:443'
+          getent hosts localhost || true
+          curl -fsS -o /dev/null -w 'curl localhost: %{http_code} via %{remote_ip}\n' http://localhost/
+          node -e "fetch('http://localhost/').then(r => { console.log('node', process.version, 'localhost:', r.status); process.exit(r.ok ? 0 : 1) }).catch(e => { console.error(e); process.exit(1) })"
+          docker compose -p fix -f /tmp/probe.yml down -v
