@@ -12,7 +12,9 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.reports.service.DocumentTypeService;
 import org.openelisglobal.reports.valueholder.DocumentType;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
+@Transactional
 public class DocumentTypeServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
