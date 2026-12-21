@@ -153,6 +153,22 @@ public class ProviderRestControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void getProvider_shouldReturn404WhenIdDoesNotExist() throws Exception {
+        MvcResult result = super.mockMvc
+                .perform(get("/rest/Provider/raw/999999").accept(MediaType.APPLICATION_JSON_VALUE)).andReturn();
+
+        assertEquals(404, result.getResponse().getStatus());
+    }
+
+    @Test
+    public void getPerson_shouldReturn404WhenIdDoesNotExist() throws Exception {
+        MvcResult result = super.mockMvc
+                .perform(get("/rest/Provider/Person/999999").accept(MediaType.APPLICATION_JSON_VALUE)).andReturn();
+
+        assertEquals(404, result.getResponse().getStatus());
+    }
+
+    @Test
     public void insertOrUpdateProviderByFhirUuid_shouldUpdateProviderGivenTheFhirUUID() throws Exception {
 
         // The UI-shaped payload (ProviderMenu.tsx handleUpdateProvider): a
