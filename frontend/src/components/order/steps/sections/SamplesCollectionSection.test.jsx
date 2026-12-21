@@ -228,9 +228,10 @@ describe("SamplesCollectionSection help text (OGC-1443)", () => {
 });
 
 describe("SamplesCollectionSection removing a sample with QC samples after it", () => {
-  const typed = (sampleItemId, extra = {}) => ({
+  const typed = (tag, extra = {}) => ({
     ...sample,
-    sampleItemId,
+    sampleItemId: undefined,
+    tag,
     ...extra,
   });
   // A, B, C and D, a field duplicate of B
@@ -250,8 +251,8 @@ describe("SamplesCollectionSection removing a sample with QC samples after it", 
     );
 
     const left = setSamples.mock.calls.at(-1)[0];
-    expect(left.map((s) => s.sampleItemId)).toEqual(["B", "C", "D"]);
-    expect(left[left[2].qcMetadata.parentSampleIndex].sampleItemId).toBe("B");
+    expect(left.map((s) => s.tag)).toEqual(["B", "C", "D"]);
+    expect(left[left[2].qcMetadata.parentSampleIndex].tag).toBe("B");
   });
 
   test("a field duplicate goes with its parent", () => {
@@ -262,7 +263,7 @@ describe("SamplesCollectionSection removing a sample with QC samples after it", 
       screen.getAllByText(messages["collect.sample.remove"] || "Remove")[1],
     );
 
-    expect(setSamples.mock.calls.at(-1)[0].map((s) => s.sampleItemId)).toEqual([
+    expect(setSamples.mock.calls.at(-1)[0].map((s) => s.tag)).toEqual([
       "A",
       "C",
     ]);
