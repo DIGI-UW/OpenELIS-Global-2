@@ -146,6 +146,11 @@ const DECISION_LABELS = {
 // flag needs the reviewer's eye.
 const NORMAL_FLAGS = ["N", ""];
 
+const instrumentCode = (row) =>
+  [row.rawTestCode || row.testName, row.rawSubIdentity]
+    .filter(Boolean)
+    .join(" ");
+
 export const buildHeldResultResolutionUrl = (row, analyzerId) => {
   const mappingIssues = [
     "assay_not_enabled",
@@ -173,6 +178,9 @@ export const buildHeldResultResolutionUrl = (row, analyzerId) => {
     returnTo: analyzerResultsPath(analyzerId),
     focusTest: row.rawTestCode,
   });
+  if (row.rawSubIdentity) {
+    query.set("focusSubIdentity", row.rawSubIdentity);
+  }
   if (row.rawResultValue) {
     query.set("focusValue", row.rawResultValue);
   }
@@ -881,7 +889,7 @@ const AnalyserResults = (props) => {
       <div>
         <FormattedMessage
           id="analyzer.results.held.code"
-          values={{ code: row.rawTestCode || row.testName }}
+          values={{ code: instrumentCode(row) }}
         />
       </div>
       <div>
@@ -939,7 +947,7 @@ const AnalyserResults = (props) => {
                   data-testid={`held-analyzer-result-${row.id}`}
                 >
                   <span className="analyzerResults__heldCode">
-                    {row.rawTestCode || row.testName}
+                    {instrumentCode(row)}
                   </span>
                   <span className="analyzerResults__heldValue">
                     {row.rawResultValue || row.result}
@@ -1396,16 +1404,21 @@ const AnalyserResults = (props) => {
         <div className="analyzerResults__rowMain">
           <div className="analyzerResults__rowTest" data-testid="sampleInfo">
             <span className="analyzerResults__testName">{row.testName}</span>
-            {(row.rawTestCode && row.rawTestCode !== row.testName) ||
+            {row.componentLabel && (
+              <span className="analyzerResults__partLabel">
+                {row.componentLabel}
+              </span>
+            )}
+            {instrumentCode(row) !== row.testName ||
             row.importIssueReason ||
             (!group.uniformState && row.placement) ||
             patientMismatchOnRow(row, group) ||
             edited ||
             row.note ? (
               <span className="analyzerResults__rowTags">
-                {row.rawTestCode && row.rawTestCode !== row.testName && (
+                {instrumentCode(row) !== row.testName && (
                   <span className="analyzerResults__secondary">
-                    {row.rawTestCode}
+                    {instrumentCode(row)}
                   </span>
                 )}
                 {row.importIssueReason && (
@@ -1686,7 +1699,7 @@ const AnalyserResults = (props) => {
                           </div>
                         )}
                       </TableCell>
-                      <TableCell>{row.rawTestCode || row.testName}</TableCell>
+                      <TableCell>{instrumentCode(row)}</TableCell>
                       <TableCell>
                         {renderHeldResult(row)}
                         <InstrumentReported row={row} />
@@ -1719,7 +1732,9 @@ const AnalyserResults = (props) => {
                 {qcResults.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell>{row.accessionNumber}</TableCell>
-                    <TableCell>{row.testName}</TableCell>
+                    <TableCell>
+                      {row.rawSubIdentity ? instrumentCode(row) : row.testName}
+                    </TableCell>
                     <TableCell>
                       {row.importIssueReason
                         ? renderHeldResult(row)
@@ -1778,8 +1793,10 @@ const AnalyserResults = (props) => {
               values={{
                 test:
                   removalCandidate.componentLabel ||
-                  removalCandidate.testName ||
-                  removalCandidate.rawTestCode,
+                  (removalCandidate.rawSubIdentity
+                    ? instrumentCode(removalCandidate)
+                    : removalCandidate.testName ||
+                      removalCandidate.rawTestCode),
                 value:
                   removalCandidate.rawResultValue ||
                   removalCandidate.result ||

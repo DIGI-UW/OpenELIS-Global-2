@@ -39,6 +39,7 @@ import org.openelisglobal.sample.service.SampleEditService;
 import org.openelisglobal.sample.service.SampleLabUnitScopeService;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.validator.SampleEditFormValidator;
+import org.openelisglobal.sample.validator.SampleItemMeasureValidator;
 import org.openelisglobal.sample.validator.SampleOrderPartiesValidator;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -226,10 +227,11 @@ public class SampleEditRestController extends BaseSampleEntryController {
         formValidator.validate(form, result);
         if (result.hasErrors()) {
             saveErrors(result);
-            List<FieldError> partyErrors = SampleOrderPartiesValidator.partyErrors(result);
-            if (!partyErrors.isEmpty()) {
+            List<FieldError> refusals = new ArrayList<>(SampleOrderPartiesValidator.partyErrors(result));
+            refusals.addAll(SampleItemMeasureValidator.measureErrors(result));
+            if (!refusals.isEmpty()) {
                 BeanPropertyBindingResult refused = new BeanPropertyBindingResult(form, "form");
-                partyErrors.forEach(refused::addError);
+                refusals.forEach(refused::addError);
                 return ResponseEntity.badRequest().body(
                         SamplePatientEntryRestController.buildErrorBody(refused, "Validation failed", null, false));
             }
@@ -238,11 +240,13 @@ public class SampleEditRestController extends BaseSampleEntryController {
         Sample updatedSample = null;
 
         if (sampleChanged) {
-            sampleUtil.validateNewAccessionNumber(form.getNewAccessionNumber(), result);
-            if (result.hasErrors()) {
+            BeanPropertyBindingResult accessionErrors = new BeanPropertyBindingResult(form, "form");
+            sampleUtil.validateNewAccessionNumber(form.getNewAccessionNumber(), accessionErrors);
+            if (accessionErrors.hasErrors()) {
+                accessionErrors.getAllErrors().forEach(result::addError);
                 saveErrors(result);
-            } else {
-                // updatedSample = updateAccessionNumberInSample(form);
+                return ResponseEntity.badRequest().body(SamplePatientEntryRestController.buildErrorBody(accessionErrors,
+                        "Validation failed", null, false));
             }
             updatedSample = sampleUtil.updateAccessionNumberInSample(form, ControllerUtills.getSysUserId(request));
         }
@@ -262,6 +266,8 @@ public class SampleEditRestController extends BaseSampleEntryController {
             fhirTransformService.transformAnalysisByIds(sampleEditService.getUpdatedAnalysisList());
         } catch (Exception e) {
             LogEvent.logError(e);
+        } finally {
+            sampleEditService.clearUpdatedAnalysisList();
         }
         return ResponseEntity.ok().build();
     }

@@ -113,7 +113,7 @@ public class TestCatalogCreationServiceImpl implements TestCatalogCreationServic
         test.setIsActive("N");
         test.setOrderable(Boolean.TRUE.equals(params.orderable));
         test.setAntimicrobialResistance(Boolean.TRUE.equals(params.amr));
-        test.setIsReportable("N");
+        test.setIsReportable("Y");
         test.setGuid(UUID.randomUUID().toString());
         test.setSortOrder("0");
         test.setSysUserId(sysUserId);
