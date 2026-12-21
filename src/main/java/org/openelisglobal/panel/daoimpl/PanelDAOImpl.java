@@ -43,9 +43,10 @@ public class PanelDAOImpl extends BaseDAOImpl<Panel, String> implements PanelDAO
         super(Panel.class);
     }
 
-    private static Map<String, String> ID_NAME_MAP = null;
-    private static Map<String, String> ID_DESCRIPTION_MAP = null;
-    private static Map<String, String> NAME_ID_MAP = null;
+    private static final Object MAP_LOCK = new Object();
+    private static volatile Map<String, String> ID_NAME_MAP = null;
+    private static volatile Map<String, String> ID_DESCRIPTION_MAP = null;
+    private static volatile Map<String, String> NAME_ID_MAP = null;
 
     @Override
     @Transactional(readOnly = true)
@@ -214,54 +215,68 @@ public class PanelDAOImpl extends BaseDAOImpl<Panel, String> implements PanelDAO
     @Override
     @Transactional(readOnly = true)
     public String getNameForPanelId(String id) {
-        if (ID_NAME_MAP == null) {
+        Map<String, String> map = ID_NAME_MAP;
+        if (map == null) {
             loadMaps();
+            map = ID_NAME_MAP;
         }
 
-        return ID_NAME_MAP != null ? ID_NAME_MAP.get(id) : id;
+        return map != null ? map.get(id) : id;
     }
 
     @Override
     @Transactional(readOnly = true)
     public String getDescriptionForPanelId(String id) {
-        if (ID_DESCRIPTION_MAP == null) {
+        Map<String, String> map = ID_DESCRIPTION_MAP;
+        if (map == null) {
             loadMaps();
+            map = ID_DESCRIPTION_MAP;
         }
 
-        return ID_DESCRIPTION_MAP != null ? ID_DESCRIPTION_MAP.get(id) : id;
+        return map != null ? map.get(id) : id;
     }
 
     @Override
     @Transactional(readOnly = true)
     public String getIdForPanelName(String name) {
-        if (NAME_ID_MAP == null) {
+        Map<String, String> map = NAME_ID_MAP;
+        if (map == null) {
             loadMaps();
+            map = NAME_ID_MAP;
         }
 
-        return NAME_ID_MAP != null ? NAME_ID_MAP.get(name) : null;
+        return map != null ? map.get(name) : null;
     }
 
     private void loadMaps() {
         List<Panel> allPanels = getAllActivePanels();
 
         if (allPanels != null) {
-            ID_NAME_MAP = new HashMap<>();
-            ID_DESCRIPTION_MAP = new HashMap<>();
-            NAME_ID_MAP = new HashMap<>();
+            Map<String, String> idNameMap = new HashMap<>();
+            Map<String, String> idDescriptionMap = new HashMap<>();
+            Map<String, String> nameIdMap = new HashMap<>();
 
-            for (Object panelObj : allPanels) {
-                Panel panel = (Panel) panelObj;
-                ID_NAME_MAP.put(panel.getId(), panel.getPanelName());
-                ID_DESCRIPTION_MAP.put(panel.getId(), panel.getDescription());
-                NAME_ID_MAP.put(panel.getPanelName(), panel.getId());
+            for (Panel panel : allPanels) {
+                idNameMap.put(panel.getId(), panel.getPanelName());
+                idDescriptionMap.put(panel.getId(), panel.getDescription());
+                nameIdMap.put(panel.getPanelName(), panel.getId());
+            }
+
+            synchronized (MAP_LOCK) {
+                ID_NAME_MAP = idNameMap;
+                ID_DESCRIPTION_MAP = idDescriptionMap;
+                NAME_ID_MAP = nameIdMap;
             }
         }
     }
 
     @Override
     public void clearIDMaps() {
-        ID_NAME_MAP = null;
-        ID_DESCRIPTION_MAP = null;
+        synchronized (MAP_LOCK) {
+            ID_NAME_MAP = null;
+            ID_DESCRIPTION_MAP = null;
+            NAME_ID_MAP = null;
+        }
     }
 
     @Override
