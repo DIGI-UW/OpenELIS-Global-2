@@ -25,6 +25,11 @@
     border: 1px solid $border-subtle-01;
   }
 
+  &__offered-in {
+    color: $text-secondary;
+    font-size: 0.875rem;
+  }
+
   &__empty {
     display: grid;
     min-block-size: 8rem;
@@ -33,13 +38,32 @@
     color: $text-secondary;
   }
 
-  &__mobile-status {
+  &__mobile-status.cds--tag {
     display: none;
   }
 
   .cds--toolbar-content > .cds--search {
     flex: 1 1 16rem;
     min-inline-size: 16rem;
+  }
+
+  .cds--table-toolbar {
+    block-size: auto;
+    min-block-size: 3rem;
+  }
+
+  .cds--toolbar-content {
+    flex-wrap: wrap;
+    block-size: auto;
+  }
+
+  .cds--toolbar-content > .cds--form-item {
+    flex: 0 0 auto;
+    min-inline-size: 10rem;
+  }
+
+  &__toolbar--batch > .cds--table-toolbar {
+    block-size: 3rem;
   }
 }
 
@@ -106,7 +130,7 @@
       gap: $spacing-02;
     }
 
-    &__mobile-status {
+    &__mobile-status.cds--tag {
       display: inline-flex;
       inline-size: fit-content;
     }
