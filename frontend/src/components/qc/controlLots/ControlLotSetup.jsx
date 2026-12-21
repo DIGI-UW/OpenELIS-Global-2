@@ -201,7 +201,9 @@ const ControlLotSetup = () => {
           setExistingLot(lot);
           setStatisticsConfig({
             calculationMethod: lot.calculationMethod || "MANUFACTURER_FIXED",
-            rollingWindowSize: lot.rollingWindowSize || 20,
+            rollingWindowSize:
+              (lot.calculationMethod === "ROLLING" && lot.initialRunsCount) ||
+              20,
             initialRunsRequired: lot.initialRunsCount || 20,
             mean: lot.manufacturerMean,
             standardDeviation: lot.manufacturerStdDev,
@@ -334,7 +336,12 @@ const ControlLotSetup = () => {
         : undefined,
       testId: values.testId ? parseInt(values.testId, 10) : undefined,
       calculationMethod: statisticsConfig.calculationMethod,
-      initialRunsCount: statisticsConfig.initialRunsRequired,
+      // A rolling lot has no initial runs: the backend reads its window size
+      // from initialRunsCount.
+      initialRunsCount:
+        statisticsConfig.calculationMethod === "ROLLING"
+          ? statisticsConfig.rollingWindowSize
+          : statisticsConfig.initialRunsRequired,
       manufacturerMean: statisticsConfig.mean,
       manufacturerStdDev: statisticsConfig.standardDeviation,
       activationDate: new Date().toISOString(),
