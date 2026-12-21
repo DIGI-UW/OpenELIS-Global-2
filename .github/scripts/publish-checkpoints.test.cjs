@@ -15,6 +15,10 @@ const backend = (conclusion, id = 1, head_sha = sha, suite = PUSH_SUITE) => ({
   check_suite: { id: suite },
 });
 const workflowRuns = {
+  async getWorkflowRun(request) {
+    assert.equal(request.run_id, 123);
+    return { data: { event: "push" } };
+  },
   async listWorkflowRunsForRepo(request) {
     assert.equal(request.head_sha, sha);
     return {
@@ -22,13 +26,18 @@ const workflowRuns = {
         workflow_runs: [
           { event: "push", check_suite_id: PUSH_SUITE },
           { event: "pull_request", check_suite_id: PR_SUITE },
-        ],
+        ].filter((run) => !request.event || run.event === request.event),
       },
     };
   },
 };
 
-async function run(checks, state = "success", context = buildContext) {
+async function run(
+  checks,
+  state = "success",
+  context = buildContext,
+  actions = workflowRuns,
+) {
   let clock = 0;
   return wait({
     owner: "test",
@@ -39,7 +48,7 @@ async function run(checks, state = "success", context = buildContext) {
     core: { info() {} },
     github: {
       rest: {
-        actions: workflowRuns,
+        actions,
         repos: {
           async listCommitStatusesForRef(request) {
             assert.equal(request.ref, sha);
@@ -136,11 +145,31 @@ test("a pull request run on the same commit cannot block or authorize publicatio
     /Timed out/,
   );
 });
+test("the candidate's own runs are found when its commit has more than 100 runs", async () => {
+  const crowded = {
+    ...workflowRuns,
+    async listWorkflowRunsForRepo(request) {
+      if (request.event === "push") {
+        return workflowRuns.listWorkflowRunsForRepo(request);
+      }
+      return {
+        data: {
+          workflow_runs: Array.from({ length: 100 }, (_, index) => ({
+            event: "workflow_run",
+            check_suite_id: 100 + index,
+          })),
+        },
+      };
+    },
+  };
+  await run([backend("success")], "success", buildContext, crowded);
+});
 test("a GitHub API timeout is retried, a refused request is not", async () => {
   // Run 39466371613 ended with "We couldn't respond to your request in time".
   const flaky = (status) => {
     let calls = 0;
     return {
+      getWorkflowRun: workflowRuns.getWorkflowRun,
       async listWorkflowRunsForRepo(request) {
         calls++;
         if (calls === 1) {
