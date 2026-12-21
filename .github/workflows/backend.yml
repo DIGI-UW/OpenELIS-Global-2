@@ -83,9 +83,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # GitHub lists at most 3000 files for a pull request. A filter that reads
+    # that list cannot see past it, so a pull request that large runs everything.
     outputs:
-      backend: ${{ steps.stack.outputs.deferred == 'true' && 'false' || steps.filter.outputs.backend || 'true' }}
-      analyzer: ${{ steps.analyzer.outputs.analyzer || 'true' }}
+      backend: ${{ steps.stack.outputs.deferred == 'true' && 'false' || github.event.pull_request.changed_files >= 3000 && 'true' || steps.filter.outputs.backend || 'true' }}
+      analyzer: ${{ github.event.pull_request.changed_files >= 3000 && 'true' || steps.analyzer.outputs.analyzer || 'true' }}
       full: ${{ steps.plan.outputs.full }}
       full_scope: ${{ steps.plan.outputs.full_scope }}
       isolated: ${{ steps.plan.outputs.isolated }}
@@ -227,7 +229,9 @@ jobs:
           name: backend-compiled
           path: ${{ runner.temp }}/backend-compiled.tar.zst
           compression-level: 0
-          retention-days: 1
+          # A rerun of failed jobs does not run this job again, so the
+          # archive has to outlive the run, as the E2E hand-off files do.
+          retention-days: 7
           if-no-files-found: error
 
   backend-verify:

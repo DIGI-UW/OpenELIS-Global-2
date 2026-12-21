@@ -32,8 +32,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # GitHub lists at most 3000 files for a pull request. A filter that reads
+    # that list cannot see past it, so a pull request that large runs everything.
     outputs:
-      frontend: ${{ steps.stack.outputs.deferred == 'true' && 'false' || steps.filter.outputs.frontend || 'true' }}
+      frontend: ${{ steps.stack.outputs.deferred == 'true' && 'false' || github.event.pull_request.changed_files >= 3000 && 'true' || steps.filter.outputs.frontend || 'true' }}
     steps:
       - name: Checkout
         if: github.event_name == 'pull_request'
