@@ -428,6 +428,16 @@ it("offers no partial release before any result is validated", async () => {
     await screen.findByRole("button", { name: t("partialRelease") }),
   ).toBeDisabled();
 });
+it("names a susceptible-dose dependent result on the report", async () => {
+  const data = report();
+  data.isolates[0].susceptibilities[0].interpretation =
+    "SUSCEPTIBLE_DOSE_DEPENDENT";
+  show(undefined, undefined, data);
+  const rows = within(
+    await screen.findByRole("table", { name: "ISO-1: E. coli" }),
+  ).getAllByRole("row");
+  expect(rows[1]).toHaveTextContent("Susceptible-dose dependent");
+});
 it("marks a manual interpretation, leaves out its breakpoint standard and adds the footnote", async () => {
   const data = report();
   const [ampicillin] = data.isolates[0].susceptibilities;

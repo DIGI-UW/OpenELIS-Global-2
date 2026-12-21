@@ -67,7 +67,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     private static final String SENSITIVE = "SENSITIVE";
     private static final Map<String, Integer> FIRST_ISOLATE_WINDOWS = Map.of(FIRST_ISOLATE_7_DAY, 7,
             FIRST_ISOLATE_14_DAY, 14, FIRST_ISOLATE_30_DAY, 30);
-    private static final Set<String> WHONET_INTERPRETATIONS = Set.of("S", "I", "R");
+    private static final Set<String> WHONET_INTERPRETATIONS = Set.of("S", "SDD", "I", "R");
 
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.microbiology.dao.MicroSurveillanceDAO surveillance;
@@ -755,6 +755,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         }
         return switch (interpretation) {
         case "SUSCEPTIBLE" -> "S";
+        case "SUSCEPTIBLE_DOSE_DEPENDENT" -> "SDD";
         case "INTERMEDIATE" -> "I";
         case "RESISTANT" -> "R";
         default -> interpretation;

@@ -64,6 +64,13 @@ public class MicroBreakpointRule extends BaseObject<String> {
     @Column(name = "resistant_value", precision = 12, scale = 4)
     private BigDecimal resistantValue;
 
+    // Null lower value: WHONET's "<=n", every non-susceptible reading up to n.
+    @Column(name = "sdd_lower_value", precision = 12, scale = 4)
+    private BigDecimal sddLowerValue;
+
+    @Column(name = "sdd_upper_value", precision = 12, scale = 4)
+    private BigDecimal sddUpperValue;
+
     @Column(name = "units", length = 40)
     private String units;
 
@@ -184,6 +191,22 @@ public class MicroBreakpointRule extends BaseObject<String> {
 
     public void setIntermediateUpperValue(BigDecimal intermediateUpperValue) {
         this.intermediateUpperValue = intermediateUpperValue;
+    }
+
+    public BigDecimal getSddLowerValue() {
+        return sddLowerValue;
+    }
+
+    public void setSddLowerValue(BigDecimal sddLowerValue) {
+        this.sddLowerValue = sddLowerValue;
+    }
+
+    public BigDecimal getSddUpperValue() {
+        return sddUpperValue;
+    }
+
+    public void setSddUpperValue(BigDecimal sddUpperValue) {
+        this.sddUpperValue = sddUpperValue;
     }
 
     public BigDecimal getResistantValue() {

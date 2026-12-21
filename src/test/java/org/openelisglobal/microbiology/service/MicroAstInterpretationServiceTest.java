@@ -1,12 +1,15 @@
 package org.openelisglobal.microbiology.service;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.math.BigDecimal;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.microbiology.valueholder.MicroAstInterpretation;
 import org.openelisglobal.microbiology.valueholder.MicroAstMethod;
+import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 
 public class MicroAstInterpretationServiceTest {
@@ -145,4 +148,18 @@ public class MicroAstInterpretationServiceTest {
                 service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("0.1"), "CLSI"));
     }
 
+    @Test
+    public void aDoseDependentReadingContradictsAnAlwaysResistantRule() {
+        MicroAstReading reading = new MicroAstReading();
+        reading.setOverrideRuleId("rule");
+        reading.setInterpretation(MicroAstInterpretation.SUSCEPTIBLE_DOSE_DEPENDENT.name());
+
+        assertTrue(reading.contradictsExpertRule());
+    }
+
+    @Test
+    public void aDoseDependentReadingIsHiddenWhenOnlyResistanceIsReported() {
+        assertFalse(MicroAstServiceImpl.defaultReported("SUPPRESS_UNLESS_RESISTANT",
+                MicroAstInterpretation.SUSCEPTIBLE_DOSE_DEPENDENT.name()));
+    }
 }

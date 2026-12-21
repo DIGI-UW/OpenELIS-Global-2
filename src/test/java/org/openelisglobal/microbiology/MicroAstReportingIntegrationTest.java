@@ -2133,6 +2133,35 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void anAnalyzerReadingInTheDoseDependentRangeIsSavedAsSddOnBothSides() {
+        var rule = rules.getByStandardId(reference.standard().getId()).stream()
+                .filter(r -> drugB.equals(r.getAntibioticId())).findFirst().orElseThrow();
+        rule.setSddLowerValue(new BigDecimal("16"));
+        rule.setSddUpperValue(new BigDecimal("16"));
+        rules.update(rule);
+        var vitek = new org.openelisglobal.analyzer.valueholder.Analyzer();
+        vitek.ensureFhirUuid();
+        vitek.setName("VITEK " + UUID.randomUUID());
+        vitek.setStatus(org.openelisglobal.analyzer.valueholder.Analyzer.AnalyzerStatus.SETUP);
+        vitek.setSysUserId("1");
+        String analyzerId = analyzers.insert(vitek);
+        var run = ast.startRun(new MicroAstRunSetupCommand(isolate, null, reference.standard().getId(), null,
+                MicroAstTechnique.VITEK_2, List.of(), null, true, analyzerId, "card-1"), writer);
+        String sdd = MicroAstInterpretation.SUSCEPTIBLE_DOSE_DEPENDENT.name();
+
+        ast.applyAnalyzerResults(new MicroAstAnalyzerResultBatch(run.getId(), "sdd-event", analyzerId, "card-1", null,
+                null, null, null, List.of(), null, true, null, null, List.of(),
+                List.of(new MicroAstAnalyzerReading(drugB, new BigDecimal("16"), "mg/L", sdd, null))), writer);
+        em.flush();
+        em.clear();
+
+        var reading = ast.getReadingsForRun(run.getId()).stream().filter(r -> drugB.equals(r.getAntibioticId()))
+                .findFirst().orElseThrow();
+        assertEquals(sdd, reading.getInterpretation());
+        assertEquals(sdd, reading.getInstrumentInterpretation());
+    }
+
+    @Test
     public void runsAndAssignmentsNameTheirPanelVersion() {
         start(isolate);
         em.flush();
