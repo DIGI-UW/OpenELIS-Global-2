@@ -478,6 +478,9 @@ const AnalyzerTypeMappingEditor = ({
   );
   const returnDestination = { ...parsePath(returnTo), state: location.state };
   const focusTest = query.get("focusTest");
+  const focusSubIdentity = query.get("focusSubIdentity") || "";
+  const isFocusedRecord = (test) =>
+    test.rawCode === focusTest && (test.subIdentity || "") === focusSubIdentity;
   const focusValue = query.get("focusValue");
   const [mapping, setMapping] = useState(null);
   const [typeSummary, setTypeSummary] = useState(null);
@@ -688,7 +691,13 @@ const AnalyzerTypeMappingEditor = ({
     focusedResultRow.current.scrollIntoView?.({ block: "center" });
     control.focus();
     focusHandled.current = true;
-  }, [draftTests, focusTest, focusValue, resultOptionsByTest]);
+  }, [
+    draftTests,
+    focusTest,
+    focusSubIdentity,
+    focusValue,
+    resultOptionsByTest,
+  ]);
 
   const updateTest = (key, transform) => {
     setDraftTests((current) =>
@@ -1382,7 +1391,7 @@ const AnalyzerTypeMappingEditor = ({
     valuesOpen[recordKey(test)] ??
     (test.results.some((result) => result.mappingState === "UNRESOLVED") ||
       listChanges([savedOf(test)], [test]).length > 0 ||
-      test.rawCode === focusTest);
+      isFocusedRecord(test));
 
   const hiddenLabel = (text) => (
     <span className="cds--visually-hidden">{text}</span>
@@ -1558,7 +1567,7 @@ const AnalyzerTypeMappingEditor = ({
         className="analyzer-type-mapping__value"
         key={`${key}:${result.rawValue}`}
         ref={
-          test.rawCode === focusTest && result.rawValue === focusValue
+          isFocusedRecord(test) && result.rawValue === focusValue
             ? focusedResultRow
             : null
         }
@@ -2192,7 +2201,12 @@ const AnalyzerTypeMappingEditor = ({
                   </Button>
                   <Button
                     kind={nextStep === "confirm" ? "primary" : "secondary"}
-                    disabled={!confirmable || dirty || confirming}
+                    disabled={
+                      !confirmable ||
+                      dirty ||
+                      confirming ||
+                      !mapping.mappingFingerprint
+                    }
                     onClick={confirm}
                   >
                     <FormattedMessage id="analyzerType.mappingEditor.confirm" />
