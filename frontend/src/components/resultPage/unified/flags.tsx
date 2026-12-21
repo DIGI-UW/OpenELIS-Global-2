@@ -96,7 +96,8 @@ export const rangeStatusFor = (
   const low = toNumber(row.lowerNormalRange);
   const high = toNumber(row.upperNormalRange);
   const hasLow = Number.isFinite(low);
-  const hasHigh = Number.isFinite(high);
+  // the server sends an open bound as 0, so 5/0 has no upper bound (as in the result flag)
+  const hasHigh = Number.isFinite(high) && !(high === 0 && hasLow && low > 0);
   // an unset range (no bounds, or equal bounds such as 0/0) says nothing
   if (!hasLow && !hasHigh) {
     return null;

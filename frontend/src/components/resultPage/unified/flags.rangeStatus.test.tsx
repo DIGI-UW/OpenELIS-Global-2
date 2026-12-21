@@ -49,6 +49,19 @@ describe("rangeStatusFor", () => {
     );
   });
 
+  it("reads an upper bound of 0 under a lower bound as open, as the server sends it", () => {
+    const atLeastFive = { lowerNormalRange: 5, upperNormalRange: 0 };
+    expect(
+      rangeStatusFor(numericRow({ ...atLeastFive, resultValue: "4" })),
+    ).toBe("LOW");
+    expect(
+      rangeStatusFor(numericRow({ ...atLeastFive, resultValue: "50" })),
+    ).toBe("NORMAL");
+    expect(
+      rangeStatusFor(numericRow({ ...atLeastFive, resultValue: ">4" })),
+    ).toBeNull();
+  });
+
   it("places a qualified value only when the qualifier settles it", () => {
     expect(rangeStatusFor(numericRow({ resultValue: ">200" }))).toBe("HIGH");
     expect(rangeStatusFor(numericRow({ resultValue: ">5" }))).toBeNull();
