@@ -294,6 +294,9 @@ describe("AnalyzerTypeDraftPage", () => {
     );
 
     const bar = await screen.findByTestId("analyzer-type-draft-actions");
+    expect(
+      screen.getByRole("link", { name: "Analyzer Types" }),
+    ).toHaveAttribute("href", "/analyzers/types?bridgeId=2");
     const publish = within(bar).getByRole("button", { name: "Publish type" });
     await waitFor(() => expect(publish).toBeEnabled());
     expect(getAnalyzerTypeDraft).toHaveBeenCalledWith(

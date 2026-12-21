@@ -7,6 +7,7 @@ import java.util.Map;
 import org.openelisglobal.analyzer.service.AnalyzerDeliveryIssue;
 import org.openelisglobal.analyzer.service.AnalyzerDeliveryIssueService;
 import org.openelisglobal.analyzer.service.BridgeAnalyzerConnectionException;
+import org.openelisglobal.analyzer.service.BridgeOutboxClient;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize("hasAnyRole('ADMIN', 'ANALYSER_IMPORT')")
 public class AnalyzerDeliveryIssuesRestController extends BaseRestController {
 
-    static final String BRIDGE_NOT_CONFIGURED = "analyzer.deliveryIssues.error.bridgeNotConfigured";
+    static final String BRIDGE_NOT_CONFIGURED = BridgeOutboxClient.NOT_CONFIGURED;
 
     static final String BRIDGE_NOT_PAIRED = "analyzer.deliveryIssues.error.bridgeNotPaired";
 

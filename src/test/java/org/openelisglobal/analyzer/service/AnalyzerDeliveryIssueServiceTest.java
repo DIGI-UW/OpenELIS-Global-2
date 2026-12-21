@@ -86,6 +86,24 @@ public class AnalyzerDeliveryIssueServiceTest {
     }
 
     @Test
+    public void anInstallationWithOnlyNamedBridgesHasACompleteList() throws Exception {
+        var remote = org.mockito.Mockito.mock(BridgeOutboxClient.class);
+        when(pairingService.remotes())
+                .thenReturn(List.of(new AnalyzerBridgePairingService.Remote("2", "Lab", "https://lab", "pin")));
+        when(outboxClient.remote("2")).thenReturn(remote);
+        when(remote.list("DMQ")).thenReturn(List.of(row("""
+                {"id":"ob-1","state":"DMQ"}
+                """)));
+        when(outboxClient.list("DMQ"))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.deliveryIssues.error.bridgeNotConfigured"));
+
+        var inbox = service.getOpenIssues();
+
+        assertEquals("2~ob-1", inbox.rows().get(0).id());
+        assertEquals("no default Bridge exists to be unavailable", List.of(), inbox.unavailableBridgeIds());
+    }
+
+    @Test
     public void namesTheOpenElisAnalyzerAndOffersActionsOnlyForDeadLetteredRows() throws Exception {
         Analyzer genexpert = analyzer("12", "GeneXpert bench 1", "conn-7");
         when(analyzerService.getAllWithMapping()).thenReturn(List.of(genexpert));

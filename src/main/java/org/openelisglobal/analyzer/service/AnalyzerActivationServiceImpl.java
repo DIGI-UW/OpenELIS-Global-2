@@ -283,8 +283,7 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
             client(analyzer.getBridgeId()).getConnection(connectionId);
             return false;
         } catch (BridgeAnalyzerConnectionException exception) {
-            return BridgeConnectionLoss.confirmed(exception, analyzer.getBridgeId() == null ? profileCatalogService
-                    : profileCatalogService.remote(analyzer.getBridgeId()));
+            return BridgeConnectionLoss.confirmed(exception, profileCatalogService, analyzer.getBridgeId());
         }
     }
 

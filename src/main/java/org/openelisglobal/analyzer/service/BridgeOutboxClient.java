@@ -18,6 +18,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class BridgeOutboxClient {
 
+    /** OpenELIS has no default Bridge address. */
+    public static final String NOT_CONFIGURED = "analyzer.deliveryIssues.error.bridgeNotConfigured";
+
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     // The Bridge caps one page at 1000 rows; MAX_PAGES bounds the loop if a
     // Bridge ever ignores the offset and keeps returning full pages.
@@ -87,7 +90,7 @@ public class BridgeOutboxClient {
 
     private JsonNode send(String method, String url) {
         if (bridgeBaseUrl.isEmpty()) {
-            throw new BridgeAnalyzerConnectionException("analyzer.deliveryIssues.error.bridgeNotConfigured");
+            throw new BridgeAnalyzerConnectionException(NOT_CONFIGURED);
         }
         BridgeHttpClient.BridgeResponse response;
         try {

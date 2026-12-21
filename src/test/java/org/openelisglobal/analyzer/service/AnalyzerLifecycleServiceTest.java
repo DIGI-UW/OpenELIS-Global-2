@@ -131,6 +131,23 @@ public class AnalyzerLifecycleServiceTest {
     }
 
     @Test
+    public void aNamedBridgeWhoseKeyCannotBeReadIsReportedAsUnreachable() {
+        Analyzer setup = analyzer(Analyzer.AnalyzerStatus.SETUP);
+        setup.setBridgeId("9");
+        setup.setBridgeConnectionId("conn-42");
+        given(setup);
+        when(bridgeClient.remote("9"))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.unreachable"));
+        org.mockito.Mockito.lenient().when(profileCatalogService.remote("9"))
+                .thenThrow(BridgeProfileCatalogException.notPaired(null));
+
+        assertEquals("analyzer.bridge.connection.unreachable",
+                assertThrows(BridgeAnalyzerConnectionException.class, () -> service.retire("42", "17")).messageKey());
+
+        verify(analyzerService, never()).update(any());
+    }
+
+    @Test
     public void aConnectionTheBridgeCannotReadDoesNotCountAsStopped() {
         Analyzer setup = analyzer(Analyzer.AnalyzerStatus.SETUP);
         setup.setBridgeConnectionId("conn-42");

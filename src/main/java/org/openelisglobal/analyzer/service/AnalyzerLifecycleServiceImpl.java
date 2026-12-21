@@ -101,8 +101,7 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
             connection = (bridgeId == null ? bridgeClient : bridgeClient.remote(bridgeId))
                     .getConnection(analyzer.getBridgeConnectionId());
         } catch (BridgeAnalyzerConnectionException failure) {
-            if (BridgeConnectionLoss.confirmed(failure,
-                    bridgeId == null ? profileCatalogService : profileCatalogService.remote(bridgeId))) {
+            if (BridgeConnectionLoss.confirmed(failure, profileCatalogService, bridgeId)) {
                 return;
             }
             throw failure;

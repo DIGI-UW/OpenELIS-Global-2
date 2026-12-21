@@ -45,9 +45,12 @@ that appears on another Bridge is not offered for this connection. If a Bridge
 is offline, check the partial delivery list before retrying. Each retry or
 dismissal applies only to the Bridge that received the message.
 
+Each Bridge has its own analyzer types. On **Analyzer Types**, choose the Bridge
+first; creating, editing, publishing and deactivating a type then happen on that
+Bridge.
+
 Use **Pair again** on the matching row to replace its certificate. Never reuse a
-site’s identity volume at a different site. The standalone type management page
-still manages the configured default catalog.
+site’s identity volume at a different site.
 
 ### Remote Bridge
 

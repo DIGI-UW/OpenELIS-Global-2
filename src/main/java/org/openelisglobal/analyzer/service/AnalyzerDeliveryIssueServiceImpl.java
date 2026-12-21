@@ -41,7 +41,9 @@ public class AnalyzerDeliveryIssueServiceImpl implements AnalyzerDeliveryIssueSe
         } catch (BridgeAnalyzerConnectionException failure) {
             if (remotes.isEmpty())
                 throw failure;
-            unavailable.add("default");
+            if (!BridgeOutboxClient.NOT_CONFIGURED.equals(failure.messageKey())) {
+                unavailable.add("default");
+            }
         }
         for (var bridge : remotes) {
             try {

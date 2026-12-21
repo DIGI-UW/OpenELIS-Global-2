@@ -9,7 +9,7 @@ import {
 import { useIntl } from "react-intl";
 import { useHistory, useLocation, useParams } from "react-router-dom";
 import AnalyzerPageHeader from "../AnalyzerPageHeader";
-import { safeInternalPath } from "../../utils/UrlUtils";
+import { safeInternalPath, withQueryParam } from "../../utils/UrlUtils";
 import {
   getAnalyzerTypeDraft,
   publishAnalyzerTypeDraft,
@@ -148,7 +148,10 @@ const AnalyzerTypeDraftPage = () => {
           breadcrumbs={[
             { label: "home.label", link: "/" },
             { label: "analyzer.page.hierarchy.root", link: "/analyzers" },
-            { label: "analyzerType.page.title", link: "/analyzers/types" },
+            {
+              label: "analyzerType.page.title",
+              link: withQueryParam("/analyzers/types", "bridgeId", bridgeId),
+            },
             { label: title, isCurrentPage: true },
           ]}
           title={title}
