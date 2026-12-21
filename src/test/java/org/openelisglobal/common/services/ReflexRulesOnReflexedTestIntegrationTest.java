@@ -18,7 +18,6 @@ import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
-import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.testanalyte.valueholder.TestAnalyte;
 import org.openelisglobal.testreflex.action.util.TestReflexBean;
 import org.openelisglobal.testreflex.action.util.TestReflexUtil;
@@ -35,7 +34,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * PNG HIV algorithm: the HIV/Syphilis Duo adds Bioline 3.0, and each of
  * Bioline's three results adds the test its own rule names. Only a test that
  * repeats itself in its chain is limited to the rule at its depth, which keeps
- * a repeat from adding the same test again on every positive result.
+ * a repeat from adding the same test again on every positive result. A rule
+ * whose conditions must all hold ("ALL") is judged by its own conditions, not
+ * by the rule of the analyte the result is stored on, and adds its test once.
  */
 public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSensitiveTest {
 
@@ -47,22 +48,27 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
     private static final long SCREEN = 96816L;
     private static final long CONFIRM = 96817L;
     private static final long MIDDLE = 96818L;
-    private static final long[] TESTS = { DUO, BIOLINE, ABON, HIV2_CONFIRM, DUAL_CONFIRM, SCREEN, CONFIRM, MIDDLE };
+    private static final long SPECIES = 96821L;
+    private static final long GAMETOCYTE = 96822L;
+    private static final long DENSITY = 96823L;
+    private static final long[] TESTS = { DUO, BIOLINE, ABON, HIV2_CONFIRM, DUAL_CONFIRM, SCREEN, CONFIRM, MIDDLE,
+            SPECIES, GAMETOCYTE, DENSITY };
     private static final long SPECIMEN = 96819L;
     private static final long REACTIVE = 968110L;
     private static final long HIV1 = 968111L;
     private static final long HIV2 = 968112L;
     private static final long HIV1_AND_2 = 968113L;
     private static final long POSITIVE = 968114L;
-    private static final long[] ANSWERS = { REACTIVE, HIV1, HIV2, HIV1_AND_2, POSITIVE };
+    private static final long PF = 968115L;
+    private static final long PV = 968116L;
+    private static final long NON_REACTIVE = 968117L;
+    private static final long[] ANSWERS = { REACTIVE, HIV1, HIV2, HIV1_AND_2, POSITIVE, PF, PV, NON_REACTIVE };
     private static final long RULE_BASE = 968120L;
 
     @Autowired
     private ResultService resultService;
     @Autowired
     private PatientService patientService;
-    @Autowired
-    private SampleService sampleService;
     @Autowired
     private IStatusService statusService;
     @Autowired
@@ -75,7 +81,7 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
     private long patientId;
     private long sampleId;
     private long itemId;
-    private int rules;
+    private int ids;
     private final java.util.Map<String, Long> answerRows = new HashMap<>();
     private final List<Long> ruleTestAnalytes = new ArrayList<>();
 
@@ -145,6 +151,19 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
     }
 
     @Test
+    public void aRepeatKeepsTheRuleAtItsDepthAfterAnEarlierRuleIsEdited() {
+        jdbc.update("UPDATE clinlims.test_analyte SET lastupdated = NOW() WHERE test_id = ? AND id = (SELECT min(id)"
+                + " FROM clinlims.test_analyte WHERE test_id = ?)", SCREEN, SCREEN);
+        newOrder();
+        long screen = analysis(SCREEN, null);
+        long repeat = analysis(SCREEN, screen);
+        long result = result(repeat, SCREEN, POSITIVE);
+
+        assertEquals("the rules keep the order they were written in", List.of(CONFIRM),
+                addedTests(runReflexes(result)));
+    }
+
+    @Test
     public void aRepeatFurtherDownTheChainIsStillLimitedToTheRuleAtItsDepth() {
         newOrder();
         long screen = analysis(SCREEN, null);
@@ -156,15 +175,131 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
                 addedTests(runReflexes(result)));
     }
 
-    private List<Long> runReflexes(long resultId) {
+    @Test
+    public void aReflexedTestFiresEveryMatchingRuleWhenTheRuleAtItsDepthNeedsAllItsConditions() {
+        allRule(GAMETOCYTE, SPECIES, PF);
+        allRule(DENSITY, SPECIES, PF);
+        newOrder();
+        long duo = analysis(DUO, null);
+        long species = analysis(SPECIES, duo);
+
+        assertEquals(List.of(GAMETOCYTE, DENSITY), addedTests(runReflexes(result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void aDirectlyOrderedTestFiresEveryMatchingRuleWhenItsFirstRuleNeedsAllItsConditions() {
+        allRule(GAMETOCYTE, SPECIES, PF);
+        allRule(DENSITY, SPECIES, PF);
+        newOrder();
+        long species = analysis(SPECIES, null);
+
+        assertEquals(List.of(GAMETOCYTE, DENSITY), addedTests(runReflexes(result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void anAllRuleWhoseOtherConditionHasNoResultHoldsBackOnlyItsOwnAction() {
+        allRule(GAMETOCYTE, SPECIES, PF, DUO, REACTIVE);
+        rule(SPECIES, PF, DENSITY);
+        newOrder();
+        long species = analysis(SPECIES, null);
+
+        assertEquals("the ALL rule waits for the Duo; the other rule on the species test still fires", List.of(DENSITY),
+                addedTests(runReflexes(result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void anAllRuleFiresWhenItsOtherConditionWasMetByAResultSavedEarlier() {
+        allRule(GAMETOCYTE, SPECIES, PF, DUO, REACTIVE);
+        newOrder();
+        result(analysis(DUO, null), DUO, REACTIVE);
+        long species = analysis(SPECIES, null);
+
+        assertEquals("Results Entry saves one test at a time", List.of(GAMETOCYTE),
+                addedTests(runReflexes(result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void anAllRuleIgnoresAnEarlierResultThatDoesNotMeetItsCondition() {
+        allRule(GAMETOCYTE, SPECIES, PF, DUO, REACTIVE);
+        newOrder();
+        result(analysis(DUO, null), DUO, NON_REACTIVE);
+        long species = analysis(SPECIES, null);
+
+        assertEquals(List.of(), addedTests(runReflexes(result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void anAllRuleIgnoresAnEarlierResultOfACanceledAnalysis() {
+        allRule(GAMETOCYTE, SPECIES, PF, DUO, REACTIVE);
+        newOrder();
+        result(analysis(DUO, null, AnalysisStatus.Canceled), DUO, REACTIVE);
+        long species = analysis(SPECIES, null);
+
+        assertEquals(List.of(), addedTests(runReflexes(result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void anAllRuleAddsItsTestOnceWhenEveryConditionIsInTheSameSave() {
+        allRule(GAMETOCYTE, SPECIES, PF, DUO, REACTIVE);
+        newOrder();
+        long duo = analysis(DUO, null);
+        long species = analysis(SPECIES, null);
+
+        assertEquals(List.of(BIOLINE, GAMETOCYTE),
+                addedTests(runReflexes(result(duo, DUO, REACTIVE), result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void anAllRuleIgnoresAResultOfAnotherSampleInTheSameSave() {
+        allRule(GAMETOCYTE, SPECIES, PF, DUO, REACTIVE);
+        newOrder();
+        long duoResult = result(analysis(DUO, null), DUO, REACTIVE);
+        newOrder();
+        long species = analysis(SPECIES, null);
+
+        assertEquals("only the first sample's own rule fires", List.of(BIOLINE),
+                addedTests(runReflexes(duoResult, result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void anAllRuleIsNotMetByTheConditionOfAnotherRuleThatAddsTheSameTest() {
+        allRule(GAMETOCYTE, DUO, REACTIVE, SPECIES, PV);
+        allRule(GAMETOCYTE, DUO, NON_REACTIVE, SPECIES, PF);
+        newOrder();
+        result(analysis(DUO, null), DUO, REACTIVE);
+        long species = analysis(SPECIES, null);
+
+        assertEquals("Reactive and Pf meet neither rule", List.of(),
+                addedTests(runReflexes(result(species, SPECIES, PF))));
+    }
+
+    @Test
+    public void savingAConditionAgainDoesNotAddTheTestOfItsAllRuleAgain() {
+        allRule(GAMETOCYTE, SPECIES, PF, DUO, REACTIVE);
+        newOrder();
+        long speciesResult = result(analysis(SPECIES, null), SPECIES, PF);
+        long duo = analysis(DUO, null);
+        assertEquals(List.of(BIOLINE, GAMETOCYTE), addedTests(runReflexes(result(duo, DUO, REACTIVE))));
+
+        assertEquals("the species saved again, say with a note, adds nothing", List.of(),
+                addedTests(runReflexes(speciesResult)));
+    }
+
+    /** Runs the reflexes of one save, each result with the sample it belongs to. */
+    private List<Long> runReflexes(long... resultIds) {
         return inTransaction(() -> {
-            TestReflexBean bean = new TestReflexBean();
-            bean.setResult(resultService.get(String.valueOf(resultId)));
-            bean.setSample(sampleService.get(String.valueOf(sampleId)));
-            bean.setPatient(patientService.get(String.valueOf(patientId)));
-            bean.setTriggersToSelectedReflexesMap(new HashMap<>());
+            List<TestReflexBean> beans = new ArrayList<>();
+            for (long resultId : resultIds) {
+                TestReflexBean bean = new TestReflexBean();
+                Result result = resultService.get(String.valueOf(resultId));
+                bean.setResult(result);
+                bean.setSample(result.getAnalysis().getSampleItem().getSample());
+                bean.setPatient(patientService.get(String.valueOf(patientId)));
+                bean.setTriggersToSelectedReflexesMap(new HashMap<>());
+                beans.add(bean);
+            }
             List<Long> tests = new ArrayList<>();
-            new TestReflexUtil().addNewTestsToDBForReflexTests(new ArrayList<>(List.of(bean)), userId)
+            new TestReflexUtil().addNewTestsToDBForReflexTests(beans, userId)
                     .forEach(a -> tests.add(Long.valueOf(a.getTest().getId())));
             return tests;
         });
@@ -211,10 +346,11 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
             jdbc.update("INSERT INTO clinlims.sampletype_test (id, sample_type_id, test_id, is_panel)"
                     + " VALUES (nextval('clinlims.sample_type_test_seq'), ?, ?, false)", SPECIMEN, test);
         }
-        answers(DUO, REACTIVE);
+        answers(DUO, REACTIVE, NON_REACTIVE);
         answers(BIOLINE, HIV1, HIV2, HIV1_AND_2);
         answers(SCREEN, POSITIVE);
         answers(MIDDLE, POSITIVE);
+        answers(SPECIES, PF, PV);
     }
 
     private void answers(long test, long... values) {
@@ -228,17 +364,15 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
 
     /**
      * One rule as the Reflex Tests Management page saves it: its own analyte, a
-     * reflex test analyte on the trigger test, and the reflex row. The analytes of
-     * a test are listed in the order their rules were written.
+     * reflex test analyte on the trigger test with no sort order, and the reflex
+     * row. Ids rise in the order the rules are written, as the sequences give them.
      */
     private void rule(long trigger, long answer, long added) {
-        int rule = (int) RULE_BASE + rules++;
+        int rule = (int) RULE_BASE + ids++;
         jdbc.update("INSERT INTO clinlims.analyte (id, name, is_active, lastupdated) VALUES (?, ?, 'Y', NOW())", rule,
                 "ReflexChainIT rule " + rule);
-        jdbc.update(
-                "INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, sort_order,"
-                        + " testalyt_type, lastupdated) VALUES (?, ?, ?, '30', ?, 'R', NOW())",
-                rule, trigger, rule, rules);
+        jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
+                + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", rule, trigger, rule);
         if (trigger == BIOLINE) {
             ruleTestAnalytes.add((long) rule);
         }
@@ -249,6 +383,37 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
                         + " sample_type_id, add_sample_type_id, internal_note, test_analyte_id, lastupdated)"
                         + " VALUES (?, ?, ?, ?, 'EQUALS', ?, ?, 'reflex chain it', ?, NOW())",
                 rule, trigger, answerRows.get(trigger + ":" + answer), added, SPECIMEN, SPECIMEN, rule);
+    }
+
+    /**
+     * A rule whose conditions must all hold, as the Reflex Tests Management page
+     * saves it: its own analyte, and for each condition (a trigger test and its
+     * answer, in pairs) a reflex test analyte on the trigger test, the condition
+     * row and the reflex row that adds {@code added}.
+     */
+    private void allRule(long added, long... triggerAnswerPairs) {
+        int rule = (int) RULE_BASE + ids++;
+        jdbc.update("INSERT INTO clinlims.analyte (id, name, is_active, lastupdated) VALUES (?, ?, 'Y', NOW())", rule,
+                "ReflexChainIT rule " + rule);
+        jdbc.update("INSERT INTO clinlims.reflex_rule (id, rule_name, overall, toggled, active, analyte_id)"
+                + " VALUES (?, ?, 'ALL', true, true, ?)", rule, "ReflexChainIT rule " + rule, rule);
+        for (int i = 0; i < triggerAnswerPairs.length; i += 2) {
+            long trigger = triggerAnswerPairs[i];
+            long answer = triggerAnswerPairs[i + 1];
+            int condition = (int) RULE_BASE + ids++;
+            jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
+                    + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", condition, trigger, rule);
+            jdbc.update(
+                    "INSERT INTO clinlims.reflex_rule_condition (id, sample_id, test_name, test_id, relation, value,"
+                            + " reflex_rule_id, test_analyte_id) VALUES (?, ?, ?, ?, 'EQUALS', ?, ?, ?)",
+                    condition, String.valueOf(SPECIMEN), "ReflexChainIT" + trigger, String.valueOf(trigger),
+                    String.valueOf(answer), rule, condition);
+            jdbc.update(
+                    "INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
+                            + " sample_type_id, add_sample_type_id, internal_note, test_analyte_id, lastupdated)"
+                            + " VALUES (?, ?, ?, ?, 'EQUALS', ?, ?, 'reflex chain it', ?, NOW())",
+                    condition, trigger, answerRows.get(trigger + ":" + answer), added, SPECIMEN, SPECIMEN, condition);
+        }
     }
 
     private void newOrder() {
@@ -277,11 +442,15 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
     }
 
     private long analysis(long test, Long parent) {
+        return analysis(test, parent, AnalysisStatus.TechnicalAcceptance);
+    }
+
+    private long analysis(long test, Long parent, AnalysisStatus status) {
         long id = next("analysis_seq");
         jdbc.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, status_id, revision, analysis_type,"
                 + " started_date, is_reportable, parent_analysis_id, type_of_sample_name, lastupdated) VALUES (?, ?, ?,"
                 + " ?::numeric, 1, 'ROUTINE', NOW(), 'Y', ?, 'ReflexChainIT blood', NOW())", id, itemId, test,
-                statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), parent);
+                statusService.getStatusID(status), parent);
         return id;
     }
 
@@ -336,10 +505,12 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
         jdbc.update("DELETE FROM clinlims.patient WHERE person_id IN (SELECT id FROM clinlims.person WHERE"
                 + " last_name = 'REFLEXCHAINIT')");
         jdbc.update("DELETE FROM clinlims.person WHERE last_name = 'REFLEXCHAINIT'");
-        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id BETWEEN ? AND ?", RULE_BASE, RULE_BASE + 9);
-        jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id BETWEEN ? AND ?", RULE_BASE, RULE_BASE + 9);
-        jdbc.update("DELETE FROM clinlims.test_analyte WHERE id BETWEEN ? AND ?", RULE_BASE, RULE_BASE + 9);
-        jdbc.update("DELETE FROM clinlims.analyte WHERE id BETWEEN ? AND ?", RULE_BASE, RULE_BASE + 9);
+        long last = RULE_BASE + 49;
+        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id BETWEEN ? AND ?", RULE_BASE, last);
+        jdbc.update("DELETE FROM clinlims.reflex_rule_condition WHERE id BETWEEN ? AND ?", RULE_BASE, last);
+        jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id BETWEEN ? AND ?", RULE_BASE, last);
+        jdbc.update("DELETE FROM clinlims.test_analyte WHERE id BETWEEN ? AND ?", RULE_BASE, last);
+        jdbc.update("DELETE FROM clinlims.analyte WHERE id BETWEEN ? AND ?", RULE_BASE, last);
         for (long test : TESTS) {
             jdbc.update("DELETE FROM clinlims.test_result WHERE test_id = ?", test);
             jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id = ?", test);
@@ -353,7 +524,7 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
                 + " clinlims.localization WHERE description = 'ReflexChainIT')");
         jdbc.update("DELETE FROM clinlims.localization WHERE description = 'ReflexChainIT'");
         patientId = 0;
-        rules = 0;
+        ids = 0;
         answerRows.clear();
         ruleTestAnalytes.clear();
     }

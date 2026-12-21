@@ -17,6 +17,15 @@ import {
  * test, one per answer, each adding a test of its own. Before the fix only the
  * rule at the confirm test's depth in the chain was evaluated, so two of the
  * three answers added nothing.
+ *
+ * A malaria screen whose Positive adds a species test, and two rules on the
+ * species test whose conditions must all hold ("ALL"), both on Pf. Each rule is
+ * judged by its own conditions, so Pf adds both tests whether the species test
+ * was added by the screen or ordered directly.
+ *
+ * One more ALL rule needs malaria Positive and species Pf. Results Entry saves
+ * each row on its own, so the rule counts a condition met by a result already
+ * saved on the sample, and adds its test once.
  */
 
 const API = "/api/OpenELIS-Global";
@@ -33,6 +42,11 @@ const TARGETS = {
 } as const;
 type ConfirmAnswer = keyof typeof TARGETS;
 const RULE_PREFIX = `OGC1810 ${STAMP}`;
+const MALARIA_SCREEN = `Reflex malaria ${STAMP}`;
+const SPECIES = `Reflex species ${STAMP}`;
+const GAMETOCYTE = `Reflex gametocyte ${STAMP}`;
+const DENSITY = `Reflex density ${STAMP}`;
+const COMBINED = `Reflex combined ${STAMP}`;
 
 interface SelectTest {
   id: string;
@@ -142,9 +156,9 @@ async function describeTests(page: Page, ids: string[]): Promise<SelectTest[]> {
 async function saveRule(
   page: Page,
   ruleName: string,
-  condition: SelectTest,
-  answer: string,
+  conditions: Array<[SelectTest, string]>,
   reflexTestId: string,
+  overall: "ANY" | "ALL" = "ANY",
 ) {
   const status = await page.evaluate(
     async ({ api, rule }) => {
@@ -164,23 +178,21 @@ async function saveRule(
       rule: {
         id: null,
         ruleName,
-        overall: "ANY",
+        overall,
         toggled: true,
         active: true,
         analyteId: null,
-        conditions: [
-          {
-            id: null,
-            sampleId: SERUM_SAMPLE_TYPE_ID,
-            testName: "",
-            testId: condition.id,
-            relation: "EQUALS",
-            value: condition.answers[answer],
-            value2: "0",
-            testAnalyteId: null,
-            componentId: condition.componentId,
-          },
-        ],
+        conditions: conditions.map(([condition, answer]) => ({
+          id: null,
+          sampleId: SERUM_SAMPLE_TYPE_ID,
+          testName: "",
+          testId: condition.id,
+          relation: "EQUALS",
+          value: condition.answers[answer],
+          value2: "0",
+          testAnalyteId: null,
+          componentId: condition.componentId,
+        })),
         actions: [
           {
             id: null,
@@ -244,6 +256,7 @@ function rowOf(page: Page, testName: string) {
 
 test.describe("OGC-1810 reflex rules on a test added by a reflex", () => {
   test.beforeAll(async ({ browser }) => {
+    test.setTimeout(NAV_TIMEOUT * 4);
     await withAuthedPage(browser, async (page) => {
       await page.goto("/", { waitUntil: "domcontentloaded" });
       ids.screen = await createSelectTest(page, SCREEN, [
@@ -269,19 +282,62 @@ test.describe("OGC-1810 reflex rules on a test added by a reflex", () => {
       await saveRule(
         page,
         `${RULE_PREFIX} screen`,
-        screen,
-        "Positive",
+        [[screen, "Positive"]],
         confirm.id,
       );
       for (const answer of Object.keys(TARGETS)) {
         await saveRule(
           page,
           `${RULE_PREFIX} ${answer}`,
-          confirm,
-          answer,
+          [[confirm, answer]],
           ids[answer],
         );
       }
+      ids.malaria = await createSelectTest(page, MALARIA_SCREEN, [
+        "Positive",
+        "Negative",
+      ]);
+      ids.species = await createSelectTest(page, SPECIES, ["Pf", "Pv"]);
+      ids.gametocyte = await createSelectTest(page, GAMETOCYTE, [
+        "Seen",
+        "Not seen",
+      ]);
+      ids.density = await createSelectTest(page, DENSITY, ["Low", "High"]);
+      ids.combined = await createSelectTest(page, COMBINED, ["Done"]);
+      const [malaria, species] = await describeTests(page, [
+        ids.malaria,
+        ids.species,
+      ]);
+      await saveRule(
+        page,
+        `${RULE_PREFIX} malaria`,
+        [[malaria, "Positive"]],
+        species.id,
+      );
+      await saveRule(
+        page,
+        `${RULE_PREFIX} gametocyte`,
+        [[species, "Pf"]],
+        ids.gametocyte,
+        "ALL",
+      );
+      await saveRule(
+        page,
+        `${RULE_PREFIX} density`,
+        [[species, "Pf"]],
+        ids.density,
+        "ALL",
+      );
+      await saveRule(
+        page,
+        `${RULE_PREFIX} combined`,
+        [
+          [malaria, "Positive"],
+          [species, "Pf"],
+        ],
+        ids.combined,
+        "ALL",
+      );
     });
   });
 
@@ -347,6 +403,76 @@ test.describe("OGC-1810 reflex rules on a test added by a reflex", () => {
       timeout: LONG_TIMEOUT,
     });
     await expect(rowOf(page, TARGETS.Both)).toHaveCount(0, {
+      timeout: UI_TIMEOUT,
+    });
+  });
+
+  test("a species test added by the screen fires both of its ALL rules on Pf", async ({
+    page,
+  }) => {
+    await openOrder(page, ids.malaria);
+    await saveAnswer(page, MALARIA_SCREEN, "Positive");
+    await expect(rowOf(page, SPECIES)).toBeVisible({ timeout: LONG_TIMEOUT });
+
+    await saveAnswer(page, SPECIES, "Pf");
+
+    await expect(rowOf(page, GAMETOCYTE)).toBeVisible({
+      timeout: LONG_TIMEOUT,
+    });
+    await expect(rowOf(page, DENSITY)).toBeVisible({ timeout: LONG_TIMEOUT });
+    await expect(rowOf(page, COMBINED)).toHaveCount(1, {
+      timeout: LONG_TIMEOUT,
+    });
+  });
+
+  test("a species test ordered directly fires both of its ALL rules on Pf, and Pv fires neither", async ({
+    page,
+  }) => {
+    await openOrder(page, ids.species);
+    await saveAnswer(page, SPECIES, "Pf");
+
+    await expect(rowOf(page, GAMETOCYTE)).toBeVisible({
+      timeout: LONG_TIMEOUT,
+    });
+    await expect(rowOf(page, DENSITY)).toBeVisible({ timeout: LONG_TIMEOUT });
+    await expect(rowOf(page, COMBINED)).toHaveCount(0, {
+      timeout: UI_TIMEOUT,
+    });
+
+    await openOrder(page, ids.species);
+    await saveAnswer(page, SPECIES, "Pv");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(rowOf(page, SPECIES).first()).toBeVisible({
+      timeout: LONG_TIMEOUT,
+    });
+    await expect(rowOf(page, GAMETOCYTE)).toHaveCount(0, {
+      timeout: UI_TIMEOUT,
+    });
+    await expect(rowOf(page, DENSITY)).toHaveCount(0, { timeout: UI_TIMEOUT });
+  });
+
+  test("a rule on two tests of one order fires once, when the second of them is saved", async ({
+    page,
+  }) => {
+    await openOrder(page, `${ids.malaria},${ids.species}`);
+    await saveAnswer(page, SPECIES, "Pf");
+    await expect(rowOf(page, GAMETOCYTE)).toBeVisible({
+      timeout: LONG_TIMEOUT,
+    });
+    await expect(rowOf(page, COMBINED)).toHaveCount(0, {
+      timeout: UI_TIMEOUT,
+    });
+
+    await saveAnswer(page, MALARIA_SCREEN, "Positive");
+
+    await expect(rowOf(page, COMBINED)).toHaveCount(1, {
+      timeout: LONG_TIMEOUT,
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(rowOf(page, MALARIA_SCREEN)).toBeVisible({
+      timeout: LONG_TIMEOUT,
+    });
+    await expect(rowOf(page, COMBINED)).toHaveCount(1, {
       timeout: UI_TIMEOUT,
     });
   });
