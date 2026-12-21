@@ -71,7 +71,8 @@ if [ "$FORMATTED" = true ]; then
     echo "  → Re-staging formatted files..."
     echo "$STAGED_FILES" | while IFS= read -r file; do
         if [ -f "$file" ]; then
-            git add "$file"
+            # -u re-stages an already staged file even when its folder is ignored.
+            git add -u -- "$file"
         fi
     done
 fi
