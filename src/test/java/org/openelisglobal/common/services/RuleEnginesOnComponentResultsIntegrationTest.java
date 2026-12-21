@@ -6,7 +6,9 @@ import static org.junit.Assert.assertTrue;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.After;
 import org.junit.Before;
@@ -45,6 +47,7 @@ public class RuleEnginesOnComponentResultsIntegrationTest extends BaseWebContext
     private static final long REFLEX = 963113L;
     private static final int RULE = 963114;
     private static final int CALCULATION = 963115;
+    private static final long TECHNICIAN = 963116L;
     private static final String FLU_PRIMARY = "rules-it-flu-primary";
     private static final String FLU_CT = "rules-it-flu-ct";
     private static final String RSV_PRIMARY = "rules-it-rsv-primary";
@@ -114,6 +117,25 @@ public class RuleEnginesOnComponentResultsIntegrationTest extends BaseWebContext
     }
 
     @Test
+    public void theNotesOfAReflexCarryTheUserWhoEnteredTheResult() {
+        jdbc.update("INSERT INTO clinlims.system_user (id, external_id, login_name, last_name, first_name, initials,"
+                + " is_active, is_employee, lastupdated) VALUES (?, 'RULESIT', 'rulesit', 'RulesIT', 'Tech', 'RT', 'Y',"
+                + " 'Y', NOW())", TECHNICIAN);
+        jdbc.update("UPDATE clinlims.test_reflex SET external_note = 'rules it external' WHERE id = ?", REFLEX);
+        userId = String.valueOf(TECHNICIAN);
+
+        newOrder("20");
+        String added = runReflexes().get(0).getId();
+
+        assertEquals("triggered by, part of a set, the rule's internal note and its external note", 4,
+                noteAuthors(added).size());
+        assertEquals("the triggering test is noted as part of a set", 1,
+                noteAuthors(String.valueOf(fluAnalysis)).size());
+        assertEquals(Set.of(TECHNICIAN), new HashSet<>(noteAuthors(added)));
+        assertEquals(Set.of(TECHNICIAN), new HashSet<>(noteAuthors(String.valueOf(fluAnalysis))));
+    }
+
+    @Test
     public void aCalculationReadingACtComponentComputesFromItsValue() {
         newOrder("20");
         List<Analysis> added = inTransaction(() -> new TestCalculatedUtil()
@@ -144,6 +166,11 @@ public class RuleEnginesOnComponentResultsIntegrationTest extends BaseWebContext
 
     private <T> T inTransaction(java.util.function.Supplier<T> work) {
         return new TransactionTemplate(transactionManager).execute(status -> work.get());
+    }
+
+    private List<Long> noteAuthors(String analysisId) {
+        return jdbc.queryForList("SELECT sys_user_id FROM clinlims.note WHERE reference_id = ?::numeric", Long.class,
+                analysisId);
     }
 
     private int rsvAnalyses() {
@@ -322,6 +349,8 @@ public class RuleEnginesOnComponentResultsIntegrationTest extends BaseWebContext
         jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (SELECT id FROM"
                 + " clinlims.localization WHERE description = 'RulesIT')");
         jdbc.update("DELETE FROM clinlims.localization WHERE description = 'RulesIT'");
+        jdbc.update("DELETE FROM clinlims.history WHERE sys_user_id = ?", TECHNICIAN);
+        jdbc.update("DELETE FROM clinlims.system_user WHERE id = ?", TECHNICIAN);
         patientId = 0;
     }
 }

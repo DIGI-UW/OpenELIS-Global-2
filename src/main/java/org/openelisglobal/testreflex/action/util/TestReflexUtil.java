@@ -651,22 +651,22 @@ public class TestReflexUtil {
                 List<Note> notes = new ArrayList<>();
                 notes.add(noteService.createSavableNote(newAnalysis, NoteType.INTERNAL,
                         "Triggered by " + currentAnalysis.getTest().getLocalizedReportingName().getLocalizedValue(),
-                        "Reflex Test Note", "1"));
+                        "Reflex Test Note", sysUserId));
                 notes.add(noteService.createSavableNote(newAnalysis, NoteType.INTERNAL,
                         "This is part of a set of tests, please ensure all tests are resulted before" + " validation",
-                        "Reflex Test Note", "1"));
+                        "Reflex Test Note", sysUserId));
                 if (result.getParentResult() == null) {
                     Note note = noteService.createSavableNote(currentAnalysis, NoteType.INTERNAL,
                             "This is part of a set of tests, please ensure all tests are resulted before"
                                     + " validation",
-                            "Reflex Test Note", "1");
+                            "Reflex Test Note", sysUserId);
                     if (!noteService.duplicateNoteExists(note)) {
                         notes.add(note);
                     }
                 }
                 if (StringUtils.isNotBlank(reflex.getInternalNote())) {
                     Note note = noteService.createSavableNote(newAnalysis, NoteType.INTERNAL, reflex.getInternalNote(),
-                            "Reflex Rule Internal Note", "1");
+                            "Reflex Rule Internal Note", sysUserId);
                     if (!noteService.duplicateNoteExists(note)) {
                         notes.add(note);
                     }
@@ -674,7 +674,7 @@ public class TestReflexUtil {
 
                 if (StringUtils.isNotBlank(reflex.getExternalNote())) {
                     Note note = noteService.createSavableNote(newAnalysis, NoteType.EXTERNAL, reflex.getExternalNote(),
-                            "Reflex Rule External Note", "1");
+                            "Reflex Rule External Note", sysUserId);
                     if (!noteService.duplicateNoteExists(note)) {
                         notes.add(note);
                     }
