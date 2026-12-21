@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,6 +21,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.audittrail.valueholder.History;
 import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.referencetables.service.ReferenceTablesService;
+import org.openelisglobal.textmacro.dao.TextMacroDAO;
 import org.openelisglobal.textmacro.form.TextMacroAdminForm;
 import org.openelisglobal.textmacro.form.TextMacroAdminQueryForm;
 import org.openelisglobal.textmacro.form.TextMacroBulkRequestForm;
@@ -29,6 +32,8 @@ import org.openelisglobal.textmacro.service.TextMacroConflictException;
 import org.openelisglobal.textmacro.service.TextMacroRequestException;
 import org.openelisglobal.textmacro.service.TextMacroService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -163,6 +168,126 @@ public class TextMacroServiceIntegrationTest extends BaseWebContextSensitiveTest
                 request(("D" + suffix).toUpperCase(), "Second", "CULTURE", Set.of("MICROBIOLOGY_CASE_NOTE"), true),
                 TEST_SYS_USER_ID));
         assertEquals("Macro code is already in use", duplicate.getMessage());
+    }
+
+    /**
+     * Two saves of the same code and category sent together both pass the code
+     * check before either inserts. The one that loses at the unique constraint is
+     * refused as a taken code, as if it had come second.
+     */
+    @Test
+    public void aSaveThatLosesTheRaceForItsCodeIsRefusedAsATakenCode() throws Exception {
+        String suffix = uniqueSuffix();
+        String code = ".race" + suffix;
+        service.save(null, request(code, "First " + suffix, "RESULT_NOTES", Set.of(), true), TEST_SYS_USER_ID);
+
+        Object target = AopTestUtils.getUltimateTargetObject(service);
+        TextMacroDAO dao = (TextMacroDAO) ReflectionTestUtils.getField(target, "macroDAO");
+        TextMacroDAO checkMissesTheOtherSave = (TextMacroDAO) Proxy.newProxyInstance(
+                TextMacroDAO.class.getClassLoader(), new Class<?>[] { TextMacroDAO.class }, (proxy, method, args) -> {
+                    if ("findByCode".equals(method.getName())) {
+                        return List.of();
+                    }
+                    try {
+                        return method.invoke(dao, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        ReflectionTestUtils.setField(target, "macroDAO", checkMissesTheOtherSave);
+        try {
+            TextMacroConflictException lost = assertThrows(TextMacroConflictException.class, () -> service.save(null,
+                    request(code, "Second " + suffix, "RESULT_NOTES", Set.of(), true), TEST_SYS_USER_ID));
+            assertEquals("Macro code is already in use", lost.getMessage());
+        } finally {
+            ReflectionTestUtils.setField(target, "macroDAO", dao);
+        }
+    }
+
+    @Test
+    public void aCodeIsUniqueWithinItsCategoryAndSavingItInAnotherCategoryNamesTheOthers() {
+        String suffix = uniqueSuffix();
+        String code = ".u" + suffix;
+        TextMacroAdminForm resultNote = service.save(null,
+                request(code, "Repeated and confirmed " + suffix, "RESULT_NOTES", Set.of(), true), TEST_SYS_USER_ID);
+        assertEquals(List.of(), resultNote.sharedCodeCategories);
+
+        TextMacroAdminForm reporting = service.save(null,
+                request(code, "Report phrase " + suffix, "REPORTING", Set.of(), true), TEST_SYS_USER_ID);
+        assertNotEquals(resultNote.id, reporting.id);
+        assertEquals(List.of("RESULT_NOTES"), reporting.sharedCodeCategories);
+
+        TextMacroAdminForm reportingEdited = service.save(reporting.id,
+                request(code, "Report phrase edited " + suffix, "REPORTING", Set.of(), true), TEST_SYS_USER_ID);
+        assertEquals(List.of("RESULT_NOTES"), reportingEdited.sharedCodeCategories);
+
+        TextMacroConflictException sameCategory = assertThrows(TextMacroConflictException.class, () -> service
+                .save(null, request(code, "Another " + suffix, "RESULT_NOTES", Set.of(), true), TEST_SYS_USER_ID));
+        assertEquals("Macro code is already in use", sameCategory.getMessage());
+        TextMacroConflictException movedOntoIt = assertThrows(TextMacroConflictException.class,
+                () -> service.save(reporting.id, request(code, "Moved " + suffix, "RESULT_NOTES", Set.of(), true),
+                        TEST_SYS_USER_ID));
+        assertEquals("Macro code is already in use", movedOntoIt.getMessage());
+        assertEquals("REPORTING", service.getAdmin(reporting.id).category);
+    }
+
+    @Test
+    public void aResultsOrValidationFieldOffersItsCategoriesInOrderWithoutTickedContexts() {
+        String suffix = uniqueSuffix();
+        TextMacroAdminForm reporting = service.save(null,
+                request(".a" + suffix, "Reporting " + suffix, "REPORTING", Set.of(), true), TEST_SYS_USER_ID);
+        TextMacroAdminForm quality = service.save(null,
+                request(".b" + suffix, "Haemolysed sample " + suffix, "SAMPLE_QUALITY", Set.of(), true),
+                TEST_SYS_USER_ID);
+        TextMacroAdminForm resultNote = service.save(null,
+                request(".c" + suffix, "Repeated " + suffix, "RESULT_NOTES", Set.of(), true), TEST_SYS_USER_ID);
+        TextMacroAdminForm justification = service.save(null,
+                request(".d" + suffix, "Transcription error " + suffix, "JUSTIFICATION", Set.of(), true),
+                TEST_SYS_USER_ID);
+        TextMacroAdminForm validationNote = service.save(null,
+                request(".e" + suffix, "Reviewed " + suffix, "VALIDATION_NOTES", Set.of(), true), TEST_SYS_USER_ID);
+        TextMacroAdminForm culture = service.save(null,
+                request(".f" + suffix, "Culture " + suffix, "CULTURE", Set.of("RESULT_NOTE"), true), TEST_SYS_USER_ID);
+        service.save(null, request(".g" + suffix, "Inactive " + suffix, "RESULT_NOTES", Set.of(), false),
+                TEST_SYS_USER_ID);
+
+        assertEquals(List.of(resultNote.id, quality.id, reporting.id, culture.id), idsOfOffered("RESULT_NOTE", suffix));
+        assertEquals(List.of(resultNote.id, reporting.id), idsOfOffered("RESULT_INTERPRETATION", suffix));
+        assertEquals(List.of(validationNote.id, resultNote.id, reporting.id), idsOfOffered("VALIDATION_NOTE", suffix));
+        assertEquals(List.of(validationNote.id, quality.id), idsOfOffered("VALIDATION_RETEST_NOTE", suffix));
+        assertEquals(List.of(justification.id, validationNote.id), idsOfOffered("VALIDATION_MODIFY_REASON", suffix));
+        assertEquals(List.of(), idsOfOffered("MICROBIOLOGY_CASE_NOTE", suffix));
+    }
+
+    @Test
+    public void aPhraseWhoseCategoryNoFieldOffersStillNeedsAFieldContext() {
+        String suffix = uniqueSuffix();
+        TextMacroRequestException noField = assertThrows(TextMacroRequestException.class, () -> service.save(null,
+                request(".n" + suffix, "Gram " + suffix, "GRAM_STAIN", Set.of(), true), TEST_SYS_USER_ID));
+        assertEquals("MACRO_CONTEXT_REQUIRED", noField.getCode());
+
+        TextMacroAdminForm reporting = service.save(null,
+                request(".r" + suffix, "Report " + suffix, "REPORTING", Set.of(), true), TEST_SYS_USER_ID);
+        assertEquals(Set.of(), service.getAdmin(reporting.id).contexts);
+    }
+
+    @Test
+    public void adminContextFilterFindsPhrasesAFieldOffersByCategory() {
+        String suffix = uniqueSuffix();
+        TextMacroAdminForm resultNote = service.save(null,
+                request(".p" + suffix, "Repeated " + suffix, "RESULT_NOTES", Set.of(), true), TEST_SYS_USER_ID);
+        TextMacroAdminForm ticked = service.save(null,
+                request(".q" + suffix, "Culture " + suffix, "CULTURE", Set.of("RESULT_NOTE"), true), TEST_SYS_USER_ID);
+        service.save(null, request(".s" + suffix, "Case " + suffix, "CULTURE", Set.of("MICROBIOLOGY_CASE_NOTE"), true),
+                TEST_SYS_USER_ID);
+
+        TextMacroAdminQueryForm query = new TextMacroAdminQueryForm();
+        query.setQ(suffix);
+        query.setContext("RESULT_NOTE");
+        query.setStatus("all");
+        TextMacroPageForm page = service.searchAdmin(query);
+        assertEquals(List.of(resultNote.id, ticked.id), idsOf(page));
+        assertEquals(2, page.total);
     }
 
     @Test
@@ -319,6 +444,10 @@ public class TextMacroServiceIntegrationTest extends BaseWebContextSensitiveTest
 
     private List<TextMacroSummaryForm> offered(String context, String suffix) {
         return service.findActive(context).stream().filter(macro -> macro.code.contains(suffix)).toList();
+    }
+
+    private List<String> idsOfOffered(String context, String suffix) {
+        return offered(context, suffix).stream().map(macro -> macro.id).toList();
     }
 
     private List<History> history(String macroId) {
