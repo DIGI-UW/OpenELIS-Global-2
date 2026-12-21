@@ -16,13 +16,13 @@ import Spinner from "../common/Spinner";
 import { useIntl } from "react-intl";
 import { useContext, useEffect, useState } from "react";
 import { NotificationContext } from "../layout/Layout";
-import { AlertDialog } from "../common/CustomNotification";
 import NoNotificationSVG from "./NoNotificationSVG";
 import { getServiceWorkerUrl } from "../../serviceWorkerRegistration";
 
 export default function SlideOverNotifications(props) {
   const intl = useIntl();
-  const { notificationVisible, addNotification, setNotificationVisible } =
+  // here removed the notificationVisible
+  const {  addNotification, setNotificationVisible } =
     useContext(NotificationContext);
   const [iconLoading, setIconLoading] = useState({
     icon: null,
@@ -244,7 +244,7 @@ export default function SlideOverNotifications(props) {
         margin: "0 auto",
       }}
     >
-      {notificationVisible === true ? <AlertDialog /> : ""}
+
       <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
         <br />
 
