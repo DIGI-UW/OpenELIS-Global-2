@@ -76,7 +76,7 @@ jobs:
           platforms: linux/${{ matrix.platform }}
           # tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          #cache-from: type=registry,ref=${{ env.BRANCH_IMAGE_NAME }}:${{ matrix.platform }}-buildcache-dev
+          cache-from: type=registry,ref=${{ env.BRANCH_IMAGE_NAME }}:${{ matrix.platform }}-buildcache-dev
           cache-to: type=registry,ref=${{ env.BRANCH_IMAGE_NAME }}:${{ matrix.platform }}-buildcache-dev,mode=max
           build-args: SKIP_SPOTLESS=true
           outputs: type=image,name=${{ env.BRANCH_IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true

@@ -2,7 +2,6 @@ package org.openelisglobal.textmacro.daoimpl;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import org.hibernate.Session;
 import org.hibernate.query.Query;
@@ -24,21 +23,22 @@ public class TextMacroDAOImpl extends BaseDAOImpl<TextMacro, String> implements 
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<TextMacro> findByCode(String code) {
+    public List<TextMacro> findByCode(String code) {
         Query<TextMacro> query = entityManager.unwrap(Session.class).createQuery(
                 "select distinct m from TextMacro m left join fetch m.contexts" + " where m.code = :code",
                 TextMacro.class);
         query.setParameter("code", code);
-        return query.uniqueResultOptional();
+        return query.list();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<TextMacro> findActiveByContext(TextMacroContext context) {
-        return entityManager.unwrap(Session.class)
-                .createQuery("select m from TextMacro m where m.active = true and :context member of m.contexts"
-                        + " order by lower(m.code) asc", TextMacro.class)
-                .setParameter("context", context).list();
+    public List<TextMacro> findActiveForContext(TextMacroContext context) {
+        Query<TextMacro> query = entityManager.unwrap(Session.class)
+                .createQuery("select m from TextMacro m where m.active = true and " + offeredIn(context)
+                        + " order by lower(m.code) asc", TextMacro.class);
+        setContextParameters(query, context);
+        return query.list();
     }
 
     @Override
@@ -90,7 +90,7 @@ public class TextMacroDAOImpl extends BaseDAOImpl<TextMacro, String> implements 
             hql.append(" and (lower(m.code) like :search or lower(m.expansionText) like :search)");
         }
         if (context != null) {
-            hql.append(" and :context member of m.contexts");
+            hql.append(" and ").append(offeredIn(context));
         }
         if (category != null) {
             hql.append(" and m.category = :category");
@@ -107,13 +107,27 @@ public class TextMacroDAOImpl extends BaseDAOImpl<TextMacro, String> implements 
             query.setParameter("search", "%" + search.toLowerCase(Locale.ROOT) + "%");
         }
         if (context != null) {
-            query.setParameter("context", context);
+            setContextParameters(query, context);
         }
         if (category != null) {
             query.setParameter("category", category);
         }
         if (!"ALL".equals(status)) {
             query.setParameter("active", "ACTIVE".equals(status));
+        }
+    }
+
+    private String offeredIn(TextMacroContext context) {
+        if (context.getCategories().isEmpty()) {
+            return ":context member of m.contexts";
+        }
+        return "(:context member of m.contexts or m.category in (:contextCategories))";
+    }
+
+    private void setContextParameters(Query<?> query, TextMacroContext context) {
+        query.setParameter("context", context);
+        if (!context.getCategories().isEmpty()) {
+            query.setParameterList("contextCategories", context.getCategories());
         }
     }
 

@@ -118,11 +118,15 @@ public class NonConformanceExportDAOImpl extends BaseDAOImpl<NcEvent, Integer> i
         var filter = request.filterSpec();
         var dates = ExportDateRange.of(filter.dateFrom(), filter.dateTo(), ZoneId.of(request.timezone()),
                 Integer.MAX_VALUE);
-        String rejectedAt = "coalesce((select min(n.lastupdated) from Note n where n.referenceId = si.id "
-                + "and n.referenceTableId = :itemTable and n.noteType = :noteType), si.lastupdated)";
+        String noteDate = "(select min(n.lastupdated) from Note n where n.referenceId = si.id "
+                + "and n.referenceTableId = :itemTable and n.noteType = :noteType)";
+        String rejectedAt = "coalesce(" + noteDate + ", si.lastupdated)";
         String hql = "select si.id, s.accessionNumber, si.rejectReasonId, " + rejectedAt
                 + " from SampleItem si join si.sample s where si.rejected = true and " + rejectedAt + " >= :from and "
-                + rejectedAt + " < :to and not exists (select q.id from SampleQaEvent q where q.sampleItem.id = si.id) "
+                + rejectedAt + " < :to and not exists (select q.id from SampleQaEvent q where q.sampleItem.id = si.id "
+                // A dated note can establish a rejection in a different period. Without a
+                // note, a later specimen edit cannot establish another rejection.
+                + "and ((q.enteredDate >= :from and q.enteredDate < :to) or " + noteDate + " is null)) "
                 + "and exists (select a.id from Analysis a where a.sampleItem.id = si.id "
                 + "and a.testSection.id in :sections) order by si.id";
         return entityManager.createQuery(hql, Object[].class)

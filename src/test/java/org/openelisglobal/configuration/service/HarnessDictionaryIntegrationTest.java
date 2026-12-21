@@ -47,7 +47,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 public class HarnessDictionaryIntegrationTest extends BaseWebContextSensitiveTest {
 
     private static final Path DICTIONARY = Path.of("projects", "analyzer-harness", "dictionary");
-    private static final Path PROFILES = Path.of("tools", "openelis-analyzer-bridge", "src", "main", "resources",
+    // Exercise a paired Bridge checkout before its merged revision can be pinned.
+    private static final Path PROFILES = Path.of(
+            System.getProperty("analyzer.bridge.dir", "tools/openelis-analyzer-bridge"), "src", "main", "resources",
             "analyzer-profiles");
     /** Each baseline profile; every one is revision 1. */
     private static final List<String> BASELINE_PROFILES = List.of("cepheid-genexpert-astm.json",
