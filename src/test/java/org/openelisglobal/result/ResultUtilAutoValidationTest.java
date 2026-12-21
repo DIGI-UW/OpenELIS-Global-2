@@ -88,6 +88,33 @@ public class ResultUtilAutoValidationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aSaveWithoutAResultLeavesTheTestNotStartedEvenWhereEveryResultIsValidated() {
+        jdbcTemplate.update("INSERT INTO clinlims.status_of_sample (id, description, code, status_type, name,"
+                + " lastupdated) VALUES (4, 'Not Tested', 4, 'ANALYSIS', 'Not Tested', NOW())");
+        statusService.refreshCache();
+        try {
+            assertEquals("4", status(AnalysisStatus.NotStarted));
+            assertEquals("a note saved on its own is no result to validate", status(AnalysisStatus.NotStarted),
+                    ResultUtil.getStatusForTestResult(entered("100", "N", ""), true, analysisService.get("100")));
+            TestResultItem asThePageSendsIt = entered("100", "N", "");
+            asThePageSendsIt.setMultiSelectResultValues("{}");
+            assertEquals("the Results page sends an empty selection with every row", status(AnalysisStatus.NotStarted),
+                    ResultUtil.getStatusForTestResult(asThePageSendsIt, true, analysisService.get("100")));
+            underPolicy("ALL", true, () -> assertEquals(status(AnalysisStatus.NotStarted),
+                    ResultUtil.getStatusForTestResult(entered("100", "N", ""), false, analysisService.get("100"))));
+
+            TestResultItem acceptedAsIs = entered("100", "N", "");
+            acceptedAsIs.setForceTechApproval("true");
+            assertEquals("accepting it as it stands is still the technician's call",
+                    status(AnalysisStatus.TechnicalAcceptance),
+                    ResultUtil.getStatusForTestResult(acceptedAsIs, true, analysisService.get("100")));
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.status_of_sample WHERE id = 4");
+            statusService.refreshCache();
+        }
+    }
+
+    @Test
     public void aRecordedQcFailureOrAnEarlierSaveHoldsTheResultForAValidator() {
         TestResultItem resaved = entered("104", "N", "12.0");
         resaved.setResultId("104");
