@@ -198,7 +198,7 @@ function ProviderMenu() {
     : "";
   const { data: providerMenuList } = useServerData<ProviderMenuResponse>(
     panelSearchTerm
-      ? `/rest/SearchProviderMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${panelSearchTerm}${titleParam}`
+      ? `/rest/SearchProviderMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${encodeURIComponent(panelSearchTerm)}${titleParam}`
       : `/rest/ProviderMenu?startingRecNo=${startingRecNo}${titleParam}`,
   );
   const invalidateServerData = useInvalidateServerData();

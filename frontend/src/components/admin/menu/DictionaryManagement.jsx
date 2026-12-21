@@ -125,7 +125,7 @@ function DictionaryManagement() {
     componentMounted.current = true;
     if (panelSearchTerm) {
       getFromOpenElisServer(
-        `/rest/SearchDictionaryMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${panelSearchTerm}`,
+        `/rest/SearchDictionaryMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${encodeURIComponent(panelSearchTerm)}`,
         fetchedSearchedDictionaryMenu,
       );
     } else {
@@ -269,7 +269,7 @@ function DictionaryManagement() {
   const refreshDictionaryList = () => {
     if (panelSearchTerm) {
       getFromOpenElisServer(
-        `/rest/SearchDictionaryMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${panelSearchTerm}`,
+        `/rest/SearchDictionaryMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${encodeURIComponent(panelSearchTerm)}`,
         fetchedSearchedDictionaryMenu,
       );
     } else {
