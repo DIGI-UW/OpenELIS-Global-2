@@ -12,6 +12,8 @@ import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.common.services.RuleResultScope;
+import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleAction;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleCondition;
@@ -20,12 +22,23 @@ import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions.OverallOption
 import org.openelisglobal.testreflex.dao.ReflexRuleDAO;
 import org.openelisglobal.testreflex.service.ReflexRuleViolation;
 import org.openelisglobal.testreflex.service.TestReflexServiceImpl;
+import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
+import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 
 @RunWith(MockitoJUnitRunner.class)
 public class ReflexRuleValidationTest {
 
     @Mock
     private ReflexRuleDAO reflexRuleDAO;
+
+    @Mock
+    private TestService testService;
+
+    @Mock
+    private RuleResultScope ruleResultScope;
+
+    @Mock
+    private TestResultComponentService testResultComponentService;
 
     @InjectMocks
     private TestReflexServiceImpl service;
@@ -104,9 +117,104 @@ public class ReflexRuleValidationTest {
     }
 
     @Test
+    public void validateRule_rejectsActionsContainingNull() {
+        when(reflexRuleDAO.getAll()).thenReturn(List.of());
+        ReflexRule rule = validRule(null, "Null Action");
+        rule.setActions(java.util.Collections.singleton(null));
+
+        assertViolation(() -> service.validateRule(rule), TestReflexServiceImpl.ACTIONS_REQUIRED, Map.of());
+    }
+
+    @Test
     public void validateRule_acceptsCompleteUniqueRule() {
         when(reflexRuleDAO.getAll()).thenReturn(List.of());
         service.validateRule(validRule(null, "Valid Rule"));
+    }
+
+    @Test
+    public void validateRule_rejectsComponentNotOnTest() {
+        when(reflexRuleDAO.getAll()).thenReturn(List.of());
+        TestResultComponent other = new TestResultComponent();
+        other.setId("55");
+        when(testResultComponentService.getActiveComponentsByTestId("10")).thenReturn(List.of(other));
+
+        ReflexRule rule = validRule(null, "Invalid Component");
+        ReflexRuleCondition condition = rule.getConditions().iterator().next();
+        condition.setComponentId("99");
+
+        assertViolation(() -> service.validateRule(rule), TestReflexServiceImpl.CONDITION_INVALID_COMPONENT,
+                Map.of("testId", "10", "componentId", "99"));
+    }
+
+    @Test
+    public void validateRule_rejectsBlankCodedConditionValue() {
+        when(reflexRuleDAO.getAll()).thenReturn(List.of());
+        org.openelisglobal.test.valueholder.Test triggerTest = triggerTest("10", "D");
+        when(testService.getTestById("10")).thenReturn(triggerTest);
+        when(testService.getResultType(triggerTest)).thenReturn("D");
+        when(ruleResultScope.resultTypeForComponent("10", null, "D")).thenReturn("D");
+
+        ReflexRule rule = validRule(null, "Blank Coded Value");
+        ReflexRuleCondition condition = rule.getConditions().iterator().next();
+        condition.setRelation(NumericRelationOptions.EQUALS);
+        condition.setValue("  ");
+
+        assertViolation(() -> service.validateRule(rule), TestReflexServiceImpl.CONDITION_INCOMPLETE,
+                Map.of("missing", "value"));
+    }
+
+    @Test
+    public void validateRule_rejectsBlankOrNonNumericValueForNumericCondition() {
+        when(reflexRuleDAO.getAll()).thenReturn(List.of());
+        org.openelisglobal.test.valueholder.Test triggerTest = triggerTest("10", "N");
+        when(testService.getTestById("10")).thenReturn(triggerTest);
+        when(testService.getResultType(triggerTest)).thenReturn("N");
+        when(ruleResultScope.resultTypeForComponent("10", null, "N")).thenReturn("N");
+
+        ReflexRule blankValueRule = validRule(null, "Blank Numeric Value");
+        ReflexRuleCondition blankCondition = blankValueRule.getConditions().iterator().next();
+        blankCondition.setRelation(NumericRelationOptions.GREATER_THAN);
+        blankCondition.setValue("");
+        assertViolation(() -> service.validateRule(blankValueRule), TestReflexServiceImpl.CONDITION_INCOMPLETE,
+                Map.of("missing", "value"));
+
+        ReflexRule badValueRule = validRule(null, "Non-Numeric Value");
+        ReflexRuleCondition badCondition = badValueRule.getConditions().iterator().next();
+        badCondition.setRelation(NumericRelationOptions.GREATER_THAN);
+        badCondition.setValue("abc");
+        assertViolation(() -> service.validateRule(badValueRule), TestReflexServiceImpl.CONDITION_INCOMPLETE,
+                Map.of("missing", "value"));
+    }
+
+    @Test
+    public void validateRule_rejectsBlankOrNonNumericSecondValueForBetween() {
+        when(reflexRuleDAO.getAll()).thenReturn(List.of());
+        org.openelisglobal.test.valueholder.Test triggerTest = triggerTest("10", "N");
+        when(testService.getTestById("10")).thenReturn(triggerTest);
+        when(testService.getResultType(triggerTest)).thenReturn("N");
+        when(ruleResultScope.resultTypeForComponent("10", null, "N")).thenReturn("N");
+
+        ReflexRule blankValue2Rule = validRule(null, "Blank Between Upper");
+        ReflexRuleCondition blankCondition = blankValue2Rule.getConditions().iterator().next();
+        blankCondition.setRelation(NumericRelationOptions.BETWEEN);
+        blankCondition.setValue("1.5");
+        blankCondition.setValue2("");
+        assertViolation(() -> service.validateRule(blankValue2Rule), TestReflexServiceImpl.CONDITION_INCOMPLETE,
+                Map.of("missing", "value2"));
+
+        ReflexRule badValue2Rule = validRule(null, "Bad Between Upper");
+        ReflexRuleCondition badCondition = badValue2Rule.getConditions().iterator().next();
+        badCondition.setRelation(NumericRelationOptions.BETWEEN);
+        badCondition.setValue("1.5");
+        badCondition.setValue2("high");
+        assertViolation(() -> service.validateRule(badValue2Rule), TestReflexServiceImpl.CONDITION_INCOMPLETE,
+                Map.of("missing", "value2"));
+    }
+
+    private static org.openelisglobal.test.valueholder.Test triggerTest(String id, String resultType) {
+        org.openelisglobal.test.valueholder.Test test = new org.openelisglobal.test.valueholder.Test();
+        test.setId(id);
+        return test;
     }
 
     private static ReflexRule validRule(Integer id, String name) {
@@ -137,4 +245,3 @@ public class ReflexRuleValidationTest {
         }
     }
 }
-

@@ -1,5 +1,7 @@
 package org.openelisglobal.testReflex.controller.rest;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -12,11 +14,13 @@ import java.util.Map;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
+import org.openelisglobal.testreflex.action.bean.ReflexRuleCondition;
 import org.openelisglobal.testreflex.controller.rest.TestReflexRuleRestController;
 import org.openelisglobal.testreflex.service.ReflexRuleViolation;
 import org.openelisglobal.testreflex.service.TestReflexService;
@@ -78,5 +82,27 @@ public class TestReflexRuleValidationRestControllerTest {
 
         verify(reflexService).validateRule(any(ReflexRule.class));
         verify(reflexService).saveOrUpdateReflexRule(any(ReflexRule.class));
+    }
+
+    @Test
+    public void saveReflexRule_deserializesBlankRelationToNullAndPassesToValidateRule() throws Exception {
+        doThrow(new ReflexRuleViolation(TestReflexServiceImpl.CONDITION_INCOMPLETE, Map.of("missing", "relation")))
+                .when(reflexService).validateRule(any(ReflexRule.class));
+
+        String payload = "{\"ruleName\":\"Blank Relation\",\"overall\":\"ALL\","
+                + "\"conditions\":[{\"testId\":\"10\",\"relation\":\"\",\"value\":\"5\"}],"
+                + "\"actions\":[{\"reflexTestId\":\"20\"}]}";
+
+        mockMvc.perform(post("/rest/reflexrule").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.conditionIncomplete"))
+                .andExpect(jsonPath("$.messageArgs.missing").value("relation"));
+
+        ArgumentCaptor<ReflexRule> captor = ArgumentCaptor.forClass(ReflexRule.class);
+        verify(reflexService).validateRule(captor.capture());
+        ReflexRuleCondition condition = captor.getValue().getConditions().iterator().next();
+        assertEquals("10", condition.getTestId());
+        assertNull(condition.getRelation());
+        verify(reflexService, never()).saveOrUpdateReflexRule(any(ReflexRule.class));
     }
 }

@@ -28,4 +28,3 @@ public class ReflexRuleViolation extends RuntimeException {
         return messageArgs;
     }
 }
-

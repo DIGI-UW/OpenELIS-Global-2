@@ -3,6 +3,7 @@ package org.openelisglobal.testreflex.service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
@@ -189,6 +190,7 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     public static final String DUPLICATE_NAME_INACTIVE = "calculation.error.duplicateNameInactive";
     public static final String CONDITIONS_REQUIRED = "reflex.error.conditionsRequired";
     public static final String CONDITION_INCOMPLETE = "reflex.error.conditionIncomplete";
+    public static final String CONDITION_INVALID_COMPONENT = "reflex.error.conditionInvalidComponent";
     public static final String ACTIONS_REQUIRED = "reflex.error.actionsRequired";
 
     @Override
@@ -220,9 +222,54 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
             if (condition.getRelation() == null) {
                 throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "relation"));
             }
+            String componentId = blankToNull(condition.getComponentId());
+            if (componentId != null && testResultComponentService != null
+                    && !componentBelongsToTest(componentId, condition.getTestId())) {
+                throw new ReflexRuleViolation(CONDITION_INVALID_COMPONENT,
+                        Map.of("testId", condition.getTestId(), "componentId", componentId));
+            }
+            validateConditionValue(condition, componentId);
         }
-        if (reflexRule.getActions() == null || reflexRule.getActions().isEmpty()) {
+        if (reflexRule.getActions() == null || reflexRule.getActions().isEmpty()
+                || reflexRule.getActions().stream().anyMatch(Objects::isNull)) {
             throw new ReflexRuleViolation(ACTIONS_REQUIRED, Map.of());
+        }
+    }
+
+    private void validateConditionValue(ReflexRuleCondition condition, String componentId) {
+        if (testService == null || ruleResultScope == null) {
+            return;
+        }
+        Test triggerTest = testService.getTestById(condition.getTestId());
+        if (triggerTest == null) {
+            return;
+        }
+        String resultType = ruleResultScope.resultTypeForComponent(triggerTest.getId(), componentId,
+                testService.getResultType(triggerTest));
+        if ("D".equals(resultType)) {
+            if (GenericValidator.isBlankOrNull(condition.getValue())) {
+                throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "value"));
+            }
+        } else if ("N".equals(resultType)) {
+            if (!isParseableDouble(condition.getValue())) {
+                throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "value"));
+            }
+            if (condition.getRelation() == NumericRelationOptions.BETWEEN
+                    && !isParseableDouble(condition.getValue2())) {
+                throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "value2"));
+            }
+        }
+    }
+
+    private static boolean isParseableDouble(String value) {
+        if (GenericValidator.isBlankOrNull(value)) {
+            return false;
+        }
+        try {
+            Double.parseDouble(value.trim());
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 
