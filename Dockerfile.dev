@@ -17,7 +17,9 @@ WORKDIR /build/dataexport/
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     mvn dependency:go-offline
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn clean install -DskipTests
+    mvn clean install -DskipTests \
+    && mkdir -p /build/dataexport-m2/org \
+    && cp -r /root/.m2/repository/org/itech /build/dataexport-m2/org/
 
 ##
 # Build the module contracts (openelis-spi, openelis-module-api), which the WAR depends on
@@ -25,7 +27,9 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
 COPY ./module-contracts /build/module-contracts
 WORKDIR /build/module-contracts
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn clean install -DskipTests
+    mvn clean install -DskipTests \
+    && mkdir -p /build/dataexport-m2/org/openelisglobal \
+    && cp -r /root/.m2/repository/org/openelisglobal/. /build/dataexport-m2/org/openelisglobal/
 
 RUN --mount=target=/var/lib/apt/lists,type=cache,sharing=locked \
     --mount=target=/var/cache/apt,type=cache,sharing=locked \
@@ -54,11 +58,18 @@ WORKDIR /build
 
 ##
 # Build the Project
-#    
+#
+# The cache mount is not part of the image, so a build that reuses the layers
+# above from a registry cache starts with an empty one. The dataexport and
+# module-contract artifacts kept in /build/dataexport-m2 go back into it first.
+#
 WORKDIR /build
 
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn dependency:go-offline 
+    mkdir -p /root/.m2/repository/org/itech /root/.m2/repository/org/openelisglobal \
+    && cp -r /build/dataexport-m2/org/itech/. /root/.m2/repository/org/itech/ \
+    && cp -r /build/dataexport-m2/org/openelisglobal/. /root/.m2/repository/org/openelisglobal/ \
+    && mvn dependency:go-offline
 
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     mvn clean install -DskipTests -Dspotless.check.skip=true -Dmaven.test.skip=true
