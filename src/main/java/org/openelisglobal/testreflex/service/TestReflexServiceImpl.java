@@ -2,6 +2,7 @@ package org.openelisglobal.testreflex.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
@@ -181,6 +182,48 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     @Transactional(readOnly = true)
     public List<TestReflex> getTestReflexsByTestId(String testId) {
         return baseObjectDAO.getTestReflexsByTestId(testId);
+    }
+
+    public static final String NAME_REQUIRED = "reflex.error.nameRequired";
+    public static final String DUPLICATE_NAME = "calculation.error.duplicateName";
+    public static final String DUPLICATE_NAME_INACTIVE = "calculation.error.duplicateNameInactive";
+    public static final String CONDITIONS_REQUIRED = "reflex.error.conditionsRequired";
+    public static final String CONDITION_INCOMPLETE = "reflex.error.conditionIncomplete";
+    public static final String ACTIONS_REQUIRED = "reflex.error.actionsRequired";
+
+    @Override
+    @Transactional(readOnly = true)
+    public void validateRule(ReflexRule reflexRule) {
+        if (reflexRule == null || GenericValidator.isBlankOrNull(reflexRule.getRuleName())) {
+            throw new ReflexRuleViolation(NAME_REQUIRED, Map.of());
+        }
+        String trimmedName = reflexRule.getRuleName().trim();
+        for (ReflexRule existing : getAllReflexRules()) {
+            if (existing == null || existing.getRuleName() == null) {
+                continue;
+            }
+            if (reflexRule.getId() != null && reflexRule.getId().equals(existing.getId())) {
+                continue;
+            }
+            if (trimmedName.equalsIgnoreCase(existing.getRuleName().trim())) {
+                String key = Boolean.FALSE.equals(existing.getActive()) ? DUPLICATE_NAME_INACTIVE : DUPLICATE_NAME;
+                throw new ReflexRuleViolation(key, Map.of("name", trimmedName));
+            }
+        }
+        if (reflexRule.getConditions() == null || reflexRule.getConditions().isEmpty()) {
+            throw new ReflexRuleViolation(CONDITIONS_REQUIRED, Map.of());
+        }
+        for (ReflexRuleCondition condition : reflexRule.getConditions()) {
+            if (condition == null || GenericValidator.isBlankOrNull(condition.getTestId())) {
+                throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "test"));
+            }
+            if (condition.getRelation() == null) {
+                throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "relation"));
+            }
+        }
+        if (reflexRule.getActions() == null || reflexRule.getActions().isEmpty()) {
+            throw new ReflexRuleViolation(ACTIONS_REQUIRED, Map.of());
+        }
     }
 
     @Override
