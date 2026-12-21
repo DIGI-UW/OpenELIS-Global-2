@@ -25,74 +25,74 @@ const serviceWorker = (registration) => {
     configurable: true,
     value: {
       ready: registration
-          ? Promise.resolve(registration)
-          : new Promise(() => {}),
+        ? Promise.resolve(registration)
+        : new Promise(() => {}),
       getRegistration: () => Promise.resolve(registration),
     },
   });
 };
 
 const browserSubscription = (endpoint) =>
-    serviceWorker({
-      pushManager: {
-        getSubscription: () => Promise.resolve(endpoint ? { endpoint } : null),
-      },
-    });
+  serviceWorker({
+    pushManager: {
+      getSubscription: () => Promise.resolve(endpoint ? { endpoint } : null),
+    },
+  });
 
 const renderPanel = () =>
-    render(
-        <IntlProvider locale="en" messages={messages}>
-          <NotificationContext.Provider
-              value={{
-                notificationVisible: false,
-                addNotification: vi.fn(),
-                setNotificationVisible: vi.fn(),
-              }}
-          >
-            <SlideOverNotifications
-                loading={false}
-                notifications={[]}
-                showRead={false}
-                markNotificationAsRead={vi.fn()}
-                getNotifications={vi.fn()}
-                setShowRead={vi.fn()}
-                markAllNotificationsAsRead={vi.fn()}
-            />
-          </NotificationContext.Provider>
-        </IntlProvider>,
-    );
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <NotificationContext.Provider
+        value={{
+          notificationVisible: false,
+          addNotification: vi.fn(),
+          setNotificationVisible: vi.fn(),
+        }}
+      >
+        <SlideOverNotifications
+          loading={false}
+          notifications={[]}
+          showRead={false}
+          markNotificationAsRead={vi.fn()}
+          getNotifications={vi.fn()}
+          setShowRead={vi.fn()}
+          markAllNotificationsAsRead={vi.fn()}
+        />
+      </NotificationContext.Provider>
+    </IntlProvider>,
+  );
 
-const renderPanelWithPageToast = () => {
+const renderPanelWithPageToast = ({ pageDialog = true } = {}) => {
   const Harness = () => {
     const notificationList = useNotificationList();
     const [notificationVisible, setNotificationVisible] = React.useState(false);
 
     return (
-        <NotificationContext.Provider
-            value={{
-              ...notificationList,
-              notificationVisible,
-              setNotificationVisible,
-            }}
-        >
-          {notificationVisible && <AlertDialog />}
-          <SlideOverNotifications
-              loading={false}
-              notifications={[]}
-              showRead={false}
-              markNotificationAsRead={vi.fn()}
-              getNotifications={vi.fn()}
-              setShowRead={vi.fn()}
-              markAllNotificationsAsRead={vi.fn()}
-          />
-        </NotificationContext.Provider>
+      <NotificationContext.Provider
+        value={{
+          ...notificationList,
+          notificationVisible,
+          setNotificationVisible,
+        }}
+      >
+        {pageDialog && notificationVisible && <AlertDialog />}
+        <SlideOverNotifications
+          loading={false}
+          notifications={[]}
+          showRead={false}
+          markNotificationAsRead={vi.fn()}
+          getNotifications={vi.fn()}
+          setShowRead={vi.fn()}
+          markAllNotificationsAsRead={vi.fn()}
+        />
+      </NotificationContext.Provider>
     );
   };
 
   return render(
-      <IntlProvider locale="en" messages={messages}>
-        <Harness />
-      </IntlProvider>,
+    <IntlProvider locale="en" messages={messages}>
+      <Harness />
+    </IntlProvider>,
   );
 };
 
@@ -117,7 +117,7 @@ describe("SlideOverNotifications push subscription", () => {
 
     await waitFor(() => expect(log).toHaveBeenCalledWith("NotSubscribed"));
     expect(
-        screen.getByRole("button", { name: "Subscribe on this Device" }),
+      screen.getByRole("button", { name: "Subscribe on this Device" }),
     ).toBeInTheDocument();
     expect(error).not.toHaveBeenCalled();
   });
@@ -126,14 +126,33 @@ describe("SlideOverNotifications push subscription", () => {
     getFromOpenElisServerV2.mockResolvedValue({});
     browserSubscription(null);
     navigator.serviceWorker.register = vi
-        .fn()
-        .mockRejectedValue(new Error("Service worker registration failed"));
+      .fn()
+      .mockRejectedValue(new Error("Service worker registration failed"));
 
     renderPanelWithPageToast();
 
     await waitFor(() => expect(log).toHaveBeenCalledWith("NotSubscribed"));
     fireEvent.click(
-        await screen.findByRole("button", { name: "Subscribe on this Device" }),
+      await screen.findByRole("button", { name: "Subscribe on this Device" }),
+    );
+
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    expect(await screen.findByText("Subscribe failed")).toBeInTheDocument();
+    expect(screen.getAllByText("Subscribe failed")).toHaveLength(1);
+  });
+
+  test("a failed subscription still shows its toast on a page without a renderer", async () => {
+    getFromOpenElisServerV2.mockResolvedValue({});
+    browserSubscription(null);
+    navigator.serviceWorker.register = vi
+      .fn()
+      .mockRejectedValue(new Error("Service worker registration failed"));
+
+    renderPanelWithPageToast({ pageDialog: false });
+
+    await waitFor(() => expect(log).toHaveBeenCalledWith("NotSubscribed"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Subscribe on this Device" }),
     );
 
     await waitFor(() => expect(error).toHaveBeenCalled());
@@ -148,7 +167,7 @@ describe("SlideOverNotifications push subscription", () => {
     renderPanel();
 
     expect(
-        await screen.findByRole("button", { name: "Unsubscribe" }),
+      await screen.findByRole("button", { name: "Unsubscribe" }),
     ).toBeInTheDocument();
   });
 
@@ -159,10 +178,10 @@ describe("SlideOverNotifications push subscription", () => {
     renderPanel();
 
     await waitFor(() =>
-        expect(log).toHaveBeenCalledWith("SubscribedOnAnotherDevice"),
+      expect(log).toHaveBeenCalledWith("SubscribedOnAnotherDevice"),
     );
     expect(
-        screen.getByRole("button", { name: "Subscribe on this Device" }),
+      screen.getByRole("button", { name: "Subscribe on this Device" }),
     ).toBeInTheDocument();
   });
 
@@ -173,7 +192,7 @@ describe("SlideOverNotifications push subscription", () => {
     renderPanel();
 
     await waitFor(() =>
-        expect(log).toHaveBeenCalledWith("SubscribedOnAnotherDevice"),
+      expect(log).toHaveBeenCalledWith("SubscribedOnAnotherDevice"),
     );
     expect(log).not.toHaveBeenCalledWith("NotSubscribed");
   });
