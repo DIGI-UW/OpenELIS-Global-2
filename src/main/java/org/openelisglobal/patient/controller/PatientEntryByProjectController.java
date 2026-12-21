@@ -7,14 +7,8 @@ import java.util.Date;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.patient.form.PatientEntryByProjectForm;
 import org.openelisglobal.patient.saving.Accessioner;
-import org.openelisglobal.patient.saving.IPatientEditUpdate;
-import org.openelisglobal.patient.saving.IPatientEntry;
-import org.openelisglobal.patient.saving.IPatientEntryAfterAnalyzer;
-import org.openelisglobal.patient.saving.IPatientEntryAfterSampleEntry;
-import org.openelisglobal.patient.saving.IPatientSecondEntry;
 import org.openelisglobal.patient.saving.RequestType;
 import org.openelisglobal.patient.validator.PatientEntryByProjectFormValidator;
-import org.openelisglobal.spring.util.SpringContext;
 import org.owasp.encoder.Encode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
@@ -83,45 +77,7 @@ public class PatientEntryByProjectController extends BasePatientEntryByProject {
 
         String sysUserId = getSysUserId(request);
         addAllPatientFormLists(form);
-        IPatientEditUpdate patientEditUpdateAccessioner = SpringContext.getBean(IPatientEditUpdate.class);
-        patientEditUpdateAccessioner.setRequest(request);
-        patientEditUpdateAccessioner.setFieldsFromForm(form);
-        patientEditUpdateAccessioner.setSysUserId(sysUserId);
-        String forward = FWD_FAIL_INSERT;
-        if (patientEditUpdateAccessioner.canAccession()) {
-            forward = handleSave(request, patientEditUpdateAccessioner);
-        }
-
-        IPatientSecondEntry patientSecondEntryAccessioner = SpringContext.getBean(IPatientSecondEntry.class);
-        patientSecondEntryAccessioner.setRequest(request);
-        patientSecondEntryAccessioner.setFieldsFromForm(form);
-        patientSecondEntryAccessioner.setSysUserId(sysUserId);
-        if (patientSecondEntryAccessioner.canAccession()) {
-            forward = handleSave(request, patientSecondEntryAccessioner);
-        }
-        IPatientEntry patientEntryAccessioner = SpringContext.getBean(IPatientEntry.class);
-        patientEntryAccessioner.setRequest(request);
-        patientEntryAccessioner.setFieldsFromForm(form);
-        patientEntryAccessioner.setSysUserId(sysUserId);
-        if (patientEntryAccessioner.canAccession()) {
-            forward = handleSave(request, patientEntryAccessioner);
-        }
-        IPatientEntryAfterSampleEntry patientEntryAfterSampleEntryAccessioner = SpringContext
-                .getBean(IPatientEntryAfterSampleEntry.class);
-        patientEntryAfterSampleEntryAccessioner.setRequest(request);
-        patientEntryAfterSampleEntryAccessioner.setFieldsFromForm(form);
-        patientEntryAfterSampleEntryAccessioner.setSysUserId(sysUserId);
-        if (patientEntryAfterSampleEntryAccessioner.canAccession()) {
-            forward = handleSave(request, patientEntryAfterSampleEntryAccessioner);
-        }
-        IPatientEntryAfterAnalyzer patientEntryAfterAnalyzerAccessioner = SpringContext
-                .getBean(IPatientEntryAfterAnalyzer.class);
-        patientEntryAfterAnalyzerAccessioner.setRequest(request);
-        patientEntryAfterAnalyzerAccessioner.setFieldsFromForm(form);
-        patientEntryAfterAnalyzerAccessioner.setSysUserId(sysUserId);
-        if (patientEntryAfterAnalyzerAccessioner.canAccession()) {
-            forward = handleSave(request, patientEntryAfterAnalyzerAccessioner);
-        }
+        String forward = saveFirstMatchingAccessioner(request, form, sysUserId);
         if (FWD_FAIL_INSERT.equals(forward) || forward == null) {
             logAndAddMessage(request, "performAction", "errors.UpdateException");
             forward = FWD_FAIL_INSERT;

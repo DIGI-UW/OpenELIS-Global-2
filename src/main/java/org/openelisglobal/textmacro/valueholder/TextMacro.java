@@ -11,6 +11,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import org.hibernate.annotations.BatchSize;
@@ -20,7 +21,8 @@ import org.hibernate.annotations.Type;
 import org.openelisglobal.common.valueholder.BaseObject;
 
 @Entity
-@Table(name = "text_macro", schema = "clinlims")
+@Table(name = "text_macro", schema = "clinlims", uniqueConstraints = @UniqueConstraint(name = "uq_text_macro_code_category", columnNames = {
+        "code", "category" }))
 public class TextMacro extends BaseObject<String> {
 
     private static final long serialVersionUID = 1L;
@@ -32,7 +34,7 @@ public class TextMacro extends BaseObject<String> {
     @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
     private String id;
 
-    @Column(name = "code", nullable = false, length = 15, unique = true)
+    @Column(name = "code", nullable = false, length = 15)
     private String code;
 
     @Column(name = "expansion_text", nullable = false, length = 500)
