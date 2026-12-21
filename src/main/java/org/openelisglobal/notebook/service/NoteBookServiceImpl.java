@@ -344,7 +344,8 @@ public class NoteBookServiceImpl extends AuditableBaseObjectServiceImpl<NoteBook
         if (form.getType() != null) {
             noteBook.setType(dictionaryService.get(form.getType().toString()));
         }
-        if (form.getTags() != null && !form.getTags().isEmpty()) {
+        if (form.getTags() != null) {
+            noteBook.getTags().clear();
             noteBook.setTags(new ArrayList<>(form.getTags()));
         }
         if (!GenericValidator.isBlankOrNull(form.getContent())) {
@@ -367,10 +368,12 @@ public class NoteBookServiceImpl extends AuditableBaseObjectServiceImpl<NoteBook
         // Set sysUserId for audit trail tracking
         if (form.getSystemUserId() != null) {
             noteBook.setSysUserId(form.getSystemUserId().toString());
-            noteBook.setCreator(systemUserService.get(form.getSystemUserId().toString()));
         }
         if (noteBook.getId() == null) {
             noteBook.setDateCreated(new Date());
+            if (form.getSystemUserId() != null) {
+                noteBook.setCreator(systemUserService.get(form.getSystemUserId().toString()));
+            }
             // Only set technician from systemUserId if technicianId is not provided in form
             if (form.getTechnicianId() != null) {
                 noteBook.setTechnician(systemUserService.get(form.getTechnicianId().toString()));
