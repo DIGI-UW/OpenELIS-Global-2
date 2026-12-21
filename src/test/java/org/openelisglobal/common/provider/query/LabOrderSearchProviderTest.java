@@ -388,7 +388,7 @@ public class LabOrderSearchProviderTest extends BaseWebContextSensitiveTest {
 
         provider.processRequest(request, response);
 
-        verify(servlet).sendData(eq("empty"),
+        verify(servlet).sendXmlData(eq("empty"),
                 startsWith(MessageUtil.getMessage("electronic.order.message.requestNotFound")), eq(request),
                 eq(response));
         verify(fhirUtil, never()).getFhirClient(any());
