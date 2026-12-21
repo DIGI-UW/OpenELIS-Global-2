@@ -295,12 +295,18 @@ const ShipmentDashboard = () => {
   };
 
   const getFilteredUnassignedSamples = () => {
-    if (!searchTerm) return unassignedSamples;
-    const lowerSearch = searchTerm.toLowerCase();
+    const trimmedSearch = searchTerm.trim().toLowerCase();
+    if (!trimmedSearch) return unassignedSamples;
     return unassignedSamples.filter(
       (sample) =>
-        sample.accessionNumber?.toLowerCase().includes(lowerSearch) ||
-        sample.destinationFacilityName?.toLowerCase().includes(lowerSearch),
+        sample.accessionNumber?.toLowerCase().includes(trimmedSearch) ||
+        sample.typeOfSample?.toLowerCase().includes(trimmedSearch) ||
+        sample.destinationFacilityName?.toLowerCase().includes(trimmedSearch) ||
+        sample.referralTests?.some(
+          (test) =>
+            test.testName?.toLowerCase().includes(trimmedSearch) ||
+            test.organizationName?.toLowerCase().includes(trimmedSearch),
+        ),
     );
   };
 

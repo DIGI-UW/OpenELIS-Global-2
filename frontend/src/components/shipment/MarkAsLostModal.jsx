@@ -1,4 +1,4 @@
-import { useState, useContext } from "react";
+import { useState, useContext, useRef } from "react";
 import { Modal, TextArea, InlineNotification } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { NotificationContext } from "../layout/Layout";
@@ -11,67 +11,119 @@ const MarkAsLostModal = ({ open, onClose, sample, onSuccess }) => {
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const completedRef = useRef({ sample: null, ids: [] });
 
-  const handleSubmit = () => {
-    if (!reason.trim()) {
+  const referralTests = Array.isArray(sample?.referralTests)
+    ? sample.referralTests
+    : [];
+
+  const destinationOrganizations = [
+    ...new Set(
+      referralTests.map((t) => t?.organizationName?.trim()).filter(Boolean),
+    ),
+  ];
+  const destinationDisplay =
+    destinationOrganizations.length > 0
+      ? destinationOrganizations.join(", ")
+      : sample?.destinationFacilityName || "-";
+
+  const testNames = referralTests
+    .map((t) => t?.testName?.trim())
+    .filter(Boolean);
+  const referralTestDisplay =
+    testNames.length > 0
+      ? testNames.join(", ")
+      : sample?.referralTestName || "-";
+
+  const markReferralLost = (referralId, payload) =>
+    new Promise((resolve) => {
+      putToOpenElisServerFullResponse(
+        `/rest/unassigned-sample/${referralId}/mark-lost`,
+        payload,
+        (response) => resolve(response),
+      );
+    });
+
+  const handleSubmit = async () => {
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
       setError(intl.formatMessage({ id: "shipment.error.reasonRequired" }));
       return;
     }
 
-    const referralId = sample?.referralTests?.[0]?.referralId;
-    if (!referralId) {
+    const allReferralIds = [
+      ...new Set(referralTests.map((t) => t?.referralId).filter(Boolean)),
+    ];
+    if (allReferralIds.length === 0 && sample?.referralId) {
+      allReferralIds.push(sample.referralId);
+    }
+
+    if (allReferralIds.length === 0) {
       setError(intl.formatMessage({ id: "shipment.error.noReferralId" }));
       return;
     }
 
+    if (completedRef.current.sample !== sample) {
+      completedRef.current = { sample, ids: [] };
+    }
+    const completedIds = completedRef.current.ids;
+    const pendingReferralIds = allReferralIds.filter(
+      (id) => !completedIds.includes(id),
+    );
+
     setSubmitting(true);
     setError(null);
 
-    putToOpenElisServerFullResponse(
-      `/rest/unassigned-sample/${referralId}/mark-lost`,
-      JSON.stringify({ reason: reason.trim() }),
-      async (response) => {
-        try {
-          if (response.ok) {
-            addNotification({
-              kind: "success",
-              title: intl.formatMessage({ id: "notification.success" }),
-              message: intl.formatMessage({
-                id: "shipment.notification.sampleMarkedAsLost",
-              }),
-            });
+    const payload = JSON.stringify({ reason: trimmedReason });
+    const succeededIds = [...completedIds];
 
-            if (onSuccess) {
-              onSuccess();
-            }
-            onClose();
-          } else {
-            const errorText = await response.text();
-            const errorMessage =
-              errorText ||
-              intl.formatMessage({ id: "shipment.error.markAsLost" });
-            setError(errorMessage);
-            addNotification({
-              kind: "error",
-              title: intl.formatMessage({ id: "notification.error" }),
-              message: errorMessage,
-            });
-          }
-        } catch {
-          const errorMessage = intl.formatMessage({
-            id: "shipment.error.markAsLost",
-          });
+    try {
+      for (const referralId of pendingReferralIds) {
+        const response = await markReferralLost(referralId, payload);
+        if (!response?.ok) {
+          const errorText = response ? await response.text() : "";
+          const errorMessage =
+            errorText ||
+            intl.formatMessage({ id: "shipment.error.markAsLost" });
+          completedRef.current = { sample, ids: succeededIds };
           setError(errorMessage);
           addNotification({
             kind: "error",
             title: intl.formatMessage({ id: "notification.error" }),
             message: errorMessage,
           });
-        } finally {
-          setSubmitting(false);
+          return;
         }
-      },
-    );
+        succeededIds.push(referralId);
+      }
+
+      completedRef.current = { sample, ids: [] };
+      addNotification({
+        kind: "success",
+        title: intl.formatMessage({ id: "notification.success" }),
+        message: intl.formatMessage({
+          id: "shipment.notification.sampleMarkedAsLost",
+        }),
+      });
+
+      if (onSuccess) {
+        onSuccess();
+      }
+      onClose();
+    } catch {
+      completedRef.current = { sample, ids: succeededIds };
+      const errorMessage = intl.formatMessage({
+        id: "shipment.error.markAsLost",
+      });
+      setError(errorMessage);
+      addNotification({
+        kind: "error",
+        title: intl.formatMessage({ id: "notification.error" }),
+        message: errorMessage,
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -106,17 +158,25 @@ const MarkAsLostModal = ({ open, onClose, sample, onSuccess }) => {
           </strong>{" "}
           {sample?.accessionNumber}
         </p>
+        {sample?.typeOfSample && (
+          <p>
+            <strong>
+              <FormattedMessage id="sample.label.typeOfSample" />:
+            </strong>{" "}
+            {sample.typeOfSample}
+          </p>
+        )}
         <p>
           <strong>
             <FormattedMessage id="shipment.label.destination" />:
           </strong>{" "}
-          {sample?.destinationFacilityName}
+          {destinationDisplay}
         </p>
         <p>
           <strong>
             <FormattedMessage id="shipment.label.referralTest" />:
           </strong>{" "}
-          {sample?.referralTestName}
+          {referralTestDisplay}
         </p>
       </div>
 
