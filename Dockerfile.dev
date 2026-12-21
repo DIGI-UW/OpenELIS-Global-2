@@ -1,70 +1,15 @@
 ##
-# Build Stage
+# Development runtime image
 #
-FROM maven:3-eclipse-temurin-21 AS build
-COPY ./dataexport /build/dataexport
-##
-# Build DataExport
-
-WORKDIR /build/dataexport/dataexport-core
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn dependency:go-offline 
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn clean install -DskipTests
-WORKDIR /build/dataexport/
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn dependency:go-offline
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn clean install -DskipTests
-
-##
-# Build the module contracts (openelis-spi, openelis-module-api), which the WAR depends on
+# Tomcat configured as in the release image, without the application.
+# scripts/dev-stack builds the WAR from the checkout and mounts it at
+# /usr/local/tomcat/webapps/OpenELIS-Global.war.
 #
-COPY ./module-contracts /build/module-contracts
-WORKDIR /build/module-contracts
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn clean install -DskipTests
-
-RUN --mount=target=/var/lib/apt/lists,type=cache,sharing=locked \
-    --mount=target=/var/cache/apt,type=cache,sharing=locked \
-    rm -f /etc/apt/apt.conf.d/docker-clean \
-    && sed -i 's|http://archive.ubuntu.com|http://azure.archive.ubuntu.com|g; s|http://security.ubuntu.com|http://azure.archive.ubuntu.com|g' \
-        /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null || true \
-    && apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 \
-        --allow-releaseinfo-change -y update \
-    && apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 \
-        -y --no-install-recommends install \
-        git
-
-
-##
-# Copy Source Code
-#
-ADD ./pom.xml /build/pom.xml
-ADD ./tools /build/tools
-ADD ./src /build/src
-ADD ./frontend/src/languages /build/frontend/src/languages
-ADD ./dataexport /build/dataexport
-
-WORKDIR /build
-
-
-
-##
-# Build the Project
-#    
-WORKDIR /build
-
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn dependency:go-offline 
-
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    mvn clean install -DskipTests -Dspotless.check.skip=true -Dmaven.test.skip=true
 
 ##
 # Tomcat's client certificate trust manager (see tomcat/oe_server.xml)
 #
-FROM maven:3-eclipse-temurin-21 AS tomcat-lib
+FROM --platform=$BUILDPLATFORM maven:3-eclipse-temurin-21 AS tomcat-lib
 COPY ./tomcat/client-certificates /build/client-certificates
 RUN mkdir -p /build/classes \
     && javac --release 21 -d /build/classes $(find /build/client-certificates -name '*.java') \
@@ -130,15 +75,9 @@ RUN chown tomcat_admin:tomcat /docker-entrypoint.sh; \
     chmod 770 /docker-entrypoint.sh;
 
 # The same Tomcat configuration as the release image (TLS on 8443 from the
-# mounted keystore, the application under /api/OpenELIS-Global), so a published
-# development image runs wherever the release image runs. The local launcher
-# mounts its own copy over it.
+# mounted keystore, the application under /api/OpenELIS-Global). The local
+# launcher mounts its own copy over it.
 COPY ./tomcat/oe_server.xml /usr/local/tomcat/conf/server.xml
 USER root
 
 ENTRYPOINT [ "/docker-entrypoint.sh" ]
-
-# The local launcher mounts its already-built WAR onto the same runtime stage.
-# Published development images retain the complete application.
-FROM dev-runtime AS packaged
-COPY --from=build /build/target/OpenELIS-Global.war /usr/local/tomcat/webapps/OpenELIS-Global.war

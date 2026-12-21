@@ -92,9 +92,9 @@ public interface TestAnalyteDAO extends BaseDAO<TestAnalyte, String> {
     TestAnalyte getTestAnalyteById(TestAnalyte testAnalyte) throws LIMSRuntimeException;
 
     /**
-     * @param test
-     * @return
-     * @throws LIMSRuntimeException
+     * The test's analytes by sort order, then by id. Reflex rule analytes are saved
+     * with no sort order, so they come in the order their rules were written, and
+     * editing a rule does not move it.
      */
     List<TestAnalyte> getAllTestAnalytesPerTest(Test test) throws LIMSRuntimeException;
 }

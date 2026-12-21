@@ -2251,7 +2251,12 @@ const AnalyzerTypeMappingEditor = ({
                   </Button>
                   <Button
                     kind={nextStep === "confirm" ? "primary" : "secondary"}
-                    disabled={!confirmable || dirty || confirming}
+                    disabled={
+                      !confirmable ||
+                      dirty ||
+                      confirming ||
+                      !mapping.mappingFingerprint
+                    }
                     onClick={confirm}
                   >
                     <FormattedMessage id="analyzerType.mappingEditor.confirm" />

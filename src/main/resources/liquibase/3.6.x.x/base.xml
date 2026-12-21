@@ -125,4 +125,6 @@
   <include relativeToChangelogFile="true" file="068-analyzer-multiple-bridges.xml"/>
   <!-- OGC-1790: an ordered AST agent marked Not tested with a reason -->
   <include relativeToChangelogFile="true" file="069-microbiology-ast-agent-not-tested.xml"/>
+  <!-- #5312: add B-tree indices on fhir_uuid for high-volume clinical tables -->
+  <include relativeToChangelogFile="true" file="064-add-fhir-uuid-indexes.xml"/>
 </databaseChangeLog>
