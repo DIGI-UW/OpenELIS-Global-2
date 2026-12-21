@@ -2,16 +2,18 @@ package org.openelisglobal.textmacro.service;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.sql.SQLException;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.hibernate.exception.ConstraintViolationException;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.textmacro.dao.TextMacroDAO;
@@ -40,6 +42,8 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
     private static final Set<String> BULK_ACTIONS = Set.of("ACTIVATE", "DEACTIVATE", "DELETE_LOCAL");
     private static final int MAX_BULK_SELECTION = 100;
     private static final String[] CSV_HEADERS = { "code", "expansion_text", "category", "contexts", "active" };
+    private static final String CODE_CONSTRAINT = "uq_text_macro_code";
+    private static final String UNIQUE_VIOLATION = "23505";
 
     private final TextMacroDAO macroDAO;
 
@@ -57,7 +61,11 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
     @Override
     @Transactional(readOnly = true)
     public List<TextMacroSummaryForm> findActive(String context) {
-        return macroDAO.findActiveByContext(parseContext(context)).stream().map(this::toSummary).toList();
+        TextMacroContext field = parseContext(context);
+        Comparator<TextMacro> fieldOrder = Comparator.comparingInt(macro -> categoryRank(field, macro));
+        return macroDAO.findActiveForContext(field).stream()
+                .sorted(fieldOrder.thenComparing(macro -> macro.getCode().toLowerCase(Locale.ROOT)))
+                .map(this::toSummary).toList();
     }
 
     @Override
@@ -102,11 +110,14 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
                     "Macro text must be " + MAX_EXPANSION_LENGTH + " characters or fewer");
         }
         TextMacroCategory category = parseCategory(request.category);
-        EnumSet<TextMacroContext> contexts = parseContexts(request.contexts);
-        Optional<TextMacro> duplicate = macroDAO.findByCode(code);
-        if (duplicate.isPresent() && !duplicate.get().getId().equals(id)) {
+        EnumSet<TextMacroContext> contexts = parseContexts(request.contexts, category);
+        List<TextMacro> sameCode = macroDAO.findByCode(code).stream().filter(macro -> !macro.getId().equals(id))
+                .toList();
+        if (sameCode.stream().anyMatch(macro -> macro.getCategory() == category)) {
             throw new TextMacroConflictException("Macro code is already in use");
         }
+        List<String> sharedCodeCategories = sameCode.stream().map(macro -> macro.getCategory().name()).sorted()
+                .toList();
 
         TextMacro macro = id == null ? new TextMacro() : detach(requireExisting(id));
         macro.setCode(code);
@@ -116,11 +127,40 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
         macro.setActive(request.active);
         macro.setLastUpdatedBy(actor);
         macro.setSysUserId(actor);
-        if (id != null) {
-            return toAdmin(update(macro));
+        TextMacroAdminForm saved;
+        try {
+            if (id != null) {
+                saved = toAdmin(update(macro));
+            } else {
+                insert(macro);
+                saved = toAdmin(macro);
+            }
+        } catch (RuntimeException e) {
+            if (lostTheRaceForItsCode(e)) {
+                throw new TextMacroConflictException("Macro code is already in use");
+            }
+            throw e;
         }
-        insert(macro);
-        return toAdmin(macro);
+        saved.sharedCodeCategories = sharedCodeCategories;
+        return saved;
+    }
+
+    /**
+     * True when the save was refused by the unique code constraint: another save of
+     * the same code and category committed after this save checked the code.
+     */
+    private static boolean lostTheRaceForItsCode(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null
+                    && violation.getConstraintName().toLowerCase(Locale.ROOT).startsWith(CODE_CONSTRAINT)) {
+                return true;
+            }
+            if (cause instanceof SQLException sql && UNIQUE_VIOLATION.equals(sql.getSQLState())
+                    && String.valueOf(sql.getMessage()).contains(CODE_CONSTRAINT)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -202,7 +242,10 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
         return value;
     }
 
-    private EnumSet<TextMacroContext> parseContexts(Set<String> values) {
+    private EnumSet<TextMacroContext> parseContexts(Set<String> values, TextMacroCategory category) {
+        if ((values == null || values.isEmpty()) && TextMacroContext.offersCategory(category)) {
+            return EnumSet.noneOf(TextMacroContext.class);
+        }
         if (values == null || values.isEmpty()) {
             throw new TextMacroRequestException("MACRO_CONTEXT_REQUIRED", "At least one macro context is required");
         }
@@ -211,6 +254,11 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
             contexts.add(parseContext(value));
         }
         return contexts;
+    }
+
+    private int categoryRank(TextMacroContext field, TextMacro macro) {
+        int rank = field.getCategories().indexOf(macro.getCategory());
+        return rank >= 0 ? rank : field.getCategories().size() + macro.getCategory().ordinal();
     }
 
     private TextMacroCategory parseCategory(String value) {
