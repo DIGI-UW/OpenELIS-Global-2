@@ -214,8 +214,11 @@ jobs:
       - name: Set up Maven and build local dependencies
         uses: ./.github/actions/backend-maven-setup
 
+      # This job saves the Maven cache the later jobs restore, so it also loads
+      # the two plugins they run (Surefire with its JUnit 4 provider, and the
+      # WAR plugin). A help goal loads a plugin and does nothing else.
       - name: Compile the main project and its tests
-        run: mvn -B test-compile -Dspotless.check.skip=true
+        run: mvn -B test-compile surefire:help war:help -Dspotless.check.skip=true
 
       - name: Pack the compiled backend
         run: |

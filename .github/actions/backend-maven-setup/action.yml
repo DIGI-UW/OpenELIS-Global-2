@@ -22,8 +22,20 @@ runs:
         java-version: "21"
     # Must follow checkout: hashFiles reads the workspace, so a key computed
     # before it hashes nothing and the cache never rotates.
+    # Only a job that builds saves the cache. The first job to finish saves it
+    # and a saved key is never saved again, so a job that only runs tests or
+    # packages, and so loads fewer plugins, must not be that job.
     - name: Cache local Maven repository
+      if: inputs.compiled == 'build'
       uses: actions/cache@v6
+      with:
+        path: ~/.m2/repository
+        key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+        restore-keys: |
+          ${{ runner.os }}-maven-
+    - name: Restore local Maven repository
+      if: inputs.compiled == 'restore'
+      uses: actions/cache/restore@v6
       with:
         path: ~/.m2/repository
         key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
