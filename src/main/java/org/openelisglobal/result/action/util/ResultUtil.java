@@ -374,7 +374,8 @@ public class ResultUtil {
         for (TestResultItem testResultItem : actionDataSet.getModifiedItems()) {
 
             Analysis analysis = resolveModifiedAnalysis(actionDataSet, testResultItem.getAnalysisId());
-            analysis.setStatusId(getStatusForTestResult(testResultItem, alwaysValidate, analysis));
+            analysis.setStatusId(
+                    getStatusForTestResult(testResultItem, alwaysValidate, analysis, actionDataSet.getModifiedItems()));
             actionDataSet.statusDecidedAtEntry(analysis,
                     SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
             analysis.setSysUserId(actionDataSet.getCurrentUserId());
@@ -724,7 +725,11 @@ public class ResultUtil {
      * (OGC-1226 FR-7, one predicate for the lane and for automation): the lab has
      * not asked to validate everything, the test's limit does not insist on it, and
      * {@link ValidationSignals#isClearAtEntry} says clear. Everything else waits
-     * for a validator.
+     * for a validator. A save that carries no result (a note on its own) leaves the
+     * test not started even where every result is validated: there is nothing for a
+     * validator to release, unless the technician accepts it as it stands. On a
+     * test with several parts it leaves the test where its other parts' results put
+     * it.
      *
      * <p>
      * With useMultiLevelValidation on, the validation policy (OGC-1364) replaces
@@ -733,6 +738,16 @@ public class ResultUtil {
      * entry unless the test's limit or blocked self-validation insists on review.
      */
     public static String getStatusForTestResult(TestResultItem testResult, boolean alwaysValidate, Analysis analysis) {
+        return getStatusForTestResult(testResult, alwaysValidate, analysis, List.of());
+    }
+
+    /**
+     * As {@link #getStatusForTestResult(TestResultItem, boolean, Analysis)}, with
+     * the other items of the same save, whose values count for the test's other
+     * parts.
+     */
+    public static String getStatusForTestResult(TestResultItem testResult, boolean alwaysValidate, Analysis analysis,
+            List<TestResultItem> sameSave) {
         Optional<ReviewTrigger> policy = SpringContext.getBean(ValidationPolicyService.class)
                 .entryReviewTrigger(labUnitIdOf(testResult, analysis));
         boolean releaseWithoutReview = policy.isPresent() && policy.get() == ReviewTrigger.NONE;
@@ -748,11 +763,14 @@ public class ResultUtil {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalRejected);
         } else if (testResult.isShadowRejected()) {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
-        } else if (alwaysValidate || !testResult.isValid() || ResultUtil.isForcedToAcceptance(testResult)) {
+        }
+        boolean noResult = noResults(testResult.getShadowResultValue(), testResult.getMultiSelectResultValues(),
+                testResult.getResultType());
+        if ((alwaysValidate && !noResult) || !testResult.isValid() || ResultUtil.isForcedToAcceptance(testResult)) {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance);
-        } else if (noResults(testResult.getShadowResultValue(), testResult.getMultiSelectResultValues(),
-                testResult.getResultType())) {
-            return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted);
+        } else if (noResult) {
+            return anotherPartHoldsAResult(testResult, analysis, sameSave) ? analysis.getStatusId()
+                    : SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted);
         } else {
             ResultLimit resultLimit = GenericValidator.isBlankOrNull(testResult.getResultLimitId()) ? null
                     : resultLimitService.get(testResult.getResultLimitId());
@@ -823,10 +841,56 @@ public class ResultUtil {
                 qcStatus, nceOpen, modified, testResult.isNonconforming());
     }
 
+    /**
+     * True when a part of the analysis other than the item's own holds a result:
+     * carried by another item of the same save, or stored for a part this save does
+     * not empty.
+     */
+    private static boolean anotherPartHoldsAResult(TestResultItem item, Analysis analysis,
+            List<TestResultItem> sameSave) {
+        if (analysis == null || GenericValidator.isBlankOrNull(analysis.getId())
+                || GenericValidator.isBlankOrNull(analysis.getStatusId())) {
+            return false;
+        }
+        RuleResultScope scope = SpringContext.getBean(RuleResultScope.class);
+        String primaryComponentId = scope.primaryComponentId(analysisService.getTest(analysis).getId());
+        Set<String> partsThisSaveWrites = new HashSet<>();
+        partsThisSaveWrites.add(partOf(item, primaryComponentId));
+        for (TestResultItem other : sameSave) {
+            if (other == item || !analysis.getId().equals(other.getAnalysisId())) {
+                continue;
+            }
+            if (!noResults(other.getShadowResultValue(), other.getMultiSelectResultValues(), other.getResultType())) {
+                return true;
+            }
+            partsThisSaveWrites.add(partOf(other, primaryComponentId));
+        }
+        for (Result stored : SpringContext.getBean(ResultService.class).getResultsByAnalysis(analysis)) {
+            if (stored.getParentResult() == null && !GenericValidator.isBlankOrNull(stored.getValue())
+                    && !partsThisSaveWrites.contains(scope.componentIdOf(stored))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String partOf(TestResultItem item, String primaryComponentId) {
+        return GenericValidator.isBlankOrNull(item.getTestResultComponentId()) ? primaryComponentId
+                : item.getTestResultComponentId();
+    }
+
+    /**
+     * True when neither the value nor the selections hold anything. The Results
+     * page sends an empty selection as {@code "{}"} with every row.
+     */
     public static boolean noResults(String value, String multiSelectValue, String type) {
 
-        return (GenericValidator.isBlankOrNull(value) && GenericValidator.isBlankOrNull(multiSelectValue))
+        return (GenericValidator.isBlankOrNull(value) && noSelections(multiSelectValue))
                 || (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(type) && "0".equals(value));
+    }
+
+    private static boolean noSelections(String multiSelectValue) {
+        return GenericValidator.isBlankOrNull(multiSelectValue) || "{}".equals(multiSelectValue.replaceAll("\\s", ""));
     }
 
     public static ResultInventory createTestKitLinkIfNeeded(TestResultItem testResult, String testKitName,
