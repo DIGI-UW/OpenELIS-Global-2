@@ -826,6 +826,19 @@ describe("AnalyserResults", () => {
     );
   });
 
+  it("links the held value to its own component without changing the assay code", async () => {
+    renderResults([{ ...heldResult, rawSubIdentity: "E&Ct" }]);
+    const link = await screen.findByRole("link", {
+      name: "Review analyzer mapping",
+    });
+    const query = new URL(link.href).searchParams;
+    expect(query.get("focusTest")).toBe(heldResult.rawTestCode);
+    expect(query.get("focusSubIdentity")).toBe("E&Ct");
+    expect(
+      screen.getByTestId(`held-analyzer-result-${heldResult.id}`),
+    ).toHaveTextContent("QUAL_RESULT E&Ct");
+  });
+
   it("directs conflicting old spelling mappings to the local mapping editor", async () => {
     renderResults([
       { ...heldResult, importIssueReason: "conflicting_answer_mapping" },
@@ -1240,6 +1253,47 @@ describe("AnalyserResults", () => {
       ).toHaveLength(1);
     });
 
+    it("OGC-1793: names the part that heads a test whose main reading is held", async () => {
+      const heldReading = {
+        ...viralLoad,
+        id: "7010",
+        testId: undefined,
+        testName: "HIV-1_VL 2 2 2",
+        rawTestCode: "HIV-1_VL 2 2 2",
+        rawResultValue: "144.66",
+        units: "copies/mL",
+        importIssueReason: "test_mapping_not_ready",
+        readOnly: true,
+      };
+      renderResults([
+        heldReading,
+        part("7011", "HIV-1 RNA (log10 copies/mL)", "2.16", {
+          testName: "HIV-1_VL 2 2 2",
+          units: "copies/mL",
+        }),
+        part("7012", "HIV-1 Ct", "36.1", { testName: "HIV-1_VL 2 2 2" }),
+      ]);
+
+      const row = await screen.findByTestId("result-row-7011");
+      expect(
+        within(row).getByText("HIV-1 RNA (log10 copies/mL)", {
+          selector: "[data-testid=sampleInfo] > span",
+        }),
+      ).toBeInTheDocument();
+      expect(within(row).getByText("HIV-1 Ct")).toBeInTheDocument();
+    });
+
+    it("names no part on a test's row that its main reading heads", async () => {
+      renderResults([viralLoad, part("7002", "Log viral load", "3.00")]);
+
+      const row = await screen.findByTestId("result-row-7001");
+      expect(
+        within(row).queryByText("Log viral load", {
+          selector: "[data-testid=sampleInfo] > span",
+        }),
+      ).not.toBeInTheDocument();
+    });
+
     it("keeps a held part beneath its test, marked as held", async () => {
       renderResults([
         viralLoad,
@@ -1389,6 +1443,38 @@ describe("AnalyserResults", () => {
     expect(resent.resultList[0].result).toBe("25");
     expect(resent.resultList[0].criticalAcknowledged).toBe(true);
   });
+});
+
+it("keeps identical readings distinguishable by assay and component in setup evidence", () => {
+  const readings = [
+    ["", "NEGATIVE"],
+    ["E", "NEG"],
+    ["E&Ct", "0.0"],
+    ["E&EndPt", "2.0"],
+    ["N2", "NEG"],
+    ["N2&Ct", "0.0"],
+    ["N2&EndPt", "-5.0"],
+  ];
+  renderResults(
+    readings.map(([rawSubIdentity, rawResultValue], i) => ({
+      ...heldResult,
+      id: String(8300 + i),
+      importIssueReason: "setup_capture",
+      rawTestCode: "SARSCOV2",
+      testName: "SARSCOV2",
+      rawSubIdentity,
+      rawResultValue,
+    })),
+  );
+  const section = within(screen.getByTestId("analyzer-setup-evidence"));
+  fireEvent.click(
+    section.getByRole("button", { name: "Retained setup samples (7)" }),
+  );
+  for (const [component, value] of readings) {
+    const code = component ? `SARSCOV2 ${component}` : "SARSCOV2";
+    const row = section.getByRole("cell", { name: code }).closest("tr");
+    expect(within(row).getByText(value)).toBeVisible();
+  }
 });
 
 it("separates retained setup evidence from actionable clinical results", () => {
