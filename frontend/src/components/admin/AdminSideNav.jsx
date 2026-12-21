@@ -332,7 +332,7 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
         renderIcon={TextShortParagraph}
         {...navProps(`${path}/MacroLibrary`)}
       >
-        <FormattedMessage id="textMacro.admin.title" />
+        <FormattedMessage id="textMacro.admin.phraseLibraryTitle" />
       </SideNavLink>
       <SideNavMenu
         data-testid="microbiology-reference-menu"
