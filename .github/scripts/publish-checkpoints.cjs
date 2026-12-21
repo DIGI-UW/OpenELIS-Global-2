@@ -29,17 +29,24 @@ module.exports = async function waitForPublishCheckpoints({
   // A pull request whose head is this commit (develop -> main) runs the same
   // checkpoints on the same sha; only the candidate's own push or release runs
   // decide whether it is published.
+  let event;
   async function readCandidate() {
+    event ??= (
+      await github.rest.actions.getWorkflowRun({
+        owner,
+        repo,
+        run_id: buildRunId,
+      })
+    ).data.event;
     const runs = await github.rest.actions.listWorkflowRunsForRepo({
       owner,
       repo,
       head_sha: sha,
+      event,
       per_page: 100,
     });
     const candidateSuites = new Set(
-      runs.data.workflow_runs
-        .filter((run) => !String(run.event).startsWith("pull_request"))
-        .map((run) => run.check_suite_id),
+      runs.data.workflow_runs.map((run) => run.check_suite_id),
     );
     const [statuses, ...checks] = await Promise.all([
       github.rest.repos.listCommitStatusesForRef({
