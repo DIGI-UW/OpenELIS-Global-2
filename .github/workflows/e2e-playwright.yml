@@ -74,7 +74,7 @@ jobs:
         with:
           name: e2e-scope-context
           path: /tmp/e2e-scope-context/
-          retention-days: 1
+          retention-days: 7
 
   # ─── Shared Build ───────────────────────────────────────────────────────────
   # Single image producer for the E2E pipeline. The downstream workflow_run
@@ -142,7 +142,7 @@ jobs:
         with:
           name: e2e-build-context-core
           path: /tmp/e2e-build-context-core/
-          retention-days: 1
+          retention-days: 7
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -308,14 +308,17 @@ jobs:
           echo "${{ github.event_name }}" > /tmp/e2e-transfer-state/event_name
           echo "Transfer state: mode=${MODE:-none} event=${{ github.event_name }}"
 
+      # The small hand-off files live as long as the images they name
+      # (e2e-cache-cleanup.yml keeps those 7 days), so E2E jobs can be rerun.
       - name: Upload transfer state for E2E wrapper workflow
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-build-transfer-state
           path: /tmp/e2e-transfer-state/
-          retention-days: 1
+          retention-days: 7
 
+      # About 1.7 GB per build. Only the fork image publish job reads it, once.
       - name: Upload fork image handoff artifact
         if: steps.transfer-mode.outputs.mode == 'fork-handoff'
         uses: actions/upload-artifact@v7
@@ -331,7 +334,7 @@ jobs:
           name: e2e-image-map
           path: /tmp/e2e-image-map.txt
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
       - name: Upload base Docker image map artifact
         if: steps.transfer-mode.outputs.mode == 'ghcr'
@@ -340,4 +343,4 @@ jobs:
           name: e2e-image-map-base
           path: /tmp/e2e-image-map-base.txt
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
