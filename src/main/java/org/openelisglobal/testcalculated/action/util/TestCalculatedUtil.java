@@ -27,6 +27,7 @@ import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
@@ -205,8 +206,9 @@ public class TestCalculatedUtil {
                         try {
                             value = expressions.get(calculation.getId()).evaluate(operation -> {
                                 if (operation.getType() == Operation.OperationType.PATIENT_ATTRIBUTE) {
-                                    return new CalculationExpression.Operand(DateUtil.getAgeInYears(
-                                            new Date(resultSet.patient.getBirthDate().getTime()), new Date()));
+                                    return new CalculationExpression.Operand(
+                                            DateUtil.getAgeInYears(new Date(resultSet.patient.getBirthDate().getTime()),
+                                                    ageDate(resultCalculation, resultSet, calculation)));
                                 }
                                 return calculationOperand(operation, resultCalculation);
                             });
@@ -642,6 +644,52 @@ public class TestCalculatedUtil {
         return calculation.getOperations().stream()
                 .anyMatch(oper -> oper.getType() == Operation.OperationType.PATIENT_ATTRIBUTE
                         && Operation.PatientAttribute.AGE.toString().equals(oper.getValue()));
+    }
+
+    /**
+     * The date a calculation takes the patient's age on, read from the specimen its
+     * result is reported on. That is not always the specimen of the result that
+     * made the rule run, and the two can be collected on different days.
+     */
+    private Date ageDate(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
+        Analysis trigger = resultSet.result.getAnalysis();
+        SampleItem triggerItem = trigger == null ? null : trigger.getSampleItem();
+        Result stored = storedResult(resultCalculation);
+        Analysis written = stored == null ? null : stored.getAnalysis();
+        // The same choice createCalculatedAnalysis makes: an analysis that was ordered
+        // stays on its own specimen, a generated one is placed again on every run.
+        if (written != null && (written.getParentAnalysis() == null
+                || trigger != null && written.getId().equals(trigger.getId()))) {
+            return ageDate(written.getSampleItem(), resultSet.sample);
+        }
+        if (calculation.getSampleId() == null || triggerItem == null) {
+            return ageDate(triggerItem, resultSet.sample);
+        }
+        // Not on the order yet: the specimen that gets added takes the order's date.
+        return ageDate(
+                ruleResultScope.sampleItemForTarget(triggerItem.getSample(), calculation.getSampleId().toString()),
+                triggerItem.getSample());
+    }
+
+    /**
+     * When the specimen was collected, or when the order was received if no
+     * collection date is recorded, so entering or recalculating a result later does
+     * not change the age.
+     *
+     * @param orderSample used when there is no sample item, as for a vector pool
+     */
+    static Date ageDate(SampleItem item, Sample orderSample) {
+        if (item != null && item.getCollectionDate() != null) {
+            return item.getCollectionDate();
+        }
+        Sample sample = item == null || item.getSample() == null ? orderSample : item.getSample();
+        if (sample != null && sample.getCollectionDate() != null) {
+            return sample.getCollectionDate();
+        }
+        if (sample != null && sample.getReceivedTimestamp() != null) {
+            return sample.getReceivedTimestamp();
+        }
+        return new Date();
     }
 
     private CalculationExpression.Operand calculationOperand(Operation operation, ResultCalculation calculation) {
