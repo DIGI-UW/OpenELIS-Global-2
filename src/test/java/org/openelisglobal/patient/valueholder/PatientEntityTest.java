@@ -5,6 +5,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
+import static org.mockito.Mockito.when;
 
 import java.sql.Date;
 import java.sql.Timestamp;
@@ -12,40 +13,66 @@ import java.util.UUID;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.junit.runner.RunWith;
+import org.mockito.Mock;
+import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
-import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DefaultConfigurationProperties;
 import org.openelisglobal.common.valueholder.ValueHolder;
 import org.openelisglobal.common.valueholder.ValueHolderInterface;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.person.valueholder.Person;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.openelisglobal.spring.util.SpringContext;
+import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
+import org.springframework.context.support.ReloadableResourceBundleMessageSource;
+import org.springframework.test.util.ReflectionTestUtils;
 
-public class PatientEntityTest extends BaseWebContextSensitiveTest {
+/**
+ * Unit tests for Patient. Runs without Spring or a database. The date methods
+ * call DateUtil, which needs a few site settings and the date format from
+ * message_en.properties. setUp provides both, and tearDown restores the
+ * originals so other tests are not affected.
+ */
+@RunWith(MockitoJUnitRunner.Silent.class)
+public class PatientEntityTest {
 
     private static final String IMPOSSIBLE_DATE = "13/45/1990";
 
-    @Autowired
+    @Mock
+    private AutowireCapableBeanFactory beanFactory;
+
+    @Mock
     private DefaultConfigurationProperties configurationProperties;
 
-    private String originalDateLocale;
+    private AutowireCapableBeanFactory previousFactory;
+
+    private Object previousMessages;
 
     @Before
-    @Override
-    public void setUp() throws Exception {
-        super.setUp();
-        originalDateLocale = ConfigurationProperties.getInstance().getPropertyValue(Property.DEFAULT_DATE_LOCALE);
-        // Pin the date locale to en-US (MM/dd/yyyy) so the date text in these tests
-        // does not depend on the site's configured locale.
-        configurationProperties.setPropertyValue(Property.DEFAULT_DATE_LOCALE, "en-US");
+    public void setUp() {
+        previousFactory = (AutowireCapableBeanFactory) ReflectionTestUtils.getField(SpringContext.class, "factory");
+        ReflectionTestUtils.setField(SpringContext.class, "factory", beanFactory);
+        when(beanFactory.getBean(DefaultConfigurationProperties.class)).thenReturn(configurationProperties);
+
+        when(configurationProperties.getPropertyValue(Property.DEFAULT_DATE_LOCALE)).thenReturn("en-US");
+        when(configurationProperties.getPropertyValue(Property.DEFAULT_LANG_LOCALE)).thenReturn("en-US");
+
+        when(configurationProperties.getPropertyValue(Property.AmbiguousDateHolder)).thenReturn("X");
+        when(configurationProperties.getPropertyValue(Property.AmbiguousDateValue)).thenReturn("01");
+
+        previousMessages = ReflectionTestUtils.getField(MessageUtil.class, "instance");
+        ReloadableResourceBundleMessageSource messages = new ReloadableResourceBundleMessageSource();
+        messages.setBasename("classpath:/languages/message");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setUseCodeAsDefaultMessage(true);
+        MessageUtil.setMessageSource(messages);
     }
 
     @After
-    public void restoreDateLocale() {
-        if (originalDateLocale != null) {
-            configurationProperties.setPropertyValue(Property.DEFAULT_DATE_LOCALE, originalDateLocale);
-        }
+    public void tearDown() {
+        ReflectionTestUtils.setField(SpringContext.class, "factory", previousFactory);
+        ReflectionTestUtils.setField(MessageUtil.class, "instance", previousMessages);
     }
 
     // FHIR
