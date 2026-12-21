@@ -486,7 +486,7 @@ button {
     line-height: 1.2;
   }
   .banner p {
-    font-size: clamp(9px, 1.8vw, 12px);
+    font-size: clamp(10px, 1.9vw, 12px);
     line-height: 1.2;
   }
   .formInlineDiv {
@@ -527,6 +527,15 @@ button {
 @media screen and (max-width: 375px) {
   .headerPanel {
     width: 14rem;
+  }
+}
+
+/* Keep header action icons visible on narrow screens */
+@media screen and (max-width: 350px) {
+  #mainHeader .cds--header__action {
+    width: 40px;
+    min-width: 40px;
+    flex: 0 0 40px;
   }
 }
 
