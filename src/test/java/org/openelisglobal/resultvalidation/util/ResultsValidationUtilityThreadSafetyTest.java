@@ -24,6 +24,7 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.RecordStatus;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
@@ -84,6 +85,7 @@ public class ResultsValidationUtilityThreadSafetyTest {
         AnalysisAnchorService anchorService = mock(AnalysisAnchorService.class);
         utility.observationHistoryService = ohService;
         utility.analysisAnchorService = anchorService;
+        ReflectionTestUtils.setField(utility, "selfValidationPolicy", mock(ResultSelfValidationPolicy.class));
         utility.SAMPLE_STATUS_OBSERVATION_HISTORY_TYPE_ID = "1";
 
         Sample sample = new Sample();
