@@ -183,4 +183,5 @@
   <!-- OGC-1665: audit history for the follow-up register's target backfill -->
   <include file="liquibase/qa/051-eqa-followup-audit-ref-table.xml" />
   <include file="liquibase/textmacro/001-text-macro-library.xml" />
+  <include file="liquibase/textmacro/002-text-macro-code-per-category.xml" />
 </databaseChangeLog>

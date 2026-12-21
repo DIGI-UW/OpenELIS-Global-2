@@ -99,18 +99,25 @@ const allowedRoots = (field) =>
 
 /** The path with "." and ".." resolved, or null when it is not absolute. */
 const absolutePath = (value) => {
-  if (!value.startsWith("/")) {
+  // Compare Windows drive paths case-insensitively. Send the original text
+  // to the Bridge, which validates it against its own filesystem.
+  const drive = /^[a-z]:[\\/]/i.test(value);
+  if (!drive && !value.startsWith("/")) {
     return null;
   }
+  const root = drive ? value.slice(0, 2).toLowerCase() : "";
+  const relative = drive
+    ? value.slice(3).replaceAll("\\", "/").toLowerCase()
+    : value.slice(1);
   const parts = [];
-  value.split("/").forEach((part) => {
+  relative.split("/").forEach((part) => {
     if (part === "..") {
       parts.pop();
     } else if (part !== "" && part !== ".") {
       parts.push(part);
     }
   });
-  return `/${parts.join("/")}`;
+  return `${root}/${parts.join("/")}`;
 };
 
 // The Bridge decides with links resolved; this catches what can be told from
@@ -128,7 +135,8 @@ const isOutsideAllowedRoots = (field, value) => {
       const base = absolutePath(root);
       return (
         base !== null &&
-        (path === base || path.startsWith(base === "/" ? "/" : `${base}/`))
+        (path === base ||
+          path.startsWith(base.endsWith("/") ? base : `${base}/`))
       );
     })
   );
