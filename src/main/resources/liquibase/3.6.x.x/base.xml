@@ -125,5 +125,5 @@
   <!-- OGC-1790: an ordered AST agent marked Not tested with a reason -->
   <include relativeToChangelogFile="true" file="069-microbiology-ast-agent-not-tested.xml"/>
   <!-- #2889: Admin toggle to restrict patient image upload to camera capture -->
-  <include  relativeToChangelogFile="false" file="070-add-patient-image-upload-config.xml"/>
+  <include relativeToChangelogFile="true" file="070-add-patient-image-upload-config.xml"/>
 </databaseChangeLog>
