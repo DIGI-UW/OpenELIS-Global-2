@@ -986,6 +986,7 @@ function CreatePatientForm(props: CreatePatientFormProps) {
                       }
                       required={false}
                       disabled={!!props.disabled || isReadOnly}
+                      allowUpload={patientImageUploadEnabled}
                     />
                   </Column>
                   <Column lg={8} md={4} sm={4}>
