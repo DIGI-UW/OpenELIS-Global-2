@@ -7,7 +7,6 @@ import {
   Select,
   SelectItem,
   Tag,
-  TextArea,
   TextInput,
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -39,6 +38,7 @@ import ReferralAction, {
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import InlineNceForm from "../../nonconform/common/InlineNceForm";
+import MacroTextArea from "../../common/textMacro/MacroTextArea";
 import { FlagChip, accentClass } from "./flags";
 import { resultFlagFor } from "./resultFlagFor";
 import SampleKindTag from "../SampleKindTag";
@@ -191,6 +191,14 @@ interface ExpandedPanelProps {
   ) => void;
   /** OGC-1200: a control recorded on the row held or released it. */
   onRowHoldChange?: (waitingRun: WaitingRun | null) => void;
+  /**
+   * Called with true while a phrase code in the note or the interpretation
+   * waits for the phrases, then false; the row's saves wait meanwhile.
+   */
+  onPhrasePendingChange?: (
+    field: "note" | "interpretation",
+    pending: boolean,
+  ) => void;
 }
 
 const noteVisibilityTag = (noteType?: string) =>
@@ -255,6 +263,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   onNceRejectReasonChange,
   onNceApplyDisposition,
   onRowHoldChange,
+  onPhrasePendingChange,
 }) => {
   const intl = useIntl();
   const { configurationProperties } = (useContext(ConfigurationContext) ||
@@ -586,9 +595,11 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
                   value="E"
                 />
               </RadioButtonGroup>
-              <TextArea
+              <MacroTextArea
                 id={`note-text-${rowKey}`}
-                labelText=""
+                context="RESULT_NOTE"
+                labelText={intl.formatMessage({ id: "label.results.notes" })}
+                hideLabel
                 rows={2}
                 placeholder={intl.formatMessage({
                   id: "label.results.note.placeholder",
@@ -596,6 +607,10 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
                 value={noteDraft.text}
                 onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                   onNoteDraftChange({ ...noteDraft, text: e.target.value })
+                }
+                onPendingChange={
+                  onPhrasePendingChange &&
+                  ((pending: boolean) => onPhrasePendingChange("note", pending))
                 }
               />
               {noteDraft.visibility === "E" && (
@@ -857,8 +872,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
         fromAnalyzerId={loadedAnalyzerId}
         analyzerName={
           analyzers.find((a) => a.id === loadedAnalyzerId)?.value as
-            | string
-            | undefined
+            string | undefined
         }
         open={isSectionOpen(sectionLayout, "combo", true)}
         onToggle={(open) => toggleSection("combo", open)}
@@ -952,6 +966,11 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
             editable={editable}
             openOverride={sectionLayout["interpretation"]}
             onToggle={(open) => toggleSection("interpretation", open)}
+            onPendingChange={
+              onPhrasePendingChange &&
+              ((pending: boolean) =>
+                onPhrasePendingChange("interpretation", pending))
+            }
           />
         )}
 
