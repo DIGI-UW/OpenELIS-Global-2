@@ -152,7 +152,7 @@ function NoteBookDashBoard() {
       "&toDate=" +
       filters.todate +
       "&tags=" +
-      filters.tags;
+      encodeURIComponent(filters.tags);
 
     if (selectedNoteBook) {
       params += "&noteBookId=" + filters.notebookid;
@@ -160,10 +160,11 @@ function NoteBookDashBoard() {
     return params;
   };
 
-  const refreshItems = () => {
+  const refreshItems = (signal) => {
     getFromOpenElisServer(
       "/rest/notebook/dashboard/entries?" + filtersToParameters(),
       loadNoteBookEntries,
+      signal,
     );
   };
 
@@ -223,10 +224,11 @@ function NoteBookDashBoard() {
   ];
 
   useEffect(() => {
-    componentMounted.current = true;
-    refreshItems();
+    const controller = new AbortController();
+    refreshItems(controller.signal);
+
     return () => {
-      componentMounted.current = false;
+      controller.abort();
     };
   }, [filters]);
 
@@ -540,6 +542,7 @@ function NoteBookDashBoard() {
                     defaultMessage: "Start Date",
                   })}
                   autofillDate={true}
+                  updateStateValue={true}
                   value={filters.fromdate}
                   onChange={(date) =>
                     handleDatePickerChangeDate("startDate", date)
@@ -555,6 +558,7 @@ function NoteBookDashBoard() {
                     defaultMessage: "End Date",
                   })}
                   autofillDate={true}
+                  updateStateValue={true}
                   value={filters.todate}
                   onChange={(date) =>
                     handleDatePickerChangeDate("endDate", date)
