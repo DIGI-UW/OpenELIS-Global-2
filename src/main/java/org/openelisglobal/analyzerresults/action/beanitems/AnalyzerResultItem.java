@@ -132,6 +132,7 @@ public class AnalyzerResultItem implements Serializable {
     private String sourceProtocol;
     private String sourceTransport;
     private String rawTestCode;
+    private String rawSubIdentity;
     private String rawResultValue;
 
     private String instrumentNote;
@@ -655,6 +656,14 @@ public class AnalyzerResultItem implements Serializable {
 
     public void setSourceTransport(String sourceTransport) {
         this.sourceTransport = sourceTransport;
+    }
+
+    public String getRawSubIdentity() {
+        return rawSubIdentity;
+    }
+
+    public void setRawSubIdentity(String rawSubIdentity) {
+        this.rawSubIdentity = rawSubIdentity;
     }
 
     public String getRawTestCode() {
