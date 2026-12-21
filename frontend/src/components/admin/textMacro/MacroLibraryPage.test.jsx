@@ -224,6 +224,46 @@ describe("MacroLibraryPage", () => {
     expect(within(local).getByText("Gram stain")).toBeInTheDocument();
   });
 
+  it("names the fields that offer a phrase by its category as well as the ticked ones", async () => {
+    getAdminMacroPage.mockResolvedValue({
+      items: [
+        {
+          id: "rpt",
+          code: ".rpt",
+          expansionText: "Repeated and confirmed.",
+          category: "RESULT_NOTES",
+          contexts: [],
+          active: true,
+        },
+        {
+          id: "fin",
+          code: ".fin",
+          expansionText: "Final report.",
+          category: "REPORTING",
+          contexts: ["MICROBIOLOGY_CASE_NOTE"],
+          active: true,
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 2,
+    });
+    renderPage();
+
+    const resultNote = (await screen.findByText(".rpt")).closest("tr");
+    expect(
+      within(resultNote).getByText(
+        "Results: notes, Results: interpretation, Validation: notes",
+      ),
+    ).toBeInTheDocument();
+    const reporting = screen.getByText(".fin").closest("tr");
+    expect(
+      within(reporting).getByText(
+        "Case notes, Results: notes, Results: interpretation, Validation: notes",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("keeps typed search in one history entry", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -286,6 +326,38 @@ describe("MacroLibraryPage", () => {
     expect(window.location.search).toContain("edit=new");
   });
 
+  it("says a taken code is taken in the phrase's category", async () => {
+    const user = userEvent.setup();
+    saveAdminMacro.mockRejectedValue({
+      status: 409,
+      error: "MACRO_CODE_EXISTS",
+      message: "Macro code already exists in this category: .help",
+    });
+    renderPage("/admin/MacroLibrary?edit=new");
+
+    const dialog = await screen.findByRole("dialog", { name: "Add phrase" });
+    await user.type(within(dialog).getByLabelText("Shortcut code"), ".help");
+    await user.selectOptions(
+      within(dialog).getByLabelText("Category"),
+      "CLINICAL",
+    );
+    await user.type(within(dialog).getByLabelText("Phrase text"), "Help text");
+    await user.click(within(dialog).getByLabelText("Clinical history"));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save phrase" }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        "This code is already used in this category.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Shortcut code")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
   it("lists the codes a local removal deletes before it runs", async () => {
     const user = userEvent.setup();
     bulkAdminMacros.mockResolvedValue({
@@ -329,5 +401,116 @@ describe("MacroLibraryPage", () => {
         "openelis-text-macros.csv",
       ),
     );
+  });
+
+  it("names the page and its menu entry Phrase library", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Phrase library" }),
+    ).toBeInTheDocument();
+  });
+
+  it("saves a result-note phrase with no field ticked and says where it is offered", async () => {
+    const user = userEvent.setup();
+    saveAdminMacro.mockResolvedValue({
+      id: "rpt",
+      code: ".rpt",
+      category: "RESULT_NOTES",
+      sharedCodeCategories: [],
+    });
+    renderPage("/admin/MacroLibrary?edit=new");
+
+    const dialog = await screen.findByRole("dialog", { name: "Add phrase" });
+    await user.type(within(dialog).getByLabelText("Shortcut code"), ".rpt");
+    await user.selectOptions(
+      within(dialog).getByLabelText("Category"),
+      "RESULT_NOTES",
+    );
+    await user.type(
+      within(dialog).getByLabelText("Phrase text"),
+      "Repeated and confirmed.",
+    );
+
+    expect(
+      within(dialog).getByText(
+        "Offered in: Results: notes, Results: interpretation, Validation: notes. Tick another field to offer it there too.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save phrase" }),
+    );
+
+    expect(saveAdminMacro).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: ".rpt",
+        category: "RESULT_NOTES",
+        contexts: [],
+      }),
+    );
+    await waitFor(() => expect(window.location.search).not.toContain("edit="));
+    expect(
+      screen.queryByText("Code used in another category"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps Save off for a category no field offers until a field is ticked", async () => {
+    const user = userEvent.setup();
+    renderPage("/admin/MacroLibrary?edit=new");
+
+    const dialog = await screen.findByRole("dialog", { name: "Add phrase" });
+    await user.type(within(dialog).getByLabelText("Shortcut code"), ".gpr");
+    await user.selectOptions(
+      within(dialog).getByLabelText("Category"),
+      "GRAM_STAIN",
+    );
+    await user.type(
+      within(dialog).getByLabelText("Phrase text"),
+      "Gram-positive rods",
+    );
+
+    expect(
+      within(dialog).getByRole("button", { name: "Save phrase" }),
+    ).toBeDisabled();
+    expect(within(dialog).queryByText(/^Offered in:/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByLabelText("Culture reading notes"));
+    expect(
+      within(dialog).getByRole("button", { name: "Save phrase" }),
+    ).toBeEnabled();
+  });
+
+  it("warns after saving a code that another category already uses", async () => {
+    const user = userEvent.setup();
+    saveAdminMacro.mockResolvedValue({
+      id: "rc",
+      code: ".rc",
+      category: "REPORTING",
+      sharedCodeCategories: ["RESULT_NOTES", "SAMPLE_QUALITY"],
+    });
+    renderPage("/admin/MacroLibrary?edit=new");
+
+    const dialog = await screen.findByRole("dialog", { name: "Add phrase" });
+    await user.type(within(dialog).getByLabelText("Shortcut code"), ".rc");
+    await user.selectOptions(
+      within(dialog).getByLabelText("Category"),
+      "REPORTING",
+    );
+    await user.type(
+      within(dialog).getByLabelText("Phrase text"),
+      "Recollection recommended.",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save phrase" }),
+    );
+
+    expect(
+      await screen.findByText("Code used in another category"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        ".rc is also used in: Result notes, Sample quality. A field that offers more than one of them opens the list for .rc instead of inserting it.",
+      ),
+    ).toBeInTheDocument();
+    expect(window.location.search).not.toContain("edit=");
   });
 });
