@@ -24,6 +24,10 @@ public class MicroQcRangeService {
                 method == MicroAstMethod.MIC ? null : trimToNull(diskContent), standardId);
     }
 
+    public List<String> strains() {
+        return ranges.getAllStrains();
+    }
+
     public List<String> strains(MicroAstMethod method, String standardId) {
         return ranges.getStrains(method.name(), standardId);
     }

@@ -1,10 +1,13 @@
 package org.openelisglobal.analyzer.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.openelisglobal.analyzer.service.AnalyzerLifecycleService;
 import org.openelisglobal.analyzer.service.AnalyzerRequestException;
+import org.openelisglobal.analyzer.service.BridgeAnalyzerConnectionException;
 import org.openelisglobal.common.rest.BaseRestController;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -47,5 +50,18 @@ public class AnalyzerLifecycleRestController extends BaseRestController {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> refuse(IllegalArgumentException exception) {
         return ResponseEntity.badRequest().body(AnalyzerRequestException.body(exception, "Invalid analyzer request"));
+    }
+
+    /**
+     * The Bridge could not confirm that reception stopped, so nothing changed; the
+     * message key says why.
+     */
+    @ExceptionHandler(BridgeAnalyzerConnectionException.class)
+    public ResponseEntity<Map<String, Object>> bridgeFailure(BridgeAnalyzerConnectionException exception) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", "The Analyzer Bridge could not confirm that this analyzer stopped receiving,"
+                + " so nothing was changed. Try again when it is reachable.");
+        body.put("messageKey", exception.messageKey());
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(body);
     }
 }
