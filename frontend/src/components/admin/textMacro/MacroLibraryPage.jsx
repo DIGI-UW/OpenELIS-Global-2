@@ -50,9 +50,14 @@ import {
   createEmptyTextMacro,
   TEXT_MACRO_CATEGORIES,
   TEXT_MACRO_CONTEXTS,
+  contextsOfferingCategory,
 } from "./textMacroConfig";
 import { useMacroLibraryQuery } from "./useMacroLibraryQuery";
 import "./textMacroAdmin.scss";
+
+const ERROR_MESSAGE_KEYS = {
+  MACRO_CODE_EXISTS: "textMacro.error.codeExistsInCategory",
+};
 
 const MacroLibraryPage = () => {
   const intl = useIntl();
@@ -67,8 +72,11 @@ const MacroLibraryPage = () => {
   const [tableVersion, setTableVersion] = useState(0);
   const [error, setError] = useState("");
   const [editorError, setEditorError] = useState(null);
+  const [sharedCodeNotice, setSharedCodeNotice] = useState(null);
   const requestMessage = (requestError) => {
-    const key = `textMacro.error.${requestError.error}`;
+    const key =
+      ERROR_MESSAGE_KEYS[requestError.error] ??
+      `textMacro.error.${requestError.error}`;
     return intl.formatMessage({
       id: intl.messages[key] ? key : "textMacro.error.save",
     });
@@ -127,7 +135,19 @@ const MacroLibraryPage = () => {
     setSaving(true);
     setEditorError(null);
     try {
-      await saveAdminMacro(editedMacro);
+      const saved = await saveAdminMacro(editedMacro);
+      setSharedCodeNotice(
+        saved?.sharedCodeCategories?.length
+          ? {
+              code: saved.code,
+              categories: saved.sharedCodeCategories
+                .map((category) =>
+                  intl.formatMessage({ id: `textMacro.category.${category}` }),
+                )
+                .join(", "),
+            }
+          : null,
+      );
       closeEditor();
       await load();
     } catch (requestError) {
@@ -244,7 +264,12 @@ const MacroLibraryPage = () => {
     categoryDisplay: intl.formatMessage({
       id: `textMacro.category.${macro.category}`,
     }),
-    contextDisplay: macro.contexts
+    contextDisplay: [
+      ...new Set([
+        ...macro.contexts,
+        ...contextsOfferingCategory(macro.category),
+      ]),
+    ]
       .map((context) =>
         intl.formatMessage({ id: `textMacro.context.${context}` }),
       )
@@ -256,7 +281,7 @@ const MacroLibraryPage = () => {
     { label: "home.label", link: "/Dashboard" },
     { label: "breadcrums.admin.managment", link: "/admin" },
     {
-      label: "textMacro.admin.title",
+      label: "textMacro.admin.phraseLibraryTitle",
       link: `${pathname}?${buildMacroLibraryQuery({ ...query, edit: "" })}`,
       isCurrentPage: true,
     },
@@ -269,18 +294,30 @@ const MacroLibraryPage = () => {
         <Column lg={16} md={8} sm={4}>
           <Section>
             <Heading>
-              {intl.formatMessage({ id: "textMacro.admin.title" })}
+              {intl.formatMessage({ id: "textMacro.admin.phraseLibraryTitle" })}
             </Heading>
             <p className="text-macro-admin__subtitle">
               {intl.formatMessage({ id: "textMacro.admin.subtitle" })}
             </p>
           </Section>
+          {sharedCodeNotice && (
+            <InlineNotification
+              kind="warning"
+              lowContrast
+              title={intl.formatMessage({ id: "textMacro.sharedCode.title" })}
+              subtitle={intl.formatMessage(
+                { id: "textMacro.sharedCode.saved" },
+                sharedCodeNotice,
+              )}
+              onClose={() => setSharedCodeNotice(null)}
+            />
+          )}
           {error && (
             <InlineNotification
               kind="error"
               lowContrast
               hideCloseButton
-              title={intl.formatMessage({ id: "textMacro.error" })}
+              title={intl.formatMessage({ id: "textMacro.phraseLibraryError" })}
               subtitle={error}
             />
           )}
