@@ -248,8 +248,16 @@ export default function GenericSampleOrder({
     setSelectedNotebookId(null);
   };
 
+  // A quantity of zero or less is refused; an empty quantity stays optional.
+  const quantityInvalid =
+    defaultForm.quantity !== "" && !(Number(defaultForm.quantity) > 0);
+
   const onSubmit = (e) => {
     e.preventDefault();
+
+    if (quantityInvalid) {
+      return;
+    }
 
     if (
       labNoRequired &&
@@ -640,6 +648,10 @@ export default function GenericSampleOrder({
                     onChange={(e) =>
                       updateDefaultField("quantity", e.target.value)
                     }
+                    invalid={quantityInvalid}
+                    invalidText={intl.formatMessage({
+                      id: "genericSample.order.error.quantityPositive",
+                    })}
                   />
                 </Column>
               )}
@@ -720,6 +732,7 @@ export default function GenericSampleOrder({
                     }
                     value={defaultForm.collectionDate}
                     onChange={(v) => updateDefaultField("collectionDate", v)}
+                    disallowFutureDate={true}
                   />
                 </Column>
               )}

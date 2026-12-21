@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
+import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { Router } from "react-router-dom";
 import { createMemoryHistory, MemoryHistory } from "history";
@@ -36,6 +37,7 @@ const { utilsMock, notify, esig, rowButton } = vi.hoisted(() => ({
     postToOpenElisServerJsonResponse: vi.fn(),
     postToOpenElisServerFormData: vi.fn(),
     deleteFromOpenElisServer: vi.fn(),
+    fetchFromOpenElisServer: vi.fn(),
   },
   notify: { addNotification: vi.fn(), setNotificationVisible: vi.fn() },
   esig: {
@@ -83,15 +85,18 @@ vi.mock("../../esignature/ESignatureButton", () => ({
     onSign,
     onBeforeSign,
     results,
+    disabled,
   }: {
     children?: React.ReactNode;
     onSign: (signed: unknown) => void;
     onBeforeSign?: () => Promise<void>;
     results?: unknown;
+    disabled?: boolean;
   }) => (
     <button
       type="button"
       data-testid="save-button"
+      disabled={disabled}
       onClick={async () => {
         if (rowButton.runsBeforeSign) {
           try {
@@ -769,6 +774,132 @@ describe("OGC-1766: Save all on the unified Results page", () => {
     expect(interpretation().value).toBe("After.");
   });
 
+  it("keeps offering Save for a row whose interpretation changed while its save was on its way", async () => {
+    renderPage();
+    const answers: Array<() => void> = [];
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (url: string, _body: string, callback: (data: unknown) => void) => {
+        if (!String(url).startsWith("/rest/results-entry/analysis/")) {
+          return;
+        }
+        const analysisId = String(url).split("/")[4];
+        answers.push(() =>
+          callback({ resultId: `r${analysisId}`, analysisStatusId: "15" }),
+        );
+      },
+    );
+
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    fireEvent.click(screen.getByText("Interpretation"));
+    const interpretation = () =>
+      screen.getByLabelText("Interpretation (free text)") as HTMLInputElement;
+    fireEvent.change(interpretation(), { target: { value: "Before." } });
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+
+    fireEvent.change(interpretation(), { target: { value: "After." } });
+    act(() => answers[0]());
+
+    await waitFor(() =>
+      expect(notify.addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "success" }),
+      ),
+    );
+    expect(saveAll()).toHaveTextContent("Save all (1)");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+    await waitFor(() => expect(savesTo("801")).toHaveLength(2));
+    expect(payload("801", 1).testResult.interpretation).toBe("After.");
+    expect(payload("801", 1).testResult.resultValue).toBe("50");
+  });
+
+  it("keeps a value changed while its row's save was on its way, and offers Save for it", async () => {
+    renderPage();
+    const answers: Array<() => void> = [];
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (url: string, _body: string, callback: (data: unknown) => void) => {
+        if (!String(url).startsWith("/rest/results-entry/analysis/")) {
+          return;
+        }
+        const analysisId = String(url).split("/")[4];
+        answers.push(() =>
+          callback({
+            resultId: `r${analysisId}`,
+            analysisStatusId: "15",
+            resultValue: "50.0",
+            rawResultValue: "50",
+          }),
+        );
+      },
+    );
+
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+
+    type("801-primary", "55");
+    act(() => answers[0]());
+
+    await waitFor(() =>
+      expect(notify.addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "success" }),
+      ),
+    );
+    expect(field("801-primary").value).toBe("55");
+    expect(saveAll()).toHaveTextContent("Save all (1)");
+  });
+
+  it("keeps a value changed while its save was on its way when the save's reflex reloads the rows", async () => {
+    renderPage();
+    const loads = () =>
+      utilsMock.getFromOpenElisServer.mock.calls.filter(([url]: [string]) =>
+        url.startsWith("/rest/LogbookResults"),
+      ).length;
+    const answers: Array<() => void> = [];
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (url: string, _body: string, callback: (data: unknown) => void) => {
+        if (!String(url).startsWith("/rest/results-entry/analysis/")) {
+          return;
+        }
+        const analysisId = String(url).split("/")[4];
+        answers.push(() =>
+          callback({
+            resultId: `r${analysisId}`,
+            analysisStatusId: "15",
+            reflex: ["Urea"],
+          }),
+        );
+      },
+    );
+
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    const loadedBefore = loads();
+    const reloads: Array<() => void> = [];
+    const answerLists = utilsMock.getFromOpenElisServer.getMockImplementation();
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (endPoint: string, callback: (data: unknown) => void) => {
+        if (!endPoint.startsWith("/rest/LogbookResults")) {
+          return answerLists(endPoint, callback);
+        }
+        reloads.push(() =>
+          callback({
+            testResult: [{ ...GLUCOSE, resultValue: "50" }, UREA, CREATININE],
+          }),
+        );
+      },
+    );
+
+    type("801-primary", "55");
+    act(() => answers[0]());
+    await waitFor(() => expect(loads()).toBe(loadedBefore + 1));
+    act(() => reloads[0]());
+
+    expect(field("801-primary").value).toBe("55");
+    expect(saveAll()).toHaveTextContent("Save all (1)");
+  });
+
   it("counts the rows not yet sent as needing attention when the page is left mid-run", async () => {
     renderPage();
     let answerFirst: () => void = () => undefined;
@@ -1006,5 +1137,82 @@ describe("OGC-1766: Save all on the unified Results page", () => {
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it("a row's Save and Save all wait while a code typed in its note waits for the phrases (OGC-1684)", async () => {
+    let arrive: () => void = () => undefined;
+    utilsMock.fetchFromOpenElisServer.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rpt",
+                code: ".rpt",
+                expansionText: "Repeated and confirmed.",
+                category: "RESULT_NOTES",
+              },
+            ]);
+        }),
+    );
+    renderPage();
+    answerSaves();
+    const user = userEvent.setup();
+
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    const note = screen.getByLabelText("Notes");
+    await user.click(note);
+    await user.type(note, ".rpt ");
+
+    expect(saveAll()).toBeDisabled();
+    const saves = screen.getAllByTestId("save-button");
+    expect(saves.length).toBeGreaterThan(0);
+    saves.forEach((save) => expect(save).toBeDisabled());
+
+    await act(async () => arrive());
+
+    expect(note).toHaveValue("Repeated and confirmed. ");
+    expect(saveAll()).toBeEnabled();
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.note).toBe("Repeated and confirmed.");
+  });
+
+  it("a row closed by opening another while its note's code waits still saves the phrase (OGC-1684)", async () => {
+    let arrive: () => void = () => undefined;
+    utilsMock.fetchFromOpenElisServer.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rpt",
+                code: ".rpt",
+                expansionText: "Repeated and confirmed.",
+                category: "RESULT_NOTES",
+              },
+            ]);
+        }),
+    );
+    renderPage();
+    answerSaves();
+    const user = userEvent.setup();
+
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByRole("button", { name: "Expand row" })[0]);
+    const note = screen.getByLabelText("Notes");
+    await user.click(note);
+    await user.type(note, ".rpt ");
+    fireEvent.click(screen.getAllByRole("button", { name: "Expand row" })[0]);
+    expect(note).not.toBeInTheDocument();
+    expect(saveAll()).toBeDisabled();
+
+    await act(async () => arrive());
+
+    expect(saveAll()).toBeEnabled();
+    fireEvent.click(saveAll());
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.note).toBe("Repeated and confirmed.");
   });
 });
