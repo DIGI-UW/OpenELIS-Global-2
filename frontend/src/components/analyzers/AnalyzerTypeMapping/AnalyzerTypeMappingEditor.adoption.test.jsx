@@ -1,15 +1,18 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { MemoryRouter, Route, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Switch, useLocation } from "react-router-dom";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
+import AnalyzerTypeMappingPage from "../../../pages/AnalyzerTypeMappingPage";
 import {
   adoptAnalyzerRevision,
+  confirmAnalyzerMapping,
   getAnalyzerAdoption,
+  getAnalyzerMapping,
   getAnalyzerMappingComponents,
   getAnalyzerMappingResultOptions,
   getAnalyzerMappingTests,
@@ -306,6 +309,66 @@ describe("AnalyzerTypeMappingEditor adopting a newer revision", () => {
     expect(
       update.tests.find((test) => test.sourceRowKey === "GLU"),
     ).toMatchObject({ testId: fastingGlucose.id, callComponentId: "call-new" });
+  });
+
+  it("after saving, offers Confirm only once the analyzer's saved mapping has loaded", async () => {
+    const savedFingerprint = `sha256:${"4".repeat(64)}`;
+    adoptAnalyzerRevision.mockImplementation(
+      (_id, _revision, _update, callback) =>
+        callback({
+          mappingId: "12",
+          mappingRevision: 4,
+          mappingFingerprint: savedFingerprint,
+        }),
+    );
+    let deliverMapping;
+    getAnalyzerMapping.mockImplementation((_id, callback) => {
+      deliverMapping = callback;
+    });
+    // The application's routes: both screens render the same page.
+    render(
+      <MemoryRouter initialEntries={["/analyzers/501/adoption?revision=2"]}>
+        <IntlProvider locale="en" messages={messages}>
+          <Switch>
+            <Route
+              path="/analyzers/:analyzerId/mapping"
+              render={() => <AnalyzerTypeMappingPage />}
+            />
+            <Route
+              path="/analyzers/:analyzerId/adoption"
+              render={() => <AnalyzerTypeMappingPage />}
+            />
+          </Switch>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Save as revision 2" }),
+    );
+    await waitFor(() => expect(getAnalyzerMapping).toHaveBeenCalled());
+    expect(
+      screen.queryByRole("button", { name: "Confirm mapping" }),
+    ).not.toBeInTheDocument();
+
+    act(() =>
+      deliverMapping({
+        ...plan.proposal,
+        mappingId: "12",
+        mappingRevision: 4,
+        mappingFingerprint: savedFingerprint,
+      }),
+    );
+    const confirm = await screen.findByRole("button", {
+      name: "Confirm mapping",
+    });
+    expect(confirm).toBeEnabled();
+    await userEvent.click(confirm);
+    expect(confirmAnalyzerMapping).toHaveBeenCalledWith(
+      "501",
+      expect.objectContaining({ baseMappingFingerprint: savedFingerprint }),
+      expect.any(Function),
+    );
   });
 
   it("will not save while a dropped record still has held results", async () => {
