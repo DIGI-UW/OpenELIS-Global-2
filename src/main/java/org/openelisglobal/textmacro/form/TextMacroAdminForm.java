@@ -2,6 +2,7 @@ package org.openelisglobal.textmacro.form;
 
 import java.sql.Timestamp;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 public class TextMacroAdminForm {
@@ -12,4 +13,9 @@ public class TextMacroAdminForm {
     public Set<String> contexts = new LinkedHashSet<>();
     public boolean active = true;
     public Timestamp lastupdated;
+    /**
+     * Other categories that already use this code, returned on save. A field
+     * offering two of them opens the list for the code instead of expanding it.
+     */
+    public List<String> sharedCodeCategories = List.of();
 }

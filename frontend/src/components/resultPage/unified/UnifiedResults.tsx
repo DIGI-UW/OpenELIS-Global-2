@@ -464,6 +464,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     {},
   );
   const [savingAll, setSavingAll] = useState(false);
+  const [phrasesPending, setPhrasesPending] = useState<Record<string, true>>(
+    {},
+  );
   const saveAllRef = useRef<{
     rows: SaveAllRow[];
     issues: Record<string, string>;
@@ -573,8 +576,13 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const rowStatesRef = useRef(rowStates);
   rowStatesRef.current = rowStates;
 
+  /**
+   * Puts loaded rows on the page. With savedRowKey given, every row still
+   * offering Save keeps its edits and drafts, except the row that save just
+   * stored, which takes the server's; null keeps every such row.
+   */
   const applyLoadedRows = useCallback(
-    (results: WorklistResponse | undefined, savedRowKey?: string) => {
+    (results: WorklistResponse | undefined, savedRowKey?: string | null) => {
       const keepUnsaved = savedRowKey !== undefined;
       // A worklist that failed to load and a worklist with nothing in it look
       // the same once the rows are empty, and the page said nothing either
@@ -715,7 +723,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     (
       labNumberOverride?: string,
       patientOverride?: PatientRecord | null,
-      savedRowKey?: string,
+      savedRowKey?: string | null,
     ) => {
       setLoading(true);
       const params = new URLSearchParams();
@@ -1195,6 +1203,28 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     [markRowDirty],
   );
 
+  /**
+   * OGC-1684: a phrase code typed in a row's note or interpretation before the
+   * phrases loaded waits for them; the row's Save and Save all wait with it,
+   * so a save never sends the code instead of the phrase.
+   */
+  const handlePhrasePendingChange = useCallback(
+    (key: string, field: string, pending: boolean) => {
+      const id = `${key}|${field}`;
+      setPhrasesPending((current) => {
+        if (Boolean(current[id]) === pending) return current;
+        const next = { ...current };
+        if (pending) {
+          next[id] = true;
+        } else {
+          delete next[id];
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
   // FR-E3: the disposition chosen alongside an NCE applies once the NCE is
   // filed. Cancel/Retest call their shipped endpoints; Reject arms the legacy
   // rejection on the row so the e-signature Save applies it (FR-A4). The rows
@@ -1328,6 +1358,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       response: SaveResponse | undefined,
       savedInterpretation?: string,
       quiet = false,
+      changedOnTheWay = false,
     ): SaveOutcome => {
       const key = worklistRowKey(target);
       if (response && response.status === 409 && response.waitingRun) {
@@ -1425,6 +1456,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         ...current,
         [key]: nextRowState(current[key] || "EDITING", {
           type: "SAVE_SUCCEEDED",
+          changedSince: changedOnTheWay,
         }),
       }));
       // the version token is per ANALYSIS — refresh it on every component row
@@ -1488,7 +1520,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             if (typeof response.rawResultValue === "string") {
               updated.rawResultValue = response.rawResultValue;
             }
-            if (typeof response.resultValue === "string") {
+            if (typeof response.resultValue === "string" && !changedOnTheWay) {
               updated.resultValue = response.resultValue;
             }
           }
@@ -1508,9 +1540,11 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         delete next[key];
         return next;
       });
-      setEditingAnalysisId((current) =>
-        current === target.analysisId ? null : current,
-      );
+      if (!changedOnTheWay) {
+        setEditingAnalysisId((current) =>
+          current === target.analysisId ? null : current,
+        );
+      }
       const triggered = [
         ...(response.reflex || []),
         ...(response.calculated || []),
@@ -1538,12 +1572,43 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       // so the rows are re-read when — and only when — some were generated,
       // keeping every other row's unsaved edit rather than discarding it.
       if (triggered.length) {
-        loadWorklist(undefined, undefined, key);
+        loadWorklist(undefined, undefined, changedOnTheWay ? null : key);
       }
       return outcome;
     },
     [addNotification, intl, setNotificationVisible, loadWorklist],
   );
+
+  const latestRow = (key: string) =>
+    rowsRef.current.find((candidate) => worklistRowKey(candidate) === key);
+
+  const stillUnsaved = (key: string) =>
+    showSave(rowStatesRef.current[key] || "EMPTY");
+
+  /**
+   * A row and its drafts as they stand, leaving out what a save of another
+   * part of the same analysis updates (its version, status, notes and
+   * referral), so only the user's own edits count as a change.
+   */
+  const editsOf = (key: string, row: WorklistRow) => {
+    const {
+      analysisLastupdated: _version,
+      analysisStatusId: _status,
+      analysisNotes: _notes,
+      referredOut: _referred,
+      ...edited
+    } = row;
+    const drafts = draftsRef.current;
+    return JSON.stringify([
+      edited,
+      drafts.noteDrafts[key] ?? null,
+      drafts.dilutionDrafts[key] ?? null,
+      drafts.referralDrafts[key] ?? null,
+      drafts.referenceLabReportDates[key] ?? null,
+      drafts.rejectDrafts[key] ?? null,
+      drafts.interpretationDrafts[key] ?? null,
+    ]);
+  };
 
   /**
    * A referral the user opened rides the save only when it names the reference
@@ -1608,6 +1673,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         return;
       }
       const sent = draftsRef.current;
+      const sentEdits = editsOf(key, row);
       // R2 (FR-J1/J2): the dual-axis note — visibility chosen, context auto-set
       // from the edit-state machine (Modification when editing a saved result)
       const noteDraft = sent.noteDrafts[key];
@@ -1725,45 +1791,17 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             });
             return;
           }
+          const current = latestRow(key);
+          const changedOnTheWay =
+            current !== undefined && editsOf(key, current) !== sentEdits;
           const outcome = handleSaveResponse(
             row,
             response,
             interpretation,
             Boolean(onOutcome),
+            changedOnTheWay,
           );
           if (!requestFailed(response)) {
-            setNoteDrafts((current) => {
-              const next = { ...current };
-              delete next[key];
-              return next;
-            });
-            setDilutionDrafts((current) => {
-              const next = { ...current };
-              delete next[key];
-              return next;
-            });
-            setReferralDrafts((current) => {
-              const next = { ...current };
-              delete next[key];
-              return next;
-            });
-            // The referral now holds the date, so the row must not carry it
-            // into its next save the way a draft would.
-            setReferenceLabReportDates((current) => {
-              const next = { ...current };
-              delete next[key];
-              return next;
-            });
-            setRejectDrafts((current) => {
-              const next = { ...current };
-              delete next[key];
-              return next;
-            });
-            setInterpretationDrafts((current) => {
-              const next = { ...current };
-              delete next[key];
-              return next;
-            });
             // #3530: reconcile fallback reagent entries after result save succeeds
             const pendingReagents = reagentDrafts[key];
             if (pendingReagents && !reject?.rejectReasonId) {
@@ -1996,16 +2034,17 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
           reject(new Error(refusal));
           return;
         }
-        const key = worklistRowKey(row);
         const reagentError = reagentValidationErrors[key];
         if (reagentError) {
-          addNotification({
-            title: intl.formatMessage({ id: "notification.title" }),
-            message: reagentError,
-            kind: NotificationKinds.error,
-          });
-          setNotificationVisible(true);
-          reject();
+          if (!quiet) {
+            addNotification({
+              title: intl.formatMessage({ id: "notification.title" }),
+              message: reagentError,
+              kind: NotificationKinds.error,
+            });
+            setNotificationVisible(true);
+          }
+          reject(new Error(reagentError));
           return;
         }
         const alerts = owedAlerts(row).filter(
@@ -2061,37 +2100,6 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     },
     [acknowledgedFor, saveRow],
   );
-
-  const latestRow = (key: string) =>
-    rowsRef.current.find((candidate) => worklistRowKey(candidate) === key);
-
-  const stillUnsaved = (key: string) =>
-    showSave(rowStatesRef.current[key] || "EMPTY");
-
-  /**
-   * A row and its drafts as they stand, leaving out what a save of another
-   * part of the same analysis updates (its version, status, notes and
-   * referral), so only the user's own edits count as a change.
-   */
-  const editsOf = (key: string, row: WorklistRow) => {
-    const {
-      analysisLastupdated: _version,
-      analysisStatusId: _status,
-      analysisNotes: _notes,
-      referredOut: _referred,
-      ...edited
-    } = row;
-    const drafts = draftsRef.current;
-    return JSON.stringify([
-      edited,
-      drafts.noteDrafts[key] ?? null,
-      drafts.dilutionDrafts[key] ?? null,
-      drafts.referralDrafts[key] ?? null,
-      drafts.referenceLabReportDates[key] ?? null,
-      drafts.rejectDrafts[key] ?? null,
-      drafts.interpretationDrafts[key] ?? null,
-    ]);
-  };
 
   /**
    * Ends a Save all run: each row it left unsaved shows why, and one summary
@@ -2668,7 +2676,11 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             <ESignatureBatchButton
               data-testid="save-all"
               size="md"
-              disabled={!unsavedRows.length || savingAll}
+              disabled={
+                !unsavedRows.length ||
+                savingAll ||
+                Object.keys(phrasesPending).length > 0
+              }
               context={saveAllLabel}
               prepare={prepareSaveAll}
               onSign={saveAll}
@@ -2733,6 +2745,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                 {pagedRows.map((row) => {
                   const key = worklistRowKey(row);
                   const state = rowStates[key] || "EMPTY";
+                  const phrasePending = Object.keys(phrasesPending).some((id) =>
+                    id.startsWith(`${key}|`),
+                  );
                   const stale = staleInfo[key];
                   const reviewer = presence[row.analysisId];
                   const isExpanded = expandedRowKey === key;
@@ -2955,6 +2970,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               results={[signedResult(row, state)]}
                               onBeforeSign={() => beforeSign(row)}
                               onSign={(signature) => handleSave(row, signature)}
+                              disabled={phrasePending}
                               size="sm"
                             >
                               <FormattedMessage
@@ -3060,6 +3076,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                                   reasonId,
                                 )
                               }
+                              onPhrasePendingChange={(field, pending) =>
+                                handlePhrasePendingChange(key, field, pending)
+                              }
                               onRowHoldChange={(waitingRun) =>
                                 handleRowHoldChange(row, waitingRun)
                               }
@@ -3122,6 +3141,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                                       onSign={(signature) =>
                                         handleSave(row, signature)
                                       }
+                                      disabled={phrasePending}
                                       size="sm"
                                     >
                                       <FormattedMessage
