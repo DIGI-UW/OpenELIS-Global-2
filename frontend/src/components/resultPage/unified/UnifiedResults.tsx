@@ -15,6 +15,7 @@ import {
   DatePickerInput,
   Grid,
   Heading,
+  Link,
   Loading,
   Pagination,
   Search,
@@ -60,6 +61,8 @@ import {
 import ESignatureButton, {
   SignatureMeaning,
 } from "../../esignature/ESignatureButton";
+import ESignatureBatchButton from "../../esignature/ESignatureBatchButton";
+import { useHistory } from "react-router-dom";
 import PolymorphicResultCell, {
   ResultCellRow,
   worklistRowKey,
@@ -98,6 +101,7 @@ import Avatar from "./Avatar";
 // @ts-ignore
 import PageBreadCrumb from "../../common/PageBreadCrumb";
 import EQABadge from "../../eqa/EQABadge";
+import { getMicrobiologyCaseUrl } from "../../microbiology/MicrobiologyRoutes";
 import NoPatientTag from "../../common/NoPatientTag";
 import config from "../../../config.json";
 import SearchPatientForm from "../../patient/SearchPatientForm";
@@ -122,6 +126,33 @@ const replaceResultsUrl = (urlState: URLSearchParams) => {
 const patientDisplayName = (patient: PatientRecord) =>
   [patient.firstName, patient.lastName].filter(Boolean).join(" ") +
   (patient.subjectNumber ? ` (${patient.subjectNumber})` : "");
+
+/**
+ * Drops a row's draft once its save has stored it, unless the draft was
+ * changed while the save was on its way: that change is not saved yet.
+ */
+const withoutSent =
+  <T,>(key: string, sent: T | undefined) =>
+  (current: Record<string, T>) => {
+    if (!(key in current) || current[key] !== sent) {
+      return current;
+    }
+    const next = { ...current };
+    delete next[key];
+    return next;
+  };
+
+/**
+ * A row's place in a signing ceremony: its analysis, the meaning its save
+ * carries, and how the ceremony lists it.
+ */
+const signedResult = (row: WorklistRow, state: RowEditState) => ({
+  analysisId: Number(row.analysisId),
+  meaning: isModifyingSavedResult(state)
+    ? SignatureMeaning.MODIFIED
+    : SignatureMeaning.AUTHORED,
+  label: `${row.accessionNumber || ""} - ${row.testName || ""}`,
+});
 
 /**
  * OGC-1020 (R1 of OGC-811) — the /Results worklist, the one results-entry
@@ -164,6 +195,7 @@ interface WorklistRow extends ResultCellRow, PanelRow {
   nonconforming?: boolean;
   /** OGC-1200 FR-D3: the run this pending test's analyzer value waits in. */
   waitingRun?: WaitingRun | null;
+  microbiologyCaseId?: string | null;
   [key: string]: unknown;
 }
 
@@ -208,6 +240,30 @@ interface SaveResponse {
    * of it shows the referral and none offers to refer it again (OGC-1750)
    */
   referredOut?: boolean;
+}
+
+/**
+ * How one row's save ended, for Save all: saved, or not saved with the reason
+ * shown on the row (none when the row already shows its own, as a lost race
+ * does).
+ */
+interface SaveOutcome {
+  ok: boolean;
+  message?: string;
+  triggered?: string[];
+}
+
+/** A row Save all has checked and will save under the signature at its place. */
+interface SaveAllRow {
+  key: string;
+  row: WorklistRow;
+  /** The row and its drafts as the user confirmed them for Save all. */
+  confirmed: string;
+}
+
+/** What a signing ceremony gives one result: the grant its save presents. */
+interface SigningGrant {
+  signingGrant?: string;
 }
 
 /**
@@ -392,14 +448,25 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     alerts: ResultAlert[];
     phase: "entry" | "beforeSign" | "refusal";
     customCriticalMessage?: string;
-    signatureId?: number | null;
+    signingGrant?: string | null;
   } | null>(null);
+  const resultAlertRef = useRef(resultAlert);
+  resultAlertRef.current = resultAlert;
+  const otherChangesRef = useRef<Set<string>>(new Set());
   const confirmedRef = useRef<
     Record<string, { value: string; kinds: string[] }>
   >({});
   const decisionRef = useRef<{
     resolve: () => void;
     reject: (reason: Error) => void;
+  } | null>(null);
+  const [saveAllIssues, setSaveAllIssues] = useState<Record<string, string>>(
+    {},
+  );
+  const [savingAll, setSavingAll] = useState(false);
+  const saveAllRef = useRef<{
+    rows: SaveAllRow[];
+    issues: Record<string, string>;
   } | null>(null);
   const [nceOpenKey, setNceOpenKey] = useState<string | null>(null);
   const [referralOrganizations, setReferralOrganizations] = useState<IdValue[]>(
@@ -436,6 +503,22 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const [reagentReloadVersions, setReagentReloadVersions] = useState<
     Record<string, number>
   >({});
+  const draftsRef = useRef({
+    noteDrafts,
+    dilutionDrafts,
+    referralDrafts,
+    referenceLabReportDates,
+    rejectDrafts,
+    interpretationDrafts,
+  });
+  draftsRef.current = {
+    noteDrafts,
+    dilutionDrafts,
+    referralDrafts,
+    referenceLabReportDates,
+    rejectDrafts,
+    interpretationDrafts,
+  };
   const [nceDisposition, setNceDisposition] = useState<NceDisposition>("NONE");
   const [nceRejectReasonId, setNceRejectReasonId] = useState<string>("");
 
@@ -563,6 +646,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             ),
           blocksEntry(row.waitingRun),
           Boolean(row.waitingRun?.held),
+          Boolean(row.microbiologyCaseId),
         );
         if (unsaved[worklistRowKey(row)]) {
           states[worklistRowKey(row)] =
@@ -581,6 +665,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       }
       setLoadedAnalyzers(loadedByKey);
       if (!keepUnsaved) {
+        otherChangesRef.current = new Set();
         setNoteDrafts({});
         setDilutionDrafts({});
         setReferralDrafts({});
@@ -591,6 +676,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
           entry && loaded.length ? worklistRowKey(loaded[0]) : null,
         );
         setStaleInfo({});
+        setSaveAllIssues({});
         setEditingAnalysisId(null);
       }
       setLoading(false);
@@ -688,6 +774,35 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     ],
   );
 
+  const unsavedRows = useMemo(
+    () =>
+      rows.filter((row) => showSave(rowStates[worklistRowKey(row)] || "EMPTY")),
+    [rows, rowStates],
+  );
+
+  /**
+   * Asks before a list the user asked for replaces results changed on this
+   * page and not yet saved, other than the row named by {@code reloading}
+   * (one the user is reloading on purpose). True when nothing would be lost,
+   * or when the user agrees to lose it.
+   */
+  const confirmReplacingChanges = (reloading?: string) => {
+    const lost = unsavedRows.filter(
+      (row) => worklistRowKey(row) !== reloading,
+    ).length;
+    return (
+      Boolean(runEntry) ||
+      !lost ||
+      window.confirm(
+        intl.formatMessage(
+          { id: "label.results.saveAll.replaceWarning" },
+          { count: lost },
+        ),
+      )
+    );
+  };
+  const [labUnitResets, setLabUnitResets] = useState(0);
+
   /** The patient form auto-selects any ?patientId= it finds on mount, so the parameter goes before the form opens. */
   const openPatientSearch = () => {
     const urlState = new URLSearchParams(window.location.search);
@@ -697,12 +812,18 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   };
 
   const selectPatient = (patient: PatientRecord) => {
+    if (!confirmReplacingChanges()) {
+      return;
+    }
     setSelectedPatient(patient);
     setShowPatientSearch(false);
     loadWorklist(undefined, patient);
   };
 
   const clearPatient = () => {
+    if (!confirmReplacingChanges()) {
+      return;
+    }
     setSelectedPatient(null);
     setShowPatientSearch(false);
     if (selectedLabUnit || searchText || collectionDate) {
@@ -820,6 +941,34 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   );
 
   const pagedRows = filteredRows;
+
+  const history = useHistory();
+  const leaveWarning =
+    !runEntry && unsavedRows.length > 0
+      ? intl.formatMessage(
+          { id: "label.results.saveAll.leaveWarning" },
+          { count: unsavedRows.length },
+        )
+      : "";
+  useEffect(() => {
+    if (!leaveWarning || embedded || !history) {
+      return undefined;
+    }
+    return history.block(leaveWarning);
+  }, [leaveWarning, embedded, history]);
+  useEffect(() => {
+    if (!leaveWarning) {
+      return undefined;
+    }
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = leaveWarning;
+      return leaveWarning;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [leaveWarning]);
+
   // OGC-1200 FR-B4: pending rows of one test can be picked and batched into a
   // run, on the worklist itself, never inside a run or an embedded entry. Picks
   // outlive a search or a page change, so rows found one lab number at a time
@@ -848,9 +997,29 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     });
   };
   const fullWidth = canBatch ? 12 : 11;
+  const [pagerResets, setPagerResets] = useState(0);
+  /**
+   * Another server page replaces the rows on screen, so it asks first like a
+   * new search; a page change the user takes back leaves the pager on the
+   * page still shown.
+   */
+  const requestPage = (pageNumber: number) => {
+    if (confirmReplacingChanges()) {
+      loadWorklistPage(pageNumber);
+    } else {
+      setPagerResets((count) => count + 1);
+    }
+  };
   const arrows = serverPageArrowsProps({
     paging,
-    onPageRequest: loadWorklistPage,
+    onPageRequest: requestPage,
+  });
+  const pager = serverPaginationProps({
+    paging,
+    rowsOnPage: filteredRows.length,
+    pageSize: serverPageSize,
+    onPageRequest: requestPage,
+    intl,
   });
 
   const visibleAnalysisIds = useMemo(
@@ -870,6 +1039,13 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       // update ONLY the edited row (keyed by analysisId + componentId), never
       // its sibling component rows
       const key = worklistRowKey(target);
+      const edited = { ...target, [field]: value };
+      const cleared =
+        !runEntryRef.current &&
+        !String(edited.resultValue ?? "").trim() &&
+        (!edited.multiSelectResultValues ||
+          edited.multiSelectResultValues === "{}") &&
+        !otherChangesRef.current.has(key);
       setRows((current) =>
         current.map((row) =>
           worklistRowKey(row) === key ? { ...row, [field]: value } : row,
@@ -878,7 +1054,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       setRowStates((current) => ({
         ...current,
         [key]: nextRowState(current[key] || "EMPTY", {
-          type: "VALUE_CHANGED",
+          type: cleared ? "VALUE_CLEARED" : "VALUE_CHANGED",
         }),
       }));
       // FR-O3: entering a fresh result counts as having the analysis "open
@@ -897,6 +1073,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       value: string,
     ) => {
       const key = worklistRowKey(target);
+      otherChangesRef.current.add(key);
       setRows((current) =>
         current.map((row) =>
           worklistRowKey(row) === key ? { ...row, [field]: value } : row,
@@ -917,6 +1094,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   // draft dirties the row so it goes through the same Save (e-signature)
   const markRowDirty = useCallback((target: WorklistRow) => {
     const key = worklistRowKey(target);
+    otherChangesRef.current.add(key);
     setRowStates((current) => ({
       ...current,
       [key]: nextRowState(current[key] || "EMPTY", { type: "VALUE_CHANGED" }),
@@ -927,6 +1105,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const handleReferralDraftChange = useCallback(
     (target: WorklistRow, draft: ReferralDraft | null) => {
       const key = worklistRowKey(target);
+      if (draft) {
+        otherChangesRef.current.add(key);
+      }
       setReferralDrafts((current) => {
         const next = { ...current };
         if (draft) {
@@ -962,6 +1143,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const handleReferenceLabReportDateChange = useCallback(
     (target: WorklistRow, value: string) => {
       const key = worklistRowKey(target);
+      if (value.trim()) {
+        otherChangesRef.current.add(key);
+      }
       setReferenceLabReportDates((current) => ({ ...current, [key]: value }));
       setRowStates((current) => ({
         ...current,
@@ -1013,7 +1197,8 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
 
   // FR-E3: the disposition chosen alongside an NCE applies once the NCE is
   // filed. Cancel/Retest call their shipped endpoints; Reject arms the legacy
-  // rejection on the row so the e-signature Save applies it (FR-A4).
+  // rejection on the row so the e-signature Save applies it (FR-A4). The rows
+  // reload once Cancel/Retest is applied, keeping every other row's unsaved edit.
   const handleNceApplyDisposition = useCallback(
     (target: WorklistRow, disposition: NceDisposition, reasonId: string) => {
       // the NCE itself is filed by this point (this runs on submit success);
@@ -1057,7 +1242,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             }),
           });
           setNotificationVisible(true);
-          loadWorklist();
+          loadWorklist(undefined, undefined, worklistRowKey(target));
           return;
         }
         postToOpenElisServerJsonResponse(
@@ -1128,6 +1313,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
               ),
             blocksEntry(waitingRun),
             Boolean(waitingRun?.held),
+            Boolean(row.microbiologyCaseId),
           );
         }
         return next;
@@ -1141,7 +1327,8 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       target: WorklistRow,
       response: SaveResponse | undefined,
       savedInterpretation?: string,
-    ) => {
+      quiet = false,
+    ): SaveOutcome => {
       const key = worklistRowKey(target);
       if (response && response.status === 409 && response.waitingRun) {
         // OGC-1200 FR-D3: an analyzer value reached a run after the worklist
@@ -1163,18 +1350,21 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
           }
           return next;
         });
-        addNotification({
-          title: intl.formatMessage({ id: "notification.title" }),
-          message:
-            serverMessage(response) ||
-            intl.formatMessage(
-              { id: "run.tag.waiting" },
-              { runId: waitingRun.label },
-            ),
-          kind: NotificationKinds.error,
-        });
-        setNotificationVisible(true);
-        return;
+        const waitingMessage =
+          serverMessage(response) ||
+          intl.formatMessage(
+            { id: "run.tag.waiting" },
+            { runId: waitingRun.label },
+          );
+        if (!quiet) {
+          addNotification({
+            title: intl.formatMessage({ id: "notification.title" }),
+            message: waitingMessage,
+            kind: NotificationKinds.error,
+          });
+          setNotificationVisible(true);
+        }
+        return { ok: false, message: waitingMessage };
       }
       if (
         response &&
@@ -1182,15 +1372,18 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         runEntryRef.current &&
         !response.analysisLastupdated
       ) {
-        addNotification({
-          title: intl.formatMessage({ id: "notification.title" }),
-          message:
-            serverMessage(response) ||
-            intl.formatMessage({ id: "run.entry.notInRun" }),
-          kind: NotificationKinds.error,
-        });
-        setNotificationVisible(true);
-        return;
+        const notInRunMessage =
+          serverMessage(response) ||
+          intl.formatMessage({ id: "run.entry.notInRun" });
+        if (!quiet) {
+          addNotification({
+            title: intl.formatMessage({ id: "notification.title" }),
+            message: notInRunMessage,
+            kind: NotificationKinds.error,
+          });
+          setNotificationVisible(true);
+        }
+        return { ok: false, message: notInRunMessage };
       }
       if (response && response.status === 409) {
         // FR-O2: the stale editor loses — nothing merged, refresh offered.
@@ -1207,23 +1400,26 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             type: "SAVE_REJECTED_STALE",
           }),
         }));
-        return;
+        return { ok: false };
       }
       if (!response || requestFailed(response)) {
-        addNotification({
-          title: intl.formatMessage({ id: "notification.title" }),
-          message:
-            serverMessage(response) ||
-            intl.formatMessage({
-              id:
-                !response || response.status === 0
-                  ? "error.results.save.noResponse"
-                  : "error.save.msg",
-            }),
-          kind: NotificationKinds.error,
-        });
-        setNotificationVisible(true);
-        return;
+        const failureMessage =
+          serverMessage(response) ||
+          intl.formatMessage({
+            id:
+              !response || response.status === 0
+                ? "error.results.save.noResponse"
+                : "error.save.msg",
+          });
+        if (!quiet) {
+          addNotification({
+            title: intl.formatMessage({ id: "notification.title" }),
+            message: failureMessage,
+            kind: NotificationKinds.error,
+          });
+          setNotificationVisible(true);
+        }
+        return { ok: false, message: failureMessage };
       }
       setRowStates((current) => ({
         ...current,
@@ -1304,6 +1500,14 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         delete next[key];
         return next;
       });
+      setSaveAllIssues((current) => {
+        if (!(key in current)) {
+          return current;
+        }
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
       setEditingAnalysisId((current) =>
         current === target.analysisId ? null : current,
       );
@@ -1311,6 +1515,10 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         ...(response.reflex || []),
         ...(response.calculated || []),
       ];
+      const outcome: SaveOutcome = { ok: true, triggered };
+      if (quiet) {
+        return outcome;
+      }
       addNotification({
         title: intl.formatMessage({ id: "notification.title" }),
         message:
@@ -1332,8 +1540,25 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       if (triggered.length) {
         loadWorklist(undefined, undefined, key);
       }
+      return outcome;
     },
     [addNotification, intl, setNotificationVisible, loadWorklist],
+  );
+
+  /**
+   * A referral the user opened rides the save only when it names the reference
+   * laboratory and the reason. One missing either is refused rather than
+   * dropped, so a save never reads as having referred a test it did not: this
+   * returns the refusal, or "" when the row has no incomplete referral.
+   */
+  const incompleteReferral = useCallback(
+    (key: string) => {
+      const draft = draftsRef.current.referralDrafts[key];
+      return draft && (!draft.referredInstituteId || !draft.referralReasonId)
+        ? intl.formatMessage({ id: "label.results.referral.incomplete" })
+        : "";
+    },
+    [intl],
   );
 
   const saveRow = useCallback(
@@ -1343,7 +1568,8 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
         critical: false,
         invalid: false,
       },
-      signatureId: number | null = null,
+      signingGrant: string | null = null,
+      onOutcome?: (outcome: SaveOutcome) => void,
     ) => {
       // FR-O1: the payload names and carries exactly this analysis — never
       // the page. Untouched rows cannot be re-submitted or defaulted.
@@ -1367,28 +1593,24 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       // as boolean — same normalization the legacy page applies before POST
       item.reportable = item.reportable !== "N";
       const key = worklistRowKey(row);
-      // A referral the user opened rides the save only when complete; one
-      // missing its laboratory or reason is refused rather than dropped, so a
-      // save never reads as having referred a test it did not.
-      const pendingReferral = referralDrafts[key];
-      if (
-        pendingReferral &&
-        (!pendingReferral.referredInstituteId ||
-          !pendingReferral.referralReasonId)
-      ) {
+      const incomplete = incompleteReferral(key);
+      if (incomplete) {
+        if (onOutcome) {
+          onOutcome({ ok: false, message: incomplete });
+          return;
+        }
         addNotification({
           title: intl.formatMessage({ id: "notification.title" }),
-          message: intl.formatMessage({
-            id: "label.results.referral.incomplete",
-          }),
+          message: incomplete,
           kind: NotificationKinds.error,
         });
         setNotificationVisible(true);
         return;
       }
+      const sent = draftsRef.current;
       // R2 (FR-J1/J2): the dual-axis note — visibility chosen, context auto-set
       // from the edit-state machine (Modification when editing a saved result)
-      const noteDraft = noteDrafts[key];
+      const noteDraft = sent.noteDrafts[key];
       if (noteDraft && noteDraft.text.trim()) {
         item.note = noteDraft.text.trim();
         item.noteVisibility = noteDraft.visibility;
@@ -1398,7 +1620,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       }
       // R2 (FR-D5): dilution provenance — the reported value is already in
       // resultValue; factor + measured value ride along for the audit note
-      const dilution = dilutionDrafts[key];
+      const dilution = sent.dilutionDrafts[key];
       if (dilution && dilution.factor.trim()) {
         item.dilutionFactor = dilution.factor.trim();
         item.measuredValue = dilution.measuredValue.trim();
@@ -1406,7 +1628,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       // R4 (FR-F2/F3): the referral rides the row's save — legacy
       // handleReferrals path; the referred test is this row's own test (no
       // test-to-perform field per FRS)
-      const referral = referralDrafts[key];
+      const referral = sent.referralDrafts[key];
       if (
         referral &&
         referral.referredInstituteId &&
@@ -1423,7 +1645,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       }
       // A result typed in for a test already at a reference laboratory: carry
       // that laboratory's own report date so the referral records it.
-      const reportedOn = referenceLabReportDates[key];
+      const reportedOn = sent.referenceLabReportDates[key];
       if (row.referredOut && reportedOn && reportedOn.trim()) {
         item.referralItem = {
           ...(item.referralItem || {}),
@@ -1432,14 +1654,14 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       }
       // R4 (FR-E3): reject disposition — legacy shadowRejected mechanics
       // (clears the value, writes the rejection-reason note, TechnicalRejected)
-      const reject = rejectDrafts[key];
+      const reject = sent.rejectDrafts[key];
       if (reject && reject.rejectReasonId) {
         item.rejected = true;
         item.shadowRejected = true;
         item.rejectReasonId = reject.rejectReasonId;
       }
       // R7 (FR-G1): interpretation rides the save as a report-visible note
-      const interpretation = interpretationDrafts[key];
+      const interpretation = sent.interpretationDrafts[key];
       if (interpretation && interpretation.trim()) {
         item.interpretation = interpretation.trim();
       }
@@ -1448,8 +1670,8 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       if (entry?.runRowId) {
         payload.runRowId = entry.runRowId;
       }
-      if (signatureId != null) {
-        payload.signatureId = signatureId;
+      if (signingGrant) {
+        payload.signingGrant = signingGrant;
       }
       postToOpenElisServerJsonResponse(
         `/rest/results-entry/analysis/${row.analysisId}/result`,
@@ -1459,6 +1681,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
           if (!mountedRef.current) {
             if (!refusal && !requestFailed(response)) {
               entry?.onAccepted?.();
+              onOutcome?.({ ok: true });
               return;
             }
             addNotification({
@@ -1479,20 +1702,35 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
               kind: NotificationKinds.error,
             });
             setNotificationVisible(true);
+            onOutcome?.({ ok: false });
             return;
           }
           if (refusal) {
+            if (onOutcome) {
+              onOutcome({
+                ok: false,
+                message: intl.formatMessage({
+                  id: "label.results.saveAll.alertOwed",
+                }),
+              });
+              return;
+            }
             setResultAlert({
               key,
               row,
               alerts: refusal.alerts,
               phase: "refusal",
               customCriticalMessage: refusal.customCriticalMessage,
-              signatureId,
+              signingGrant,
             });
             return;
           }
-          handleSaveResponse(row, response, interpretation);
+          const outcome = handleSaveResponse(
+            row,
+            response,
+            interpretation,
+            Boolean(onOutcome),
+          );
           if (!requestFailed(response)) {
             setNoteDrafts((current) => {
               const next = { ...current };
@@ -1635,8 +1873,22 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                 [key]: (current[key] || 0) + 1,
               }));
             }
+            // Only what this save sent is cleared: a draft changed while it was
+            // on its way is not saved yet, so it stays. The referral now holds
+            // the report date, so the row must not carry it into its next save.
+            setNoteDrafts(withoutSent(key, sent.noteDrafts[key]));
+            setDilutionDrafts(withoutSent(key, sent.dilutionDrafts[key]));
+            setReferralDrafts(withoutSent(key, sent.referralDrafts[key]));
+            setReferenceLabReportDates(
+              withoutSent(key, sent.referenceLabReportDates[key]),
+            );
+            setRejectDrafts(withoutSent(key, sent.rejectDrafts[key]));
+            setInterpretationDrafts(
+              withoutSent(key, sent.interpretationDrafts[key]),
+            );
             entry?.onAccepted?.();
           }
+          onOutcome?.(outcome);
         },
       );
     },
@@ -1650,6 +1902,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       interpretationDrafts,
       reagentDrafts,
       reagentHadSavedUsage,
+      incompleteReferral,
       rowStates,
       addNotification,
       setNotificationVisible,
@@ -1712,26 +1965,35 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     [owedAlerts],
   );
 
-  // OGC-1417: a critical value is acknowledged, and a value outside the valid
-  // range confirmed, before the save is signed: the pop-up comes first and the
-  // signature only once the user has answered it.
+  /**
+   * The checks a row's save makes before anything is signed for it. A row its
+   * save would refuse (an EQA result with no analyst, an incomplete referral)
+   * is refused here, so no signature is recorded for a save that cannot
+   * happen. Then (OGC-1417) a critical value is acknowledged, and a value
+   * outside the valid range confirmed: the pop-up comes first and the
+   * signature only once the user has answered it. Quiet refusals leave the
+   * message to the caller (Save all shows it on the row).
+   */
   const beforeSign = useCallback(
-    (row: WorklistRow) =>
+    (row: WorklistRow, quiet = false) =>
       new Promise<void>((resolve, reject) => {
-        if (
+        const key = worklistRowKey(row);
+        const refusal =
           row.eqaPerAnalyst &&
           !row.eqaAnalystId &&
           (row.resultValue || row.multiSelectResultValues)
-        ) {
-          addNotification({
-            title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({
-              id: "eqa.result.analystRequired",
-            }),
-            kind: NotificationKinds.error,
-          });
-          setNotificationVisible(true);
-          reject();
+            ? intl.formatMessage({ id: "eqa.result.analystRequired" })
+            : incompleteReferral(key);
+        if (refusal) {
+          if (!quiet) {
+            addNotification({
+              title: intl.formatMessage({ id: "notification.title" }),
+              message: refusal,
+              kind: NotificationKinds.error,
+            });
+            setNotificationVisible(true);
+          }
+          reject(new Error(refusal));
           return;
         }
         const key = worklistRowKey(row);
@@ -1765,6 +2027,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     [
       owedAlerts,
       reagentValidationErrors,
+      incompleteReferral,
       configurationProperties,
       addNotification,
       intl,
@@ -1772,27 +2035,211 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     ],
   );
 
-  /**
-   * The row's save, given under the signature just signed for it (null with
-   * electronic signatures off): the server records the signature against the
-   * result only if this save commits (OGC-1754).
-   */
-  const handleSave = useCallback(
-    (row: WorklistRow, signature?: { signatureId?: number } | null) => {
+  const acknowledgedFor = useCallback(
+    (row: WorklistRow) => {
       const key = worklistRowKey(row);
       const confirmed = owedAlerts(row).filter((alert) =>
         isConfirmed(key, alert),
       );
-      saveRow(
-        row,
-        {
-          critical: confirmed.some((alert) => alert.kind === "CRITICAL"),
-          invalid: confirmed.some((alert) => alert.kind === "INVALID"),
-        },
-        signature?.signatureId ?? null,
-      );
+      return {
+        critical: confirmed.some((alert) => alert.kind === "CRITICAL"),
+        invalid: confirmed.some((alert) => alert.kind === "INVALID"),
+      };
     },
-    [owedAlerts, saveRow],
+    [owedAlerts],
+  );
+
+  /**
+   * The row's own Save, with the grant its ceremony gave it (none with
+   * electronic signatures off): the server records the row's signature with
+   * this save, and only if the save commits.
+   */
+  const handleSave = useCallback(
+    (row: WorklistRow, signed?: SigningGrant[] | object | null) => {
+      const grant = Array.isArray(signed) ? signed[0]?.signingGrant : null;
+      saveRow(row, acknowledgedFor(row), grant ?? null);
+    },
+    [acknowledgedFor, saveRow],
+  );
+
+  const latestRow = (key: string) =>
+    rowsRef.current.find((candidate) => worklistRowKey(candidate) === key);
+
+  const stillUnsaved = (key: string) =>
+    showSave(rowStatesRef.current[key] || "EMPTY");
+
+  /**
+   * A row and its drafts as they stand, leaving out what a save of another
+   * part of the same analysis updates (its version, status, notes and
+   * referral), so only the user's own edits count as a change.
+   */
+  const editsOf = (key: string, row: WorklistRow) => {
+    const {
+      analysisLastupdated: _version,
+      analysisStatusId: _status,
+      analysisNotes: _notes,
+      referredOut: _referred,
+      ...edited
+    } = row;
+    const drafts = draftsRef.current;
+    return JSON.stringify([
+      edited,
+      drafts.noteDrafts[key] ?? null,
+      drafts.dilutionDrafts[key] ?? null,
+      drafts.referralDrafts[key] ?? null,
+      drafts.referenceLabReportDates[key] ?? null,
+      drafts.rejectDrafts[key] ?? null,
+      drafts.interpretationDrafts[key] ?? null,
+    ]);
+  };
+
+  /**
+   * Ends a Save all run: each row it left unsaved shows why, and one summary
+   * says how many saved and how many need attention.
+   */
+  const finishSaveAll = (
+    saved: number,
+    attention: number,
+    issues: Record<string, string>,
+    triggered: string[],
+  ) => {
+    if (mountedRef.current) {
+      setSaveAllIssues(issues);
+      setSavingAll(false);
+    }
+    addNotification({
+      title: intl.formatMessage({ id: "notification.title" }),
+      message:
+        intl.formatMessage(
+          { id: "label.results.saveAll.summary" },
+          { saved, attention },
+        ) +
+        (triggered.length
+          ? " " +
+            intl.formatMessage({ id: "label.results.reflexTriggered" }) +
+            " " +
+            triggered.join(", ")
+          : ""),
+      kind: attention ? NotificationKinds.warning : NotificationKinds.success,
+    });
+    setNotificationVisible(true);
+  };
+
+  /**
+   * Save all, first step: puts every changed row through the checks its own
+   * Save makes before signing, one row at a time, and returns the rows that
+   * passed for the signature ceremony, each with the meaning its own Save
+   * would sign.
+   */
+  const prepareSaveAll = async () => {
+    setSavingAll(true);
+    setSaveAllIssues({});
+    const issues: Record<string, string> = {};
+    const checked: SaveAllRow[] = [];
+    for (const listed of unsavedRows) {
+      const key = worklistRowKey(listed);
+      const row = latestRow(key);
+      if (!row || !stillUnsaved(key)) {
+        continue;
+      }
+      try {
+        await beforeSign(row, true);
+        const confirmed = latestRow(key) || row;
+        checked.push({
+          key,
+          row: confirmed,
+          confirmed: editsOf(key, confirmed),
+        });
+      } catch (reason) {
+        issues[key] =
+          reason instanceof Error &&
+          reason.message &&
+          reason.message !== "corrected"
+            ? reason.message
+            : intl.formatMessage({ id: "label.results.saveAll.corrected" });
+      }
+    }
+    if (!checked.length) {
+      finishSaveAll(0, Object.keys(issues).length, issues, []);
+      return [];
+    }
+    saveAllRef.current = { rows: checked, issues };
+    return checked.map(({ key, row }) =>
+      signedResult(row, rowStatesRef.current[key] || "EMPTY"),
+    );
+  };
+
+  /**
+   * Save all, second step: saves the checked rows one after another, each
+   * with its own signing grant (none with electronic signatures off). Each row
+   * is read as it stands after the saves before it, so a second part of an
+   * analysis carries the version the first part's save returned. A row
+   * changed since the user confirmed Save all is not saved under that
+   * confirmation; it keeps its change and, like every row the run cannot
+   * save, says why. Rows not sent because the page was left count as needing
+   * attention.
+   */
+  const saveAll = async (grants: SigningGrant[] | null) => {
+    const batch = saveAllRef.current;
+    saveAllRef.current = null;
+    if (!batch) {
+      setSavingAll(false);
+      return;
+    }
+    const issues = { ...batch.issues };
+    let attention = Object.keys(issues).length;
+    let saved = 0;
+    let lastSavedKey: string | undefined;
+    const triggered: string[] = [];
+    for (let index = 0; index < batch.rows.length; index++) {
+      const { key, confirmed } = batch.rows[index];
+      if (!mountedRef.current) {
+        attention += batch.rows.length - index;
+        break;
+      }
+      const row = latestRow(key);
+      if (!row || !stillUnsaved(key) || editsOf(key, row) !== confirmed) {
+        issues[key] = intl.formatMessage({
+          id: "label.results.saveAll.changed",
+        });
+        attention++;
+        continue;
+      }
+      const outcome = await new Promise<SaveOutcome>((resolve) =>
+        saveRow(
+          row,
+          acknowledgedFor(row),
+          grants?.[index]?.signingGrant ?? null,
+          resolve,
+        ),
+      );
+      if (outcome.ok) {
+        saved++;
+        lastSavedKey = key;
+        triggered.push(...(outcome.triggered || []));
+      } else {
+        attention++;
+        if (outcome.message) {
+          issues[key] = outcome.message;
+        }
+      }
+    }
+    finishSaveAll(saved, attention, issues, triggered);
+    if (triggered.length && mountedRef.current) {
+      loadWorklist(undefined, undefined, lastSavedKey);
+    }
+  };
+
+  const cancelSaveAll = () => {
+    const batch = saveAllRef.current;
+    saveAllRef.current = null;
+    setSaveAllIssues(batch?.issues || {});
+    setSavingAll(false);
+  };
+
+  const saveAllLabel = intl.formatMessage(
+    { id: runEntry ? "label.results.acceptAll" : "label.results.saveAll" },
+    { count: unsavedRows.length },
   );
 
   const confirmResultAlert = () => {
@@ -1815,7 +2262,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
           critical: alerts.some((alert) => alert.kind === "CRITICAL"),
           invalid: alerts.some((alert) => alert.kind === "INVALID"),
         },
-        resultAlert.signatureId ?? null,
+        resultAlert.signingGrant ?? null,
       );
     }
   };
@@ -1828,7 +2275,11 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     setResultAlert(null);
     decisionRef.current?.reject(new Error("corrected"));
     decisionRef.current = null;
-    window.setTimeout(() => document.getElementById(inputId)?.focus(), 0);
+    window.setTimeout(() => {
+      if (!resultAlertRef.current) {
+        document.getElementById(inputId)?.focus();
+      }
+    }, 0);
   };
 
   // Gallery parity: accession leads (mono accent), identity as a sub-line, a
@@ -1958,7 +2409,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                   setSearchText(e.target.value)
                 }
                 onKeyDown={(e: React.KeyboardEvent) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" && confirmReplacingChanges()) {
                     loadWorklist();
                   }
                 }}
@@ -1976,7 +2427,14 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                 options={labUnits}
                 value={selectedLabUnit}
                 disabled={Boolean(selectedPatient)}
-                onChange={(id: string) => setSelectedLabUnit(id)}
+                key={`lab-unit-${labUnitResets}`}
+                onChange={(id: string) => {
+                  if (confirmReplacingChanges()) {
+                    setSelectedLabUnit(id);
+                  } else {
+                    setLabUnitResets((count) => count + 1);
+                  }
+                }}
               />
             </Column>
             <Column
@@ -2044,7 +2502,11 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
               <div className="cds--label">&nbsp;</div>
               <Button
                 size="md"
-                onClick={() => loadWorklist()}
+                onClick={() => {
+                  if (confirmReplacingChanges()) {
+                    loadWorklist();
+                  }
+                }}
                 disabled={loading}
               >
                 <FormattedMessage id="label.results.load" />
@@ -2202,6 +2664,19 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
               onOpenRun={onOpenRun}
             />
           )}
+          <div className="unifiedSaveAllBar">
+            <ESignatureBatchButton
+              data-testid="save-all"
+              size="md"
+              disabled={!unsavedRows.length || savingAll}
+              context={saveAllLabel}
+              prepare={prepareSaveAll}
+              onSign={saveAll}
+              onCancel={cancelSaveAll}
+            >
+              {saveAllLabel}
+            </ESignatureBatchButton>
+          </div>
           <TableContainer>
             {/* The expanded panel renders a second table (History) inside this
                 one, so naming the outer table is what tells a screen-reader
@@ -2333,6 +2808,16 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                             <Tag type="cyan" size="sm">
                               <FormattedMessage id="label.results.referredOut" />
                             </Tag>
+                          )}
+                          {row.microbiologyCaseId && (
+                            <Link
+                              size="sm"
+                              href={getMicrobiologyCaseUrl(
+                                row.microbiologyCaseId,
+                              )}
+                            >
+                              <FormattedMessage id="label.results.resultedInMicrobiologyCase" />
+                            </Link>
                           )}
                           {row.waitingRun &&
                             (state === "WAITING" ||
@@ -2467,6 +2952,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               })} ${row.accessionNumber} - ${row.testName}`}
                               recordType="RESULT"
                               recordId={row.analysisId}
+                              results={[signedResult(row, state)]}
                               onBeforeSign={() => beforeSign(row)}
                               onSign={(signature) => handleSave(row, signature)}
                               size="sm"
@@ -2631,6 +3117,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                                       })} ${row.accessionNumber} - ${row.testName}`}
                                       recordType="RESULT"
                                       recordId={row.analysisId}
+                                      results={[signedResult(row, state)]}
                                       onBeforeSign={() => beforeSign(row)}
                                       onSign={(signature) =>
                                         handleSave(row, signature)
@@ -2679,7 +3166,11 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               actionButtonLabel={intl.formatMessage({
                                 id: "label.results.refresh",
                               })}
-                              onActionButtonClick={() => loadWorklist()}
+                              onActionButtonClick={() => {
+                                if (confirmReplacingChanges(key)) {
+                                  loadWorklist();
+                                }
+                              }}
                               onClose={() => {
                                 setStaleInfo((current) => {
                                   const next = { ...current };
@@ -2695,6 +3186,26 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                           </TableCell>
                         </TableRow>
                       )}
+                      {saveAllIssues[key] && (
+                        <TableRow>
+                          <TableCell colSpan={fullWidth}>
+                            <InlineNotification
+                              kind="warning"
+                              lowContrast
+                              data-testid={`save-all-issue-${key}`}
+                              title={saveAllIssues[key]}
+                              onClose={() => {
+                                setSaveAllIssues((current) => {
+                                  const next = { ...current };
+                                  delete next[key];
+                                  return next;
+                                });
+                                return true;
+                              }}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      )}
                     </React.Fragment>
                   );
                 })}
@@ -2702,15 +3213,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             </Table>
           </TableContainer>
           {!runEntry && (
-            <Pagination
-              {...serverPaginationProps({
-                paging,
-                rowsOnPage: filteredRows.length,
-                pageSize: serverPageSize,
-                onPageRequest: loadWorklistPage,
-                intl,
-              })}
-            />
+            <Pagination {...pager} key={`${pager.key}-${pagerResets}`} />
           )}
         </Column>
       </Grid>

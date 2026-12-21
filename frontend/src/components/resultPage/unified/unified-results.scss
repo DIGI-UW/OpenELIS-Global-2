@@ -791,6 +791,15 @@
   cursor: pointer;
 }
 
+// Save all sits above the worklist, at its right edge.
+.unifiedResultsPage .unifiedSaveAllBar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin: 1rem 0 0.5rem;
+}
+
 .unifiedContextSampleKind {
   display: inline-flex;
   align-items: center;

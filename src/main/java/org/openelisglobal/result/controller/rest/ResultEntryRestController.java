@@ -435,6 +435,19 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                     .body(acknowledgementService.refusalBody(owed));
         }
 
+        IResultUpdate signedEntry;
+        try {
+            signedEntry = StringUtils.isNotBlank(form.getSigningGrant())
+                    ? electronicSignatureService.grantedResultRecorder(form.getSigningGrant(), getSysUserId(request),
+                            analysisId)
+                    : electronicSignatureService.enteredResultRecorder(form.getSignatureId(), getSysUserId(request),
+                            analysisId);
+        } catch (IllegalArgumentException e) {
+            LogEvent.logWarn(getClass().getSimpleName(), "saveSingleAnalysisResult", e.getMessage());
+            body.put("error", MessageUtil.getMessage("esig.grant.unusable"));
+            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
+        }
+
         ResultUtil.createResultsFromItems(dataSet, supportReferrals, alwaysValidate, useTechnicianName, statusRuleSet,
                 request);
         ResultUtil.createAnalysisOnlyUpdates(dataSet, request);
@@ -458,8 +471,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                         : ResultEntryAcknowledgement.SOURCE_RESULTS_ENTRY,
                 getSysUserId(request)));
         runValue.ifPresent(staged -> updaters.add(leavesStaging(staged, getSysUserId(request))));
-        updaters.add(electronicSignatureService.enteredResultRecorder(form.getSignatureId(), getSysUserId(request),
-                analysisId));
+        updaters.add(signedEntry);
         try {
             List<Analysis> reflexAnalyses = logbookPersistService.persistDataSet(dataSet, updaters,
                     getSysUserId(request));

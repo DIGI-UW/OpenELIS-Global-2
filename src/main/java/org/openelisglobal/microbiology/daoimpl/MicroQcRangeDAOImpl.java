@@ -40,6 +40,13 @@ public class MicroQcRangeDAOImpl extends BaseDAOImpl<MicroQcRange, String> imple
 
     @Override
     @Transactional(readOnly = true)
+    public List<String> getAllStrains() {
+        return entityManager.unwrap(Session.class)
+                .createQuery("select distinct r.qcStrain from MicroQcRange r order by r.qcStrain", String.class).list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<String> getStrains(String method, String standardId) {
         return entityManager.unwrap(Session.class).createQuery(
                 "select distinct r.qcStrain from MicroQcRange r where r.method = :method and r.standardId = :standardId"
