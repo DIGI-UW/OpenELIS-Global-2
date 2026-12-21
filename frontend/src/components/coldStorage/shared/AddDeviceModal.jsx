@@ -15,10 +15,13 @@ import { Add } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
 
 const DEVICE_TYPE_OPTIONS = [
-  { value: "freezer", label: "Freezer" },
-  { value: "refrigerator", label: "Refrigerator" },
-  { value: "cabinet", label: "Cabinet" },
-  { value: "other", label: "Other" },
+  { value: "freezer", labelId: "coldStorage.device.form.type.freezer" },
+  {
+    value: "refrigerator",
+    labelId: "coldStorage.device.form.type.refrigerator",
+  },
+  { value: "cabinet", labelId: "coldStorage.device.form.type.cabinet" },
+  { value: "other", labelId: "coldStorage.device.form.type.other" },
 ];
 
 const PROTOCOL_OPTIONS = [
@@ -27,11 +30,11 @@ const PROTOCOL_OPTIONS = [
 ];
 
 const PARITY_OPTIONS = [
-  { value: "NONE", label: "None" },
-  { value: "EVEN", label: "Even" },
-  { value: "ODD", label: "Odd" },
-  { value: "MARK", label: "Mark" },
-  { value: "SPACE", label: "Space" },
+  { value: "NONE", labelId: "coldStorage.device.form.parity.none" },
+  { value: "EVEN", labelId: "coldStorage.device.form.parity.even" },
+  { value: "ODD", labelId: "coldStorage.device.form.parity.odd" },
+  { value: "MARK", labelId: "coldStorage.device.form.parity.mark" },
+  { value: "SPACE", labelId: "coldStorage.device.form.parity.space" },
 ];
 
 const INITIAL_FORM_DATA = {
@@ -108,9 +111,17 @@ export default function AddDeviceModal({
         open={isOpen}
         onRequestClose={onClose}
         onRequestSubmit={handleSubmit}
-        modalHeading={editingDevice ? "Edit Device" : "Add New Device"}
-        primaryButtonText={editingDevice ? "Update" : "Create"}
-        secondaryButtonText="Cancel"
+        modalHeading={
+          editingDevice
+            ? intl.formatMessage({ id: "coldStorage.device.form.title.edit" })
+            : intl.formatMessage({ id: "coldStorage.addNewDevice" })
+        }
+        primaryButtonText={
+          editingDevice
+            ? intl.formatMessage({ id: "button.update" })
+            : intl.formatMessage({ id: "label.button.create" })
+        }
+        secondaryButtonText={intl.formatMessage({ id: "button.cancel" })}
         primaryButtonDisabled={!isValid}
         size="sm"
       >
@@ -125,13 +136,19 @@ export default function AddDeviceModal({
                   color: "#161616",
                 }}
               >
-                Basic Information
+                {intl.formatMessage({
+                  id: "coldStorage.device.form.section.basic",
+                })}
               </FormLabel>
               <Stack gap={5}>
                 <TextInput
                   id="name"
-                  labelText="Device Name *"
-                  placeholder="Enter device name"
+                  labelText={intl.formatMessage({
+                    id: "coldStorage.device.form.name.label",
+                  })}
+                  placeholder={intl.formatMessage({
+                    id: "coldStorage.device.form.name.placeholder",
+                  })}
                   value={formData.name}
                   onChange={(e) => handleFormChange("name", e.target.value)}
                   required
@@ -139,7 +156,9 @@ export default function AddDeviceModal({
 
                 <Select
                   id="deviceType"
-                  labelText="Device Type *"
+                  labelText={intl.formatMessage({
+                    id: "coldStorage.device.form.type.label",
+                  })}
                   value={formData.deviceType}
                   onChange={(e) =>
                     handleFormChange("deviceType", e.target.value)
@@ -150,7 +169,7 @@ export default function AddDeviceModal({
                     <SelectItem
                       key={opt.value}
                       value={opt.value}
-                      text={opt.label}
+                      text={intl.formatMessage({ id: opt.labelId })}
                     />
                   ))}
                 </Select>
@@ -165,7 +184,9 @@ export default function AddDeviceModal({
                   <div style={{ flex: 1 }}>
                     <Select
                       id="roomId"
-                      labelText="Room/Facility *"
+                      labelText={intl.formatMessage({
+                        id: "coldStorage.device.form.room.label",
+                      })}
                       value={formData.roomId}
                       onChange={(e) =>
                         handleFormChange("roomId", e.target.value)
@@ -176,8 +197,12 @@ export default function AddDeviceModal({
                         value=""
                         text={
                           locations.length === 0
-                            ? "No rooms available"
-                            : "Select a room"
+                            ? intl.formatMessage({
+                                id: "coldStorage.device.form.room.none",
+                              })
+                            : intl.formatMessage({
+                                id: "coldStorage.device.form.room.select",
+                              })
                         }
                       />
                       {locations.map((location) => (
@@ -197,7 +222,7 @@ export default function AddDeviceModal({
                       onClick={onAddRoom}
                       style={{ marginBottom: "0.125rem" }}
                     >
-                      Add New Room
+                      {intl.formatMessage({ id: "coldStorage.room.addNew" })}
                     </Button>
                   )}
                 </div>
@@ -219,12 +244,16 @@ export default function AddDeviceModal({
                   color: "#161616",
                 }}
               >
-                Connection Settings
+                {intl.formatMessage({
+                  id: "coldStorage.device.form.section.connection",
+                })}
               </FormLabel>
               <Stack gap={5}>
                 <Select
                   id="protocol"
-                  labelText="Protocol *"
+                  labelText={intl.formatMessage({
+                    id: "coldStorage.device.form.protocol.label",
+                  })}
                   value={formData.protocol}
                   onChange={(e) => handleFormChange("protocol", e.target.value)}
                 >
@@ -241,7 +270,9 @@ export default function AddDeviceModal({
                   <>
                     <TextInput
                       id="host"
-                      labelText="IP Address/Host *"
+                      labelText={intl.formatMessage({
+                        id: "coldStorage.device.form.host.label",
+                      })}
                       placeholder="192.168.1.100 or modbus-simulator"
                       value={formData.host}
                       onChange={(e) => handleFormChange("host", e.target.value)}
@@ -249,7 +280,9 @@ export default function AddDeviceModal({
                     />
                     <NumberInput
                       id="port"
-                      label="Port *"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.port.label",
+                      })}
                       value={formData.port}
                       onChange={(e, { value }) =>
                         handleFormChange("port", value)
@@ -262,7 +295,9 @@ export default function AddDeviceModal({
                   <>
                     <TextInput
                       id="serialPort"
-                      labelText="Serial Port *"
+                      labelText={intl.formatMessage({
+                        id: "coldStorage.device.form.serialPort.label",
+                      })}
                       placeholder="/dev/ttyUSB0"
                       value={formData.serialPort}
                       onChange={(e) =>
@@ -272,7 +307,9 @@ export default function AddDeviceModal({
                     />
                     <NumberInput
                       id="baudRate"
-                      label="Baud Rate *"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.baudRate.label",
+                      })}
                       value={formData.baudRate}
                       onChange={(e, { value }) =>
                         handleFormChange("baudRate", value)
@@ -282,7 +319,9 @@ export default function AddDeviceModal({
                     />
                     <NumberInput
                       id="dataBits"
-                      label="Data Bits *"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.dataBits.label",
+                      })}
                       value={formData.dataBits}
                       onChange={(e, { value }) =>
                         handleFormChange("dataBits", value)
@@ -292,7 +331,9 @@ export default function AddDeviceModal({
                     />
                     <NumberInput
                       id="stopBits"
-                      label="Stop Bits *"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.stopBits.label",
+                      })}
                       value={formData.stopBits}
                       onChange={(e, { value }) =>
                         handleFormChange("stopBits", value)
@@ -302,7 +343,9 @@ export default function AddDeviceModal({
                     />
                     <Select
                       id="parity"
-                      labelText="Parity *"
+                      labelText={intl.formatMessage({
+                        id: "coldStorage.device.form.parity.label",
+                      })}
                       value={formData.parity}
                       onChange={(e) =>
                         handleFormChange("parity", e.target.value)
@@ -312,7 +355,7 @@ export default function AddDeviceModal({
                         <SelectItem
                           key={opt.value}
                           value={opt.value}
-                          text={opt.label}
+                          text={intl.formatMessage({ id: opt.labelId })}
                         />
                       ))}
                     </Select>
@@ -426,7 +469,9 @@ export default function AddDeviceModal({
                   color: "#161616",
                 }}
               >
-                Modbus Configuration
+                {intl.formatMessage({
+                  id: "coldStorage.device.form.section.modbus",
+                })}
               </FormLabel>
               <p
                 style={{
@@ -435,12 +480,16 @@ export default function AddDeviceModal({
                   marginBottom: "1rem",
                 }}
               >
-                Configure register mappings and data scaling for sensor readings
+                {intl.formatMessage({
+                  id: "coldStorage.device.form.section.modbus.description",
+                })}
               </p>
               <Stack gap={5}>
                 <NumberInput
                   id="slaveId"
-                  label="Slave ID *"
+                  label={intl.formatMessage({
+                    id: "coldStorage.device.form.slaveId.label",
+                  })}
                   value={formData.slaveId}
                   onChange={(e, { value }) =>
                     handleFormChange("slaveId", value)
@@ -507,12 +556,16 @@ export default function AddDeviceModal({
                       fontWeight: "500",
                     }}
                   >
-                    Temperature Configuration
+                    {intl.formatMessage({
+                      id: "coldStorage.device.form.section.temperature",
+                    })}
                   </FormLabel>
                   <Stack gap={4}>
                     <NumberInput
                       id="temperatureRegister"
-                      label="Temperature Register *"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.temperatureRegister.label",
+                      })}
                       value={formData.temperatureRegister}
                       onChange={(e, { value }) =>
                         handleFormChange("temperatureRegister", value)
@@ -523,8 +576,12 @@ export default function AddDeviceModal({
 
                     <NumberInput
                       id="temperatureScale"
-                      label="Temperature Scale"
-                      helperText="Scaling factor (e.g., 0.1 to divide by 10)"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.temperatureScale.label",
+                      })}
+                      helperText={intl.formatMessage({
+                        id: "coldStorage.device.form.temperatureScale.help",
+                      })}
                       value={formData.temperatureScale}
                       onChange={(e, { value }) =>
                         handleFormChange("temperatureScale", value)
@@ -535,8 +592,12 @@ export default function AddDeviceModal({
 
                     <NumberInput
                       id="temperatureOffset"
-                      label="Base Temperature (°C)"
-                      helperText="Base offset (e.g., -80 for ultra-low freezers)"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.temperatureOffset.label",
+                      })}
+                      helperText={intl.formatMessage({
+                        id: "coldStorage.device.form.temperatureOffset.help",
+                      })}
                       value={formData.temperatureOffset}
                       onChange={(e, { value }) =>
                         handleFormChange("temperatureOffset", value)
@@ -560,13 +621,19 @@ export default function AddDeviceModal({
                       fontWeight: "500",
                     }}
                   >
-                    Humidity Configuration (Optional)
+                    {intl.formatMessage({
+                      id: "coldStorage.device.form.section.humidity",
+                    })}
                   </FormLabel>
                   <Stack gap={4}>
                     <NumberInput
                       id="humidityRegister"
-                      label="Humidity Register"
-                      helperText="Modbus register address for humidity reading"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.humidityRegister.label",
+                      })}
+                      helperText={intl.formatMessage({
+                        id: "coldStorage.device.form.humidityRegister.help",
+                      })}
                       value={formData.humidityRegister ?? ""}
                       onChange={(e, { value }) =>
                         handleFormChange(
@@ -583,8 +650,12 @@ export default function AddDeviceModal({
 
                     <NumberInput
                       id="humidityScale"
-                      label="Humidity Scale"
-                      helperText="Scaling factor (e.g., 0.1 to divide by 10)"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.humidityScale.label",
+                      })}
+                      helperText={intl.formatMessage({
+                        id: "coldStorage.device.form.humidityScale.help",
+                      })}
                       value={formData.humidityScale}
                       onChange={(e, { value }) =>
                         handleFormChange("humidityScale", value)
@@ -595,8 +666,12 @@ export default function AddDeviceModal({
 
                     <NumberInput
                       id="humidityOffset"
-                      label="Humidity Offset (%)"
-                      helperText="Base offset for humidity readings"
+                      label={intl.formatMessage({
+                        id: "coldStorage.device.form.humidityOffset.label",
+                      })}
+                      helperText={intl.formatMessage({
+                        id: "coldStorage.device.form.humidityOffset.help",
+                      })}
                       value={formData.humidityOffset}
                       onChange={(e, { value }) =>
                         handleFormChange("humidityOffset", value)
