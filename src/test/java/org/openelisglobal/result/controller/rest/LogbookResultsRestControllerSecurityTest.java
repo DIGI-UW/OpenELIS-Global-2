@@ -36,6 +36,7 @@ import org.openelisglobal.result.service.LogbookResultsPersistService;
 import org.openelisglobal.result.service.ResultEntryAcknowledgementService;
 import org.openelisglobal.resultrun.service.ResultRunService;
 import org.openelisglobal.resultrun.service.RunQcService;
+import org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.sampleitem.service.SampleItemService;
@@ -274,6 +275,11 @@ public class LogbookResultsRestControllerSecurityTest extends SecuritySliceMockM
         @Bean
         PageBuilderService pageBuilderService() {
             return mock(PageBuilderService.class);
+        }
+
+        @Bean
+        ResultSelfValidationPolicy resultSelfValidationPolicy() {
+            return mock(ResultSelfValidationPolicy.class);
         }
     }
 }

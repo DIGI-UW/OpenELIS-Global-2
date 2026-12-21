@@ -26,6 +26,7 @@ import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DefaultConfigurationProperties;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
+import org.openelisglobal.esig.service.ElectronicSignatureService;
 import org.openelisglobal.login.dao.UserModuleService;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.note.service.NoteService;
@@ -320,6 +321,11 @@ public class AccessionValidationRestControllerSecurityTest extends SecuritySlice
         @Bean
         PageBuilderService pageBuilderService() {
             return mock(PageBuilderService.class);
+        }
+
+        @Bean
+        ElectronicSignatureService electronicSignatureService() {
+            return mock(ElectronicSignatureService.class);
         }
     }
 }
