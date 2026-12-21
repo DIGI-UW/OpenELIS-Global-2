@@ -1,6 +1,5 @@
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-// import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
 import { NotificationContext } from "../layout/Layout";
