@@ -114,13 +114,14 @@ public class StorageDashboardRestControllerTest extends BaseWebContextSensitiveT
                 objectMapper.getTypeFactory().constructCollectionType(List.class, Map.class));
 
         assertNotNull("Response should not be null", devices);
+        assertFalse("The active freezer in room 1000 should be returned", devices.isEmpty());
 
         for (Map<String, Object> device : devices) {
-            String type = (String) device.get("type");
-            Integer roomId = (Integer) device.get("roomId");
+            String deviceType = (String) device.get("deviceType");
+            Integer roomId = (Integer) device.get("parentRoomId");
             Boolean active = (Boolean) device.get("active");
 
-            assertEquals("Device type should match", "freezer", type);
+            assertEquals("Device type should match", "freezer", deviceType);
             assertEquals("Device roomId should match", Integer.valueOf(1000), roomId);
             assertTrue("Device should be active", active);
         }
