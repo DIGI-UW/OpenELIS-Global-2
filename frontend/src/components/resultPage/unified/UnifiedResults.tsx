@@ -1489,7 +1489,8 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                 subject: "Interpretation",
                 noteType: "E",
                 testResultComponentId: row.testResultComponentId as
-                  string | undefined,
+                  | string
+                  | undefined,
               },
             ];
           }
