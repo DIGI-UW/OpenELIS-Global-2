@@ -117,6 +117,9 @@ jobs:
           context: ./frontend
           file: ./frontend/Dockerfile
           push: false
+          # The E2E image build stores this image's layers. This job reads
+          # them and stores none of its own.
+          cache-from: type=gha,scope=e2e-shared
 
   static-checks:
     name: Static

@@ -25,8 +25,9 @@ concurrency:
 
 jobs:
   # ─── Detect Changes ─────────────────────────────────────────────────────────
-  # Skips the Shared Build when a pull request changes only documentation, or
-  # sits below the top of a stack (the top pull request's run covers the whole
+  # Skips the Shared Build when a pull request changes nothing that reaches the
+  # E2E stack (documentation, git hooks, agent files), or sits below the top of
+  # a stack (the top pull request's run covers the whole
   # stack). This is only an optimisation: E2E / Tests re-decides from the
   # default branch's copy of .github/scripts/e2e-scope.cjs before it reports the
   # checkpoint, so a pull request cannot skip E2E by editing this file. Every

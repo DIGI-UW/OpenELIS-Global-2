@@ -94,6 +94,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.prep.outputs.image }}:${{ steps.prep.outputs.tag }}
+          cache-from: type=registry,ref=${{ steps.prep.outputs.image }}:buildcache-dev
+          cache-to: type=registry,ref=${{ steps.prep.outputs.image }}:buildcache-dev,mode=max
 
       - name: Inspect image
         run: docker buildx imagetools inspect ${{ steps.prep.outputs.image }}:${{ steps.prep.outputs.tag }}
