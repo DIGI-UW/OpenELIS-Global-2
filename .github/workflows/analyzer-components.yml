@@ -25,6 +25,10 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          # Keyed on the Bridge's own build files. The default key covers every
+          # pom in the checkout and is shared with jobs that download other
+          # things, and a restored cache is not saved again.
+          cache-dependency-path: tools/openelis-analyzer-bridge/**/pom.xml
       - name: Mock fixtures and templates against the Bridge's profiles
         working-directory: tools/analyzer-mock-server
         env:
