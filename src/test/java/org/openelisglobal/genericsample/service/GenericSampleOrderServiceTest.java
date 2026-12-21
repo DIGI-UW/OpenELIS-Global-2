@@ -2,6 +2,7 @@ package org.openelisglobal.genericsample.service;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -18,6 +19,12 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.barcode.form.LabelsSectionForm;
+import org.openelisglobal.barcode.form.PostSavePrintDialogForm;
+import org.openelisglobal.barcode.service.SampleBarcodeInfoService;
+import org.openelisglobal.barcode.service.SampleItemBarcodeInfoService;
+import org.openelisglobal.barcode.valueholder.SampleBarcodeInfo;
+import org.openelisglobal.barcode.valueholder.SampleItemBarcodeInfo;
 import org.openelisglobal.common.provider.validation.IAccessionNumberGenerator;
 import org.openelisglobal.genericsample.form.GenericSampleImportResult;
 import org.openelisglobal.genericsample.form.GenericSampleImportResult.ImportRowError;
@@ -39,6 +46,12 @@ public class GenericSampleOrderServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private SampleItemService sampleItemService;
+
+    @Autowired
+    private SampleBarcodeInfoService sampleBarcodeInfoService;
+
+    @Autowired
+    private SampleItemBarcodeInfoService sampleItemBarcodeInfoService;
 
     @Before
     public void setUp() throws Exception {
@@ -161,6 +174,7 @@ public class GenericSampleOrderServiceTest extends BaseWebContextSensitiveTest {
 
         Sample persisted = sampleService.getSampleByAccessionNumber(accessionNumber);
         assertEquals(accessionNumber, persisted.getAccessionNumber());
+        assertEquals(Integer.valueOf(1), orderLabelCount(persisted));
     }
 
     @Test
@@ -395,6 +409,80 @@ public class GenericSampleOrderServiceTest extends BaseWebContextSensitiveTest {
                 TEST_SYS_USER_ID);
 
         assertEquals(Boolean.FALSE, result.get("success"));
+    }
+
+    @Test
+    public void saveGenericSampleOrder_delegatesToInternalAndPersistsSample() throws Exception {
+        GenericSampleOrderForm form = buildForm("ACC-DELEGATE-001", "1", "5.0", "1", "Nurse Smith", "11/01/2023",
+                "08:30");
+
+        Map<String, Object> result = genericSampleOrderService.saveGenericSampleOrder(form, TEST_SYS_USER_ID);
+
+        assertEquals(Boolean.TRUE, result.get("success"));
+        assertEquals("ACC-DELEGATE-001", result.get("accessionNumber"));
+        Sample saved = sampleService.getSampleByAccessionNumber("ACC-DELEGATE-001");
+        assertNotNull("saveGenericSampleOrder must persist the sample", saved);
+        assertEquals(saved.getId(), result.get("sampleId"));
+    }
+
+    @Test
+    public void saveGenericSampleOrderInternal_withNoLabelCounts_defaultsOrderAndSpecimenLabelsToOne()
+            throws Exception {
+        GenericSampleOrderForm form = buildFormWithLabelCounts("ACC-LBL-DEFAULT-001", null, null);
+
+        Map<String, Object> result = genericSampleOrderService.saveGenericSampleOrderInternal(form, TEST_SYS_USER_ID);
+
+        assertEquals(Boolean.TRUE, result.get("success"));
+        Sample saved = sampleService.getSampleByAccessionNumber("ACC-LBL-DEFAULT-001");
+        assertEquals(Integer.valueOf(1), orderLabelCount(saved));
+        assertEquals(Integer.valueOf(1), specimenLabelCount(saved));
+    }
+
+    @Test
+    public void saveGenericSampleOrderInternal_withExplicitLabelCounts_persistsThoseCounts() throws Exception {
+        GenericSampleOrderForm form = buildFormWithLabelCounts("ACC-LBL-EXPLICIT-001", 3, 4);
+
+        Map<String, Object> result = genericSampleOrderService.saveGenericSampleOrderInternal(form, TEST_SYS_USER_ID);
+
+        assertEquals(Boolean.TRUE, result.get("success"));
+        Sample saved = sampleService.getSampleByAccessionNumber("ACC-LBL-EXPLICIT-001");
+        assertEquals(Integer.valueOf(3), orderLabelCount(saved));
+        assertEquals(Integer.valueOf(4), specimenLabelCount(saved));
+    }
+
+    @Test
+    public void saveGenericSampleOrderInternal_returnsLabelsSectionAndPostSavePrintDialog() throws Exception {
+        GenericSampleOrderForm form = buildFormWithLabelCounts("ACC-LBL-DIALOG-001", 2, 3);
+
+        Map<String, Object> result = genericSampleOrderService.saveGenericSampleOrderInternal(form, TEST_SYS_USER_ID);
+
+        assertEquals(Boolean.TRUE, result.get("success"));
+        LabelsSectionForm labelsSection = (LabelsSectionForm) result.get("labelsSection");
+        PostSavePrintDialogForm dialog = (PostSavePrintDialogForm) result.get("postSavePrintDialog");
+        assertNotNull("labelsSection should be returned", labelsSection);
+        assertNotNull("postSavePrintDialog should be returned", dialog);
+        assertEquals("ACC-LBL-DIALOG-001", dialog.getAccessionNumber());
+    }
+
+    private Integer orderLabelCount(Sample sample) {
+        List<SampleBarcodeInfo> infos = sampleBarcodeInfoService.getAllMatching("sample", sample);
+        assertEquals("Exactly one barcode info row expected for the sample", 1, infos.size());
+        return infos.get(0).getPrintOrderNum();
+    }
+
+    private Integer specimenLabelCount(Sample sample) {
+        List<SampleItem> items = sampleItemService.getSampleItemsBySampleId(sample.getId());
+        assertEquals("Exactly one sample item expected", 1, items.size());
+        List<SampleItemBarcodeInfo> infos = sampleItemBarcodeInfoService.getAllMatching("sampleItem", items.get(0));
+        assertEquals("Exactly one item barcode info row expected", 1, infos.size());
+        return infos.get(0).getPrintSpecimenNum();
+    }
+
+    private GenericSampleOrderForm buildFormWithLabelCounts(String labNo, Integer orderLabels, Integer specimenLabels) {
+        GenericSampleOrderForm form = buildForm(labNo, "1", null, null, null, null, null);
+        form.getDefaultFields().setNumOrderLabels(orderLabels);
+        form.getDefaultFields().setNumSpecimenLabels(specimenLabels);
+        return form;
     }
 
     private void clearUpdateHistory(String table, String referenceId) {
