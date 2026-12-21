@@ -271,6 +271,44 @@ public class EQAProviderTargetToleranceIntegrationTest extends EQASpineTestBase 
                 storedCd4(FIRST_ORG));
     }
 
+    /**
+     * A row whose sample code and analyte name point at two different analytes on
+     * the panel, as when a code cell is copied from the row above, is refused
+     * rather than filed under whichever analyte the code belongs to.
+     */
+    @Test
+    public void aCsvRowWhoseCodeAndAnalyteDisagreeIsRejectedNotFiledUnderTheCode() {
+        sealTwoCd4Levels();
+        scoringService.importReportedCsv(cycle.getId(), FIRST_ORG,
+                "analyte_name,result_value,sample_code\nTolerance CD4,260,T01\n", USER);
+
+        Map<String, Object> imported = scoringService.importReportedCsv(cycle.getId(), FIRST_ORG,
+                "analyte_name,result_value,sample_code\nTolerance HB,12,T01\n", USER);
+
+        assertEquals(0, imported.get("imported"));
+        assertEquals(List.of("Row 2: sample 'T01' is Tolerance CD4, but the row names Tolerance HB"),
+                imported.get("errors"));
+        assertEquals(0, (int) jdbc.queryForObject("SELECT count(*) FROM clinlims.eqa_result WHERE test_id = ?",
+                Integer.class, TEST_HB));
+        assertEquals(List.of("260.00000"), jdbc.query("SELECT result_value FROM clinlims.eqa_result WHERE test_id = ?",
+                (rs, i) -> rs.getBigDecimal(1).toPlainString(), TEST_CD4));
+    }
+
+    /**
+     * Another instance may name an analyte differently; a name that matches no
+     * analyte on the panel does not overrule the provider's own sample code.
+     */
+    @Test
+    public void aCsvRowWhoseAnalyteNameIsUnknownHereStillFollowsItsSampleCode() {
+        sealTwoCd4Levels();
+
+        Map<String, Object> imported = scoringService.importReportedCsv(cycle.getId(), FIRST_ORG,
+                "analyte_name,result_value,sample_code\nCD4 count,260,T01\n", USER);
+
+        assertEquals(1, imported.get("imported"));
+        assertEquals(List.of(), imported.get("errors"));
+    }
+
     @Test
     public void aCsvRowNamingOnlyTheAnalyteOfTwoSamplesIsRejectedNotGuessed() {
         sealTwoCd4Levels();
