@@ -737,6 +737,114 @@ describe("MacroTextArea", () => {
         expect(field).toHaveValue("");
         expect(pendingB).not.toHaveBeenCalled();
       });
+
+      describe("a form that keeps more than the text with the note", () => {
+        const renderNote = (pending = vi.fn()) => {
+          const Page = () => {
+            const [note, setNote] = React.useState({
+              text: "",
+              kind: "Internal",
+            });
+            const [shown, setShown] = React.useState(true);
+            return (
+              <>
+                {shown && (
+                  <MacroTextArea
+                    id="row-note"
+                    labelText="Note row-note"
+                    context="MICROBIOLOGY_CULTURE_READING"
+                    value={note.text}
+                    onChange={(event) =>
+                      setNote({ ...note, text: event.target.value })
+                    }
+                    onPendingChange={pending}
+                  />
+                )}
+                <button type="button" onClick={() => setShown(false)}>
+                  Collapse
+                </button>
+                <button type="button" onClick={() => setShown(true)}>
+                  Show A
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNote({ ...note, kind: "External" })}
+                >
+                  Send with result
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNote({ ...note, text: "Picked reading" })}
+                >
+                  Pick
+                </button>
+                <output data-testid="note">{`${note.kind}: ${note.text}`}</output>
+              </>
+            );
+          };
+          return render(
+            <IntlProvider locale="en" messages={messages}>
+              <Page />
+            </IntlProvider>,
+          );
+        };
+
+        it("a choice made in the field shown again is kept when the phrase arrives", async () => {
+          const settle = deferredLoad();
+          const pending = vi.fn();
+          const user = userEvent.setup();
+          renderNote(pending);
+
+          await typeAndCollapse(user, "Seen .gpc ");
+          await user.click(screen.getByRole("button", { name: "Show A" }));
+          await user.click(
+            screen.getByRole("button", { name: "Send with result" }),
+          );
+          await act(async () => settle().resolve(macros));
+
+          expect(screen.getByTestId("note").textContent).toBe(
+            "External: Seen Gram-positive cocci ",
+          );
+          expect(pending).toHaveBeenLastCalledWith(false);
+        });
+
+        it("a text put in the field shown again while it waits is kept", async () => {
+          const settle = deferredLoad();
+          const pending = vi.fn();
+          const user = userEvent.setup();
+          renderNote(pending);
+
+          await typeAndCollapse(user, "Seen .gpc ");
+          await user.click(screen.getByRole("button", { name: "Show A" }));
+          await user.click(screen.getByRole("button", { name: "Pick" }));
+          await act(async () => settle().resolve(macros));
+
+          expect(screen.getByTestId("note").textContent).toBe(
+            "Internal: Picked reading",
+          );
+          expect(pending).toHaveBeenLastCalledWith(false);
+        });
+
+        it("a choice made while the field was shown again is kept after it goes away again", async () => {
+          const settle = deferredLoad();
+          const pending = vi.fn();
+          const user = userEvent.setup();
+          renderNote(pending);
+
+          await typeAndCollapse(user, "Seen .gpc ");
+          await user.click(screen.getByRole("button", { name: "Show A" }));
+          await user.click(
+            screen.getByRole("button", { name: "Send with result" }),
+          );
+          await user.click(screen.getByRole("button", { name: "Collapse" }));
+          await act(async () => settle().resolve(macros));
+
+          expect(screen.getByTestId("note").textContent).toBe(
+            "External: Seen Gram-positive cocci ",
+          );
+          expect(pending).toHaveBeenLastCalledWith(false);
+        });
+      });
     });
 
     it("types the Space when the field's phrases change while a code waits", async () => {

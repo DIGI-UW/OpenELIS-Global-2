@@ -96,6 +96,10 @@ public class ResultUtilAutoValidationTest extends BaseWebContextSensitiveTest {
             assertEquals("4", status(AnalysisStatus.NotStarted));
             assertEquals("a note saved on its own is no result to validate", status(AnalysisStatus.NotStarted),
                     ResultUtil.getStatusForTestResult(entered("100", "N", ""), true, analysisService.get("100")));
+            TestResultItem asThePageSendsIt = entered("100", "N", "");
+            asThePageSendsIt.setMultiSelectResultValues("{}");
+            assertEquals("the Results page sends an empty selection with every row", status(AnalysisStatus.NotStarted),
+                    ResultUtil.getStatusForTestResult(asThePageSendsIt, true, analysisService.get("100")));
             underPolicy("ALL", true, () -> assertEquals(status(AnalysisStatus.NotStarted),
                     ResultUtil.getStatusForTestResult(entered("100", "N", ""), false, analysisService.get("100"))));
 

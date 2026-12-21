@@ -52,13 +52,23 @@ const settledText = (value, token, phrases, maxLength) => {
   return `${value.slice(0, token.end)} ${value.slice(token.end)}`;
 };
 
+/**
+ * Settles a code whose field went away. The text and handler used are the
+ * newest the form gave: a field showing the wait now, else the last one that
+ * showed it, else the field the code was typed in.
+ */
 const settleWait = (wait, phrases) => {
   if (unmountedWaits.get(wait.id) === wait) unmountedWaits.delete(wait.id);
   wait.settled = true;
-  wait.text = settledText(wait.value, wait.token, phrases, wait.maxLength);
-  if (wait.text != null) wait.onChange({ target: { value: wait.text } });
+  const followers = [...wait.followers];
+  const writer =
+    [...followers].reverse().find((follower) => !follower.gone()) ||
+    followers[followers.length - 1];
+  const source = writer ? writer.latest() : wait;
+  const text = settledText(source.value, wait.token, phrases, source.maxLength);
+  if (text != null) source.onChange({ target: { value: text } });
+  followers.forEach((follower) => follower.release());
   wait.onPendingChange?.(false);
-  wait.followers.forEach((follow) => follow(wait.text));
 };
 
 /**
@@ -84,11 +94,12 @@ const caretAfterHeldEdit = (typedOn, heldToken, editCaret, delta) => {
  * phrase for the code.
  *
  * A field that unmounts while a code waits (a collapsed row) lets the phrase
- * request finish and settles the code through the last onChange and
- * onPendingChange it was given, so the form still gets the phrase; a code
- * several phrases share, which needs a choice, gets its Space. A field mounted
- * again with the same id and the same text follows that wait: it stays
- * read-only and pending until the phrase arrives, then takes it as well.
+ * request finish, so the form still gets the phrase; a code several phrases
+ * share, which needs a choice, gets its Space. A field mounted again with the
+ * same id and the same text follows that wait: it stays read-only and pending
+ * until the phrase arrives. The code is settled through the newest text and
+ * onChange the form gave, so what the form changed meanwhile is kept, and a
+ * text put in the field meanwhile is left as it is.
  */
 const MacroTextArea = forwardRef(
   (
@@ -192,23 +203,21 @@ const MacroTextArea = forwardRef(
 
     useEffect(() => {
       if (!waitingFor) return undefined;
-      const follow = (text) => {
-        if (unmountedRef.current) {
-          pendingChangeRef.current?.(false);
-          return;
-        }
-        if (text != null && latestRef.current.value === waitingFor.value) {
-          latestRef.current.onChange({ target: { value: text } });
-        }
-        setWaitingFor(null);
-      };
       if (waitingFor.settled) {
-        follow(waitingFor.text);
+        setWaitingFor(null);
         return undefined;
       }
-      waitingFor.followers.add(follow);
+      const follower = {
+        latest: () => latestRef.current,
+        gone: () => unmountedRef.current,
+        release: () => {
+          if (unmountedRef.current) pendingChangeRef.current?.(false);
+          else setWaitingFor(null);
+        },
+      };
+      waitingFor.followers.add(follower);
       return () => {
-        if (!unmountedRef.current) waitingFor.followers.delete(follow);
+        if (!unmountedRef.current) waitingFor.followers.delete(follower);
       };
     }, [waitingFor]);
 

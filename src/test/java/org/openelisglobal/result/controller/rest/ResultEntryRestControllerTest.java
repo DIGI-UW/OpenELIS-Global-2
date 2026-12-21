@@ -6,6 +6,7 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.reset;
@@ -257,7 +258,8 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         try {
             mockMvc.perform(post("/rest/results-entry/analysis/9603/result").contentType(MediaType.APPLICATION_JSON)
                     .content(saveBodyWithExtras("9603", "", "1", "", currentToken("9603"),
-                            "\"note\":\"Sample label checked\",\"noteVisibility\":\"I\"").replace("13333", "12345"))
+                            "\"note\":\"Sample label checked\",\"noteVisibility\":\"I\",\"multiSelectResultValues\":\"{}\"")
+                            .replace("13333", "12345"))
                     .session(session)).andExpect(status().isOk());
         } finally {
             ConfigurationProperties.getInstance().setPropertyValue(Property.ALWAYS_VALIDATE_RESULTS, validateAll);
@@ -268,6 +270,40 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                 analysisService.getStatusId(analysisService.get("9603")));
         assertEquals("the note itself is kept", List.of("Sample label checked"),
                 jdbc.queryForList("SELECT text FROM clinlims.note WHERE reference_id = 9603", String.class));
+    }
+
+    /**
+     * A note alone on a test's empty part leaves the test where its other part's
+     * result put it, whether or not every result is validated.
+     */
+    @Test
+    public void save_ofANoteAloneOnAnEmptyPart_leavesTheTestWhereItsOtherPartsResultPutIt() throws Exception {
+        jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, display_order, is_active,"
+                + " lastupdated, is_primary) VALUES ('rerc-a', 1, 'A', 'Part A', 0, 'Y', NOW(), true),"
+                + " ('rerc-b', 1, 'B', 'Part B', 1, 'Y', NOW(), false)");
+        String validateAll = ConfigurationProperties.getInstance().getPropertyValue(Property.ALWAYS_VALIDATE_RESULTS);
+        try {
+            for (String setting : List.of("true", "false")) {
+                ConfigurationProperties.getInstance().setPropertyValue(Property.ALWAYS_VALIDATE_RESULTS, setting);
+                mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                        .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                        .andExpect(status().isOk());
+                String afterPartA = analysisService.getStatusId(analysisService.get("1"));
+                assertNotEquals(statusService.getStatusID(AnalysisStatus.NotStarted), afterPartA);
+
+                mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                        .content(saveBodyWithExtras("1", "", "1", "", currentToken("1"),
+                                "\"note\":\"Part B to follow\",\"noteVisibility\":\"I\","
+                                        + "\"multiSelectResultValues\":\"{}\",\"testResultComponentId\":\"rerc-b\""))
+                        .session(session)).andExpect(status().isOk());
+
+                assertEquals("validate all results " + setting, afterPartA,
+                        analysisService.getStatusId(analysisService.get("1")));
+            }
+        } finally {
+            ConfigurationProperties.getInstance().setPropertyValue(Property.ALWAYS_VALIDATE_RESULTS, validateAll);
+            jdbc.update("DELETE FROM clinlims.test_result_component WHERE id IN ('rerc-a', 'rerc-b')");
+        }
     }
 
     @Test
