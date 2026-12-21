@@ -28,6 +28,9 @@ export type RowEditState =
 
 export type RowEditEvent =
   | { type: "VALUE_CHANGED" }
+  // The value was emptied and nothing else on the row was changed. A first
+  // entry is then untouched again; a saved result being edited is changed.
+  | { type: "VALUE_CLEARED" }
   // Something recorded about the analysis that is not its result: referring the
   // test out. Kept separate from a value change because a saved result must
   // stay read-only until Edit, and because signing this is not signing a
@@ -36,7 +39,9 @@ export type RowEditEvent =
   // The referral was withdrawn before being saved.
   | { type: "DISPOSITION_CLEARED" }
   | { type: "EDIT_CLICKED" }
-  | { type: "SAVE_SUCCEEDED" }
+  // changedSince: the row was changed while its save was on its way. The save
+  // stored what it sent; the rest is a change to the result it saved.
+  | { type: "SAVE_SUCCEEDED"; changedSince?: boolean }
   | { type: "SAVE_REJECTED_STALE" };
 
 /**
@@ -128,6 +133,11 @@ export function nextRowState(
       // A row opened for editing becomes savable at the first actual change,
       // and not before.
       return state === "EDITING" ? "EDITING_DIRTY" : state;
+    case "VALUE_CLEARED":
+      if (state === "DIRTY") {
+        return "EMPTY";
+      }
+      return state === "EDITING" ? "EDITING_DIRTY" : state;
     case "DISPOSITION_CHANGED":
       // On a row still being entered, a referral is part of that entry. On one
       // already saved it stands on its own, so the result stays locked and the
@@ -151,7 +161,7 @@ export function nextRowState(
       }
       return state === "SAVED" ? "EDITING" : state;
     case "SAVE_SUCCEEDED":
-      return "SAVED";
+      return event.changedSince ? "EDITING_DIRTY" : "SAVED";
     case "SAVE_REJECTED_STALE":
       // The stale editor loses (FR-O2): the row stays in its editing state so
       // the user can refresh; nothing is silently merged.

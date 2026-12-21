@@ -11,4 +11,7 @@ public interface SampleEditService {
             String sysUserId);
 
     List<String> getUpdatedAnalysisList();
+
+    default void clearUpdatedAnalysisList() {
+    }
 }
