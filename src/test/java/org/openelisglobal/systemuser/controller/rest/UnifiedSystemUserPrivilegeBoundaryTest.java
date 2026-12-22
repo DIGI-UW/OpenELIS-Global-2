@@ -330,6 +330,45 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
         assertMismatchedAccountsRefused(globalAdmin);
     }
 
+    @Test
+    public void userAccountAdministrator_cannotReachTheAdminProfileByOmittingItsLogin() throws Exception {
+        jdbcTemplate.update("DELETE FROM clinlims.system_user_role WHERE system_user_id = 1");
+
+        assertProfileWithoutItsLoginRefused(userAccountAdmin, "1-1", "admin");
+        deactivate(userAccountAdmin, List.of("1-")).andExpect(status().isForbidden());
+
+        assertEquals(IActionConstants.YES, readForm(globalAdmin, "1-1").get("accountActive"));
+    }
+
+    @Test
+    public void userAccountAdministrator_cannotDeactivateAnAdminProfileThatHasNoLogin() throws Exception {
+        jdbcTemplate.update("DELETE FROM clinlims.system_user_role WHERE system_user_id = 1");
+        jdbcTemplate.update("DELETE FROM clinlims.login_user WHERE id = 1");
+
+        deactivate(userAccountAdmin, List.of("1-")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void globalAdministrator_cannotSaveAProfileWithoutItsLoginEither() throws Exception {
+        assertProfileWithoutItsLoginRefused(globalAdmin, BWHITE_FORM, "bwhite");
+    }
+
+    private void assertProfileWithoutItsLoginRefused(MockHttpSession caller, String account, String loginName)
+            throws Exception {
+        Map<String, Object> form = readForm(caller, account);
+        String replacement = "Boundary1!pass";
+        form.putAll(Map.of("loginUserId", "", "userLoginName", "renamed", "userPassword", replacement,
+                "confirmPassword", replacement, "selectedRoles", List.of()));
+
+        save(caller, form).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorKey").value(UnifiedSystemUserRestController.ERROR_ACCOUNT_IDENTITY));
+
+        assertEquals(loginName, readForm(globalAdmin, account).get("userLoginName"));
+        assertEquals(List.of(loginName), jdbcTemplate.queryForList(
+                "SELECT login_name FROM clinlims.system_user WHERE id = " + account.split("-")[0], String.class));
+        assertFalse(loginService.getMatch("loginName", "renamed").isPresent());
+    }
+
     private void assertMismatchedAccountsRefused(MockHttpSession caller) throws Exception {
         Map<String, Object> form = readForm(caller, BWHITE_FORM);
         String storedHashBefore = loginService.get(7).getPassword();

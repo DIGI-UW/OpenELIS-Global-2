@@ -397,7 +397,10 @@ public class UnifiedSystemUserRestController extends BaseController {
 
     private boolean loginMatchesSystemUser(UnifiedSystemUserForm form) {
         if (GenericValidator.isBlankOrNull(form.getLoginUserId())) {
-            return true;
+            // A profile saved without the login it has would get a second one and lose the
+            // first.
+            return GenericValidator.isBlankOrNull(form.getSystemUserId())
+                    || !accountAdministration.hasLogin(form.getSystemUserId());
         }
         try {
             LoginUser login = loginService.get(Integer.parseInt(form.getLoginUserId()));

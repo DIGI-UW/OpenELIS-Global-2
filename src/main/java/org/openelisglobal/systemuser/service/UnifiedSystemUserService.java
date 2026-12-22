@@ -22,6 +22,9 @@ public interface UnifiedSystemUserService {
      */
     boolean canManageAccount(String systemUserId, Integer loginUserId);
 
+    /** Whether a login exists under the name stored on this profile. */
+    boolean hasLogin(String systemUserId);
+
     void deleteData(List<UserRole> userRoles, List<SystemUser> systemUsers, List<LoginUser> loginUsers,
             String sysUserId);
 }

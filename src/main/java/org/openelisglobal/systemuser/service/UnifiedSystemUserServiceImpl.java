@@ -61,9 +61,21 @@ public class UnifiedSystemUserServiceImpl implements UnifiedSystemUserService {
         if (login != null && ("Y".equals(login.getIsAdmin()) || "admin".equals(login.getLoginName()))) {
             return false;
         }
+        SystemUser profile = GenericValidator.isBlankOrNull(systemUserId) ? null
+                : systemUserService.getUserById(systemUserId);
+        if (profile != null && ("admin".equals(profile.getLoginName()) || login == null && hasLogin(systemUserId))) {
+            return false;
+        }
         return (GenericValidator.isBlankOrNull(systemUserId)
                 || !userRoleService.getRoleIdsForUser(systemUserId).contains(roleId))
                 && (owner == null || !userRoleService.getRoleIdsForUser(owner.getId()).contains(roleId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasLogin(String systemUserId) {
+        SystemUser profile = systemUserService.getUserById(systemUserId);
+        return profile != null && loginService.getUserProfile(profile.getLoginName()) != null;
     }
 
     @Override
