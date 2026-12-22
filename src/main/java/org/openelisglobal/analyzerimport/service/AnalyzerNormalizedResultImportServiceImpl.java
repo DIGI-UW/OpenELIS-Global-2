@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Observation;
+import org.openelisglobal.analyzer.service.AnalyzerBridgePairingService;
 import org.openelisglobal.analyzer.service.AnalyzerMappingCatalogService;
 import org.openelisglobal.analyzer.service.AnalyzerMappingCatalogState;
 import org.openelisglobal.analyzer.service.AnalyzerMappingConfirmationService;
@@ -46,6 +47,8 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
     private static final String CLASS_NAME = "AnalyzerNormalizedResultImportServiceImpl";
 
     private final AnalyzerService analyzerService;
+
+    private final AnalyzerBridgePairingService pairingService;
     private final AnalyzerMappingService mappingService;
     private final AnalyzerMappingConfirmationService confirmationService;
     private final AnalyzerMappingCatalogService mappingCatalogService;
@@ -62,7 +65,9 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
             TestResultService testResultService, QCResultProcessingService qcResultProcessingService,
             FhirContext fhirContext, AnalyzerDeliveryReceiptDAO receiptDAO,
             AnalyzerMappingConfirmationService confirmationService, AnalyzerMappingCatalogService mappingCatalogService,
-            AnalyzerResultPlacementService placementService, ResultRunService resultRunService) {
+            AnalyzerResultPlacementService placementService, ResultRunService resultRunService,
+            AnalyzerBridgePairingService pairingService) {
+        this.pairingService = pairingService;
         this.analyzerService = analyzerService;
         this.mappingService = mappingService;
         this.analyzerResultsService = analyzerResultsService;
@@ -78,13 +83,18 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
 
     @Override
     @Transactional
-    public AnalyzerNormalizedResultImportSummary importBundle(Bundle bundle, String actor) {
+    public AnalyzerNormalizedResultImportSummary importBundle(Bundle bundle, String actor, String certificateSha256) {
         String effectiveActor = requireText(actor, "Import actor is required");
         AnalyzerNormalizedResultContract contract = AnalyzerNormalizedResultContract.parse(bundle, fhirContext);
         Analyzer analyzer = analyzerService.findByBridgeConnectionIdForUpdate(contract.bridgeConnectionId())
                 .orElseThrow(
                         () -> new AnalyzerNormalizedResultImportException("analyzer.fhirImport.error.unknownConnection",
                                 "No analyzer references Bridge connection " + contract.bridgeConnectionId()));
+        // A trusted Bridge cannot claim another Bridge's connection, even on retry.
+        if (!pairingService.ownsConnection(analyzer.getBridgeId(), certificateSha256)) {
+            throw new AnalyzerNormalizedResultImportException("analyzer.fhirImport.error.unknownConnection",
+                    "The delivering Bridge does not own this connection");
+        }
         // The database lock serializes simultaneous deliveries for this connection
         // until commit.
         // Check receipts before today's bindings/profile: an accepted retry must not

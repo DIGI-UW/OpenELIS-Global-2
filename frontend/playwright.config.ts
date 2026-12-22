@@ -50,6 +50,7 @@ const HARNESS_VIDEO_FRAME = { width: 1280, height: 800 };
 
 // Manual-only harness coverage (real hardware or operator-managed infra).
 const HARNESS_MANUAL_ONLY_TESTS = [
+  "**/manual-only/harness/analyzer-standalone-bridge.spec.ts",
   "**/manual-only/harness/analyzer-test-connection-manual-only.spec.ts",
 ];
 

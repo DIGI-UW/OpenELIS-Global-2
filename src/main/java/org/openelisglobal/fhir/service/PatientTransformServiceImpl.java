@@ -84,13 +84,14 @@ public class PatientTransformServiceImpl implements PatientTransformService {
         PatientManagementInfo patient = new PatientManagementInfo();
         LogEvent.logTrace(this.getClass().getSimpleName(), "setOePatientIdentifiers", "setOePatientIdentifiers called");
         for (Identifier identifier : fhirPatient.getIdentifier()) {
-            if (identifier.getSystem().equals(fhirConfig.getOeFhirSystem() + "/pat_nationalId")) {
+            String system = identifier.getSystem();
+            if ((fhirConfig.getOeFhirSystem() + "/pat_nationalId").equals(system)) {
                 patient.setNationalId(identifier.getValue());
-            } else if (identifier.getSystem().equals(fhirConfig.getOeFhirSystem() + "/pat_subjectNumber")) {
+            } else if ((fhirConfig.getOeFhirSystem() + "/pat_subjectNumber").equals(system)) {
                 patient.setSubjectNumber(identifier.getValue());
-            } else if (identifier.getSystem().equals(fhirConfig.getOeFhirSystem() + "/pat_stNumber")) {
+            } else if ((fhirConfig.getOeFhirSystem() + "/pat_stNumber").equals(system)) {
                 patient.setSTnumber(identifier.getValue());
-            } else if (identifier.getSystem().equals(fhirConfig.getOeFhirSystem() + "/pat_guid")) {
+            } else if ((fhirConfig.getOeFhirSystem() + "/pat_guid").equals(system)) {
                 patient.setGuid(identifier.getValue());
             }
         }
@@ -241,13 +242,12 @@ public class PatientTransformServiceImpl implements PatientTransformService {
                     DateUtil.convertTimestampToStringDate(new Timestamp(fhirPatient.getBirthDate().getTime())));
         }
 
-        if (!fhirPatient.getTelecom().isEmpty()) {
-            ContactPoint telecom = fhirPatient.getTelecomFirstRep();
-            if (ContactPointSystem.PHONE.equals(telecom.getSystem())) {
+        for (ContactPoint telecom : fhirPatient.getTelecom()) {
+            if (ContactPointSystem.PHONE.equals(telecom.getSystem())
+                    && GenericValidator.isBlankOrNull(patientSearchResults.getContactPhone())) {
                 patientSearchResults.setContactPhone(telecom.getValue());
-            }
-
-            if (ContactPointSystem.EMAIL.equals(telecom.getSystem())) {
+            } else if (ContactPointSystem.EMAIL.equals(telecom.getSystem())
+                    && GenericValidator.isBlankOrNull(patientSearchResults.getContactEmail())) {
                 patientSearchResults.setContactEmail(telecom.getValue());
             }
         }

@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 public interface BridgeProfileManagementService {
 
+    /** The same operations on a named Bridge. */
+    BridgeProfileManagementService remote(String bridgeId);
+
     JsonNode createDraft(String displayName, String actor);
 
     JsonNode getDraft(String draftId);
