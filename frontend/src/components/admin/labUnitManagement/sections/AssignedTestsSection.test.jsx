@@ -13,9 +13,7 @@ vi.mock("../../../common/useDomains", () => ({
   default: () => [{ id: "CLINICAL", labelKey: "label.domain.CLINICAL" }],
 }));
 
-// eslint-disable-next-line import/first
 import { getFromOpenElisServer } from "../../../utils/Utils";
-// eslint-disable-next-line import/first
 import AssignedTestsSection from "./AssignedTestsSection";
 
 /**

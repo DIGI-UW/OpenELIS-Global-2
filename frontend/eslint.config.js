@@ -150,7 +150,8 @@ export default [
       "jest/expect-expect": "error",
       "jest/no-disabled-tests": "warn",
       "jest/no-focused-tests": "error",
-      "jest/valid-expect": "error",
+      // Vitest's expect() takes a failure message as its second argument
+      "jest/valid-expect": ["error", { maxArgs: 2 }],
     },
   },
 
