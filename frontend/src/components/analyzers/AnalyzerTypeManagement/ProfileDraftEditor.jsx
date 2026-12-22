@@ -17,6 +17,7 @@ import ProfileStringList from "./ProfileStringList";
 import ProfileTestDefinitions from "./ProfileTestDefinitions";
 import ProfileConnectionOptions from "./ProfileConnectionOptions";
 import ProfileTransports from "./ProfileTransports";
+import useFocusAfterChange from "./useFocusAfterChange";
 
 // These choices describe the published Bridge v1 contract, never instrument defaults.
 const FORMATS = ["CSV", "TSV", "XLS", "XLSX", "ODS", "XML"];
@@ -50,6 +51,7 @@ const columnsOf = (profile) =>
  */
 const ProfileDraftEditor = ({
   draft: initialDraft,
+  bridgeId = null,
   onStateChange,
   closeAction,
   publishAction,
@@ -136,9 +138,14 @@ const ProfileDraftEditor = ({
     setRecognitionVersion((value) => value + 1);
   }, []);
 
+  const loadDraft = (callback) =>
+    getAnalyzerTypeDraft(draftId, callback, bridgeId);
+  const saveDraft = (profile, callback) =>
+    updateAnalyzerTypeDraft(draftId, profile, callback, bridgeId);
+
   const reload = () => {
     setSaving(true);
-    getAnalyzerTypeDraft(draftId, (response) => {
+    loadDraft((response) => {
       setSaving(false);
       if (
         failed(response) ||
@@ -274,7 +281,7 @@ const ProfileDraftEditor = ({
     setSaved(false);
     // Detect changes already saved by another editor before replacement.
     // Atomic protection for simultaneous writes still requires a Bridge revision precondition.
-    getAnalyzerTypeDraft(draftId, (latest) => {
+    loadDraft((latest) => {
       if (failed(latest) || latest.draftId !== draftId || !latest.profile) {
         setSaving(false);
         setError(latest?.error || text("loadError"));
@@ -294,7 +301,7 @@ const ProfileDraftEditor = ({
             ),
           }
         : profile;
-      updateAnalyzerTypeDraft(draftId, updated, (response) => {
+      saveDraft(updated, (response) => {
         setSaving(false);
         if (
           failed(response) ||
@@ -314,6 +321,7 @@ const ProfileDraftEditor = ({
   const file = protocol === "FILE";
   const socket = protocol === "ASTM" || protocol === "HL7";
   const connectionFields = profile.connectionFields || [];
+  const focusAfterFieldChange = useFocusAfterChange(connectionFields);
   const updateField = (index, key, value) =>
     change(
       ["connectionFields"],
@@ -714,29 +722,43 @@ const ProfileDraftEditor = ({
             <Button
               kind="ghost"
               size="sm"
-              onClick={() =>
+              onClick={() => {
+                // The next field moves up into this slot; after the last one
+                // focus goes to the previous field, or to "Add connection field".
+                focusAfterFieldChange(
+                  connectionFields.length === 1
+                    ? "profile-connection-add"
+                    : `profile-connection-key-${Math.min(
+                        index,
+                        connectionFields.length - 2,
+                      )}`,
+                );
                 change(
                   ["connectionFields"],
                   connectionFields.filter((_, current) => current !== index),
-                )
-              }
+                );
+              }}
             >
               {text("removeField")}
             </Button>
           </div>
         ))}
         <Button
+          id="profile-connection-add"
           kind="tertiary"
           size="sm"
-          onClick={() =>
+          onClick={() => {
+            focusAfterFieldChange(
+              `profile-connection-key-${connectionFields.length}`,
+            );
             change(
               ["connectionFields"],
               [
                 ...connectionFields,
                 { key: "", labelKey: "", inputKind: "", choices: [] },
               ],
-            )
-          }
+            );
+          }}
         >
           {text("addField")}
         </Button>
@@ -776,6 +798,7 @@ const ProfileDraftEditor = ({
             ref={recognitionEditor}
             key={`${draftId}-${recognitionVersion}`}
             draftId={draftId}
+            bridgeId={bridgeId}
             onStateChange={setRecognition}
             onSaved={reload}
           />

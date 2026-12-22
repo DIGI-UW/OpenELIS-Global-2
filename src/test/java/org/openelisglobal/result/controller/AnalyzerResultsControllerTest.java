@@ -94,10 +94,12 @@ public class AnalyzerResultsControllerTest extends BaseWebContextSensitiveTest {
         mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.resultList").isArray())
                 .andExpect(jsonPath("$.resultList[0].accessionNumber").value("ACC123456"))
+                .andExpect(jsonPath("$.resultList[0].rawSubIdentity").value(""))
                 .andExpect(jsonPath("$.resultList[1].importIssueReason").value("UNKNOWN_RESULT_VALUE"))
                 .andExpect(jsonPath("$.resultList[1].sourceProfileId").value("genexpert-astm"))
                 .andExpect(jsonPath("$.resultList[1].sourceProfileRevision").value(3))
                 .andExpect(jsonPath("$.resultList[1].rawTestCode").value("QUAL_RESULT"))
+                .andExpect(jsonPath("$.resultList[1].rawSubIdentity").value("N2"))
                 .andExpect(jsonPath("$.resultList[1].rawResultValue").value("POSITIVE"))
                 .andExpect(jsonPath("$.resultList[1].instrumentNote").value("Reagent lot near expiry"));
     }
@@ -238,6 +240,49 @@ public class AnalyzerResultsControllerTest extends BaseWebContextSensitiveTest {
                 .andExpect(jsonPath("$.resultList[0].placement.proposedAnalysisId").value(String.valueOf(analysis)))
                 .andExpect(jsonPath("$.resultList[0].placement.tubes.length()").value(1))
                 .andExpect(jsonPath("$.resultList[0].isAccepted").value(true));
+    }
+
+    @Test
+    public void aSampleWarningOnOneComponentLeavesTheWholeTestForExplicitReview() throws Exception {
+        orderWithPatientFor("ACC123456");
+        partsOf4001();
+        List<String> ids = stageFirstMessage();
+        new JdbcTemplate(dataSource).update("UPDATE clinlims.analyzer_results SET instrument_sample_flags = ?"
+                + " WHERE component_id = ? AND accession_number = 'ACC123456'", "Internal control failed", CT);
+        MockHttpSession session = new MockHttpSession();
+
+        // Save the form exactly as loaded, as happens when reviewing another sample.
+        mockMvc.perform(saveDecision(session, load(session))).andExpect(status().isOk());
+        org.junit.Assert.assertEquals(3, stagedCount(ids.toArray(String[]::new)));
+        org.junit.Assert.assertEquals(0, storedResultCount("ACC123456"));
+
+        MockHttpSession next = new MockHttpSession();
+        mockMvc.perform(saveDecision(next, decide(load(next), "isAccepted", ids.toArray(String[]::new))))
+                .andExpect(status().isOk());
+        org.junit.Assert.assertEquals(List.of("0.75", "31.0", "5.6"), storedValues());
+    }
+
+    @Test
+    public void aWarningOnAReadOnlyCopyKeepsTheMatchedReadingUnticked() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        stageCopyOf1001(1009, "5.6", "2025-07-01 08:15:00");
+        new JdbcTemplate(dataSource).update(
+                "UPDATE clinlims.analyzer_results SET instrument_sample_flags = ? WHERE id = 1009",
+                "Internal control failed");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.resultList[?(@.id == 1009)].readOnly").value(true))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(false));
+    }
+
+    @Test
+    public void aResultFlagAloneDoesNotPreventPreselection() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        new JdbcTemplate(dataSource).update("UPDATE clinlims.analyzer_results SET instrument_flags = 'H',"
+                + " instrument_sample_flags = '   ' WHERE id = 1001");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.resultList[0].isAccepted").value(true));
     }
 
     @Test

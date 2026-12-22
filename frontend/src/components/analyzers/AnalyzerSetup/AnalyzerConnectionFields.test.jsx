@@ -237,6 +237,30 @@ describe("a directory the Bridge accepts only under its import folders", () => {
     expect(outside("data/analyzer-imports/qs5")).toBe(true);
   });
 
+  it("checks Windows drive paths without changing the selected folder", () => {
+    const windows = { ...directory, allowedRoots: ["C:\\Lab Imports"] };
+    const outside = (path) =>
+      invalidConnectionFields([windows], { directory: path }).length > 0;
+    const folder = "c:/lab imports\\QS5";
+    expect(outside(folder)).toBe(false);
+    expect(
+      invalidConnectionFields([{ ...directory, allowedRoots: ["C:/"] }], {
+        directory: folder,
+      }),
+    ).toHaveLength(0);
+    expect(outside("C:\\Lab Imports")).toBe(false);
+    expect(outside("C:\\Lab Imports-old\\QS5")).toBe(true);
+    expect(outside("C:\\Lab Imports\\..\\state")).toBe(true);
+    expect(outside("D:\\Lab Imports\\QS5")).toBe(true);
+    expect(outside("C:Lab Imports\\QS5")).toBe(true);
+    expect(outside("/Lab Imports/QS5")).toBe(true);
+    expect(serializeConnectionValues([windows], { directory: folder })).toEqual(
+      {
+        directory: folder,
+      },
+    );
+  });
+
   it("accepts any absolute folder when the Bridge accepts the whole filesystem", () => {
     const anywhere = { ...directory, allowedRoots: ["/"] };
 
@@ -316,6 +340,36 @@ describe("profile-defined connection choices", () => {
     expect(screen.getByLabelText("Synthetic setting")).toHaveDisplayValue(
       "Select a value",
     );
+  });
+
+  it("saves a cleared order destination independently of the analyzer IP", async () => {
+    const onSave = vi.fn();
+    renderFields(
+      [
+        {
+          key: "host",
+          inputKind: "TEXT",
+          labelKey: "analyzer.connection.field.host",
+          currentValue: "192.0.2.21",
+        },
+        {
+          key: "outboundHost",
+          inputKind: "TEXT",
+          labelKey: "analyzer.connection.field.outboundHost",
+          currentValue: "orders.example.test",
+        },
+      ],
+      onSave,
+    );
+    const destination = screen.getByLabelText(
+      "Order destination (DNS name or IP)",
+    );
+    await userEvent.clear(destination);
+    await userEvent.click(screen.getByRole("button"));
+    expect(onSave).toHaveBeenCalledWith({
+      host: "192.0.2.21",
+      outboundHost: "",
+    });
   });
 
   it("reveals and saves dependent fields only for the matching typed choice", async () => {
@@ -403,4 +457,26 @@ describe("profile-defined connection choices", () => {
       ).toBe(visible);
     },
   );
+
+  it("updates a NUMBER field when the NumberInput stepper button is clicked", async () => {
+    const onSave = vi.fn();
+    const numericField = {
+      key: "port",
+      labelKey: "test.setting",
+      inputKind: "NUMBER",
+      defaultValue: 5000,
+    };
+    renderFields([numericField], onSave);
+
+    const input = screen.getByLabelText("Synthetic setting");
+    const upBtn = input.closest(".cds--number").querySelector(".up-icon");
+
+    await userEvent.click(upBtn);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save settings" }),
+    );
+
+    expect(input).toHaveValue(5001);
+    expect(onSave).toHaveBeenLastCalledWith({ port: 5001 });
+  });
 });
