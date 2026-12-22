@@ -4,7 +4,13 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { NotificationContext } from "../layout/Layout";
 import { putToOpenElisServerFullResponse } from "../utils/Utils";
 
-const MarkAsLostModal = ({ open, onClose, sample, onSuccess }) => {
+const MarkAsLostModal = ({
+  open,
+  onClose,
+  sample,
+  onSuccess,
+  onPartialSuccess,
+}) => {
   const intl = useIntl();
   const { addNotification } = useContext(NotificationContext);
 
@@ -126,10 +132,23 @@ const MarkAsLostModal = ({ open, onClose, sample, onSuccess }) => {
     }
   };
 
+  const handleClose = () => {
+    if (completedRef.current.ids.length > 0) {
+      const completedIds = [...completedRef.current.ids];
+      completedRef.current = { sample, ids: [] };
+      if (onPartialSuccess) {
+        onPartialSuccess(completedIds);
+      } else if (onSuccess) {
+        onSuccess();
+      }
+    }
+    onClose();
+  };
+
   return (
     <Modal
       open={open}
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
       onRequestSubmit={handleSubmit}
       modalHeading={intl.formatMessage({
         id: "shipment.modal.markAsLost.title",

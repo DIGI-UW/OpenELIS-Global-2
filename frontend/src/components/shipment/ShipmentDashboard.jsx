@@ -352,6 +352,27 @@ const ShipmentDashboard = () => {
     setSelectedSample(null);
   };
 
+  const handlePartialReferralSuccess = (completedIds = []) => {
+    if (completedIds.length > 0) {
+      const completedSet = new Set(completedIds);
+      setUnassignedSamples((prev) =>
+        prev
+          .map((item) => {
+            if (!Array.isArray(item.referralTests)) return item;
+            const remaining = item.referralTests.filter(
+              (t) => !completedSet.has(t?.referralId),
+            );
+            if (remaining.length === item.referralTests.length) return item;
+            return remaining.length > 0
+              ? { ...item, referralTests: remaining }
+              : null;
+          })
+          .filter(Boolean),
+      );
+    }
+    fetchUnassignedSamples(true);
+  };
+
   // Handle mark sample as lost
   const handleMarkAsLost = (sample) => {
     setSampleToMarkLost(sample);
@@ -846,6 +867,7 @@ const ShipmentDashboard = () => {
           }}
           sample={sampleToMarkLost}
           onSuccess={handleMarkAsLostSuccess}
+          onPartialSuccess={handlePartialReferralSuccess}
         />
       )}
 
@@ -859,6 +881,7 @@ const ShipmentDashboard = () => {
           }}
           sample={sampleToCancel}
           onSuccess={handleCancelReferralSuccess}
+          onPartialSuccess={handlePartialReferralSuccess}
         />
       )}
     </div>

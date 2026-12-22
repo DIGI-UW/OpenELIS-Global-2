@@ -369,4 +369,216 @@ describe("Unassigned Samples modals and search (Issue #5625)", () => {
     expect(screen.getByText("DEV0126000000101")).toBeInTheDocument();
     expect(screen.getByText("DEV0126000000202")).toBeInTheDocument();
   });
+
+  it("reloads Unassigned Samples on close after partial Mark as Lost failure and only submits remaining referral on reopen", async () => {
+    const serverLostIds = new Set();
+    let failSecond = true;
+
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/displayList/REFERRAL_ORGANIZATIONS")
+        return callback([]);
+      if (url === "/rest/shipping-box/statistics") return callback({});
+      if (url === "/rest/unassigned-sample/items") {
+        const activeTests = MULTI_TEST_SPECIMEN.referralTests.filter(
+          (t) => !serverLostIds.has(t.referralId),
+        );
+        return callback(
+          activeTests.length > 0
+            ? [{ ...MULTI_TEST_SPECIMEN, referralTests: activeTests }]
+            : [],
+        );
+      }
+      return callback([]);
+    });
+
+    putToOpenElisServerFullResponse.mockImplementation((url, _body, cb) => {
+      if (url.includes("ref-102") && failSecond) {
+        cb({ ok: false, text: async () => "Second referral failed" });
+        return;
+      }
+      const match = url.match(/\/rest\/unassigned-sample\/([^/]+)\/mark-lost/);
+      if (match) serverLostIds.add(match[1]);
+      cb({ ok: true, text: async () => "" });
+    });
+
+    wrapWithProviders(<ShipmentDashboard />, "/SampleShipment/unassigned");
+    expect(
+      await screen.findByText("HIV Viral Load, CD4 Count"),
+    ).toBeInTheDocument();
+
+    // Open Mark as Lost modal from row action
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["shipment.action.markAsLost"],
+      }),
+    );
+
+    await userEvent.type(
+      screen.getByLabelText(messages["shipment.modal.markAsLost.reason"]),
+      "First attempt reason",
+    );
+    const modalDialog = screen.getByRole("dialog", {
+      name: messages["shipment.modal.markAsLost.title"],
+    });
+    const modalButtons = modalDialog.querySelectorAll("button");
+    const dangerSubmit = Array.from(modalButtons).find((b) =>
+      b.classList.contains("cds--btn--danger"),
+    );
+    await userEvent.click(dangerSubmit);
+
+    expect(
+      await screen.findByText("Second referral failed"),
+    ).toBeInTheDocument();
+    expect(putToOpenElisServerFullResponse).toHaveBeenCalledTimes(2);
+
+    // User closes the modal instead of retrying immediately
+    const cancelBtn = Array.from(modalButtons).find((b) =>
+      b.classList.contains("cds--btn--secondary"),
+    );
+    const fetchCallsBeforeClose = getFromOpenElisServer.mock.calls.filter(
+      ([u]) => u === "/rest/unassigned-sample/items",
+    ).length;
+
+    await userEvent.click(cancelBtn);
+
+    // Dashboard reloads unassigned samples and row now shows only CD4 Count
+    await vi.waitFor(() => {
+      const fetchCallsAfterClose = getFromOpenElisServer.mock.calls.filter(
+        ([u]) => u === "/rest/unassigned-sample/items",
+      ).length;
+      expect(fetchCallsAfterClose).toBeGreaterThan(fetchCallsBeforeClose);
+    });
+    expect(await screen.findByText("CD4 Count")).toBeInTheDocument();
+    expect(
+      screen.queryByText("HIV Viral Load, CD4 Count"),
+    ).not.toBeInTheDocument();
+
+    // Reopen Mark as Lost and submit — ONLY ref-102 is sent, preserving ref-101's original reason
+    failSecond = false;
+    putToOpenElisServerFullResponse.mockClear();
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["shipment.action.markAsLost"],
+      }),
+    );
+    await userEvent.type(
+      screen.getByLabelText(messages["shipment.modal.markAsLost.reason"]),
+      "Second attempt reason",
+    );
+    const reopenedDialog = screen.getByRole("dialog", {
+      name: messages["shipment.modal.markAsLost.title"],
+    });
+    const reopenedDanger = Array.from(
+      reopenedDialog.querySelectorAll("button"),
+    ).find((b) => b.classList.contains("cds--btn--danger"));
+    await userEvent.click(reopenedDanger);
+
+    await vi.waitFor(() => {
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalledTimes(1);
+    });
+    expect(putToOpenElisServerFullResponse).toHaveBeenCalledWith(
+      "/rest/unassigned-sample/ref-102/mark-lost",
+      JSON.stringify({ reason: "Second attempt reason" }),
+      expect.any(Function),
+    );
+  });
+
+  it("reloads Unassigned Samples on close after partial Cancel Referral failure and only cancels remaining referral on reopen", async () => {
+    const serverCancelledIds = new Set();
+    let failSecond = true;
+
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/displayList/REFERRAL_ORGANIZATIONS")
+        return callback([]);
+      if (url === "/rest/shipping-box/statistics") return callback({});
+      if (url === "/rest/unassigned-sample/items") {
+        const activeTests = SECOND_SPECIMEN.referralTests.filter(
+          (t) => !serverCancelledIds.has(t.referralId),
+        );
+        return callback(
+          activeTests.length > 0
+            ? [{ ...SECOND_SPECIMEN, referralTests: activeTests }]
+            : [],
+        );
+      }
+      return callback([]);
+    });
+
+    putToOpenElisServerFullResponse.mockImplementation((url, _body, cb) => {
+      if (url.includes("ref-202") && failSecond) {
+        cb({ ok: false, text: async () => "Second cancel failed" });
+        return;
+      }
+      const match = url.match(/\/rest\/unassigned-sample\/([^/]+)\/cancel/);
+      if (match) serverCancelledIds.add(match[1]);
+      cb({ ok: true, text: async () => "" });
+    });
+
+    wrapWithProviders(<ShipmentDashboard />, "/SampleShipment/unassigned");
+    expect(
+      await screen.findByText("Hepatitis B Surface Antigen, TB Culture"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["shipment.action.cancelReferral"],
+      }),
+    );
+
+    await userEvent.type(
+      screen.getByLabelText(messages["shipment.modal.cancelReferral.reason"]),
+      "Initial cancel reason",
+    );
+    const modalDialog = screen.getByRole("dialog", {
+      name: messages["shipment.modal.cancelReferral.title"],
+    });
+    const dangerSubmit = Array.from(
+      modalDialog.querySelectorAll("button"),
+    ).find((b) => b.classList.contains("cds--btn--danger"));
+    await userEvent.click(dangerSubmit);
+
+    expect(await screen.findByText("Second cancel failed")).toBeInTheDocument();
+
+    // Close modal via Cancel button
+    const cancelBtn = Array.from(modalDialog.querySelectorAll("button")).find(
+      (b) => b.classList.contains("cds--btn--secondary"),
+    );
+    await userEvent.click(cancelBtn);
+
+    expect(await screen.findByText("TB Culture")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Hepatitis B Surface Antigen, TB Culture"),
+    ).not.toBeInTheDocument();
+
+    // Reopen and verify only ref-202 is sent
+    failSecond = false;
+    putToOpenElisServerFullResponse.mockClear();
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["shipment.action.cancelReferral"],
+      }),
+    );
+    await userEvent.type(
+      screen.getByLabelText(messages["shipment.modal.cancelReferral.reason"]),
+      "Retry cancel reason",
+    );
+    const reopenedDialog = screen.getByRole("dialog", {
+      name: messages["shipment.modal.cancelReferral.title"],
+    });
+    const reopenedDanger = Array.from(
+      reopenedDialog.querySelectorAll("button"),
+    ).find((b) => b.classList.contains("cds--btn--danger"));
+    await userEvent.click(reopenedDanger);
+
+    await vi.waitFor(() => {
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalledTimes(1);
+    });
+    expect(putToOpenElisServerFullResponse).toHaveBeenCalledWith(
+      "/rest/unassigned-sample/ref-202/cancel",
+      JSON.stringify({ reason: "Retry cancel reason" }),
+      expect.any(Function),
+    );
+  });
 });
