@@ -56,7 +56,7 @@ const payload = (menuList) => ({
   testSections: [{ id: "10", value: "Serology" }],
 });
 
-const renderScreen = () =>
+const renderScreen = (addNotification = vi.fn()) =>
   render(
     <MemoryRouter>
       <IntlProvider locale="en" messages={messages}>
@@ -65,7 +65,7 @@ const renderScreen = () =>
             value={{
               notificationVisible: false,
               setNotificationVisible: vi.fn(),
-              addNotification: vi.fn(),
+              addNotification,
             }}
           >
             <UserManagement />
@@ -157,6 +157,32 @@ describe("UserManagement", () => {
     );
     // A document reload would have thrown away every bit of client state.
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("says why a refused deactivation changed nothing", async () => {
+    const reason = "Only a Global Administrator can change this account.";
+    getFromOpenElisServer.mockImplementation((url, cb) =>
+      cb(payload([user("2", "Deen", "Dean", "clear")])),
+    );
+    postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
+      cb({
+        errorKey: "errors.user.globalAdmin.edit",
+        error: reason,
+        statusCode: 403,
+      }),
+    );
+    const addNotification = vi.fn();
+
+    renderScreen(addNotification);
+    await userEvent.click((await screen.findByText("Deen")).closest("tr"));
+    await userEvent.click(screen.getByRole("button", { name: /deactivate/i }));
+
+    await waitFor(() => expect(addNotification).toHaveBeenCalledTimes(1));
+    expect(addNotification.mock.calls[0][0]).toMatchObject({
+      kind: "error",
+      message: reason,
+    });
+    expect(screen.getByText("Deen")).toBeInTheDocument();
   });
 
   it("tells the user once when the list fails to load", async () => {

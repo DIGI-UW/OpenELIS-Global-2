@@ -124,7 +124,9 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
 
     @Test
     public void accountAdministratorCannotDeactivateGlobalAdministratorOrMixedBatch() throws Exception {
-        deactivate(userAccountAdmin, List.of("4-7")).andExpect(status().isForbidden());
+        deactivate(userAccountAdmin, List.of("4-7")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorKey").value("errors.user.globalAdmin.edit"))
+                .andExpect(jsonPath("$.error").isNotEmpty());
         deactivate(userAccountAdmin, List.of(BWHITE_FORM, "4-7")).andExpect(status().isForbidden());
         assertEquals(IActionConstants.YES, readForm(globalAdmin, "4-7").get("accountActive"));
         assertEquals(IActionConstants.YES, readForm(globalAdmin, BWHITE_FORM).get("accountActive"));
@@ -134,14 +136,16 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
     @Test
     public void deletionCannotCombineAnOrdinaryProfileWithAnAdministratorLogin() throws Exception {
         deactivate(userAccountAdmin, List.of("5-7")).andExpect(status().isForbidden());
-        deactivate(globalAdmin, List.of("5-7")).andExpect(status().isForbidden());
+        deactivate(globalAdmin, List.of("5-7")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorKey").value("errors.user.identityMismatch"));
         assertEquals("asmith", loginService.get(7).getLoginName());
         assertEquals(IActionConstants.YES, readForm(globalAdmin, BWHITE_FORM).get("accountActive"));
     }
 
     @Test
     public void accountAdministratorStillDeactivatesOrdinaryAccounts() throws Exception {
-        deactivate(userAccountAdmin, List.of(BWHITE_FORM)).andExpect(status().isOk());
+        deactivate(userAccountAdmin, List.of(BWHITE_FORM)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.errorKey").doesNotExist());
         var profiles = webApplicationContext.getBean(org.openelisglobal.systemuser.service.SystemUserService.class);
         assertEquals(IActionConstants.NO, profiles.get(BWHITE).getIsActive());
         assertFalse(loginService.getMatch("id", 8).isPresent());
@@ -204,7 +208,7 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
     @Test
     public void userAccountAdministrator_cannotLockAGlobalAdministrator() throws Exception {
         Map<String, Object> form = readForm(userAccountAdmin, "4-7");
-        form.put("selectedRoles", List.of());
+        form.put("selectedRoles", List.of(GLOBAL_ADMINISTRATOR));
         form.put("accountLocked", IActionConstants.YES);
 
         save(userAccountAdmin, form).andExpect(status().isBadRequest())

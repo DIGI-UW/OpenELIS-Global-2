@@ -371,11 +371,14 @@ public class UnifiedSystemUserRestController extends BaseController {
             refusal.reject("errors.UpdateException");
             return refusal;
         }
-        if (grantsGlobalAdministrator(form)) {
-            refusal.reject(ERROR_GLOBAL_ADMIN_GRANT);
-        }
+        // A Global Administrator's form carries that role, so the account is the reason
+        // to
+        // give first.
         if (targetsProtectedAccount(form)) {
             refusal.reject(ERROR_GLOBAL_ADMIN_EDIT);
+        }
+        if (grantsGlobalAdministrator(form)) {
+            refusal.reject(ERROR_GLOBAL_ADMIN_GRANT);
         }
         return refusal;
     }
