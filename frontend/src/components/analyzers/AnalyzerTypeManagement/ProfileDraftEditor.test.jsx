@@ -992,3 +992,136 @@ describe("keyboard use of the file column rows", () => {
     expect(added).toBeValid();
   });
 });
+
+describe("keyboard use of the connection field rows", () => {
+  const fieldRows = () =>
+    screen.getAllByRole("group", { name: /Connection field \d+/ });
+  const settingName = (row) =>
+    within(row).getByRole("textbox", { name: "Setting name" });
+  const choiceRows = (row) =>
+    within(row).getAllByRole("group", { name: /Choice \d+/ });
+  const choiceLabel = (choice) =>
+    within(choice).getByRole("textbox", { name: "Label translation key" });
+  const addField = () =>
+    screen.getByRole("button", { name: "Add connection field" });
+  const removeField = (row) =>
+    within(row).getByRole("button", { name: "Remove connection field" });
+
+  it("moves focus to the setting name of a connection field that was just added", async () => {
+    mount();
+    await userEvent.click(addField());
+    const rows = fieldRows();
+    expect(settingName(rows[rows.length - 1])).toHaveFocus();
+  });
+
+  it("keeps focus in the connection fields when one in the middle is removed", async () => {
+    mount();
+    const before = fieldRows().length;
+    await userEvent.click(removeField(fieldRows()[1]));
+    expect(fieldRows()).toHaveLength(before - 1);
+    // the field that took the removed one's place receives focus
+    expect(settingName(fieldRows()[1])).toHaveFocus();
+    expect(settingName(fieldRows()[1])).toHaveValue("filePattern");
+  });
+
+  it("moves focus to the previous connection field when the last one is removed", async () => {
+    mount();
+    const rows = fieldRows();
+    await userEvent.click(removeField(rows[rows.length - 1]));
+    const left = fieldRows();
+    expect(settingName(left[left.length - 1])).toHaveFocus();
+    expect(settingName(left[left.length - 1])).toHaveValue("directory");
+  });
+
+  it("moves focus to Add connection field when the only connection field is removed", async () => {
+    mount();
+    while (fieldRows().length > 1) {
+      await userEvent.click(removeField(fieldRows()[0]));
+    }
+    await userEvent.click(removeField(fieldRows()[0]));
+    expect(addField()).toHaveFocus();
+  });
+
+  describe("choices", () => {
+    const addChoice = () =>
+      within(fieldRows()[0]).getByRole("button", { name: "Add choice" });
+
+    it("moves focus to the label of a choice that was just added", async () => {
+      mount();
+      await userEvent.click(addChoice());
+      const choices = choiceRows(fieldRows()[0]);
+      expect(choiceLabel(choices[choices.length - 1])).toHaveFocus();
+    });
+
+    it("keeps focus in the choices when the first of two is removed", async () => {
+      mount();
+      await userEvent.click(addChoice());
+      await userEvent.click(
+        within(choiceRows(fieldRows()[0])[0]).getByRole("button", {
+          name: "Remove choice",
+        }),
+      );
+      const choices = choiceRows(fieldRows()[0]);
+      expect(choices).toHaveLength(1);
+      expect(choiceLabel(choices[0])).toHaveFocus();
+    });
+
+    it("moves focus to the previous choice when the last one is removed", async () => {
+      mount();
+      await userEvent.click(addChoice());
+      const choices = choiceRows(fieldRows()[0]);
+      await userEvent.click(
+        within(choices[1]).getByRole("button", { name: "Remove choice" }),
+      );
+      const left = choiceRows(fieldRows()[0]);
+      expect(left).toHaveLength(1);
+      expect(choiceLabel(left[0])).toHaveFocus();
+      expect(choiceLabel(left[0])).toHaveValue(
+        "analyzer.setup.connect.dataFlow.resultsOnly",
+      );
+    });
+
+    it("moves focus to Add choice when the only choice is removed", async () => {
+      mount();
+      await userEvent.click(
+        within(choiceRows(fieldRows()[0])[0]).getByRole("button", {
+          name: "Remove choice",
+        }),
+      );
+      expect(addChoice()).toHaveFocus();
+    });
+  });
+
+  describe("visibility condition", () => {
+    it("moves focus to the controlling setting when a condition is added", async () => {
+      mount();
+      await userEvent.click(
+        within(fieldRows()[1]).getByRole("button", {
+          name: "Add visibility condition",
+        }),
+      );
+      expect(
+        within(fieldRows()[1]).getByLabelText("Controlling setting"),
+      ).toHaveFocus();
+    });
+
+    it("moves focus to Add visibility condition when the condition is removed", async () => {
+      mount();
+      await userEvent.click(
+        within(fieldRows()[1]).getByRole("button", {
+          name: "Add visibility condition",
+        }),
+      );
+      await userEvent.click(
+        within(fieldRows()[1]).getByRole("button", {
+          name: "Remove visibility condition",
+        }),
+      );
+      expect(
+        within(fieldRows()[1]).getByRole("button", {
+          name: "Add visibility condition",
+        }),
+      ).toHaveFocus();
+    });
+  });
+});
