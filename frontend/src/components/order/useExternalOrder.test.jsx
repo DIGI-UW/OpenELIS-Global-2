@@ -188,6 +188,49 @@ describe("useExternalOrder", () => {
     ]);
   });
 
+  it("puts the order's clinical findings on the order, and leaves the field alone when it sent none", async () => {
+    api.fetchExternalOrder.mockResolvedValue(
+      lookup({
+        ...clinicalOrder,
+        clinicalFindings: {
+          finding: {
+            dictionaryId: 4321,
+            code: 49727002,
+            system: "http://snomed.info/sct",
+            display: "Cough",
+          },
+        },
+      }),
+    );
+    const { result } = open("?externalOrder=ORD-1");
+    await waitFor(() =>
+      expect(result.current.status).toBe(EXTERNAL_ORDER_STATUS.LOADED),
+    );
+
+    expect(
+      applied(context.setOrderData)({ sampleOrderItems: {} }).sampleOrderItems
+        .clinicalFindings,
+    ).toEqual([
+      {
+        dictionaryId: "4321",
+        code: "49727002",
+        system: "http://snomed.info/sct",
+        display: "Cough",
+      },
+    ]);
+
+    vi.clearAllMocks();
+    api.fetchPatientByGuid.mockResolvedValue(patient);
+    api.fetchExternalOrder.mockResolvedValue(lookup(clinicalOrder));
+    const second = open("?externalOrder=ORD-3");
+    await waitFor(() =>
+      expect(second.result.current.status).toBe(EXTERNAL_ORDER_STATUS.LOADED),
+    );
+    expect(
+      applied(context.setOrderData)({ sampleOrderItems: {} }).sampleOrderItems,
+    ).not.toHaveProperty("clinicalFindings");
+  });
+
   it("reads the order named by ?ID=", async () => {
     api.fetchExternalOrder.mockResolvedValue(lookup(clinicalOrder));
     const { result } = open("?ID=ORD-2");

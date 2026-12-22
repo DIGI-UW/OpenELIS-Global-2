@@ -31,6 +31,7 @@ import org.openelisglobal.security.login.CustomAuthenticationFailureHandler;
 import org.openelisglobal.security.login.CustomFormAuthenticationSuccessHandler;
 import org.openelisglobal.security.login.CustomSSOAuthenticationSuccessHandler;
 import org.openelisglobal.security.login.CustomUserDetailsService;
+import org.openelisglobal.security.login.ThrottledAuthenticationProvider;
 import org.openelisglobal.spring.util.SpringContext;
 import org.opensaml.core.xml.XMLObject;
 import org.opensaml.core.xml.schema.XSString;
@@ -51,7 +52,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.ProviderManager;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -148,6 +148,9 @@ public class SecurityConfig {
     private UserDetailsService userDetailsService;
 
     @Autowired
+    private LoginAttemptTracker loginAttemptTracker;
+
+    @Autowired
     public void configureGlobalSecurity(AuthenticationManagerBuilder auth) throws Exception {
         auth.authenticationProvider(authenticationProvider());
     }
@@ -183,6 +186,7 @@ public class SecurityConfig {
     @Order(1)
     public SecurityFilterChain analyzerIngressSecurityFilterChain(HttpSecurity http) throws Exception {
         configureAnalyzerIngress(http);
+        http.httpBasic(basic -> basic.authenticationDetailsSource(loginAttemptTracker::authenticationDetails));
         http.headers(headers -> headers.frameOptions().sameOrigin().contentSecurityPolicy(CONTENT_SECURITY_POLICY));
         return http.build();
     }
@@ -225,7 +229,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 // ensure they are authenticated
                 // ensure they authenticate with http basic
-                .httpBasic(Customizer.withDefaults())
+                .httpBasic(basic -> basic.authenticationDetailsSource(loginAttemptTracker::authenticationDetails))
                 // disable csrf as it is not needed for httpBasic
                 .csrf(csrf -> csrf.disable()) //
 
@@ -493,6 +497,7 @@ public class SecurityConfig {
                 // setup login redirection and logic
                 .formLogin(formLogin -> formLogin.loginPage("/LoginPage").loginProcessingUrl("/ValidateLogin")
                         .usernameParameter("loginName").passwordParameter("password")
+                        .authenticationDetailsSource(loginAttemptTracker::authenticationDetails)
                         .failureHandler(customAuthenticationFailureHandler())
                         .successHandler(customAuthenticationSuccessHandler()))
                 // setup logout
@@ -558,7 +563,8 @@ public class SecurityConfig {
 
     @Bean
     public AuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider authenticationProvider = new DaoAuthenticationProvider();
+        ThrottledAuthenticationProvider authenticationProvider = new ThrottledAuthenticationProvider(
+                loginAttemptTracker);
         authenticationProvider.setUserDetailsService(userDetailsService);
         authenticationProvider.setPasswordEncoder(passwordEncoder());
         return authenticationProvider;

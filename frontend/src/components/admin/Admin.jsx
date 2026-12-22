@@ -64,6 +64,7 @@ import DatabaseCleaning from "./databaseCleaning/DatabaseCleaning";
 import VectorSurveillanceSetup from "./vectorSurveillance/VectorSurveillanceSetup";
 import SampleAcceptanceChecklistSetup from "./sampleAcceptance/SampleAcceptanceChecklistSetup";
 import AdminDashboard from "./AdminDashboard";
+import useAccountsOnly from "./useAccountsOnly";
 import ModulesAdminPage from "../../modules/ModulesAdminPage";
 import StuckAnalyzerEvents from "./StuckAnalyzerEvents";
 import MicrobiologyReferenceAdmin from "./microbiologyReference/MicrobiologyReferenceAdmin";
@@ -71,6 +72,17 @@ import MacroLibraryPage from "./textMacro/MacroLibraryPage";
 
 function Admin() {
   const { path } = useRouteMatch();
+  const accountsOnly = useAccountsOnly();
+
+  if (accountsOnly) {
+    return (
+      <Switch>
+        <Route path={`${path}/userManagement`} component={UserManagement} />
+        <Route path={`${path}/userEdit`} component={UserAddModify} />
+        <Redirect to={`${path}/userManagement`} />
+      </Switch>
+    );
+  }
 
   return (
     <Switch>

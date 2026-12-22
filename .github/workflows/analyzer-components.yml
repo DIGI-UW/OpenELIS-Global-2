@@ -50,6 +50,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: docker/setup-buildx-action@v4
+      # The suite rebuilds the image from this builder's layers. The cache the
+      # Bridge publishes holds Maven's downloads for its poms; downloading them
+      # again on a shared runner can be refused with 429 Too Many Requests.
+      # Loading the image is what fetches the cached layers into the builder.
+      - name: Build the Bridge image from its published cache
+        run: >-
+          docker buildx build --load
+          --cache-from type=registry,ref=itechuw/openelis-analyzer-bridge:buildcache
+          tools/openelis-analyzer-bridge
       # Builds the Bridge image and drives it with traffic the mock replays,
       # including the delivery-outage scenarios.
       - name: Run the Bridge acceptance suite

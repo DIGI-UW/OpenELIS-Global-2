@@ -6,6 +6,7 @@ import { MemoryRouter, Route } from "react-router-dom";
 import { vi } from "vitest";
 import Admin from "./Admin";
 import AdminDashboard from "./AdminDashboard";
+import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import messages from "../../languages/en.json";
 
 vi.mock("../utils/Utils", () => ({
@@ -14,6 +15,14 @@ vi.mock("../utils/Utils", () => ({
   postToOpenElisServer: vi.fn(),
   putToOpenElisServer: vi.fn(),
   deleteToOpenElisServer: vi.fn(),
+  Roles: {
+    GLOBAL_ADMIN: "Global Administrator",
+    USER_ACCOUNT_ADMIN: "User Account Administrator",
+  },
+}));
+
+vi.mock("./userManagement/UserManagement", () => ({
+  default: () => <div data-testid="user-management" />,
 }));
 
 const renderAdmin = (route = "/MasterListsPage") => {
@@ -33,6 +42,51 @@ const renderAdmin = (route = "/MasterListsPage") => {
     </MemoryRouter>,
   );
 };
+
+describe("Admin for a User Account Administrator", () => {
+  const renderAs = (roles, route) =>
+    render(
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { roles } }}
+      >
+        <MemoryRouter initialEntries={[route]}>
+          <IntlProvider locale="en" messages={messages}>
+            <Route path="/MasterListsPage" component={Admin} />
+            <Route
+              path="*"
+              render={({ location }) => (
+                <span data-testid="current-path">{location.pathname}</span>
+              )}
+            />
+          </IntlProvider>
+        </MemoryRouter>
+      </UserSessionDetailsContext.Provider>,
+    );
+
+  test.each(["/MasterListsPage", "/MasterListsPage/commonproperties"])(
+    "opens user management instead of %s",
+    (route) => {
+      renderAs(["User Account Administrator"], route);
+
+      expect(screen.getByTestId("current-path")).toHaveTextContent(
+        "/MasterListsPage/userManagement",
+      );
+      expect(screen.getByTestId("user-management")).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("admin-dashboard-tile"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  test("keeps every admin page when the user is also a Global Administrator", () => {
+    renderAs(
+      ["User Account Administrator", "Global Administrator"],
+      "/MasterListsPage",
+    );
+
+    expect(screen.getAllByTestId("admin-dashboard-tile")).toHaveLength(15);
+  });
+});
 
 describe("Admin", () => {
   test.each(["/MasterListsPage", "/admin"])(

@@ -73,6 +73,13 @@ public interface FhirPersistanceService {
 
     Bundle createFhirResourcesInFhirStore(Map<String, Resource> resources) throws FhirLocalPersistingException;
 
+    /**
+     * Whether the FHIR store answers at all: false when none is configured or it
+     * cannot be reached. One cheap call, so that work that would fail the same way
+     * against every resource is not attempted resource by resource (OGC-1802).
+     */
+    boolean storeReachable();
+
     // Optional<ServiceRequest> getTaskBasedOnServiceRequests(List<ServiceRequest>
     // serviceRequests);
 

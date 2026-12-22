@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <!--
+    Searching users belongs to the User Management page, which the User Account
+    Administrator role holds along with Global Administrator. The search address
+    was registered under SystemUser, a page only Global Administrators hold, so
+    an account administrator could open the page and was refused its list.
+    -->
+    <changeSet id="070-user-search-follows-user-management" author="OGC">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM clinlims.system_module WHERE name = 'UnifiedSystemUser'
+            </sqlCheck>
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM clinlims.system_module_url u
+                JOIN clinlims.system_module m ON m.id = u.system_module_id
+                WHERE u.url_path = '/SearchUnifiedSystemUserMenu' AND m.name = 'SystemUser'
+            </sqlCheck>
+        </preConditions>
+        <update schemaName="clinlims" tableName="system_module_url">
+            <column name="system_module_id" valueComputed="(SELECT id FROM clinlims.system_module WHERE name = 'UnifiedSystemUser')"/>
+            <where>url_path = '/SearchUnifiedSystemUserMenu'</where>
+        </update>
+        <rollback>
+            <update schemaName="clinlims" tableName="system_module_url">
+                <column name="system_module_id" valueComputed="(SELECT id FROM clinlims.system_module WHERE name = 'SystemUser')"/>
+                <where>url_path = '/SearchUnifiedSystemUserMenu'</where>
+            </update>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

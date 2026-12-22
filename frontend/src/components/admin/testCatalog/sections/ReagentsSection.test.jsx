@@ -307,3 +307,17 @@ it("offers culture defaults only for inventory items tagged as microbiology medi
   expect(actions).toHaveLength(1);
   expect(actions[0].closest("tr")).toHaveTextContent("Glucose Reagent");
 });
+
+it("updates quantityPerTest when the NumberInput stepper button is clicked", async () => {
+  getFromOpenElisServer.mockImplementation((url, cb) => cb(TWO_REAGENTS));
+  renderSection();
+
+  await screen.findByText("Glucose Reagent");
+  const qtyInput = document.getElementById("qty-link-1");
+  const upBtn = qtyInput.closest(".cds--number").querySelector(".up-icon");
+
+  await userEvent.click(upBtn);
+
+  expect(qtyInput).toHaveValue(2.500001);
+  expect(screen.getByTestId("reagents-save")).toBeEnabled();
+});

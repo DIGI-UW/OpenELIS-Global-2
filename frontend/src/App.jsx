@@ -515,12 +515,12 @@ export default function App() {
                 <SecureRoute
                   path="/admin"
                   render={() => <Admin />}
-                  role={Roles.GLOBAL_ADMIN}
+                  role={[Roles.GLOBAL_ADMIN, Roles.USER_ACCOUNT_ADMIN]}
                 />
                 <SecureRoute
                   path="/MasterListsPage"
                   render={() => <Admin />}
-                  role={Roles.GLOBAL_ADMIN}
+                  role={[Roles.GLOBAL_ADMIN, Roles.USER_ACCOUNT_ADMIN]}
                 />
                 <SecureRoute
                   path="/PathologyDashboard"

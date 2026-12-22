@@ -356,11 +356,11 @@ const LabelsSection = ({ testId }) => {
                             min={0}
                             max={999}
                             value={link.defaultQty}
-                            onChange={(ev) =>
+                            onChange={(ev, data) =>
                               setLinkField(
                                 link.presetId,
                                 "defaultQty",
-                                Number(ev.target.value || 0),
+                                Number((data?.value ?? ev.target.value) || 0),
                               )
                             }
                           />
@@ -374,11 +374,11 @@ const LabelsSection = ({ testId }) => {
                             min={0}
                             max={999}
                             value={link.maxQty}
-                            onChange={(ev) =>
+                            onChange={(ev, data) =>
                               setLinkField(
                                 link.presetId,
                                 "maxQty",
-                                Number(ev.target.value || 0),
+                                Number((data?.value ?? ev.target.value) || 0),
                               )
                             }
                           />

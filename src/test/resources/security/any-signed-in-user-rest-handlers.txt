@@ -2,6 +2,7 @@ GET /api/barcode/print/{orderId}/{presetId}
 GET /api/orders/by-accession/{accessionNumber}/labels
 GET /api/orders/{id}/labels
 GET /api/orders/{id}/labels/pdf
+GET /rest/clinical-findings/search
 GET /rest/database-cleaning/status
 GET /rest/domains
 GET /rest/esig/certified/{username}

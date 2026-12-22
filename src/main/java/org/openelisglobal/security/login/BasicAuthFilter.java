@@ -9,6 +9,7 @@ import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.login.service.LoginUserService;
 import org.openelisglobal.login.valueholder.LoginUser;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.security.LoginAttemptTracker;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.systemusermodule.service.PermissionModuleService;
@@ -33,8 +34,9 @@ public class BasicAuthFilter extends BasicAuthenticationFilter {
     private PermissionModuleService<PermissionModule> permissionModuleService;
 
     @Autowired
-    public BasicAuthFilter(AuthenticationManager authenticationManager) {
+    public BasicAuthFilter(AuthenticationManager authenticationManager, LoginAttemptTracker loginAttemptTracker) {
         super(authenticationManager);
+        setAuthenticationDetailsSource(loginAttemptTracker::authenticationDetails);
     }
 
     @Override
