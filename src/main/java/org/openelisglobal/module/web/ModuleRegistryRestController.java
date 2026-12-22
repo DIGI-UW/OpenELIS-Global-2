@@ -65,6 +65,7 @@ public class ModuleRegistryRestController {
      * English), not every bundle the module ships; {@code locales} names those.
      */
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     public Map<String, Object> list(@RequestParam(value = "locale", required = false) String locale,
             @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
         List<String> wanted = localeChain(locale, acceptLanguage);
@@ -106,6 +107,7 @@ public class ModuleRegistryRestController {
     }
 
     @GetMapping(value = "/{id}/config", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Map<String, String>> config(@PathVariable("id") String id) {
         ModuleContextImpl context = factory.moduleContext(id);
         if (context == null) {

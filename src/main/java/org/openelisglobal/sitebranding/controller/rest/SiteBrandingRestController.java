@@ -57,6 +57,7 @@ public class SiteBrandingRestController extends BaseRestController {
      * the login page.
      */
     @GetMapping(value = { "/", "" })
+    @PreAuthorize("permitAll()")
     public ResponseEntity<SiteBrandingForm> getBranding() {
         logger.debug("GET /rest/site-branding/ - Request received");
         try {
@@ -281,6 +282,7 @@ public class SiteBrandingRestController extends BaseRestController {
      * GET /rest/site-branding/logo/{type} - Serve logo file Task Reference: T034
      */
     @GetMapping("/logo/{type}")
+    @PreAuthorize("permitAll()")
     public ResponseEntity<Resource> getLogo(@PathVariable String type, WebRequest request) {
         try {
             // Validate logo type

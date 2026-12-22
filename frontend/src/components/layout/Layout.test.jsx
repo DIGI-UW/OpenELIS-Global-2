@@ -23,7 +23,8 @@ import { getFromOpenElisServer } from "../utils/Utils";
  */
 
 // Mock the API utility
-vi.mock("../utils/Utils", () => ({
+vi.mock("../utils/Utils", async (importOriginal) => ({
+  ...(await importOriginal()),
   getFromOpenElisServer: vi.fn((url, callback) => {
     if (url === "/rest/configuration-properties") {
       callback({ releaseNumber: "3.0.0", BANNER_TEXT: "Test Lab" });
@@ -45,6 +46,7 @@ vi.mock("../utils/Utils", () => ({
 const mockUserSessionContextValue = {
   userSessionDetails: {
     authenticated: true,
+    roles: ["Reception"],
     firstName: "Test",
     lastName: "User",
     loginLabUnit: "Main Lab",

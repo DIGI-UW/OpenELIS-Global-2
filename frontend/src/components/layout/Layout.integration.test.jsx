@@ -11,7 +11,8 @@ import messages from "../../languages/en.json";
 import { getFromOpenElisServer } from "../utils/Utils";
 
 // Mock Utils
-vi.mock("../utils/Utils", () => ({
+vi.mock("../utils/Utils", async (importOriginal) => ({
+  ...(await importOriginal()),
   getFromOpenElisServer: vi.fn(),
   getFromOpenElisServerV2: vi.fn().mockResolvedValue({}),
 }));
@@ -211,7 +212,7 @@ describe("Layout Full Integration (Smoke Tests)", () => {
   test("CRITICAL: header actions render without crash", async () => {
     const mockUserSessionDetails = {
       authenticated: true,
-      roles: ["ROLE_USER"],
+      roles: ["Reception"],
       userId: "1",
     };
 

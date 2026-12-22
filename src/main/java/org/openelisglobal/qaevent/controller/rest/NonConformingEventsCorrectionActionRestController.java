@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping(value = "/rest")
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
 public class NonConformingEventsCorrectionActionRestController extends BaseRestController {
 
     private NCEventService ncEventService = SpringContext.getBean(NCEventService.class);
@@ -83,7 +84,6 @@ public class NonConformingEventsCorrectionActionRestController extends BaseRestC
     }
 
     @PostMapping(value = "/NCECorrectiveAction")
-    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<?> updateNCECorretiveActionForm(@RequestBody NonConformingEventForm form,
             HttpServletRequest request) {
 

@@ -36,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/rest")
+@PreAuthorize("hasRole('ADMIN')")
 public class OrganizationMenuRestController extends BaseMenuController<Organization> {
 
     private static final String[] ALLOWED_FIELDS = new String[] { "selectedIds*", "searchString" };

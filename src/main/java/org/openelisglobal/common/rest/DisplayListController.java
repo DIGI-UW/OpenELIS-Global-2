@@ -71,6 +71,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ResolvableType;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Controller;
@@ -185,6 +186,7 @@ public class DisplayListController extends BaseRestController {
     private ProjectService projectService; // Inject the ProjectService
 
     @GetMapping(value = "projects", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('REPORTS', 'ADMIN')")
     @ResponseBody
     public List<IdValuePair> getProjects() {
         List<Project> projectList = projectService.getAllProjects(); // Assuming a method in ProjectService to fetch all
@@ -201,6 +203,7 @@ public class DisplayListController extends BaseRestController {
 
     /** The studies the general export by date can write (CIStudyExport). */
     @GetMapping(value = "studyprojects", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('REPORTS', 'ADMIN')")
     @ResponseBody
     public List<IdValuePair> getStudyExportProjects() {
         List<IdValuePair> projectList = new ArrayList<>();
@@ -210,6 +213,7 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "trendsprojects", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('REPORTS', 'ADMIN')")
     @ResponseBody
     public List<IdValuePair> getTempProjects() {
         // Use the manually created instance of ExportTrendsByDate
@@ -278,12 +282,14 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "displayList/{listType}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public List<IdValuePair> getDisplayList(@PathVariable DisplayListService.ListType listType) {
         return DisplayListService.getInstance().getFreshList(listType);
     }
 
     @GetMapping(value = "paginatedDisplayList/{listType}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public DisplayListPagingForm getPaginatedDisplayList(HttpServletRequest request,
             @PathVariable DisplayListService.ListType listType)
@@ -322,6 +328,7 @@ public class DisplayListController extends BaseRestController {
      * test has no active links.
      */
     @GetMapping(value = "methods-for-test/{testId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public MethodsForTestResponse getMethodsForTest(@PathVariable String testId) {
         List<IdValuePair> linked = testMethodService.getMethodDisplayListForTest(testId);
@@ -330,6 +337,7 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "tests-by-sample", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public List<IdValuePair> getTestsBySample(@RequestParam String sampleType) {
         List<IdValuePair> tests = new ArrayList<>();
@@ -347,8 +355,9 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "configuration-properties", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
-    private Map<String, Object> getConfigurationProperties() {
+    public Map<String, Object> getConfigurationProperties() {
         SiteInformation DEFAULT_SITE_INFORATION = new SiteInformation();
         String DEFAULT_REGEX = "0-9a-z .'_@-";
         DEFAULT_SITE_INFORATION.setValue(DEFAULT_REGEX);
@@ -454,8 +463,9 @@ public class DisplayListController extends BaseRestController {
 
     // these are fetched before login
     @GetMapping(value = "open-configuration-properties", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("permitAll()")
     @ResponseBody
-    private Map<String, Object> getOpenConfigurationProperties() {
+    public Map<String, Object> getOpenConfigurationProperties() {
         Map<String, Object> configs = new HashMap<>();
         configs.put(Property.restrictFreeTextProviderEntry.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.restrictFreeTextProviderEntry));
@@ -532,8 +542,9 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "practitioner", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
-    private Provider getProviderInformation(@RequestParam String providerId) {
+    public Provider getProviderInformation(@RequestParam String providerId) {
         if (providerId != null) {
             Person person = personService.getPersonById(providerId);
             Provider provider = providerService.getProviderByPerson(person);
@@ -543,8 +554,9 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "test-list", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
-    private List<IdValuePair> getTestDropdownList(HttpServletRequest request) {
+    public List<IdValuePair> getTestDropdownList(HttpServletRequest request) {
         List<IdValuePair> testList = userService.getAllDisplayUserTestsByLabUnit(getSysUserId(request),
                 Constants.ROLE_RESULTS);
 
@@ -567,8 +579,9 @@ public class DisplayListController extends BaseRestController {
      * Choosers ("assign this test to a lab unit") must not use this endpoint.
      */
     @GetMapping(value = "user-test-sections/{roleName}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
-    private List<IdValuePair> createUserTestSectionsList(HttpServletRequest request, @PathVariable String roleName) {
+    public List<IdValuePair> createUserTestSectionsList(HttpServletRequest request, @PathVariable String roleName) {
         if (roleName.equals("ALL")) {
             return userService.getUserViewerTestSections(getSysUserId(request), null);
         } else {
@@ -582,6 +595,7 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "analysis-status-types", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public List<IdValuePair> getAnalysisStatusTypes() {
 
@@ -610,6 +624,7 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "sample-status-types", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public List<IdValuePair> getSampleStatusTypes() {
 
@@ -632,6 +647,7 @@ public class DisplayListController extends BaseRestController {
      * rejected) for sample item filtering; see SampleItemStorageStatus
      */
     @GetMapping(value = "sample-item-status-types", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public List<IdValuePair> getSampleItemStatusTypes() {
         List<IdValuePair> list = new ArrayList<>();
@@ -652,6 +668,7 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "departments-for-site", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'REPORTS', 'ADMIN')")
     @ResponseBody
     public List<IdValuePair> getDepartmentsForReferingSite(@RequestParam String refferingSiteId) {
 
@@ -666,12 +683,14 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "test-display-beans", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public List<TestDisplayBean> getTestBeansBySample(@RequestParam(required = false) String sampleType) {
         return getTestBeansForSample(sampleType);
     }
 
     @GetMapping(value = "test-display-beans-map", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public Map<String, List<TestDisplayBean>> getTestBeansMap(@RequestParam(required = false) String samplesTypes) {
 
@@ -767,6 +786,7 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "systemroles", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public List<LabelValuePair> getRoles(@RequestParam(required = false) String sampleType) {
         return roleService.getAllActiveRoles().stream().filter(r -> !r.getGroupingRole())
@@ -774,6 +794,7 @@ public class DisplayListController extends BaseRestController {
     }
 
     @GetMapping(value = "systemroles-testsections", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseBody
     public List<LabelValuePair> getRolesWithTestSections() {
         List<LabelValuePair> rolesWithTestSections = new ArrayList<>();
@@ -815,6 +836,7 @@ public class DisplayListController extends BaseRestController {
      * @return list of id/value pairs
      */
     @GetMapping(value = "dictionary/category/{categoryName}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public List<IdValuePair> getDictionaryByCategory(@PathVariable String categoryName) {
         List<Dictionary> entries = new ArrayList<>(

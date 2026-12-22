@@ -53,6 +53,7 @@ public class SupportedLocaleRestController extends BaseController {
      * @return list of all supported locales
      */
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<SupportedLocaleDTO>> getAllLocales() {
         List<SupportedLocale> locales = supportedLocaleService.getAll();
         List<SupportedLocaleDTO> dtos = locales.stream().map(this::toDTO).collect(Collectors.toList());
@@ -65,6 +66,7 @@ public class SupportedLocaleRestController extends BaseController {
      * @return list of active supported locales
      */
     @GetMapping("/active")
+    @PreAuthorize("permitAll()")
     public ResponseEntity<List<SupportedLocaleDTO>> getActiveLocales() {
         List<SupportedLocale> locales = supportedLocaleService.getAllActive();
         List<SupportedLocaleDTO> dtos = locales.stream().map(this::toDTO).collect(Collectors.toList());
@@ -78,6 +80,7 @@ public class SupportedLocaleRestController extends BaseController {
      * @return the locale if found
      */
     @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<SupportedLocaleDTO> getLocale(@PathVariable String id) {
         try {
             SupportedLocale locale = supportedLocaleService.get(id);
@@ -93,6 +96,7 @@ public class SupportedLocaleRestController extends BaseController {
      * @return the fallback locale if configured
      */
     @GetMapping("/fallback")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<SupportedLocaleDTO> getFallbackLocale() {
         Optional<SupportedLocale> fallback = supportedLocaleService.getFallback();
         return fallback.map(locale -> ResponseEntity.ok(toDTO(locale))).orElse(ResponseEntity.notFound().build());

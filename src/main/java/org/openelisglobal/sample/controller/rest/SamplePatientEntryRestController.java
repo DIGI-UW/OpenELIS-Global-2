@@ -92,6 +92,7 @@ import org.springframework.web.servlet.support.RequestContextUtils;
 
 @Controller
 @RequestMapping(value = "/rest/")
+@PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
 public class SamplePatientEntryRestController extends BaseSampleEntryController {
 
     private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory
@@ -285,7 +286,6 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
      * fields) keep working unchanged. Only the status code is new.
      */
     @PostMapping(value = "SamplePatientEntry", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<?> samplePatientEntrySave(HttpServletRequest request,
             @Validated(SamplePatientEntryForm.SamplePatientEntry.class) @RequestBody SamplePatientEntryForm form,

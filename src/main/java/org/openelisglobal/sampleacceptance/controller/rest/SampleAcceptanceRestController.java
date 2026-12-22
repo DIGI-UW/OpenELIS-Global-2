@@ -46,6 +46,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/sample-acceptance-checklist")
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
 public class SampleAcceptanceRestController extends BaseRestController {
 
     private static final Logger logger = LoggerFactory.getLogger(SampleAcceptanceRestController.class);

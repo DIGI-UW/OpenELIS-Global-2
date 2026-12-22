@@ -17,6 +17,7 @@ import org.openelisglobal.provider.form.ProviderMenuForm;
 import org.openelisglobal.provider.service.ProviderService;
 import org.openelisglobal.provider.valueholder.Provider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
@@ -43,6 +44,7 @@ public class ProviderMenuController extends BaseMenuController<Provider> {
     }
 
     @RequestMapping(value = { "/ProviderMenu", "/SearchProviderMenu" }, method = RequestMethod.GET)
+    @PreAuthorize("hasRole('ADMIN')")
     public ModelAndView showProviderMenu(HttpServletRequest request, RedirectAttributes redirectAttributes)
             throws IllegalAccessException, InvocationTargetException, NoSuchMethodException {
         String forward;

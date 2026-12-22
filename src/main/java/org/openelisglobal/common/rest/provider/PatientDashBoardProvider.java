@@ -54,6 +54,7 @@ import org.openelisglobal.userrole.valueholder.UserLabUnitRoles;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -360,6 +361,7 @@ public class PatientDashBoardProvider {
      * them report activity from arbitrarily long ago.
      */
     @GetMapping(value = "home-dashboard/metrics", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public DashBoardMetrics getDasBoardTiles(HttpServletRequest request) {
 
@@ -592,6 +594,7 @@ public class PatientDashBoardProvider {
      * describing rows that were never shown and Next leading to empty pages.
      */
     @GetMapping(value = "home-dashboard/{listType}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'REPORTS', 'PATHOLOGIST', 'CYTOPATHOLOGIST', 'ADMIN')")
     @ResponseBody
     public PatientDashBoardForm getDashBoardDisplayList(HttpServletRequest request,
             @PathVariable DashBoardTile.TileType listType, @RequestParam(required = false) String systemUserId,
@@ -695,6 +698,7 @@ public class PatientDashBoardProvider {
     }
 
     @GetMapping(value = "home-dashboard/turn-around-time-metrics", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     @ResponseBody
     public AverageTimeDisplayBean getDasBoardAverageTurnAroundTime() {
         AverageTimeDisplayBean timeBean = new AverageTimeDisplayBean();

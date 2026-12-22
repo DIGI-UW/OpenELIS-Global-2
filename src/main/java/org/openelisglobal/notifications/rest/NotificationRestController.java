@@ -62,6 +62,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @GetMapping("/notifications")
+    @PreAuthorize("isAuthenticated()")
     public List<Notification> getNotificationsByUserId(HttpServletRequest request) {
         String sysUserId = getSysUserId(request);
         return notificationDAO.getNotificationsByUserId(Long.parseLong(sysUserId));
@@ -165,6 +166,7 @@ public class NotificationRestController extends BaseRestController {
      * answer, not an error. The subscription's keys stay on the server.
      */
     @GetMapping("/notification/pnconfig")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> getSubscriptionDetails(HttpServletRequest request) {
         String sysUserId = getSysUserId(request);
         NotificationSubscriptions ns = notificationSubscriptionDAO
@@ -211,6 +213,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @GetMapping("/notification/public_key")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Map<String, String>> getPublicKey() {
 
         String publicKey = env.getProperty("vapid.public.key");
