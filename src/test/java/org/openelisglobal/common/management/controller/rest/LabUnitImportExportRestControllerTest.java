@@ -1,5 +1,7 @@
 package org.openelisglobal.common.management.controller.rest;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -11,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -29,9 +33,12 @@ import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.test.service.TestSectionService;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.ByteArrayHttpMessageConverter;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 @RunWith(MockitoJUnitRunner.class)
@@ -52,7 +59,12 @@ public class LabUnitImportExportRestControllerTest {
 
     @Before
     public void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        // Mirror AppConfig.extendMessageConverters: Jackson is registered ahead of
+        // ByteArrayHttpMessageConverter so any ResponseEntity<byte[]> JSON response
+        // would be serialized as a quoted base64 string.
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setMessageConverters(new MappingJackson2HttpMessageConverter(), new ByteArrayHttpMessageConverter())
+                .build();
         session = new MockHttpSession();
         UserSessionData usd = new UserSessionData();
         usd.setSytemUserId(7);
@@ -61,12 +73,22 @@ public class LabUnitImportExportRestControllerTest {
 
     @Test
     public void export_jsonWithTests_returnsAttachment() throws Exception {
-        when(importExportService.exportJson("with_tests")).thenReturn("{\"format\":\"openelis-lab-units\"}");
+        when(importExportService.exportJson("with_tests"))
+                .thenReturn("{\"format\":\"openelis-lab-units\",\"labUnits\":[]}");
 
-        mockMvc.perform(get("/rest/lab-units-management/export").param("format", "json").param("scope", "with_tests"))
+        MvcResult result = mockMvc
+                .perform(get("/rest/lab-units-management/export").param("format", "json").param("scope", "with_tests"))
                 .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string("Content-Disposition", "attachment; filename=\"lab-units-with_tests.json\""))
-                .andExpect(jsonPath("$.format").value("openelis-lab-units"));
+                .andExpect(jsonPath("$.format").value("openelis-lab-units")).andReturn();
+
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertTrue("Expected raw JSON object rather than quoted base64 string, got: " + body,
+                body.stripLeading().startsWith("{"));
+        JsonNode root = new ObjectMapper().readTree(body);
+        assertTrue(root.isObject());
+        assertEquals("openelis-lab-units", root.get("format").asText());
+        assertTrue(root.get("labUnits").isArray());
     }
 
     @Test

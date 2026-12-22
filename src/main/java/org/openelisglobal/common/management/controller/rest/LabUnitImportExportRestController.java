@@ -1,6 +1,7 @@
 package org.openelisglobal.common.management.controller.rest;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -49,8 +50,9 @@ public class LabUnitImportExportRestController extends BaseRestController {
     private TestSectionService testSectionService;
 
     @GetMapping("/export")
-    public ResponseEntity<byte[]> export(@RequestParam(defaultValue = LabUnitImportExportApi.FORMAT_JSON) String format,
-            @RequestParam(defaultValue = LabUnitImportExportApi.SCOPE_CONFIG) String scope) {
+    public void export(@RequestParam(defaultValue = LabUnitImportExportApi.FORMAT_JSON) String format,
+            @RequestParam(defaultValue = LabUnitImportExportApi.SCOPE_CONFIG) String scope,
+            HttpServletResponse response) throws IOException {
         if (!LabUnitImportExportApi.isValidFormat(format)) {
             throw new IllegalArgumentException("Invalid export format '" + format + "'. Allowed values: json, csv");
         }
@@ -59,16 +61,23 @@ public class LabUnitImportExportRestController extends BaseRestController {
                     "Invalid export scope '" + scope + "'. Allowed values: config, with_tests, full");
         }
         String fileName = "lab-units-" + scope + "." + format;
+        byte[] payload;
+        String contentType;
         if (LabUnitImportExportApi.FORMAT_CSV.equals(format)) {
-            String content = importExportService.exportCsv(scope);
-            return ResponseEntity.ok()
-                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
-                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
-                    .body(content.getBytes(StandardCharsets.UTF_8));
+            payload = importExportService.exportCsv(scope).getBytes(StandardCharsets.UTF_8);
+            contentType = "text/csv";
+        } else {
+            payload = importExportService.exportJson(scope).getBytes(StandardCharsets.UTF_8);
+            contentType = MediaType.APPLICATION_JSON_VALUE;
         }
-        String content = importExportService.exportJson(scope);
-        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
-                .contentType(MediaType.APPLICATION_JSON).body(content.getBytes(StandardCharsets.UTF_8));
+        // Write raw UTF-8 bytes directly so Jackson converter ordering cannot
+        // re-serialize byte[] as a quoted base64 JSON string.
+        response.setContentType(contentType);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"");
+        response.setContentLength(payload.length);
+        response.getOutputStream().write(payload);
+        response.flushBuffer();
     }
 
     @PostMapping(value = "/import/preview", produces = MediaType.APPLICATION_JSON_VALUE)

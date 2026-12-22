@@ -89,8 +89,107 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             Map<String, String> resolvedNames, List<Test> matchedTestsToAssign, Test gramStainTest) {
     }
 
+    private enum MatchStatus {
+        FOUND, NOT_FOUND, AMBIGUOUS
+    }
+
+    private record TestLookupResult(MatchStatus status, Test test) {
+        static TestLookupResult found(Test test) {
+            return new TestLookupResult(MatchStatus.FOUND, test);
+        }
+
+        static TestLookupResult notFound() {
+            return new TestLookupResult(MatchStatus.NOT_FOUND, null);
+        }
+
+        static TestLookupResult ambiguous() {
+            return new TestLookupResult(MatchStatus.AMBIGUOUS, null);
+        }
+    }
+
+    /**
+     * Tiered test lookup index that searches descriptions first, then internal
+     * names, then localized display names. Keys that match more than one distinct
+     * test within the winning tier are flagged as ambiguous rather than picking an
+     * arbitrary test.
+     */
+    private static final class TestLookupIndex {
+        private final Map<String, Test> byDescription = new HashMap<>();
+        private final Set<String> ambiguousDescriptions = new HashSet<>();
+        private final Map<String, Test> byName = new HashMap<>();
+        private final Set<String> ambiguousNames = new HashSet<>();
+        private final Map<String, Test> byLocalizedName = new HashMap<>();
+        private final Set<String> ambiguousLocalizedNames = new HashSet<>();
+
+        void index(List<Test> allTests) {
+            if (allTests == null) {
+                return;
+            }
+            for (Test test : allTests) {
+                put(byDescription, ambiguousDescriptions, test.getDescription(), test);
+            }
+            for (Test test : allTests) {
+                put(byName, ambiguousNames, test.getName(), test);
+            }
+            for (Test test : allTests) {
+                put(byLocalizedName, ambiguousLocalizedNames, safeLocalizedTestName(test), test);
+            }
+        }
+
+        private static void put(Map<String, Test> map, Set<String> ambiguous, String rawKey, Test test) {
+            String clean = trimToNull(rawKey);
+            if (clean == null) {
+                return;
+            }
+            String key = clean.toLowerCase(Locale.ROOT);
+            if (ambiguous.contains(key)) {
+                return;
+            }
+            Test existing = map.get(key);
+            if (existing == null) {
+                map.put(key, test);
+            } else if (!sameTest(existing, test)) {
+                map.remove(key);
+                ambiguous.add(key);
+            }
+        }
+
+        private static boolean sameTest(Test a, Test b) {
+            if (a == b) {
+                return true;
+            }
+            return a.getId() != null && a.getId().equals(b.getId());
+        }
+
+        TestLookupResult resolve(String rawRef) {
+            String clean = trimToNull(rawRef);
+            if (clean == null) {
+                return TestLookupResult.notFound();
+            }
+            String key = clean.toLowerCase(Locale.ROOT);
+            TestLookupResult result = resolveTier(byDescription, ambiguousDescriptions, key);
+            if (result != null) {
+                return result;
+            }
+            result = resolveTier(byName, ambiguousNames, key);
+            if (result != null) {
+                return result;
+            }
+            result = resolveTier(byLocalizedName, ambiguousLocalizedNames, key);
+            return result != null ? result : TestLookupResult.notFound();
+        }
+
+        private static TestLookupResult resolveTier(Map<String, Test> map, Set<String> ambiguous, String key) {
+            if (ambiguous.contains(key)) {
+                return TestLookupResult.ambiguous();
+            }
+            Test found = map.get(key);
+            return found != null ? TestLookupResult.found(found) : null;
+        }
+    }
+
     private record EvaluationContext(Map<String, TestSection> existingByName, List<TestSection> allSections,
-            String fallbackLocale, Set<String> activeLocales, Map<String, Test> testsByKey,
+            String fallbackLocale, Set<String> activeLocales, TestLookupIndex testIndex,
             Map<String, Set<String>> assignedTestIdsBySectionId) {
     }
 
@@ -341,20 +440,33 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
                     "Duplicate lab unit name '" + identifyingName + "' in import file");
         }
 
-        // Validate supported locales & 20-char name cap (matching editor rules)
+        // Match existing unit by name (case-insensitive) before applying name-length
+        // checks so unchanged legacy names > 20 chars are accepted as unchanged.
+        TestSection existing = ctx.existingByName().get(normalizedKey);
+        Map<String, String> existingNames = existing == null || existing.getLocalization() == null ? Map.of()
+                : existing.getLocalization().getValuesAsMap();
+
+        // Validate supported locales & 20-char name cap (for new or renamed units)
         for (Map.Entry<String, String> entry : resolvedNames.entrySet()) {
             String localeCode = entry.getKey();
             if (!ctx.activeLocales().isEmpty() && !ctx.activeLocales().contains(localeCode)) {
-                return rejected(unit, identifyingName, unit.domain(), null, "Unsupported locale code: " + localeCode);
+                return rejected(unit, identifyingName, unit.domain(), existing == null ? null : existing.getId(),
+                        "Unsupported locale code: " + localeCode);
             }
             String value = trimToNull(entry.getValue());
-            if (value != null && value.length() > LabUnitImportExportApi.NAME_MAX_LENGTH) {
-                return rejected(unit, identifyingName, unit.domain(), null, "names." + localeCode + " must be at most "
-                        + LabUnitImportExportApi.NAME_MAX_LENGTH + " characters");
+            String existingValue = existing == null ? null : trimToNull(existingNames.get(localeCode));
+            boolean isUnchanged = existing != null && value != null && value.equals(existingValue);
+            if (value != null && !isUnchanged && value.length() > LabUnitImportExportApi.NAME_MAX_LENGTH) {
+                return rejected(unit, identifyingName, unit.domain(), existing == null ? null : existing.getId(),
+                        "names." + localeCode + " must be at most " + LabUnitImportExportApi.NAME_MAX_LENGTH
+                                + " characters");
             }
         }
-        if (identifyingName.length() > LabUnitImportExportApi.NAME_MAX_LENGTH) {
-            return rejected(unit, identifyingName, unit.domain(), null,
+        boolean identifyingNameUnchanged = existing != null
+                && (identifyingName.equals(sectionIdentifyingName(existing, ctx.fallbackLocale()))
+                        || identifyingName.equals(trimToNull(existing.getTestSectionName())));
+        if (!identifyingNameUnchanged && identifyingName.length() > LabUnitImportExportApi.NAME_MAX_LENGTH) {
+            return rejected(unit, identifyingName, unit.domain(), existing == null ? null : existing.getId(),
                     "name must be at most " + LabUnitImportExportApi.NAME_MAX_LENGTH + " characters");
         }
 
@@ -381,9 +493,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
                     "Invalid domain '" + rawDomain + "'. Allowed values: CLINICAL, ENVIRONMENTAL, VECTOR");
         }
 
-        // Match existing unit by name (case-insensitive) and check localized-name
-        // collisions for both new and updated units.
-        TestSection existing = ctx.existingByName().get(normalizedKey);
+        // Check localized-name collisions for both new and updated units.
         String collision = nameUsedByAnotherUnit(resolvedNames, existing, ctx.allSections());
         if (collision != null) {
             return rejected(unit, identifyingName, parsedDomain.name(), existing == null ? null : existing.getId(),
@@ -414,11 +524,16 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             if (cleanRef == null) {
                 continue;
             }
-            Test found = ctx.testsByKey().get(cleanRef.toLowerCase(Locale.ROOT));
-            if (found == null) {
+            TestLookupResult lookup = ctx.testIndex().resolve(cleanRef);
+            if (lookup.status() == MatchStatus.AMBIGUOUS) {
+                skippedTests.add(new SkippedTest(cleanRef, "Ambiguous test reference (matches multiple tests)"));
+                continue;
+            }
+            if (lookup.status() == MatchStatus.NOT_FOUND) {
                 skippedTests.add(new SkippedTest(cleanRef, "Test not found"));
                 continue;
             }
+            Test found = lookup.test();
             if (!seenTestIds.add(found.getId())) {
                 continue;
             }
@@ -428,15 +543,20 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             }
         }
 
-        // Resolve optional gramStainTestName: missing test is skipped, but an existing
-        // test must satisfy the editor rules (active, orderable, and in this lab unit).
+        // Resolve optional gramStainTestName: missing or ambiguous test is skipped,
+        // while a uniquely matched test must satisfy editor rules (active, orderable,
+        // and assigned to this lab unit).
         Test gramStainTest = null;
         String gramRef = trimToNull(unit.gramStainTestName());
         if (gramRef != null) {
-            gramStainTest = ctx.testsByKey().get(gramRef.toLowerCase(Locale.ROOT));
-            if (gramStainTest == null) {
+            TestLookupResult gramLookup = ctx.testIndex().resolve(gramRef);
+            if (gramLookup.status() == MatchStatus.AMBIGUOUS) {
+                skippedTests
+                        .add(new SkippedTest(gramRef, "Ambiguous gram stain test reference (matches multiple tests)"));
+            } else if (gramLookup.status() == MatchStatus.NOT_FOUND) {
                 skippedTests.add(new SkippedTest(gramRef, "Gram stain test not found"));
             } else {
+                gramStainTest = gramLookup.test();
                 String gramTestId = gramStainTest.getId();
                 boolean inUnit = alreadyAssignedIds.contains(gramTestId)
                         || matchedTests.stream().anyMatch(t -> gramTestId.equals(t.getId()));
@@ -599,24 +719,10 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             assignedTestIds.put(section.getId(), testIds);
         }
 
-        Map<String, Test> testsByKey = new HashMap<>();
-        List<Test> allTests = testService.getAllTests(false);
-        if (allTests != null) {
-            for (Test test : allTests) {
-                indexTestKey(testsByKey, test.getDescription(), test);
-                indexTestKey(testsByKey, test.getName(), test);
-                indexTestKey(testsByKey, safeLocalizedTestName(test), test);
-            }
-        }
+        TestLookupIndex testIndex = new TestLookupIndex();
+        testIndex.index(testService.getAllTests(false));
 
-        return new EvaluationContext(existingByName, allSections, fallback, activeLocales, testsByKey, assignedTestIds);
-    }
-
-    private static void indexTestKey(Map<String, Test> map, String key, Test test) {
-        String clean = trimToNull(key);
-        if (clean != null) {
-            map.putIfAbsent(clean.toLowerCase(Locale.ROOT), test);
-        }
+        return new EvaluationContext(existingByName, allSections, fallback, activeLocales, testIndex, assignedTestIds);
     }
 
     private List<ExportLabUnit> buildExportUnits(String scope) {

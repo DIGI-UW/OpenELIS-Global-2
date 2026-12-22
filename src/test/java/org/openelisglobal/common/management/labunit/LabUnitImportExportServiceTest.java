@@ -552,4 +552,151 @@ public class LabUnitImportExportServiceTest {
         assertEquals(LabUnitImportExportApi.OUTCOME_REJECTED, plan.rows().get(2).outcome());
         assertTrue(plan.rows().get(2).reason().toLowerCase().contains("chimie"));
     }
+
+    @Test
+    public void preview_allowsExistingUnitNameOver20CharsWhenUnchanged_butRejectsRename() {
+        TestSection vectorLong = buildSection("20", "Vector Pathogen Detection", "Vector lab surveillance", "VECTOR",
+                "Y", "N", 2, false);
+        when(testSectionService.getAllTestSections()).thenReturn(List.of(hematology, vectorLong));
+        when(testSectionService.getTestsInSection("20")).thenReturn(List.of());
+
+        String json = """
+                {
+                  "labUnits": [
+                    {
+                      "name": "Vector Pathogen Detection",
+                      "names": { "en": "Vector Pathogen Detection" },
+                      "description": "Vector lab surveillance",
+                      "domain": "VECTOR",
+                      "isActive": true
+                    },
+                    {
+                      "name": "Vector Pathogen Detection",
+                      "names": { "en": "Vector Pathogen Detection", "fr": "NomFrancaisVraimentBeaucoupTropLong" },
+                      "description": "Vector lab surveillance",
+                      "domain": "VECTOR",
+                      "isActive": true
+                    }
+                  ]
+                }
+                """;
+        ImportPlan plan = service.preview(utf8(json), "units.json", LabUnitImportExportApi.MODE_BOTH);
+        assertEquals(LabUnitImportExportApi.OUTCOME_UNCHANGED, plan.rows().get(0).outcome());
+        assertEquals(LabUnitImportExportApi.OUTCOME_REJECTED, plan.rows().get(1).outcome());
+
+        // Attempting to rename an existing unit to a different >20-char name is still
+        // rejected
+        String renameJson = """
+                {
+                  "labUnits": [
+                    {
+                      "name": "Vector Pathogen Detection",
+                      "names": { "en": "Vector Pathogen Detection New" },
+                      "description": "Vector lab surveillance",
+                      "domain": "VECTOR",
+                      "isActive": true
+                    }
+                  ]
+                }
+                """;
+        ImportPlan renamePlan = service.preview(utf8(renameJson), "units.json", LabUnitImportExportApi.MODE_BOTH);
+        assertEquals(LabUnitImportExportApi.OUTCOME_REJECTED, renamePlan.rows().get(0).outcome());
+        assertTrue(renamePlan.rows().get(0).reason().contains("names.en"));
+        assertTrue(renamePlan.rows().get(0).reason().contains("20"));
+    }
+
+    @Test
+    public void preview_prefersDescriptionTierOverNameTier_andSkipsAmbiguousReferences() {
+        TestSection molecular = buildSection("10", "Molecular Biology", "Molecular testing", "CLINICAL", "Y", "N", 1,
+                false);
+        TestSection virology = buildSection("11", "Virology", "Viral testing", "CLINICAL", "Y", "N", 2, false);
+
+        // Test 37 appears BEFORE test 174, and its internal name matches test 174's
+        // description case-insensitively.
+        org.openelisglobal.test.valueholder.Test molecularVl = buildTest("37", "Viral load",
+                "Mesure de la charge virale(Whole Blood)", molecular, "CLINICAL", "Y", true);
+        org.openelisglobal.test.valueholder.Test virologyVl = buildTest("174", "VL_Virology", "Viral Load", virology,
+                "CLINICAL", "Y", true);
+
+        // Two distinct tests sharing the exact same description must be treated as
+        // ambiguous and skipped instead of silently picking the first one.
+        org.openelisglobal.test.valueholder.Test dupA = buildTest("201", "DupA", "Duplicate Desc", virology, "CLINICAL",
+                "Y", true);
+        org.openelisglobal.test.valueholder.Test dupB = buildTest("202", "DupB", "duplicate desc", molecular,
+                "CLINICAL", "Y", true);
+
+        when(testSectionService.getAllTestSections()).thenReturn(List.of(molecular, virology));
+        when(testSectionService.getTestsInSection("10")).thenReturn(List.of(molecularVl));
+        when(testSectionService.getTestsInSection("11")).thenReturn(List.of(virologyVl));
+        when(testService.getAllTests(false)).thenReturn(List.of(molecularVl, virologyVl, dupA, dupB));
+
+        String json = """
+                {
+                  "labUnits": [
+                    {
+                      "name": "Virology",
+                      "description": "Viral testing",
+                      "domain": "CLINICAL",
+                      "isActive": true,
+                      "tests": [
+                        { "name": "Viral Load" },
+                        { "name": "Duplicate Desc" }
+                      ]
+                    }
+                  ]
+                }
+                """;
+        ImportPlan plan = service.preview(utf8(json), "units.json", LabUnitImportExportApi.MODE_BOTH);
+
+        assertEquals(Integer.valueOf(1), plan.counts().get(LabUnitImportExportApi.OUTCOME_UNCHANGED));
+        assertEquals(Integer.valueOf(1), plan.counts().get(LabUnitImportExportApi.COUNT_SKIPPED_TESTS));
+        PlanRow row = plan.rows().get(0);
+        assertEquals(LabUnitImportExportApi.OUTCOME_UNCHANGED, row.outcome());
+        assertTrue(row.testsToAssign().isEmpty());
+        assertEquals(1, row.skippedTests().size());
+        assertEquals("Duplicate Desc", row.skippedTests().get(0).name());
+        assertTrue(row.skippedTests().get(0).reason().toLowerCase().contains("ambiguous"));
+    }
+
+    @Test
+    public void roundTrip_exportThenPreview_reportsOnlyUnchangedForJsonAndCsv() {
+        TestSection molecular = buildSection("10", "Molecular Biology", "Molecular testing", "CLINICAL", "Y", "N", 1,
+                false);
+        TestSection virology = buildSection("11", "Virology", "Viral testing", "CLINICAL", "Y", "N", 2, false);
+        TestSection vectorLong = buildSection("12", "Vector Pathogen Detection", "Vector surveillance", "VECTOR", "Y",
+                "N", 3, false);
+
+        org.openelisglobal.test.valueholder.Test molecularVl = buildTest("37", "Viral load",
+                "Mesure de la charge virale(Whole Blood)", molecular, "CLINICAL", "Y", true);
+        org.openelisglobal.test.valueholder.Test virologyVl = buildTest("174", "VL_Virology", "Viral Load", virology,
+                "CLINICAL", "Y", true);
+
+        when(testSectionService.getAllTestSections()).thenReturn(List.of(molecular, virology, vectorLong));
+        when(testSectionService.getTestsInSection("10")).thenReturn(List.of(molecularVl));
+        when(testSectionService.getTestsInSection("11")).thenReturn(List.of(virologyVl));
+        when(testSectionService.getTestsInSection("12")).thenReturn(List.of());
+        when(testService.getAllTests(false)).thenReturn(List.of(molecularVl, virologyVl));
+
+        String jsonExport = service.exportJson(LabUnitImportExportApi.SCOPE_WITH_TESTS);
+        ImportPlan jsonPlan = service.preview(utf8(jsonExport), "lab-units-with_tests.json",
+                LabUnitImportExportApi.MODE_BOTH);
+        assertEquals(List.of(), jsonPlan.errors());
+        assertEquals(Integer.valueOf(3), jsonPlan.counts().get(LabUnitImportExportApi.OUTCOME_UNCHANGED));
+        assertEquals(Integer.valueOf(0), jsonPlan.counts().get(LabUnitImportExportApi.OUTCOME_NEW));
+        assertEquals(Integer.valueOf(0), jsonPlan.counts().get(LabUnitImportExportApi.OUTCOME_UPDATED));
+        assertEquals(Integer.valueOf(0), jsonPlan.counts().get(LabUnitImportExportApi.OUTCOME_SKIPPED));
+        assertEquals(Integer.valueOf(0), jsonPlan.counts().get(LabUnitImportExportApi.OUTCOME_REJECTED));
+        assertEquals(Integer.valueOf(0), jsonPlan.counts().get(LabUnitImportExportApi.COUNT_SKIPPED_TESTS));
+
+        String csvExport = service.exportCsv(LabUnitImportExportApi.SCOPE_WITH_TESTS);
+        ImportPlan csvPlan = service.preview(utf8(csvExport), "lab-units-with_tests.csv",
+                LabUnitImportExportApi.MODE_BOTH);
+        assertEquals(List.of(), csvPlan.errors());
+        assertEquals(Integer.valueOf(3), csvPlan.counts().get(LabUnitImportExportApi.OUTCOME_UNCHANGED));
+        assertEquals(Integer.valueOf(0), csvPlan.counts().get(LabUnitImportExportApi.OUTCOME_NEW));
+        assertEquals(Integer.valueOf(0), csvPlan.counts().get(LabUnitImportExportApi.OUTCOME_UPDATED));
+        assertEquals(Integer.valueOf(0), csvPlan.counts().get(LabUnitImportExportApi.OUTCOME_SKIPPED));
+        assertEquals(Integer.valueOf(0), csvPlan.counts().get(LabUnitImportExportApi.OUTCOME_REJECTED));
+        assertEquals(Integer.valueOf(0), csvPlan.counts().get(LabUnitImportExportApi.COUNT_SKIPPED_TESTS));
+    }
 }
