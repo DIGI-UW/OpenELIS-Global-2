@@ -792,6 +792,68 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     }
 
     /**
+     * As the Bridge sends a code the profile does not declare (CPHL's "HIV-1_VL 2 2
+     * 2"): the call is coded only as a v3 interpretation, while the local answer
+     * carries SNOMED. Codes from a system the answer does not carry cannot
+     * contradict it, so the operator's mapping releases the call with its number.
+     */
+    @Test
+    public void aMappedCallCodedOnlyInASystemItsAnswerDoesNotCarryIsReleasedWithItsNumber() throws Exception {
+        bindViralLoadRecords();
+        addCodedDetectedCallAnswer();
+        jdbc.update("INSERT INTO clinlims.analyzer_mapping_result"
+                + " (mapping_id, source_row_key, sub_identity, raw_value, mapping_state, test_result_id, last_updated)"
+                + " VALUES (?, 'HIVVL', '', 'DETECTED', 'BOUND', ?, NOW())", MAPPING_ID, RESULT_OPTION_ID);
+        Observation main = number(record(null, "DETECTED^"), "40", Quantity.QuantityComparator.LESS_THAN);
+        main.addInterpretation(callPart(new Coding(INTERPRETATION, "DET", "Detected")));
+        confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
+
+        importService.importBundle(viralLoadBundle(main), "1", sender.pin());
+
+        List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
+        assertEquals("the number and the call, once each", 2, staged.size());
+        assertTrue("nothing is held", staged.stream().noneMatch(AnalyzerResults::isReadOnly));
+        assertEquals("<40", stagedOn(staged, null).getResult());
+        assertEquals(String.valueOf(DETECTED_ENTRY_ID), stagedOn(staged, "comp-call").getResult());
+    }
+
+    /**
+     * A call whose code names another answer in a system the mapped answer carries
+     * contradicts the mapping and stays held, whatever else it is coded with.
+     */
+    @Test
+    public void aCallWhoseCodeContradictsItsMappedAnswerStaysHeld() throws Exception {
+        bindViralLoadRecords();
+        addCodedDetectedCallAnswer();
+        jdbc.update("INSERT INTO clinlims.analyzer_mapping_result"
+                + " (mapping_id, source_row_key, sub_identity, raw_value, mapping_state, test_result_id, last_updated)"
+                + " VALUES (?, 'HIVVL', '', 'DETECTED', 'BOUND', ?, NOW())", MAPPING_ID, RESULT_OPTION_ID);
+        Observation main = number(record(null, "DETECTED^"), "40", Quantity.QuantityComparator.LESS_THAN);
+        main.addInterpretation(callPart(new Coding(INTERPRETATION, "DET", "Detected"),
+                new Coding("http://snomed.info/sct", "260415000", "Not detected")));
+        confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
+
+        importService.importBundle(viralLoadBundle(main), "1", sender.pin());
+
+        AnalyzerResults call = stagedOn(resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)), "comp-call");
+        assertTrue(call.isReadOnly());
+        assertEquals(AnalyzerResults.IMPORT_ISSUE_INVALID_RESULT_MAPPING, call.getImportIssueReason());
+    }
+
+    /**
+     * The call as the Bridge writes it: an interpretation marked as the call part.
+     */
+    private static CodeableConcept callPart(Coding... codings) {
+        CodeableConcept call = new CodeableConcept().setText("DETECTED");
+        for (Coding coding : codings) {
+            call.addCoding(coding);
+        }
+        call.addExtension("https://openelis-global.org/fhir/StructureDefinition/analyzer-result-part",
+                new StringType("call"));
+        return call;
+    }
+
+    /**
      * A mapping saved before a call target was required: the number has a place but
      * the call has none, so the record is held whole rather than losing its call,
      * and it recovers once the call has a target.

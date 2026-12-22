@@ -543,6 +543,7 @@ const AnalyzerTypeMappingEditor = ({
   const loadedResultOptions = useRef(new Set());
   const loadedComponents = useRef(new Set());
   const focusedResultRow = useRef(null);
+  const focusedRecordTarget = useRef(null);
   const focusHandled = useRef(false);
   const routeIsValid =
     readOnly || adopting
@@ -725,20 +726,31 @@ const AnalyzerTypeMappingEditor = ({
       });
   }, [draftTests]);
 
+  /**
+   * Opens the link's record where it can be fixed: the named value's answer
+   * picker once the record's test is mapped, otherwise the record's test
+   * picker. A value's picker shows only once the test's answers and
+   * components have both loaded, in either order.
+   */
   useEffect(() => {
-    if (
-      focusHandled.current ||
-      !focusTest ||
-      !focusValue ||
-      !focusedResultRow.current
-    ) {
+    if (focusHandled.current || !focusTest) {
       return;
     }
-    const control = focusedResultRow.current.querySelector('[role="combobox"]');
+    const record = draftTests.find((test) => isFocusedRecord(test));
+    if (!record) {
+      return;
+    }
+    const target =
+      record.mappingState === "BOUND" &&
+      Boolean(focusValue) &&
+      record.results.some((result) => result.rawValue === focusValue)
+        ? focusedResultRow.current
+        : focusedRecordTarget.current;
+    const control = target?.querySelector('[role="combobox"]');
     if (!control) {
       return;
     }
-    focusedResultRow.current.scrollIntoView?.({ block: "center" });
+    target.scrollIntoView?.({ block: "center" });
     control.focus();
     focusHandled.current = true;
   }, [
@@ -747,6 +759,7 @@ const AnalyzerTypeMappingEditor = ({
     focusSubIdentity,
     focusValue,
     resultOptionsByTest,
+    componentsByTest,
   ]);
 
   const updateTest = (key, transform) => {
@@ -1736,7 +1749,10 @@ const AnalyzerTypeMappingEditor = ({
             </span>
           )}
         </div>
-        <div className="analyzer-type-mapping__row-target">
+        <div
+          className="analyzer-type-mapping__row-target"
+          ref={isFocusedRecord(test) ? focusedRecordTarget : null}
+        >
           {readOnly ? (
             <p className="analyzer-type-mapping__target-text">
               {test.mappingState === "BOUND" && selectedTest
