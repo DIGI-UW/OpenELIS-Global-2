@@ -276,6 +276,29 @@ public class AnalyzerResultsControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void twoDifferentValuesForOneTestAreLeftForTheReviewerToChoose() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        stageCopyOf1001(1009, "6.1", "2025-07-01 08:15:00");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.id == 1009)].differentReading").value(true))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].differentReading").value(false))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(false));
+    }
+
+    @Test
+    public void theSameValueSentAgainKeepsTheMatchedReadingPreselected() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        stageCopyOf1001(1009, "5.6", "2025-07-01 08:15:00");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.id == 1009)].differentReading").value(false))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(true));
+    }
+
+    @Test
     public void aResultFlagAloneDoesNotPreventPreselection() throws Exception {
         orderFor("ACC123456", 4001, true);
         new JdbcTemplate(dataSource).update("UPDATE clinlims.analyzer_results SET instrument_flags = 'H',"
