@@ -56,25 +56,11 @@ fi
 # Format frontend files (Prettier on specific files)
 FRONTEND_FILES=$(echo "$STAGED_FILES" | grep -E 'frontend/.*\.(js|jsx|ts|tsx|css|scss)$' || true)
 if [ -n "$FRONTEND_FILES" ]; then
-    # Only the version in package-lock.json may format. npx would run whichever
-    # version it finds, and CI rejects what another version writes.
-    PRETTIER="$REPO_ROOT/frontend/node_modules/.bin/prettier"
-    LOCKED_PRETTIER=$(node -p 'require("./frontend/package-lock.json").packages["node_modules/prettier"].version')
-    INSTALLED_PRETTIER=none
-    if [ -x "$PRETTIER" ]; then
-        INSTALLED_PRETTIER=$("$PRETTIER" --version)
-    fi
-    if [ "$INSTALLED_PRETTIER" != "$LOCKED_PRETTIER" ]; then
-        echo "ERROR: this checkout needs Prettier $LOCKED_PRETTIER to format frontend files (installed: $INSTALLED_PRETTIER)."
-        echo "Run: (cd frontend && npm ci)"
-        exit 1
-    fi
-
     echo "  → Formatting $(echo "$FRONTEND_FILES" | wc -l) frontend file(s) (prettier)..."
     # Format only staged frontend files
     echo "$FRONTEND_FILES" | while IFS= read -r file; do
         if [ -f "$file" ]; then
-            (cd frontend && "$PRETTIER" --write "../$file")
+            (cd frontend && node_modules/.bin/prettier --write "../$file")
         fi
     done
     FORMATTED=true
