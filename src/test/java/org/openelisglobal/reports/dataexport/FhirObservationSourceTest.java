@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -38,15 +39,18 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.r4.model.Annotation;
+import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Bundle.BundleLinkComponent;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.DateTimeType;
 import org.hl7.fhir.r4.model.InstantType;
+import org.hl7.fhir.r4.model.IntegerType;
 import org.hl7.fhir.r4.model.Observation;
 import org.hl7.fhir.r4.model.Observation.ObservationStatus;
 import org.hl7.fhir.r4.model.OperationOutcome;
+import org.hl7.fhir.r4.model.Period;
 import org.hl7.fhir.r4.model.Quantity;
 import org.hl7.fhir.r4.model.Quantity.QuantityComparator;
 import org.hl7.fhir.r4.model.Reference;
@@ -267,16 +271,22 @@ public class FhirObservationSourceTest {
         Observation withIssued1 = minimalObs("obs-issued-1", "10", "Biochemistry");
         withIssued1.setIssued(Date.from(Instant.parse("2026-05-05T12:00:00Z")));
         Observation withoutIssued = minimalObs("obs-no-issued", "10", "Biochemistry");
+        Observation issuedBeforeStart = minimalObs("obs-issued-before", "10", "Biochemistry");
+        issuedBeforeStart.setIssued(Date.from(Instant.parse("2026-05-05T03:59:59Z")));
         Observation withIssued2 = minimalObs("obs-issued-2", "10", "Biochemistry");
         withIssued2.setIssued(Date.from(Instant.parse("2026-05-05T14:00:00Z")));
+        Observation issuedAtEnd = minimalObs("obs-issued-at-end", "10", "Biochemistry");
+        issuedAtEnd.setIssued(Date.from(Instant.parse("2026-05-06T04:00:00Z")));
 
         Bundle page1 = new Bundle();
         page1.addLink(new BundleLinkComponent().setRelation(IBaseBundle.LINK_NEXT).setUrl("https://next"));
         page1.addEntry().setResource(withIssued1);
         page1.addEntry().setResource(withoutIssued);
+        page1.addEntry().setResource(issuedBeforeStart);
 
         Bundle page2 = new Bundle();
         page2.addEntry().setResource(withIssued2);
+        page2.addEntry().setResource(issuedAtEnd);
 
         IGetPage getPage = mock(IGetPage.class);
         IGetPageTyped<Bundle> nextCall = mock(IGetPageTyped.class);
@@ -286,8 +296,8 @@ public class FhirObservationSourceTest {
         when(nextCall.execute()).thenReturn(page2);
 
         StringWriter effectiveOut = new StringWriter();
-        assertEquals(3L, source.write(effectiveOut, snapshot(allFields(), List.of("10"), "effective")));
-        assertEquals(List.of("obs-issued-1", "obs-no-issued", "obs-issued-2"),
+        assertEquals(5L, source.write(effectiveOut, snapshot(allFields(), List.of("10"), "effective")));
+        assertEquals(List.of("obs-issued-1", "obs-no-issued", "obs-issued-before", "obs-issued-2", "obs-issued-at-end"),
                 parseCsv(effectiveOut.toString()).stream().map(r -> r.get("Observation ID")).toList());
 
         List<ICriterionInternal> dateCriteria = criteriaFor("date");
@@ -332,6 +342,83 @@ public class FhirObservationSourceTest {
                 () -> source.write(new StringWriter(), snapshot(allFields(), List.of("10"), null)));
         assertEquals(503, ex.status());
         assertEquals("reporting.job.fhirStoreUnavailable", ex.getMessage());
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void paginationErrorsTranslateTo503AndBlankNextLinkTerminatesWithoutLoadPage() throws Exception {
+        Bundle blankNextPage = new Bundle();
+        blankNextPage.addLink(new BundleLinkComponent().setRelation(IBaseBundle.LINK_NEXT).setUrl("   "));
+        blankNextPage.addEntry().setResource(minimalObs("obs-only", "10", "Biochemistry"));
+        when(typedQuery.execute()).thenReturn(blankNextPage);
+
+        StringWriter out = new StringWriter();
+        assertEquals(1L, source.write(out, snapshot(allFields(), List.of("10"), null)));
+        assertEquals(List.of("obs-only"), parseCsv(out.toString()).stream().map(r -> r.get("Observation ID")).toList());
+        verify(client, never()).loadPage();
+
+        Bundle nextPage = new Bundle();
+        nextPage.addLink(new BundleLinkComponent().setRelation(IBaseBundle.LINK_NEXT).setUrl("https://next"));
+        nextPage.addEntry().setResource(minimalObs("obs-1", "10", "Biochemistry"));
+        when(typedQuery.execute()).thenReturn(nextPage);
+
+        IGetPage getPage = mock(IGetPage.class);
+        IGetPageTyped<Bundle> nextCall = mock(IGetPageTyped.class);
+        when(client.loadPage()).thenReturn(getPage);
+        when(getPage.next(nextPage)).thenReturn(nextCall);
+        when(nextCall.execute()).thenThrow(new FhirClientConnectionException("connection lost"));
+
+        ReportingException connEx = assertThrows(ReportingException.class,
+                () -> source.write(new StringWriter(), snapshot(allFields(), List.of("10"), null)));
+        assertEquals(503, connEx.status());
+        assertEquals("reporting.job.fhirStoreUnavailable", connEx.getMessage());
+
+        doThrow(new IllegalArgumentException("invalid next link")).when(nextCall).execute();
+        ReportingException argEx = assertThrows(ReportingException.class,
+                () -> source.write(new StringWriter(), snapshot(allFields(), List.of("10"), null)));
+        assertEquals(503, argEx.status());
+        assertEquals("reporting.job.fhirStoreUnavailable", argEx.getMessage());
+    }
+
+    @Test
+    public void mapsComparatorOnlyQuantityDataAbsentReasonAdditionalValueTypesAndEffectivePeriod() throws Exception {
+        Observation comparatorOnlyObs = minimalObs("obs-comp-only", "10", "Biochemistry");
+        comparatorOnlyObs.setValue(new Quantity().setComparator(QuantityComparator.LESS_THAN).setUnit("mg/L"));
+
+        Observation absentObs = minimalObs("obs-absent", "10", "Biochemistry");
+        absentObs.setDataAbsentReason(new CodeableConcept().addCoding(new Coding(
+                "http://terminology.hl7.org/CodeSystem/data-absent-reason", "not-performed", "Not Performed")));
+
+        Observation boolObs = minimalObs("obs-bool", "10", "Biochemistry");
+        boolObs.setValue(new BooleanType(true));
+
+        Observation intObs = minimalObs("obs-int", "10", "Biochemistry");
+        intObs.setValue(new IntegerType(42));
+
+        Observation dateTimeObs = minimalObs("obs-dt", "10", "Biochemistry");
+        dateTimeObs.setValue(new DateTimeType(Date.from(Instant.parse("2026-05-05T17:15:00Z"))));
+        dateTimeObs.setEffective(new Period().setStart(Date.from(Instant.parse("2026-05-05T08:00:00Z")))
+                .setEnd(Date.from(Instant.parse("2026-05-05T09:00:00Z"))));
+
+        Bundle bundle = new Bundle();
+        bundle.addEntry().setResource(comparatorOnlyObs);
+        bundle.addEntry().setResource(absentObs);
+        bundle.addEntry().setResource(boolObs);
+        bundle.addEntry().setResource(intObs);
+        bundle.addEntry().setResource(dateTimeObs);
+        when(typedQuery.execute()).thenReturn(bundle);
+
+        StringWriter output = new StringWriter();
+        assertEquals(5L, source.write(output, snapshot(allFields(), List.of("10"), null)));
+
+        List<CSVRecord> records = parseCsv(output.toString());
+        assertEquals("", records.get(0).get("Result Value"));
+        assertEquals("mg/L", records.get(0).get("Result Unit"));
+        assertEquals("Not Performed", records.get(1).get("Result Value"));
+        assertEquals("true", records.get(2).get("Result Value"));
+        assertEquals("42", records.get(3).get("Result Value"));
+        assertEquals("2026-05-05T13:15-04:00", records.get(4).get("Result Value"));
+        assertEquals("2026-05-05T04:00-04:00", records.get(4).get("Effective Date"));
     }
 
     @SuppressWarnings("unchecked")

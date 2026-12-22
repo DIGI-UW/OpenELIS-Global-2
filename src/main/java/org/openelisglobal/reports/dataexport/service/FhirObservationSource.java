@@ -124,6 +124,11 @@ public class FhirObservationSource implements ReportingSource {
         Bundle firstPage;
         try {
             client = fhirUtil.getLocalFhirClient();
+            // Standard FHIR R4 has no Observation.issued search parameter, so
+            // Observation.DATE bounds
+            // the server-side query and ObservationRecordIterator enforces obs.getIssued()
+            // bounds
+            // when dateBasis is "issued".
             firstPage = client.search().forResource(Observation.class)
                     .where(Observation.DATE.afterOrEquals().second(range.start().toString()))
                     .and(Observation.DATE.before().second(range.endExclusive().toString()))
@@ -137,7 +142,7 @@ public class FhirObservationSource implements ReportingSource {
         }
 
         Iterator<ExportRecord> records = new ObservationRecordIterator(client, firstPage, sectionSystem, zone,
-                requireIssued);
+                requireIssued, range);
         return csv.write(output, ReportingCsvWriter.Layout.TABLE, fields, records);
     }
 
@@ -200,7 +205,7 @@ public class FhirObservationSource implements ReportingSource {
                     ? quantity.getComparator().toCode()
                     : "";
             String number = quantity.hasValue() ? quantity.getValue().toPlainString() : "";
-            String formatted = comparator + number;
+            String formatted = number.isEmpty() ? "" : comparator + number;
             attributes.put("resultValue", formatted.isEmpty() ? null : formatted);
             attributes.put("resultUnit",
                     StringUtils.isNotBlank(quantity.getUnit()) ? quantity.getUnit() : quantity.getCode());
@@ -304,17 +309,19 @@ public class FhirObservationSource implements ReportingSource {
         private final String sectionSystem;
         private final ZoneId zone;
         private final boolean requireIssued;
+        private final ExportDateRange range;
         private Bundle currentBundle;
         private Iterator<BundleEntryComponent> entryIterator;
         private ExportRecord nextRecord;
 
         private ObservationRecordIterator(IGenericClient client, Bundle firstPage, String sectionSystem, ZoneId zone,
-                boolean requireIssued) {
+                boolean requireIssued, ExportDateRange range) {
             this.client = client;
             this.currentBundle = firstPage;
             this.sectionSystem = sectionSystem;
             this.zone = zone;
             this.requireIssued = requireIssued;
+            this.range = range;
             this.entryIterator = firstPage == null ? Collections.emptyIterator() : firstPage.getEntry().iterator();
         }
 
@@ -346,17 +353,23 @@ public class FhirObservationSource implements ReportingSource {
                     if (StringUtils.isBlank(obs.getIdElement().getIdPart())) {
                         continue;
                     }
-                    if (requireIssued && !obs.hasIssued()) {
-                        continue;
+                    if (requireIssued) {
+                        Date issued = obs.getIssued();
+                        if (issued == null || issued.toInstant().isBefore(range.start())
+                                || !issued.toInstant().isBefore(range.endExclusive())) {
+                            continue;
+                        }
                     }
                     return toExportRecord(obs, sectionSystem, zone);
                 }
-                if (currentBundle == null || currentBundle.getLink(IBaseBundle.LINK_NEXT) == null) {
+                Bundle.BundleLinkComponent nextLink = currentBundle == null ? null
+                        : currentBundle.getLink(IBaseBundle.LINK_NEXT);
+                if (nextLink == null || StringUtils.isBlank(nextLink.getUrl())) {
                     return null;
                 }
                 try {
                     currentBundle = client.loadPage().next(currentBundle).execute();
-                } catch (BaseServerResponseException e) {
+                } catch (BaseServerResponseException | IllegalArgumentException e) {
                     LogEvent.logError(FhirObservationSource.class.getSimpleName(), "advance",
                             "FHIR store pagination failed for FHIR_OBSERVATIONS: " + e.getMessage());
                     LogEvent.logError(e);
