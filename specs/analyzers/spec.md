@@ -136,7 +136,10 @@ specification is not a claim that the new boundary has shipped.
     profile decides which kind each record is and its evidence page says so;
     OpenELIS never guesses.
 12. **A Bridge reads one shipped set, and a revision is its id and
-    number.** Core ships the baseline profiles and the templates. A Bridge's
+    number.** Core ships the baseline profiles and the templates. An ASTM
+    or HL7 profile says where each part of a result sits; a type created in
+    OpenELIS starts those positions from the Bridge's template for its
+    protocol, and the author can change them. A Bridge's
     shipped set is the one in its image or the complete folder a distro points
     it at (`BRIDGE_PROFILE_CATALOG_SHIPPED_PATTERN`), and then the image's
     profiles are not read. A distro that keeps its own set copies the core
