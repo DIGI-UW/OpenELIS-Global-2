@@ -318,7 +318,9 @@ const AnalyzerConnectionFields = ({
                 helperText={helperText}
                 value={values[field.key] ?? ""}
                 allowEmpty
-                onChange={(event) => onChange(field, event.target.value)}
+                onChange={(event, data) =>
+                  onChange(field, data?.value ?? event.target.value)
+                }
               />
             );
           }
