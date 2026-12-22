@@ -457,14 +457,18 @@ public class AnalyzerResultsController extends BaseController {
     }
 
     /**
-     * A grouping is saved by one tick, so it is pre-ticked only when every result
-     * it would save has exactly one analysis waiting for it. One result that needs
-     * a decision leaves the whole grouping for the reviewer to tick.
+     * A sample warning applies to the whole accession, even when only a read-only
+     * copy carries it. Leave the decisions to the reviewer so saving another sample
+     * cannot accept this one by default.
      */
     private void preTickMatchedGroup(List<AnalyzerResultItem> group) {
+        if (group.stream().anyMatch(
+                item -> item.getIsControl() || !GenericValidator.isBlankOrNull(item.getInstrumentSampleFlags()))) {
+            return;
+        }
         List<AnalyzerResultItem> saved = group.stream().filter(item -> !item.isReadOnly()).toList();
-        boolean matched = !saved.isEmpty() && group.stream().noneMatch(AnalyzerResultItem::getIsControl)
-                && saved.stream().allMatch(item -> item.getPlacement() != null
+        boolean matched = !saved.isEmpty() && saved.stream()
+                .allMatch(item -> item.getPlacement() != null
                         && item.getPlacement().state() == AnalyzerResultPlacement.State.RESOLVED
                         && patientAgrees(item.getPlacement())
                         && GenericValidator.isBlankOrNull(item.getImportIssueReason()) && !item.isUserChoiceReflex());

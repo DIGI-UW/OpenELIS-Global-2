@@ -123,8 +123,11 @@ specification is not a claim that the new boundary has shipped.
     an internal control's validity, a run check) is informational: a sample
     flag shown on the review row and filed as a note on the analysis when the
     result is accepted, never a result, never QC, never a block on acceptance
-    or release. A record the profile declares but the lab's catalog has no
-    test for is held until the lab maps it or marks it Do not receive. The
+    or release. A sample flag on any row leaves the whole accession unselected
+    on the analyzer review page. Saving other samples leaves it pending until
+    the reviewer makes an explicit decision. A flag on an individual measurement
+    does not change this default. A record the profile declares but the lab's
+    catalog has no test for is held until the lab maps it or marks it Do not receive. The
     profile decides which kind each record is and its evidence page says so;
     OpenELIS never guesses.
 12. **A Bridge reads one shipped set, and a revision is its id and
