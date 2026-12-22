@@ -1215,10 +1215,12 @@ const AnalyserResults = (props) => {
       case "D":
         return (
           <span className="analyzerResults__value">
-            {
-              row.dictionaryResultList.find((result) => result.id == row.result)
-                ?.displayValue
-            }
+            {/* A read-only row carries its answer's words instead of its id. */}
+            {row.readOnly
+              ? row.result
+              : row.dictionaryResultList.find(
+                  (result) => result.id == row.result,
+                )?.displayValue}
           </span>
         );
       default:

@@ -367,6 +367,11 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
         .getByTestId(`result-row-${later.id}`)
         .getByText("Different value", { exact: true }),
     ).toBeVisible();
+    await expect(
+      page
+        .getByTestId(`result-row-${later.id}`)
+        .getByText("Not detected", { exact: true }),
+    ).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath("two-different-values.png"),
       fullPage: true,

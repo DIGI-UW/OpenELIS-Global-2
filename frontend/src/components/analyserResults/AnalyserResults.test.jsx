@@ -188,11 +188,19 @@ describe("AnalyserResults", () => {
     const first = matched("2051", 1, { rawTestCode: "MTB" });
     const later = matched("2052", 1, {
       rawTestCode: "MTB",
-      result: "1378",
+      // A waiting reading carries its answer's words, not its id.
+      result: "MTB DETECTED",
       readOnly: true,
       differentReading: true,
     });
     renderResults([first, later]);
+
+    expect(
+      within(screen.getByTestId("result-row-2051")).getByText("NOT DETECTED"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("result-row-2052")).getByText("MTB DETECTED"),
+    ).toBeInTheDocument();
 
     expect(screen.getByTestId("result-row-2052")).toHaveTextContent(
       "Different value",
