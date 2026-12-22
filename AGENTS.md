@@ -311,7 +311,8 @@ Then customize `.env` for your environment (database passwords, domain, etc.).
 
 **Code Quality:**
 
-- **Prettier 3.4.2**: `npm run format` (MUST run before commit)
+- **Prettier** (version in `frontend/package-lock.json`): `npm run format` (MUST
+  run before commit)
 - **ESLint 8.48.0** (linting)
 
 ### FHIR Integration
@@ -724,7 +725,7 @@ startup commands. Dependency caches remain reusable.
 git clone https://github.com/DIGI-UW/OpenELIS-Global-2.git
 cd OpenELIS-Global-2
 
-# Run workspace setup (initializes submodules, hooks, .env)
+# Run workspace setup (submodules, hooks, frontend packages, .env)
 bash scripts/setup-workspace.sh
 
 # Verify Java version
@@ -770,8 +771,10 @@ rather than optional extras: `./Dockerfile` does
 `WORKDIR /build/dataexport/dataexport-core` and runs maven there, and CI checks
 out with `submodules: recursive`. Skip it and a Docker build fails roughly
 twenty minutes in with `there is no POM in this directory`, which reads like a
-broken Dockerfile rather than a missing checkout step. If you only need the
-submodules, `git submodule update --init --recursive` is the relevant part.
+broken Dockerfile rather than a missing checkout step. It also installs the
+locked frontend packages; without them the pre-commit hook refuses commits that
+change frontend files. If you only need the submodules,
+`git submodule update --init --recursive` is the relevant part.
 
 **Analyzer submodule pins.** OpenELIS builds the Bridge and analyzer mock images
 from the `tools/openelis-analyzer-bridge` and `tools/analyzer-mock-server` pins.

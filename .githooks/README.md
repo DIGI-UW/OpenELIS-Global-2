@@ -15,8 +15,9 @@ Run once per clone (or worktree) so commits use these hooks:
 
 Or manually: `git config core.hooksPath .githooks`
 
-**Cursor IDE:** Worktrees created via Cursor automatically run this setup via
-`.cursor/worktrees.json`.
+`scripts/setup-workspace.sh` does this too, and installs the frontend packages
+the hook formats with. Worktrees created via Cursor run it automatically
+(`.cursor/worktrees.json`).
 
 ### What It Does
 
@@ -26,6 +27,8 @@ The hook runs on **staged files only**:
   then verifies that Java 21 is active before invoking Maven.
 - **Format**: Java, Markdown, Shell, XML, .gitignore, pom.xml (spotless),
   frontend (prettier). Formatted files are re-staged.
+- **Pinned Prettier**: Only the version in `frontend/package-lock.json` is used.
+  If it is not installed in this checkout, the commit stops.
 
 ### How It Works
 
@@ -66,5 +69,7 @@ git config core.hooksPath
 **Required runtime or formatter not found?**
 
 - Install Maven for Spotless-managed files and Node.js/npm for frontend files
+- Run `npm ci` in `frontend` when the hook reports a missing or different
+  Prettier
 - Install the Java version named in `.sdkmanrc`, or activate another Java 21 JDK
 - A missing required tool or formatter failure stops the commit
