@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
@@ -1030,6 +1030,21 @@ describe("where each part of a result sits", () => {
     expect(
       screen.queryByRole("group", { name: "Where each part of a result sits" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("holds the form until the starter profile has arrived", async () => {
+    let deliver;
+    getAnalyzerTypeTemplate.mockImplementation((protocol, callback) => {
+      deliver = () => callback(clone(starterProfiles[protocol]));
+    });
+    mount(emptyDraft);
+
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
+
+    expect(part("Test code")).toBeDisabled();
+    act(() => deliver());
+    expect(part("Test code")).toBeEnabled();
+    expect(part("Test code")).toHaveValue("R.3.4");
   });
 
   it("says so when the starter profile cannot be read", async () => {

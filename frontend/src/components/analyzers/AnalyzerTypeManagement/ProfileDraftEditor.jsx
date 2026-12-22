@@ -252,25 +252,23 @@ const ProfileDraftEditor = ({
       return next;
     });
     if (!RESULT_PARTS[name]) return;
+    setSaving(true);
     getAnalyzerTypeTemplate(
       name,
       (starter) => {
+        setSaving(false);
         const reading = starter?.configDefaults?.extractionOverrides;
         if (!reading?.resultParts) {
           setError(text("starterProfileUnavailable"));
           return;
         }
-        setProfile((current) =>
-          current.protocol?.name === name
-            ? {
-                ...current,
-                configDefaults: {
-                  ...current.configDefaults,
-                  extractionOverrides: structuredClone(reading),
-                },
-              }
-            : current,
-        );
+        setProfile((current) => ({
+          ...current,
+          configDefaults: {
+            ...current.configDefaults,
+            extractionOverrides: structuredClone(reading),
+          },
+        }));
       },
       bridgeId,
     );
