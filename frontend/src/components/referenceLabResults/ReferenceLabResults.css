@@ -124,6 +124,10 @@
   padding-top: 1.5rem;
 }
 
+.reference-lab-results__not-sent {
+  padding-top: 2.25rem;
+}
+
 .reference-lab-results__empty {
   text-align: center;
   padding: 2rem;

@@ -208,11 +208,6 @@ public class FhirReferralServiceImpl implements FhirReferralService {
                     "the FHIR store did not take referral " + referral.getId() + ": it is kept as not sent");
             LogEvent.logError(e);
             delivered = false;
-        } catch (TestNotFullyConfiguredException e) {
-            LogEvent.logError(this.getClass().getSimpleName(), "sendReferral",
-                    "unable to automatically refer a test that does not have a loinc code set for referral "
-                            + referral.getId());
-            delivered = false;
         }
         if (StringUtils.isBlank(fhirConfig.getLocalFhirStorePath())) {
             return true;

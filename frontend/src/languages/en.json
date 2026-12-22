@@ -2366,6 +2366,7 @@
   "referral.filter.dateRange": "Date range",
   "referral.filter.daysOutstandingBucket": "Days outstanding",
   "referral.filter.daysOutstandingBucket.stuck": "Stuck (> {threshold} days)",
+  "referral.filter.notSentOnly": "Not sent only",
   "referral.filter.priority": "Priority",
   "referral.filter.referenceLab": "Reference Lab",
   "referral.markLost.cancelButton": "Cancel",

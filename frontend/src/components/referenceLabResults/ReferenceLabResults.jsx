@@ -1,5 +1,6 @@
 import {
   Button,
+  Checkbox,
   Column,
   DatePickerInput,
   Grid,
@@ -139,12 +140,25 @@ const ReferenceLabResults = () => {
     setExpandedRow((prev) => (prev === id ? null : id));
   }, []);
 
+  /**
+   * Shows a freshly loaded list. "Not sent only" lets go once nothing in the
+   * list is left unsent, so a referral sent again (here or by the scheduled
+   * re-send) never leaves the page filtered down to nothing.
+   */
+  const showReferrals = useCallback((response) => {
+    const list = Array.isArray(response) ? response : [];
+    setReferrals(list);
+    if (!list.some((r) => r.notSent)) {
+      setFilterNotSent(false);
+    }
+  }, []);
+
   const refetchReferrals = useCallback(() => {
     getFromOpenElisServer(
       `/rest/reference-lab-results/referrals?view=${activeView}`,
       (response) => {
         if (!componentMounted.current) return;
-        setReferrals(Array.isArray(response) ? response : []);
+        showReferrals(response);
       },
     );
     getFromOpenElisServer("/rest/reference-lab-results/metrics", (response) => {
@@ -152,7 +166,7 @@ const ReferenceLabResults = () => {
         setMetrics(response);
       }
     });
-  }, [activeView]);
+  }, [activeView, showReferrals]);
 
   const acceptReferral = useCallback(
     (row) => {
@@ -289,11 +303,11 @@ const ReferenceLabResults = () => {
       `/rest/reference-lab-results/referrals?view=${activeView}`,
       (response) => {
         if (!componentMounted.current) return;
-        setReferrals(Array.isArray(response) ? response : []);
+        showReferrals(response);
         setLoading(false);
       },
     );
-  }, [activeView]);
+  }, [activeView, showReferrals]);
 
   const clearFilters = useCallback(() => {
     setFilterRefLab(null);
@@ -618,6 +632,21 @@ const ReferenceLabResults = () => {
               </Select>
             </Column>
           )}
+          {activeView === "outstanding" &&
+            (notSentCount > 0 || filterNotSent) && (
+              <Column lg={4} md={4} sm={4}>
+                <div className="reference-lab-results__not-sent">
+                  <Checkbox
+                    id="not-sent-filter"
+                    labelText={intl.formatMessage({
+                      id: "referral.filter.notSentOnly",
+                    })}
+                    checked={filterNotSent}
+                    onChange={(_, { checked }) => setFilterNotSent(checked)}
+                  />
+                </div>
+              </Column>
+            )}
           <Column lg={2} md={4} sm={4}>
             <div className="reference-lab-results__clear">
               <Button kind="ghost" size="sm" onClick={clearFilters}>

@@ -123,8 +123,11 @@ test.describe("A referral that did not reach the reference laboratory", () => {
       await expect(main.getByText("Referrals not sent")).toBeVisible();
     });
 
-    await test.step("Show not sent only keeps it alone", async () => {
+    await test.step("Show not sent only keeps it alone and shows the filter as ticked", async () => {
+      const notSentOnly = main.getByRole("checkbox", { name: "Not sent only" });
+      await expect(notSentOnly).not.toBeChecked();
       await main.getByRole("button", { name: "Show not sent only" }).click();
+      await expect(notSentOnly).toBeChecked();
       await expect(row).toBeVisible();
       await expect(
         main
@@ -132,10 +135,13 @@ test.describe("A referral that did not reach the reference laboratory", () => {
           .getByRole("row")
           .filter({ hasText: "Sent — awaiting acceptance" }),
       ).toHaveCount(0);
-      await main.getByRole("button", { name: "Clear filters" }).click();
+      await main.locator('label[for="not-sent-filter"]').click();
+      await expect(notSentOnly).not.toBeChecked();
+      await main.locator('label[for="not-sent-filter"]').click();
+      await expect(notSentOnly).toBeChecked();
     });
 
-    await test.step("Send again sends it and lists it as sent", async () => {
+    await test.step("Send again, still filtered, sends it, lists it as sent and lets go of the filter", async () => {
       await row.getByRole("button", { name: /expand/i }).click();
       await expect(
         main.getByText(
@@ -165,6 +171,12 @@ test.describe("A referral that did not reach the reference laboratory", () => {
       ).toBeVisible({ timeout: UI_TIMEOUT });
       await expect(row).toContainText("Sent — awaiting acceptance");
       await expect(main.getByText("Referrals not sent")).toHaveCount(0);
+      await expect(
+        main.getByRole("checkbox", { name: "Not sent only" }),
+      ).toHaveCount(0);
+      await expect(
+        main.getByText("No referrals found for the selected filters."),
+      ).toHaveCount(0);
     });
   });
 });

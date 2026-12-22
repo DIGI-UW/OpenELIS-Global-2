@@ -140,6 +140,67 @@ describe("A referral that did not reach the reference laboratory", () => {
     expect(screen.getByText("DEV01260000000001629")).toBeInTheDocument();
   });
 
+  it("shows the not sent filter as a ticked box that unticks back to every referral", async () => {
+    renderPage();
+    await screen.findByText("DEV01260000000001738");
+    expect(
+      screen.getByLabelText(messages["referral.filter.notSentOnly"]),
+    ).not.toBeChecked();
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["referral.banner.filterToNotSent"],
+      }),
+    );
+
+    const notSentOnly = screen.getByLabelText(
+      messages["referral.filter.notSentOnly"],
+    );
+    expect(notSentOnly).toBeChecked();
+    expect(screen.queryByText("DEV01260000000001629")).not.toBeInTheDocument();
+
+    await userEvent.click(notSentOnly);
+
+    expect(notSentOnly).not.toBeChecked();
+    expect(screen.getByText("DEV01260000000001629")).toBeInTheDocument();
+  });
+
+  it("lets go of the not sent filter once nothing is left unsent", async () => {
+    postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) => {
+      referrals = [
+        referral("78", "DEV01260000000001738", false),
+        referral("51", "DEV01260000000001629", false),
+      ];
+      cb({ sent: true });
+    });
+    renderPage();
+    await screen.findByText("DEV01260000000001738");
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["referral.banner.filterToNotSent"],
+      }),
+    );
+    await expand("DEV01260000000001738");
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["referral.action.sendAgain"],
+      }),
+    );
+
+    expect(await screen.findByText("DEV01260000000001629")).toBeInTheDocument();
+    expect(screen.getAllByText("DEV01260000000001738")[0]).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["referral.emptyState"]),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["referral.banner.notSentTitle"]),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(messages["referral.filter.notSentOnly"]),
+    ).not.toBeInTheDocument();
+  });
+
   it("is offered Send again, which a sent referral is not", async () => {
     renderPage();
     await screen.findByText("DEV01260000000001629");
