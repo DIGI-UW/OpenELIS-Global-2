@@ -2296,4 +2296,180 @@ describe("AnalyzerTypeMappingEditor", () => {
     expect(screen.queryAllByRole("combobox")).toHaveLength(0);
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
+
+  it("shows and applies a valid suggested answer for an unresolved result value", async () => {
+    const suggestedOption = { id: "812", value: "S", label: "Susceptible" };
+    getAnalyzerMapping.mockImplementation((id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          {
+            ...mapping.tests[0],
+            results: [
+              {
+                ...mapping.tests[0].results[0],
+                suggestedOption: { id: "811", value: "R", label: "Resistant" },
+              },
+              {
+                ...mapping.tests[0].results[1],
+                suggestedOption,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    renderEditor();
+    const rawA = await screen.findByTestId("analyzer-type-mapping-row");
+    expect(
+      within(rawA).getByText("Suggested match: Susceptible"),
+    ).toBeVisible();
+    // Already BOUND row must not show a suggestion.
+    expect(
+      within(rawA).queryByText("Suggested match: Resistant"),
+    ).not.toBeInTheDocument();
+
+    const useButton = within(rawA).getByRole("button", {
+      name: "Use suggested answer",
+    });
+    await userEvent.click(useButton);
+
+    expect(
+      within(rawA).queryByRole("button", { name: "Use suggested answer" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(rawA).getByRole("combobox", {
+        name: "OpenELIS result for NOT DETECTED",
+      }),
+    ).toHaveTextContent("Susceptible");
+    expect(screen.getByRole("button", { name: "Save mapping" })).toBeEnabled();
+  });
+
+  it("hides answer suggestions when excluded, null, or read-only", async () => {
+    const suggestedOption = { id: "812", value: "S", label: "Susceptible" };
+    getAnalyzerMapping.mockImplementation((id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          {
+            ...mapping.tests[0],
+            results: [
+              {
+                rawValue: "EXCLUDED VAL",
+                mappingState: "EXCLUDED",
+                resultOptionId: null,
+                selectedOption: null,
+                suggestedOption,
+              },
+              {
+                rawValue: "NO SUGGESTION",
+                mappingState: "UNRESOLVED",
+                unresolvedReason: "NO_MATCH",
+                resultOptionId: null,
+                selectedOption: null,
+                suggestedOption: null,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    renderEditor();
+    await screen.findByTestId("analyzer-type-mapping-row");
+    expect(
+      screen.queryByRole("button", { name: "Use suggested answer" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides answer suggestions in read-only defaults mode", async () => {
+    getAnalyzerTypeDefaults.mockImplementation((id, revision, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          {
+            ...mapping.tests[0],
+            results: [
+              {
+                ...mapping.tests[0].results[1],
+                suggestedOption: {
+                  id: "812",
+                  value: "S",
+                  label: "Susceptible",
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    renderDefaults();
+    await showAllRows();
+    await screen.findAllByTestId("analyzer-type-mapping-row");
+    expect(
+      screen.queryByRole("button", { name: "Use suggested answer" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides answer suggestion after switching to a test without that option", async () => {
+    const otherTest = {
+      id: "9704",
+      name: "Other qualitative test",
+      code: "OTHER",
+      codings: [{ system: "http://loinc.org", code: "12345-6" }],
+    };
+    getAnalyzerMappingTests.mockImplementation((callback) =>
+      callback([...catalogTests, otherTest]),
+    );
+    getAnalyzerMappingResultOptions.mockImplementation((testId, callback) => {
+      if (testId === "9704") {
+        callback([{ id: "999", value: "POS", label: "Positive" }]);
+        return;
+      }
+      callback(resultOptions[testId] || []);
+    });
+    getAnalyzerMapping.mockImplementation((id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          {
+            ...mapping.tests[0],
+            results: [
+              {
+                ...mapping.tests[0].results[1],
+                suggestedOption: {
+                  id: "812",
+                  value: "S",
+                  label: "Susceptible",
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    renderEditor();
+    const rawA = await screen.findByTestId("analyzer-type-mapping-row");
+    expect(
+      within(rawA).getByRole("button", { name: "Use suggested answer" }),
+    ).toBeVisible();
+
+    const testCombo = within(rawA).getByRole("combobox", {
+      name: "OpenELIS test for RAW-A",
+    });
+    await userEvent.clear(testCombo);
+    await userEvent.type(testCombo, "Other qualitative");
+    await userEvent.click(
+      await screen.findByRole("option", { name: /Other qualitative test/ }),
+    );
+
+    await waitFor(() =>
+      expect(
+        within(rawA).queryByRole("button", { name: "Use suggested answer" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
 });
