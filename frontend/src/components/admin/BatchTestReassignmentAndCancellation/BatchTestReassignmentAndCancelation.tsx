@@ -58,12 +58,11 @@ interface SampleTypeTest {
   isActive: string;
 }
 
+/**
+ * Tests of a sample type, from GET /rest/AllTestsForSampleTypeProvider; also the
+ * state holding them, which is `{}` until they are loaded.
+ */
 interface SampleTypeTestsResponse {
-  tests?: SampleTypeTest[];
-}
-
-/** Tests offered for the chosen sample type; `{}` until they are loaded. */
-interface SampleTypeTestsState {
   tests?: SampleTypeTest[];
 }
 
@@ -74,10 +73,7 @@ interface PendingAnalysis {
 }
 
 type PendingSection =
-  | "notStarted"
-  | "technicianRejection"
-  | "biologistRejection"
-  | "notValidated";
+  "notStarted" | "technicianRejection" | "biologistRejection" | "notValidated";
 
 /** Pending analyses of the chosen test, grouped by status; `{}` until loaded. */
 type PendingAnalyses = Partial<Record<PendingSection, PendingAnalysis[]>>;
@@ -204,9 +200,9 @@ function BatchTestReassignmentAndCancelation() {
     null,
   );
   const [sampleTypeToGetIdData, setSampleTypeToGetIdData] =
-    useState<SampleTypeTestsState>({});
+    useState<SampleTypeTestsResponse>({});
   const [sampleTypeToGetIdDataTag, setSampleTypeToGetIdDataTag] =
-    useState<SampleTypeTestsState>({});
+    useState<SampleTypeTestsResponse>({});
   const [sampleTypeTestIdToGetIdPending, setSampleTestTypeToGetPending] =
     useState<string | null>(null);
   const [
@@ -391,10 +387,14 @@ function BatchTestReassignmentAndCancelation() {
       setNotificationVisible(true);
     }
   }
+  const pendingAnalysesOf = (
+    list: PendingAnalysis[] | undefined,
+  ): PendingAnalysis[] => list ?? [];
+
   const handleSelectAll = (sectionKey: SectionKey) => {
-    const allIds = sampleTypeTestIdToGetIdPendingData[
-      pendingSectionOf[sectionKey]
-    ]!.map((item) => item.id);
+    const allIds = pendingAnalysesOf(
+      sampleTypeTestIdToGetIdPendingData[pendingSectionOf[sectionKey]],
+    ).map((item) => item.id);
     const isAllChecked =
       jsonWad[changeKeyOf[sectionKey]].length === allIds.length;
 
@@ -927,10 +927,9 @@ function BatchTestReassignmentAndCancelation() {
                   <br />
                   <FormattedMessage id="label.analysisNotStarted" />
                   {jsonWad.changeNotStarted.map((id) => {
-                    const item =
-                      sampleTypeTestIdToGetIdPendingData.notStarted!.find(
-                        (data) => data.id === id,
-                      );
+                    const item = pendingAnalysesOf(
+                      sampleTypeTestIdToGetIdPendingData.notStarted,
+                    ).find((data) => data.id === id);
                     return (
                       item && (
                         <div key={id}>
@@ -946,10 +945,9 @@ function BatchTestReassignmentAndCancelation() {
                   <br />
                   <FormattedMessage id="label.rejectedByTechnician" />
                   {jsonWad.changeTechReject.map((id) => {
-                    const item =
-                      sampleTypeTestIdToGetIdPendingData.technicianRejection!.find(
-                        (data) => data.id === id,
-                      );
+                    const item = pendingAnalysesOf(
+                      sampleTypeTestIdToGetIdPendingData.technicianRejection,
+                    ).find((data) => data.id === id);
                     return (
                       item && (
                         <div key={id}>
@@ -965,10 +963,9 @@ function BatchTestReassignmentAndCancelation() {
                   <br />
                   <FormattedMessage id="label.rejectedByBiologist" />
                   {jsonWad.changeBioReject.map((id) => {
-                    const item =
-                      sampleTypeTestIdToGetIdPendingData.biologistRejection!.find(
-                        (data) => data.id === id,
-                      );
+                    const item = pendingAnalysesOf(
+                      sampleTypeTestIdToGetIdPendingData.biologistRejection,
+                    ).find((data) => data.id === id);
                     return (
                       item && (
                         <div key={id}>
@@ -984,10 +981,9 @@ function BatchTestReassignmentAndCancelation() {
                   <br />
                   <FormattedMessage id="label.notValidated" />
                   {jsonWad.changeNotValidated.map((id) => {
-                    const item =
-                      sampleTypeTestIdToGetIdPendingData.notValidated!.find(
-                        (data) => data.id === id,
-                      );
+                    const item = pendingAnalysesOf(
+                      sampleTypeTestIdToGetIdPendingData.notValidated,
+                    ).find((data) => data.id === id);
                     return (
                       item && (
                         <div key={id}>
@@ -1012,10 +1008,9 @@ function BatchTestReassignmentAndCancelation() {
                   <br />
                   <FormattedMessage id="label.analysisNotStarted" />
                   {jsonWad.noChangeNotStarted.map((id) => {
-                    const item =
-                      sampleTypeTestIdToGetIdPendingData.notStarted!.find(
-                        (data) => data.id === id,
-                      );
+                    const item = pendingAnalysesOf(
+                      sampleTypeTestIdToGetIdPendingData.notStarted,
+                    ).find((data) => data.id === id);
                     return (
                       item && (
                         <div key={id}>
@@ -1031,10 +1026,9 @@ function BatchTestReassignmentAndCancelation() {
                   <br />
                   <FormattedMessage id="label.rejectedByTechnician" />
                   {jsonWad.noChangeTechReject.map((id) => {
-                    const item =
-                      sampleTypeTestIdToGetIdPendingData.technicianRejection!.find(
-                        (data) => data.id === id,
-                      );
+                    const item = pendingAnalysesOf(
+                      sampleTypeTestIdToGetIdPendingData.technicianRejection,
+                    ).find((data) => data.id === id);
                     return (
                       item && (
                         <div key={id}>
@@ -1050,10 +1044,9 @@ function BatchTestReassignmentAndCancelation() {
                   <br />
                   <FormattedMessage id="label.rejectedByBiologist" />
                   {jsonWad.noChangeBioReject.map((id) => {
-                    const item =
-                      sampleTypeTestIdToGetIdPendingData.biologistRejection!.find(
-                        (data) => data.id === id,
-                      );
+                    const item = pendingAnalysesOf(
+                      sampleTypeTestIdToGetIdPendingData.biologistRejection,
+                    ).find((data) => data.id === id);
                     return (
                       item && (
                         <div key={id}>
@@ -1069,10 +1062,9 @@ function BatchTestReassignmentAndCancelation() {
                   <br />
                   <FormattedMessage id="label.notValidated" />
                   {jsonWad.noChangeNotValidated.map((id) => {
-                    const item =
-                      sampleTypeTestIdToGetIdPendingData.notValidated!.find(
-                        (data) => data.id === id,
-                      );
+                    const item = pendingAnalysesOf(
+                      sampleTypeTestIdToGetIdPendingData.notValidated,
+                    ).find((data) => data.id === id);
                     return (
                       item && (
                         <div key={id}>
