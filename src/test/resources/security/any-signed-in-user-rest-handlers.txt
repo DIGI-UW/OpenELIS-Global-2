@@ -19,3 +19,8 @@ POST /api/orderEntry/labelRequest
 POST /rest/esig/certify
 POST /rest/esig/sign
 POST /rest/microbiology/order-preview
+POST /rest/notification/subscribe
+POST /rest/setUserLoginLabUnit/{labUnitId}
+PUT /rest/notification/markasread/all
+PUT /rest/notification/markasread/{id}
+PUT /rest/notification/unsubscribe

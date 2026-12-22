@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -64,6 +65,7 @@ public class GenericSampleOrderRestController extends BaseController {
     }
 
     @PostMapping(value = "/GenericSampleOrder", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
     public ResponseEntity<?> saveGenericSampleOrder(HttpServletRequest request,
             @RequestBody GenericSampleOrderForm form) {
         try {
@@ -105,6 +107,7 @@ public class GenericSampleOrderRestController extends BaseController {
     }
 
     @PutMapping(value = "/GenericSampleOrder/{accessionNumber}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public ResponseEntity<?> updateGenericSampleOrder(HttpServletRequest request,
             @PathVariable("accessionNumber") String accessionNumber, @RequestBody GenericSampleOrderForm form) {
         try {
@@ -126,6 +129,7 @@ public class GenericSampleOrderRestController extends BaseController {
     }
 
     @PostMapping(value = "/GenericSampleOrder/validate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public ResponseEntity<?> validateImportFile(@RequestParam("file") MultipartFile file) {
         try {
             if (file.isEmpty()) {
@@ -148,6 +152,7 @@ public class GenericSampleOrderRestController extends BaseController {
     }
 
     @PostMapping(value = "/GenericSampleOrder/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public ResponseEntity<?> importSamplesFromFile(HttpServletRequest request,
             @RequestParam("file") MultipartFile file) {
         try {

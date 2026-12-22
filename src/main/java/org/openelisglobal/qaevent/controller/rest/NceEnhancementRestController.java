@@ -367,6 +367,7 @@ public class NceEnhancementRestController extends BaseRestController {
      * @return the created history entry
      */
     @PostMapping(value = "/history", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<Map<String, Object>> addHistoryEntry(@RequestBody HistoryEntryRequest historyRequest,
             HttpServletRequest httpRequest) {
         if (historyRequest.nceId == null) {
@@ -416,6 +417,7 @@ public class NceEnhancementRestController extends BaseRestController {
      * @return success response
      */
     @PostMapping(value = "/assign", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<Map<String, Object>> assignNce(@RequestBody AssignRequest assignRequest,
             HttpServletRequest httpRequest) {
         if (assignRequest.nceId == null || assignRequest.assignedTo == null) {

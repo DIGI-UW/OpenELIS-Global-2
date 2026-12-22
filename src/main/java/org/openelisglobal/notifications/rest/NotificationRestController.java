@@ -179,6 +179,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @PutMapping("/notification/markasread/{id}")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> markNotificationAsRead(@PathVariable String id) {
         long notificationId;
         try {
@@ -196,6 +197,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @PutMapping("/notification/markasread/all")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> markAllNotificationsAsRead(HttpServletRequest request) {
         String sysUserId = getSysUserId(request);
         notificationDAO.setAllUserNotificationsToRead(Long.valueOf(sysUserId));
@@ -219,6 +221,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @PostMapping("/notification/subscribe")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> subscribe(@RequestBody NotificationSubscriptions notificationSubscription,
             HttpServletRequest request) {
 
@@ -241,6 +244,7 @@ public class NotificationRestController extends BaseRestController {
     }
 
     @PutMapping("/notification/unsubscribe")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> unsubscribe(HttpServletRequest request) {
         String sysUserId = getSysUserId(request);
         NotificationSubscriptions ns = notificationSubscriptionDAO

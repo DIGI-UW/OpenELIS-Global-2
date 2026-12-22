@@ -15,10 +15,12 @@ import org.openelisglobal.reports.dataexport.service.ReportingJobService;
 import org.openelisglobal.reports.dataexport.service.ReportingSavedConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/rest/reports/data-export")
+@PreAuthorize("hasAnyRole('REPORTS', 'ADMIN')")
 public class ReportingExportController extends BaseRestController {
     @Autowired
     private UserContextHolder user;
