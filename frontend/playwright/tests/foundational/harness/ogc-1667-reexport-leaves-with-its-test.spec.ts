@@ -348,7 +348,7 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
 
   test("a different later reading of the test replaces the first one whole", async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(180_000);
     const { order, first, later, laterIds } = await twoReadings(
       page,
@@ -367,6 +367,10 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
         .getByTestId(`result-row-${later.id}`)
         .getByText("Different value", { exact: true }),
     ).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("two-different-values.png"),
+      fullPage: true,
+    });
     await page.locator(`label[for="resultList${first.id}.isAccepted"]`).click();
     await expect(firstBox).toBeChecked();
     await openDetails(page, first.id);
