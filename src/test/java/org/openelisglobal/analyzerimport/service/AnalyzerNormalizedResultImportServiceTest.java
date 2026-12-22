@@ -75,6 +75,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
     @Mock
     private org.openelisglobal.analyzerimport.dao.AnalyzerDeliveryReceiptDAO receiptDAO;
 
+    @Mock
+    private org.openelisglobal.analyzer.service.AnalyzerBridgePairingService pairing;
     private AnalyzerNormalizedResultImportServiceImpl service;
     private Analyzer analyzer;
     private AnalyzerMapping revision;
@@ -87,7 +89,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
         MockitoAnnotations.initMocks(this);
         service = new AnalyzerNormalizedResultImportServiceImpl(analyzerService, mappingService, analyzerResultsService,
                 testResultService, qcResultProcessingService, FHIR, receiptDAO, confirmationService,
-                mappingCatalogService, placementService, resultRunService);
+                mappingCatalogService, placementService, resultRunService, pairing);
+        when(pairing.ownsConnection(null, "local")).thenReturn(true);
         org.mockito.Mockito.doAnswer(call -> {
             List<AnalyzerResults> rows = call.getArgument(0);
             for (int i = 0; i < rows.size(); i++) {
@@ -112,11 +115,21 @@ public class AnalyzerNormalizedResultImportServiceTest {
     }
 
     @Test
+    public void anotherPairedBridgeCannotReadAReceiptOrStageADeliveryForThisConnection() throws Exception {
+        analyzer.setBridgeId("2");
+        assertThrows(AnalyzerNormalizedResultImportException.class,
+                () -> service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local"));
+        verify(pairing).ownsConnection("2", "local");
+        verify(receiptDAO, never()).findByDelivery(any(), any());
+        verify(analyzerResultsService, never()).insertAnalyzerResults(anyList(), any());
+    }
+
+    @Test
     public void setupSamplesStayReadOnlyEvenWithAnApprovedNumericMapping() throws IOException {
         analyzer.setStatus(Analyzer.AnalyzerStatus.VALIDATION);
         analyzer.setActive(false);
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
-        var summary = service.importBundle(fixture("normalized-known-test.fhir.json"), "7");
+        var summary = service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local");
         AnalyzerResults row = capturedRow();
         assertEquals(1, summary.resultsHeld());
         assertEquals(0, summary.controlResultsProcessed());
@@ -138,7 +151,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
                 .findFirst().orElseThrow();
         device.addExtension("https://openelis-global.org/fhir/StructureDefinition/analyzer-delivery-purpose",
                 new org.hl7.fhir.r4.model.CodeType("SETUP"));
-        var summary = service.importBundle(bundle, "7");
+        var summary = service.importBundle(bundle, "7", "local");
         assertEquals(1, summary.resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_SETUP_CAPTURE, capturedRow().getImportIssueReason());
         assertTrue(capturedRow().isReadOnly());
@@ -152,7 +165,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         analyzer.setActive(false);
         analyzer.setLastActivatedDate(null);
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
-        var summary = service.importBundle(fixture("normalized-known-test.fhir.json"), "7");
+        var summary = service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local");
         assertEquals(1, summary.resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_SETUP_CAPTURE, capturedRow().getImportIssueReason());
         assertTrue(capturedRow().isReadOnly());
@@ -164,7 +177,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     public void setupControlDoesNotRecordOperationalQualityControl() throws IOException {
         analyzer.setStatus(Analyzer.AnalyzerStatus.VALIDATION);
         Bundle bundle = fixture("normalized-qc.fhir.json");
-        var summary = service.importBundle(bundle, "7");
+        var summary = service.importBundle(bundle, "7", "local");
         assertEquals(0, summary.controlResultsProcessed());
         assertTrue(capturedRow().getIsControl());
         assertTrue(capturedRow().isReadOnly());
@@ -188,7 +201,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
         when(mappingCatalogService.getActiveComponents("501")).thenReturn(
                 List.of(new AnalyzerMappingCatalogService.ComponentOption("51", "MAIN", "Count", true, "N", "10³/µL")));
-        assertEquals(0, service.importBundle(fixture("normalized-known-test.fhir.json"), "7").resultsHeld());
+        assertEquals(0, service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local").resultsHeld());
         assertEquals("10*3/uL", capturedRow().getUnits());
         assertEquals("7.5", capturedRow().getResult());
     }
@@ -198,7 +211,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
         when(mappingCatalogService.getActiveComponents("501")).thenReturn(
                 List.of(new AnalyzerMappingCatalogService.ComponentOption("51", "MAIN", "Call", true, "D", null)));
-        assertEquals(1, service.importBundle(fixture("normalized-known-test.fhir.json"), "7").resultsHeld());
+        assertEquals(1, service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local").resultsHeld());
     }
 
     @Test
@@ -206,7 +219,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
         when(mappingCatalogService.getActiveComponents("501")).thenReturn(List
                 .of(new AnalyzerMappingCatalogService.ComponentOption("51", "MAIN", "Count", true, "N", "10*3/uL")));
-        assertEquals(0, service.importBundle(fixture("normalized-known-test.fhir.json"), "7").resultsHeld());
+        assertEquals(0, service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local").resultsHeld());
         assertEquals("7.5", capturedRow().getResult());
         assertEquals("10*3/uL", capturedRow().getUnits());
     }
@@ -216,7 +229,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         var target = boundTest("WBC", "501");
         target.setComponentId("retired");
         arrangeBinding(List.of(target), List.of());
-        assertEquals(1, service.importBundle(fixture("normalized-known-test.fhir.json"), "7").resultsHeld());
+        assertEquals(1, service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local").resultsHeld());
     }
 
     @Test
@@ -225,7 +238,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(profileCatalogService.getProfile(any(), anyInt()))
                 .thenThrow(new AssertionError("Delivery must not fetch a live profile"));
 
-        assertEquals(0, service.importBundle(fixture("normalized-known-test.fhir.json"), "7").resultsHeld());
+        assertEquals(0, service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local").resultsHeld());
         assertEquals("7.5", capturedRow().getResult());
         verify(profileCatalogService, never()).getProfile(any(), anyInt());
     }
@@ -240,7 +253,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
                 .thenThrow(new AssertionError("A completed result is independent of the current profile"));
         sourceMappingBeforeAdoption("501");
 
-        assertEquals(0, service.importBundle(uncodedNumericBundle(), "7").resultsHeld());
+        assertEquals(0, service.importBundle(uncodedNumericBundle(), "7", "local").resultsHeld());
         assertEquals("7.5", capturedRow().getResult());
     }
 
@@ -251,7 +264,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
                 .thenReturn(Optional.of(analyzer));
         arrangeBinding(List.of(boundTest("WBC", "601")), List.of());
         sourceMappingBeforeAdoption("501");
-        assertEquals(0, service.importBundle(uncodedNumericBundle(), "7").resultsHeld());
+        assertEquals(0, service.importBundle(uncodedNumericBundle(), "7", "local").resultsHeld());
         assertEquals("601", capturedRow().getTestId());
     }
 
@@ -261,7 +274,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(analyzerService.findByBridgeConnectionIdForUpdate("bridge-connection-7f3c"))
                 .thenReturn(Optional.of(analyzer));
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
-        assertEquals(0, service.importBundle(uncodedNumericBundle(), "7").resultsHeld());
+        assertEquals(0, service.importBundle(uncodedNumericBundle(), "7", "local").resultsHeld());
     }
 
     @Test
@@ -276,7 +289,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         Bundle bundle = fixture("normalized-known-test.fhir.json");
         observations(bundle).findFirst().orElseThrow().getCode().addCoding().setSystem("http://loinc.org")
                 .setCode("6690-2");
-        assertEquals(0, service.importBundle(bundle, "7").resultsHeld());
+        assertEquals(0, service.importBundle(bundle, "7", "local").resultsHeld());
         verify(mappingService).findById(revision.getId());
         org.mockito.Mockito.verifyNoMoreInteractions(mappingService);
     }
@@ -301,7 +314,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     @Test
     public void localMappingRecoveryDoesNotRecheckHistoricalParsingSnapshots() throws IOException {
         arrangeBinding(List.of(), List.of());
-        service.importBundle(fixture("normalized-known-test.fhir.json"), "7");
+        service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local");
         AnalyzerResults held = capturedRow();
         held.setId("9001");
         held.setArrivalReading("{\"type\":{\"connection.numberFormat\":\",\"},\"rows\":[]}");
@@ -321,7 +334,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"),
-                "7");
+                "7", "local");
 
         assertEquals(1, summary.resultsStaged());
         assertEquals(0, summary.resultsHeld());
@@ -348,7 +361,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     @Test
     public void aTypedNumberCannotBeReplacedOrExcludedByARawAnswerMapping() throws IOException {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of(excludedResult("WBC", "7.5")));
-        assertEquals(1, service.importBundle(fixture("normalized-known-test.fhir.json"), "7").resultsStaged());
+        assertEquals(1, service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local").resultsStaged());
         assertEquals("7.5", capturedRow().getResult());
         assertEquals("N", capturedRow().getResultType());
         org.mockito.Mockito.verifyZeroInteractions(testResultService);
@@ -359,7 +372,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(placementService.accessionFor("ACC-KNOWN-001")).thenReturn("ACC-KNOWN");
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
 
-        service.importBundle(fixture("normalized-known-test.fhir.json"), "7");
+        service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local");
 
         AnalyzerResults row = capturedRow();
         assertEquals("ACC-KNOWN-001", row.getInstrumentSpecimenId());
@@ -370,7 +383,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     public void theDeliverysBundleIsKeptOnItsReceipt() throws IOException {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
 
-        service.importBundle(fixture("normalized-known-test.fhir.json"), "7");
+        service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local");
 
         ArgumentCaptor<org.openelisglobal.analyzerimport.valueholder.AnalyzerDeliveryReceipt> receipt = ArgumentCaptor
                 .forClass(org.openelisglobal.analyzerimport.valueholder.AnalyzerDeliveryReceipt.class);
@@ -387,7 +400,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         observations(bundle).forEach(observation -> observation.getValueQuantity()
                 .setComparator(org.hl7.fhir.r4.model.Quantity.QuantityComparator.LESS_THAN));
 
-        service.importBundle(bundle, "7");
+        service.importBundle(bundle, "7", "local");
 
         AnalyzerResults row = capturedRow();
         assertEquals("<7.5", row.getResult());
@@ -405,7 +418,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
                     .setValue(new org.hl7.fhir.r4.model.StringType(">7.5"));
         });
 
-        service.importBundle(bundle, "7");
+        service.importBundle(bundle, "7", "local");
 
         assertEquals(">7.5", capturedRow().getResult());
     }
@@ -425,7 +438,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
                 .map(org.hl7.fhir.r4.model.Observation.class::cast).forEach(observation -> observation
                         .setSubject(new org.hl7.fhir.r4.model.Reference("urn:uuid:patient-1")));
 
-        service.importBundle(bundle, "7");
+        service.importBundle(bundle, "7", "local");
 
         AnalyzerResults row = capturedRow();
         assertEquals("PAT-77", row.getInstrumentPatientId());
@@ -437,7 +450,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service
-                .importBundle(fixture("normalized-sample-flag.fhir.json"), "7");
+                .importBundle(fixture("normalized-sample-flag.fhir.json"), "7", "local");
 
         assertEquals(1, summary.resultsStaged());
         assertEquals(0, summary.resultsHeld());
@@ -450,7 +463,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     public void anAccessionIsStoredAsReportedAndAsTheInstrumentsSpecimenId() throws IOException {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
 
-        service.importBundle(fixture("normalized-known-test.fhir.json"), "7");
+        service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local");
 
         AnalyzerResults row = capturedRow();
         assertEquals("ACC-KNOWN-001", row.getInstrumentSpecimenId());
@@ -462,7 +475,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(confirmationService.hasMatchingConfirmation(any())).thenReturn(false);
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
 
-        AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"), "7");
+        AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local");
 
         assertEquals(1, summary.resultsHeld());
         AnalyzerResults row = capturedRow();
@@ -479,7 +492,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service
-                .importBundle(fixture("normalized-unknown-test.fhir.json"), "7");
+                .importBundle(fixture("normalized-unknown-test.fhir.json"), "7", "local");
 
         assertEquals(1, summary.resultsHeld());
         AnalyzerResults row = capturedRow();
@@ -495,7 +508,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(analyzerService.findByBridgeConnectionIdForUpdate("bridge-connection-7f3c"))
                 .thenReturn(Optional.of(analyzer));
         arrangeBinding(List.of(), List.of());
-        service.importBundle(fixture("normalized-unknown-test.fhir.json"), "7");
+        service.importBundle(fixture("normalized-unknown-test.fhir.json"), "7", "local");
         AnalyzerResults held = capturedRow();
         held.setId("9001");
         assertEquals(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST, held.getImportIssueReason());
@@ -517,7 +530,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     public void recoveryUsesReceiptVersionForOlderRetainedObservations() throws IOException {
         arrangeBinding(List.of(), List.of());
         Bundle bundle = fixture("normalized-known-test.fhir.json");
-        service.importBundle(bundle, "7");
+        service.importBundle(bundle, "7", "local");
         AnalyzerResults held = capturedRow();
         held.setId("9001");
         Observation observation = FHIR.newJsonParser().parseResource(Observation.class, held.getSourcePayload());
@@ -548,7 +561,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(analyzerService.findByBridgeConnectionIdForUpdate("bridge-connection-7f3c"))
                 .thenReturn(Optional.of(analyzer));
         arrangeBinding(List.of(), List.of());
-        service.importBundle(fixture("normalized-unknown-test.fhir.json"), "7");
+        service.importBundle(fixture("normalized-unknown-test.fhir.json"), "7", "local");
         AnalyzerResults held = capturedRow();
         held.setId("9001");
         held.setInstrumentSampleFlags("Anemia, Hypochromia");
@@ -569,7 +582,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(analyzerService.findByBridgeConnectionIdForUpdate("bridge-connection-7f3c"))
                 .thenReturn(Optional.of(analyzer));
         arrangeBinding(List.of(), List.of());
-        service.importBundle(fixture("normalized-unknown-test.fhir.json"), "7");
+        service.importBundle(fixture("normalized-unknown-test.fhir.json"), "7", "local");
         AnalyzerResults held = capturedRow();
         held.setId("9001");
 
@@ -587,7 +600,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("HIV-INTERP", "601")), List.of(boundResult("HIV-INTERP", "POSITIVE", "701")));
 
         AnalyzerNormalizedResultImportSummary summary = service
-                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local");
 
         assertEquals(1, summary.resultsHeld());
         AnalyzerResults row = capturedRow();
@@ -602,7 +615,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("HIV-INTERP", "601")), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service
-                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local");
 
         assertEquals(1, summary.resultsHeld());
         AnalyzerResults row = capturedRow();
@@ -617,7 +630,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("HIV-INTERP", "501")), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service
-                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local");
 
         assertEquals(0, summary.resultsHeld());
         AnalyzerResults row = capturedRow();
@@ -632,7 +645,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(excludedTest("WBC")), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"),
-                "7");
+                "7", "local");
 
         assertEquals(0, summary.resultsStaged());
         assertEquals(0, summary.resultsHeld());
@@ -646,7 +659,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(excluded), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"),
-                "7");
+                "7", "local");
 
         assertEquals(0, summary.resultsStaged());
         assertEquals(0, summary.resultsHeld());
@@ -660,7 +673,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(off), List.of());
 
         AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-known-test.fhir.json"),
-                "7");
+                "7", "local");
 
         assertEquals(1, summary.resultsHeld());
         ArgumentCaptor<List<AnalyzerResults>> staged = ArgumentCaptor.forClass(List.class);
@@ -675,7 +688,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
                 List.of(excludedResult("HIV-INTERP", "INDETERMINATE-VENDOR-X")));
 
         AnalyzerNormalizedResultImportSummary summary = service
-                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+                .importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local");
 
         assertEquals(0, summary.resultsStaged());
         assertEquals(0, summary.resultsHeld());
@@ -692,7 +705,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         Observation observation = (Observation) bundle.getEntry().stream().map(Bundle.BundleEntryComponent::getResource)
                 .filter(Observation.class::isInstance).findFirst().orElseThrow();
         observation.getCode().addCoding().setSystem("http://loinc.org").setCode("6690-2");
-        assertEquals(1, service.importBundle(bundle, "7").resultsHeld());
+        assertEquals(1, service.importBundle(bundle, "7", "local").resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_TEST_MAPPING_NOT_READY, capturedRow().getImportIssueReason());
     }
 
@@ -713,7 +726,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         option.setValue("9002");
         option.setTestResultType("D");
         when(testResultService.get("702")).thenReturn(option);
-        assertEquals(0, service.importBundle(bundle, "7").resultsHeld());
+        assertEquals(0, service.importBundle(bundle, "7", "local").resultsHeld());
         assertEquals("9002", capturedRow().getResult());
         assertEquals("INDETERMINATE-VENDOR-X", capturedRow().getRawResultValue());
         verify(testResultService, never()).get("701");
@@ -722,7 +735,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     @Test
     public void contradictoryDeliveredAnswerMeaningCannotUseTheSavedLocalAnswer() throws IOException {
         Bundle bundle = codedAnswer("260385009");
-        assertEquals(1, service.importBundle(bundle, "7").resultsHeld());
+        assertEquals(1, service.importBundle(bundle, "7", "local").resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_INVALID_RESULT_MAPPING, capturedRow().getImportIssueReason());
         verify(testResultService, never()).get("701");
     }
@@ -735,7 +748,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         option.setValue("9001");
         option.setTestResultType("D");
         when(testResultService.get("701")).thenReturn(option);
-        assertEquals(0, service.importBundle(bundle, "7").resultsHeld());
+        assertEquals(0, service.importBundle(bundle, "7", "local").resultsHeld());
         assertEquals("9001", capturedRow().getResult());
     }
 
@@ -764,7 +777,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         option.setTestResultType("D");
         when(testResultService.get("701")).thenReturn(option);
 
-        service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+        service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local");
 
         AnalyzerResults row = capturedRow();
         assertFalse(row.isReadOnly());
@@ -776,7 +789,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
     @Test
     public void anOlderAnswerUsesTheApprovedCorrectionToItsLocalOption() throws IOException {
         olderUncodedAnswer("702");
-        assertEquals(0, service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7").resultsHeld());
+        assertEquals(0,
+                service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local").resultsHeld());
         assertEquals("9001", capturedRow().getResult());
         verify(testResultService).get("701");
     }
@@ -784,21 +798,23 @@ public class AnalyzerNormalizedResultImportServiceTest {
     @Test
     public void anOlderUncodedAnswerUsesAnUnchangedLocalOption() throws IOException {
         olderUncodedAnswer("701");
-        assertEquals(0, service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7").resultsHeld());
+        assertEquals(0,
+                service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local").resultsHeld());
         assertEquals("9001", capturedRow().getResult());
     }
 
     @Test
     public void anOlderAnswerDoesNotRequireAHistoricalLocalDecision() throws IOException {
         olderUncodedAnswer(null);
-        assertEquals(0, service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7").resultsHeld());
+        assertEquals(0,
+                service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local").resultsHeld());
         assertEquals("9001", capturedRow().getResult());
     }
 
     @Test
     public void anOlderCodedAnswerUsesDeliveredMeaningInsteadOfTheFormerAnswerTarget() throws IOException {
         olderUncodedAnswer("702");
-        assertEquals(0, service.importBundle(codedAnswer("10828004"), "7").resultsHeld());
+        assertEquals(0, service.importBundle(codedAnswer("10828004"), "7", "local").resultsHeld());
         assertEquals("9001", capturedRow().getResult());
     }
 
@@ -811,7 +827,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         Bundle bundle = fixture("normalized-unknown-value.fhir.json");
         observations(bundle).forEach(
                 observation -> observation.getCode().addCoding().setSystem(coding.system()).setCode(coding.code()));
-        assertEquals(0, service.importBundle(bundle, "7").resultsHeld());
+        assertEquals(0, service.importBundle(bundle, "7", "local").resultsHeld());
         assertEquals("9001", capturedRow().getResult());
     }
 
@@ -854,7 +870,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         option.setTestResultType("D");
         when(testResultService.get("701")).thenReturn(option);
 
-        service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7");
+        service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local");
 
         AnalyzerResults row = capturedRow();
         assertTrue(row.isReadOnly());
@@ -896,8 +912,9 @@ public class AnalyzerNormalizedResultImportServiceTest {
                 Files.readString(FIXTURES.resolve("normalized-unknown-value.fhir.json"))
                         .replace("bridge-connection-7f3c", "bridge-connection-second"));
 
-        assertEquals(1, service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7").resultsHeld());
-        assertEquals(0, service.importBundle(secondBundle, "7").resultsHeld());
+        assertEquals(1,
+                service.importBundle(fixture("normalized-unknown-value.fhir.json"), "7", "local").resultsHeld());
+        assertEquals(0, service.importBundle(secondBundle, "7", "local").resultsHeld());
 
         ArgumentCaptor<List> staged = ArgumentCaptor.forClass(List.class);
         verify(analyzerResultsService, times(2)).insertAnalyzerResults(staged.capture(), eq("7"));
@@ -919,14 +936,15 @@ public class AnalyzerNormalizedResultImportServiceTest {
                         eq(new java.math.BigDecimal("7.1")), eq("10*3/uL"), any(java.time.LocalDateTime.class), any());
         Bundle bundle = fixture("normalized-qc.fhir.json");
 
-        assertThrows(IllegalStateException.class, () -> service.importBundle(bundle, "7"));
+        assertThrows(IllegalStateException.class, () -> service.importBundle(bundle, "7", "local"));
     }
 
     @Test
     public void recognizedControlUsesLocalMappingAndPassesReportedLevelWithoutInventingALot() throws IOException {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
 
-        AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-qc.fhir.json"), "7");
+        AnalyzerNormalizedResultImportSummary summary = service.importBundle(fixture("normalized-qc.fhir.json"), "7",
+                "local");
 
         assertEquals(1, summary.controlResultsProcessed());
         AnalyzerResults row = capturedRow();
@@ -946,7 +964,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
         when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(QCResultProcessingService.Outcome.NO_LOT);
-        var summary = service.importBundle(fixture("normalized-qc.fhir.json"), "7");
+        var summary = service.importBundle(fixture("normalized-qc.fhir.json"), "7", "local");
         assertEquals(0, summary.controlResultsProcessed());
         assertEquals(1, summary.resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_QC_LOT_MISSING, capturedRow().getImportIssueReason());
@@ -958,7 +976,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
     public void controlLotUsesTheReportedSpecimenNotTheResolvedPatientAccession() throws IOException {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
         when(placementService.accessionFor(any())).thenReturn("PATIENT-ACCESSION");
-        service.importBundle(fixture("normalized-qc.fhir.json"), "7");
+        service.importBundle(fixture("normalized-qc.fhir.json"), "7", "local");
         verify(qcResultProcessingService).processQCResult(eq("42"), eq("501"), any(), eq("QC-LOT-WBC-2026-08"),
                 eq("NORMAL"), any(), any(), any(), any());
     }
@@ -971,7 +989,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(mappingCatalogService.getActiveComponents("501")).thenReturn(List.of(
                 new AnalyzerMappingCatalogService.ComponentOption("51", "MAIN", "Measurement", true, "N", "10*3/uL"),
                 new AnalyzerMappingCatalogService.ComponentOption("52", "AUX", "Auxiliary", false, "N", "10*3/uL")));
-        var summary = service.importBundle(fixture("normalized-qc.fhir.json"), "7");
+        var summary = service.importBundle(fixture("normalized-qc.fhir.json"), "7", "local");
         assertEquals(1, summary.resultsStaged());
         assertEquals(0, summary.controlResultsProcessed());
         verify(qcResultProcessingService, never()).processQCResult(any(), any(), any(), any(), any(), any(), any(),
@@ -986,7 +1004,8 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(mappingCatalogService.getActiveComponents("501"))
                 .thenReturn(List.of(new AnalyzerMappingCatalogService.ComponentOption("51", "LOG", "Log measurement",
                         true, "N", "10*3/uL")));
-        assertEquals(1, service.importBundle(fixture("normalized-qc.fhir.json"), "7").controlResultsProcessed());
+        assertEquals(1,
+                service.importBundle(fixture("normalized-qc.fhir.json"), "7", "local").controlResultsProcessed());
     }
 
     @Test
@@ -995,7 +1014,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         Bundle bundle = fixture("normalized-qc.fhir.json");
         observations(bundle).forEach(observation -> observation.getValueQuantity()
                 .setComparator(org.hl7.fhir.r4.model.Quantity.QuantityComparator.GREATER_THAN));
-        var summary = service.importBundle(bundle, "7");
+        var summary = service.importBundle(bundle, "7", "local");
         assertEquals(0, summary.controlResultsProcessed());
         assertEquals(1, summary.resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_QC_VALUE_UNSUPPORTED, capturedRow().getImportIssueReason());
@@ -1008,7 +1027,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
         when(qcResultProcessingService.processQCResult(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(QCResultProcessingService.Outcome.NO_LOT);
-        service.importBundle(fixture("normalized-qc.fhir.json"), "7");
+        service.importBundle(fixture("normalized-qc.fhir.json"), "7", "local");
         AnalyzerResults held = capturedRow();
         when(analyzerService.getWithMapping("42")).thenReturn(Optional.of(analyzer));
         when(analyzerResultsService.findHeldMappingResultsByAnalyzer("42")).thenReturn(List.of(held));
@@ -1038,11 +1057,11 @@ public class AnalyzerNormalizedResultImportServiceTest {
             return "receipt";
         }).when(receiptDAO).insert(any());
         Bundle first = fixture("normalized-qc.fhir.json");
-        service.importBundle(first, "7");
-        service.importBundle(first, "7");
+        service.importBundle(first, "7", "local");
+        service.importBundle(first, "7", "local");
         Bundle next = first.copy();
         next.setIdentifier(first.getIdentifier().copy().setValue("new-control-run"));
-        service.importBundle(next, "7");
+        service.importBundle(next, "7", "local");
         verify(qcResultProcessingService, times(2)).processQCResult(any(), any(), any(), any(), any(), any(), any(),
                 any(), any());
         verify(analyzerResultsService, times(2)).insertAnalyzerResults(anyList(), any());
@@ -1053,7 +1072,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(analyzerService.findByBridgeConnectionIdForUpdate("bridge-connection-7f3c")).thenReturn(Optional.empty());
 
         AnalyzerNormalizedResultImportException error = assertThrows(AnalyzerNormalizedResultImportException.class,
-                () -> service.importBundle(fixture("normalized-known-test.fhir.json"), "7"));
+                () -> service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local"));
 
         assertEquals("analyzer.fhirImport.error.unknownConnection", error.getErrorKey());
         verify(analyzerResultsService, never()).insertAnalyzerResults(anyList(), eq("7"));
@@ -1066,7 +1085,7 @@ public class AnalyzerNormalizedResultImportServiceTest {
         when(analyzerService.findByBridgeConnectionIdForUpdate("bridge-connection-7f3c"))
                 .thenReturn(Optional.of(analyzer));
         arrangeBinding(List.of(boundTest("WBC", "501")), List.of());
-        assertEquals(1, service.importBundle(fixture("normalized-known-test.fhir.json"), "7").resultsHeld());
+        assertEquals(1, service.importBundle(fixture("normalized-known-test.fhir.json"), "7", "local").resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST, capturedRow().getImportIssueReason());
         assertEquals("site.mock-hematology", capturedRow().getSourceProfileId());
         verify(receiptDAO).insert(any());

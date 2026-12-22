@@ -133,6 +133,7 @@ it.each(preservationCases)(
       "draft-file",
       expected,
       expect.any(Function),
+      null,
     );
     await screen.findByText("Settings saved");
     expect(onStateChange).toHaveBeenLastCalledWith(
@@ -465,6 +466,7 @@ it("creates, saves, reopens, recognizes controls and explicitly publishes a new 
     "new-file",
     settings,
     expect.any(Function),
+    null,
   );
   expect(
     await screen.findByText("Save control recognition before publishing."),
@@ -514,6 +516,7 @@ it("creates, saves, reopens, recognizes controls and explicitly publishes a new 
   expect(publishAnalyzerTypeDraft).toHaveBeenCalledExactlyOnceWith(
     "new-file",
     expect.any(Function),
+    null,
   );
   expect(await screen.findByTestId("published")).toHaveTextContent(
     "/analyzers/types create",
@@ -550,6 +553,7 @@ it("edits test definitions without losing aliases, named results or unrelated pr
     "draft-file",
     expected,
     expect.any(Function),
+    null,
   );
 });
 
@@ -602,6 +606,7 @@ it("authors typed choices and visibility without changing other profile content"
     "draft-file",
     original,
     expect.any(Function),
+    null,
   );
   expect(
     within(group.getByRole("group", { name: "Choice 3" })).getByLabelText(
