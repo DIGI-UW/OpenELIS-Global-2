@@ -99,6 +99,15 @@ async function save(page: Page, demo: DemoPresentation) {
   );
 }
 
+/** Outlines an error message while the caption shows: the page removes it after a few seconds. */
+async function pointOutMessage(
+  demo: DemoPresentation,
+  message: Locator,
+  caption: string,
+) {
+  await Promise.all([demo.highlight(message, 2000), demo.caption(caption)]);
+}
+
 // The story is told by accounts it creates, never by the shared admin session.
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -230,8 +239,11 @@ test.describe("Account administration", () => {
         "Only a Global Administrator can change a Global Administrator or the admin account.",
       );
       await expect(refusal).toBeVisible({ timeout: UI_TIMEOUT });
-      await demo.caption("The server refuses it and the page says why");
-      await demo.highlight(refusal, 3000);
+      await pointOutMessage(
+        demo,
+        refusal,
+        "The server refuses it and the page says why",
+      );
     });
 
     await test.step("Deactivating a Global Administrator is refused", async () => {
@@ -251,7 +263,7 @@ test.describe("Account administration", () => {
       await expect(
         page.getByText("User Deactivated Successfully."),
       ).toHaveCount(0);
-      await demo.highlight(refusal, 3000);
+      await pointOutMessage(demo, refusal, "Refused, for the same reason");
     });
 
     await test.step("The Global Administrator is untouched", async () => {
@@ -317,7 +329,11 @@ test.describe("Account administration", () => {
       );
       await expect(heldBack).toBeVisible({ timeout: UI_TIMEOUT });
       await expect(page).toHaveURL(/\/login/);
-      await demo.highlight(heldBack, 3000);
+      await pointOutMessage(
+        demo,
+        heldBack,
+        "It is not checked: this login has to wait",
+      );
     });
 
     await test.step("A colleague on the same computer still signs in", async () => {
