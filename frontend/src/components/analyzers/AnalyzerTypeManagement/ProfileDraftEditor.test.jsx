@@ -8,6 +8,7 @@ import "@testing-library/jest-dom";
 import messages from "../../../languages/en.json";
 import {
   getAnalyzerTypeDraft,
+  getAnalyzerTypeTemplate,
   updateAnalyzerTypeDraft,
   getAnalyzerTypeControlRecognition,
   updateAnalyzerTypeControlRecognition,
@@ -23,6 +24,7 @@ import astmProfile from "./__fixtures__/genexpert-astm-v5.json";
 vi.mock("../../../services/analyzerService", () => ({
   publishAnalyzerTypeDraft: vi.fn(),
   getAnalyzerTypeDraft: vi.fn(),
+  getAnalyzerTypeTemplate: vi.fn(),
   updateAnalyzerTypeDraft: vi.fn(),
   getAnalyzerTypeControlRecognition: vi.fn(),
   updateAnalyzerTypeControlRecognition: vi.fn(),
@@ -89,6 +91,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   getAnalyzerTypeDraft.mockImplementation((id, callback) =>
     callback(clone(stored)),
+  );
+  getAnalyzerTypeTemplate.mockImplementation((protocol, callback) =>
+    callback(clone(starterProfiles[protocol])),
   );
   updateAnalyzerTypeDraft.mockImplementation((id, profile, callback) => {
     stored = { ...stored, profile: clone(profile) };
@@ -840,9 +845,8 @@ it.each(["ASTM", "HL7"])(
       configDefaults: {
         connectionRole: "SERVER",
         transport: "TCP/IP",
-        ...(protocol === "ASTM"
-          ? { extractionOverrides: { resultRecordSelection: { mode: "ALL" } } }
-          : {}),
+        extractionOverrides:
+          starterProfiles[protocol].configDefaults.extractionOverrides,
       },
       connectionFields: [
         {
@@ -921,9 +925,127 @@ it("requires confirmation before clearing settings when changing an unsaved prot
   expect(screen.getByLabelText("Protocol")).toHaveValue("ASTM");
   await save();
   expect(stored.profile.protocol).toEqual({ name: "ASTM" });
-  expect(stored.profile.configDefaults).toEqual({});
+  expect(stored.profile.configDefaults).toEqual({
+    extractionOverrides:
+      starterProfiles.ASTM.configDefaults.extractionOverrides,
+  });
   expect(stored.profile.profileMeta.displayName).toBe("Synthetic switch");
   expect(screen.getByLabelText("Protocol")).toBeDisabled();
+});
+
+const starterProfiles = {
+  ASTM: {
+    protocol: { name: "ASTM" },
+    identifier_pattern: "SENDER-NAME|MODEL",
+    configDefaults: {
+      connectionRole: "CLIENT",
+      extractionOverrides: {
+        resultRecordSelection: { mode: "ALL" },
+        resultParts: {
+          testCode: "R.3.4",
+          call: "R.4",
+          number: "R.4",
+          unit: "R.5",
+        },
+      },
+    },
+  },
+  HL7: {
+    protocol: { name: "HL7" },
+    configDefaults: {
+      extractionOverrides: {
+        resultRecordSelection: { mode: "ALL" },
+        resultParts: { testCode: "OBX.3.1", value: "OBX.5", unit: "OBX.6.1" },
+      },
+    },
+  },
+};
+
+describe("where each part of a result sits", () => {
+  const emptyDraft = {
+    $schema: newFileProfile.$schema,
+    schemaVersion: "2.0",
+    profileMeta: { id: "site.new-socket", displayName: "New socket analyzer" },
+  };
+  const parts = () =>
+    within(
+      screen.getByRole("group", { name: "Where each part of a result sits" }),
+    );
+  const part = (name) => parts().getByRole("textbox", { name });
+  const move = async (name, value) => {
+    const user = userEvent.setup();
+    await user.clear(part(name));
+    await user.paste(value);
+  };
+
+  it("starts a new ASTM type from the Bridge's starter profile and takes nothing else from it", async () => {
+    mount(emptyDraft);
+
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
+
+    expect(getAnalyzerTypeTemplate).toHaveBeenCalledWith(
+      "ASTM",
+      expect.any(Function),
+      null,
+    );
+    expect(part("Test code")).toHaveValue("R.3.4");
+    expect(part("Answer")).toHaveValue("R.4");
+    expect(part("Number")).toHaveValue("R.4");
+    expect(part("Unit")).toHaveValue("R.5");
+    expect(part("Reference range")).toHaveValue("");
+    await save();
+    expect(stored.profile.configDefaults).toEqual({
+      extractionOverrides:
+        starterProfiles.ASTM.configDefaults.extractionOverrides,
+    });
+    expect(stored.profile.identifier_pattern).toBeUndefined();
+  });
+
+  it("lets the author move a part and leave one out", async () => {
+    mount(emptyDraft);
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "HL7");
+
+    await move("Unit", "OBX.6");
+    await userEvent.clear(part("Value"));
+    await move("Reference range", "OBX.7");
+    await save();
+
+    expect(
+      stored.profile.configDefaults.extractionOverrides.resultParts,
+    ).toEqual({ testCode: "OBX.3.1", unit: "OBX.6", range: "OBX.7" });
+  });
+
+  it("shows the parts of a type that already has them without asking the Bridge again", () => {
+    mount(astmProfile);
+
+    expect(getAnalyzerTypeTemplate).not.toHaveBeenCalled();
+    expect(part("Test code")).toHaveValue(
+      astmProfile.configDefaults.extractionOverrides.resultParts.testCode,
+    );
+  });
+
+  it("offers no result parts for a file type", () => {
+    mount(newFileProfile);
+
+    expect(
+      screen.queryByRole("group", { name: "Where each part of a result sits" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says so when the starter profile cannot be read", async () => {
+    getAnalyzerTypeTemplate.mockImplementation((protocol, callback) =>
+      callback(undefined),
+    );
+    mount(emptyDraft);
+
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
+
+    expect(
+      screen.getByText(
+        "The Bridge's starter profile for this protocol could not be read. Enter where each part of a result sits.",
+      ),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("settings the Bridge does not act on", () => {

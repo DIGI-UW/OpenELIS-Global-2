@@ -87,6 +87,27 @@
       "resultRecordSelection": {
         "mode": "FIELD_NON_BLANK",
         "targetField": "R.3.5"
+      },
+      "resultParts": {
+        "testCode": "R.3.4",
+        "assayName": "R.3.5",
+        "assayVersion": "R.3.6",
+        "analyte": "R.3.7",
+        "complement": "R.3.8",
+        "call": "R.4.1",
+        "number": "R.4.2",
+        "unit": "R.5",
+        "range": "R.6",
+        "flag": "R.7",
+        "status": "R.9",
+        "operator": "R.11",
+        "started": "R.12",
+        "completed": "R.13",
+        "instrument": "R.14",
+        "note": "C.4",
+        "patientId": "P.5",
+        "patientName": "P.6",
+        "specimenDescriptor": "O.16"
       }
     }
   },

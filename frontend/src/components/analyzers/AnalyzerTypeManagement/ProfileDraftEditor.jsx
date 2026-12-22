@@ -10,6 +10,7 @@ import { useIntl } from "react-intl";
 import { profileAuthoringMessage } from "./profileAuthoringMessages";
 import {
   getAnalyzerTypeDraft,
+  getAnalyzerTypeTemplate,
   updateAnalyzerTypeDraft,
 } from "../../../services/analyzerService";
 import ControlRecognitionDraftEditor from "./ControlRecognitionDraftEditor";
@@ -43,6 +44,47 @@ const columnsOf = (profile) =>
     source,
     field,
   }));
+
+// The parts of a result a profile can locate, in the order an author reads a record.
+const RESULT_PARTS = {
+  ASTM: [
+    "testCode",
+    "assayName",
+    "assayVersion",
+    "analyte",
+    "complement",
+    "call",
+    "number",
+    "unit",
+    "range",
+    "flag",
+    "status",
+    "operator",
+    "started",
+    "completed",
+    "instrument",
+    "note",
+    "patientId",
+    "patientName",
+    "specimenDescriptor",
+  ],
+  HL7: [
+    "testCode",
+    "subIdentity",
+    "value",
+    "unit",
+    "range",
+    "flag",
+    "status",
+    "operator",
+    "completed",
+    "instrument",
+    "note",
+    "patientId",
+    "patientName",
+    "specimenDescriptor",
+  ],
+};
 
 /**
  * A type's draft: its settings, then its control recognition, and one bar that
@@ -209,6 +251,29 @@ const ProfileDraftEditor = ({
         next.default_test_mappings = [];
       return next;
     });
+    if (!RESULT_PARTS[name]) return;
+    getAnalyzerTypeTemplate(
+      name,
+      (starter) => {
+        const reading = starter?.configDefaults?.extractionOverrides;
+        if (!reading?.resultParts) {
+          setError(text("starterProfileUnavailable"));
+          return;
+        }
+        setProfile((current) =>
+          current.protocol?.name === name
+            ? {
+                ...current,
+                configDefaults: {
+                  ...current.configDefaults,
+                  extractionOverrides: structuredClone(reading),
+                },
+              }
+            : current,
+        );
+      },
+      bridgeId,
+    );
   };
   const valueAt = (path) => path.reduce((value, key) => value?.[key], profile);
   const input = (path, label, kind = "text") => (
@@ -593,6 +658,21 @@ const ProfileDraftEditor = ({
                 "specimenPosition",
                 ["PRECEDING", "FOLLOWING_OBX"],
               )}
+            <fieldset aria-label={text("resultParts")}>
+              <legend>{text("resultParts")}</legend>
+              <p>{text("resultPartsHelp")}</p>
+              {(RESULT_PARTS[protocol] || []).map((part) =>
+                input(
+                  [
+                    "configDefaults",
+                    "extractionOverrides",
+                    "resultParts",
+                    part,
+                  ],
+                  `part.${part}`,
+                ),
+              )}
+            </fieldset>
             {select(["configDefaults", "dataFlow"], "dataFlow", [
               "RESULTS_ONLY",
               "TWO_WAY",
