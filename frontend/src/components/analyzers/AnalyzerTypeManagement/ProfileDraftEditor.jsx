@@ -50,6 +50,7 @@ const columnsOf = (profile) =>
  */
 const ProfileDraftEditor = ({
   draft: initialDraft,
+  bridgeId = null,
   onStateChange,
   closeAction,
   publishAction,
@@ -136,9 +137,14 @@ const ProfileDraftEditor = ({
     setRecognitionVersion((value) => value + 1);
   }, []);
 
+  const loadDraft = (callback) =>
+    getAnalyzerTypeDraft(draftId, callback, bridgeId);
+  const saveDraft = (profile, callback) =>
+    updateAnalyzerTypeDraft(draftId, profile, callback, bridgeId);
+
   const reload = () => {
     setSaving(true);
-    getAnalyzerTypeDraft(draftId, (response) => {
+    loadDraft((response) => {
       setSaving(false);
       if (
         failed(response) ||
@@ -274,7 +280,7 @@ const ProfileDraftEditor = ({
     setSaved(false);
     // Detect changes already saved by another editor before replacement.
     // Atomic protection for simultaneous writes still requires a Bridge revision precondition.
-    getAnalyzerTypeDraft(draftId, (latest) => {
+    loadDraft((latest) => {
       if (failed(latest) || latest.draftId !== draftId || !latest.profile) {
         setSaving(false);
         setError(latest?.error || text("loadError"));
@@ -294,7 +300,7 @@ const ProfileDraftEditor = ({
             ),
           }
         : profile;
-      updateAnalyzerTypeDraft(draftId, updated, (response) => {
+      saveDraft(updated, (response) => {
         setSaving(false);
         if (
           failed(response) ||
@@ -776,6 +782,7 @@ const ProfileDraftEditor = ({
             ref={recognitionEditor}
             key={`${draftId}-${recognitionVersion}`}
             draftId={draftId}
+            bridgeId={bridgeId}
             onStateChange={setRecognition}
             onSaved={reload}
           />

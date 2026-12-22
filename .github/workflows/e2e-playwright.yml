@@ -25,8 +25,9 @@ concurrency:
 
 jobs:
   # ─── Detect Changes ─────────────────────────────────────────────────────────
-  # Skips the Shared Build when a pull request changes only documentation, or
-  # sits below the top of a stack (the top pull request's run covers the whole
+  # Skips the Shared Build when a pull request changes nothing that reaches the
+  # E2E stack (documentation, git hooks, agent files), or sits below the top of
+  # a stack (the top pull request's run covers the whole
   # stack). This is only an optimisation: E2E / Tests re-decides from the
   # default branch's copy of .github/scripts/e2e-scope.cjs before it reports the
   # checkpoint, so a pull request cannot skip E2E by editing this file. Every
@@ -97,17 +98,6 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        run: npm ci --legacy-peer-deps
-        working-directory: frontend
-
       - name: Prepare .env
         run: cp .env.example .env
 
@@ -147,34 +137,30 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build all compose images (cached, writable)
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true
+      # Each image keeps a cache of its own. Under one cache name shared by
+      # every image, only the image that finished last is kept, and the rest
+      # rebuild from nothing on the next run. A pull request from a fork reads
+      # the caches and writes none.
+      - name: Build all compose images
         uses: nick-fields/retry@v4
+        env:
+          CACHE_WRITABLE: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true }}
         with:
           timeout_minutes: 30
           max_attempts: 3
           retry_wait_seconds: 60
           command: |
-            docker buildx bake \
-              -f build.docker-compose.yml \
-              -f .github/ci/ci.analyzer-harness.yml \
-              --load \
-              --set "*.cache-from=type=gha,scope=e2e-shared" \
-              --set "*.cache-to=type=gha,scope=e2e-shared,mode=max"
-
-      - name: Build all compose images (cached, read-only)
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == true
-        uses: nick-fields/retry@v4
-        with:
-          timeout_minutes: 30
-          max_attempts: 3
-          retry_wait_seconds: 60
-          command: |
-            docker buildx bake \
-              -f build.docker-compose.yml \
-              -f .github/ci/ci.analyzer-harness.yml \
-              --load \
-              --set "*.cache-from=type=gha,scope=e2e-shared"
+            set -euo pipefail
+            files=(-f build.docker-compose.yml -f .github/ci/ci.analyzer-harness.yml)
+            targets=$(docker buildx bake "${files[@]}" --print | jq -r '.target | keys[]')
+            cache=()
+            for target in $targets; do
+              cache+=(--set "$target.cache-from=type=gha,scope=e2e-$target")
+              if [[ "$CACHE_WRITABLE" == "true" ]]; then
+                cache+=(--set "$target.cache-to=type=gha,scope=e2e-$target,mode=max")
+              fi
+            done
+            docker buildx bake "${files[@]}" --load "${cache[@]}"
 
       - name: Enumerate compose images
         run: |

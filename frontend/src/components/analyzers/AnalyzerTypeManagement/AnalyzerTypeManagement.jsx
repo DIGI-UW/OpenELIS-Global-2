@@ -33,7 +33,10 @@ import { Link, Redirect, useHistory, useLocation } from "react-router-dom";
 import AnalyzerCountChips from "../AnalyzerCountChips";
 import AnalyzerPageHeader from "../AnalyzerPageHeader";
 import { safeInternalPath } from "../../utils/UrlUtils";
-import { getAnalyzerTypeCatalog } from "../../../services/analyzerService";
+import {
+  getAnalyzerTypeCatalog,
+  getRemoteBridges,
+} from "../../../services/analyzerService";
 import AnalyzerTypeLifecycleModals from "./AnalyzerTypeLifecycleModals";
 import "./AnalyzerTypeManagement.scss";
 
@@ -92,7 +95,14 @@ const AnalyzerTypeManagement = () => {
     () => readFilters(location.search),
     [location.search],
   );
-  const [catalog, setCatalog] = useState(null);
+  // Each Bridge has its own types; the one shown is kept in the address.
+  const bridgeId = useMemo(
+    () => new URLSearchParams(location.search).get("bridgeId") || null,
+    [location.search],
+  );
+  const [bridges, setBridges] = useState([]);
+  const [loaded, setLoaded] = useState(null);
+  const catalog = loaded?.bridgeId === bridgeId ? loaded.data : null;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   // A draft published on its own page comes back here with what it did.
@@ -119,21 +129,37 @@ const AnalyzerTypeManagement = () => {
     };
   }, [location.search]);
 
-  const fetchAnalyzerTypes = useCallback(() => {
-    getAnalyzerTypeCatalog((data) => {
-      if (!data || !Array.isArray(data.types) || !data.summary) {
-        setCatalog(null);
-        setLoadError(true);
-      } else {
-        setCatalog(data);
-      }
-      setLoading(false);
-    });
-  }, []);
+  const [refresh, setRefresh] = useState(0);
+  const fetchAnalyzerTypes = useCallback(() => setRefresh((n) => n + 1), []);
 
   useEffect(() => {
-    fetchAnalyzerTypes();
-  }, [fetchAnalyzerTypes]);
+    const controller = new AbortController();
+    setLoadError(false);
+    getAnalyzerTypeCatalog(
+      (data) => {
+        if (controller.signal.aborted) return;
+        if (!data || !Array.isArray(data.types) || !data.summary) {
+          setLoaded(null);
+          setLoadError(true);
+        } else {
+          setLoaded({ bridgeId, data });
+        }
+        setLoading(false);
+      },
+      controller.signal,
+      bridgeId,
+    );
+    return () => controller.abort();
+  }, [bridgeId, refresh]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getRemoteBridges(
+      (rows) => setBridges(Array.isArray(rows) ? rows : []),
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, []);
 
   const retryLoad = () => {
     setLoading(true);
@@ -172,10 +198,13 @@ const AnalyzerTypeManagement = () => {
         : "/analyzers/types";
       return {
         pathname: `/analyzers/types/drafts/${encodeURIComponent(draftId)}`,
-        search: `?${new URLSearchParams({ returnTo: returnTo || list }).toString()}`,
+        search: `?${new URLSearchParams({
+          ...(bridgeId ? { bridgeId } : {}),
+          returnTo: returnTo || list,
+        }).toString()}`,
       };
     },
-    [location.search],
+    [bridgeId, location.search],
   );
 
   const handleDraftCreated = useCallback(
@@ -353,6 +382,7 @@ const AnalyzerTypeManagement = () => {
     pathname: `/analyzers/types/${encodeURIComponent(type.profileId)}/mapping`,
     search: `?${new URLSearchParams({
       revision: String(type.revision),
+      ...(bridgeId ? { bridgeId } : {}),
       returnTo: `${location.pathname}${location.search}`,
     }).toString()}`,
   });
@@ -427,6 +457,42 @@ const AnalyzerTypeManagement = () => {
           />
 
           <div className="analyzer-type-filters">
+            {(bridges.length > 0 || bridgeId) && (
+              <Select
+                id="analyzer-type-bridge"
+                aria-label={intl.formatMessage({
+                  id: "analyzer.bridgePairing.bridge",
+                })}
+                labelText={intl.formatMessage({
+                  id: "analyzer.bridgePairing.bridge",
+                })}
+                value={bridgeId || ""}
+                onChange={(event) => {
+                  setLoading(true);
+                  setLoadError(false);
+                  setLoaded(null);
+                  updateQuery("bridgeId", event.target.value);
+                }}
+              >
+                <SelectItem
+                  value=""
+                  text={intl.formatMessage({
+                    id: "analyzer.bridgePairing.default",
+                  })}
+                />
+                {bridgeId && !bridges.some((row) => row.id === bridgeId) && (
+                  <SelectItem
+                    value={bridgeId}
+                    text={intl.formatMessage({
+                      id: "analyzer.bridgePairing.unknown",
+                    })}
+                  />
+                )}
+                {bridges.map((row) => (
+                  <SelectItem key={row.id} value={row.id} text={row.name} />
+                ))}
+              </Select>
+            )}
             <Search
               id="analyzer-type-search"
               size="lg"
@@ -792,6 +858,7 @@ const AnalyzerTypeManagement = () => {
         <AnalyzerTypeLifecycleModals
           key={`${actionState.action}:${actionState.profileId || ""}:${actionState.revision || ""}`}
           action={actionState.action}
+          bridgeId={bridgeId}
           profileId={actionState.profileId}
           revision={actionState.revision}
           types={catalog.types}

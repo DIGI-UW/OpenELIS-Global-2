@@ -10,6 +10,7 @@ import messages from "../../../languages/en.json";
 import {
   applyAnalyzerMapping,
   confirmAnalyzerMapping,
+  getAnalyzer,
   getAnalyzerMapping,
   getAnalyzerMappingComponents,
   getAnalyzerMappingResultOptions,
@@ -24,6 +25,7 @@ import AnalyzerTypeMappingEditor from "./AnalyzerTypeMappingEditor";
 vi.mock("../../../services/analyzerService", () => ({
   applyAnalyzerMapping: vi.fn(),
   confirmAnalyzerMapping: vi.fn(),
+  getAnalyzer: vi.fn(),
   getAnalyzerMapping: vi.fn(),
   getAnalyzerMappingComponents: vi.fn(),
   getAnalyzerMappingResultOptions: vi.fn(),
@@ -341,6 +343,9 @@ describe("AnalyzerTypeMappingEditor", () => {
   });
 
   it("explains text delivered to a numeric test without asking for categorical options", async () => {
+    getAnalyzer.mockImplementation((id, callback) =>
+      callback({ id, bridgeId: "2" }),
+    );
     const row = {
       ...mapping.tests[0],
       resultType: "quantitative",
@@ -378,8 +383,8 @@ describe("AnalyzerTypeMappingEditor", () => {
       screen.getByRole("table", { name: "Received values for RAW-A" }),
     ).toHaveTextContent("1,4");
     expect(
-      screen.getByRole("link", { name: "Review analyzer type" }),
-    ).toHaveAttribute("href", expect.stringContaining("/analyzers/types?"));
+      await screen.findByRole("link", { name: "Review analyzer type" }),
+    ).toHaveAttribute("href", expect.stringContaining("bridgeId=2"));
     expect(
       screen.getByRole("link", { name: "Review connection number format" }),
     ).toHaveAttribute("href", expect.stringContaining("setup=connect"));
@@ -1610,6 +1615,98 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
   });
 
+  it("focuses the held value named in the bookmark when the test's components arrive after its answers", async () => {
+    getAnalyzerMappingComponents.mockImplementation((testId, callback) =>
+      setTimeout(() => callback(componentsByTest[testId] || []), 50),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusValue=NOT+DETECTED",
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", {
+          name: "OpenELIS result for NOT DETECTED",
+        }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("focuses the test picker of the held record named in the bookmark while its test is not mapped", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          ...mapping.tests,
+          {
+            ...mapping.tests[2],
+            sourceRowKey: "RAW-A",
+            rawCode: "RAW-A",
+            subIdentity: "HIV-1",
+            results: [
+              {
+                rawValue: "POS",
+                mappingState: "UNRESOLVED",
+                unresolvedReason: "NO_MATCH",
+                resultOptionId: null,
+                selectedOption: null,
+                observed: true,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusSubIdentity=HIV-1&focusValue=POS",
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "OpenELIS test for RAW-A HIV-1" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("focuses the value on the record named in the bookmark, not the same value on another record of its code", async () => {
+    const notDetected = {
+      rawValue: "NOT DETECTED",
+      mappingState: "UNRESOLVED",
+      unresolvedReason: "NO_MATCH",
+      resultOptionId: null,
+      selectedOption: null,
+      observed: true,
+    };
+    const [main, ...others] = mapping.tests;
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          { ...main, subIdentity: "HIV-1", results: [notDetected] },
+          { ...main, results: [main.results[0], notDetected] },
+          ...others,
+        ],
+      }),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusSubIdentity=HIV-1&focusValue=NOT+DETECTED",
+    );
+
+    const record = (
+      await screen.findAllByTestId("analyzer-type-mapping-row")
+    ).find((row) => within(row).queryByText("RAW-A HIV-1"));
+    await waitFor(() =>
+      expect(
+        within(record).getByRole("combobox", {
+          name: "OpenELIS result for NOT DETECTED",
+        }),
+      ).toHaveFocus(),
+    );
+  });
+
   it("repoints one row by LOINC without blocking independent unresolved rows", async () => {
     renderEditor();
     await screen.findByRole("heading", {
@@ -2135,6 +2232,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       "shipped.genexpert",
       2,
       expect.any(Function),
+      null,
     );
     expect(
       await screen.findByText(/Defaults for new analyzers of this type/),
@@ -2173,6 +2271,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       "shipped.genexpert",
       2,
       expect.any(Function),
+      null,
     );
     expect(getAnalyzerMapping).not.toHaveBeenCalled();
     expect(screen.getByText("GeneXpert - Main Lab")).toBeVisible();
