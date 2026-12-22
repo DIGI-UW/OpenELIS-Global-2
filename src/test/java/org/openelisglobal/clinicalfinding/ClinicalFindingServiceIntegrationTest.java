@@ -66,6 +66,9 @@ public class ClinicalFindingServiceIntegrationTest extends BaseWebContextSensiti
     private static final String DICTIONARY_HEADER = "category,dictEntry,localAbbreviation,isActive,sortOrder,loincCode,"
             + "localization:en,localization:fr\n";
     private static final String CODES_HEADER = "category,dictEntry,source,code,relationship,displayName\n";
+    /** "Blister" in Tamil, its vowel sign O written as one character and as two. */
+    private static final String BLISTER_COMPOSED = "\u0b95\u0bca\u0baa\u0bcd\u0baa\u0bc1\u0bb3\u0bae\u0bcd";
+    private static final String BLISTER_DECOMPOSED = "\u0b95\u0bc6\u0bbe\u0baa\u0bcd\u0baa\u0bc1\u0bb3\u0bae\u0bcd";
 
     @Autowired
     @Qualifier("dictionaryConfigurationHandler")
@@ -262,6 +265,37 @@ public class ClinicalFindingServiceIntegrationTest extends BaseWebContextSensiti
         assertEquals(3, second.total());
         assertEquals(1, second.matches().size());
         assertEquals(names(search("o").matches()).subList(2, 3), names(second.matches()));
+    }
+
+    @Test
+    public void namesWrittenWithVowelSignsOrMarksAreFoundByTheirOwnName() throws Exception {
+        load(dictionaryHandler, "clinical-findings-marks.csv",
+                "category,dictEntry,localAbbreviation,isActive,sortOrder,loincCode,localization:en,localization:ta,"
+                        + "localization:ru\n" + "clinicalFindings,Fever (ta),,Y,6,,Fever (ta),காய்ச்சல்,\n"
+                        + "clinicalFindings,Strong cough,,Y,7,,Strong cough,,Сильный кашель\n"
+                        + "clinicalFindings,Blister (ta),,Y,8,,Blister (ta)," + BLISTER_DECOMPOSED + ",\n");
+
+        ClinicalFindingPage tamil = clinicalFindingService.search("காய்ச்சல்", Locale.forLanguageTag("ta"), 0, 20,
+                false, false);
+        ClinicalFindingPage russian = clinicalFindingService.search("СИЛЬНЫЙ", Locale.forLanguageTag("ru"), 0, 20,
+                false, false);
+        ClinicalFindingPage decomposed = clinicalFindingService.search(BLISTER_COMPOSED, Locale.forLanguageTag("ta"), 0,
+                20, false, false);
+
+        assertEquals(List.of("காய்ச்சல்"), names(tamil.matches()));
+        assertEquals("NAME", tamil.matches().get(0).matchedOn());
+        assertEquals(List.of("Сильный кашель"), names(russian.matches()));
+        assertEquals(List.of(BLISTER_DECOMPOSED), names(decomposed.matches()));
+    }
+
+    @Test
+    public void textsThatDifferOnlyInVowelSignsAreTwoFindings() {
+        Sample order = newOrder();
+
+        save(order, List.of(new ClinicalFindingSelection(null, null, null, "கால் வலி"),
+                new ClinicalFindingSelection(null, null, null, "கல் வலி")));
+
+        assertEquals(List.of("கால் வலி", "கல் வலி"), displays(clinicalFindingService.getForSample(order.getId())));
     }
 
     @Test

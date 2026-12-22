@@ -45,7 +45,8 @@ public class ClinicalFindingServiceImpl implements ClinicalFindingService {
     private static final String SNOMED = "SNOMED";
     private static final String SAME_AS = "SAME_AS";
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
-    private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^\\p{L}\\p{N}]+");
+    private static final Pattern NOT_WORD = Pattern.compile("[^\\p{L}\\p{M}\\p{N}]+");
+    private static final Pattern LETTER_OR_DIGIT = Pattern.compile("[\\p{L}\\p{N}]");
 
     @Autowired
     private SampleClinicalFindingDAO dao;
@@ -74,7 +75,8 @@ public class ClinicalFindingServiceImpl implements ClinicalFindingService {
                 terms.stream().map(Term::dictionaryId).collect(Collectors.toSet()), localeKey(locale)),
                 Entry::dictionaryId);
         Map<Integer, Long> seen = dao.timesRecordedSince(CATEGORY, seenSince());
-        String query = String.join(" ", words);
+        List<String> foldedWords = words.stream().map(ClinicalFindingServiceImpl::fold).toList();
+        String query = String.join(" ", foldedWords);
 
         Map<Integer, Candidate> best = new HashMap<>();
         for (Term term : terms) {
@@ -84,7 +86,7 @@ public class ClinicalFindingServiceImpl implements ClinicalFindingService {
             }
             String name = nameOf(entry);
             String kind = "CODE".equals(term.kind()) ? "CODE" : term.term().equals(name) ? "NAME" : "SYNONYM";
-            Candidate candidate = new Candidate(entry, name, kind, term, band(query, words, term.term()),
+            Candidate candidate = new Candidate(entry, name, kind, term, band(query, foldedWords, term.term()),
                     seen.getOrDefault(entry.dictionaryId(), 0L));
             best.merge(entry.dictionaryId(), candidate, (a, b) -> termOrder(b) < termOrder(a) ? b : a);
         }
@@ -310,19 +312,33 @@ public class ClinicalFindingServiceImpl implements ClinicalFindingService {
         return candidate.band() * 3 + kind;
     }
 
-    /** The text's words with case, accents and punctuation folded away. */
+    /**
+     * The text's words in lower case, split at punctuation and spaces, with their
+     * accents and vowel signs kept: the search folds accents the same way on the
+     * words and the stored names, so a name written with marks finds itself.
+     */
     static List<String> words(String text) {
-        String folded = text == null ? "" : fold(text);
-        if (folded.isEmpty()) {
+        String canonical = text == null ? "" : canonical(text);
+        if (canonical.isEmpty()) {
             return List.of();
         }
-        return new ArrayList<>(new LinkedHashSet<>(Arrays.asList(folded.split(" ")))).stream().limit(MAX_WORDS)
-                .collect(Collectors.toList());
+        return new ArrayList<>(new LinkedHashSet<>(Arrays.asList(canonical.split(" ")))).stream()
+                .filter(word -> LETTER_OR_DIGIT.matcher(word).find()).limit(MAX_WORDS).collect(Collectors.toList());
     }
 
+    /** The text in lower case with punctuation folded to single spaces. */
+    private static String canonical(String text) {
+        String lower = Normalizer.normalize(text, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        return NOT_WORD.matcher(lower).replaceAll(" ").trim();
+    }
+
+    /**
+     * The text with accents and vowel signs also folded away, to rank the terms the
+     * search found against the words on equal terms.
+     */
     private static String fold(String text) {
         String stripped = MARKS.matcher(Normalizer.normalize(text, Normalizer.Form.NFD)).replaceAll("");
-        return NOT_ALPHANUMERIC.matcher(stripped.toLowerCase(Locale.ROOT)).replaceAll(" ").trim();
+        return canonical(stripped);
     }
 
     private static String key(Integer dictionaryId, String code, String system, String display) {
@@ -332,7 +348,7 @@ public class ClinicalFindingServiceImpl implements ClinicalFindingService {
         if (code != null) {
             return "C" + system + "|" + code;
         }
-        return "T" + fold(display == null ? "" : display);
+        return "T" + canonical(display == null ? "" : display);
     }
 
     private static Set<String> sourcesOf(String system) {

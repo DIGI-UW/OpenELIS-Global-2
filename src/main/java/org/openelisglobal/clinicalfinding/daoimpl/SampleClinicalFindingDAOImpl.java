@@ -140,9 +140,13 @@ public class SampleClinicalFindingDAOImpl extends BaseDAOImpl<SampleClinicalFind
         return counts;
     }
 
-    /** The text with case, accents and punctuation folded away, as SQL. */
+    /**
+     * The text with case, accents and punctuation folded away, as SQL. It folds the
+     * stored terms and the searched words alike, so a word matches the term it was
+     * typed from whatever marks they carry.
+     */
     private static String folded(String expression) {
-        return "trim(regexp_replace(lower(unaccent(" + expression + ")), '[^[:alnum:]]+', ' ', 'g'))";
+        return "trim(regexp_replace(lower(unaccent(normalize(" + expression + ", NFC))), '[^[:alnum:]]+', ' ', 'g'))";
     }
 
     private static <T> List<T> inChunks(Collection<Integer> ids, Function<List<Integer>, List<T>> query) {
