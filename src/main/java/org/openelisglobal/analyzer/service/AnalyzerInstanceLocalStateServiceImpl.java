@@ -52,6 +52,7 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
 
         Analyzer analyzer = new Analyzer();
         analyzer.ensureFhirUuid();
+        analyzer.setBridgeId(request.getBridgeId());
         analyzer.setName(name);
         analyzer.setTestUnitIds(labUnitIds);
         analyzer.setStatus(Analyzer.AnalyzerStatus.SETUP);
@@ -91,6 +92,9 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
             throw new IllegalArgumentException("Analyzer request is required");
         }
         Analyzer analyzer = copyForUpdate(find(analyzerId));
+        if (request.getBridgeId() != null && !request.getBridgeId().equals(analyzer.getBridgeId())) {
+            throw new IllegalArgumentException("An existing analyzer cannot change its Bridge");
+        }
         AnalyzerProfilePin profile = analyzer.getPinnedProfile();
         String exactActor = requireText(actor, "actor");
         String name = requireText(request.getName(), "Analyzer name");
@@ -115,7 +119,7 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
                     .assignProfile(analyzer, requestedProfileId, requestedRevision, exactActor).mapping());
             analyzer.setBridgeConnectionId(null);
             analyzer.setActive(false);
-        } else if (profile == null && isInactiveWithoutMapping(analyzer)) {
+        } else if (profile == null && isOutOfServiceWithoutMapping(analyzer)) {
             analyzer.setMapping(mappingService
                     .assignProfile(analyzer, requestedProfileId, requestedRevision, exactActor).mapping());
         } else if (profile == null || !requestedProfileId.equals(profile.getProfileId())) {
@@ -216,11 +220,11 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
         if (profile == null) {
             // Preserved pre-Bridge records must remain visible while migration is pending.
             return new AnalyzerInstanceState(analyzer.getId(), analyzer.getName(), analyzer.getTestUnitIds(), "", 0, "",
-                    null, analyzer.getStatus(), heldResultCount);
+                    null, analyzer.getStatus(), heldResultCount, analyzer.getBridgeId());
         }
         return new AnalyzerInstanceState(analyzer.getId(), analyzer.getName(), analyzer.getTestUnitIds(),
                 profile.getProfileId(), profile.getProfileRevision(), profile.getProfileFingerprint(),
-                analyzer.getBridgeConnectionId(), analyzer.getStatus(), heldResultCount);
+                analyzer.getBridgeConnectionId(), analyzer.getStatus(), heldResultCount, analyzer.getBridgeId());
     }
 
     private static boolean isUnconfiguredDraft(Analyzer analyzer) {
@@ -230,10 +234,13 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
                 && analyzer.getLatestActivationRecord() == null;
     }
 
-    // Changeset 124 leaves every analyzer that had a shared mapping this way. It
-    // keeps its Bridge connection and stays inactive until verified and activated.
-    private static boolean isInactiveWithoutMapping(Analyzer analyzer) {
-        return analyzer.getStatus() == Analyzer.AnalyzerStatus.INACTIVE && analyzer.getMapping() == null;
+    // Changeset 124 leaves every analyzer that had a shared mapping this way, and
+    // resetting an unavailable type leaves an inactive or retired one so. It keeps
+    // its Bridge connection and its status: an inactive analyzer runs again once
+    // verified and activated, a retired one only after Restore.
+    private static boolean isOutOfServiceWithoutMapping(Analyzer analyzer) {
+        return (analyzer.getStatus() == Analyzer.AnalyzerStatus.INACTIVE
+                || analyzer.getStatus() == Analyzer.AnalyzerStatus.RETIRED) && analyzer.getMapping() == null;
     }
 
     private static List<String> normalizeLabUnits(List<String> ids) {

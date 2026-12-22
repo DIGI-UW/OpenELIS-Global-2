@@ -133,6 +133,7 @@ it.each(preservationCases)(
       "draft-file",
       expected,
       expect.any(Function),
+      null,
     );
     await screen.findByText("Settings saved");
     expect(onStateChange).toHaveBeenLastCalledWith(
@@ -465,6 +466,7 @@ it("creates, saves, reopens, recognizes controls and explicitly publishes a new 
     "new-file",
     settings,
     expect.any(Function),
+    null,
   );
   expect(
     await screen.findByText("Save control recognition before publishing."),
@@ -514,6 +516,7 @@ it("creates, saves, reopens, recognizes controls and explicitly publishes a new 
   expect(publishAnalyzerTypeDraft).toHaveBeenCalledExactlyOnceWith(
     "new-file",
     expect.any(Function),
+    null,
   );
   expect(await screen.findByTestId("published")).toHaveTextContent(
     "/analyzers/types create",
@@ -550,6 +553,7 @@ it("edits test definitions without losing aliases, named results or unrelated pr
     "draft-file",
     expected,
     expect.any(Function),
+    null,
   );
 });
 
@@ -602,6 +606,7 @@ it("authors typed choices and visibility without changing other profile content"
     "draft-file",
     original,
     expect.any(Function),
+    null,
   );
   expect(
     within(group.getByRole("group", { name: "Choice 3" })).getByLabelText(
@@ -930,4 +935,60 @@ it("requires confirmation before clearing settings when changing an unsaved prot
   expect(stored.profile.configDefaults).toEqual({});
   expect(stored.profile.profileMeta.displayName).toBe("Synthetic switch");
   expect(screen.getByLabelText("Protocol")).toBeDisabled();
+});
+
+describe("keyboard use of the file column rows", () => {
+  const columnRows = () =>
+    screen.getAllByRole("group", { name: /File column \d+/ });
+  const nameInput = (row) =>
+    within(row).getByRole("textbox", { name: "Column name in the file" });
+
+  it("moves focus to the name field of a column that was just added", async () => {
+    mount();
+    await userEvent.click(screen.getByRole("button", { name: "Add column" }));
+    const rows = columnRows();
+    expect(nameInput(rows[rows.length - 1])).toHaveFocus();
+  });
+
+  it("keeps focus in the column list when a column is removed", async () => {
+    mount();
+    const before = columnRows().length;
+    const second = columnRows()[1];
+    await userEvent.click(
+      within(second).getByRole("button", { name: "Remove column" }),
+    );
+    expect(columnRows()).toHaveLength(before - 1);
+    // the row that took the removed row's place receives focus
+    expect(nameInput(columnRows()[1])).toHaveFocus();
+  });
+
+  it("moves focus to Add column when the last remaining column is removed", async () => {
+    mount();
+    while (columnRows().length > 1) {
+      await userEvent.click(
+        within(columnRows()[0]).getByRole("button", { name: "Remove column" }),
+      );
+    }
+    await userEvent.click(
+      within(columnRows()[0]).getByRole("button", { name: "Remove column" }),
+    );
+    expect(screen.getByRole("button", { name: "Add column" })).toHaveFocus();
+  });
+
+  it("marks a repeated column name as invalid on the field itself", async () => {
+    mount();
+    await userEvent.click(screen.getByRole("button", { name: "Add column" }));
+    const rows = columnRows();
+    const added = nameInput(rows[rows.length - 1]);
+    await userEvent.type(added, "Sample ID");
+    expect(added).toBeInvalid();
+    expect(added).toHaveAccessibleDescription(
+      "This column name is already used.",
+    );
+    // the first occurrence is not the one at fault
+    expect(nameInput(rows[0])).toBeValid();
+    await userEvent.clear(added);
+    await userEvent.type(added, "Another column");
+    expect(added).toBeValid();
+  });
 });

@@ -205,6 +205,20 @@ public class AnalyzerMappingEditorServiceTest {
     }
 
     @Test
+    public void getDefaultsForALabBridgeReadsThatBridgesProfile() throws Exception {
+        BridgeProfileCatalogService labCatalog = org.mockito.Mockito.mock(BridgeProfileCatalogService.class);
+        when(bridgeProfileCatalogService.remote("2")).thenReturn(labCatalog);
+        when(labCatalog.getProfile("site.mock-analyzer", 2)).thenReturn(profileRevision());
+        when(mappingCatalogService.searchActiveTests(null)).thenReturn(activeTests());
+
+        service.getDefaults("site.mock-analyzer", 2, "2");
+
+        verify(labCatalog).getProfile("site.mock-analyzer", 2);
+        org.mockito.Mockito.verify(bridgeProfileCatalogService, org.mockito.Mockito.never())
+                .getProfile(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
     public void getDefaultsPreviewsWhatANewAnalyzerWouldBindWithoutSavingAnything() throws Exception {
         when(bridgeProfileCatalogService.getProfile("site.mock-analyzer", 2)).thenReturn(profileRevision());
         when(mappingCatalogService.searchActiveTests(null)).thenReturn(activeTests());
@@ -213,7 +227,7 @@ public class AnalyzerMappingEditorServiceTest {
         when(testResultService.getActiveTestResultsByTest("9702")).thenReturn(List.of(numericResult()));
         when(testResultService.getActiveTestResultsByTest("9703")).thenReturn(List.of(numericResult()));
 
-        AnalyzerMappingView view = service.getDefaults("site.mock-analyzer", 2);
+        AnalyzerMappingView view = service.getDefaults("site.mock-analyzer", 2, null);
 
         assertNull(view.analyzerId());
         assertNull(view.mappingId());
@@ -603,7 +617,7 @@ public class AnalyzerMappingEditorServiceTest {
         when(bridgeProfileCatalogService.getProfile("site.viral-load", 1)).thenReturn(viralLoadRevision());
         viralLoadCatalog();
 
-        AnalyzerMappingView view = service.getDefaults("site.viral-load", 1);
+        AnalyzerMappingView view = service.getDefaults("site.viral-load", 1, null);
 
         AnalyzerMappingView.TestRow main = recordRow(view, "");
         assertEquals("9701", main.testId());
@@ -670,7 +684,7 @@ public class AnalyzerMappingEditorServiceTest {
         when(bridgeProfileCatalogService.getProfile("site.viral-load", 1)).thenReturn(revision);
         viralLoadCatalog();
 
-        List<AnalyzerMappingView.ResultRow> results = recordRow(service.getDefaults("site.viral-load", 1), "")
+        List<AnalyzerMappingView.ResultRow> results = recordRow(service.getDefaults("site.viral-load", 1, null), "")
                 .results();
 
         assertEquals(List.of("DETECTED", "NOT DETECTED"),
@@ -690,7 +704,7 @@ public class AnalyzerMappingEditorServiceTest {
                 new AnalyzerMappingCatalogService.ResultOption("opt-detected", "1301", "Detected", loinc("LA11882-0"),
                         "comp-qualitative")));
 
-        AnalyzerMappingView.TestRow main = recordRow(service.getDefaults("site.viral-load", 1), "");
+        AnalyzerMappingView.TestRow main = recordRow(service.getDefaults("site.viral-load", 1, null), "");
 
         assertEquals(AnalyzerMappingState.UNRESOLVED, main.mappingState());
         assertNull(main.results().get(0).suggestedOption());

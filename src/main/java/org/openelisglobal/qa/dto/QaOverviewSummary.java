@@ -66,6 +66,11 @@ public class QaOverviewSummary {
         public String meaning;
         public String recordType;
         public Long recordId;
+        /**
+         * What the signature was given on, in words, as the Electronic Signature Log
+         * names it (ESIG only).
+         */
+        public String subject;
         /** Westgard rule code (QC_VIOLATION only). */
         public String ruleCode;
         public String severity;

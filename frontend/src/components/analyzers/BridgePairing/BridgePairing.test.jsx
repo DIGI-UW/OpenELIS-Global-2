@@ -1,4 +1,7 @@
 vi.mock("../../../services/analyzerService", () => ({
+  getRemoteBridges: vi.fn((callback) => callback([])),
+  getRemoteBridgeStatus: vi.fn(),
+  pairRemoteBridge: vi.fn(),
   getBridgePairing: vi.fn(),
   pairBridge: vi.fn(),
 }));
@@ -12,6 +15,9 @@ import { vi } from "vitest";
 import { IntlProvider } from "react-intl";
 import BridgePairing from "./BridgePairing";
 import {
+  getRemoteBridges,
+  getRemoteBridgeStatus,
+  pairRemoteBridge,
   getBridgePairing,
   pairBridge,
 } from "../../../services/analyzerService";
@@ -42,18 +48,72 @@ describe("BridgePairing", () => {
     vi.clearAllMocks();
   });
 
+  it("adds a named Bridge without replacing the configured pairing", async () => {
+    getBridgePairing.mockImplementation((callback) => callback(PAIRED));
+    getRemoteBridges.mockImplementationOnce((callback) => callback([]));
+    getRemoteBridgeStatus.mockImplementation((_id, callback) =>
+      callback({ ...PAIRED, pinCheck: "MATCHES" }),
+    );
+    pairRemoteBridge.mockImplementation((body, callback) =>
+      callback({ ...body, id: "2" }),
+    );
+    renderPairing();
+    await userEvent.click(screen.getByRole("button", { name: "Add Bridge" }));
+    const modal = within(await screen.findByRole("dialog"));
+    await userEvent.type(modal.getByLabelText("Bridge name"), "Lab East");
+    await userEvent.type(
+      modal.getByLabelText("Bridge HTTPS address"),
+      "https://east:8442",
+    );
+    await userEvent.type(modal.getByLabelText("Pairing code"), "EXAMPLE");
+    expect(modal.getByRole("button", { name: "Pair" })).toBeDisabled();
+    await userEvent.type(
+      modal.getByLabelText("Bridge certificate fingerprint"),
+      "aa".repeat(32),
+    );
+    await userEvent.click(modal.getByRole("button", { name: "Pair" }));
+    expect(pairRemoteBridge).toHaveBeenCalledWith(
+      {
+        name: "Lab East",
+        url: "https://east:8442",
+        code: "EXAMPLE",
+        fingerprint: "aa".repeat(32),
+      },
+      expect.any(Function),
+    );
+    expect(await screen.findByText("Lab East")).toBeVisible();
+    expect(screen.getByText(PAIRED.bridgeUrl)).toBeVisible();
+    expect(getRemoteBridgeStatus).toHaveBeenCalledWith(
+      "2",
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(pairBridge).not.toHaveBeenCalled();
+  });
+
   it("asks for the code while the Bridge is unpaired, then shows the pairing", async () => {
     getBridgePairing.mockImplementation((callback) => callback(UNPAIRED));
-    pairBridge.mockImplementation((code, callback) => callback(PAIRED));
+    pairBridge.mockImplementation((code, fingerprint, callback) =>
+      callback(PAIRED),
+    );
     renderPairing();
 
     expect(
       screen.getByText("The Analyzer Bridge is not paired"),
     ).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Pairing code"), "ABCD-EFGH");
+    expect(screen.getByTestId("bridge-pairing-submit")).toBeDisabled();
+    await userEvent.type(
+      screen.getByLabelText("Bridge certificate fingerprint"),
+      "ab".repeat(32),
+    );
     await userEvent.click(screen.getByTestId("bridge-pairing-submit"));
 
-    expect(pairBridge).toHaveBeenCalledWith("ABCD-EFGH", expect.any(Function));
+    expect(pairBridge).toHaveBeenCalledWith(
+      "ABCD-EFGH",
+      "ab".repeat(32),
+      expect.any(Function),
+    );
     await waitFor(() =>
       expect(screen.getByTestId("bridge-pairing-paired")).toHaveTextContent(
         "Paired with the Analyzer Bridge",
@@ -79,9 +139,22 @@ describe("BridgePairing", () => {
     expect(screen.getByLabelText("Pairing code")).toBeInTheDocument();
   });
 
+  it("uses the installer certificate for a bundled Bridge", async () => {
+    getBridgePairing.mockImplementation((callback) =>
+      callback({ ...UNPAIRED, bundledCertificate: true }),
+    );
+    renderPairing();
+    expect(
+      screen.queryByLabelText("Bridge certificate fingerprint"),
+    ).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Pairing code"), "CODE");
+    await userEvent.click(screen.getByTestId("bridge-pairing-submit"));
+    expect(pairBridge).toHaveBeenCalledWith("CODE", "", expect.any(Function));
+  });
+
   it("names why the Bridge refused the code", async () => {
     getBridgePairing.mockImplementation((callback) => callback(UNPAIRED));
-    pairBridge.mockImplementation((code, callback) =>
+    pairBridge.mockImplementation((code, fingerprint, callback) =>
       callback({
         errorKey: "analyzer.bridgePairing.error.wrongCode",
         status: 422,
@@ -90,6 +163,11 @@ describe("BridgePairing", () => {
     renderPairing();
 
     await userEvent.type(screen.getByLabelText("Pairing code"), "WRONG");
+    expect(screen.getByTestId("bridge-pairing-submit")).toBeDisabled();
+    await userEvent.type(
+      screen.getByLabelText("Bridge certificate fingerprint"),
+      "ab".repeat(32),
+    );
     await userEvent.click(screen.getByTestId("bridge-pairing-submit"));
 
     // A problem with the code is said on the field itself.
@@ -101,8 +179,10 @@ describe("BridgePairing", () => {
   });
 
   it("reports a Bridge it could not reach as a notification, not a field error", async () => {
-    getBridgePairing.mockImplementation((callback) => callback(UNPAIRED));
-    pairBridge.mockImplementation((code, callback) =>
+    getBridgePairing.mockImplementation((callback) =>
+      callback({ ...UNPAIRED, bundledCertificate: true }),
+    );
+    pairBridge.mockImplementation((code, fingerprint, callback) =>
       callback({
         errorKey: "analyzer.bridgePairing.error.unreachable",
         status: 502,
@@ -121,7 +201,7 @@ describe("BridgePairing", () => {
 
   it("shows the pairing as labelled facts and offers to pair again in a dialog", async () => {
     getBridgePairing.mockImplementation((callback) => callback(PAIRED));
-    pairBridge.mockImplementation((code, callback) =>
+    pairBridge.mockImplementation((code, fingerprint, callback) =>
       callback({ ...PAIRED, pairedAt: "2026-10-13T09:00:00Z" }),
     );
     renderPairing();
@@ -139,9 +219,19 @@ describe("BridgePairing", () => {
     });
     expect(screen.getByTestId("bridge-pairing-form")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Pairing code"), "NEW-CODE");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Pair" }));
+    const pair = within(dialog).getByRole("button", { name: "Pair" });
+    expect(pair).toBeDisabled();
+    await userEvent.type(
+      within(dialog).getByLabelText("Bridge certificate fingerprint"),
+      "de".repeat(32),
+    );
+    await userEvent.click(pair);
 
-    expect(pairBridge).toHaveBeenCalledWith("NEW-CODE", expect.any(Function));
+    expect(pairBridge).toHaveBeenCalledWith(
+      "NEW-CODE",
+      "de".repeat(32),
+      expect.any(Function),
+    );
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );

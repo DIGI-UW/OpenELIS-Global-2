@@ -11,6 +11,10 @@ import {
 import { CheckmarkFilled } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
 import {
+  getRemoteBridges,
+  getRemoteBridgeStatus,
+  pairRemoteBridge,
+  type RemoteBridge,
   getBridgePairing,
   pairBridge,
   type BridgePairingStatus,
@@ -25,8 +29,12 @@ const CODE_ERRORS = new Set([
 ]);
 const KNOWN_ERRORS = new Set([
   ...CODE_ERRORS,
+  "analyzer.bridgePairing.error.invalidRemote",
+  "analyzer.bridgePairing.error.duplicateRemote",
   "analyzer.bridgePairing.error.certificateMismatch",
   "analyzer.bridgePairing.error.closed",
+  "analyzer.bridgePairing.error.fingerprintRequired",
+  "analyzer.bridgePairing.error.bundledCertificate",
   "analyzer.bridgePairing.error.identity",
   "analyzer.bridgePairing.error.invalidAnswer",
   "analyzer.bridgePairing.error.notConfigured",
@@ -38,14 +46,20 @@ const KNOWN_ERRORS = new Set([
 const PairingForm = ({
   code,
   errorKey,
-  submitting,
+  disabled,
+  fingerprint,
+  onFingerprint,
   onCode,
   onSubmit,
   withSubmit,
+  prefix = "",
 }: {
+  prefix?: string;
   code: string;
   errorKey: string | null;
-  submitting: boolean;
+  disabled: boolean;
+  fingerprint: string | undefined;
+  onFingerprint: (value: string) => void;
   onCode: (code: string) => void;
   onSubmit: (event: React.FormEvent) => void;
   withSubmit: boolean;
@@ -60,7 +74,7 @@ const PairingForm = ({
     >
       <Layer>
         <TextInput
-          id="bridge-pairing-code"
+          id={prefix + "bridge-pairing-code"}
           labelText={intl.formatMessage({
             id: "analyzer.bridgePairing.code.label",
           })}
@@ -75,6 +89,22 @@ const PairingForm = ({
             onCode(event.target.value)
           }
         />
+        {fingerprint !== undefined && (
+          <TextInput
+            id={prefix + "bridge-pairing-fingerprint"}
+            labelText={intl.formatMessage({
+              id: "analyzer.bridgePairing.fingerprint.label",
+            })}
+            helperText={intl.formatMessage({
+              id: "analyzer.bridgePairing.fingerprint.help",
+            })}
+            value={fingerprint}
+            autoComplete="off"
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              onFingerprint(event.target.value)
+            }
+          />
+        )}
       </Layer>
       {errorKey && !codeError && (
         <InlineNotification
@@ -90,7 +120,7 @@ const PairingForm = ({
           type="submit"
           kind="primary"
           size="md"
-          disabled={submitting || !code.trim()}
+          disabled={disabled}
           data-testid="bridge-pairing-submit"
         >
           {intl.formatMessage({ id: "analyzer.bridgePairing.pair" })}
@@ -104,10 +134,11 @@ const PairingForm = ({
  * Whether OpenELIS is paired with the Analyzer Bridge, as a status row, and
  * the way to pair it with the code the Bridge shows or was configured with.
  */
-const BridgePairing = () => {
+const DefaultPairing = () => {
   const intl = useIntl();
   const [status, setStatus] = useState<BridgePairingStatus | undefined>();
   const [pairingAgain, setPairingAgain] = useState(false);
+  const [fingerprint, setFingerprint] = useState("");
   const [code, setCode] = useState("");
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -137,20 +168,22 @@ const BridgePairing = () => {
     );
   }
 
+  const disabled =
+    submitting ||
+    !code.trim() ||
+    (!status.bundledCertificate && !fingerprint.trim());
   const submit = (event?: React.FormEvent) => {
     event?.preventDefault();
-    if (!code.trim()) {
-      setErrorKey("analyzer.bridgePairing.error.codeRequired");
-      return;
-    }
+    if (disabled) return;
     setSubmitting(true);
     setErrorKey(null);
-    pairBridge(code, (response) => {
+    pairBridge(code, fingerprint, (response) => {
       setSubmitting(false);
       if (response && response.paired && !response.errorKey) {
         setStatus(response);
         setPairingAgain(false);
         setCode("");
+        setFingerprint("");
       } else {
         setErrorKey(
           response?.errorKey && KNOWN_ERRORS.has(response.errorKey)
@@ -206,15 +239,19 @@ const BridgePairing = () => {
               fingerprint: (status.bridgeCertificateSha256 || "").slice(0, 16),
             },
           )} ${intl.formatMessage({
-            id: status.pairsAutomatically
-              ? "analyzer.bridgePairing.automatic"
-              : "analyzer.bridgePairing.unpaired.subtitle",
+            id:
+              status.pairsAutomatically &&
+              status.pinCheck !== "OTHER_CERTIFICATE"
+                ? "analyzer.bridgePairing.automatic"
+                : "analyzer.bridgePairing.unpaired.subtitle",
           })}`}
         />
         <PairingForm
           code={code}
           errorKey={errorKey}
-          submitting={submitting}
+          disabled={disabled}
+          fingerprint={status.bundledCertificate ? undefined : fingerprint}
+          onFingerprint={setFingerprint}
           onCode={onCode}
           onSubmit={submit}
           withSubmit
@@ -245,7 +282,9 @@ const BridgePairing = () => {
         <PairingForm
           code={code}
           errorKey={errorKey}
-          submitting={submitting}
+          disabled={disabled}
+          fingerprint={status.bundledCertificate ? undefined : fingerprint}
+          onFingerprint={setFingerprint}
           onCode={onCode}
           onSubmit={submit}
           withSubmit
@@ -254,7 +293,10 @@ const BridgePairing = () => {
     );
   }
 
-  const fingerprint = (status.bridgeCertificateSha256 || "").slice(0, 16);
+  const displayedFingerprint = (status.bridgeCertificateSha256 || "").slice(
+    0,
+    16,
+  );
   return (
     <div className="bridge-pairing" data-testid="bridge-pairing">
       <div className="bridge-pairing__row" data-testid="bridge-pairing-paired">
@@ -279,7 +321,7 @@ const BridgePairing = () => {
               {intl.formatMessage({ id: "analyzer.bridgePairing.certificate" })}
             </dt>
             <dd>
-              <code>{fingerprint}</code>
+              <code>{displayedFingerprint}</code>
               {status.bridgeCertificateSha256 && (
                 <CopyButton
                   size="sm"
@@ -338,18 +380,21 @@ const BridgePairing = () => {
           secondaryButtonText={intl.formatMessage({
             id: "analyzer.bridgePairing.cancel",
           })}
-          primaryButtonDisabled={submitting || !code.trim()}
+          primaryButtonDisabled={disabled}
           onRequestSubmit={() => submit()}
           onRequestClose={() => {
             setPairingAgain(false);
             setErrorKey(null);
             setCode("");
+            setFingerprint("");
           }}
         >
           <PairingForm
             code={code}
             errorKey={errorKey}
-            submitting={submitting}
+            disabled={disabled}
+            fingerprint={status.bundledCertificate ? undefined : fingerprint}
+            onFingerprint={setFingerprint}
             onCode={onCode}
             onSubmit={submit}
             withSubmit={false}
@@ -360,4 +405,199 @@ const BridgePairing = () => {
   );
 };
 
+const RemoteStatus = ({
+  bridge,
+  onPair,
+}: {
+  bridge: RemoteBridge;
+  onPair: () => void;
+}) => {
+  const intl = useIntl();
+  const [status, setStatus] = useState<BridgePairingStatus | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus(undefined);
+    getRemoteBridgeStatus(
+      bridge.id,
+      (result) => {
+        if (!controller.signal.aborted) setStatus(result || null);
+      },
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [bridge]);
+  const label =
+    status === undefined
+      ? "checking"
+      : status?.clientKeyReadable === false
+        ? "error.identity"
+        : status?.pinCheck === "MATCHES"
+          ? "paired.title"
+          : status?.pinCheck === "OTHER_CERTIFICATE"
+            ? "stale.otherCertificate.title"
+            : status?.pinCheck === "BRIDGE_UNPAIRED"
+              ? "stale.bridgeUnpaired.title"
+              : status?.pinCheck === "UNREACHABLE"
+                ? "error.unreachable"
+                : "unknown";
+  return (
+    <div className="bridge-pairing">
+      <div className="bridge-pairing__row bridge-pairing__remote">
+        <div>
+          <strong>{bridge.name}</strong>
+          <div role="status">
+            {intl.formatMessage({ id: "analyzer.bridgePairing." + label })}
+          </div>
+        </div>
+        <dl className="bridge-pairing__facts">
+          <div>
+            <dt>{intl.formatMessage({ id: "analyzer.bridgePairing.url" })}</dt>
+            <dd>{bridge.url}</dd>
+          </div>
+          <div>
+            <dt>
+              {intl.formatMessage({ id: "analyzer.bridgePairing.certificate" })}
+            </dt>
+            <dd>
+              <code>{bridge.fingerprint}</code>
+            </dd>
+          </div>
+        </dl>
+        <Button size="sm" kind="ghost" onClick={onPair}>
+          {intl.formatMessage({ id: "analyzer.bridgePairing.pairAgain" })}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+type BridgeProps = { onBridges?: (bridges: RemoteBridge[]) => void };
+const RemotePairing = ({ onBridges }: BridgeProps) => {
+  const intl = useIntl();
+  const [bridges, setBridges] = useState<RemoteBridge[] | null>(null);
+  const [editing, setEditing] = useState<Partial<RemoteBridge> | null>(null);
+  const [code, setCode] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    getRemoteBridges(
+      (rows) => setBridges(Array.isArray(rows) ? rows : null),
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    if (bridges) onBridges?.(bridges);
+  }, [bridges, onBridges]);
+  if (!bridges) return null;
+  const close = () => {
+    setEditing(null);
+    setError(null);
+    setCode("");
+    setFingerprint("");
+  };
+  const name = editing?.name || "";
+  const url = editing?.url || "";
+  const disabled =
+    busy || !name.trim() || !url.trim() || !code.trim() || !fingerprint.trim();
+  const submit = (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (disabled) return;
+    setBusy(true);
+    pairRemoteBridge(
+      {
+        id: editing?.id,
+        name: name.trim(),
+        url: url.trim(),
+        code,
+        fingerprint,
+      },
+      (response) => {
+        setBusy(false);
+        if (!response?.id || response.errorKey) {
+          setError(
+            response?.errorKey && KNOWN_ERRORS.has(response.errorKey)
+              ? response.errorKey
+              : "analyzer.bridgePairing.error.refused",
+          );
+          return;
+        }
+        setBridges([
+          ...bridges.filter((row) => row.id !== response.id),
+          response,
+        ]);
+        close();
+      },
+    );
+  };
+  const msg = (key: string) =>
+    intl.formatMessage({ id: "analyzer.bridgePairing." + key });
+  return (
+    <>
+      {bridges.map((bridge) => (
+        <RemoteStatus
+          key={bridge.id}
+          bridge={bridge}
+          onPair={() => setEditing(bridge)}
+        />
+      ))}
+      <Button kind="tertiary" size="sm" onClick={() => setEditing({})}>
+        {msg("add")}
+      </Button>
+      {editing && (
+        <Modal
+          open
+          size="sm"
+          modalHeading={msg(editing.id ? "pairAgain" : "add")}
+          primaryButtonText={msg("pair")}
+          secondaryButtonText={msg("cancel")}
+          primaryButtonDisabled={disabled}
+          onRequestSubmit={() => submit()}
+          onRequestClose={() => {
+            if (!busy) close();
+          }}
+        >
+          <TextInput
+            id="remote-bridge-name"
+            labelText={msg("name")}
+            maxLength={100}
+            value={name}
+            onChange={(event) =>
+              setEditing({ ...editing, name: event.target.value })
+            }
+          />
+          <TextInput
+            id="remote-bridge-url"
+            labelText={msg("url")}
+            value={url}
+            placeholder="https://bridge.example.org:8442"
+            onChange={(event) =>
+              setEditing({ ...editing, url: event.target.value })
+            }
+          />
+          <PairingForm
+            code={code}
+            fingerprint={fingerprint}
+            disabled={disabled}
+            errorKey={error}
+            onFingerprint={setFingerprint}
+            onCode={setCode}
+            onSubmit={submit}
+            withSubmit={false}
+            prefix="remote-"
+          />
+        </Modal>
+      )}
+    </>
+  );
+};
+
+const BridgePairing = ({ onBridges }: BridgeProps) => (
+  <>
+    <DefaultPairing />
+    <RemotePairing onBridges={onBridges} />
+  </>
+);
 export default BridgePairing;

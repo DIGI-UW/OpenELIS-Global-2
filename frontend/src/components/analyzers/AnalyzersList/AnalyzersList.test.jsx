@@ -13,6 +13,9 @@
 // ========== MOCKS (BEFORE IMPORTS - Jest hoisting) ==========
 
 vi.mock("../../../services/analyzerService", () => ({
+  getRemoteBridges: vi.fn((callback) => callback([])),
+  getRemoteBridgeStatus: vi.fn(),
+  pairRemoteBridge: vi.fn(),
   activateAnalyzer: vi.fn(),
   changeAnalyzerUse: vi.fn(),
   createAnalyzer: vi.fn(),

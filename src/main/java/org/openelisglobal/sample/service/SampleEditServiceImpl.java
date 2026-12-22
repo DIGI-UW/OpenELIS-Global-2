@@ -83,12 +83,7 @@ public class SampleEditServiceImpl implements SampleEditService {
     private EntityManager entityManager;
 
     private static final String DEFAULT_ANALYSIS_TYPE = "MANUAL";
-    private static final String CANCELED_SAMPLE_STATUS_ID;
     private final String SAMPLE_SUBJECT = "Sample Note";
-
-    static {
-        CANCELED_SAMPLE_STATUS_ID = SpringContext.getBean(IStatusService.class).getStatusID(SampleStatus.Canceled);
-    }
 
     @Autowired
     private SampleItemService sampleItemService;
@@ -124,15 +119,13 @@ public class SampleEditServiceImpl implements SampleEditService {
     NoteService noteService;
     @Autowired
     private SampleStorageService sampleStorageService;
-    @Autowired
-    private org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO microCaseAnalyses;
     @Lazy
     @Autowired
     private SamplePatientEntryService samplePatientEntryService;
     @Lazy
     @Autowired
     private QuestionnaireStorageService questionnaireStorageService;
-    private List<String> analysisList = new ArrayList<>();
+    private final ThreadLocal<List<String>> updatedAnalysisList = new ThreadLocal<>();
 
     /**
      * Stores the program answers Modify Order sends (OGC-1239). The page shows the
@@ -160,6 +153,7 @@ public class SampleEditServiceImpl implements SampleEditService {
     @Override
     public void editSample(SampleEditForm form, HttpServletRequest request, Sample updatedSample, boolean sampleChanged,
             String sysUserId) {
+        updatedAnalysisList.remove();
         List<SampleEditItem> existingTests = form.getExistingTests() != null ? form.getExistingTests()
                 : new ArrayList<>();
         List<Analysis> cancelAnalysisList = createRemoveList(existingTests, sysUserId);
@@ -444,7 +438,7 @@ public class SampleEditServiceImpl implements SampleEditService {
         request.getSession().setAttribute("lastAccessionNumber", updatedSample.getAccessionNumber());
         request.getSession().setAttribute("lastPatientId", patientId);
 
-        analysisList = analysisIds;
+        updatedAnalysisList.set(new ArrayList<>(analysisIds));
     }
 
     private void addExternalResultsToDeleteList(Analysis analysis, Patient patient, Sample updatedSample,
@@ -595,22 +589,18 @@ public class SampleEditServiceImpl implements SampleEditService {
                     continue;
                 }
 
-                Analysis analysis = newOrExistingCanceledAnalysis(sampleEditItem);
+                Analysis analysis = new Analysis();
+                analysis.setSampleItem(sampleItem);
 
-                if (analysis.getId() == null) {
-                    analysis.setSampleItem(sampleItem);
+                Test test = testService.get(sampleEditItem.getTestId());
 
-                    Test test = testService.get(sampleEditItem.getTestId());
-
-                    analysis.setTest(test);
-                    analysis.setRevision("0");
-                    analysis.setTestSection(test.getTestSection());
-                    analysis.setEnteredDate(DateUtil.getNowAsTimestamp());
-                    analysis.setIsReportable(test.getIsReportable());
-                    analysis.setAnalysisType("MANUAL");
-                    analysis.setStartedDate(DateUtil.getNowAsTimestamp());
-                }
-
+                analysis.setTest(test);
+                analysis.setRevision("0");
+                analysis.setTestSection(test.getTestSection());
+                analysis.setEnteredDate(DateUtil.getNowAsTimestamp());
+                analysis.setIsReportable(test.getIsReportable());
+                analysis.setAnalysisType("MANUAL");
+                analysis.setStartedDate(DateUtil.getNowAsTimestamp());
                 analysis.setStatusId(
                         SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted));
                 analysis.setSysUserId(sysUserId);
@@ -625,11 +615,10 @@ public class SampleEditServiceImpl implements SampleEditService {
     /**
      * Whether the sample item already carries a live analysis of the test, stored
      * or queued by this same save, so adding it again would order the test twice on
-     * the same specimen. Every add is checked, including one that would revive a
-     * cancelled analysis next to a live one. An analysis this save cancels does not
-     * count: the test may be cancelled and ordered afresh in one edit. Cancelled
-     * analyses are told apart by status name, not by the status id cached when this
-     * class loaded.
+     * the same specimen. Every add is checked. An analysis this save cancels does
+     * not count: the test may be cancelled and ordered afresh in one edit.
+     * Cancelled analyses are told apart by status name, not by the status id cached
+     * when this class loaded.
      */
     private boolean isLiveOnItem(SampleItem sampleItem, String testId, List<Analysis> queued,
             List<Analysis> cancelling) {
@@ -654,30 +643,6 @@ public class SampleEditServiceImpl implements SampleEditService {
             }
         }
         return false;
-    }
-
-    /**
-     * The cancelled analysis of the test on the item, to revive instead of ordering
-     * a new row, or a fresh analysis when there is none. The cancelled status is
-     * read from the status service at call time, not from the id cached when this
-     * class loaded.
-     */
-    private Analysis newOrExistingCanceledAnalysis(SampleEditItem sampleEditItem) {
-        List<Analysis> canceledAnalysis = analysisService.getAnalysesBySampleItemIdAndStatusId(
-                sampleEditItem.getSampleItemId(),
-                SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled));
-
-        for (Analysis analysis : canceledAnalysis) {
-            if (sampleEditItem.getTestId().equals(analysis.getTest().getId())) {
-                // A cancelled case result keeps its analysis identity, even if the
-                // catalog switch has since changed. Reordering creates new work.
-                if (analysis.getTest().isOpensMicrobiologyCase() || microCaseAnalyses.hasOwnership(analysis.getId()))
-                    return new Analysis();
-                return analysis;
-            }
-        }
-
-        return new Analysis();
     }
 
     private List<Analysis> createRemoveList(List<SampleEditItem> tests, String sysUserId) {
@@ -710,7 +675,7 @@ public class SampleEditServiceImpl implements SampleEditService {
 
         if (item.getId() != null) {
             storedSampleItems.putIfAbsent(item.getId(), sampleItemService.getStoredCopy(item.getId()));
-            item.setStatusId(CANCELED_SAMPLE_STATUS_ID);
+            item.setStatusId(SpringContext.getBean(IStatusService.class).getStatusID(SampleStatus.Canceled));
             item.setSysUserId(sysUserId);
             return item;
         }
@@ -773,6 +738,12 @@ public class SampleEditServiceImpl implements SampleEditService {
 
     @Override
     public List<String> getUpdatedAnalysisList() {
-        return analysisList;
+        List<String> ids = updatedAnalysisList.get();
+        return ids == null ? new ArrayList<>() : new ArrayList<>(ids);
+    }
+
+    @Override
+    public void clearUpdatedAnalysisList() {
+        updatedAnalysisList.remove();
     }
 }

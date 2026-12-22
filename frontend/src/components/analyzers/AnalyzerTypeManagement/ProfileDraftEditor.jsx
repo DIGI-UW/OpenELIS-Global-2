@@ -50,6 +50,7 @@ const columnsOf = (profile) =>
  */
 const ProfileDraftEditor = ({
   draft: initialDraft,
+  bridgeId = null,
   onStateChange,
   closeAction,
   publishAction,
@@ -86,6 +87,23 @@ const ProfileDraftEditor = ({
     invalidValues.size > 0 ||
     Boolean(pendingProtocol);
   const columnKeys = columns.map((row) => row.source.trim());
+  // Keyboard users lose their place when the button they pressed disappears,
+  // so the row (or button) that should take focus is remembered here.
+  const columnNameInputs = useRef([]);
+  const addColumnButton = useRef(null);
+  const focusAfterColumnChange = useRef(null);
+  useEffect(() => {
+    const target = focusAfterColumnChange.current;
+    if (target === null) return;
+    focusAfterColumnChange.current = null;
+    (target === "add"
+      ? addColumnButton.current
+      : columnNameInputs.current[target]
+    )?.focus();
+  }, [columns]);
+  // Only the later repeat of a name is at fault, never its first occurrence.
+  const columnRepeated = (row, index) =>
+    Boolean(row.source.trim()) && columnKeys.indexOf(row.source.trim()) < index;
   const columnsValid =
     columns.every((row) => row.source.trim() && row.field) &&
     new Set(columnKeys).size === columnKeys.length;
@@ -119,9 +137,14 @@ const ProfileDraftEditor = ({
     setRecognitionVersion((value) => value + 1);
   }, []);
 
+  const loadDraft = (callback) =>
+    getAnalyzerTypeDraft(draftId, callback, bridgeId);
+  const saveDraft = (profile, callback) =>
+    updateAnalyzerTypeDraft(draftId, profile, callback, bridgeId);
+
   const reload = () => {
     setSaving(true);
-    getAnalyzerTypeDraft(draftId, (response) => {
+    loadDraft((response) => {
       setSaving(false);
       if (
         failed(response) ||
@@ -257,7 +280,7 @@ const ProfileDraftEditor = ({
     setSaved(false);
     // Detect changes already saved by another editor before replacement.
     // Atomic protection for simultaneous writes still requires a Bridge revision precondition.
-    getAnalyzerTypeDraft(draftId, (latest) => {
+    loadDraft((latest) => {
       if (failed(latest) || latest.draftId !== draftId || !latest.profile) {
         setSaving(false);
         setError(latest?.error || text("loadError"));
@@ -277,7 +300,7 @@ const ProfileDraftEditor = ({
             ),
           }
         : profile;
-      updateAnalyzerTypeDraft(draftId, updated, (response) => {
+      saveDraft(updated, (response) => {
         setSaving(false);
         if (
           failed(response) ||
@@ -411,7 +434,12 @@ const ProfileDraftEditor = ({
               >
                 <TextInput
                   id={`profile-column-${index}`}
+                  ref={(element) => {
+                    columnNameInputs.current[index] = element;
+                  }}
                   labelText={text("columnName")}
+                  invalid={columnRepeated(row, index)}
+                  invalidText={text("columnRepeated")}
                   value={row.source}
                   onChange={(event) =>
                     changeColumns(
@@ -449,11 +477,17 @@ const ProfileDraftEditor = ({
                 <Button
                   kind="ghost"
                   size="sm"
-                  onClick={() =>
+                  onClick={() => {
+                    // The next row moves up into this slot; after the last row
+                    // focus goes to the previous one, or to "Add column".
+                    focusAfterColumnChange.current =
+                      columns.length === 1
+                        ? "add"
+                        : Math.min(index, columns.length - 2);
                     changeColumns(
                       columns.filter((_, current) => current !== index),
-                    )
-                  }
+                    );
+                  }}
                 >
                   {text("removeColumn")}
                 </Button>
@@ -461,11 +495,13 @@ const ProfileDraftEditor = ({
             ))}
             {!columnsValid && <p role="alert">{text("columnsInvalid")}</p>}
             <Button
+              ref={addColumnButton}
               kind="tertiary"
               size="sm"
-              onClick={() =>
-                changeColumns([...columns, { source: "", field: "" }])
-              }
+              onClick={() => {
+                focusAfterColumnChange.current = columns.length;
+                changeColumns([...columns, { source: "", field: "" }]);
+              }}
             >
               {text("addColumn")}
             </Button>
@@ -746,6 +782,7 @@ const ProfileDraftEditor = ({
             ref={recognitionEditor}
             key={`${draftId}-${recognitionVersion}`}
             draftId={draftId}
+            bridgeId={bridgeId}
             onStateChange={setRecognition}
             onSaved={reload}
           />

@@ -59,8 +59,12 @@ specification is not a claim that the new boundary has shipped.
    flags, notes), the instrument-reported patient and specimen, assay, operator
    and instrument identity. OpenELIS never reads ASTM, HL7 or CSV.
 4. **Every part lands in its own place.** A quantitative result with a call is
-   one test: the number on the primary, the call and the complementary values
-   on components. Qualitative control cartridges go to the QC module; a failed
+   one test. The lab can choose separate compatible components for the
+   number and the call, including for a code first seen in received results.
+   An unspecified numeric target defaults to the primary only when it accepts
+   numbers. If the primary holds the call, select the numeric component
+   explicitly. Complementary records have their own component mappings.
+   Qualitative control cartridges go to the QC module; a failed
    run is held with the instrument's error detail, never posted as a result.
    A place that takes coded answers stores only the answer this analyzer's
    mapping names for the value sent. A value with no answer mapped is held as
@@ -91,13 +95,20 @@ specification is not a claim that the new boundary has shipped.
    units and Bridge connection, exported its old mapping, cleared it, and left
    it inactive until a person sets it up again on a baseline profile.
 9. **OpenELIS and the Bridge trust each other by certificate.** They pair once,
-   with the Bridge's single-use pairing code. Each side then pins the other's
+   with the Bridge's single-use pairing code. Before sending it, OpenELIS verifies
+   the HTTPS certificate against the bundled public certificate or a fingerprint
+   supplied by a Global Admin from the remote Bridge host. A certificate change
+   requires explicit pairing and fresh verification. Each side then pins the other's
    certificate by its SHA-256 fingerprint and accepts only that certificate,
    in both directions: no password, no certificate authority, no host name
-   check. `/analyzer/fhir` admits only the paired Bridge and records its
-   deliveries as the system user. OpenELIS keeps its own key pair for this,
-   apart from the certificate it serves HTTPS with, and reads the pairing from
-   its database wherever it checks it, so pairing again needs no restart.
+   check. One OpenELIS can pair with multiple Bridges. Each has its own
+   client key and certificate pin. The original configured Bridge remains
+   the default. A Global Admin chooses the owner when creating an analyzer.
+   The owner supplies its profiles, connections, probes and pending deliveries.
+   An outage never changes ownership. `/analyzer/fhir` checks the authenticated
+   sender against the connection owner before looking up a receipt, including
+   on retries. OpenELIS records deliveries as the system user. Pairing again
+   changes only the selected Bridge and takes effect without a restart.
    [Pairing](../../docs/analyzers/bridge-pairing.md) is the operator's guide.
 10. **Setting analyzers up and working their results are separate roles.**
     Global Admin owns everything that changes how results are read: analyzer
@@ -183,7 +194,7 @@ specification is not a claim that the new boundary has shipped.
 | System        | Owns                                                                                                                                                                                                                                                                                                          |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bridge        | Analyzer profiles and their revisions, connections and secrets, protocols and transports (including watching result folders), parsing, control-result recognition, the raw message audit copy, the FHIR bundle it builds, and its own key pair and pairing record.                                            |
-| OpenELIS      | The analyzer record (name, lab units, Bridge connection ID), each analyzer's approved mapping to the local catalog and delivered-result compatibility, placement and review of results, held results, quality control, activation, the bundle copy, and its own key pair and the paired Bridge's fingerprint. |
+| OpenELIS      | The analyzer record (name, lab units, assigned Bridge and connection ID), each analyzer's approved mapping to the local catalog and delivered-result compatibility, placement and review of results, held results, quality control, activation, the bundle copy, and a client key pair and fingerprint per Bridge. |
 | Analyzer mock | Deterministic instrument behaviour and real ASTM, HL7 and FILE traffic, replayed from vendor-documented messages.                                                                                                                                                                                             |
 | Distro        | Its complete shipped profile set, kept in its repository with its history: core's profiles copied unchanged under core's ids, its own profiles under its own ids.                                                                                                                                             |
 

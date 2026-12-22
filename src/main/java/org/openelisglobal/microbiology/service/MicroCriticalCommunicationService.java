@@ -17,4 +17,6 @@ public interface MicroCriticalCommunicationService {
     void synchronizeResolutionFromAlert(String communicationId, String resolutionNote, String performedBy);
 
     List<MicroCriticalCommunication> getByCaseId(String caseId);
+
+    String userDisplay(String userId);
 }

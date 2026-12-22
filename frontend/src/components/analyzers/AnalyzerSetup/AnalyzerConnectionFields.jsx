@@ -94,6 +94,54 @@ const isMissing = (field, value, changedSecrets) => {
   return value === null || value === undefined || String(value).trim() === "";
 };
 
+const allowedRoots = (field) =>
+  Array.isArray(field.allowedRoots) ? field.allowedRoots : [];
+
+/** The path with "." and ".." resolved, or null when it is not absolute. */
+const absolutePath = (value) => {
+  // Compare Windows drive paths case-insensitively. Send the original text
+  // to the Bridge, which validates it against its own filesystem.
+  const drive = /^[a-z]:[\\/]/i.test(value);
+  if (!drive && !value.startsWith("/")) {
+    return null;
+  }
+  const root = drive ? value.slice(0, 2).toLowerCase() : "";
+  const relative = drive
+    ? value.slice(3).replaceAll("\\", "/").toLowerCase()
+    : value.slice(1);
+  const parts = [];
+  relative.split("/").forEach((part) => {
+    if (part === "..") {
+      parts.pop();
+    } else if (part !== "" && part !== ".") {
+      parts.push(part);
+    }
+  });
+  return `${root}/${parts.join("/")}`;
+};
+
+// The Bridge decides with links resolved; this catches what can be told from
+// the text alone, so the step names the folders before a save is refused.
+const isOutsideAllowedRoots = (field, value) => {
+  const roots = allowedRoots(field);
+  const text = value === null || value === undefined ? "" : String(value);
+  if (roots.length === 0 || text.trim() === "") {
+    return false;
+  }
+  const path = absolutePath(text.trim());
+  return (
+    path === null ||
+    !roots.some((root) => {
+      const base = absolutePath(root);
+      return (
+        base !== null &&
+        (path === base ||
+          path.startsWith(base.endsWith("/") ? base : `${base}/`))
+      );
+    })
+  );
+};
+
 export const invalidConnectionFields = (
   fields = [],
   values = {},
@@ -102,7 +150,8 @@ export const invalidConnectionFields = (
   fields.filter(
     (field) =>
       isConnectionFieldVisible(field, values, fields) &&
-      isMissing(field, values[field.key], changedSecrets),
+      (isMissing(field, values[field.key], changedSecrets) ||
+        isOutsideAllowedRoots(field, values[field.key])),
   );
 
 export const serializeConnectionValues = (
@@ -141,16 +190,31 @@ export const serializeConnectionValues = (
   return serialized;
 };
 
+const REQUIRED = "analyzer.connection.validation.required";
+
 const fieldError = (intl, field, value, submitAttempted, changedSecrets) => {
   if (submitAttempted && isMissing(field, value, changedSecrets)) {
-    return intl.formatMessage({
-      id: "analyzer.connection.validation.required",
-    });
+    return intl.formatMessage({ id: REQUIRED });
   }
-  const errorKey = field.validationErrors?.[0];
-  return errorKey
-    ? translated(intl, errorKey, "analyzer.connection.validation.invalid")
-    : null;
+  if (submitAttempted && isOutsideAllowedRoots(field, value)) {
+    return intl.formatMessage(
+      { id: "analyzer.connection.validation.outsideAllowedRoots" },
+      {
+        folders: intl.formatList(allowedRoots(field), { type: "disjunction" }),
+      },
+    );
+  }
+  // The Bridge judged the saved value. Whether the field is filled in is
+  // judged above from what is typed now, and an edited value has no verdict yet.
+  const errorKey = field.validationErrors?.find((key) => key !== REQUIRED);
+  const edited =
+    field.inputKind === "SECRET"
+      ? changedSecrets.has(field.key)
+      : !isEqual(value, initialValue(field));
+  if (!errorKey || edited) {
+    return null;
+  }
+  return translated(intl, errorKey, "analyzer.connection.validation.invalid");
 };
 
 const AnalyzerConnectionFields = ({
@@ -174,9 +238,19 @@ const AnalyzerConnectionFields = ({
             field.labelKey,
             "analyzer.connection.field.unavailable",
           );
-          const helperText = hasMessage(intl, field.helpTextKey)
-            ? intl.formatMessage({ id: field.helpTextKey })
-            : undefined;
+          const helperText =
+            allowedRoots(field).length > 0
+              ? intl.formatMessage(
+                  { id: "analyzer.connection.field.allowedRoots.help" },
+                  {
+                    folders: intl.formatList(allowedRoots(field), {
+                      type: "disjunction",
+                    }),
+                  },
+                )
+              : hasMessage(intl, field.helpTextKey)
+                ? intl.formatMessage({ id: field.helpTextKey })
+                : undefined;
           const error = fieldError(
             intl,
             field,
