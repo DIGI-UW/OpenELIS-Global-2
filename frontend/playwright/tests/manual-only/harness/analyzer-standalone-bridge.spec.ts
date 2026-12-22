@@ -325,11 +325,14 @@ test("verify isolated ASTM delivery during outage or after recovery", async ({
     );
     const evidence = page.getByRole("table").filter({ hasText: "1009.64" });
     await expect(evidence).toContainText("copies/mL");
-    await evidence.screenshot({
-      path: info.outputPath(
-        instrument === other ? "remote.png" : "bundled.png",
-      ),
-    });
+    // The rows regroup once when the catalog's components arrive.
+    await expect(async () => {
+      await evidence.screenshot({
+        path: info.outputPath(
+          instrument === other ? "remote.png" : "bundled.png",
+        ),
+      });
+    }).toPass({ timeout: 15000 });
   }
 });
 
