@@ -9,6 +9,8 @@ import {
   Loading,
   ProgressIndicator,
   ProgressStep,
+  Select,
+  SelectItem,
   TextInput,
 } from "@carbon/react";
 import { ArrowRight, Close } from "@carbon/icons-react";
@@ -27,6 +29,8 @@ import {
   getAnalyzerLabUnits,
   applyAnalyzerMapping,
   getAnalyzerTypeCatalog,
+  getRemoteBridges,
+  getAnalyzerTypeRevision,
   updateAnalyzer,
 } from "../../../services/analyzerService";
 import { analyzerErrorText } from "../analyzerErrors";
@@ -79,9 +83,32 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
 
   const analyzerId = new URLSearchParams(location.search).get("analyzerId");
 
+  const [bridges, setBridges] = useState([]);
+  const bridgeId = analyzerId
+    ? candidate?.bridgeId || ""
+    : new URLSearchParams(location.search).get("bridgeId") || "";
+  const waitingForAnalyzer = analyzerId && String(candidate?.id) !== analyzerId;
+  useEffect(() => {
+    setProfileCatalog(null);
+    setPinnedType(null);
+    if (waitingForAnalyzer) return;
+    const controller = new AbortController();
+    getAnalyzerTypeCatalog(
+      (data) => {
+        if (!controller.signal.aborted) setProfileCatalog(data);
+      },
+      controller.signal,
+      bridgeId,
+    );
+    return () => controller.abort();
+  }, [bridgeId, waitingForAnalyzer]);
+
   useEffect(() => {
     const controller = new AbortController();
-    getAnalyzerTypeCatalog(setProfileCatalog, controller.signal);
+    getRemoteBridges(
+      (rows) => setBridges(Array.isArray(rows) ? rows : []),
+      controller.signal,
+    );
     getAnalyzerLabUnits(
       (units) => setLabUnits(Array.isArray(units) ? units : []),
       controller.signal,
@@ -125,18 +152,43 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     [profileCatalog],
   );
 
+  const [pinnedType, setPinnedType] = useState(null);
+
   const selectedType = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const profileId = candidate?.profileId || params.get("profile");
     const revision = Number(
       candidate?.profileRevision || params.get("revision"),
     );
-    return (
-      (profileCatalog?.types || []).find(
-        (type) => type.profileId === profileId && type.revision === revision,
-      ) || null
+    const listed = (profileCatalog?.types || []).find(
+      (type) => type.profileId === profileId && type.revision === revision,
     );
-  }, [candidate, location.search, profileCatalog]);
+    if (listed) {
+      return listed;
+    }
+    return pinnedType?.profileId === profileId &&
+      Number(pinnedType.revision) === revision
+      ? pinnedType
+      : null;
+  }, [candidate, location.search, pinnedType, profileCatalog]);
+
+  const newerRevision = useMemo(() => {
+    if (!selectedType || selectedType !== pinnedType) {
+      return null;
+    }
+    return (profileCatalog?.types || [])
+      .filter(
+        (type) =>
+          type.profileId === selectedType.profileId &&
+          type.status === "ACTIVE" &&
+          type.revision > selectedType.revision,
+      )
+      .reduce(
+        (latest, type) =>
+          !latest || type.revision > latest.revision ? type : latest,
+        null,
+      );
+  }, [pinnedType, profileCatalog, selectedType]);
 
   const selectedLabUnits = useMemo(
     () =>
@@ -150,6 +202,47 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     Boolean(candidate?.profileId) &&
     Number.isInteger(Number(candidate?.profileRevision)) &&
     Number(candidate?.profileRevision) >= 1;
+
+  useEffect(() => {
+    if (!profileCatalog || !candidateProfileValid) {
+      return undefined;
+    }
+    const profileId = candidate.profileId;
+    const revision = Number(candidate.profileRevision);
+    const revisions = (profileCatalog.types || []).filter(
+      (type) => type.profileId === profileId,
+    );
+    if (
+      revisions.length === 0 ||
+      revisions.some((type) => type.revision === revision)
+    ) {
+      return undefined;
+    }
+    let current = true;
+    getAnalyzerTypeRevision(
+      profileId,
+      revision,
+      (type) => {
+        if (
+          current &&
+          type?.profileId === profileId &&
+          Number(type.revision) === revision
+        ) {
+          setPinnedType(type);
+        }
+      },
+      bridgeId,
+    );
+    return () => {
+      current = false;
+    };
+  }, [
+    candidate?.profileId,
+    candidate?.profileRevision,
+    candidateProfileValid,
+    bridgeId,
+    profileCatalog,
+  ]);
 
   useEffect(() => {
     if (!candidateProfileValid) {
@@ -271,6 +364,7 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     setSubmitting(true);
     const payload = {
       name: analyzerName.trim(),
+      ...(bridgeId ? { bridgeId } : {}),
       profileId: selectedType.profileId,
       profileRevision: selectedType.revision,
       testUnitIds: selectedLabUnitIds,
@@ -326,9 +420,11 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
     }
   }
   const returnTo = `${location.pathname}?${returnParams.toString()}`;
-  const createTypeTarget = `/analyzers/types?action=create&returnTo=${encodeURIComponent(
+  const createTypeTarget = `/analyzers/types?${new URLSearchParams({
+    action: "create",
+    ...(bridgeId ? { bridgeId } : {}),
     returnTo,
-  )}`;
+  }).toString()}`;
 
   const finishSetup = () => {
     if (!verification.complete || selectingBinding) {
@@ -517,7 +613,52 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
 
           {currentStep === "instrument" && (
             <div className="analyzer-setup__instrument">
+              {(bridges.length > 0 || bridgeId) && (
+                <Select
+                  id="analyzer-setup-bridge"
+                  aria-label={intl.formatMessage({
+                    id: "analyzer.bridgePairing.bridge",
+                  })}
+                  labelText={intl.formatMessage({
+                    id: "analyzer.bridgePairing.bridge",
+                  })}
+                  value={bridgeId}
+                  disabled={Boolean(analyzerId) || submitting}
+                  onChange={(event) => {
+                    const params = new URLSearchParams(location.search);
+                    if (event.target.value)
+                      params.set("bridgeId", event.target.value);
+                    else params.delete("bridgeId");
+                    params.delete("profile");
+                    params.delete("revision");
+                    setProfileCatalog(null);
+                    history.push({
+                      pathname: location.pathname,
+                      search: params.toString(),
+                    });
+                  }}
+                >
+                  <SelectItem
+                    value=""
+                    text={intl.formatMessage({
+                      id: "analyzer.bridgePairing.default",
+                    })}
+                  />
+                  {bridgeId && !bridges.some((row) => row.id === bridgeId) && (
+                    <SelectItem
+                      value={bridgeId}
+                      text={intl.formatMessage({
+                        id: "analyzer.bridgePairing.unknown",
+                      })}
+                    />
+                  )}
+                  {bridges.map((row) => (
+                    <SelectItem key={row.id} value={row.id} text={row.name} />
+                  ))}
+                </Select>
+              )}
               <ComboBox
+                key={bridgeId}
                 id="analyzer-setup-type"
                 titleText={intl.formatMessage({
                   id: "analyzer.setup.instrument.type",
@@ -526,7 +667,9 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                   id: "analyzer.setup.instrument.type.placeholder",
                 })}
                 helperText={intl.formatMessage({
-                  id: "analyzer.setup.instrument.type.helper",
+                  id: candidate?.profileId
+                    ? "analyzer.setup.instrument.type.helper.existing"
+                    : "analyzer.setup.instrument.type.helper",
                 })}
                 items={activeTypes}
                 selectedItem={selectedType}
@@ -534,11 +677,37 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                 itemToElement={typeOption}
                 shouldFilterItem={includesComboBoxText}
                 onChange={({ selectedItem }) => selectType(selectedItem)}
+                readOnly={Boolean(candidate?.profileId)}
                 invalid={submitAttempted && !selectedType}
                 invalidText={intl.formatMessage({
                   id: "analyzer.setup.instrument.type.required",
                 })}
               />
+              {submitAttempted && !selectedType && candidate?.profileId && (
+                <InlineNotification
+                  kind="error"
+                  lowContrast
+                  hideCloseButton
+                  title={intl.formatMessage({
+                    id: "analyzer.setup.instrument.type.unavailable",
+                  })}
+                />
+              )}
+              {newerRevision && (
+                <InlineNotification
+                  kind="info"
+                  lowContrast
+                  hideCloseButton
+                  title={intl.formatMessage(
+                    { id: "analyzer.setup.instrument.olderRevision" },
+                    {
+                      name: selectedType.displayName,
+                      revision: selectedType.revision,
+                      latest: newerRevision.revision,
+                    },
+                  )}
+                />
+              )}
               <TextInput
                 id="analyzer-setup-name"
                 labelText={intl.formatMessage({
@@ -601,11 +770,13 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                 </div>
               )}
               <div className="analyzer-setup__instrument-actions">
-                <CarbonLink as={RouterLink} to={createTypeTarget}>
-                  {intl.formatMessage({
-                    id: "analyzer.setup.instrument.notListed",
-                  })}
-                </CarbonLink>
+                {!candidate?.profileId && (
+                  <CarbonLink as={RouterLink} to={createTypeTarget}>
+                    {intl.formatMessage({
+                      id: "analyzer.setup.instrument.notListed",
+                    })}
+                  </CarbonLink>
+                )}
                 <Button
                   type="button"
                   renderIcon={ArrowRight}
@@ -644,6 +815,7 @@ const AnalyzerSetup = ({ currentStep = "instrument", onClose }) => {
                 <>
                   <AnalyzerTypeMappingEditor
                     analyzerId={String(candidate.id)}
+                    bridgeId={bridgeId || undefined}
                     embedded
                     onMappingChange={reportVerifyMapping}
                     statusText={

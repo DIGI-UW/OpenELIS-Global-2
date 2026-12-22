@@ -53,6 +53,7 @@ import {
   adoptAnalyzerRevision,
   applyAnalyzerMapping,
   confirmAnalyzerMapping,
+  getAnalyzer,
   getAnalyzerAdoption,
   getAnalyzerMapping,
   getAnalyzerMappingComponents,
@@ -198,13 +199,108 @@ const componentWithCode = (components, code) => {
   return matches.length === 1 ? matches[0].id : null;
 };
 
-// A mapped record needs the component it lands on before it can be saved: a
-// part's own component, or the call component its profile declares.
-const missingTarget = (test) =>
-  test.mappingState === "BOUND" &&
-  (test.subIdentity
-    ? !test.componentId
-    : takesCallComponent(test) && !test.callComponentId);
+// Apply profile hints only after the operator changes tests. Never replace
+// saved component choices when loading or reopening a mapping.
+const placeOnTest = (test, components) => {
+  if (!test.placeByCode || !components) return test;
+  return {
+    ...test,
+    placeByCode: false,
+    componentId: takesComponent(test)
+      ? componentWithCode(components, test.componentCode)
+      : null,
+    callComponentId: takesCallComponent(test)
+      ? componentWithCode(components, test.callComponentCode)
+      : null,
+  };
+};
+
+// The Bridge can send both a measurement and a call on the main record,
+// even for an observed code with no profile entry. Never infer either from
+// the raw text. A missing measurement target means the local primary.
+const componentTargets = (test, components = []) => {
+  if (test.mappingState !== "BOUND") return [];
+  const received = (kind) => test.receivedValues?.some((v) => v.kind === kind);
+  // After held readings clear, an undeclared main record can have only
+  // its saved numeric destination left to identify the measurement.
+  const savedNumber =
+    !test.resultType &&
+    !test.subIdentity &&
+    components.some((c) => c.id === test.componentId && c.resultType === "N");
+  const numeric =
+    test.resultType === "quantitative" ||
+    test.resultType === "N" ||
+    received("NUMBER") ||
+    savedNumber ||
+    Boolean(test.componentId && test.callComponentId);
+  const numbers = components.filter(
+    (c) => !c.resultType || c.resultType === "N",
+  );
+  const calls = components.filter((c) => c.resultType !== "N");
+  const primary = components.find((c) => c.primary);
+  const targets = [];
+  if (test.subIdentity) {
+    const items = numeric ? numbers : received("TEXT") ? calls : components;
+    targets.push({
+      field: "componentId",
+      title: "componentPicker",
+      items,
+      selected: items.find((c) => c.id === test.componentId),
+      required: true,
+    });
+    return targets;
+  }
+  // A call-only delivery may be the first evidence for this code. Allow
+  // configuring future numbers without requiring one for a call-only test.
+  const mixed =
+    components.some((c) => c.resultType === "N") && calls.length > 0;
+  const offerNumber = numeric || (mixed && received("TEXT"));
+  if (
+    (offerNumber && components.length) ||
+    test.componentCode ||
+    test.componentId
+  ) {
+    const items = offerNumber ? numbers : components;
+    const selected = test.componentId
+      ? items.find((c) => c.id === test.componentId)
+      : items.find((c) => c.primary);
+    if (
+      test.componentId ||
+      test.componentCode ||
+      !selected ||
+      items.length > 1
+    ) {
+      targets.push({
+        field: "componentId",
+        title: offerNumber ? "numberComponentPicker" : "componentPicker",
+        items,
+        selected,
+        required: Boolean(numeric || test.componentId || test.componentCode),
+      });
+    }
+  }
+  const needsCall =
+    takesCallComponent(test) ||
+    (received("TEXT") &&
+      (received("NUMBER") ||
+        (mixed &&
+          (test.componentId || numeric || primary?.resultType === "N"))));
+  if (needsCall || (mixed && offerNumber)) {
+    targets.push({
+      field: "callComponentId",
+      title: "callComponentPicker",
+      items: calls,
+      selected: calls.find((c) => c.id === test.callComponentId),
+      required: needsCall,
+    });
+  }
+  return targets;
+};
+
+const missingTarget = (test, components) =>
+  componentTargets(test, components).some(
+    (target) => target.required && !target.selected,
+  );
 
 const unresolvedResults = (results) =>
   results.map((result) => ({
@@ -344,6 +440,40 @@ const listChanges = (savedTests = [], draftTests = []) => {
   return changes;
 };
 
+// A worklist link identifies the analyzer, not its Bridge. Only offer a
+// catalog correction once the saved owner is known.
+const ReviewTypeLink = ({ analyzerId, bridgeId, displayName }) => {
+  const [owner, setOwner] = useState(null);
+  useEffect(() => {
+    if (!analyzerId) return;
+    const controller = new AbortController();
+    getAnalyzer(
+      analyzerId,
+      (analyzer) => {
+        if (
+          !controller.signal.aborted &&
+          String(analyzer?.id) === String(analyzerId)
+        ) {
+          setOwner(analyzer);
+        }
+      },
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [analyzerId]);
+  if (analyzerId && String(owner?.id) !== String(analyzerId)) return null;
+  const selected = analyzerId ? owner.bridgeId : bridgeId;
+  const params = new URLSearchParams({
+    q: displayName || "",
+    ...(selected ? { bridgeId: selected } : {}),
+  });
+  return (
+    <CarbonLink as={Link} to={`/analyzers/types?${params.toString()}`}>
+      <FormattedMessage id="analyzerType.mappingEditor.received.reviewType" />
+    </CarbonLink>
+  );
+};
+
 /**
  * The mapping editor page. Embedded (in setup's Verify step) it edits the named
  * analyzer's mapping without page chrome, shows only the assays the instrument
@@ -353,6 +483,7 @@ const listChanges = (savedTests = [], draftTests = []) => {
  */
 const AnalyzerTypeMappingEditor = ({
   analyzerId: embeddedAnalyzerId,
+  bridgeId: analyzerBridgeId,
   embedded = false,
   onMappingChange,
   nextAction,
@@ -377,12 +508,17 @@ const AnalyzerTypeMappingEditor = ({
   // Embedded, the page's own query (setup's profile and revision) is not this
   // editor's: it always edits the analyzer's newest mapping.
   const revision = embedded ? null : Number(query.get("revision"));
+  // The Bridge whose type this is: the analyzer's, or the one in the address.
+  const bridgeId = embedded ? analyzerBridgeId : query.get("bridgeId") || null;
   const returnTo = safeInternalPath(
     query.get("returnTo"),
     readOnly ? "/analyzers/types" : "/analyzers",
   );
   const returnDestination = { ...parsePath(returnTo), state: location.state };
   const focusTest = query.get("focusTest");
+  const focusSubIdentity = query.get("focusSubIdentity") || "";
+  const isFocusedRecord = (test) =>
+    test.rawCode === focusTest && (test.subIdentity || "") === focusSubIdentity;
   const focusValue = query.get("focusValue");
   const [mapping, setMapping] = useState(null);
   const [typeSummary, setTypeSummary] = useState(null);
@@ -407,6 +543,7 @@ const AnalyzerTypeMappingEditor = ({
   const loadedResultOptions = useRef(new Set());
   const loadedComponents = useRef(new Set());
   const focusedResultRow = useRef(null);
+  const focusedRecordTarget = useRef(null);
   const focusHandled = useRef(false);
   const routeIsValid =
     readOnly || adopting
@@ -426,23 +563,28 @@ const AnalyzerTypeMappingEditor = ({
     if (!resolvingRevision) {
       return;
     }
-    getAnalyzerTypeCatalog((catalog) => {
-      const type = (catalog?.types || []).find(
-        (candidate) => candidate.profileId === profileId,
-      );
-      if (!type) {
-        setRevisionUnknown(true);
-        return;
-      }
-      const params = new URLSearchParams(location.search);
-      params.set("revision", String(type.revision));
-      history.replace({
-        pathname: location.pathname,
-        search: `?${params.toString()}`,
-        state: location.state,
-      });
-    });
+    getAnalyzerTypeCatalog(
+      (catalog) => {
+        const type = (catalog?.types || []).find(
+          (candidate) => candidate.profileId === profileId,
+        );
+        if (!type) {
+          setRevisionUnknown(true);
+          return;
+        }
+        const params = new URLSearchParams(location.search);
+        params.set("revision", String(type.revision));
+        history.replace({
+          pathname: location.pathname,
+          search: `?${params.toString()}`,
+          state: location.state,
+        });
+      },
+      null,
+      bridgeId,
+    );
   }, [
+    bridgeId,
     history,
     location.pathname,
     location.search,
@@ -462,7 +604,8 @@ const AnalyzerTypeMappingEditor = ({
       return;
     }
     const load = readOnly
-      ? (callback) => getAnalyzerTypeDefaults(profileId, revision, callback)
+      ? (callback) =>
+          getAnalyzerTypeDefaults(profileId, revision, callback, bridgeId)
       : adopting
         ? (callback) =>
             getAnalyzerAdoption(analyzerId, revision, (response) => {
@@ -490,11 +633,16 @@ const AnalyzerTypeMappingEditor = ({
       applyMapping(response);
     });
     if (readOnly) {
-      getAnalyzerTypeRevision(profileId, revision, (response) => {
-        if (!hasApiError(response)) {
-          setTypeSummary(response);
-        }
-      });
+      getAnalyzerTypeRevision(
+        profileId,
+        revision,
+        (response) => {
+          if (!hasApiError(response)) {
+            setTypeSummary(response);
+          }
+        },
+        bridgeId,
+      );
     }
     getAnalyzerMappingTests((response) => {
       if (Array.isArray(response)) {
@@ -504,6 +652,7 @@ const AnalyzerTypeMappingEditor = ({
   }, [
     adopting,
     applyMapping,
+    bridgeId,
     intl,
     analyzerId,
     profileId,
@@ -561,60 +710,57 @@ const AnalyzerTypeMappingEditor = ({
         }
         loadedComponents.current.add(testId);
         getAnalyzerMappingComponents(testId, (response) => {
+          const components = Array.isArray(response) ? response : [];
           setComponentsByTest((current) => ({
             ...current,
-            [testId]: Array.isArray(response) ? response : [],
+            [testId]: components,
           }));
+          setDraftTests((current) =>
+            current.some((test) => test.testId === testId && test.placeByCode)
+              ? current.map((test) =>
+                  test.testId === testId ? placeOnTest(test, components) : test,
+                )
+              : current,
+          );
         });
       });
   }, [draftTests]);
 
-  // A record moved to another test lands on that test's component with the
-  // code the profile declares, once the test's components have loaded.
+  /**
+   * Opens the link's record where it can be fixed: the named value's answer
+   * picker once the record's test is mapped, otherwise the record's test
+   * picker. A value's picker shows only once the test's answers and
+   * components have both loaded, in either order.
+   */
   useEffect(() => {
-    if (
-      !draftTests.some(
-        (test) => test.placeByCode && componentsByTest[test.testId],
-      )
-    ) {
+    if (focusHandled.current || !focusTest) {
       return;
     }
-    setDraftTests((current) =>
-      current.map(({ placeByCode, ...test }) => {
-        const components = componentsByTest[test.testId];
-        if (!placeByCode || !components) {
-          return placeByCode ? { ...test, placeByCode } : test;
-        }
-        return {
-          ...test,
-          componentId: takesComponent(test)
-            ? componentWithCode(components, test.componentCode)
-            : null,
-          callComponentId: takesCallComponent(test)
-            ? componentWithCode(components, test.callComponentCode)
-            : null,
-        };
-      }),
-    );
-  }, [draftTests, componentsByTest]);
-
-  useEffect(() => {
-    if (
-      focusHandled.current ||
-      !focusTest ||
-      !focusValue ||
-      !focusedResultRow.current
-    ) {
+    const record = draftTests.find((test) => isFocusedRecord(test));
+    if (!record) {
       return;
     }
-    const control = focusedResultRow.current.querySelector('[role="combobox"]');
+    const target =
+      record.mappingState === "BOUND" &&
+      Boolean(focusValue) &&
+      record.results.some((result) => result.rawValue === focusValue)
+        ? focusedResultRow.current
+        : focusedRecordTarget.current;
+    const control = target?.querySelector('[role="combobox"]');
     if (!control) {
       return;
     }
-    focusedResultRow.current.scrollIntoView?.({ block: "center" });
+    target.scrollIntoView?.({ block: "center" });
     control.focus();
     focusHandled.current = true;
-  }, [draftTests, focusTest, focusValue, resultOptionsByTest]);
+  }, [
+    draftTests,
+    focusTest,
+    focusSubIdentity,
+    focusValue,
+    resultOptionsByTest,
+    componentsByTest,
+  ]);
 
   const updateTest = (key, transform) => {
     setDraftTests((current) =>
@@ -627,7 +773,7 @@ const AnalyzerTypeMappingEditor = ({
   const selectTest = (key, selectedTest) => {
     updateTest(key, (test) => {
       const changed = test.testId !== selectedTest?.id;
-      return {
+      const next = {
         ...test,
         mappingState: selectedTest ? "BOUND" : "UNRESOLVED",
         testId: selectedTest?.id || null,
@@ -637,6 +783,7 @@ const AnalyzerTypeMappingEditor = ({
         selectedTest: selectedTest || null,
         results: changed ? unresolvedResults(test.results) : test.results,
       };
+      return placeOnTest(next, componentsByTest[next.testId]);
     });
   };
 
@@ -790,22 +937,6 @@ const AnalyzerTypeMappingEditor = ({
       ),
   );
 
-  const confirmable = useMemo(
-    () =>
-      draftTests.length > 0 &&
-      draftTests.every(
-        (test) =>
-          (test.mappingState !== "BOUND" || Boolean(test.selectedTest)) &&
-          !missingTarget(test) &&
-          test.results.every(
-            (result) =>
-              result.mappingState !== "BOUND" || Boolean(result.selectedOption),
-          ),
-      ),
-    [draftTests],
-  );
-
-  // Embedded in Verify, only the assays this instrument runs are mapped here.
   const visibleTests = useMemo(() => {
     if (!embedded) {
       return draftTests;
@@ -817,6 +948,28 @@ const AnalyzerTypeMappingEditor = ({
     );
     return draftTests.filter((test) => enabledCodes.has(test.sourceRowKey));
   }, [draftTests, embedded]);
+
+  const incompleteTargets = visibleTests.some(
+    (test) =>
+      test.mappingState === "BOUND" &&
+      test.testId &&
+      (!componentsByTest[test.testId] ||
+        missingTarget(test, componentsByTest[test.testId])),
+  );
+  const confirmable = useMemo(
+    () =>
+      !incompleteTargets &&
+      draftTests.length > 0 &&
+      draftTests.every(
+        (test) =>
+          (test.mappingState !== "BOUND" || Boolean(test.selectedTest)) &&
+          test.results.every(
+            (result) =>
+              result.mappingState !== "BOUND" || Boolean(result.selectedOption),
+          ),
+      ),
+    [draftTests, incompleteTargets],
+  );
 
   useEffect(() => {
     if (onMappingChange && mapping) {
@@ -831,14 +984,17 @@ const AnalyzerTypeMappingEditor = ({
         .length,
       testsTotal: visibleTests.length,
       unresolved:
-        visibleTests.filter((test) => test.mappingState === "UNRESOLVED")
-          .length +
+        visibleTests.filter(
+          (test) =>
+            test.mappingState === "UNRESOLVED" ||
+            missingTarget(test, componentsByTest[test.testId]),
+        ).length +
         results.filter((result) => result.mappingState === "UNRESOLVED").length,
       resultsBound: results.filter((result) => result.mappingState === "BOUND")
         .length,
       resultsTotal: results.length,
     };
-  }, [visibleTests]);
+  }, [visibleTests, componentsByTest]);
 
   const save = () => {
     if (!dirty || saving) {
@@ -970,6 +1126,7 @@ const AnalyzerTypeMappingEditor = ({
   const applyToAnalyzer = () => {
     if (
       readOnly ||
+      incompleteTargets ||
       dirty ||
       saving ||
       applying ||
@@ -1069,6 +1226,7 @@ const AnalyzerTypeMappingEditor = ({
     action: "duplicate",
     profile: mapping.profileId,
     revision: String(mapping.profileRevision),
+    ...(bridgeId ? { bridgeId } : {}),
     returnTo: currentUrl,
   });
   const confirmation = mapping.confirmation || { state: "UNCONFIRMED" };
@@ -1255,7 +1413,10 @@ const AnalyzerTypeMappingEditor = ({
   const savedOf = (test) => savedByKey.get(recordKey(test)) || test;
   const groupOf = (test) => {
     const saved = savedOf(test);
-    if (needsMapping(saved)) {
+    if (
+      needsMapping(saved) ||
+      missingTarget(saved, componentsByTest[saved.testId])
+    ) {
       return "unresolved";
     }
     return saved.mappingState === "EXCLUDED" ? "excluded" : "bound";
@@ -1294,7 +1455,7 @@ const AnalyzerTypeMappingEditor = ({
     valuesOpen[recordKey(test)] ??
     (test.results.some((result) => result.mappingState === "UNRESOLVED") ||
       listChanges([savedOf(test)], [test]).length > 0 ||
-      test.rawCode === focusTest);
+      isFocusedRecord(test));
 
   const hiddenLabel = (text) => (
     <span className="cds--visually-hidden">{text}</span>
@@ -1320,7 +1481,7 @@ const AnalyzerTypeMappingEditor = ({
       answerComponent ? component.id === answerComponent : component.primary,
     );
     const numericAnswerTarget =
-      !missingTarget(test) && targetComponent?.resultType === "N";
+      !missingTarget(test, components) && targetComponent?.resultType === "N";
     if (test.mappingState !== "BOUND") {
       return (
         <p className="analyzer-type-mapping__values-hint">
@@ -1345,12 +1506,11 @@ const AnalyzerTypeMappingEditor = ({
               id: "analyzerType.mappingEditor.received.numericCorrection",
             })}
           />
-          <CarbonLink
-            as={Link}
-            to={`/analyzers/types?q=${encodeURIComponent(mapping?.displayName || "")}`}
-          >
-            <FormattedMessage id="analyzerType.mappingEditor.received.reviewType" />
-          </CarbonLink>
+          <ReviewTypeLink
+            analyzerId={embedded ? null : analyzerId}
+            bridgeId={bridgeId}
+            displayName={mapping?.displayName}
+          />
           {!readOnly && (
             <CarbonLink
               as={Link}
@@ -1470,7 +1630,7 @@ const AnalyzerTypeMappingEditor = ({
         className="analyzer-type-mapping__value"
         key={`${key}:${result.rawValue}`}
         ref={
-          test.rawCode === focusTest && result.rawValue === focusValue
+          isFocusedRecord(test) && result.rawValue === focusValue
             ? focusedResultRow
             : null
         }
@@ -1548,7 +1708,13 @@ const AnalyzerTypeMappingEditor = ({
     const key = recordKey(test);
     const label = recordLabel(test);
     const planRow = adopting ? adoptionRows.get(key) : null;
-    const state = needsMapping(test) ? "UNRESOLVED" : test.mappingState;
+    const hasReceivedValues = test.receivedValues?.length > 0;
+    const showAnswers =
+      test.results.length > 0 && test.mappingState !== "EXCLUDED";
+    const state =
+      needsMapping(test) || missingTarget(test, components)
+        ? "UNRESOLVED"
+        : test.mappingState;
     const identity = [
       test.loinc && `LOINC ${test.loinc}`,
       ...(test.codings || [])
@@ -1583,7 +1749,10 @@ const AnalyzerTypeMappingEditor = ({
             </span>
           )}
         </div>
-        <div className="analyzer-type-mapping__row-target">
+        <div
+          className="analyzer-type-mapping__row-target"
+          ref={isFocusedRecord(test) ? focusedRecordTarget : null}
+        >
           {readOnly ? (
             <p className="analyzer-type-mapping__target-text">
               {test.mappingState === "BOUND" && selectedTest
@@ -1646,67 +1815,42 @@ const AnalyzerTypeMappingEditor = ({
                 </Button>
               </div>
             )}
-          {test.mappingState === "BOUND" &&
-            [
-              takesComponent(test) && [
-                "componentId",
-                "analyzerType.mappingEditor.componentPicker",
-                `analyzer-component-${key}`,
-                Boolean(test.subIdentity),
-              ],
-              takesCallComponent(test) && [
-                "callComponentId",
-                "analyzerType.mappingEditor.callComponentPicker",
-                `analyzer-call-component-${key}`,
-                !test.subIdentity,
-              ],
-            ]
-              .filter(Boolean)
-              .map(([field, titleId, id, checksTarget]) =>
-                readOnly ? (
-                  <p
-                    key={field}
-                    className="analyzer-type-mapping__target-detail"
-                  >
-                    {intl.formatMessage({ id: titleId }, { code: label })}{" "}
-                    <strong>
-                      {componentItemText(
-                        components.find(
-                          (component) => component.id === test[field],
-                        ),
-                      )}
-                    </strong>
-                  </p>
-                ) : (
-                  <Dropdown
-                    key={field}
-                    id={id}
-                    size="sm"
-                    type="inline"
-                    titleText={intl.formatMessage(
-                      { id: titleId },
-                      { code: label },
-                    )}
-                    label={intl.formatMessage({
-                      id: "analyzerType.mappingEditor.componentPicker.placeholder",
-                    })}
-                    items={components}
-                    itemToString={componentItemText}
-                    selectedItem={
-                      components.find(
-                        (component) => component.id === test[field],
-                      ) || null
-                    }
-                    invalid={checksTarget && missingTarget(test)}
-                    invalidText={intl.formatMessage({
-                      id: "analyzerType.mappingEditor.componentPicker.required",
-                    })}
-                    onChange={({ selectedItem }) =>
-                      selectComponent(key, field, selectedItem)
-                    }
-                  />
-                ),
-              )}
+          {componentTargets(test, components).map(
+            ({ field, title, items, selected, required }) =>
+              readOnly ? (
+                <p key={field} className="analyzer-type-mapping__target-detail">
+                  {intl.formatMessage(
+                    { id: `analyzerType.mappingEditor.${title}` },
+                    { code: label },
+                  )}{" "}
+                  <strong>{componentItemText(selected)}</strong>
+                </p>
+              ) : (
+                <Dropdown
+                  key={field}
+                  id={`analyzer-${field === "callComponentId" ? "call-" : ""}component-${key}`}
+                  size="sm"
+                  type="inline"
+                  titleText={intl.formatMessage(
+                    { id: `analyzerType.mappingEditor.${title}` },
+                    { code: label },
+                  )}
+                  label={intl.formatMessage({
+                    id: "analyzerType.mappingEditor.componentPicker.placeholder",
+                  })}
+                  items={items}
+                  itemToString={componentItemText}
+                  selectedItem={selected || null}
+                  invalid={required && !selected}
+                  invalidText={intl.formatMessage({
+                    id: "analyzerType.mappingEditor.componentPicker.required",
+                  })}
+                  onChange={({ selectedItem }) =>
+                    selectComponent(key, field, selectedItem)
+                  }
+                />
+              ),
+          )}
         </div>
         <div className="analyzer-type-mapping__row-receive">
           {!readOnly && (
@@ -1732,14 +1876,12 @@ const AnalyzerTypeMappingEditor = ({
             </Tag>
           )}
         </div>
-        {(test.receivedValues || []).length > 0 && (
+        {(hasReceivedValues || showAnswers) && (
           <div className="analyzer-type-mapping__row-values">
-            <ReceivedValuesTable values={test.receivedValues} label={label} />
-          </div>
-        )}
-        {test.results.length > 0 && test.mappingState !== "EXCLUDED" && (
-          <div className="analyzer-type-mapping__row-values">
-            {renderValues(test, key)}
+            {hasReceivedValues && (
+              <ReceivedValuesTable values={test.receivedValues} label={label} />
+            )}
+            {showAnswers && renderValues(test, key)}
           </div>
         )}
       </li>
@@ -2105,9 +2247,7 @@ const AnalyzerTypeMappingEditor = ({
               {adopting ? (
                 <Button
                   renderIcon={Save}
-                  disabled={
-                    saving || adoptionBlocked || draftTests.some(missingTarget)
-                  }
+                  disabled={saving || adoptionBlocked || incompleteTargets}
                   onClick={saveAdoption}
                 >
                   <FormattedMessage
@@ -2120,16 +2260,19 @@ const AnalyzerTypeMappingEditor = ({
                   <Button
                     kind={nextStep === "save" ? "primary" : "secondary"}
                     renderIcon={Save}
-                    disabled={
-                      !dirty || saving || draftTests.some(missingTarget)
-                    }
+                    disabled={!dirty || saving || incompleteTargets}
                     onClick={() => setReviewingSave(true)}
                   >
                     <FormattedMessage id="analyzerType.mappingEditor.save" />
                   </Button>
                   <Button
                     kind={nextStep === "confirm" ? "primary" : "secondary"}
-                    disabled={!confirmable || dirty || confirming}
+                    disabled={
+                      !confirmable ||
+                      dirty ||
+                      confirming ||
+                      !mapping.mappingFingerprint
+                    }
                     onClick={confirm}
                   >
                     <FormattedMessage id="analyzerType.mappingEditor.confirm" />
@@ -2138,7 +2281,7 @@ const AnalyzerTypeMappingEditor = ({
                     <Button
                       kind={nextStep === "final" ? "primary" : "secondary"}
                       renderIcon={final.icon}
-                      disabled={final.disabled}
+                      disabled={final.disabled || incompleteTargets}
                       onClick={final.onClick}
                     >
                       {final.label}

@@ -42,6 +42,7 @@ import QuestionnaireResponse from "../common/QuestionnaireResponse";
 import "./../pathology/PathologyDashboard.css";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import PostSavePrintDialog from "../barcodeWorkflow/PostSavePrintDialog";
+import { buildSpecimenPrintLabels } from "../barcodeWorkflow/specimenPrintLabels";
 import LabelVerificationTag from "../pathology/LabelVerificationTag";
 import SlideStatusTag from "../pathology/SlideStatusTag";
 import {
@@ -171,13 +172,10 @@ function ImmunohistochemistryCaseView() {
           accessionNumber,
         )}&type=order&quantity=1`,
       },
-      {
-        labelType: "specimen",
-        quantity: 1,
-        printUrl: `/LabelMakerServlet?labNo=${encodeURIComponent(
-          accessionNumber,
-        )}&type=specimen&quantity=1`,
-      },
+      ...buildSpecimenPrintLabels(
+        accessionNumber,
+        immunohistochemistrySampleInfo.sampleItemSortOrders,
+      ),
     ];
 
     return {
@@ -1075,7 +1073,11 @@ function ImmunohistochemistryCaseView() {
       <Stack gap={4}>
         <Grid fullWidth={true} className="orderLegendBody case-view-order-band">
           {notificationVisible === true ? <AlertDialog /> : ""}
-          {loading && <Loading description="Loading Dasboard..." />}
+          {loading && (
+            <Loading
+              description={intl.formatMessage({ id: "dashboard.loading" })}
+            />
+          )}
 
           <Column lg={16} md={8} sm={4}>
             <Button

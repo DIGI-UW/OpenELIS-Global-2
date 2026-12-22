@@ -21,7 +21,7 @@ test("routes a site subject, records environmental culture context and releases 
   await expect(page.getByText(/M8 water sampling site/)).toBeVisible();
   await openMicrobiologyCaseInfo(page);
   await expect(page.getByText(/Outlet tap/)).toBeVisible();
-  await expect(page.getByText(/Requester: M8 requester/)).toBeVisible();
+  await expect(page.getByText(/Requester: Water requester/)).toBeVisible();
   await expect(page.getByText("Date of birth", { exact: true })).toHaveCount(0);
   const purpose = page.getByLabel("Culture purpose", { exact: true });
   await expect(purpose).toHaveValue("ROUTINE_MONITORING");

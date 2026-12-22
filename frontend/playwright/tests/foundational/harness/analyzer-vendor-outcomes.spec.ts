@@ -93,6 +93,7 @@ const outcomes: Array<{
     expected: {
       HIVVL: {
         main: "<40.00",
+        "Log viral load": "<1.60",
         "HIV-1 call": "Detected",
         "HIV-1": "Positive",
         ...HIV_READINGS,
@@ -106,6 +107,7 @@ const outcomes: Array<{
     expected: {
       HIVVL: {
         main: ">10000000.00",
+        "Log viral load": ">7.00",
         "HIV-1 call": "Detected",
         "HIV-1": "Positive",
         ...HIV_READINGS,

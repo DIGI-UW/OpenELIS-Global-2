@@ -243,11 +243,21 @@ const AnalyzerConnectionSetup = ({
     const controller = new AbortController();
     getAnalyzerDeliveryIssues((response) => {
       setSenders(
-        receivedSenders(response?.data?.rows, candidate?.bridgeConnectionId),
+        receivedSenders(
+          response?.data?.rows?.filter(
+            (row) => (row.bridgeId ?? null) === (candidate?.bridgeId ?? null),
+          ),
+          candidate?.bridgeConnectionId,
+        ),
       );
     }, controller.signal);
     return () => controller.abort();
-  }, [asksForSender, candidate?.bridgeConnectionId, onContinue]);
+  }, [
+    asksForSender,
+    candidate?.bridgeConnectionId,
+    candidate?.bridgeId,
+    onContinue,
+  ]);
 
   const submitting = action !== null;
   // A connection the Bridge could not restart is not running, so an analyzer
@@ -549,14 +559,18 @@ const AnalyzerConnectionSetup = ({
       ))}
     </ul>
   );
+  const connectionLost =
+    !candidate?.connection &&
+    candidate?.connectionErrorKey === "analyzer.bridge.connection.notFound";
   const profileReset = (
     <>
       {onProfileReset &&
-        (candidate?.connection?.readiness?.blockers || []).some(
-          (blocker) =>
-            blocker.messageKey ===
-            "analyzer.connection.readiness.profileUnavailable",
-        ) && (
+        (connectionLost ||
+          (candidate?.connection?.readiness?.blockers || []).some(
+            (blocker) =>
+              blocker.messageKey ===
+              "analyzer.connection.readiness.profileUnavailable",
+          )) && (
           <Button
             type="button"
             kind="tertiary"
@@ -580,12 +594,22 @@ const AnalyzerConnectionSetup = ({
 
   if (!candidate?.id || !candidate?.connection) {
     return (
-      <InlineNotification
-        kind="error"
-        lowContrast
-        hideCloseButton
-        title={intl.formatMessage({ id: "analyzer.setup.connect.loadError" })}
-      />
+      <div className="analyzer-setup__connect">
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: "analyzer.setup.connect.loadError" })}
+          subtitle={
+            connectionLost
+              ? intl.formatMessage({
+                  id: "analyzer.setup.connect.connectionLost",
+                })
+              : undefined
+          }
+        />
+        {candidate?.id && profileReset}
+      </div>
     );
   }
 
@@ -597,6 +621,7 @@ const AnalyzerConnectionSetup = ({
         settings.connectionRole === "SERVER" &&
         protocol && (
           <AnalyzerReceivedSources
+            bridgeId={candidate?.bridgeId}
             protocol={protocol}
             busy={submitting}
             onAdopt={startReception}

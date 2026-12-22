@@ -118,8 +118,9 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
                 .equals(context.connection().document().path("actualRuntimeState").asText());
         ObjectNode acknowledgement;
         try {
-            acknowledgement = bridgeClient.applyRuntimeCommand(context.connectionId(), context.configRevision(),
-                    "START_SETUP", requireText(activationCommandIdSupplier.get(), "setup reception command ID"));
+            acknowledgement = client(context.connection().bridgeId()).applyRuntimeCommand(context.connectionId(),
+                    context.configRevision(), "START_SETUP",
+                    requireText(activationCommandIdSupplier.get(), "setup reception command ID"));
         } catch (BridgeAnalyzerConnectionException exception) {
             return new AnalyzerSetupReceptionResult(analyzer.getId(), analyzer.getStatus(), false,
                     List.of(connectionBlocker(exception)));
@@ -157,8 +158,9 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
 
         ObjectNode acknowledgement;
         try {
-            acknowledgement = bridgeClient.applyRuntimeCommand(context.connectionId(), context.configRevision(),
-                    "ACTIVATE", requireText(activationCommandIdSupplier.get(), "activation command ID"));
+            acknowledgement = client(context.connection().bridgeId()).applyRuntimeCommand(context.connectionId(),
+                    context.configRevision(), "ACTIVATE",
+                    requireText(activationCommandIdSupplier.get(), "activation command ID"));
         } catch (BridgeAnalyzerConnectionException exception) {
             return AnalyzerActivationResult.blocked(analyzer, List.of(connectionBlocker(exception)));
         }
@@ -207,8 +209,9 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
         }
         ObjectNode acknowledgement;
         try {
-            acknowledgement = bridgeClient.applyRuntimeCommand(connection.connectionId(), connection.configRevision(),
-                    "DEACTIVATE", requireText(deactivationCommandIdSupplier.get(), "deactivation command ID"));
+            acknowledgement = client(connection.bridgeId()).applyRuntimeCommand(connection.connectionId(),
+                    connection.configRevision(), "DEACTIVATE",
+                    requireText(deactivationCommandIdSupplier.get(), "deactivation command ID"));
         } catch (BridgeAnalyzerConnectionException exception) {
             return AnalyzerDeactivationResult.failed(analyzer, exception.messageKey());
         }
@@ -248,17 +251,40 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
         }
         // Only the Bridge's own report counts: an unreachable Bridge also fails the
         // profile lookup, and a reset must not follow a passing outage.
-        boolean unavailable = validateActivation(analyzer).blockers().stream()
+        boolean connectionLost = connectionLost(analyzer);
+        boolean unavailable = connectionLost || validateActivation(analyzer).blockers().stream()
                 .anyMatch(blocker -> BRIDGE_PROFILE_UNAVAILABLE.equals(blocker.code()));
         if (!unavailable) {
             throw new AnalyzerRequestException("analyzer.reset.error.profileAvailable",
                     "The analyzer type is still available. Adopt a newer revision to move this analyzer to it.");
         }
         analyzer.setMapping(null);
-        analyzer.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
+        if (connectionLost) {
+            analyzer.setBridgeConnectionId(null);
+        }
+        if (analyzer.getStatus() != Analyzer.AnalyzerStatus.RETIRED) {
+            analyzer.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
+        }
         analyzer.setActive(false);
         analyzer.setSysUserId(exactActor);
         analyzerService.update(analyzer);
+    }
+
+    /**
+     * The Bridge holds no connection under the saved ID (see
+     * {@link BridgeConnectionLoss}), so the analyzer is set up on a new one.
+     */
+    private boolean connectionLost(Analyzer analyzer) {
+        String connectionId = analyzer.getBridgeConnectionId();
+        if (connectionId == null || connectionId.isBlank()) {
+            return false;
+        }
+        try {
+            client(analyzer.getBridgeId()).getConnection(connectionId);
+            return false;
+        } catch (BridgeAnalyzerConnectionException exception) {
+            return BridgeConnectionLoss.confirmed(exception, profileCatalogService, analyzer.getBridgeId());
+        }
     }
 
     private ActivationContext validateActivation(Analyzer analyzer) {
@@ -284,8 +310,9 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
             blockers.add(new AnalyzerActivationBlocker(PROFILE_BLOCKER));
         } else {
             try {
-                profileRevision = profileCatalogService.getProfile(profile.getProfileId(),
-                        profile.getProfileRevision());
+                profileRevision = (analyzer.getBridgeId() == null ? profileCatalogService
+                        : profileCatalogService.remote(analyzer.getBridgeId()))
+                        .getProfile(profile.getProfileId(), profile.getProfileRevision());
                 BridgeAnalyzerProfile catalogProfile = BridgeAnalyzerProfile.from(profileRevision.profile());
                 if (!"ACTIVE".equals(catalogProfile.status()) || !matchesCatalogProfile(profile, catalogProfile)) {
                     blockers.add(new AnalyzerActivationBlocker(PROFILE_BLOCKER));
@@ -326,9 +353,13 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
         return new ActivationContext(snapshot, confirmation, connection, List.copyOf(blockers));
     }
 
+    private BridgeAnalyzerConnectionClient client(String id) {
+        return id == null ? bridgeClient : bridgeClient.remote(id);
+    }
+
     private ConnectionReference requireConnectionReference(Analyzer analyzer) {
         String connectionId = requireText(analyzer.getBridgeConnectionId(), "Bridge connection ID");
-        ObjectNode connection = bridgeClient.getConnection(connectionId);
+        ObjectNode connection = client(analyzer.getBridgeId()).getConnection(connectionId);
         if (!connectionId.equals(connection.path("connectionId").asText())
                 || !analyzer.getId().equals(connection.path("clientAnalyzerId").asText())) {
             throw new IllegalArgumentException("Bridge connection does not belong to this analyzer");
@@ -338,7 +369,8 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
         if (configRevision < 1 || configFingerprint == null || configFingerprint.isBlank()) {
             throw new IllegalArgumentException("Bridge connection revision is invalid");
         }
-        return new ConnectionReference(connectionId, configRevision, configFingerprint, connection);
+        return new ConnectionReference(analyzer.getBridgeId(), connectionId, configRevision, configFingerprint,
+                connection);
     }
 
     private ActivationContext deactivationContext(Analyzer analyzer, ConnectionReference connection) {
@@ -384,8 +416,8 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
             return;
         }
         try {
-            bridgeClient.applyRuntimeCommand(context.connectionId(), context.configRevision(), action,
-                    requireText(commandIdSupplier.get(), "compensation command ID"));
+            client(context.connection().bridgeId()).applyRuntimeCommand(context.connectionId(),
+                    context.configRevision(), action, requireText(commandIdSupplier.get(), "compensation command ID"));
         } catch (RuntimeException compensationFailure) {
             original.addSuppressed(compensationFailure);
         }
@@ -467,8 +499,8 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
         return value.trim();
     }
 
-    private record ConnectionReference(String connectionId, int configRevision, String configFingerprint,
-            ObjectNode document) {
+    private record ConnectionReference(String bridgeId, String connectionId, int configRevision,
+            String configFingerprint, ObjectNode document) {
     }
 
     private record ActivationContext(AnalyzerMappingSnapshot snapshot, AnalyzerMappingConfirmation confirmation,

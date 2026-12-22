@@ -63,6 +63,20 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContextSensitiveTest {
+    @Autowired
+    private org.openelisglobal.analyzer.dao.AnalyzerBridgePairingDAO pairingDAO;
+    private org.openelisglobal.analyzer.TestBridgeSender sender;
+
+    @Before
+    public void registerSender() {
+        sender = new org.openelisglobal.analyzer.TestBridgeSender(pairingDAO, transactionManager);
+    }
+
+    @After
+    public void removeSender() {
+        if (sender != null)
+            sender.close();
+    }
 
     private static final long MAPPING_ID = 98403L;
     private static final long ANALYZER_ID = 98404L;
@@ -148,7 +162,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     public void unmatchedNumericControlRemainsVisibleAndRecoversExactlyOnceAfterLotCorrection() throws Exception {
         Bundle bundle = prepareControl(true);
         jdbc.update("UPDATE clinlims.qc_control_lot SET control_level = 'OTHER' WHERE id = ?", QC_LOT_ID);
-        var receipt = importService.importBundle(bundle, "1");
+        var receipt = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(0, receipt.controlResultsProcessed());
         assertEquals(1, receipt.resultsHeld());
         AnalyzerResults held = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).get(0);
@@ -164,7 +178,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         assertFalse(resultsService.get(held.getId()).isReadOnly());
         assertEquals(0, new BigDecimal("7.1").compareTo(jdbc.queryForObject(
                 "SELECT result_value FROM clinlims.qc_result WHERE control_lot_id = ?", BigDecimal.class, QC_LOT_ID)));
-        assertEquals(receipt, importService.importBundle(bundle, "1"));
+        assertEquals(receipt, importService.importBundle(bundle, "1", sender.pin()));
         assertEquals(Integer.valueOf(1), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM clinlims.qc_result WHERE control_lot_id = ?", Integer.class, QC_LOT_ID));
     }
@@ -185,7 +199,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         auxiliary.getValueQuantity().setValue(new BigDecimal("999"));
         bundle.addEntry().setFullUrl("urn:uuid:control-auxiliary").setResource(auxiliary);
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
-        var receipt = importService.importBundle(bundle, "1");
+        var receipt = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(2, receipt.resultsStaged());
         assertEquals(0, receipt.resultsHeld());
         assertEquals(1, receipt.controlResultsProcessed());
@@ -196,19 +210,19 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     }
 
     private void assertIndependentControlRuns(Bundle first) {
-        AnalyzerNormalizedResultImportSummary firstReceipt = importService.importBundle(first, "1");
+        AnalyzerNormalizedResultImportSummary firstReceipt = importService.importBundle(first, "1", sender.pin());
         assertEquals(1, firstReceipt.controlResultsProcessed());
         Bundle second = first.copy();
         second.getIdentifier().setValue(first.getIdentifier().getValue() + "-next-run");
         second.getEntry().stream().map(entry -> entry.getResource()).filter(Observation.class::isInstance)
                 .map(Observation.class::cast).forEach(observation -> observation
                         .setEffective(new org.hl7.fhir.r4.model.DateTimeType("2026-08-21T12:30:00Z")));
-        AnalyzerNormalizedResultImportSummary secondReceipt = importService.importBundle(second, "1");
+        AnalyzerNormalizedResultImportSummary secondReceipt = importService.importBundle(second, "1", sender.pin());
         assertEquals(1, secondReceipt.controlResultsProcessed());
         assertEquals(Integer.valueOf(2), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM clinlims.qc_result WHERE control_lot_id = ?", Integer.class, QC_LOT_ID));
-        assertEquals(secondReceipt, importService.importBundle(second, "1"));
-        assertEquals(firstReceipt, importService.importBundle(first, "1"));
+        assertEquals(secondReceipt, importService.importBundle(second, "1", sender.pin()));
+        assertEquals(firstReceipt, importService.importBundle(first, "1", sender.pin()));
         assertEquals(Integer.valueOf(2), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM clinlims.qc_result WHERE control_lot_id = ?", Integer.class, QC_LOT_ID));
     }
@@ -216,10 +230,10 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     @Test
     public void controlReplayDoesNotCreateAnotherOperationalQcResultAfterStagingRemoval() throws Exception {
         Bundle bundle = prepareControl(true);
-        AnalyzerNormalizedResultImportSummary accepted = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary accepted = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(1, accepted.controlResultsProcessed());
         jdbc.update("DELETE FROM clinlims.analyzer_results WHERE analyzer_id = ?", ANALYZER_ID);
-        assertEquals(accepted, importService.importBundle(bundle, "1"));
+        assertEquals(accepted, importService.importBundle(bundle, "1", sender.pin()));
         assertEquals(Integer.valueOf(1), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM clinlims.qc_result WHERE control_lot_id = ?", Integer.class, QC_LOT_ID));
         assertEquals(Integer.valueOf(0), jdbc.queryForObject(
@@ -229,14 +243,14 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     @Test
     public void qcFailureRollsBackStagingAndReceiptAndAllowsASuccessfulRetry() throws Exception {
         Bundle bundle = prepareControl(false);
-        assertThrows(IllegalArgumentException.class, () -> importService.importBundle(bundle, "1"));
+        assertThrows(IllegalArgumentException.class, () -> importService.importBundle(bundle, "1", sender.pin()));
         assertEquals(Integer.valueOf(0), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM clinlims.analyzer_results WHERE analyzer_id = ?", Integer.class, ANALYZER_ID));
         assertEquals(Integer.valueOf(0),
                 jdbc.queryForObject("SELECT COUNT(*) FROM clinlims.analyzer_delivery_receipt WHERE connection_id = ?",
                         Integer.class, CONNECTION_ID));
         addQcStatistics();
-        assertEquals(1, importService.importBundle(bundle, "1").controlResultsProcessed());
+        assertEquals(1, importService.importBundle(bundle, "1", sender.pin()).controlResultsProcessed());
         assertEquals(Integer.valueOf(1), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM clinlims.qc_result WHERE control_lot_id = ?", Integer.class, QC_LOT_ID));
     }
@@ -244,7 +258,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     @Test
     public void heldControlRecoveryKeepsItsOriginalLotAndDoesNotDuplicateQc() throws Exception {
         Bundle bundle = prepareControl(true, false);
-        AnalyzerNormalizedResultImportSummary receipt = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary receipt = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(1, receipt.resultsHeld());
         AnalyzerResults held = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).get(0);
         String originalId = held.getId();
@@ -262,7 +276,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         assertTrue(recovered.getSourcePayload().contains("LOT-WBC-2026-08"));
         assertEquals(Integer.valueOf(1), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM clinlims.qc_result WHERE control_lot_id = ?", Integer.class, QC_LOT_ID));
-        assertEquals(receipt, importService.importBundle(bundle, "1"));
+        assertEquals(receipt, importService.importBundle(bundle, "1", sender.pin()));
         assertEquals(Integer.valueOf(1), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM clinlims.qc_result WHERE control_lot_id = ?", Integer.class, QC_LOT_ID));
     }
@@ -275,7 +289,8 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
             java.util.concurrent.Callable<AnalyzerNormalizedResultImportSummary> delivery = () -> {
                 if (!start.await(10, TimeUnit.SECONDS))
                     throw new IllegalStateException("Delivery barrier timed out");
-                return importService.importBundle(REAL_FHIR.newJsonParser().parseResource(Bundle.class, payload), "1");
+                return importService.importBundle(REAL_FHIR.newJsonParser().parseResource(Bundle.class, payload), "1",
+                        sender.pin());
             };
             var first = workers.submit(delivery);
             var second = workers.submit(delivery);
@@ -290,11 +305,42 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     }
 
     @Test
+    public void onlyAssignedBridgeCanSubmitAndReplayTheSameSpecimen() throws Exception {
+        var remote = new org.openelisglobal.analyzer.valueholder.AnalyzerBridgePairing();
+        remote.setBridgeName("Lab");
+        remote.setClientCertificate("remote-test");
+        remote.setClientPrivateKey("remote-test");
+        String pin = "cd".repeat(32);
+        remote.setBridgeCertificateSha256(pin);
+        String id = pairingDAO.insert(remote);
+        var transaction = new TransactionTemplate(transactionManager);
+        try {
+            transaction.executeWithoutResult(status -> {
+                var analyzer = analyzerService.findByIdForUpdate(String.valueOf(ANALYZER_ID)).orElseThrow();
+                analyzer.setBridgeId(id);
+            });
+            Bundle bundle = REAL_FHIR.newJsonParser().parseResource(Bundle.class, Files.readString(FIXTURE));
+            assertThrows(AnalyzerNormalizedResultImportException.class,
+                    () -> importService.importBundle(bundle, "1", sender.pin()));
+            var receipt = importService.importBundle(bundle, "1", pin);
+            assertThrows(AnalyzerNormalizedResultImportException.class,
+                    () -> importService.importBundle(bundle, "1", sender.pin()));
+            assertEquals(receipt, importService.importBundle(bundle, "1", pin));
+            assertEquals(1, resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).size());
+        } finally {
+            transaction.executeWithoutResult(status -> {
+                analyzerService.findByIdForUpdate(String.valueOf(ANALYZER_ID)).orElseThrow().setBridgeId(null);
+                pairingDAO.findRemote(id).ifPresent(pairingDAO::delete);
+            });
+        }
+    }
+
+    @Test
     public void aNewMessageIdProducesADistinctReceipt() throws Exception {
         Bundle bundle = REAL_FHIR.newJsonParser().parseResource(Bundle.class, Files.readString(FIXTURE));
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
         bundle.getIdentifier().setValue("second-delivery");
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
         assertEquals(Integer.valueOf(2),
                 jdbc.queryForObject("SELECT COUNT(*) FROM clinlims.analyzer_delivery_receipt WHERE connection_id = ?",
                         Integer.class, CONNECTION_ID));
@@ -304,7 +350,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     public void anUnboundProfileIsReceiptedAndHeldForLocalMapping() throws Exception {
         Bundle bundle = REAL_FHIR.newJsonParser().parseResource(Bundle.class, Files.readString(FIXTURE));
         jdbc.update("UPDATE clinlims.analyzer_mapping SET profile_id = 'site.other-analyzer' WHERE id = ?", MAPPING_ID);
-        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(1, summary.resultsHeld());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST,
                 jdbc.queryForObject("SELECT import_issue_reason FROM clinlims.analyzer_results WHERE analyzer_id = ?",
@@ -317,11 +363,11 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     @Test
     public void acceptedDeliveryIsNotRestagedAfterStagingRowsAreRemoved() throws Exception {
         Bundle bundle = REAL_FHIR.newJsonParser().parseResource(Bundle.class, Files.readString(FIXTURE));
-        AnalyzerNormalizedResultImportSummary accepted = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary accepted = importService.importBundle(bundle, "1", sender.pin());
         jdbc.update("DELETE FROM clinlims.analyzer_results WHERE analyzer_id = ?", ANALYZER_ID);
         jdbc.update("UPDATE clinlims.analyzer_mapping SET profile_id = 'site.other-analyzer' WHERE id = ?", MAPPING_ID);
 
-        AnalyzerNormalizedResultImportSummary replay = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary replay = importService.importBundle(bundle, "1", sender.pin());
 
         assertEquals(accepted, replay);
         assertEquals(Integer.valueOf(0), jdbc.queryForObject(
@@ -331,7 +377,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     @Test
     public void theDeliveryBundleStaysReadableAfterItsStagedResultsAreReviewed() throws Exception {
         Bundle bundle = REAL_FHIR.newJsonParser().parseResource(Bundle.class, Files.readString(FIXTURE));
-        AnalyzerNormalizedResultImportSummary accepted = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary accepted = importService.importBundle(bundle, "1", sender.pin());
         String messageId = jdbc.queryForObject("SELECT message_id FROM clinlims.analyzer_delivery_receipt WHERE id = ?",
                 String.class, accepted.receiptId());
 
@@ -348,7 +394,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     public void unknownResultIsHeldWithExactBridgeSourceEvidence() throws Exception {
         Bundle bundle = REAL_FHIR.newJsonParser().parseResource(Bundle.class, Files.readString(FIXTURE));
 
-        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1", sender.pin());
 
         assertEquals(String.valueOf(ANALYZER_ID), summary.analyzerId());
         assertEquals(1, summary.resultsStaged());
@@ -380,7 +426,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     @Test
     public void heldResultRecoversInPlaceOnlyAfterExplicitAdoptionAndDoesNotReplay() throws Exception {
         Bundle bundle = REAL_FHIR.newJsonParser().parseResource(Bundle.class, Files.readString(FIXTURE));
-        AnalyzerNormalizedResultImportSummary receipt = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary receipt = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(1, receipt.resultsHeld());
         AnalyzerResults original = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).get(0);
         String id = original.getId();
@@ -416,7 +462,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         assertEquals(payload, recovered.getSourcePayload());
         assertEquals(original.getSourceMessageId(), recovered.getSourceMessageId());
         assertEquals(0, importService.recoverHeldMappingResults(String.valueOf(ANALYZER_ID), "1"));
-        assertEquals(receipt, importService.importBundle(bundle, "1"));
+        assertEquals(receipt, importService.importBundle(bundle, "1", sender.pin()));
         assertEquals(1, resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).size());
     }
 
@@ -431,7 +477,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
                 .forEach(code -> code.setCode("KNOWN"));
         bundle.addEntry().setFullUrl("urn:uuid:known-result").setResource(known);
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
-        AnalyzerNormalizedResultImportSummary receipt = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary receipt = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(2, receipt.resultsStaged());
         assertEquals(1, receipt.resultsHeld());
         List<AnalyzerResults> rows = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
@@ -440,7 +486,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         AnalyzerResults held = rows.stream().filter(AnalyzerResults::isReadOnly).findFirst().orElseThrow();
         assertEquals("VENDOR-NEW-42", held.getRawTestCode());
         assertEquals(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST, held.getImportIssueReason());
-        assertEquals(receipt, importService.importBundle(bundle, "1"));
+        assertEquals(receipt, importService.importBundle(bundle, "1", sender.pin()));
         assertEquals(2, resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).size());
     }
 
@@ -464,7 +510,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         confirm(partial);
         localState.applyMapping(String.valueOf(ANALYZER_ID), partial.mapping().getId(),
                 partial.mapping().getRevisionNumber(), partial.mapping().getMappingFingerprint(), "1");
-        var receipt = importService.importBundle(bundle, "1");
+        var receipt = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(1, receipt.resultsHeld());
         AnalyzerResults held = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).get(0);
         assertEquals(AnalyzerResults.IMPORT_ISSUE_RESULT_MAPPING_NOT_READY, held.getImportIssueReason());
@@ -487,7 +533,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         assertEquals("DETECTED", recovered.getRawResultValue());
         assertEquals(held.getSourcePayload(), recovered.getSourcePayload());
         assertEquals(0, importService.recoverHeldMappingResults(String.valueOf(ANALYZER_ID), "1"));
-        assertEquals(receipt, importService.importBundle(bundle, "1"));
+        assertEquals(receipt, importService.importBundle(bundle, "1", sender.pin()));
         assertEquals(1, resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).size());
     }
 
@@ -518,7 +564,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         }
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals(7, staged.size());
@@ -546,7 +592,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
                 number(record("HIV-1&Ct", "^33.0"), "33.0", null));
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals(4, staged.size());
@@ -572,7 +618,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         Bundle bundle = viralLoadBundle(main);
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         AnalyzerResults staged = stagedOn(resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)), null);
         assertEquals("H", staged.getInstrumentFlags());
@@ -592,7 +638,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
                 number(record("&LOG", "^"), "1.60", Quantity.QuantityComparator.LESS_THAN));
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals(3, staged.size());
@@ -611,7 +657,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         Bundle bundle = viralLoadBundle(call(record(null, "NOT DETECTED^"), "NOT DETECTED"));
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals(1, staged.size());
@@ -630,7 +676,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         Bundle bundle = viralLoadBundle(main);
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals(2, staged.size());
@@ -645,7 +691,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         Bundle bundle = viralLoadBundle(call(record(null, "INVALID^"), "INVALID"));
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals(1, staged.size());
@@ -666,7 +712,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         Bundle bundle = viralLoadBundle(main);
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals(1, staged.size());
@@ -685,7 +731,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
                 number(record("HIV-1&EndPt", "^257.0"), "257.0", null).setEffective(completed.copy()));
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals(2, staged.size());
@@ -711,7 +757,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         Bundle bundle = viralLoadBundle(number(record(null, "^1009.64"), "1009.64", null));
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         AnalyzerResults number = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).get(0);
         assertFalse(number.getImportIssueReason(), number.isReadOnly());
@@ -735,7 +781,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         Bundle bundle = viralLoadBundle(main);
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals("the number and the call, once each", 2, staged.size());
@@ -743,6 +789,68 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         assertEquals("N", stagedOn(staged, null).getResultType());
         assertEquals(String.valueOf(DETECTED_ENTRY_ID), stagedOn(staged, "comp-call").getResult());
         assertFalse(stagedOn(staged, "comp-call").isReadOnly());
+    }
+
+    /**
+     * As the Bridge sends a code the profile does not declare (CPHL's "HIV-1_VL 2 2
+     * 2"): the call is coded only as a v3 interpretation, while the local answer
+     * carries SNOMED. Codes from a system the answer does not carry cannot
+     * contradict it, so the operator's mapping releases the call with its number.
+     */
+    @Test
+    public void aMappedCallCodedOnlyInASystemItsAnswerDoesNotCarryIsReleasedWithItsNumber() throws Exception {
+        bindViralLoadRecords();
+        addCodedDetectedCallAnswer();
+        jdbc.update("INSERT INTO clinlims.analyzer_mapping_result"
+                + " (mapping_id, source_row_key, sub_identity, raw_value, mapping_state, test_result_id, last_updated)"
+                + " VALUES (?, 'HIVVL', '', 'DETECTED', 'BOUND', ?, NOW())", MAPPING_ID, RESULT_OPTION_ID);
+        Observation main = number(record(null, "DETECTED^"), "40", Quantity.QuantityComparator.LESS_THAN);
+        main.addInterpretation(callPart(new Coding(INTERPRETATION, "DET", "Detected")));
+        confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
+
+        importService.importBundle(viralLoadBundle(main), "1", sender.pin());
+
+        List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
+        assertEquals("the number and the call, once each", 2, staged.size());
+        assertTrue("nothing is held", staged.stream().noneMatch(AnalyzerResults::isReadOnly));
+        assertEquals("<40", stagedOn(staged, null).getResult());
+        assertEquals(String.valueOf(DETECTED_ENTRY_ID), stagedOn(staged, "comp-call").getResult());
+    }
+
+    /**
+     * A call whose code names another answer in a system the mapped answer carries
+     * contradicts the mapping and stays held, whatever else it is coded with.
+     */
+    @Test
+    public void aCallWhoseCodeContradictsItsMappedAnswerStaysHeld() throws Exception {
+        bindViralLoadRecords();
+        addCodedDetectedCallAnswer();
+        jdbc.update("INSERT INTO clinlims.analyzer_mapping_result"
+                + " (mapping_id, source_row_key, sub_identity, raw_value, mapping_state, test_result_id, last_updated)"
+                + " VALUES (?, 'HIVVL', '', 'DETECTED', 'BOUND', ?, NOW())", MAPPING_ID, RESULT_OPTION_ID);
+        Observation main = number(record(null, "DETECTED^"), "40", Quantity.QuantityComparator.LESS_THAN);
+        main.addInterpretation(callPart(new Coding(INTERPRETATION, "DET", "Detected"),
+                new Coding("http://snomed.info/sct", "260415000", "Not detected")));
+        confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
+
+        importService.importBundle(viralLoadBundle(main), "1", sender.pin());
+
+        AnalyzerResults call = stagedOn(resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)), "comp-call");
+        assertTrue(call.isReadOnly());
+        assertEquals(AnalyzerResults.IMPORT_ISSUE_INVALID_RESULT_MAPPING, call.getImportIssueReason());
+    }
+
+    /**
+     * The call as the Bridge writes it: an interpretation marked as the call part.
+     */
+    private static CodeableConcept callPart(Coding... codings) {
+        CodeableConcept call = new CodeableConcept().setText("DETECTED");
+        for (Coding coding : codings) {
+            call.addCoding(coding);
+        }
+        call.addExtension("https://openelis-global.org/fhir/StructureDefinition/analyzer-result-part",
+                new StringType("call"));
+        return call;
     }
 
     /**
@@ -760,7 +868,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         Bundle bundle = viralLoadBundle(main);
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
 
         List<AnalyzerResults> held = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals("one row stands for the record", 1, held.size());
@@ -784,10 +892,26 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
 
     @Test
     public void aBelowRangeRecordHeldWholeRecoversIntoItsNumberAndItsCallWithoutDuplicates() throws Exception {
+        assertBelowRangeRecovery(null);
+    }
+
+    @Test
+    public void aCodedPrimaryAndSeparateNumericComponentRecoverBothValuesExactlyOnce() throws Exception {
+        assertBelowRangeRecovery("comp-vl");
+    }
+
+    private void assertBelowRangeRecovery(String numberTarget) throws Exception {
         bindTest("HIVVL", TEST_ID);
         jdbc.update("INSERT INTO clinlims.test_result_component"
                 + " (id, test_id, code, label, display_order, is_active) VALUES ('comp-call', ?, 'call', 'call', 1, 'Y')",
                 TEST_ID);
+        if (numberTarget != null) {
+            jdbc.update("UPDATE clinlims.test_result_component SET is_primary = true, result_type = 'D'"
+                    + " WHERE id = 'comp-call'");
+            jdbc.update("INSERT INTO clinlims.test_result_component"
+                    + " (id, test_id, code, label, display_order, is_active, result_type)"
+                    + " VALUES (?, ?, 'VL', 'Copies/mL', 2, 'Y', 'N')", numberTarget, TEST_ID);
+        }
         addCodedDetectedCallAnswer();
         var unresolved = bindings.appendRevision(analyzer(), new AnalyzerMappingDraft(
                 List.of(new AnalyzerMappingTestDraft("HIVVL", AnalyzerMappingState.UNRESOLVED, null)), List.of()), "1");
@@ -797,7 +921,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         confirm(unresolved);
         localState.applyMapping(String.valueOf(ANALYZER_ID), unresolved.mapping().getId(),
                 unresolved.mapping().getRevisionNumber(), unresolved.mapping().getMappingFingerprint(), "1");
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
         List<AnalyzerResults> held = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals("held whole while its record is unmapped", 1, held.size());
         assertTrue(held.get(0).isReadOnly());
@@ -805,7 +929,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         var bound = bindings.appendRevision(analyzer(),
                 new AnalyzerMappingDraft(
                         List.of(new AnalyzerMappingTestDraft("HIVVL", AnalyzerMappingState.BOUND,
-                                String.valueOf(TEST_ID), null, null, null, "", "comp-call")),
+                                String.valueOf(TEST_ID), numberTarget, null, null, "", "comp-call")),
                         List.of(new AnalyzerMappingResultDraft("HIVVL", "DETECTED", AnalyzerMappingState.BOUND,
                                 String.valueOf(RESULT_OPTION_ID)))),
                 "1");
@@ -816,7 +940,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         List<AnalyzerResults> recovered = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
         assertEquals("the number and the call, once each", 2, recovered.size());
         assertTrue(recovered.stream().noneMatch(AnalyzerResults::isReadOnly));
-        assertEquals("<40", stagedOn(recovered, null).getResult());
+        assertEquals("<40", stagedOn(recovered, numberTarget).getResult());
         assertEquals(String.valueOf(DETECTED_ENTRY_ID), stagedOn(recovered, "comp-call").getResult());
         assertEquals(0, importService.recoverHeldMappingResults(String.valueOf(ANALYZER_ID), "1"));
         assertEquals(2, resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).size());
@@ -888,7 +1012,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     public void aPositiveControlThatGivesItsExpectedAnswerIsRecordedAsAPassingQcResult() throws Exception {
         Bundle bundle = prepareQualitativeControl("POS", true);
 
-        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1", sender.pin());
 
         assertEquals(1, summary.controlResultsProcessed());
         assertEquals(0, summary.resultsHeld());
@@ -903,7 +1027,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     public void aQualitativeControlWithNoQcTargetIsHeldWithItsReasonAndRecordsNoQc() throws Exception {
         Bundle bundle = prepareQualitativeControl("POS", false);
 
-        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1", sender.pin());
 
         assertEquals(0, summary.controlResultsProcessed());
         assertEquals(1, summary.resultsHeld());
@@ -937,7 +1061,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         control.setValue(new Quantity(7.1));
         control.addInterpretation(
                 new CodeableConcept(new Coding(INTERPRETATION, "DET", "Detected")).setText("DETECTED"));
-        importService.importBundle(bundle, "1");
+        importService.importBundle(bundle, "1", sender.pin());
         assertEquals("held whole while its mapping is not confirmed", 1,
                 resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).size());
 
@@ -973,7 +1097,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         run.addNote().setText("Error 2008: pressure abort");
         confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1");
+        AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle, "1", sender.pin());
 
         assertEquals(1, summary.resultsHeld());
         AnalyzerResults held = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).get(0);
@@ -1023,7 +1147,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
             jdbc.update("UPDATE clinlims.test SET is_active = 'N' WHERE id = ?", THIRD_TEST_ID);
         }
 
-        var receipt = importService.importBundle(bundle, "1");
+        var receipt = importService.importBundle(bundle, "1", sender.pin());
         assertEquals(3, receipt.resultsStaged());
         assertEquals("An invalid C mapping must not hold A and B", 1, receipt.resultsHeld());
         List<AnalyzerResults> rows = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
@@ -1050,7 +1174,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         assertEquals(deactivateAnswer ? "Positive" : "DETECTED", recovered.getResult());
         assertEquals(originalPayload, recovered.getSourcePayload());
         assertEquals(0, importService.recoverHeldMappingResults(String.valueOf(ANALYZER_ID), "1"));
-        assertEquals(receipt, importService.importBundle(bundle, "1"));
+        assertEquals(receipt, importService.importBundle(bundle, "1", sender.pin()));
         assertEquals(3, resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).size());
     }
 
@@ -1074,7 +1198,7 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
                     .map(Observation.class::cast).findFirst().orElseThrow().setEffective(new DateTimeType(completedAt));
             confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
 
-            importService.importBundle(bundle, "1");
+            importService.importBundle(bundle, "1", sender.pin());
             AnalyzerResults staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)).get(0);
             AnalyzerResultItem accepted = new AnalyzerResultItem();
             accepted.setId(staged.getId());

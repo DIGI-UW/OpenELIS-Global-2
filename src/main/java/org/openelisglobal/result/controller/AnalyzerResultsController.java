@@ -420,6 +420,7 @@ public class AnalyzerResultsController extends BaseController {
         resultItem.setSourceProtocol(result.getSourceProtocol());
         resultItem.setSourceTransport(result.getSourceTransport());
         resultItem.setRawTestCode(result.getRawTestCode());
+        resultItem.setRawSubIdentity(result.getRawSubIdentity());
         resultItem.setRawResultValue(result.getRawResultValue());
         resultItem.setInstrumentNote(result.getInstrumentNote());
         resultItem.setInstrumentFlags(result.getInstrumentFlags());

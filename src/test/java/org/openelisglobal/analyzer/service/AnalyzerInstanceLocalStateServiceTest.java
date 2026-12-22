@@ -60,6 +60,7 @@ public class AnalyzerInstanceLocalStateServiceTest {
 
     @Test
     public void persistsOnlyOpenElisOwnedIdentityProfileBindingAndLabUnits() {
+        request.setBridgeId("2");
         when(analyzerService.insert(any(Analyzer.class))).thenAnswer(invocation -> {
             Analyzer analyzer = invocation.getArgument(0);
             analyzer.setId("42");
@@ -72,6 +73,7 @@ public class AnalyzerInstanceLocalStateServiceTest {
 
         assertEquals("42", result.analyzerId());
         assertEquals("Synthetic bench 1", result.name());
+        assertEquals("2", result.bridgeId());
         assertEquals(List.of("7", "8"), result.labUnitIds());
         assertEquals("fixture.synthetic-connection", result.profileId());
         assertEquals(3, result.profileRevision());
@@ -267,6 +269,24 @@ public class AnalyzerInstanceLocalStateServiceTest {
         assertEquals("the Bridge connection is kept", "bridge-connection-42", result.bridgeConnectionId());
         assertEquals("it stays inactive until verified and activated", Analyzer.AnalyzerStatus.INACTIVE,
                 result.status());
+    }
+
+    @Test
+    public void aRetiredAnalyzerWhoseTypeWasResetTakesANewTypeAndStaysRetired() {
+        Analyzer retired = analyzer("42");
+        retired.setStatus(Analyzer.AnalyzerStatus.RETIRED);
+        retired.setBridgeConnectionId("bridge-connection-42");
+        retired.setLastActivatedDate(new java.sql.Timestamp(1L));
+        when(analyzerService.getWithMapping("42")).thenReturn(Optional.of(retired));
+        when(mappingService.assignProfile(any(Analyzer.class), eq("fixture.synthetic-connection"), eq(3), eq("17")))
+                .thenReturn(new AnalyzerMappingSnapshot(pinnedMapping(), List.of(), List.of()));
+
+        AnalyzerInstanceState result = service.update("42", request, "17");
+
+        assertEquals("fixture.synthetic-connection", result.profileId());
+        assertEquals(3, result.profileRevision());
+        assertEquals("the Bridge connection is kept", "bridge-connection-42", result.bridgeConnectionId());
+        assertEquals("it returns to service only through Restore", Analyzer.AnalyzerStatus.RETIRED, result.status());
     }
 
     @Test
