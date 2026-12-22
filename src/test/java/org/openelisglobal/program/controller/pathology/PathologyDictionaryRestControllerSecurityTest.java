@@ -58,7 +58,7 @@ public class PathologyDictionaryRestControllerSecurityTest extends SecuritySlice
 
     @Test
     public void aSignedInSearch_reachesTheServiceWithTheText() throws Exception {
-        mockMvc.perform(get(SEARCH).param("q", "aden").with(user("tech"))).andExpect(status().isOk())
+        mockMvc.perform(get(SEARCH).param("q", "aden").with(user("tech").roles("RESULTS"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].code").value("C80.1"));
 
         verify(service).search(eq("aden"));

@@ -153,11 +153,10 @@ abstract class PathologyControllerTestSupport extends BaseWebContextSensitiveTes
 
     protected MockHttpServletResponse postAsTechnician(String endpoint, String body) throws Exception {
         if (body == null) {
-            return mockMvc.perform(post(endpoint).with(user("technician1"))).andReturn().getResponse();
+            return mockMvc.perform(post(endpoint).with(user("technician1").roles("RESULTS"))).andReturn().getResponse();
         }
-        return mockMvc
-                .perform(post(endpoint).with(user("technician1")).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andReturn().getResponse();
+        return mockMvc.perform(post(endpoint).with(user("technician1").roles("RESULTS"))
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse();
     }
 
     /** See {@link PathologyCaseRows#storeAt}. */

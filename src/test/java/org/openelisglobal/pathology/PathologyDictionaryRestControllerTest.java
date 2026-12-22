@@ -82,8 +82,8 @@ public class PathologyDictionaryRestControllerTest extends BaseWebContextSensiti
     /** The answer is the items, each with id, name and code, and the total. */
     @Test
     public void answersItemsAndTotal() throws Exception {
-        MockHttpServletResponse response = mockMvc
-                .perform(get("/rest/pathology/conclusionEntries").param("q", "aden").with(user("technician1")))
+        MockHttpServletResponse response = mockMvc.perform(
+                get("/rest/pathology/conclusionEntries").param("q", "aden").with(user("technician1").roles("RESULTS")))
                 .andReturn().getResponse();
 
         assertEquals(HttpStatus.OK.value(), response.getStatus());

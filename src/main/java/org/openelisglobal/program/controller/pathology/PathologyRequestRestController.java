@@ -12,6 +12,7 @@ import org.openelisglobal.program.valueholder.pathology.PathologyRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
  * to a move, a save or another change 409 {@code conflict: "version"}.
  */
 @RestController
+@PreAuthorize("hasAnyRole('RESULTS', 'PATHOLOGIST', 'ADMIN')")
 @RequestMapping(value = "/rest/pathology/caseView/{pathologySampleId}/requests", produces = MediaType.APPLICATION_JSON_VALUE)
 public class PathologyRequestRestController extends PathologyRestController {
 

@@ -13,6 +13,7 @@ import org.openelisglobal.program.valueholder.pathology.PathologySlide;
 import org.openelisglobal.program.valueholder.pathology.StainStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code conflict: "version"}.
  */
 @RestController
+@PreAuthorize("hasAnyRole('RESULTS', 'PATHOLOGIST', 'ADMIN')")
 @RequestMapping(value = "/rest/pathology/caseView/{pathologySampleId}/slides", produces = MediaType.APPLICATION_JSON_VALUE)
 public class PathologySlideWorkRestController extends PathologyRestController {
 

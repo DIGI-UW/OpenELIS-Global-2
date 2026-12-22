@@ -79,7 +79,7 @@ public class PathologySlideWorkRestControllerSecurityTest extends SecuritySliceM
     /** A signed-in user reaches the service with the slides and value named. */
     @Test
     public void aSignedInStainStatus_reachesTheServiceAsThatUser() throws Exception {
-        mockMvc.perform(post(STAIN_STATUS).with(user("tech"))
+        mockMvc.perform(post(STAIN_STATUS).with(user("tech").roles("RESULTS"))
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"slideIds\":[91,92],\"status\":\"STAINED\"}")).andExpect(status().isOk());
 
@@ -88,10 +88,9 @@ public class PathologySlideWorkRestControllerSecurityTest extends SecuritySliceM
 
     @Test
     public void aSignedInCoverslipCheck_reachesTheServiceAsThatUser() throws Exception {
-        mockMvc.perform(
-                post(COVERSLIP_QC).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"slideIds\":[91],\"result\":\"FAIL\"}"))
-                .andExpect(status().isOk());
+        mockMvc.perform(post(COVERSLIP_QC).with(user("tech").roles("RESULTS"))
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"slideIds\":[91],\"result\":\"FAIL\"}")).andExpect(status().isOk());
 
         verify(service).recordCoverslipQc(eq(7), eq(List.of(91)), eq(CoverslipQc.FAIL), eq("1"));
     }
@@ -101,7 +100,7 @@ public class PathologySlideWorkRestControllerSecurityTest extends SecuritySliceM
     public void aCheckThatLosesTheVersionCheck_answers409() throws Exception {
         when(service.recordCoverslipQc(any(), any(), any(), any())).thenThrow(new OptimisticLockException());
 
-        mockMvc.perform(post(COVERSLIP_QC).with(user("tech"))
+        mockMvc.perform(post(COVERSLIP_QC).with(user("tech").roles("RESULTS"))
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"slideIds\":[91],\"result\":\"PASS\"}")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.conflict").value("version"));

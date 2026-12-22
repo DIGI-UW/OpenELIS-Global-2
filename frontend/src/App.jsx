@@ -305,7 +305,7 @@ export default function App() {
     const retrier = createServerRetrier();
     state.retrier = retrier;
     try {
-      for (let failures = 0; ; ) {
+      for (let failures = 0; ;) {
         try {
           const jsonResp = await requestSession(
             config.serverBaseUrl + `/session`,
@@ -554,7 +554,11 @@ export default function App() {
                   path="/CytologyDashboard"
                   exact
                   render={() => <CytologyDashboard />}
-                  role=""
+                  role={[
+                    Roles.GLOBAL_ADMIN,
+                    Roles.RESULTS,
+                    Roles.CYTOPATHOLOGIST,
+                  ]}
                 />
                 <SecureRoute
                   path="/genericProgram"

@@ -196,7 +196,8 @@ public class PathologyControllerCountsTest extends BaseWebContextSensitiveTest {
     private MockHttpServletResponse callCountEndpoint() throws Exception {
         // The endpoint asks only for an authenticated principal, so no role is
         // granted here on purpose.
-        return mockMvc.perform(get(COUNT_ENDPOINT).with(user("technician1"))).andReturn().getResponse();
+        return mockMvc.perform(get(COUNT_ENDPOINT).with(user("technician1").roles("RESULTS"))).andReturn()
+                .getResponse();
     }
 
     private PathologyDashBoardCount counts() throws Exception {
@@ -267,8 +268,8 @@ public class PathologyControllerCountsTest extends BaseWebContextSensitiveTest {
     }
 
     private JsonNode dashboardPage(MockHttpSession session, MockHttpServletRequestBuilder request) throws Exception {
-        MockHttpServletResponse response = mockMvc.perform(request.session(session).with(user("technician1")))
-                .andReturn().getResponse();
+        MockHttpServletResponse response = mockMvc
+                .perform(request.session(session).with(user("technician1").roles("RESULTS"))).andReturn().getResponse();
         assertEquals(200, response.getStatus());
         return objectMapper.readTree(response.getContentAsString());
     }

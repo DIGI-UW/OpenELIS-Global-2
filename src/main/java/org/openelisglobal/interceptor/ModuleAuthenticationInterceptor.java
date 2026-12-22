@@ -147,7 +147,12 @@ public class ModuleAuthenticationInterceptor implements HandlerInterceptor {
         return usd.getSystemUserId();
     }
 
-    private boolean isRestFullPath(String path) {
+    /**
+     * Paths let through for any signed-in user when no module row covers them, so
+     * the handler's own {@code @PreAuthorize} is their only role check.
+     * {@code RestHandlerDeclarationTest} holds every handler under them to that.
+     */
+    static boolean isRestFullPath(String path) {
         if (path.startsWith("/rest") || path.startsWith("/api") || path.startsWith("/Provider")
                 || path.startsWith("/dbImage") || path.startsWith("/logging")) {
             return true;
