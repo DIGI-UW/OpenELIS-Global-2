@@ -44,7 +44,8 @@ import {
  * reading) before anyone saved it. The page shows the copy read-only beneath
  * the result; saving, ignoring or retesting the result used to leave the copy
  * in review for good. Removing a held result from review takes its copy too.
- * A reading of another value is not a copy: once the first is saved it stays
+ * A reading of another value is not a copy: it is marked, neither reading is
+ * ticked for the reviewer, and once the first is saved the later one stays
  * in review as a reading of its own, and saving it replaces the first. A
  * not-detected reading carries a call and no viral load: validating its parts
  * releases the test.
@@ -296,6 +297,13 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     });
     await showSample(page, order.accession);
     const firstBox = page.locator(`[id="resultList${first.id}.isAccepted"]`);
+    await expect(firstBox).not.toBeChecked();
+    await expect(
+      page
+        .getByTestId(`result-row-${later.id}`)
+        .getByText("Different value", { exact: true }),
+    ).toBeVisible();
+    await page.locator(`label[for="resultList${first.id}.isAccepted"]`).click();
     await expect(firstBox).toBeChecked();
     await expect(
       page.locator(`[id="resultList${later.id}.isAccepted"]`),
@@ -353,6 +361,13 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     });
     await showSample(page, order.accession);
     const firstBox = page.locator(`[id="resultList${first.id}.isAccepted"]`);
+    await expect(firstBox).not.toBeChecked();
+    await expect(
+      page
+        .getByTestId(`result-row-${later.id}`)
+        .getByText("Different value", { exact: true }),
+    ).toBeVisible();
+    await page.locator(`label[for="resultList${first.id}.isAccepted"]`).click();
     await expect(firstBox).toBeChecked();
     await openDetails(page, first.id);
     await openDetails(page, later.id);

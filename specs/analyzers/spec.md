@@ -126,7 +126,9 @@ specification is not a claim that the new boundary has shipped.
     or release. A sample flag on any row leaves the whole accession unselected
     on the analyzer review page. Saving other samples leaves it pending until
     the reviewer makes an explicit decision. A flag on an individual measurement
-    does not change this default. A record the profile declares but the lab's
+    does not change this default. Two different values for one test do: the
+    later one is marked, and nothing on the accession is selected for the
+    reviewer. A record the profile declares but the lab's
     catalog has no test for is held until the lab maps it or marks it Do not receive. The
     profile decides which kind each record is and its evidence page says so;
     OpenELIS never guesses.
@@ -216,6 +218,9 @@ analyzer code. OpenELIS has no file poller and never opens a result file.
   deleted: it keeps its results and history and leaves the analyzer list
   unless retired analyzers are shown, and it can be restored to inactive. Only
   an analyzer with neither can be deleted, together with its mapping.
+- Saving the connection of a receiving analyzer puts the saved settings in use.
+  When the Bridge cannot start on them it keeps receiving on the earlier ones,
+  and the setup screen and the analyzer list say so.
 - Quality control and connection probes never gate activation or invalidate a
   verification.
 - An instrument's warning about a sample is never a result and never gates a

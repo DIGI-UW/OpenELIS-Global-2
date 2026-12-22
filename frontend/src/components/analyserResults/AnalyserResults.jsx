@@ -421,6 +421,11 @@ const AnalyserResults = (props) => {
   const decisionRows = tableRows.filter(
     (row) => !heldElsewhere(row) && decisionHeadIds.has(row.id),
   );
+  // A later reading whose value, or that of one of its parts, is a new one.
+  const hasDifferentReading = (row) =>
+    [row, ...(partsByHeadId.get(row.id) || [])].some(
+      (part) => part.differentReading,
+    );
   const decidable = (group) =>
     group.reviewRows.filter((row) => decisionHeadIds.has(row.id));
   const decidedIn = (group) =>
@@ -1115,7 +1120,8 @@ const AnalyserResults = (props) => {
                 kind="tertiary"
                 size="sm"
                 onClick={() =>
-                  sampleIsMatched(group)
+                  sampleIsMatched(group) &&
+                  !group.reviewRows.some(hasDifferentReading)
                     ? decideSample(group, "accept")
                     : setConfirmAcceptKey(group.key)
                 }
@@ -1391,6 +1397,7 @@ const AnalyserResults = (props) => {
 
   const renderResultRow = (row, group) => {
     const parts = partsByHeadId.get(row.id) || [];
+    const differentReading = hasDifferentReading(row);
     const open = openDetailIds.has(String(row.id));
     const edited =
       String(row.id) in instrumentValues &&
@@ -1413,6 +1420,7 @@ const AnalyserResults = (props) => {
             row.importIssueReason ||
             (!group.uniformState && row.placement) ||
             patientMismatchOnRow(row, group) ||
+            differentReading ||
             edited ||
             row.note ? (
               <span className="analyzerResults__rowTags">
@@ -1439,6 +1447,11 @@ const AnalyserResults = (props) => {
                     <FormattedMessage id="analyzer.placement.patient.mismatch.tag" />
                   </Tag>
                 )}
+                {differentReading && (
+                  <Tag type="red" size="sm">
+                    <FormattedMessage id="analyzer.results.differentReading.tag" />
+                  </Tag>
+                )}
                 {edited && (
                   <Tag type="blue" size="sm">
                     <FormattedMessage id="analyzer.results.edited" />
@@ -1451,6 +1464,11 @@ const AnalyserResults = (props) => {
                 )}
               </span>
             ) : null}
+            {differentReading && (
+              <p className="analyzerResults__secondary">
+                <FormattedMessage id="analyzer.results.differentReading.help" />
+              </p>
+            )}
             {row.placement?.state === "MULTI_TUBE" && (
               <AnalysisChooser
                 row={row}
@@ -1844,14 +1862,23 @@ const AnalyserResults = (props) => {
           }}
           onRequestClose={() => setConfirmAcceptKey(null)}
         >
-          <p className="analyzerResults__confirmBody">
-            <FormattedMessage id="analyzer.results.sample.acceptAll.body" />
-          </p>
-          <PlacementNotice
-            row={confirmGroup.representative}
-            showChooser={false}
-            showBundle={false}
-          />
+          {confirmGroup.reviewRows.some(hasDifferentReading) && (
+            <p className="analyzerResults__confirmBody">
+              <FormattedMessage id="analyzer.results.sample.acceptAll.differentReading" />
+            </p>
+          )}
+          {!sampleIsMatched(confirmGroup) && (
+            <>
+              <p className="analyzerResults__confirmBody">
+                <FormattedMessage id="analyzer.results.sample.acceptAll.body" />
+              </p>
+              <PlacementNotice
+                row={confirmGroup.representative}
+                showChooser={false}
+                showBundle={false}
+              />
+            </>
+          )}
         </Modal>
       )}
     </div>
