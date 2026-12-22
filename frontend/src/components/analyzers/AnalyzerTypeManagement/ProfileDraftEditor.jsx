@@ -16,8 +16,8 @@ import ControlRecognitionDraftEditor from "./ControlRecognitionDraftEditor";
 import ProfileStringList from "./ProfileStringList";
 import ProfileTestDefinitions from "./ProfileTestDefinitions";
 import ProfileConnectionOptions from "./ProfileConnectionOptions";
-import ProfileTransports from "./ProfileTransports";
 import useFocusAfterChange from "./useFocusAfterChange";
+import ProfileTransports from "./ProfileTransports";
 
 // These choices describe the published Bridge v1 contract, never instrument defaults.
 const FORMATS = ["CSV", "TSV", "XLS", "XLSX", "ODS", "XML"];
@@ -90,18 +90,7 @@ const ProfileDraftEditor = ({
   const columnKeys = columns.map((row) => row.source.trim());
   // Keyboard users lose their place when the button they pressed disappears,
   // so the row (or button) that should take focus is remembered here.
-  const columnNameInputs = useRef([]);
-  const addColumnButton = useRef(null);
-  const focusAfterColumnChange = useRef(null);
-  useEffect(() => {
-    const target = focusAfterColumnChange.current;
-    if (target === null) return;
-    focusAfterColumnChange.current = null;
-    (target === "add"
-      ? addColumnButton.current
-      : columnNameInputs.current[target]
-    )?.focus();
-  }, [columns]);
+  const focusAfterColumnChange = useFocusAfterChange(columns);
   // Only the later repeat of a name is at fault, never its first occurrence.
   const columnRepeated = (row, index) =>
     Boolean(row.source.trim()) && columnKeys.indexOf(row.source.trim()) < index;
@@ -436,9 +425,6 @@ const ProfileDraftEditor = ({
               >
                 <TextInput
                   id={`profile-column-${index}`}
-                  ref={(element) => {
-                    columnNameInputs.current[index] = element;
-                  }}
                   labelText={text("columnName")}
                   invalid={columnRepeated(row, index)}
                   invalidText={text("columnRepeated")}
@@ -482,10 +468,11 @@ const ProfileDraftEditor = ({
                   onClick={() => {
                     // The next row moves up into this slot; after the last row
                     // focus goes to the previous one, or to "Add column".
-                    focusAfterColumnChange.current =
+                    focusAfterColumnChange(
                       columns.length === 1
-                        ? "add"
-                        : Math.min(index, columns.length - 2);
+                        ? "profile-column-add"
+                        : `profile-column-${Math.min(index, columns.length - 2)}`,
+                    );
                     changeColumns(
                       columns.filter((_, current) => current !== index),
                     );
@@ -497,11 +484,11 @@ const ProfileDraftEditor = ({
             ))}
             {!columnsValid && <p role="alert">{text("columnsInvalid")}</p>}
             <Button
-              ref={addColumnButton}
+              id="profile-column-add"
               kind="tertiary"
               size="sm"
               onClick={() => {
-                focusAfterColumnChange.current = columns.length;
+                focusAfterColumnChange(`profile-column-${columns.length}`);
                 changeColumns([...columns, { source: "", field: "" }]);
               }}
             >
