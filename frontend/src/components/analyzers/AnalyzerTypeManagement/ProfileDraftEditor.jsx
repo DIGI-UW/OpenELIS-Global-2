@@ -198,7 +198,6 @@ const ProfileDraftEditor = ({
         "transport",
         "transport_config",
         "communication",
-        "msh3_pattern",
         "supported_extensions",
         "column_mapping",
         "result_value_order",
@@ -402,9 +401,7 @@ const ProfileDraftEditor = ({
             </Button>
           </div>
         )}
-        {boolean(["capabilities", "inboundResults"], "inboundResults")}
         {boolean(["capabilities", "outboundOrders"], "outboundOrders")}
-        {boolean(["capabilities", "connectionTest"], "connectionTest")}
         {file && (
           <>
             <h4>{text("fileHeading")}</h4>
@@ -415,10 +412,7 @@ const ProfileDraftEditor = ({
               FORMATS,
             )}
             {input(["configDefaults", "filePattern"], "filePattern")}
-            {boolean(["configDefaults", "hasHeader"], "hasHeader")}
             {input(["configDefaults", "delimiter"], "delimiter")}
-            {input(["configDefaults", "encoding"], "encoding")}
-            {input(["configDefaults", "sheetIndex"], "sheetIndex", "number")}
             {input(["configDefaults", "skipRows"], "skipRows", "number")}
             <ProfileStringList
               id="extensions"
@@ -519,7 +513,6 @@ const ProfileDraftEditor = ({
         {socket && (
           <>
             <h4>{text("communicationHeading")}</h4>
-            {input(["analyzer_name"], "analyzerName")}
             {input(["identifier_pattern"], "identifierPattern")}
             {input(["protocol", "version"], "protocolVersion")}
             {protocol === "ASTM" &&
@@ -527,7 +520,6 @@ const ProfileDraftEditor = ({
                 "LIS01_A",
                 "E1381_95",
               ])}
-            {protocol === "HL7" && input(["msh3_pattern"], "msh3Pattern")}
             <ProfileTransports
               profile={profile}
               input={input}
@@ -631,15 +623,6 @@ const ProfileDraftEditor = ({
             )}
             {profile.configDefaults?.port !== undefined &&
               input(["configDefaults", "port"], "clientProfilePort", "number")}
-            {select(["configDefaults", "aggregationMode"], "aggregationMode", [
-              "PER_MESSAGE",
-              "BY_SPECIMEN",
-            ])}
-            {input(
-              ["configDefaults", "aggregationWindowSeconds"],
-              "aggregationWindowSeconds",
-              "number",
-            )}
           </>
         )}
         <ProfileTestDefinitions

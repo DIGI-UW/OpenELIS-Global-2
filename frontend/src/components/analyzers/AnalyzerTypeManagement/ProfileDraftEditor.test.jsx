@@ -385,16 +385,13 @@ it("creates, saves, reopens, recognizes controls and explicitly publishes a new 
   await choose("Evidence confidence", "LOW");
   await choose("Laboratory discipline", "MOLECULAR");
   await choose("Protocol", "FILE");
-  await choose("Receives analyzer results", "true");
   await choose("Sends orders to the analyzer", "false");
-  await choose("Supports a connection test", "true");
   await choose("File format", "CSV");
   await choose("Default file format", "CSV");
   changeText(
     screen.getByRole("textbox", { name: "Filename pattern" }),
     "*.csv",
   );
-  await choose("First row contains column names", "true");
   changeText(screen.getByRole("textbox", { name: "Column delimiter" }), ",");
   const extensions = within(
     screen.getByRole("group", { name: "Supported file extensions" }),
@@ -779,11 +776,8 @@ it.each(["ASTM", "HL7"])(
     await choose("Evidence confidence", "LOW");
     await choose("Laboratory discipline", "MOLECULAR");
     await choose("Protocol", protocol);
-    await choose("Receives analyzer results", "true");
     await choose("Sends orders to the analyzer", "false");
-    await choose("Supports a connection test", "true");
     await replace("Manufacturer", "Synthetic manufacturer");
-    await replace("Analyzer name in messages", "SYNTHETIC");
     await replace("Analyzer identifier pattern", "^SYNTHETIC$");
     await replace(
       "Protocol version",
@@ -801,7 +795,6 @@ it.each(["ASTM", "HL7"])(
     );
     await choose("Default connection role", "SERVER");
     await choose("Default transport", "TCP/IP");
-    await choose("Result grouping", "PER_MESSAGE");
     await userEvent.click(
       screen.getByRole("button", { name: "Add connection field" }),
     );
@@ -830,16 +823,13 @@ it.each(["ASTM", "HL7"])(
       },
       manufacturer: "Synthetic manufacturer",
       category: "MOLECULAR",
-      analyzer_name: "SYNTHETIC",
       identifier_pattern: "^SYNTHETIC$",
       protocol:
         protocol === "ASTM"
           ? { name: "ASTM", version: "LIS02-A2", lowerLayerVersion: "LIS01_A" }
           : { name: "HL7", version: "2.5.1" },
       capabilities: {
-        inboundResults: true,
         outboundOrders: false,
-        connectionTest: true,
       },
       transport: ["TCP/IP"],
       transport_config: { "TCP/IP": {} },
@@ -850,7 +840,6 @@ it.each(["ASTM", "HL7"])(
       configDefaults: {
         connectionRole: "SERVER",
         transport: "TCP/IP",
-        aggregationMode: "PER_MESSAGE",
         ...(protocol === "ASTM"
           ? { extractionOverrides: { resultRecordSelection: { mode: "ALL" } } }
           : {}),
@@ -935,6 +924,31 @@ it("requires confirmation before clearing settings when changing an unsaved prot
   expect(stored.profile.configDefaults).toEqual({});
   expect(stored.profile.profileMeta.displayName).toBe("Synthetic switch");
   expect(screen.getByLabelText("Protocol")).toBeDisabled();
+});
+
+describe("settings the Bridge does not act on", () => {
+  it.each([
+    ["a file profile", newFileProfile],
+    ["a socket profile", astmProfile],
+  ])("are not offered for %s", (_name, draftProfile) => {
+    mount(draftProfile);
+
+    for (const name of [
+      "Receives analyzer results",
+      "Supports a connection test",
+      "First row contains column names",
+      "Text encoding",
+      "Sheet number (starting at zero)",
+      "Analyzer name in messages",
+      "Sending application pattern",
+      "Result grouping",
+      "Result grouping window in seconds",
+    ])
+      expect(screen.queryByLabelText(name)).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Sends orders to the analyzer"),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("keyboard use of the file column rows", () => {
