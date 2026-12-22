@@ -1,4 +1,4 @@
-﻿package org.openelisglobal.patient.service;
+package org.openelisglobal.patient.service;
 
 import java.io.InputStream;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;

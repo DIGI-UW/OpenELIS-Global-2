@@ -1,2 +1,2 @@
-﻿name,value,domainName,valueType,description,instructionKey,group,encrypted,createOnly
+name,value,domainName,valueType,description,instructionKey,group,encrypted,createOnly
 patientImageUploadEnabled,true,patientEntryConfig,boolean,Allow uploading patient photo files in addition to camera capture,instructions.patient.image.upload,0,false,true
