@@ -39,6 +39,8 @@ public class BaseDAOImplLikeEscapeTest extends BaseWebContextSensitiveTest {
         jdbc.update(INSERT_ORGANIZATION, 9981, "Like Escape AXB Lab");
         jdbc.update(INSERT_ORGANIZATION, 9982, "Like Escape 100% Lab");
         jdbc.update(INSERT_ORGANIZATION, 9983, "Like Escape 1000 Lab");
+        jdbc.update(INSERT_ORGANIZATION, 9984, "Like Escape C\\D Lab");
+        jdbc.update(INSERT_ORGANIZATION, 9985, "Like Escape CD Lab");
     }
 
     @After
@@ -46,7 +48,7 @@ public class BaseDAOImplLikeEscapeTest extends BaseWebContextSensitiveTest {
         if (jdbc == null) {
             return;
         }
-        jdbc.update("DELETE FROM clinlims.organization WHERE id IN ('9980', '9981', '9982', '9983')");
+        jdbc.update("DELETE FROM clinlims.organization WHERE id IN ('9980', '9981', '9982', '9983', '9984', '9985')");
     }
 
     @Test
@@ -63,6 +65,14 @@ public class BaseDAOImplLikeEscapeTest extends BaseWebContextSensitiveTest {
 
         assertTrue(containsId(matched, "9982"));
         assertFalse(containsId(matched, "9983"));
+    }
+
+    @Test
+    public void backslashIsSearchedForAsText() {
+        List<Organization> matched = organizationService.getPagesOfSearchedOrganizations(1, "escape c\\d");
+
+        assertTrue(containsId(matched, "9984"));
+        assertFalse(containsId(matched, "9985"));
     }
 
     @Test
