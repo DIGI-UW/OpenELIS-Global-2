@@ -72,7 +72,10 @@ specification is not a claim that the new boundary has shipped.
    never picks an answer for it and never reads the value's text as one, even
    when the text equals an answer's name. A number is stored only where its
    place takes a number, and text only where it takes text; a value its place
-   cannot store is held.
+   cannot store is held. On the mapping page a row the operator changed must be
+   finished before it is saved, and the page names the ones that are not. A row
+   left as it was saved never stops the others, even when its test has no place
+   for what the code reports: the row says so and only its own results are held.
 5. **Placement is never silent and never blocked.** A result is pre-ticked only
    when its tube ID or accession resolves to one current analysis with no
    inference and the instrument's patient matches. Everything else is a visible
