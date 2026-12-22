@@ -4,7 +4,10 @@ import java.util.List;
 
 public interface AnalyzerDeliveryIssueService {
 
-    List<AnalyzerDeliveryIssue> getOpenIssues();
+    record Inbox(List<AnalyzerDeliveryIssue> rows, List<String> unavailableBridgeIds) {
+    }
+
+    Inbox getOpenIssues();
 
     void retry(String outboxEntryId, String actor);
 

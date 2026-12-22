@@ -35,7 +35,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * therefore sees what the earlier rows of the file would create or change, as
  * the apply does, and a row the database rejects is rolled back to its
  * savepoint alone (OGC-1466). Rows of another file in the same upload are not
- * seen; applying the files in load order resolves them.
+ * seen; applying the files in load order resolves them. The answers a
+ * dictionaries file adds are the exception: the preview notes them in
+ * {@link ImportRunContext}, where the answer-terminology file of the same
+ * upload finds them (OGC-1686).
  */
 public final class RowTransactionRunner implements AutoCloseable {
 

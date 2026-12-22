@@ -184,6 +184,40 @@ describe("AnalyserResults", () => {
     expect(decision("2002").checked).toBe(true);
   });
 
+  it("marks a later reading with another value and asks before accepting its sample", () => {
+    const first = matched("2051", 1, { rawTestCode: "MTB" });
+    const later = matched("2052", 1, {
+      rawTestCode: "MTB",
+      // A waiting reading carries its answer's words, not its id.
+      result: "MTB DETECTED",
+      readOnly: true,
+      differentReading: true,
+    });
+    renderResults([first, later]);
+
+    expect(
+      within(screen.getByTestId("result-row-2051")).getByText("NOT DETECTED"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("result-row-2052")).getByText("MTB DETECTED"),
+    ).toBeInTheDocument();
+
+    expect(screen.getByTestId("result-row-2052")).toHaveTextContent(
+      "Different value",
+    );
+    expect(screen.getByTestId("result-row-2051")).not.toHaveTextContent(
+      "Different value",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept all" }));
+    const dialog = screen.getByRole("dialog", { name: /Accept all/ });
+    expect(dialog).toHaveTextContent("two different values");
+    expect(dialog).not.toHaveTextContent("not matched to one order");
+    expect(decision("2051").checked).toBe(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept all" }));
+    expect(decision("2051").checked).toBe(true);
+  });
+
   it("asks before accepting a sample whose patient cannot be checked against the order", () => {
     const first = matched("2101", 1, {
       placement: {
