@@ -11,18 +11,136 @@ import {
 } from "@carbon/react";
 import { FormattedMessage, injectIntl, useIntl } from "react-intl";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import type { BreadcrumbEntry } from "../../common/PageBreadCrumb";
 import {
   AlertDialog,
   NotificationKinds,
 } from "../../common/CustomNotification";
-import { NotificationContext } from "../../layout/Layout";
+import {
+  NotificationContext,
+  type NotificationContextValue,
+} from "../../layout/contexts";
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
 } from "../../utils/Utils";
+import type { ApiMessagePayload } from "../../utils/Utils";
 import SearchableSelect from "../../common/SearchableSelect";
 
-const breadcrumbs = [
+/** `{ id, value }` pair, e.g. a sample type in `sampleList` (`IdValuePair.java`). */
+interface IdValuePair {
+  id: string;
+  value: string;
+}
+
+/** Fields of `BatchTestReassignmentForm.java` (plus `BaseForm`) the page reads and posts back. */
+interface BatchTestReassignmentForm {
+  formName?: string;
+  formMethod?: string;
+  cancelAction?: string;
+  submitOnCancel?: boolean;
+  cancelMethod?: string;
+  sampleList?: IdValuePair[];
+  statusChangedSampleType?: string;
+  statusChangedCurrentTest?: string;
+  statusChangedNextTest?: string;
+  /** The change lists, JSON-encoded. */
+  jsonWad?: string;
+}
+
+/** Body posted back to /rest/BatchTestReassignment. */
+type BatchTestReassignmentPayload = BatchTestReassignmentForm;
+
+/** A test of a sample type, from GET /rest/AllTestsForSampleTypeProvider. */
+interface SampleTypeTest {
+  id: string;
+  name: string;
+  isActive: string;
+}
+
+interface SampleTypeTestsResponse {
+  tests?: SampleTypeTest[];
+}
+
+/** Tests offered for the chosen sample type; `{}` until they are loaded. */
+interface SampleTypeTestsState {
+  tests?: SampleTypeTest[];
+}
+
+/** One pending analysis, from GET /rest/getPendingAnalysisForTestProvider. */
+interface PendingAnalysis {
+  id: string;
+  labNo: string;
+}
+
+type PendingSection =
+  | "notStarted"
+  | "technicianRejection"
+  | "biologistRejection"
+  | "notValidated";
+
+/** Pending analyses of the chosen test, grouped by status; `{}` until loaded. */
+type PendingAnalyses = Partial<Record<PendingSection, PendingAnalysis[]>>;
+
+/** The four lists of lab numbers the page lets the user tick. */
+type SectionKey = "notStarted" | "techReject" | "bioReject" | "notValidated";
+
+type ChangeKey =
+  | "changeNotStarted"
+  | "changeTechReject"
+  | "changeBioReject"
+  | "changeNotValidated";
+
+type NoChangeKey =
+  | "noChangeNotStarted"
+  | "noChangeTechReject"
+  | "noChangeBioReject"
+  | "noChangeNotValidated";
+
+/** The `jsonWad` object the page builds and sends JSON-encoded. */
+interface JsonWad {
+  current: string;
+  sampleType: string;
+  changeNotStarted: string[];
+  changeTechReject: string[];
+  changeBioReject: string[];
+  changeNotValidated: string[];
+  noChangeNotStarted: string[];
+  noChangeTechReject: string[];
+  noChangeBioReject: string[];
+  noChangeNotValidated: string[];
+  /** Ids of the replacement tests; absent until a replacement is chosen. */
+  replace?: string[];
+}
+
+/** A replacement test shown as a tag. */
+interface ReplacementTest {
+  id: string;
+  name: string | undefined;
+}
+
+const pendingSectionOf: Record<SectionKey, PendingSection> = {
+  notStarted: "notStarted",
+  techReject: "technicianRejection",
+  bioReject: "biologistRejection",
+  notValidated: "notValidated",
+};
+
+const changeKeyOf: Record<SectionKey, ChangeKey> = {
+  notStarted: "changeNotStarted",
+  techReject: "changeTechReject",
+  bioReject: "changeBioReject",
+  notValidated: "changeNotValidated",
+};
+
+const noChangeKeyOf: Record<SectionKey, NoChangeKey> = {
+  notStarted: "noChangeNotStarted",
+  techReject: "noChangeTechReject",
+  bioReject: "noChangeBioReject",
+  notValidated: "noChangeNotValidated",
+};
+
+const breadcrumbs: BreadcrumbEntry[] = [
   { label: "home.label", link: "/" },
   { label: "breadcrums.admin.managment", link: "/MasterListsPage" },
   {
@@ -33,7 +151,7 @@ const breadcrumbs = [
 
 function BatchTestReassignmentAndCancelation() {
   const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+    useContext(NotificationContext) as NotificationContextValue;
 
   const componentMounted = useRef(false);
   const intl = useIntl();
@@ -75,22 +193,30 @@ function BatchTestReassignmentAndCancelation() {
   const [isLoading, setIsLoading] = useState(true);
   const [currentTest, setCurrentTest] = useState(true);
   const [replaceWith, setReplaceWith] = useState(true);
-  const [batchTestGet, setBatchTestGet] = useState(null);
-  const [batchTestPost, setBatchTestPost] = useState(null);
-  const [sampleTypeListShow, setSampleTypeListShow] = useState([]);
-  const [sampleTypeToGetId, setSampleTypeToGetId] = useState(null);
-  const [sampleTypeToGetIdData, setSampleTypeToGetIdData] = useState({});
-  const [sampleTypeToGetIdDataTag, setSampleTypeToGetIdDataTag] = useState({});
+  const [batchTestGet, setBatchTestGet] =
+    useState<BatchTestReassignmentForm | null>(null);
+  const [batchTestPost, setBatchTestPost] =
+    useState<BatchTestReassignmentPayload | null>(null);
+  const [sampleTypeListShow, setSampleTypeListShow] = useState<IdValuePair[]>(
+    [],
+  );
+  const [sampleTypeToGetId, setSampleTypeToGetId] = useState<string | null>(
+    null,
+  );
+  const [sampleTypeToGetIdData, setSampleTypeToGetIdData] =
+    useState<SampleTypeTestsState>({});
+  const [sampleTypeToGetIdDataTag, setSampleTypeToGetIdDataTag] =
+    useState<SampleTypeTestsState>({});
   const [sampleTypeTestIdToGetIdPending, setSampleTestTypeToGetPending] =
-    useState(null);
+    useState<string | null>(null);
   const [
     sampleTypeTestIdToGetIdPendingData,
     setSampleTypeTestIdToGetIdPendingData,
-  ] = useState({});
-  const [sampleTestTypeToGetTagList, setSampleTestTypeToGetTagList] = useState(
-    [],
-  );
-  const [jsonWad, setJsonWad] = useState({
+  ] = useState<PendingAnalyses>({});
+  const [sampleTestTypeToGetTagList, setSampleTestTypeToGetTagList] = useState<
+    ReplacementTest[]
+  >([]);
+  const [jsonWad, setJsonWad] = useState<JsonWad>({
     current: "",
     sampleType: "",
     changeNotStarted: [],
@@ -124,7 +250,9 @@ function BatchTestReassignmentAndCancelation() {
     };
   }, []);
 
-  const handleBatchTestReassignment = (res) => {
+  const handleBatchTestReassignment = (
+    res: BatchTestReassignmentForm | undefined,
+  ) => {
     if (!res) {
       setIsLoading(true);
     } else {
@@ -136,7 +264,9 @@ function BatchTestReassignmentAndCancelation() {
     if (!sampleTypeToGetId) {
       return;
     }
-    const handleBatchTestReassignmentSampleTypeHandle = (res) => {
+    const handleBatchTestReassignmentSampleTypeHandle = (
+      res: SampleTypeTestsResponse | undefined,
+    ) => {
       if (!res) {
         setIsLoading(true);
       } else {
@@ -161,7 +291,9 @@ function BatchTestReassignmentAndCancelation() {
     if (!sampleTypeTestIdToGetIdPending) {
       return;
     }
-    const handleBatchTestReassignmentSampleTypeTestHandle = (res) => {
+    const handleBatchTestReassignmentSampleTypeTestHandle = (
+      res: PendingAnalyses | undefined,
+    ) => {
       if (!res) {
         setIsLoading(true);
       } else {
@@ -228,13 +360,13 @@ function BatchTestReassignmentAndCancelation() {
     postToOpenElisServerJsonResponse(
       `/rest/BatchTestReassignment`,
       JSON.stringify(batchTestPost),
-      (res) => {
+      (res: ApiMessagePayload | undefined) => {
         sampleTypeListPostCallback(res);
       },
     );
   }
 
-  function sampleTypeListPostCallback(res) {
+  function sampleTypeListPostCallback(res: ApiMessagePayload | undefined) {
     if (res && !res.error) {
       setIsLoading(false);
       addNotification({
@@ -259,53 +391,40 @@ function BatchTestReassignmentAndCancelation() {
       setNotificationVisible(true);
     }
   }
-  const capitalizeFirstLetter = (string) => {
-    return string.charAt(0).toUpperCase() + string.slice(1);
-  };
-
-  const handleSelectAll = (sectionKey) => {
-    const sectionMap = {
-      bioReject: "biologistRejection",
-      techReject: "technicianRejection",
-    };
-
-    const fullSectionKey = sectionMap[sectionKey] || sectionKey;
-    const allIds = sampleTypeTestIdToGetIdPendingData[fullSectionKey].map(
-      (item) => item.id,
-    );
+  const handleSelectAll = (sectionKey: SectionKey) => {
+    const allIds = sampleTypeTestIdToGetIdPendingData[
+      pendingSectionOf[sectionKey]
+    ]!.map((item) => item.id);
     const isAllChecked =
-      jsonWad[`change${capitalizeFirstLetter(sectionKey)}`].length ===
-      allIds.length;
+      jsonWad[changeKeyOf[sectionKey]].length === allIds.length;
 
     if (isAllChecked) {
       setJsonWad((prevJsonWad) => ({
         ...prevJsonWad,
-        [`noChange${capitalizeFirstLetter(sectionKey)}`]: allIds,
-        [`change${capitalizeFirstLetter(sectionKey)}`]: [],
+        [noChangeKeyOf[sectionKey]]: allIds,
+        [changeKeyOf[sectionKey]]: [],
       }));
     } else {
       setJsonWad((prevJsonWad) => ({
         ...prevJsonWad,
-        [`change${capitalizeFirstLetter(sectionKey)}`]: allIds,
-        [`noChange${capitalizeFirstLetter(sectionKey)}`]: [],
+        [changeKeyOf[sectionKey]]: allIds,
+        [noChangeKeyOf[sectionKey]]: [],
       }));
     }
     setSaveButton(false);
   };
 
-  const handleCheckboxChange = (id, sectionKey) => {
+  const handleCheckboxChange = (id: string, sectionKey: SectionKey) => {
     setJsonWad((prevJsonWad) => {
-      let updatedArray =
-        prevJsonWad[`change${capitalizeFirstLetter(sectionKey)}`].slice();
+      const updatedArray = prevJsonWad[changeKeyOf[sectionKey]].slice();
       const index = updatedArray.indexOf(id);
       if (index === -1) {
         updatedArray.push(id);
       } else {
         updatedArray.splice(index, 1);
       }
-      let isChecked = updatedArray.includes(id);
-      let noChangeArray =
-        prevJsonWad[`noChange${capitalizeFirstLetter(sectionKey)}`];
+      const isChecked = updatedArray.includes(id);
+      const noChangeArray = prevJsonWad[noChangeKeyOf[sectionKey]];
       const noChangeIndex = noChangeArray.indexOf(id);
 
       if (isChecked && noChangeIndex !== -1) {
@@ -316,13 +435,13 @@ function BatchTestReassignmentAndCancelation() {
 
       return {
         ...prevJsonWad,
-        [`change${capitalizeFirstLetter(sectionKey)}`]: updatedArray,
-        [`noChange${capitalizeFirstLetter(sectionKey)}`]: noChangeArray,
+        [changeKeyOf[sectionKey]]: updatedArray,
+        [noChangeKeyOf[sectionKey]]: noChangeArray,
       };
     });
   };
 
-  function handleSampleTypeListSelectId(sampleTypeId) {
+  function handleSampleTypeListSelectId(sampleTypeId: string) {
     setSampleTypeToGetId(sampleTypeId || null);
     setSampleTypeToGetIdData({});
     setSampleTypeToGetIdDataTag({});
@@ -330,29 +449,32 @@ function BatchTestReassignmentAndCancelation() {
     setSampleTestTypeToGetTagList([]);
     setJsonWad((prevJsonWad) => ({ ...prevJsonWad, replace: [] }));
     setBatchTestPost((prevUserDataPost) => ({
-      ...prevUserDataPost,
+      ...(prevUserDataPost ?? {}),
       statusChangedSampleType: sampleTypeId,
     }));
   }
 
-  function handleSampleTypeListSelectIdTest(testId) {
+  function handleSampleTypeListSelectIdTest(testId: string) {
     setSaveButton(!testId);
     setSampleTestTypeToGetPending(testId || null);
     if (!testId) {
       setSampleTypeTestIdToGetIdPendingData({});
     }
     setBatchTestPost((prevUserDataPost) => ({
-      ...prevUserDataPost,
+      ...(prevUserDataPost ?? {}),
       statusChangedCurrentTest: testId,
     }));
   }
 
-  const testOptions = (tests, includeInactive) =>
+  const testOptions = (
+    tests: SampleTypeTest[] | undefined,
+    includeInactive?: boolean,
+  ) =>
     (tests || [])
       .filter((test) => includeInactive || test.isActive === "Y")
       .map((test) => ({ id: test.id, value: test.name }));
 
-  const handleSampleTypeListSelectIdTestTag = (selectedTestId) => {
+  const handleSampleTypeListSelectIdTestTag = (selectedTestId: string) => {
     if (!selectedTestId) {
       return;
     }
@@ -386,7 +508,7 @@ function BatchTestReassignmentAndCancelation() {
     }));
   };
 
-  function handleRemoveSampleTypeListSelectIdTestTag(indexToRemove) {
+  function handleRemoveSampleTypeListSelectIdTestTag(indexToRemove: number) {
     setSampleTestTypeToGetTagList((prevTags) => {
       const updatedTags = prevTags.filter(
         (_, index) => index !== indexToRemove,
@@ -751,7 +873,7 @@ function BatchTestReassignmentAndCancelation() {
                 onClick={() => {
                   setChangesToShow(true);
                   setBatchTestPost((prevBatchTestPost) => ({
-                    ...prevBatchTestPost,
+                    ...(prevBatchTestPost ?? {}),
                     jsonWad: JSON.stringify(jsonWad),
                   }));
                 }}
@@ -806,7 +928,7 @@ function BatchTestReassignmentAndCancelation() {
                   <FormattedMessage id="label.analysisNotStarted" />
                   {jsonWad.changeNotStarted.map((id) => {
                     const item =
-                      sampleTypeTestIdToGetIdPendingData.notStarted.find(
+                      sampleTypeTestIdToGetIdPendingData.notStarted!.find(
                         (data) => data.id === id,
                       );
                     return (
@@ -825,7 +947,7 @@ function BatchTestReassignmentAndCancelation() {
                   <FormattedMessage id="label.rejectedByTechnician" />
                   {jsonWad.changeTechReject.map((id) => {
                     const item =
-                      sampleTypeTestIdToGetIdPendingData.technicianRejection.find(
+                      sampleTypeTestIdToGetIdPendingData.technicianRejection!.find(
                         (data) => data.id === id,
                       );
                     return (
@@ -844,7 +966,7 @@ function BatchTestReassignmentAndCancelation() {
                   <FormattedMessage id="label.rejectedByBiologist" />
                   {jsonWad.changeBioReject.map((id) => {
                     const item =
-                      sampleTypeTestIdToGetIdPendingData.biologistRejection.find(
+                      sampleTypeTestIdToGetIdPendingData.biologistRejection!.find(
                         (data) => data.id === id,
                       );
                     return (
@@ -863,7 +985,7 @@ function BatchTestReassignmentAndCancelation() {
                   <FormattedMessage id="label.notValidated" />
                   {jsonWad.changeNotValidated.map((id) => {
                     const item =
-                      sampleTypeTestIdToGetIdPendingData.notValidated.find(
+                      sampleTypeTestIdToGetIdPendingData.notValidated!.find(
                         (data) => data.id === id,
                       );
                     return (
@@ -891,7 +1013,7 @@ function BatchTestReassignmentAndCancelation() {
                   <FormattedMessage id="label.analysisNotStarted" />
                   {jsonWad.noChangeNotStarted.map((id) => {
                     const item =
-                      sampleTypeTestIdToGetIdPendingData.notStarted.find(
+                      sampleTypeTestIdToGetIdPendingData.notStarted!.find(
                         (data) => data.id === id,
                       );
                     return (
@@ -910,7 +1032,7 @@ function BatchTestReassignmentAndCancelation() {
                   <FormattedMessage id="label.rejectedByTechnician" />
                   {jsonWad.noChangeTechReject.map((id) => {
                     const item =
-                      sampleTypeTestIdToGetIdPendingData.technicianRejection.find(
+                      sampleTypeTestIdToGetIdPendingData.technicianRejection!.find(
                         (data) => data.id === id,
                       );
                     return (
@@ -929,7 +1051,7 @@ function BatchTestReassignmentAndCancelation() {
                   <FormattedMessage id="label.rejectedByBiologist" />
                   {jsonWad.noChangeBioReject.map((id) => {
                     const item =
-                      sampleTypeTestIdToGetIdPendingData.biologistRejection.find(
+                      sampleTypeTestIdToGetIdPendingData.biologistRejection!.find(
                         (data) => data.id === id,
                       );
                     return (
@@ -948,7 +1070,7 @@ function BatchTestReassignmentAndCancelation() {
                   <FormattedMessage id="label.notValidated" />
                   {jsonWad.noChangeNotValidated.map((id) => {
                     const item =
-                      sampleTypeTestIdToGetIdPendingData.notValidated.find(
+                      sampleTypeTestIdToGetIdPendingData.notValidated!.find(
                         (data) => data.id === id,
                       );
                     return (
@@ -970,7 +1092,7 @@ function BatchTestReassignmentAndCancelation() {
                     disabled={saveButton}
                     onClick={() => {
                       setBatchTestPost((prevBatchTestPost) => ({
-                        ...prevBatchTestPost,
+                        ...(prevBatchTestPost ?? {}),
                         jsonWad: JSON.stringify(jsonWad),
                       }));
                       batchTestReassignmentPostCall();

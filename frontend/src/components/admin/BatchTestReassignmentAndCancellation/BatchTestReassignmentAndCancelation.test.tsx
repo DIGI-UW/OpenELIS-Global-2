@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
-import { vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../languages/en.json";
 import BatchTestReassignmentAndCancelation from "./BatchTestReassignmentAndCancelation";
 
@@ -20,11 +20,11 @@ vi.mock("../../utils/Utils", () => ({
 }));
 
 // vi.mock is hoisted so we can't use React.createContext inside the factory directly
-vi.mock("../../layout/Layout", async () => {
+vi.mock("../../layout/contexts", async () => {
   const { createContext } = await import("react");
   return {
     NotificationContext: createContext({
-      addNotification: (notification) => api.notify(notification),
+      addNotification: (notification: unknown) => api.notify(notification),
       notificationVisible: false,
       setNotificationVisible: () => {},
     }),
@@ -72,18 +72,21 @@ const currentTestBox = () =>
 const replaceWithBox = () =>
   screen.getByRole("combobox", { name: "Replace with" });
 
-const listedIn = async (box) => {
+const listedIn = async (box: HTMLElement) => {
   await userEvent.click(box);
-  const names = within(
-    document.getElementById(box.getAttribute("aria-controls")),
-  )
+  const listId = box.getAttribute("aria-controls");
+  const list = listId === null ? null : document.getElementById(listId);
+  if (list === null) {
+    throw new Error("The combobox has no option list open");
+  }
+  const names = within(list)
     .queryAllByRole("option")
     .map((option) => option.textContent);
   await userEvent.keyboard("{Escape}");
   return names;
 };
 
-const choose = async (box, typed, option) => {
+const choose = async (box: HTMLElement, typed: string, option: string) => {
   await userEvent.type(box, typed);
   await userEvent.click(screen.getByRole("option", { name: option }));
 };
@@ -93,7 +96,7 @@ const chooseSerum = async () => {
   await choose(sampleTypeBox(), "ser", "Serum");
 };
 
-const currentTestOffers = async (name) => {
+const currentTestOffers = async (name: string) => {
   await waitFor(() => expect(currentTestBox()).toBeInTheDocument());
   return (await listedIn(currentTestBox())).includes(name);
 };
