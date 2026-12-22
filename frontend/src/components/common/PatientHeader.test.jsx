@@ -9,8 +9,12 @@ import PatientHeader from "./PatientHeader";
 // The avatar fetches the patient's photo from the server. Nothing here is
 // about photos, so it is the one thing stubbed; every other child renders for
 // real.
+const avatarSpy = vi.fn(({ patientName }) => (
+  <div data-testid="avatar">{patientName}</div>
+));
+
 vi.mock("../patient/photoManagement/photoAvatar/AyncAvatar", () => ({
-  default: ({ patientName }) => <div data-testid="avatar">{patientName}</div>,
+  default: (props) => avatarSpy(props),
 }));
 
 const renderHeader = (props) =>
@@ -175,6 +179,39 @@ describe("PatientHeader", () => {
     renderHeader({ patientName: "" });
 
     expect(screen.getByTestId("avatar")).toHaveTextContent("Lovelace Ada");
+  });
+
+  it("skips re-rendering when props are unchanged due to React.memo", () => {
+    avatarSpy.mockClear();
+    const baseProps = {
+      id: "42",
+      firstName: "Ada",
+      lastName: "Lovelace",
+      gender: "F",
+      dob: "12/10/1815",
+    };
+
+    const { rerender } = render(
+      <IntlProvider locale="en" messages={messages}>
+        <PatientHeader {...baseProps} />
+      </IntlProvider>,
+    );
+    expect(avatarSpy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <PatientHeader {...baseProps} />
+      </IntlProvider>,
+    );
+    expect(avatarSpy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <PatientHeader {...baseProps} firstName="Grace" />
+      </IntlProvider>,
+    );
+    expect(avatarSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("avatar")).toHaveTextContent("Lovelace Grace");
   });
 });
 

@@ -137,9 +137,7 @@ const RoutedResultsViewer: React.FC<ResultsViewerProps> = () => {
             subjectNumber={patient.subjectNumber}
             nationalId={patient.nationalId}
             className="patient-header2"
-          >
-            {" "}
-          </PatientHeader>
+          />
         </Column>
       </Grid>
 
