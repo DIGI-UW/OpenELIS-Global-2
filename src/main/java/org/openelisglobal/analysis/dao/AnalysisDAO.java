@@ -156,7 +156,7 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
 
     List<Analysis> getAnalysesForStatusIdExcludingQc(String statusId) throws LIMSRuntimeException;
 
-    List<Analysis> getCollectedAnalysesForStatusIdExcludingQc(String statusId) throws LIMSRuntimeException;
+    List<Analysis> getCollectedAnalysesForStatusIdsExcludingQc(List<String> statusIds) throws LIMSRuntimeException;
 
     List<Analysis> getAnalysisStartedOnExcludedByStatusId(Date collectionDate, Set<String> statusIds)
             throws LIMSRuntimeException;

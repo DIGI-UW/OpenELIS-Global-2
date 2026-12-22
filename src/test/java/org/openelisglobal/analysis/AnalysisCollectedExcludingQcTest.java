@@ -15,7 +15,7 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * Integration tests for {@code getCollectedAnalysesForStatusIdExcludingQc} and
+ * Integration tests for {@code getCollectedAnalysesForStatusIdsExcludingQc} and
  * its count counterpart, which back the "In Progress / Awaiting Result Entry"
  * dashboard tile (PatientDashBoardProvider, ORDERS_IN_PROGRESS).
  *
@@ -61,7 +61,8 @@ public class AnalysisCollectedExcludingQcTest extends BaseWebContextSensitiveTes
         // Same query used by the tile: both client analyses, QC one dropped. The
         // uncollected specimen must survive — dropping it emptied the tile for any
         // deployment that does not record collection dates.
-        List<Analysis> inProgress = analysisService.getCollectedAnalysesForStatusIdExcludingQc(STATUS_NOT_STARTED);
+        List<Analysis> inProgress = analysisService
+                .getCollectedAnalysesForStatusIdsExcludingQc(List.of(STATUS_NOT_STARTED));
         assertNotNull(inProgress);
         assertEquals("must keep both client analyses regardless of collection date", 2, inProgress.size());
         List<String> ids = inProgress.stream().map(Analysis::getId).sorted().collect(Collectors.toList());
