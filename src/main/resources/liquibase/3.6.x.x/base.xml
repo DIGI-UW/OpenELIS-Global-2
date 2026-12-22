@@ -126,4 +126,6 @@
   <include relativeToChangelogFile="true" file="069-microbiology-ast-agent-not-tested.xml"/>
   <!-- #5312: add B-tree indices on fhir_uuid for high-volume clinical tables -->
   <include relativeToChangelogFile="true" file="064-add-fhir-uuid-indexes.xml"/>
+  <!-- User search is part of User Management, which account administrators hold -->
+  <include relativeToChangelogFile="true" file="070-user-search-follows-user-management.xml"/>
 </databaseChangeLog>

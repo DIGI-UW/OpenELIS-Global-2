@@ -11,6 +11,8 @@ import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.openelisglobal.userrole.valueholder.UserRole;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,10 +29,16 @@ public class UnifiedSystemUserServiceImpl implements UnifiedSystemUserService {
     @Autowired
     private RoleService roleService;
 
-    /** Apply the same existing-account boundary to saves and deactivations. */
+    @Override
+    public boolean callerIsGlobalAdministrator() {
+        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+        return caller != null && caller.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+    }
+
     @Override
     @Transactional(readOnly = true)
-    public boolean canManageAccount(String callerId, String systemUserId, Integer loginUserId) {
+    public boolean canManageAccount(String systemUserId, Integer loginUserId) {
         Role administrator = roleService.getRoleByName(Constants.ROLE_GLOBAL_ADMIN);
         if (administrator == null) {
             administrator = roleService.getRoleByName("Admin");
@@ -47,7 +55,7 @@ public class UnifiedSystemUserServiceImpl implements UnifiedSystemUserService {
             return false;
         }
         String roleId = administrator.getId();
-        if (userRoleService.getRoleIdsForUser(callerId).contains(roleId)) {
+        if (callerIsGlobalAdministrator()) {
             return true;
         }
         if (login != null && ("Y".equals(login.getIsAdmin()) || "admin".equals(login.getLoginName()))) {

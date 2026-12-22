@@ -38,6 +38,7 @@ import {
   SideNavMenu,
   SideNavMenuItem,
 } from "@carbon/react";
+import useAccountsOnly from "./useAccountsOnly";
 import { V1_SECTIONS } from "./testCatalog/sectionConfig";
 import { SAMPLE_TYPE_SECTIONS } from "./sampleTypeManagement/sectionConfig";
 import { PANEL_SECTIONS } from "./testCatalog/panelSectionConfig";
@@ -62,6 +63,7 @@ const normalizePath = (path) => {
 
 export default function AdminSideNav({ isTrainingInstallation = false }) {
   const intl = useIntl();
+  const accountsOnly = useAccountsOnly();
   /**
    * The caption above the sections list. Greyed sections without one leave a
    * reader no way to know what to do next.
@@ -303,15 +305,37 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
       /\/TestCatalogList(\/|$)/.test(location.pathname) && onPanelsList,
     );
 
+  const backToMainMenu = (
+    <SideNavLink
+      data-testid="admin-back-to-main-nav"
+      renderIcon={ArrowLeft}
+      {...navProps("/Dashboard")}
+    >
+      <FormattedMessage id="sidenav.label.admin.backToMainMenu" />
+    </SideNavLink>
+  );
+  const userManagement = (
+    <SideNavLink
+      data-cy="userMgmnt"
+      renderIcon={User}
+      {...navProps(`${path}/userManagement`)}
+    >
+      <FormattedMessage id="unifiedSystemUser.browser.title" />
+    </SideNavLink>
+  );
+
+  if (accountsOnly) {
+    return (
+      <SideNavItems className="adminSideNav">
+        {backToMainMenu}
+        {userManagement}
+      </SideNavItems>
+    );
+  }
+
   return (
     <SideNavItems className="adminSideNav">
-      <SideNavLink
-        data-testid="admin-back-to-main-nav"
-        renderIcon={ArrowLeft}
-        {...navProps("/Dashboard")}
-      >
-        <FormattedMessage id="sidenav.label.admin.backToMainMenu" />
-      </SideNavLink>
+      {backToMainMenu}
       <SideNavMenu
         data-cy="reflexTestsConfig"
         renderIcon={Microscope}
@@ -734,13 +758,7 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
       >
         <FormattedMessage id="resultreporting.browse.title" />
       </SideNavLink>
-      <SideNavLink
-        data-cy="userMgmnt"
-        renderIcon={User}
-        {...navProps(`${path}/userManagement`)}
-      >
-        <FormattedMessage id="unifiedSystemUser.browser.title" />
-      </SideNavLink>
+      {userManagement}
       <SideNavLink
         data-cy="batchTestReassignment"
         renderIcon={BatchJob}

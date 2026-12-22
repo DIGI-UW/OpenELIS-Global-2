@@ -45,7 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/rest")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'ADMIN', 'USER_ACCOUNT_ADMIN')")
 public class UnifiedSystemUserMenuRestController extends BaseMenuController<UnifiedSystemUser> {
 
     // private static final String FWD_SUCCESS = "success";
@@ -279,7 +279,7 @@ public class UnifiedSystemUserMenuRestController extends BaseMenuController<Unif
             String systemUserId = UnifiedSystemUser.getSystemUserIDFromCombinedID(selectedIDs.get(i));
             Integer loginUserId = UnifiedSystemUser.getLoginUserIDFromCombinedID(selectedIDs.get(i));
 
-            if (!unifiedSystemUserService.canManageAccount(sysUserId, systemUserId, loginUserId)) {
+            if (!unifiedSystemUserService.canManageAccount(systemUserId, loginUserId)) {
                 return ResponseEntity.status(403).body(findLocalForward(FWD_FAIL_DELETE));
             }
 

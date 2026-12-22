@@ -103,6 +103,17 @@ public class UnifiedSystemUserSaveRefusalTest extends BaseWebContextSensitiveTes
                 .queryForObject("SELECT count(*) FROM clinlims.login_user WHERE login_name = ?", Integer.class, login));
     }
 
+    @Test
+    public void aLastNameLongerThanItsColumnIsRefusedWith400NamingTheLimit() throws Exception {
+        mockMvc.perform(post("/rest/UnifiedSystemUser").session(session).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(newUser("jlong", "Jane", "R".repeat(31)))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorKey").value("errors.maxlength"))
+                .andExpect(jsonPath("$.error").value(CoreMatchers.containsString("30")));
+
+        assertEquals(Integer.valueOf(0), jdbcTemplate
+                .queryForObject("SELECT count(*) FROM clinlims.login_user WHERE login_name = 'jlong'", Integer.class));
+    }
+
     /**
      * OGC-1593: a login holding a character outside the site's userNameCharset went
      * on to the insert, failed there and answered a bare 500 with nothing saved.

@@ -3,6 +3,7 @@ package org.openelisglobal.systemuser.controller.rest;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -10,16 +11,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.login.service.LoginUserService;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.security.login.CustomUserDetailsService;
+import org.openelisglobal.testsupport.SliceSecurityConfig;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -27,7 +36,10 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 
 /**
  * A User Account Administrator administers accounts but may neither grant the
@@ -35,7 +47,8 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
  * admin login (SCAN-020, SCAN-021). Fixture
  * {@code testdata/unified-system-user-privilege.xml}: jdoe (3-6) is a User
  * Account Administrator, asmith (4-7) and admin (1-1) are Global
- * Administrators, bwhite (5-8) holds no global role.
+ * Administrators, bwhite (5-8) holds no global role. Every session carries the
+ * authorities a real sign-in of that user gets.
  */
 public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensitiveTest {
 
@@ -48,6 +61,8 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
     private UserRoleService userRoleService;
     @Autowired
     private LoginUserService loginService;
+    private CustomUserDetailsService userDetailsService;
+    private AnnotationConfigWebApplicationContext securityContext;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockHttpSession userAccountAdmin;
@@ -56,9 +71,42 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
     @Before
     public void setUp() throws Exception {
         super.setUp();
+        userDetailsService = applicationContext.getAutowireCapableBeanFactory()
+                .createBean(CustomUserDetailsService.class);
         executeDataSetWithStateManagement("testdata/unified-system-user-privilege.xml");
+        // The shared context leaves security out and runs every request as an
+        // administrator, so the controllers get their interceptors from a child.
+        securityContext = new AnnotationConfigWebApplicationContext();
+        securityContext.setParent(webApplicationContext);
+        securityContext.setServletContext(webApplicationContext.getServletContext());
+        securityContext.register(SliceSecurityConfig.class, Controllers.class);
+        securityContext.refresh();
+        mockMvc = MockMvcBuilders.webAppContextSetup(securityContext).apply(springSecurity()).build();
+        // Spring Security's test support prefers this thread's user to the session's.
+        TestSecurityContextHolder.clearContext();
         userAccountAdmin = sessionFor("jdoe", 3);
         globalAdmin = sessionFor("asmith", 4);
+    }
+
+    @After
+    public void closeSecurityContext() {
+        if (securityContext != null) {
+            securityContext.close();
+        }
+    }
+
+    static class Controllers {
+        @Bean
+        UnifiedSystemUserRestController accountController(ApplicationContext context) {
+            return context.getParent().getAutowireCapableBeanFactory()
+                    .createBean(UnifiedSystemUserRestController.class);
+        }
+
+        @Bean
+        UnifiedSystemUserMenuRestController accountMenuController(ApplicationContext context) {
+            return context.getParent().getAutowireCapableBeanFactory()
+                    .createBean(UnifiedSystemUserMenuRestController.class);
+        }
     }
 
     @Test
@@ -121,8 +169,7 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
             validator.setApplicationContext(webApplicationContext);
             validator.afterPropertiesSet();
             var controller = webApplicationContext.getBean(UnifiedSystemUserRestController.class);
-            var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
-                    .setValidator(validator).build();
+            var mvc = MockMvcBuilders.standaloneSetup(controller).setValidator(validator).build();
             mvc.perform(post("/rest/UnifiedSystemUser").session(userAccountAdmin)
                     .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(form)))
                     .andExpect(status().isBadRequest());
@@ -190,6 +237,58 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
 
         assertTrue(userRoleService.getRoleIdsForUser(BWHITE).contains(USER_ACCOUNT_ADMINISTRATOR));
         assertEquals(IActionConstants.YES, loginService.get(8).getAccountLocked());
+    }
+
+    @Test
+    public void userAccountAdministrator_listsAndCreatesOrdinaryAccounts() throws Exception {
+        mockMvc.perform(get("/rest/SearchUnifiedSystemUserMenu").param("search", IActionConstants.NO)
+                .param("startingRecNo", "1").session(userAccountAdmin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.menuList[?(@.loginName == 'bwhite')]").exists());
+
+        Map<String, Object> form = readForm(userAccountAdmin, "0");
+        String password = "Boundary1!pass";
+        form.putAll(Map.of("userLoginName", "newtech", "userFirstName", "New", "userLastName", "Tech", "userPassword",
+                password, "confirmPassword", password, "timeout", "30", "allowCopyUserRoles", IActionConstants.NO));
+        save(userAccountAdmin, form).andExpect(status().isOk());
+
+        assertTrue(loginService.getValidatedLogin("newtech", password).isPresent());
+    }
+
+    @Test
+    public void userWithoutAnAdministratorRole_isRefusedEveryAccountRoute() throws Exception {
+        MockHttpSession ordinary = sessionFor("bwhite", 5);
+        mockMvc.perform(get("/rest/SearchUnifiedSystemUserMenu").session(ordinary)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/rest/UnifiedSystemUser").param("ID", BWHITE_FORM).session(ordinary))
+                .andExpect(status().isForbidden());
+        save(ordinary, readForm(globalAdmin, BWHITE_FORM)).andExpect(status().isForbidden());
+        deactivate(ordinary, List.of("3-6")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void builtInAdminWithoutARoleRow_isStillAGlobalAdministrator() throws Exception {
+        jdbcTemplate.update("DELETE FROM clinlims.system_user_role WHERE system_user_id = 1");
+        assertEquals(List.of(), userRoleService.getRoleIdsForUser("1"));
+
+        assertMayEditGlobalAdministrator(sessionFor("admin", 1));
+    }
+
+    @Test
+    public void globalAdministratorGrantedBySingleSignOn_isStillAGlobalAdministrator() throws Exception {
+        Set<String> authorities = new LinkedHashSet<>();
+        CustomUserDetailsService.addAuthoritiesForRole(Constants.ROLE_GLOBAL_ADMIN, authorities);
+        UserDetails signedOn = User.withUsername("bwhite").password("N/A")
+                .authorities(authorities.toArray(new String[0])).build();
+        assertEquals(List.of(), userRoleService.getRoleIdsForUser(BWHITE));
+
+        assertMayEditGlobalAdministrator(sessionFor(signedOn, 5));
+    }
+
+    private void assertMayEditGlobalAdministrator(MockHttpSession caller) throws Exception {
+        Map<String, Object> form = readForm(caller, "4-7");
+        form.put("userFirstName", "Alicia");
+        save(caller, form).andExpect(status().isOk());
+        assertEquals("Alicia", readForm(globalAdmin, "4-7").get("userFirstName"));
+        assertTrue(userRoleService.getRoleIdsForUser("4").contains(GLOBAL_ADMINISTRATOR));
     }
 
     @Test
@@ -267,7 +366,10 @@ public class UnifiedSystemUserPrivilegeBoundaryTest extends BaseWebContextSensit
     }
 
     private MockHttpSession sessionFor(String loginName, int systemUserId) {
-        UserDetails userDetails = User.withUsername(loginName).password("N/A").authorities("ROLE_ADMIN").build();
+        return sessionFor(userDetailsService.loadUserByUsername(loginName), systemUserId);
+    }
+
+    private MockHttpSession sessionFor(UserDetails userDetails, int systemUserId) {
         SecurityContext securityContext = new SecurityContextImpl();
         securityContext.setAuthentication(
                 new UsernamePasswordAuthenticationToken(userDetails, "N/A", userDetails.getAuthorities()));
