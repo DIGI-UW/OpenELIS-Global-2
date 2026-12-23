@@ -200,4 +200,95 @@ describe("HelpMenu", () => {
       expect(toggle).not.toHaveBeenCalled();
     });
   });
+
+  test("renders help actions inside the shared SlideOver panel when open and unmounts it when closed", () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/properties") {
+        callback({
+          "org.openelisglobal.help.manual.url": "https://example.com/manual",
+        });
+      }
+    });
+
+    const handlePanelToggle = vi.fn();
+    const { rerender } = renderWithIntl(
+      <HelpMenu helpOpen={false} handlePanelToggle={handlePanelToggle} />,
+    );
+
+    expect(document.querySelector(".slide-over-panel")).toBeNull();
+    expect(document.querySelector(".slide-over-title")).toBeNull();
+    expect(screen.queryByLabelText("Help Panel")).toBeNull();
+
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <HelpMenu helpOpen={true} handlePanelToggle={handlePanelToggle} />
+      </IntlProvider>,
+    );
+
+    expect(document.querySelector(".slide-over-panel")).toBeInTheDocument();
+    expect(document.querySelector(".cds--header-panel")).toBeNull();
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      messages["banner.menu.help"],
+    );
+    expect(screen.getByLabelText("Help Panel")).toBeVisible();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <HelpMenu helpOpen={false} handlePanelToggle={handlePanelToggle} />
+      </IntlProvider>,
+    );
+
+    expect(document.querySelector(".slide-over-panel")).toBeNull();
+    expect(document.body.style.overflow).not.toBe("hidden");
+  });
+
+  test("closes the help slide-over via close button, backdrop click, Escape key, and header toggle", () => {
+    getFromOpenElisServer.mockImplementation((_, callback) => callback({}));
+    const handlePanelToggle = vi.fn();
+
+    renderWithIntl(
+      <HelpMenu helpOpen={true} handlePanelToggle={handlePanelToggle} />,
+    );
+
+    fireEvent.click(document.getElementById("close-slide-over"));
+    expect(handlePanelToggle).toHaveBeenLastCalledWith("");
+
+    fireEvent.click(document.querySelector(".slide-over-backdrop"));
+    expect(handlePanelToggle).toHaveBeenLastCalledWith("");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(handlePanelToggle).toHaveBeenLastCalledWith("");
+
+    fireEvent.click(document.getElementById("user-Help"));
+    expect(handlePanelToggle).toHaveBeenLastCalledWith("");
+
+    expect(handlePanelToggle).toHaveBeenCalledTimes(4);
+  });
+
+  test("closes the help slide-over after opening a configured help URL", () => {
+    getFromOpenElisServer.mockImplementation((_, callback) =>
+      callback({
+        "org.openelisglobal.help.tutorials.url":
+          "https://example.org/tutorials",
+      }),
+    );
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const handlePanelToggle = vi.fn();
+
+    renderWithIntl(
+      <HelpMenu helpOpen={true} handlePanelToggle={handlePanelToggle} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: messages["banner.menu.help.about"] }),
+    );
+
+    expect(open).toHaveBeenCalledWith(
+      "https://example.org/tutorials",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(handlePanelToggle).toHaveBeenCalledWith("");
+  });
 });

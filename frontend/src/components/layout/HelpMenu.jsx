@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { useIntl } from "react-intl";
-import { HeaderGlobalAction, HeaderPanel } from "@carbon/react";
+import { HeaderGlobalAction } from "@carbon/react";
 import { Close, Help } from "@carbon/icons-react";
 import { getFromOpenElisServer } from "../utils/Utils";
+import SlideOver from "../notifications/SlideOver";
+import SlideOverHelp from "./SlideOverHelp";
 
 function webUrl(value) {
   if (typeof value !== "string" || !value.trim()) return "";
@@ -32,8 +34,6 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   });
   const [useInAppManual, setUseInAppManual] = useState(false);
   const [, setError] = useState(null);
-  const panelRef = useRef(null);
-  const buttonRef = useRef(null);
 
   // Fetch help URLs on mount
   useEffect(() => {
@@ -75,26 +75,19 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   }, [enabled]);
 
   useEffect(() => {
-    const handleClickOutside = (event) => {
-      const target = event.target;
-      if (!helpOpen) return;
+    if (!helpOpen) {
+      return;
+    }
 
-      const isClickInsidePanel = panelRef.current?.contains(target);
-      const isClickOnHelpButton = buttonRef.current?.contains(target);
-
-      const globalActionClicked =
-        document.getElementById("search-Icon")?.contains(target) ||
-        document.getElementById("notification-Icon")?.contains(target) ||
-        document.getElementById("user-Icon")?.contains(target);
-
-      if (!isClickInsidePanel && !isClickOnHelpButton && !globalActionClicked) {
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
         handlePanelToggle("");
       }
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
     };
   }, [helpOpen, handlePanelToggle]);
 
@@ -116,7 +109,6 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   return (
     <>
       <HeaderGlobalAction
-        ref={buttonRef}
         id="user-Help"
         aria-label={intl.formatMessage({ id: "header.icon.help" })}
         onClick={() => {
@@ -126,51 +118,21 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
       >
         {!helpOpen ? <Help size={20} /> : <Close size={20} />}
       </HeaderGlobalAction>
-      <HeaderPanel
-        ref={panelRef}
-        aria-label="Help Panel"
-        expanded={helpOpen}
-        style={{ background: "#295785", color: "white" }}
-      >
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {["manual", "tutorials", "release-notes"].map((type) => (
-            <li key={type}>
-              <button
-                style={{
-                  width: "100%",
-                  padding: "1rem 1.5rem",
-                  background: "transparent",
-                  border: "none",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "all 0.2s ease",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.75rem",
-                  color: "white",
-                }}
-                disabled={
-                  !(helpUrls[type] || (type === "manual" && useInAppManual))
-                }
-                onClick={() => openHelp(type)}
-                onMouseEnter={(e) =>
-                  (e.target.style.background = "rgba(255,255,255,0.15)")
-                }
-                onMouseLeave={(e) =>
-                  (e.target.style.background = "transparent")
-                }
-              >
-                <Help size={16} />
-                {type === "manual"
-                  ? intl.formatMessage({ id: "banner.menu.help.usermanual" })
-                  : type === "tutorials"
-                    ? intl.formatMessage({ id: "banner.menu.help.about" })
-                    : intl.formatMessage({ id: "banner.menu.help.contact" })}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </HeaderPanel>
+      {helpOpen && (
+        <SlideOver
+          open={helpOpen}
+          setOpen={(open) => handlePanelToggle(open ? "help" : "")}
+          slideFrom="right"
+          title={intl.formatMessage({ id: "banner.menu.help" })}
+          dialogClass="slide-over-help-panel"
+        >
+          <SlideOverHelp
+            helpUrls={helpUrls}
+            useInAppManual={useInAppManual}
+            onOpenHelp={openHelp}
+          />
+        </SlideOver>
+      )}
     </>
   );
 };

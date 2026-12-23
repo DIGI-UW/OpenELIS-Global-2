@@ -43,7 +43,16 @@ const SlideOver = ({
   };
 
   useEffect(() => {
-    document.body.style.overflow = open ? "hidden" : "auto";
+    if (!open) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
   }, [open]);
 
   return ReactDOM.createPortal(
@@ -81,6 +90,7 @@ const SlideOver = ({
             >
               <button
                 id="close-slide-over"
+                type="button"
                 className="close-button"
                 onClick={() => {
                   setOpen(false);
