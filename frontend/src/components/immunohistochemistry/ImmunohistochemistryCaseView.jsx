@@ -943,11 +943,6 @@ function ImmunohistochemistryCaseView() {
       e.assignedPathologist =
         userSessionDetails.lastName + " " + userSessionDetails.firstName;
     }
-    if (!e.assignedTechnicianId) {
-      e.assignedTechnicianId = userSessionDetails.userId;
-      e.assignedTechnician =
-        userSessionDetails.lastName + " " + userSessionDetails.firstName;
-    }
     setImmunohistochemistrySampleInfo(e);
     setLoading(false);
   };
@@ -1142,7 +1137,7 @@ function ImmunohistochemistryCaseView() {
               labelText={
                 <FormattedMessage id="label.button.select.technician" />
               }
-              value={immunohistochemistrySampleInfo.assignedTechnicianId}
+              value={immunohistochemistrySampleInfo.assignedTechnicianId ?? ""}
               onChange={(event) => {
                 setImmunohistochemistrySampleInfo({
                   ...immunohistochemistrySampleInfo,

@@ -237,7 +237,7 @@ const GrossingSection = ({
           labelText={intl.formatMessage({
             id: "label.button.select.technician",
           })}
-          value={caseInfo.assignedTechnicianId}
+          value={caseInfo.assignedTechnicianId ?? ""}
           onChange={(event) =>
             updateCase({ assignedTechnicianId: event.target.value })
           }

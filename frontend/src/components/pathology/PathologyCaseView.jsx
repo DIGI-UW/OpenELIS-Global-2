@@ -327,10 +327,7 @@ function PathologyCaseView() {
       release?.();
       return;
     }
-    // The case arrives unassigned when nobody has picked it up yet: the person
-    // who opened it is the one doing the work, so record them rather than
-    // asking them to say so. The pathologist half only applies once the case
-    // is actually waiting on a reading.
+    // Only default the pathologist at the reading stage. Technician assignment requires an explicit choice.
     if (
       isPathologist &&
       !loaded.assignedPathologistId &&
@@ -338,11 +335,6 @@ function PathologyCaseView() {
     ) {
       loaded.assignedPathologistId = userSessionDetails.userId;
       loaded.assignedPathologist =
-        userSessionDetails.lastName + "," + userSessionDetails.firstName;
-    }
-    if (!loaded.assignedTechnicianId) {
-      loaded.assignedTechnicianId = userSessionDetails.userId;
-      loaded.assignedTechnician =
         userSessionDetails.lastName + "," + userSessionDetails.firstName;
     }
     setCaseInfo(loaded);

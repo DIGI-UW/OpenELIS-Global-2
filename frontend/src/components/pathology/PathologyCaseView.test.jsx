@@ -568,6 +568,25 @@ describe("PathologyCaseView stage transitions", () => {
     );
   });
 
+  it.each([null, "7"])(
+    "preserves technician %s when saving without a selection",
+    async (id) => {
+      servedCase = {
+        ...caseAtStage("PROCESSING"),
+        assignedTechnicianId: id,
+        assignedTechnician: id ? "Tina Tech" : null,
+      };
+      renderCaseView();
+      await loaded();
+      fireEvent.click(saveDraftButton());
+      await waitFor(() =>
+        expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
+      );
+      const [, body] = postToOpenElisServerFullResponse.mock.calls.at(-1);
+      expect(JSON.parse(body).assignedTechnicianId).toBe(id);
+    },
+  );
+
   it("never posts a stage with the case save", async () => {
     servedCase = caseAtStage("PROCESSING");
     renderCaseView();

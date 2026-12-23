@@ -341,11 +341,6 @@ function CytologyCaseView() {
       e.assignedPathologist =
         userSessionDetails.lastName + " " + userSessionDetails.firstName;
     }
-    if (!e.assignedTechnicianId) {
-      e.assignedTechnicianId = userSessionDetails.userId;
-      e.assignedTechnician =
-        userSessionDetails.lastName + " " + userSessionDetails.firstName;
-    }
     setPathologySampleInfo(e);
     setLoading(false);
     setInitialMount(true);
@@ -571,7 +566,7 @@ function CytologyCaseView() {
             id="assignedTechnician"
             name="assignedTechnician"
             labelText={intl.formatMessage({ id: "assigned.technician.label" })}
-            value={pathologySampleInfo.assignedTechnicianId}
+            value={pathologySampleInfo.assignedTechnicianId ?? ""}
             onChange={(event) => {
               setPathologySampleInfo({
                 ...pathologySampleInfo,
