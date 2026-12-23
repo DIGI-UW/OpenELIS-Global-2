@@ -2572,6 +2572,11 @@ public class TestCatalogEditorRestController {
 
     public static class MembershipItem {
         public String panelId;
+        /**
+         * This test's place in the panel. Left out, a panel the test is already in
+         * keeps its stored place, and a panel it joins takes it unplaced, after the
+         * panel's placed tests (OGC-1798).
+         */
         public Integer position;
     }
 
@@ -2663,10 +2668,17 @@ public class TestCatalogEditorRestController {
         }
     }
 
-    private void refreshPanelDisplayLists() {
+    /**
+     * Runs after every panel write, once the service has committed. Besides the
+     * panel lists, it drops the sample-type cache: that cache holds each active
+     * panel's sample types for the lab-order search, so a panel that gains or loses
+     * a test, or is created or activated, is seen at once (OGC-1798).
+     */
+    private void refreshPanelCaches() {
         DisplayListService.getInstance().refreshList(DisplayListService.ListType.PANELS);
         DisplayListService.getInstance().refreshList(DisplayListService.ListType.PANELS_ACTIVE);
         DisplayListService.getInstance().refreshList(DisplayListService.ListType.PANELS_INACTIVE);
+        typeOfSampleService.clearCache();
     }
 
     // ── Panel terminology (OGC-224 C4) — codes in any system; the LOINC mapping
@@ -2767,7 +2779,7 @@ public class TestCatalogEditorRestController {
         panelTerminologyService.saveMappingsForPanel(panelId, desired, ControllerUtills.getSysUserId(request));
         // panel.loinc may have changed (denormalized primary) — order entry lists
         // show it
-        refreshPanelDisplayLists();
+        refreshPanelCaches();
         return ResponseEntity.ok(toPanelTerminology(panelId));
     }
 
@@ -2999,7 +3011,7 @@ public class TestCatalogEditorRestController {
         }
         panel.setSysUserId(sysUserId);
         panelService.update(panel);
-        refreshPanelDisplayLists();
+        refreshPanelCaches();
         return ResponseEntity.ok(toPanelOption(panelService.getPanelById(panel.getId())));
     }
 
@@ -3066,7 +3078,7 @@ public class TestCatalogEditorRestController {
         panel.setSysUserId(sysUserId);
         try {
             String id = panelService.insert(panel);
-            refreshPanelDisplayLists();
+            refreshPanelCaches();
             PanelOption created = new PanelOption();
             created.id = id;
             created.name = panel.getPanelName();
@@ -3141,13 +3153,14 @@ public class TestCatalogEditorRestController {
         // OGC-224: SAMPLETYPE_PANEL must follow every membership write — panels
         // this test leaves need a sync just as much as panels it joins.
         Set<String> affectedPanelIds = new LinkedHashSet<>();
+        Map<String, Integer> storedPositionByPanelId = new HashMap<>();
         for (PanelItem pi : panelItemService.getPanelItemByTestId(testId)) {
             if (pi.getPanel() != null) {
                 affectedPanelIds.add(pi.getPanel().getId());
+                storedPositionByPanelId.put(pi.getPanel().getId(), parseIntOrNull(pi.getSortOrder()));
             }
         }
         Map<String, Integer> positionByPanelId = new HashMap<>();
-        int fallback = 1;
         for (MembershipItem item : body.memberships) {
             if (!isBlank(item.panelId)) {
                 // Reject an unknown panel up front rather than letting the service
@@ -3167,9 +3180,9 @@ public class TestCatalogEditorRestController {
                     refused.domainConflict.panelName = panel.getPanelName();
                     return ResponseEntity.unprocessableEntity().body(refused);
                 }
-                positionByPanelId.put(item.panelId, item.position != null ? item.position : fallback);
+                positionByPanelId.put(item.panelId,
+                        item.position != null ? item.position : storedPositionByPanelId.get(item.panelId));
             }
-            fallback++;
         }
         TestPanelsResponse emptied = new TestPanelsResponse();
         for (String leftPanelId : affectedPanelIds) {
@@ -3198,7 +3211,7 @@ public class TestCatalogEditorRestController {
                 typeOfSamplePanelService.syncPanelSampleTypes(panelId, ControllerUtills.getSysUserId(request));
             }
         }
-        refreshPanelDisplayLists();
+        refreshPanelCaches();
         return ResponseEntity.ok(toTestPanels(testId));
     }
 
@@ -3325,7 +3338,7 @@ public class TestCatalogEditorRestController {
             panel.setSysUserId(sysUserId);
             panelService.update(panel);
         }
-        refreshPanelDisplayLists();
+        refreshPanelCaches();
         PanelTestsResponse resp = new PanelTestsResponse();
         resp.panel = toPanelOption(panelService.getPanelById(panel.getId()));
         PanelTestOrderResponse saved = panelTestOrder(panel.getId());

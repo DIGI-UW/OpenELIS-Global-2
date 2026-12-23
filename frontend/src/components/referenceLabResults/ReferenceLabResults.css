@@ -124,6 +124,10 @@
   padding-top: 1.5rem;
 }
 
+.reference-lab-results__not-sent {
+  padding-top: 2.25rem;
+}
+
 .reference-lab-results__empty {
   text-align: center;
   padding: 2rem;
@@ -139,7 +143,21 @@
   padding-bottom: 0.25rem;
 }
 
+/*
+ * The referral tables are wider than the page on a laptop and scroll sideways.
+ * An opened row's details stay within the visible width (less the expanded
+ * cell's own 3.5rem + 1rem padding), so the status and its actions (Send
+ * again, Mark Lost) are in view without scrolling.
+ */
+.reference-lab-results .cds--data-table-content {
+  container-type: inline-size;
+}
+
 .reference-lab-results__expand {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: calc(100cqw - 4.5rem);
   padding: 1.5rem;
   background: #f4f4f4;
 }

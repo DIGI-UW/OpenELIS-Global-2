@@ -302,6 +302,24 @@ const missingTarget = (test, components) =>
     (target) => target.required && !target.selected,
   );
 
+const sameTarget = (before, test) =>
+  before.mappingState === test.mappingState &&
+  (before.testId || null) === (test.testId || null) &&
+  (before.componentId || null) === (test.componentId || null) &&
+  (before.callComponentId || null) === (test.callComponentId || null);
+
+// The server refuses a mapping while a declared record names no component.
+const lacksDeclaredTarget = (test) =>
+  test.subIdentity
+    ? !test.componentId
+    : Boolean(test.callComponentCode && !test.callComponentId);
+
+// A row the operator changed is finished before it is saved. A row left as it
+// was saved holds only its own results, so it never stops the others.
+const stopsSave = (test, saved, components) =>
+  missingTarget(test, components) &&
+  (!saved || !sameTarget(saved, test) || lacksDeclaredTarget(test));
+
 const unresolvedResults = (results) =>
   results.map((result) => ({
     ...result,
@@ -400,13 +418,7 @@ const listChanges = (savedTests = [], draftTests = []) => {
   const changes = [];
   draftTests.forEach((test) => {
     const before = saved.get(recordKey(test));
-    if (
-      before &&
-      (before.mappingState !== test.mappingState ||
-        (before.testId || null) !== (test.testId || null) ||
-        (before.componentId || null) !== (test.componentId || null) ||
-        (before.callComponentId || null) !== (test.callComponentId || null))
-    ) {
+    if (before && !sameTarget(before, test)) {
       changes.push({
         key: recordKey(test),
         label: recordLabel(test),
@@ -949,16 +961,28 @@ const AnalyzerTypeMappingEditor = ({
     return draftTests.filter((test) => enabledCodes.has(test.sourceRowKey));
   }, [draftTests, embedded]);
 
-  const incompleteTargets = visibleTests.some(
+  const savedByKey = useMemo(
+    () =>
+      new Map((mapping?.tests || []).map((test) => [recordKey(test), test])),
+    [mapping],
+  );
+  const loadingTargets = visibleTests.some(
     (test) =>
       test.mappingState === "BOUND" &&
       test.testId &&
-      (!componentsByTest[test.testId] ||
-        missingTarget(test, componentsByTest[test.testId])),
+      !componentsByTest[test.testId],
   );
+  const unfinishedTests = visibleTests.filter((test) =>
+    stopsSave(
+      test,
+      savedByKey.get(recordKey(test)),
+      componentsByTest[test.testId],
+    ),
+  );
+  const saveBlocked = loadingTargets || unfinishedTests.length > 0;
   const confirmable = useMemo(
     () =>
-      !incompleteTargets &&
+      !saveBlocked &&
       draftTests.length > 0 &&
       draftTests.every(
         (test) =>
@@ -968,7 +992,7 @@ const AnalyzerTypeMappingEditor = ({
               result.mappingState !== "BOUND" || Boolean(result.selectedOption),
           ),
       ),
-    [draftTests, incompleteTargets],
+    [draftTests, saveBlocked],
   );
 
   useEffect(() => {
@@ -1126,7 +1150,7 @@ const AnalyzerTypeMappingEditor = ({
   const applyToAnalyzer = () => {
     if (
       readOnly ||
-      incompleteTargets ||
+      saveBlocked ||
       dirty ||
       saving ||
       applying ||
@@ -1407,9 +1431,6 @@ const AnalyzerTypeMappingEditor = ({
 
   // The rows a filter shows are grouped by their saved state, so a row stays
   // where it is while the operator works on it and moves only when saved.
-  const savedByKey = new Map(
-    (mapping.tests || []).map((test) => [recordKey(test), test]),
-  );
   const savedOf = (test) => savedByKey.get(recordKey(test)) || test;
   const groupOf = (test) => {
     const saved = savedOf(test);
@@ -1817,7 +1838,21 @@ const AnalyzerTypeMappingEditor = ({
             )}
           {componentTargets(test, components).map(
             ({ field, title, items, selected, required }) =>
-              readOnly ? (
+              !readOnly &&
+              componentsByTest[test.testId] &&
+              items.length === 0 ? (
+                <p key={field} className="analyzer-type-mapping__reason">
+                  {intl.formatMessage(
+                    {
+                      id:
+                        field === "callComponentId"
+                          ? "analyzerType.mappingEditor.noPlace.call"
+                          : "analyzerType.mappingEditor.noPlace",
+                    },
+                    { test: selectedTest?.name, code: label },
+                  )}
+                </p>
+              ) : readOnly ? (
                 <p key={field} className="analyzer-type-mapping__target-detail">
                   {intl.formatMessage(
                     { id: `analyzerType.mappingEditor.${title}` },
@@ -1930,6 +1965,13 @@ const AnalyzerTypeMappingEditor = ({
     : confirmation.state !== "CURRENT"
       ? "confirm"
       : "final";
+  const unfinishedText =
+    unfinishedTests.length > 0
+      ? intl.formatMessage(
+          { id: "analyzerType.mappingEditor.unfinished" },
+          { codes: intl.formatList(unfinishedTests.map(recordLabel)) },
+        )
+      : null;
   const barStatus = dirty
     ? "analyzerType.mappingEditor.unsaved"
     : !confirmable
@@ -2237,17 +2279,18 @@ const AnalyzerTypeMappingEditor = ({
           )}
           <div className="analyzer-type-mapping__bar-row">
             <p className="analyzer-type-mapping__bar-status">
-              {adopting
-                ? adoptionBlocked && (
-                    <FormattedMessage id="analyzerType.adoption.bucket.blocked.help" />
-                  )
-                : barStatus && <FormattedMessage id={barStatus} />}
+              {unfinishedText ||
+                (adopting
+                  ? adoptionBlocked && (
+                      <FormattedMessage id="analyzerType.adoption.bucket.blocked.help" />
+                    )
+                  : barStatus && <FormattedMessage id={barStatus} />)}
             </p>
             <div className="analyzer-type-mapping__bar-buttons">
               {adopting ? (
                 <Button
                   renderIcon={Save}
-                  disabled={saving || adoptionBlocked || incompleteTargets}
+                  disabled={saving || adoptionBlocked || saveBlocked}
                   onClick={saveAdoption}
                 >
                   <FormattedMessage
@@ -2260,7 +2303,7 @@ const AnalyzerTypeMappingEditor = ({
                   <Button
                     kind={nextStep === "save" ? "primary" : "secondary"}
                     renderIcon={Save}
-                    disabled={!dirty || saving || incompleteTargets}
+                    disabled={!dirty || saving || saveBlocked}
                     onClick={() => setReviewingSave(true)}
                   >
                     <FormattedMessage id="analyzerType.mappingEditor.save" />
@@ -2281,7 +2324,7 @@ const AnalyzerTypeMappingEditor = ({
                     <Button
                       kind={nextStep === "final" ? "primary" : "secondary"}
                       renderIcon={final.icon}
-                      disabled={final.disabled || incompleteTargets}
+                      disabled={final.disabled || saveBlocked}
                       onClick={final.onClick}
                     >
                       {final.label}
