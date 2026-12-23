@@ -68,6 +68,30 @@ public class ContentNegotiationAuthResponseTest extends SecuritySliceMockMvcTest
         MockHttpServletRequest malformed = new MockHttpServletRequest();
         malformed.addHeader("Accept", "not-a-valid-media-type");
         assertFalse(SecurityConfig.prefersHtml(malformed));
+
+        MockHttpServletRequest jsonPreferred = new MockHttpServletRequest();
+        jsonPreferred.addHeader("Accept", "application/json;q=1,text/html;q=0.5");
+        assertFalse(SecurityConfig.prefersHtml(jsonPreferred));
+
+        MockHttpServletRequest htmlRejected = new MockHttpServletRequest();
+        htmlRejected.addHeader("Accept", "text/html;q=0");
+        assertFalse(SecurityConfig.prefersHtml(htmlRejected));
+
+        MockHttpServletRequest htmlRejectedWithWildcard = new MockHttpServletRequest();
+        htmlRejectedWithWildcard.addHeader("Accept", "text/html;q=0,*/*;q=0.8");
+        assertFalse(SecurityConfig.prefersHtml(htmlRejectedWithWildcard));
+
+        MockHttpServletRequest htmlWithWildcard = new MockHttpServletRequest();
+        htmlWithWildcard.addHeader("Accept", "text/html,*/*");
+        assertTrue(SecurityConfig.prefersHtml(htmlWithWildcard));
+
+        MockHttpServletRequest htmlPreferred = new MockHttpServletRequest();
+        htmlPreferred.addHeader("Accept", "text/html;q=0.9,application/json;q=0.5");
+        assertTrue(SecurityConfig.prefersHtml(htmlPreferred));
+
+        MockHttpServletRequest equalJsonAndHtml = new MockHttpServletRequest();
+        equalJsonAndHtml.addHeader("Accept", "application/json,text/html");
+        assertFalse(SecurityConfig.prefersHtml(equalJsonAndHtml));
     }
 
     @Test
@@ -83,6 +107,16 @@ public class ContentNegotiationAuthResponseTest extends SecuritySliceMockMvcTest
                 .andExpect(jsonPath("$.status").value(403));
 
         mockMvc.perform(get("/non-rest/admin").with(user("tech").roles("RESULTS"))).andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(get("/non-rest/admin").with(user("tech").roles("RESULTS")).header("Accept",
+                "application/json;q=1,text/html;q=0.5")).andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(get("/non-rest/admin").with(user("tech").roles("RESULTS")).header("Accept", "text/html;q=0"))
+                .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.status").value(403));
     }
@@ -142,6 +176,20 @@ public class ContentNegotiationAuthResponseTest extends SecuritySliceMockMvcTest
         MockHttpServletResponse browserPageResponse = new MockHttpServletResponse();
         assertFalse(interceptor.preHandle(browserOnPage, browserPageResponse, new Object()));
         assertEquals("/Home?access=denied", browserPageResponse.getRedirectedUrl());
+
+        MockHttpServletRequest jsonPreferredOnPage = new MockHttpServletRequest("GET", "/SampleEdit");
+        jsonPreferredOnPage.addHeader("Accept", "application/json;q=1,text/html;q=0.5");
+        MockHttpServletResponse jsonPreferredResponse = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(jsonPreferredOnPage, jsonPreferredResponse, new Object()));
+        assertEquals(401, jsonPreferredResponse.getStatus());
+        assertNull(jsonPreferredResponse.getRedirectedUrl());
+
+        MockHttpServletRequest htmlRejectedOnPage = new MockHttpServletRequest("GET", "/SampleEdit");
+        htmlRejectedOnPage.addHeader("Accept", "text/html;q=0");
+        MockHttpServletResponse htmlRejectedResponse = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(htmlRejectedOnPage, htmlRejectedResponse, new Object()));
+        assertEquals(401, htmlRejectedResponse.getStatus());
+        assertNull(htmlRejectedResponse.getRedirectedUrl());
     }
 
     @RestController

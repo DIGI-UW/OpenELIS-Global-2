@@ -97,9 +97,10 @@ import org.springframework.security.web.authentication.www.BasicAuthenticationFi
 import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
-import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.accept.HeaderContentNegotiationStrategy;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.filter.CharacterEncodingFilter;
 import org.springframework.web.multipart.support.MultipartFilter;
 
@@ -139,23 +140,40 @@ public class SecurityConfig {
             + " connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
             + " frame-src *.openlmis.org 'self'; object-src 'self';";
 
-    private static final MediaTypeRequestMatcher HTML_REQUEST_MATCHER = createHtmlRequestMatcher();
-
-    private static MediaTypeRequestMatcher createHtmlRequestMatcher() {
-        MediaTypeRequestMatcher matcher = new MediaTypeRequestMatcher(new HeaderContentNegotiationStrategy(),
-                MediaType.TEXT_HTML);
-        // Treat wildcard */* and missing Accept headers as non-HTML so Fetch/API
-        // clients
-        // receive JSON responses instead of HTML redirects.
-        matcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
-        return matcher;
-    }
+    private static final HeaderContentNegotiationStrategy HEADER_NEGOTIATION_STRATEGY = new HeaderContentNegotiationStrategy();
 
     /**
-     * Returns {@code true} when the client explicitly accepts {@code text/html}.
+     * Returns {@code true} when the client's {@code Accept} header prefers
+     * {@code text/html} over {@code application/json} with a non-zero quality
+     * factor, treating wildcard or missing {@code Accept} headers as non-HTML.
      */
     public static boolean prefersHtml(HttpServletRequest request) {
-        return HTML_REQUEST_MATCHER.matches(request);
+        List<MediaType> acceptedTypes;
+        try {
+            acceptedTypes = HEADER_NEGOTIATION_STRATEGY.resolveMediaTypes(new ServletWebRequest(request));
+        } catch (HttpMediaTypeNotAcceptableException e) {
+            return false;
+        }
+        double htmlQuality = effectiveQuality(acceptedTypes, MediaType.TEXT_HTML);
+        double jsonQuality = effectiveQuality(acceptedTypes, MediaType.APPLICATION_JSON);
+        return htmlQuality > 0.0 && htmlQuality > jsonQuality;
+    }
+
+    private static double effectiveQuality(List<MediaType> acceptedTypes, MediaType target) {
+        int bestSpecificity = -1;
+        double bestQuality = 0.0;
+        for (MediaType accepted : acceptedTypes) {
+            if (accepted.isWildcardType() || !accepted.isCompatibleWith(target)) {
+                continue;
+            }
+            int specificity = accepted.isWildcardSubtype() ? 1 : 2;
+            double quality = accepted.getQualityValue();
+            if (specificity > bestSpecificity || (specificity == bestSpecificity && quality > bestQuality)) {
+                bestSpecificity = specificity;
+                bestQuality = quality;
+            }
+        }
+        return bestQuality;
     }
 
     static AccessDeniedHandler accessDeniedHandler() {
