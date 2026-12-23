@@ -1,9 +1,17 @@
 package org.openelisglobal.fhir.service;
 
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
+import org.hl7.fhir.r4.model.IdType;
+import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.ResourceType;
 import org.hl7.fhir.r4.model.Task;
 import org.hl7.fhir.r4.model.Task.TaskIntent;
@@ -47,6 +55,14 @@ public class TaskTransformServiceImpl implements TaskTransformService {
     @Autowired
     private FhirCommonTransformService common;
 
+    /**
+     * Completes the EMR's referring Task with the order's outputs. The referring
+     * Task is read back from the FHIR store with the outputs of earlier writes, and
+     * several orders can share it, so an output is added only when the Task does
+     * not reference its resource yet. It takes the order's latest release time
+     * unless it already holds a later one, so a corrected result released again
+     * changes the Task the EMR reads results from.
+     */
     @Override
     public void updateReferringTaskWithTaskInfo(Task referringTask, Task task) {
         LogEvent.logTrace(this.getClass().getSimpleName(), "updateReferringTaskWithTaskInfo",
@@ -54,10 +70,40 @@ public class TaskTransformServiceImpl implements TaskTransformService {
 
         if (TaskStatus.COMPLETED.equals(task.getStatus())) {
             referringTask.setStatus(TaskStatus.COMPLETED);
-            task.getOutput().forEach(outPut -> {
-                referringTask.addOutput(outPut);
+            Set<String> referenced = referringTask.getOutput().stream().map(TaskTransformServiceImpl::referencedBy)
+                    .filter(Objects::nonNull).collect(Collectors.toCollection(HashSet::new));
+            task.getOutput().forEach(output -> {
+                String resource = referencedBy(output);
+                if (resource == null || referenced.add(resource)) {
+                    referringTask.addOutput(output);
+                }
             });
+            if (task.hasLastModified() && (!referringTask.hasLastModified()
+                    || task.getLastModified().after(referringTask.getLastModified()))) {
+                referringTask.setLastModified(task.getLastModified());
+            }
         }
+    }
+
+    /**
+     * The latest time one of the order's results was released, null when none
+     * carries one. It moves only when a result is released, and a corrected result
+     * is released again.
+     */
+    private static Date latestRelease(List<Analysis> analyses) {
+        return analyses.stream().map(Analysis::getReleasedDate).filter(Objects::nonNull).max(Comparator.naturalOrder())
+                .map(released -> new Date(released.getTime())).orElse(null);
+    }
+
+    /**
+     * The resource an output references, without base URL or version; null for an
+     * output that references nothing.
+     */
+    private static String referencedBy(Task.TaskOutputComponent output) {
+        if (output.getValue() instanceof Reference reference && reference.hasReference()) {
+            return new IdType(reference.getReference()).toUnqualifiedVersionless().getValue();
+        }
+        return null;
     }
 
     @Override
@@ -109,6 +155,9 @@ public class TaskTransformServiceImpl implements TaskTransformService {
                         .setValue(common.createReferenceFor(ResourceType.DiagnosticReport,
                                 analysis.getFhirUuidAsString()));
             }
+        }
+        if (TaskStatus.COMPLETED.equals(task.getStatus())) {
+            task.setLastModified(latestRelease(analysises));
         }
         // OGC-356: Environmental samples don't have a patient, so only set the patient
         // reference if patient exists

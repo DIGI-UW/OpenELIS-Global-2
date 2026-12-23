@@ -38,10 +38,8 @@ import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 /**
- * OGC-1457: a localization value is a test's name (and every other localized
- * label), so changing one is a catalog administration write. Every write on
- * /rest/localizations needs the admin role the Test Catalog editor requires; a
- * receptionist or a lab technician is refused and nothing is written.
+ * Security slice tests for {@link LocalizationRestController}. Every read and
+ * write on /rest/localizations requires ADMIN (OGC-1457, issue #3966).
  */
 @WebAppConfiguration
 @ContextConfiguration(classes = { LocalizationRestControllerSecurityTest.TestConfig.class })
@@ -119,9 +117,62 @@ public class LocalizationRestControllerSecurityTest extends SecuritySliceMockMvc
     }
 
     @Test
-    public void readingALocalization_staysOpenToSignedInUsers() throws Exception {
+    public void getAllLocalizations_nonAdminIsRefused() throws Exception {
+        mockMvc.perform(get("/rest/localizations").with(user("qa_labtech").roles("RESULTS")))
+                .andExpect(status().isForbidden());
+        verify(localizationService, never()).getAll();
+    }
+
+    @Test
+    public void getAllLocalizations_adminReturns200() throws Exception {
+        mockMvc.perform(get("/rest/localizations").with(user("admin").roles("ADMIN"))).andExpect(status().isOk());
+    }
+
+    @Test
+    public void getLocalization_nonAdminIsRefused() throws Exception {
         mockMvc.perform(get("/rest/localizations/7").with(user("qa_labtech").roles("RESULTS")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void getLocalization_adminReachesController() throws Exception {
+        mockMvc.perform(get("/rest/localizations/7").with(user("admin").roles("ADMIN")))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void getMissingTranslations_nonAdminIsRefused() throws Exception {
+        mockMvc.perform(get("/rest/localizations/missing/fr").with(user("qa_recept").roles("RECEPTION")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void getMissingTranslations_adminReturns200() throws Exception {
+        mockMvc.perform(get("/rest/localizations/missing/fr").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    public void getTranslationStats_nonAdminIsRefused() throws Exception {
+        mockMvc.perform(get("/rest/localizations/stats").with(user("qa_labtech").roles("RESULTS")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void getTranslationStats_adminReturns200() throws Exception {
+        mockMvc.perform(get("/rest/localizations/stats").with(user("admin").roles("ADMIN"))).andExpect(status().isOk());
+    }
+
+    @Test
+    public void exportTranslations_nonAdminIsRefused() throws Exception {
+        mockMvc.perform(get("/rest/localizations/export/fr").with(user("qa_recept").roles("RECEPTION")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void exportTranslations_adminReturns200() throws Exception {
+        mockMvc.perform(get("/rest/localizations/export/fr").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk());
     }
 
     @Configuration
