@@ -13,7 +13,9 @@ import {
   Column,
   Section,
 } from "@carbon/react";
-import LabNumberFormValues from "./LabNumberFormValues";
+import LabNumberFormValues, {
+  DEFAULT_LAB_NUMBER_TEMPLATE,
+} from "./LabNumberFormValues";
 import type { LabNumberFormValues as LabNumberValues } from "./LabNumberFormValues";
 import {
   getFromOpenElisServer,
@@ -60,6 +62,11 @@ function LabNumberManagement() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [labNumberValues, setLabNumberValues] =
     useState<LabNumberValues>(LabNumberFormValues);
+  // Why the backend refused the typed template, or "" while it is valid.
+  const [templateError, setTemplateError] = useState("");
+  // Each template preview request takes the next number; only the answer to
+  // the latest is shown, so a slow reply cannot replace a newer one.
+  const latestTemplatePreview = useRef(0);
 
   useEffect(() => {
     componentMounted.current = true;
@@ -74,6 +81,11 @@ function LabNumberManagement() {
   }, [configurationProperties]);
 
   useEffect(() => {
+    if (labNumberValues.labNumberType === "CUSTOM") {
+      fetchTemplatePreview();
+      return;
+    }
+    setTemplateError("");
     if (!(labNumberValues.labNumberType === "ALPHANUM")) {
       fetchLegacyLabNumNoIncrement();
     }
@@ -100,7 +112,7 @@ function LabNumberManagement() {
       });
       // eslint-disable-next-line no-var -- preserve the original JavaScript declaration
       var body = await res.json();
-      setLabNumberValues({ ...LabNumberFormValues, ...body });
+      setLabNumberValues(withTemplate({ ...LabNumberFormValues, ...body }));
     } else {
       addNotification({
         kind: NotificationKinds.error,
@@ -115,7 +127,7 @@ function LabNumberManagement() {
     getFromOpenElisServer(
       "/rest/labnumbermanagement",
       (body: Partial<LabNumberValues>) => {
-        setLabNumberValues({ ...LabNumberFormValues, ...body });
+        setLabNumberValues(withTemplate({ ...LabNumberFormValues, ...body }));
         setLoading(false);
       },
     );
@@ -159,6 +171,37 @@ function LabNumberManagement() {
     }
     labNumber = labNumber + "000000";
     setSampleLabNumForDisplay(convertAlphaNumLabNumForDisplay(labNumber));
+  };
+
+  // A site that never saved a template starts from the default one.
+  const withTemplate = (values: LabNumberValues): LabNumberValues =>
+    values.labNumberTemplate
+      ? values
+      : { ...values, labNumberTemplate: DEFAULT_LAB_NUMBER_TEMPLATE };
+
+  const fetchTemplatePreview = () => {
+    const request = ++latestTemplatePreview.current;
+    const prefix =
+      labNumberValues.usePrefix && labNumberValues.alphanumPrefix
+        ? labNumberValues.alphanumPrefix
+        : "";
+    getFromOpenElisServer(
+      "/rest/labnumbermanagement/preview?template=" +
+        encodeURIComponent(labNumberValues.labNumberTemplate || "") +
+        "&prefix=" +
+        encodeURIComponent(prefix),
+      (res: { example?: string; error?: string } | undefined) => {
+        if (!res || request !== latestTemplatePreview.current) {
+          return;
+        }
+        if (res.error) {
+          setTemplateError(res.error);
+        } else {
+          setTemplateError("");
+          setSampleLabNumForDisplay(res.example || "");
+        }
+      },
+    );
   };
 
   const fetchLegacyLabNumNoIncrement = () => {
@@ -208,6 +251,10 @@ function LabNumberManagement() {
                     value="SITEYEARNUM"
                     text={intl.formatMessage({ id: "labNumber.type.legacy" })}
                   />
+                  <SelectItem
+                    value="CUSTOM"
+                    text={intl.formatMessage({ id: "labNumber.type.custom" })}
+                  />
                 </Select>
               </Column>
               <Column lg={8} md={4} sm={2}></Column>
@@ -215,7 +262,38 @@ function LabNumberManagement() {
                 {" "}
                 <br></br>
               </Column>
-              {labNumberValues.labNumberType === "ALPHANUM" && (
+              {labNumberValues.labNumberType === "CUSTOM" && (
+                <>
+                  <Column lg={8} md={4} sm={2}>
+                    <TextInput
+                      type="text"
+                      name="labNumberTemplate"
+                      id="labNumberTemplate"
+                      labelText={intl.formatMessage({
+                        id: "labNumber.template",
+                      })}
+                      helperText={intl.formatMessage({
+                        id: "labNumber.template.help",
+                      })}
+                      value={labNumberValues.labNumberTemplate}
+                      onChange={handleFieldChange}
+                      invalid={templateError !== ""}
+                      invalidText={intl.formatMessage(
+                        { id: "labNumber.template.invalid" },
+                        { reason: templateError },
+                      )}
+                      enableCounter={true}
+                      maxCount={50}
+                    />
+                  </Column>
+                  <Column lg={8} md={4} sm={2}></Column>
+                  <Column lg={16} md={8} sm={4}>
+                    <br></br>
+                  </Column>
+                </>
+              )}
+              {(labNumberValues.labNumberType === "ALPHANUM" ||
+                labNumberValues.labNumberType === "CUSTOM") && (
                 <>
                   <Column lg={8} md={4} sm={2}>
                     <TextInput
@@ -262,7 +340,14 @@ function LabNumberManagement() {
               </Column>
               <br></br>
               <Column lg={16} md={8} sm={4}>
-                <Button type="submit" data-testid="submit-button">
+                <Button
+                  type="submit"
+                  data-testid="submit-button"
+                  disabled={
+                    labNumberValues.labNumberType === "CUSTOM" &&
+                    templateError !== ""
+                  }
+                >
                   <FormattedMessage id="label.button.submit" />
                   {isSubmitting && <Loading small={true} />}
                 </Button>
