@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <changeSet id="071-referral-fhir-send-pending" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <columnExists schemaName="clinlims" tableName="referral" columnName="fhir_send_pending"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1802: a referral whose FHIR Task did not reach the configured store is kept as not sent, listed as such and sent again.</comment>
+  <addColumn schemaName="clinlims" tableName="referral">
+   <column name="fhir_send_pending" type="BOOLEAN" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+  </addColumn>
+  <rollback>
+   <dropColumn schemaName="clinlims" tableName="referral" columnName="fhir_send_pending"/>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

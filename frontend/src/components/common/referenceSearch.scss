@@ -1,0 +1,87 @@
+.reference-search {
+  position: relative;
+}
+
+.reference-search__field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+
+  .cds--form-item {
+    flex: 1;
+  }
+}
+
+.reference-search__open {
+  margin-top: 1.5rem;
+}
+
+// Below Carbon's modals (9000), above the order form's sticky footer.
+.reference-search__menu {
+  position: absolute;
+  z-index: 8100;
+  left: 0;
+  right: 0;
+  max-height: 20rem;
+  overflow-y: auto;
+  background: var(--cds-layer-01, #ffffff);
+  border: 1px solid var(--cds-border-subtle-01, #c6c6c6);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.reference-search__option {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+
+  &:hover,
+  &--active {
+    background: var(--cds-layer-hover-01, #e8e8e8);
+  }
+
+  &--chosen {
+    font-weight: 600;
+  }
+}
+
+.reference-search__detail {
+  font-size: 0.75rem;
+  color: var(--cds-text-secondary, #525252);
+}
+
+.reference-search__more {
+  color: var(--cds-link-primary, #0f62fe);
+}
+
+.reference-search__message {
+  padding: 0.5rem 1rem;
+}
+
+.reference-search__count {
+  margin: 0.5rem 0;
+}
+
+// Carbon caps a tag (and its content) near 13rem, which hides a finding's code; a tag here may
+// take the field's width, and a longer one still ends in an ellipsis.
+.reference-search__selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+
+  .cds--tag,
+  .cds--interactive--tag-children {
+    max-inline-size: 100%;
+  }
+}
+
+.reference-search__none {
+  color: var(--cds-text-secondary, #525252);
+}

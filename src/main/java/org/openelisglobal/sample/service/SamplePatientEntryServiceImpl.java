@@ -24,6 +24,7 @@ import org.openelisglobal.address.valueholder.OrganizationAddress;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.barcode.service.BarcodeInfoService;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.log.LogEvent;
@@ -116,6 +117,7 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.unitofmeasure.service.UnitOfMeasureService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -141,6 +143,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
     private ElectronicOrderService electronicOrderService;
     @Autowired
     private ObservationHistoryService observationHistoryService;
+    @Autowired
+    private ClinicalFindingService clinicalFindingService;
     @Autowired
     private PersonService personService;
     @Autowired
@@ -311,6 +315,7 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
 
             persistObservations(updateData);
             persistComplianceStandards(updateData);
+            persistClinicalFindings(updateData);
         }
 
         persistOrderEntryReferrals(updateData, form);
@@ -427,6 +432,18 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
                 observationHistoryService.insert(observation);
             }
         }
+    }
+
+    /**
+     * OGC-1686: the order's coded clinical findings become the ones the save sent,
+     * in the same transaction as the order; a save that sends none leaves them.
+     */
+    private void persistClinicalFindings(SamplePatientUpdateData updateData) {
+        if (updateData.getClinicalFindings() == null) {
+            return;
+        }
+        clinicalFindingService.replaceForSample(updateData.getSample().getId(), updateData.getClinicalFindings(),
+                LocaleContextHolder.getLocale(), updateData.getCurrentUserId());
     }
 
     private void persistComplianceStandards(SamplePatientUpdateData updateData) {
