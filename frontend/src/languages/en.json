@@ -12784,6 +12784,7 @@
   "analyzerType.editor.part.note": "Comment",
   "analyzerType.editor.part.patientId": "Patient ID from the instrument",
   "analyzerType.editor.part.patientName": "Patient name from the instrument",
+  "analyzerType.editor.part.specimenId": "Specimen ID",
   "analyzerType.editor.part.specimenDescriptor": "Specimen description",
   "analyzerType.editor.part.subIdentity": "Sub-result name",
   "analyzerType.editor.resultRecords": "Result records to parse",

@@ -66,6 +66,7 @@ const RESULT_PARTS = {
     "note",
     "patientId",
     "patientName",
+    "specimenId",
     "specimenDescriptor",
   ],
   HL7: [
