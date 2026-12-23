@@ -106,6 +106,7 @@ function SearchPatientForm(props: SearchPatientFormProps) {
   // patient once results arrive (so the user lands on the patient page, not the
   // search results). Manual searches leave this false and just list results.
   const autoSelectOnResults = useRef(false);
+  const patientSelectionRequestId = useRef(0);
 
   const handlePatientImport = (patientId: string) => {
     const patientSelected = patientSearchResults.find(
@@ -266,10 +267,7 @@ function SearchPatientForm(props: SearchPatientFormProps) {
           patientsResults.find((p) => p.dataSourceName === "OpenElis") ||
           patientsResults[0];
         if (localPatient) {
-          getFromOpenElisServer(
-            "/rest/patient-details?patientID=" + localPatient.patientID,
-            fetchPatientDetails,
-          );
+          requestPatientSelection(localPatient.patientID);
         }
       }
     } else {
@@ -288,12 +286,23 @@ function SearchPatientForm(props: SearchPatientFormProps) {
     setLoading(false);
   };
 
-  const fetchPatientDetails = (patientDetails: PatientRecord) => {
+  const fetchPatientDetails = (
+    patientDetails: PatientRecord,
+    requestId: number,
+  ) => {
+    if (requestId !== patientSelectionRequestId.current) {
+      return;
+    }
+
     // Hand the patient on from inside the callback: the consumer seeds its form
     // from this object once, so a photo attached later never reaches it.
     getFromOpenElisServer(
       `/rest/patient-photos/${patientDetails.patientPK}/${false}`,
       (response) => {
+        if (requestId !== patientSelectionRequestId.current) {
+          return;
+        }
+
         props.getSelectedPatient!({
           ...patientDetails,
           photo: response && response.data ? response.data : "",
@@ -302,6 +311,14 @@ function SearchPatientForm(props: SearchPatientFormProps) {
     );
   };
 
+  const requestPatientSelection = (patientId: string) => {
+    const requestId = ++patientSelectionRequestId.current;
+    const searchEndPoint = "/rest/patient-details?patientID=" + patientId;
+
+    getFromOpenElisServer(searchEndPoint, (patientDetails: PatientRecord) => {
+      fetchPatientDetails(patientDetails, requestId);
+    });
+  };
   const handleDatePickerChange = (date: string) => {
     setDob(date);
   };
@@ -333,8 +350,7 @@ function SearchPatientForm(props: SearchPatientFormProps) {
   }
 
   const patientSelected = (patientId: string) => {
-    const searchEndPoint = "/rest/patient-details?patientID=" + patientId;
-    getFromOpenElisServer(searchEndPoint, fetchPatientDetails);
+    requestPatientSelection(patientId);
   };
 
   const excludedPatientIds = props.excludePatientIds || [];
@@ -348,8 +364,7 @@ function SearchPatientForm(props: SearchPatientFormProps) {
     const params = new URLSearchParams(window.location.search);
     const patientId = params.get("patientId");
     if (patientId) {
-      const searchEndPoint = "/rest/patient-details?patientID=" + patientId;
-      getFromOpenElisServer(searchEndPoint, fetchPatientDetails);
+      requestPatientSelection(patientId);
       return;
     }
     // Deep link from elsewhere (e.g. the Validation page) — prefill the lab
