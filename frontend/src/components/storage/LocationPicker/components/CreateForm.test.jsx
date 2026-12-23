@@ -234,7 +234,7 @@ describe("CreateForm — inline create", () => {
     });
   });
 
-  it("Cancel closes the inline-create dialog without dispatching", () => {
+  it("Cancel closes the inline-create form without dispatching", () => {
     mockRoomsApi([]);
     const onLevelChange = vi.fn();
     renderWithIntl(<CreateForm selection={{}} onLevelChange={onLevelChange} />);
@@ -331,7 +331,7 @@ describe("CreateForm — inline create", () => {
     });
   });
 
-  it("clears the error when the user cancels and reopens the dialog", async () => {
+  it("clears the error when the user cancels and reopens the inline-create form", async () => {
     mockRoomsApi([]);
     Utils.postToOpenElisServerJsonResponse.mockImplementation(
       (url, body, cb) => {
