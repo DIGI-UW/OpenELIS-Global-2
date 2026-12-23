@@ -167,6 +167,11 @@ export const serializeConnectionValues = (
       if (field.inputKind === "SECRET" && !changedSecrets.has(field.key)) {
         return;
       }
+      // Omitted settings are preserved on update. Send an intentional clear of saved text.
+      if (value === "" && field.inputKind === "TEXT" && field.currentValue) {
+        serialized[field.key] = "";
+        return;
+      }
       if (value === null || value === undefined || value === "") {
         return;
       }
@@ -313,7 +318,9 @@ const AnalyzerConnectionFields = ({
                 helperText={helperText}
                 value={values[field.key] ?? ""}
                 allowEmpty
-                onChange={(event) => onChange(field, event.target.value)}
+                onChange={(event, data) =>
+                  onChange(field, data?.value ?? event.target.value)
+                }
               />
             );
           }

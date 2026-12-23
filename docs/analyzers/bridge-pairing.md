@@ -30,6 +30,28 @@ code. If the code was generated on startup, a Global Admin enters just the code
 on the Analyzers page. OpenELIS reads its trusted copy of the certificate for
 either method. If the file is missing or unreadable, pairing waits.
 
+### Add another Bridge
+
+Keep the current Bridge in place. On **Analyzers**, choose **Add Bridge**. Enter
+a unique name, the HTTPS address reachable from OpenELIS (including the
+published port), and the code and fingerprint from the trusted host. Check the
+status beside that name. Each Bridge must be able to reach the OpenELIS HTTPS
+connector with its own client certificate intact.
+
+Choose the Bridge on the instrument step before selecting an analyzer type.
+OpenELIS loads the catalog from that Bridge. Existing analyzers stay on their
+original Bridge. You cannot move an analyzer by editing its connection. A sender
+that appears on another Bridge is not offered for this connection. If a Bridge
+is offline, check the partial delivery list before retrying. Each retry or
+dismissal applies only to the Bridge that received the message.
+
+Each Bridge has its own analyzer types. On **Analyzer Types**, choose the Bridge
+first; creating, editing, publishing and deactivating a type then happen on that
+Bridge.
+
+Use **Pair again** on the matching row to replace its certificate. Never reuse a
+site’s identity volume at a different site.
+
 ### Remote Bridge
 
 On the trusted Bridge host, read the full SHA-256 fingerprint from its startup
@@ -45,7 +67,7 @@ delivery. Results received before pairing wait in the Bridge outbox.
 
 ## Identities
 
-OpenELIS creates its own key pair the first time it pairs and keeps it in the
+OpenELIS creates a separate client key pair for each Bridge and keeps it in the
 database, with the private key encrypted. It does not reuse the certificate it
 serves HTTPS with, so renewing that certificate does not break the pairing.
 

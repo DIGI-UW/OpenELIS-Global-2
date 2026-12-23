@@ -72,7 +72,10 @@ specification is not a claim that the new boundary has shipped.
    never picks an answer for it and never reads the value's text as one, even
    when the text equals an answer's name. A number is stored only where its
    place takes a number, and text only where it takes text; a value its place
-   cannot store is held.
+   cannot store is held. On the mapping page a row the operator changed must be
+   finished before it is saved, and the page names the ones that are not. A row
+   left as it was saved never stops the others, even when its test has no place
+   for what the code reports: the row says so and only its own results are held.
 5. **Placement is never silent and never blocked.** A result is pre-ticked only
    when its tube ID or accession resolves to one current analysis with no
    inference and the instrument's patient matches. Everything else is a visible
@@ -101,10 +104,14 @@ specification is not a claim that the new boundary has shipped.
    requires explicit pairing and fresh verification. Each side then pins the other's
    certificate by its SHA-256 fingerprint and accepts only that certificate,
    in both directions: no password, no certificate authority, no host name
-   check. `/analyzer/fhir` admits only the paired Bridge and records its
-   deliveries as the system user. OpenELIS keeps its own key pair for this,
-   apart from the certificate it serves HTTPS with, and reads the pairing from
-   its database wherever it checks it, so pairing again needs no restart.
+   check. One OpenELIS can pair with multiple Bridges. Each has its own
+   client key and certificate pin. The original configured Bridge remains
+   the default. A Global Admin chooses the owner when creating an analyzer.
+   The owner supplies its profiles, connections, probes and pending deliveries.
+   An outage never changes ownership. `/analyzer/fhir` checks the authenticated
+   sender against the connection owner before looking up a receipt, including
+   on retries. OpenELIS records deliveries as the system user. Pairing again
+   changes only the selected Bridge and takes effect without a restart.
    [Pairing](../../docs/analyzers/bridge-pairing.md) is the operator's guide.
 10. **Setting analyzers up and working their results are separate roles.**
     Global Admin owns everything that changes how results are read: analyzer
@@ -119,12 +126,20 @@ specification is not a claim that the new boundary has shipped.
     an internal control's validity, a run check) is informational: a sample
     flag shown on the review row and filed as a note on the analysis when the
     result is accepted, never a result, never QC, never a block on acceptance
-    or release. A record the profile declares but the lab's catalog has no
-    test for is held until the lab maps it or marks it Do not receive. The
+    or release. A sample flag on any row leaves the whole accession unselected
+    on the analyzer review page. Saving other samples leaves it pending until
+    the reviewer makes an explicit decision. A flag on an individual measurement
+    does not change this default. Two different values for one test do: the
+    later one is marked, and nothing on the accession is selected for the
+    reviewer. A record the profile declares but the lab's
+    catalog has no test for is held until the lab maps it or marks it Do not receive. The
     profile decides which kind each record is and its evidence page says so;
     OpenELIS never guesses.
 12. **A Bridge reads one shipped set, and a revision is its id and
-    number.** Core ships the baseline profiles and the templates. A Bridge's
+    number.** Core ships the baseline profiles and the templates. An ASTM
+    or HL7 profile says where each part of a result sits; a type created in
+    OpenELIS starts those positions from the Bridge's template for its
+    protocol, and the author can change them. A Bridge's
     shipped set is the one in its image or the complete folder a distro points
     it at (`BRIDGE_PROFILE_CATALOG_SHIPPED_PATTERN`), and then the image's
     profiles are not read. A distro that keeps its own set copies the core
@@ -190,7 +205,7 @@ specification is not a claim that the new boundary has shipped.
 | System        | Owns                                                                                                                                                                                                                                                                                                          |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bridge        | Analyzer profiles and their revisions, connections and secrets, protocols and transports (including watching result folders), parsing, control-result recognition, the raw message audit copy, the FHIR bundle it builds, and its own key pair and pairing record.                                            |
-| OpenELIS      | The analyzer record (name, lab units, Bridge connection ID), each analyzer's approved mapping to the local catalog and delivered-result compatibility, placement and review of results, held results, quality control, activation, the bundle copy, and its own key pair and the paired Bridge's fingerprint. |
+| OpenELIS      | The analyzer record (name, lab units, assigned Bridge and connection ID), each analyzer's approved mapping to the local catalog and delivered-result compatibility, placement and review of results, held results, quality control, activation, the bundle copy, and a client key pair and fingerprint per Bridge. |
 | Analyzer mock | Deterministic instrument behaviour and real ASTM, HL7 and FILE traffic, replayed from vendor-documented messages.                                                                                                                                                                                             |
 | Distro        | Its complete shipped profile set, kept in its repository with its history: core's profiles copied unchanged under core's ids, its own profiles under its own ids.                                                                                                                                             |
 
@@ -209,6 +224,9 @@ analyzer code. OpenELIS has no file poller and never opens a result file.
   deleted: it keeps its results and history and leaves the analyzer list
   unless retired analyzers are shown, and it can be restored to inactive. Only
   an analyzer with neither can be deleted, together with its mapping.
+- Saving the connection of a receiving analyzer puts the saved settings in use.
+  When the Bridge cannot start on them it keeps receiving on the earlier ones,
+  and the setup screen and the analyzer list say so.
 - Quality control and connection probes never gate activation or invalidate a
   verification.
 - An instrument's warning about a sample is never a result and never gates a
