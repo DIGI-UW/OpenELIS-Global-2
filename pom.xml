@@ -1224,6 +1224,24 @@
                         </goals>
                         <phase>package</phase>
                     </execution>
+                    <!-- CI merges the test shards' coverage data: mvn jacoco:merge@merge-shards -->
+                    <execution>
+                        <id>merge-shards</id>
+                        <goals>
+                            <goal>merge</goal>
+                        </goals>
+                        <phase>none</phase>
+                        <configuration>
+                            <fileSets>
+                                <fileSet>
+                                    <directory>${project.basedir}/coverage</directory>
+                                    <includes>
+                                        <include>*/jacoco.exec</include>
+                                    </includes>
+                                </fileSet>
+                            </fileSets>
+                        </configuration>
+                    </execution>
 
                     <!-- Make sure we have at least 70% coverage -->
                     <!-- <execution> <id>verify-test-coverage</id> <goals> <goal>check</goal>
