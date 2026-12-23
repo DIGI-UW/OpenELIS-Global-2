@@ -33,4 +33,14 @@ public interface ReferenceLabResultsService {
      * until a user Accepts.
      */
     void acceptReferral(String referralId, String actorUserId);
+
+    /**
+     * Send again a referral listed as not sent (OGC-1802): its FHIR Task did not
+     * reach the store when it was saved.
+     *
+     * @return false when the store still did not take it
+     * @throws IllegalArgumentException when there is no such referral
+     * @throws IllegalStateException    when the referral is not waiting to be sent
+     */
+    boolean resendReferral(String referralId);
 }

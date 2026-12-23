@@ -165,11 +165,8 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
 
   const buildSampleTests = (sampleTestsMap, calculations) => {
     if (calculations.length > 0) {
-      setCalculationList(calculations);
-
       calculations.forEach((calculation, index) => {
         if (calculation.sampleId) {
-          sampleList.push(calculation.sampleId);
           fetchTests(
             sampleTestsMap[calculation.sampleId],
             "FINAL_RESULT",
@@ -238,7 +235,6 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     };
 
     list[index]["operations"].push(operation);
-    console.log(JSON.stringify(list[index]["operations"]));
     setCalculationList(list);
   };
 
@@ -257,7 +253,6 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     const list = [...calculationList];
     //list[index]['operations'].push(operation);
     list[index]["operations"].splice(operationIndex + 1, 0, operation);
-    console.log(JSON.stringify(list[index]["operations"]));
     setCalculationList(list);
   };
 

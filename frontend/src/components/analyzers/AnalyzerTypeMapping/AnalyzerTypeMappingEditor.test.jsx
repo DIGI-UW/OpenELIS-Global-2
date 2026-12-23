@@ -767,7 +767,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       });
     });
 
-    it("requires a numeric target when a declared main result would default to a coded primary", async () => {
+    it("asks for a numeric target when a declared main result would default to a coded primary", async () => {
       getAnalyzerMapping.mockImplementation((_id, callback) =>
         callback({
           ...viralLoadMapping,
@@ -786,9 +786,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       const number = await screen.findByRole("combobox", {
         name: "Numeric result for HIVVL goes to",
       });
-      expect(
-        screen.getByRole("button", { name: "Confirm mapping" }),
-      ).toBeDisabled();
+      expect(within(rowFor("HIVVL")).getByText("Needs mapping")).toBeVisible();
       await userEvent.click(number);
       await userEvent.click(
         await screen.findByRole("option", { name: "Copies/mL" }),
@@ -796,6 +794,102 @@ describe("AnalyzerTypeMappingEditor", () => {
       expect((await saveAndReadPayload()).tests[0]).toMatchObject({
         componentId: "vl",
         callComponentId: "primary",
+      });
+    });
+
+    describe("a test that takes only a number, for a code that reports a call", () => {
+      const numberOnly = [
+        {
+          id: "number",
+          code: "PRIMARY",
+          label: "Viral load",
+          resultType: "N",
+          primary: true,
+        },
+      ];
+      const otherCode = {
+        ...recordRow(""),
+        sourceRowKey: "HCVVL",
+        rawCode: "HCVVL",
+        testNameHint: "HCV viral load",
+        mappingState: "UNRESOLVED",
+        testId: null,
+        selectedTest: null,
+      };
+      const noPlace =
+        /HIV-1 viral load has no place for the call HIVVL reports/;
+      const open = async (main) => {
+        getAnalyzerMapping.mockImplementation((_id, callback) =>
+          callback({
+            ...viralLoadMapping,
+            tests: [
+              recordRow("", { callComponentCode: "call", ...main }),
+              otherCode,
+            ],
+          }),
+        );
+        getAnalyzerMappingComponents.mockImplementation((_id, callback) =>
+          callback(numberOnly),
+        );
+        renderEditor();
+        await showAllRows();
+      };
+      const button = (name) => screen.getByRole("button", { name });
+      const actions = () => screen.getByTestId("analyzer-mapping-actions");
+
+      it("keeps the row as saved, says why, and saves a change to another row", async () => {
+        await open({ callComponentId: "number" });
+        expect(within(rowFor("HIVVL")).getByText(noPlace)).toBeVisible();
+        expect(
+          within(rowFor("HIVVL")).queryByRole("combobox", {
+            name: "Call result for HIVVL goes to",
+          }),
+        ).not.toBeInTheDocument();
+        expect(button("Confirm mapping")).toBeEnabled();
+
+        await userEvent.click(
+          screen.getByRole("checkbox", { name: "Do not receive HCVVL" }),
+        );
+        const payload = await saveAndReadPayload();
+        expect(payload.tests).toEqual([
+          expect.objectContaining({
+            sourceRowKey: "HIVVL",
+            mappingState: "BOUND",
+            testId: "9801",
+            callComponentId: "number",
+          }),
+          expect.objectContaining({
+            sourceRowKey: "HCVVL",
+            mappingState: "EXCLUDED",
+          }),
+        ]);
+      });
+
+      it("names the row that stops the save when the operator has just chosen that test", async () => {
+        await open({
+          mappingState: "UNRESOLVED",
+          testId: null,
+          selectedTest: null,
+        });
+        const picker = within(rowFor("HIVVL")).getByRole("combobox", {
+          name: "OpenELIS test for HIVVL",
+        });
+        await userEvent.type(picker, "HIVVL");
+        await userEvent.click(
+          await screen.findByRole("option", { name: /^HIV-1 viral load ·/ }),
+        );
+
+        expect(await within(rowFor("HIVVL")).findByText(noPlace)).toBeVisible();
+        expect(button("Save mapping")).toBeDisabled();
+        expect(actions()).toHaveTextContent(
+          "Not ready to save. Finish or clear: HIVVL",
+        );
+
+        await userEvent.click(
+          screen.getByRole("checkbox", { name: "Do not receive HIVVL" }),
+        );
+        expect(button("Save mapping")).toBeEnabled();
+        expect(actions()).not.toHaveTextContent("Not ready to save");
       });
     });
 

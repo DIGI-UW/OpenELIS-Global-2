@@ -24,6 +24,13 @@ public interface AnalyzerResultsService extends BaseObjectService<AnalyzerResult
     boolean isCopyOfAStagedReading(AnalyzerResults row);
 
     /**
+     * Whether this row of a later message waits on a reading of its sample and test
+     * but carries a value that no reading staged before it has: the instrument
+     * reported two different values, and the reviewer has to choose.
+     */
+    boolean differsFromEarlierReadings(AnalyzerResults row);
+
+    /**
      * Takes these staged rows out of review with the later messages waiting on
      * them: a message that repeats the decided values leaves with them, the first
      * message with another value is reviewed as a reading of its own and the rest
