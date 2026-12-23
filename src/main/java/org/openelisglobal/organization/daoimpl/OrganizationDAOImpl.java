@@ -30,7 +30,6 @@ import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.daoimpl.BaseDAOImpl;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
-import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.organization.dao.OrganizationDAO;
 import org.openelisglobal.organization.valueholder.Organization;
