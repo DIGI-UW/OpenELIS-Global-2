@@ -62,6 +62,15 @@ const COUNT_KEYS = [
   "rejected",
 ];
 
+/**
+ * OGC-1805: how often the page looks for a run the proxy stopped waiting for,
+ * and for how long (30 minutes) before it leaves that to the reader.
+ */
+const RECENT_POLL_MS = 10000;
+const MOST_POLLS = 180;
+const GATEWAY_TIMEOUT = 504;
+const RUN_FAILED = "FAILED";
+
 /** The area a file belongs to, from its name (FR-F1). */
 const inferArea = (name) => {
   const lower = (name || "").toLowerCase();
@@ -89,6 +98,7 @@ const send = (path, files, areas, mode, decisions, renames) =>
           (response && (serverMessage(response) || response.error)) || "",
         );
         error.messageId = "label.locations.import.unreadable";
+        error.status = response && response.status;
         reject(error);
         return;
       }
@@ -119,6 +129,8 @@ const ImportExportView = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [recent, setRecent] = useState([]);
+  const [waiting, setWaiting] = useState(null);
+  const [late, setLate] = useState(null);
 
   const loadRecent = useCallback(() => {
     getJson("/rest/locations/import/recent")
@@ -129,6 +141,63 @@ const ImportExportView = () => {
   useEffect(() => {
     loadRecent();
   }, [loadRecent]);
+
+  useEffect(() => {
+    if (!waiting) {
+      return undefined;
+    }
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      if (polls > MOST_POLLS) {
+        clearInterval(timer);
+        setLate({ action: waiting.action, run: null });
+        setWaiting(null);
+        setBusy(false);
+        return;
+      }
+      getJson("/rest/locations/import/recent")
+        .then((runs) => {
+          const list = runs || [];
+          setRecent(list);
+          const landed = list.find(
+            (run) =>
+              !waiting.known.includes(run.id) &&
+              run.action === waiting.action &&
+              run.mode === waiting.mode &&
+              waiting.files.every((name) => (run.files || []).includes(name)),
+          );
+          if (!landed) {
+            return;
+          }
+          clearInterval(timer);
+          setLate({ action: waiting.action, run: landed });
+          setWaiting(null);
+          setBusy(false);
+          if (waiting.action === "apply") {
+            setPlan(null);
+            setFiles([]);
+            setStage("setup");
+          }
+        })
+        .catch(() => {});
+    }, RECENT_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  /**
+   * OGC-1805: the proxy answers 504 when it stops waiting, but the server keeps
+   * working on the file and records the run when it finishes. The page says so
+   * and looks for that run instead of reporting a file it could not read.
+   */
+  const waitForRun = (action) => {
+    setWaiting({
+      action,
+      mode,
+      known: recent.map((run) => run.id),
+      files: files.map((entry) => entry.file.name),
+    });
+  };
 
   const addFiles = (added) => {
     const next = [...files];
@@ -151,6 +220,7 @@ const ImportExportView = () => {
   const preview = () => {
     setBusy(true);
     setError(null);
+    setLate(null);
     send(
       "/rest/locations/import/preview",
       files.map((entry) => entry.file),
@@ -165,8 +235,13 @@ const ImportExportView = () => {
         setAcknowledged(false);
         setStage("preview");
         setBusy(false);
+        loadRecent();
       })
       .catch((e) => {
+        if (e.status === GATEWAY_TIMEOUT) {
+          waitForRun("preview");
+          return;
+        }
         setError(
           e.message ||
             intl.formatMessage({
@@ -180,6 +255,7 @@ const ImportExportView = () => {
   const apply = () => {
     setBusy(true);
     setError(null);
+    setLate(null);
     const chosen = {};
     Object.keys(decisions).forEach((line) => {
       chosen[line] = { choice: decisions[line], remember: !!remember[line] };
@@ -201,6 +277,11 @@ const ImportExportView = () => {
         notify(intl.formatMessage({ id: "label.locations.import.complete" }));
       })
       .catch((e) => {
+        if (e.status === GATEWAY_TIMEOUT) {
+          setConfirming(false);
+          waitForRun("apply");
+          return;
+        }
         setError(
           e.message ||
             intl.formatMessage({
@@ -219,6 +300,22 @@ const ImportExportView = () => {
     decisionRows.filter((row) => !decisions[row.line]).length +
     renameRows.filter((row) => !renames[row.line]).length;
   const counts = plan ? plan.counts || {} : {};
+  const answered = { new: 0, updated: 0, chosen: 0, skipped: 0 };
+  renameRows.forEach((row) => {
+    if (renames[row.line] === "different") answered.new += 1;
+    if (renames[row.line] === "same") answered.updated += 1;
+  });
+  decisionRows.forEach((row) => {
+    const choice = String(decisions[row.line] || "");
+    if (choice === "new") answered.new += 1;
+    if (choice === "skip") answered.skipped += 1;
+    if (choice.startsWith("use:")) answered.chosen += 1;
+  });
+  const applyCounts = {
+    ...counts,
+    new: (counts.new || 0) + answered.new,
+    updated: (counts.updated || 0) + answered.updated,
+  };
   const scopeText = plan && plan.scope ? plan.scope.text : null;
   const supervisorSkipped = counts.supervisingFacilitySkipped || 0;
   const supervisorNotice = (testId) =>
@@ -236,13 +333,16 @@ const ImportExportView = () => {
       />
     );
 
+  const lateFailed = !!(late && late.run && late.run.status === RUN_FAILED);
+
   const outcomeLabel = (outcome) =>
     intl.formatMessage({ id: `label.locations.import.outcome.${outcome}` });
 
   const countsText = (summary) => {
     try {
       const parsed = JSON.parse(summary || "{}");
-      return COUNT_KEYS.filter((key) => parsed[key])
+      return [...COUNT_KEYS, "skipped"]
+        .filter((key) => parsed[key])
         .map((key) => `${parsed[key]} ${outcomeLabel(key)}`)
         .join(", ");
     } catch {
@@ -262,6 +362,51 @@ const ImportExportView = () => {
             { reason: error },
           )}
           onClose={() => setError(null)}
+        />
+      )}
+      {waiting && (
+        <InlineNotification
+          kind="info"
+          lowContrast
+          hideCloseButton
+          title=""
+          data-testid="locations-import-still-working"
+          subtitle={intl.formatMessage({
+            id: `message.locations.import.stillWorking.${waiting.action}`,
+          })}
+        />
+      )}
+      {late && (
+        <InlineNotification
+          kind={!late.run ? "warning" : lateFailed ? "error" : "success"}
+          lowContrast
+          title=""
+          data-testid={
+            !late.run
+              ? "locations-import-not-finished"
+              : lateFailed
+                ? "locations-import-failed-late"
+                : "locations-import-finished-late"
+          }
+          subtitle={
+            late.run
+              ? intl.formatMessage(
+                  {
+                    id: `message.locations.import.${
+                      lateFailed ? "failedLate" : "finishedLate"
+                    }.${late.action}`,
+                  },
+                  {
+                    counts:
+                      countsText(late.run.summary) ||
+                      `0 ${outcomeLabel("new")}`,
+                  },
+                )
+              : intl.formatMessage({
+                  id: "message.locations.import.notFinished",
+                })
+          }
+          onClose={() => setLate(null)}
         />
       )}
       {stage === "setup" && (
@@ -621,9 +766,9 @@ const ImportExportView = () => {
           </h4>
           {supervisorNotice("locations-import-supervising-skipped")}
           <p>
-            {COUNT_KEYS.map(
-              (key) => `${counts[key] || 0} ${outcomeLabel(key)}`,
-            ).join(", ")}
+            {[...COUNT_KEYS, ...(counts.skipped ? ["skipped"] : [])]
+              .map((key) => `${counts[key] || 0} ${outcomeLabel(key)}`)
+              .join(", ")}
             .
           </p>
           <Stack orientation="horizontal" gap={3}>
@@ -687,6 +832,13 @@ const ImportExportView = () => {
                         }
                       />
                     </Tag>{" "}
+                    {run.status === RUN_FAILED && (
+                      <>
+                        <Tag type="red" size="sm">
+                          <FormattedMessage id="label.locations.import.run.failed" />
+                        </Tag>{" "}
+                      </>
+                    )}
                     {run.mode}
                   </TableCell>
                   <TableCell>{(run.files || []).join(", ")}</TableCell>
@@ -735,9 +887,22 @@ const ImportExportView = () => {
             (key) => key !== "unchanged" && key !== "decision",
           ).map((key) => (
             <ListItem key={key}>
-              {counts[key] || 0} {outcomeLabel(key)}
+              {applyCounts[key] || 0} {outcomeLabel(key)}
             </ListItem>
           ))}
+          {answered.chosen > 0 && (
+            <ListItem>
+              {intl.formatMessage(
+                { id: "label.locations.import.confirm.chosen" },
+                { count: answered.chosen },
+              )}
+            </ListItem>
+          )}
+          {answered.skipped > 0 && (
+            <ListItem>
+              {answered.skipped} {outcomeLabel("skipped")}
+            </ListItem>
+          )}
         </UnorderedList>
         {supervisorNotice("locations-import-confirm-supervising-skipped")}
         {mode === "replace" && (
