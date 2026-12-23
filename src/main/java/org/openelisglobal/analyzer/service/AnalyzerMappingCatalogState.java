@@ -178,15 +178,12 @@ public final class AnalyzerMappingCatalogState {
         }
 
         /**
-         * Known delivered and local clinical codings must agree; uncoded vendor
-         * identities use the approved mapping.
+         * The approved mapping of a code to a local test stands unless the delivered
+         * clinical codings contradict the test's ({@link #agrees}).
          */
         public boolean acceptsTestMeaning(String testId, List<org.openelisglobal.terminology.Coding> delivered) {
             var target = activeTests.get(testId);
-            if (target == null)
-                return false;
-            return delivered.isEmpty() || target.codings().isEmpty()
-                    || delivered.stream().anyMatch(code -> target.codings().stream().anyMatch(code::sameAs));
+            return target != null && agrees(delivered, target.codings());
         }
 
         /**
@@ -206,11 +203,27 @@ public final class AnalyzerMappingCatalogState {
             return true;
         }
 
+        /**
+         * The approved mapping of a value to a local answer stands unless the delivered
+         * answer codings contradict the answer's ({@link #agrees}).
+         */
         public boolean acceptsAnswerMeaning(String testId, String answerId,
                 List<org.openelisglobal.terminology.Coding> delivered) {
             var target = answers.getOrDefault(testId, Map.of()).get(answerId);
-            return target != null && (delivered.isEmpty() || target.codings().isEmpty()
-                    || delivered.stream().anyMatch(code -> target.codings().stream().anyMatch(code::sameAs)));
+            return target != null && agrees(delivered, target.codings());
+        }
+
+        /**
+         * Whether delivered codes leave a local target's meaning standing. Codes in a
+         * system the target also carries must include one of the target's codes; codes
+         * in a system it does not carry say nothing about it, so an uncoded delivery,
+         * an uncoded target, or codes with no system in common keep the mapping.
+         */
+        private static boolean agrees(List<org.openelisglobal.terminology.Coding> delivered,
+                List<org.openelisglobal.terminology.Coding> local) {
+            var comparable = delivered.stream().filter(code -> local.stream().anyMatch(own -> own.sameSystemAs(code)))
+                    .toList();
+            return comparable.isEmpty() || comparable.stream().anyMatch(code -> local.stream().anyMatch(code::sameAs));
         }
 
         /** The main result of a code. */
