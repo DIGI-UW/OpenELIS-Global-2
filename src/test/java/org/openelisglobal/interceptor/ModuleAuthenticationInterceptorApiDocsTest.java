@@ -69,6 +69,19 @@ public class ModuleAuthenticationInterceptorApiDocsTest extends BaseWebContextSe
     }
 
     @Test
+    public void nonAdmin_withoutHtmlAccept_receivesJson401FromApiDocs() throws Exception {
+        MockHttpServletRequest request = request(API_DOCS);
+        request.addHeader("Accept", "application/json");
+        when(userModuleService.isUserAdmin(request)).thenReturn(false);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertFalse(interceptor.preHandle(request, response, new Object()));
+        assertNull(response.getRedirectedUrl());
+        assertEquals(401, response.getStatus());
+        assertEquals("application/json;charset=UTF-8", response.getContentType());
+    }
+
+    @Test
     public void admin_isAllowedToApiDocs() throws Exception {
         assertAllowed(API_DOCS);
     }
@@ -113,6 +126,7 @@ public class ModuleAuthenticationInterceptorApiDocsTest extends BaseWebContextSe
 
     private void assertDenied(String path) throws Exception {
         MockHttpServletRequest request = request(path);
+        request.addHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
         when(userModuleService.isUserAdmin(request)).thenReturn(false);
         MockHttpServletResponse response = new MockHttpServletResponse();
 

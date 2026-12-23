@@ -3,6 +3,7 @@ package org.openelisglobal.security;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -48,6 +49,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.ProviderManager;
@@ -84,6 +86,7 @@ import org.springframework.security.saml2.provider.service.registration.RelyingP
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrations;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
@@ -94,7 +97,9 @@ import org.springframework.security.web.authentication.www.BasicAuthenticationFi
 import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
+import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.accept.HeaderContentNegotiationStrategy;
 import org.springframework.web.filter.CharacterEncodingFilter;
 import org.springframework.web.multipart.support.MultipartFilter;
 
@@ -133,6 +138,41 @@ public class SecurityConfig {
     private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval';"
             + " connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
             + " frame-src *.openlmis.org 'self'; object-src 'self';";
+
+    private static final MediaTypeRequestMatcher HTML_REQUEST_MATCHER = createHtmlRequestMatcher();
+
+    private static MediaTypeRequestMatcher createHtmlRequestMatcher() {
+        MediaTypeRequestMatcher matcher = new MediaTypeRequestMatcher(new HeaderContentNegotiationStrategy(),
+                MediaType.TEXT_HTML);
+        // Treat wildcard */* and missing Accept headers as non-HTML so Fetch/API
+        // clients
+        // receive JSON responses instead of HTML redirects.
+        matcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
+        return matcher;
+    }
+
+    /**
+     * Returns {@code true} when the client explicitly accepts {@code text/html}.
+     */
+    public static boolean prefersHtml(HttpServletRequest request) {
+        return HTML_REQUEST_MATCHER.matches(request);
+    }
+
+    static AccessDeniedHandler accessDeniedHandler() {
+        return (request, response, accessDeniedException) -> {
+            if (prefersHtml(request)) {
+                response.sendRedirect(request.getContextPath() + "/Home?access=denied");
+            } else {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                response.setContentType("application/json");
+                response.setCharacterEncoding("UTF-8");
+                String message = (accessDeniedException instanceof org.springframework.security.web.csrf.CsrfException)
+                        ? "CSRF token missing or invalid"
+                        : "Access denied";
+                response.getWriter().write("{ \"status\": 403, \"message\": \"" + message + "\" }");
+            }
+        };
+    }
 
     @Value("${encryption.general.password:}")
     private String encryptionPassword;
@@ -501,20 +541,7 @@ public class SecurityConfig {
                 .sessionManagement(sessionManagement -> sessionManagement.invalidSessionUrl("/LoginPage")
                         .sessionFixation().migrateSession())
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/ValidateLogin"))
-                .exceptionHandling(ex -> ex.accessDeniedHandler((request, response, accessDeniedException) -> {
-                    String path = request.getRequestURI().substring(request.getContextPath().length());
-                    if (path.startsWith("/rest") || path.startsWith("/api") || path.startsWith("/Provider")) {
-                        response.setStatus(403);
-                        response.setContentType("application/json");
-                        response.setCharacterEncoding("UTF-8");
-                        String message = (accessDeniedException instanceof org.springframework.security.web.csrf.CsrfException)
-                                ? "CSRF token missing or invalid"
-                                : "Access denied";
-                        response.getWriter().write("{ \"status\": 403, \"message\": \"" + message + "\" }");
-                    } else {
-                        response.sendRedirect(request.getContextPath() + "/Home?access=denied");
-                    }
-                }))
+                .exceptionHandling(ex -> ex.accessDeniedHandler(accessDeniedHandler()))
                 // add security headers
                 .headers(headers -> headers.frameOptions().sameOrigin().contentSecurityPolicy(CONTENT_SECURITY_POLICY));
         return http.build();
