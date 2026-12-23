@@ -347,7 +347,11 @@ public class FhirClientFactoryTest {
         var organization = new org.hl7.fhir.r4.model.Organization();
         organization.setId("synthetic-facility");
         organization.setName("Synthetic facility");
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "facilityOrganization", organization);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "stateRef",
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        new org.openelisglobal.dataexchange.fhir.service.FhirFacilityOrganizationServiceImpl.FacilityState(
+                                organization, organization.getIdElement().getIdPart(),
+                                organization.getIdElement().getIdPart(), null)));
         service.syncToRemoteFhirServers();
         assertTrue(received.stream().anyMatch(r -> r.path.equals("/partner/Organization/synthetic-facility")));
         assertIdentity("/partner", basic("partner", partnerPassword), false);
