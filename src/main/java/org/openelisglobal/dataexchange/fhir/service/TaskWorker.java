@@ -29,12 +29,8 @@ import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.spring.util.SpringContext;
-import org.springframework.beans.factory.annotation.Autowired;
 
 public class TaskWorker {
-
-    @Autowired
-    private FhirContext fhirContext;
 
     public enum TaskResult {
         OK, DUPLICATE_ORDER, NON_CANCELABLE_ORDER, MESSAGE_ERROR
