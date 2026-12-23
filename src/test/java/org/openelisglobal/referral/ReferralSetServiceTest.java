@@ -414,7 +414,7 @@ public class ReferralSetServiceTest extends BaseWebContextSensitiveTest {
 
         // Env/vector draft save MUST NOT push to the FHIR store. The push is deferred
         // to the DRAFT -> DISPATCHED transition (covered by transition tests).
-        verify(fhirReferralServiceMock, never()).referAnalysisesToOrganization(any(Referral.class));
+        verify(fhirReferralServiceMock, never()).sendReferral(any(Referral.class));
     }
 
     @Test
@@ -567,7 +567,7 @@ public class ReferralSetServiceTest extends BaseWebContextSensitiveTest {
 
         referralSetService.createSaveReferralSetsSamplePatientEntry(referralItems, updateData);
 
-        verify(fhirReferralServiceMock, atLeastOnce()).referAnalysisesToOrganization(any(Referral.class));
+        verify(fhirReferralServiceMock, atLeastOnce()).sendReferral(any(Referral.class));
     }
 
     private static SampleAddService.SampleTestCollection getSampleTestCollection() {

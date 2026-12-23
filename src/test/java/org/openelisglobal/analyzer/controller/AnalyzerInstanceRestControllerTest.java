@@ -188,9 +188,9 @@ public class AnalyzerInstanceRestControllerTest {
     @Test
     public void retiredAnalyzersAreHiddenUnlessAskedForAndAnAnalyzerWithNoTypeCanBeSearched() {
         AnalyzerInstanceState retired = new AnalyzerInstanceState("43", "Old bench", List.of(), "fixture.old", 1,
-                "sha256:" + "1".repeat(64), null, Analyzer.AnalyzerStatus.RETIRED, 0L);
+                "sha256:" + "1".repeat(64), null, Analyzer.AnalyzerStatus.RETIRED, 0L, null);
         AnalyzerInstanceState untyped = new AnalyzerInstanceState("44", "Migrated bench", List.of(), null, 0, null,
-                null, Analyzer.AnalyzerStatus.INACTIVE, 0L);
+                null, Analyzer.AnalyzerStatus.INACTIVE, 0L, null);
         when(service.list()).thenReturn(List.of(retired, untyped));
 
         assertEquals(List.of("44"), ids(controller.list(null, null, false)));
@@ -244,7 +244,7 @@ public class AnalyzerInstanceRestControllerTest {
     private static AnalyzerInstanceView connectedView() {
         AnalyzerInstanceState state = new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"),
                 "fixture.synthetic-connection", 3, FINGERPRINT, "bridge-connection-42", Analyzer.AnalyzerStatus.SETUP,
-                2L);
+                2L, null);
         ObjectNode connection = new ObjectMapper().createObjectNode();
         connection.put("connectionId", "bridge-connection-42");
         connection.putArray("fields").addObject().put("key", "futureTextField");

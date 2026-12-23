@@ -12,10 +12,12 @@ import org.openelisglobal.analyzerimport.service.AnalyzerNormalizedResultImportS
 import org.openelisglobal.analyzerimport.service.AnalyzerNormalizedResultImportSummary;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
+import org.openelisglobal.security.AnalyzerBridgeAuthenticationToken;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -35,12 +37,18 @@ public class AnalyzerFhirImportController extends BaseRestController {
 
     @PostMapping(value = "/analyzer/fhir", consumes = { "application/fhir+json", MediaType.APPLICATION_JSON_VALUE })
     public ResponseEntity<Map<String, Object>> importFhirBundle(HttpServletRequest request) {
+        if (!(SecurityContextHolder.getContext()
+                .getAuthentication() instanceof AnalyzerBridgeAuthenticationToken bridge)
+                || !bridge.isAuthenticated()) {
+            return error(HttpStatus.UNAUTHORIZED, "analyzer.fhirImport.error.unknownConnection",
+                    "Bridge certificate required");
+        }
         try {
             String body = new String(request.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             Bundle bundle = fhirContext.newJsonParser().parseResource(Bundle.class, body);
             String actor = getSysUserId(request);
             AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle,
-                    actor == null || actor.isBlank() ? "1" : actor);
+                    actor == null || actor.isBlank() ? "1" : actor, bridge.getCertificateSha256());
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("success", true);

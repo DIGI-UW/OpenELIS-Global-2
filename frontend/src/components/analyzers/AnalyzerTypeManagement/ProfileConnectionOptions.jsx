@@ -3,6 +3,7 @@ import { Button, Select, SelectItem, TextInput } from "@carbon/react";
 import { useIntl } from "react-intl";
 import { profileAuthoringMessage } from "./profileAuthoringMessages";
 import ProfileValueEditor from "./ProfileValueEditor";
+import useFocusAfterChange from "./useFocusAfterChange";
 
 const ProfileConnectionOptions = ({
   field,
@@ -15,6 +16,7 @@ const ProfileConnectionOptions = ({
   const text = (key, values) => profileAuthoringMessage(intl, key, values);
   const choices = field.choices || [];
   const condition = field.visibleWhen;
+  const focusAfterChange = useFocusAfterChange(field);
   const updateChoice = (position, changes) =>
     onChange(
       "choices",
@@ -53,23 +55,37 @@ const ProfileConnectionOptions = ({
               <Button
                 kind="ghost"
                 size="sm"
-                onClick={() =>
+                onClick={() => {
+                  // The next choice moves up into this slot; after the last
+                  // one focus goes to the previous choice, or to "Add choice".
+                  focusAfterChange(
+                    choices.length === 1
+                      ? `profile-choice-add-${index}`
+                      : `profile-choice-${index}-${Math.min(
+                          position,
+                          choices.length - 2,
+                        )}-label`,
+                  );
                   onChange(
                     "choices",
                     choices.filter((_, current) => current !== position),
-                  )
-                }
+                  );
+                }}
               >
                 {text("removeChoice")}
               </Button>
             </div>
           ))}
           <Button
+            id={`profile-choice-add-${index}`}
             kind="tertiary"
             size="sm"
-            onClick={() =>
-              onChange("choices", [...choices, { value: "", labelKey: "" }])
-            }
+            onClick={() => {
+              focusAfterChange(
+                `profile-choice-${index}-${choices.length}-label`,
+              );
+              onChange("choices", [...choices, { value: "", labelKey: "" }]);
+            }}
           >
             {text("addChoice")}
           </Button>
@@ -126,18 +142,23 @@ const ProfileConnectionOptions = ({
           <Button
             kind="ghost"
             size="sm"
-            onClick={() => onChange("visibleWhen", undefined)}
+            onClick={() => {
+              focusAfterChange(`profile-condition-add-${index}`);
+              onChange("visibleWhen", undefined);
+            }}
           >
             {text("removeCondition")}
           </Button>
         </fieldset>
       ) : (
         <Button
+          id={`profile-condition-add-${index}`}
           kind="tertiary"
           size="sm"
-          onClick={() =>
-            onChange("visibleWhen", { fieldKey: "", operator: "", value: "" })
-          }
+          onClick={() => {
+            focusAfterChange(`profile-condition-${index}-field`);
+            onChange("visibleWhen", { fieldKey: "", operator: "", value: "" });
+          }}
         >
           {text("addCondition")}
         </Button>

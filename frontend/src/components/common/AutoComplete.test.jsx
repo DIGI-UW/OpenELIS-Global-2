@@ -36,6 +36,17 @@ describe("AutoComplete", () => {
     expect(screen.queryByText("Kampala Clinic")).not.toBeInTheDocument();
   });
 
+  it("offers matches when typing starts before there is any list at all", () => {
+    const { rerender } = render(renderSearch(undefined));
+    fireEvent.change(screen.getByLabelText("Search Site Name"), {
+      target: { value: "cam" },
+    });
+
+    rerender(renderSearch(sites));
+
+    expect(screen.getByText("CAMES")).toBeInTheDocument();
+  });
+
   it("still filters as the user types once the list is there", () => {
     render(renderSearch(sites));
     fireEvent.change(screen.getByLabelText("Search Site Name"), {

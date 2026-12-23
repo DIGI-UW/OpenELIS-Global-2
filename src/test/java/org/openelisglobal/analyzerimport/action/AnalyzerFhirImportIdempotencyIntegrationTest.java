@@ -12,8 +12,13 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analyzer.TestBridgeSender;
+import org.openelisglobal.analyzer.dao.AnalyzerBridgePairingDAO;
+import org.openelisglobal.security.AnalyzerBridgeAuthenticationToken;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * The wire-level idempotency contract the Analyzer Bridge depends on.
@@ -41,7 +46,15 @@ public class AnalyzerFhirImportIdempotencyIntegrationTest extends BaseWebContext
     @Autowired
     private DataSource dataSource;
 
+    @Autowired
+    private AnalyzerBridgePairingDAO pairingDAO;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     private JdbcTemplate jdbc;
+
+    private TestBridgeSender sender;
 
     @Before
     @Override
@@ -58,10 +71,15 @@ public class AnalyzerFhirImportIdempotencyIntegrationTest extends BaseWebContext
                         + " VALUES (?, ?, 1, 'site.unknown-capable', 3, ?, ?, '1', NOW(), NOW())",
                 MAPPING_ID, ANALYZER_ID, "sha256:" + "3".repeat(64), "sha256:" + "4".repeat(64));
         jdbc.update("UPDATE clinlims.analyzer SET mapping_id = ? WHERE id = ?", MAPPING_ID, ANALYZER_ID);
+        sender = new TestBridgeSender(pairingDAO, transactionManager);
+        SecurityContextHolder.getContext().setAuthentication(new AnalyzerBridgeAuthenticationToken(sender.pin()));
     }
 
     @After
     public void tearDown() {
+        if (sender != null) {
+            sender.close();
+        }
         cleanup();
     }
 

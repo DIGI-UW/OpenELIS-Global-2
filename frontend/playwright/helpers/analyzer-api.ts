@@ -7,6 +7,7 @@ export type Analyzer = {
   profileId: string;
   profileRevision: number;
   bridgeConnectionId: string;
+  bridgeId?: string | null;
   status: string;
 };
 
