@@ -21,6 +21,14 @@ public class CodingTest {
     }
 
     @Test
+    public void codesOfOneSystemShareItWhateverTheCode() {
+        assertTrue(new Coding("SNOMED", "260373001").sameSystemAs(new Coding("http://snomed.info/sct", "260415000")));
+        assertFalse(new Coding("http://snomed.info/sct", "260373001")
+                .sameSystemAs(new Coding("http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation", "DET")));
+        assertFalse(new Coding(null, "DET").sameSystemAs(new Coding(null, "DET")));
+    }
+
+    @Test
     public void aBlankCodeOrSystemNamesNothing() {
         assertFalse(new Coding("CPHL", " ").sameAs(new Coding("CPHL", " ")));
         assertFalse(new Coding(null, "HIVVL").sameAs(new Coding(null, "HIVVL")));

@@ -13,6 +13,7 @@ import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,10 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
  * retrieving merge details, validating merge requests, and executing patient
  * merges.
  *
- * Security: All endpoints require ROLE_RECEPTION enforced programmatically.
+ * Security: All endpoints require ROLE_RECEPTION enforced via
+ * {@code @PreAuthorize} and checked programmatically against the session user.
  */
 @RestController
 @RequestMapping("/rest/patient/merge")
+@PreAuthorize("hasRole('RECEPTION')")
 public class PatientMergeRestController extends BaseRestController {
 
     @Autowired

@@ -34,6 +34,19 @@ public interface ReferralDAO extends BaseDAO<Referral, String> {
 
     public List<Referral> getReferralsByStatus(List<ReferralStatus> status);
 
+    /**
+     * Records whether the referral's FHIR Task has yet to reach the store
+     * (OGC-1802). Written on its own, so that it neither bumps the referral's
+     * version nor is undone by a stale copy of the referral saved later.
+     */
+    void setFhirSendPending(String referralId, boolean pending);
+
+    /**
+     * The referrals still awaiting their reference laboratory (REQUESTED) whose
+     * FHIR Task has yet to reach the store, oldest first.
+     */
+    List<String> getReferralIdsAwaitingFhirSend(int maxResults);
+
     // public void updateData(Referral referral) throws LIMSRuntimeException;
 
     public List<Referral> getAllReferralsBySampleId(String id) throws LIMSRuntimeException;

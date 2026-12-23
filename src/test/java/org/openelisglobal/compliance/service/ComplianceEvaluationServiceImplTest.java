@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -34,6 +35,9 @@ import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
+import org.openelisglobal.panel.valueholder.Panel;
+import org.openelisglobal.panelitem.service.PanelItemService;
+import org.openelisglobal.panelitem.valueholder.PanelItem;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.dao.SampleComplianceStandardDAO;
@@ -41,6 +45,7 @@ import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sample.valueholder.SampleComplianceStandard;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
+import org.openelisglobal.test.valueholder.TestSection;
 
 @RunWith(MockitoJUnitRunner.class)
 public class ComplianceEvaluationServiceImplTest {
@@ -61,6 +66,8 @@ public class ComplianceEvaluationServiceImplTest {
     private IStatusService statusService;
     @Mock
     private MicroCaseAnalysisDAO microCaseAnalysisDAO;
+    @Mock
+    private PanelItemService panelItemService;
 
     @InjectMocks
     private ComplianceEvaluationServiceImpl service;
@@ -648,5 +655,113 @@ public class ComplianceEvaluationServiceImplTest {
         lenient().when(resultService.getResultsByAnalysis(analysis)).thenReturn(List.of(resultWithValue("7.0")));
         lenient().when(resultService.getResultsByAnalysis(control)).thenReturn(List.of(resultWithValue("50")));
         return control;
+    }
+
+    private static TestSection labUnit(int sortOrder) {
+        TestSection section = new TestSection();
+        section.setSortOrderInt(sortOrder);
+        return section;
+    }
+
+    private Analysis placed(String id, String testId, String name, TestSection labUnit, String testSortOrder,
+            Panel panel) {
+        Analysis placed = analysisOfTest(testId, FINALIZED, "0");
+        placed.setId(id);
+        placed.getTest().setDescription(name);
+        placed.getTest().setSortOrder(testSortOrder);
+        placed.setTestSection(labUnit);
+        placed.setPanel(panel);
+        return placed;
+    }
+
+    private void givenTheDatabaseReturns(List<Analysis> analyses) {
+        lenient().when(sampleComplianceStandardDAO.getAllForSample("1")).thenReturn(List.of(link));
+        lenient().when(sampleItemService.getSampleItemsBySampleId("1")).thenReturn(List.of(sampleItem));
+        lenient().when(analysisService.getAnalysesBySampleItem(sampleItem)).thenReturn(analyses);
+        lenient().when(complianceThresholdService.getThresholdsByTestAndStandard(anyString(), eq("10")))
+                .thenReturn(List.of(rangeThreshold("0", "100")));
+        lenient().when(resultService.getResultsByAnalysis(any(Analysis.class)))
+                .thenReturn(List.of(resultWithValue("1")));
+    }
+
+    private List<String> reportedTests() {
+        return service.reportRows(sample).stream().map(EnvironmentalReportRow::parameter).toList();
+    }
+
+    private List<String> summaryAnalyses() {
+        return service.evaluate(sample).getParameterResults().stream()
+                .map(ComplianceEvaluationResult.ParameterResult::getAnalysisId).toList();
+    }
+
+    /**
+     * OGC-1794: an order's tests are listed by lab unit, then test, whatever order
+     * the database returns them in, so 260002CR reads pH, Turbidity, Free residual
+     * chlorine, E. coli, and a result saved again does not move its row.
+     */
+    @Test
+    public void theTestsFollowTheLabUnitThenTheTestOrderNotTheDatabaseOrder() {
+        TestSection chemistry = labUnit(1);
+        TestSection microbiology = labUnit(2);
+        Analysis eColi = placed("4738", "8", "E. coli", microbiology, "1", null);
+        Analysis ph = placed("4735", "5", "pH", chemistry, "1", null);
+        Analysis turbidity = placed("4736", "6", "Turbidity", chemistry, "2", null);
+        Analysis chlorine = placed("4737", "7", "Free residual chlorine", chemistry, "3", null);
+        List<String> expected = List.of("pH", "Turbidity", "Free residual chlorine", "E. coli");
+
+        givenTheDatabaseReturns(List.of(eColi, ph, turbidity, chlorine));
+        assertEquals(expected, reportedTests());
+        assertEquals(List.of(new EnvironmentalReportSample(null, null, expected)), service.requestedSamples(sample));
+        assertEquals(List.of("4735", "4736", "4737", "4738"), summaryAnalyses());
+
+        givenTheDatabaseReturns(List.of(turbidity, eColi, chlorine, ph));
+        assertEquals("a result saved again keeps its row", expected, reportedTests());
+        assertEquals(List.of("4735", "4736", "4737", "4738"), summaryAnalyses());
+    }
+
+    /**
+     * OGC-1794: a panel's tests follow the panel's own order, then the test order
+     * where the panel gives none, and come before the lab unit's tests ordered on
+     * their own, as on the patient report.
+     */
+    @Test
+    public void aPanelsTestsFollowThePanelsOrder() {
+        TestSection waterMicrobiology = labUnit(1);
+        Panel coliforms = new Panel();
+        coliforms.setId("30");
+        coliforms.setSortOrderInt(1);
+        Analysis faecal = placed("13", "12", "Faecal coliforms", waterMicrobiology, "1", coliforms);
+        Analysis eColi = placed("12", "11", "E. coli", waterMicrobiology, "2", coliforms);
+        Analysis total = placed("11", "10", "Total coliforms", waterMicrobiology, "3", coliforms);
+        Analysis enterococci = placed("14", "15", "Enterococci", waterMicrobiology, "0", coliforms);
+        Analysis ph = placed("10", "5", "pH", waterMicrobiology, "0", null);
+        PanelItem first = new PanelItem();
+        first.setTest(total.getTest());
+        first.setSortOrder("1");
+        PanelItem second = new PanelItem();
+        second.setTest(eColi.getTest());
+        second.setSortOrder("2");
+        PanelItem third = new PanelItem();
+        third.setTest(faecal.getTest());
+        third.setSortOrder("3");
+        PanelItem unplaced = new PanelItem();
+        unplaced.setTest(enterococci.getTest());
+        when(panelItemService.getPanelItemsForPanel("30")).thenReturn(List.of(third, unplaced, first, second));
+        givenTheDatabaseReturns(List.of(faecal, ph, enterococci, eColi, total));
+
+        assertEquals(List.of("Total coliforms", "E. coli", "Faecal coliforms", "Enterococci", "pH"), reportedTests());
+    }
+
+    /**
+     * OGC-1794: two live analyses of one test keep the order they were ordered in.
+     */
+    @Test
+    public void analysesOfTheSameTestFollowTheirIds() {
+        TestSection chemistry = labUnit(1);
+        Analysis later = placed("21", "5", "pH", chemistry, "1", null);
+        Analysis earlier = placed("9", "5", "pH", chemistry, "1", null);
+        earlier.setTest(later.getTest());
+        givenTheDatabaseReturns(List.of(later, earlier));
+
+        assertEquals(List.of("9", "21"), summaryAnalyses());
     }
 }

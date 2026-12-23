@@ -148,11 +148,16 @@ jobs:
           ' _ {} < /tmp/e2e-image-map/e2e-image-map-base.txt
 
       - name: Start containers
+        env:
+          # Some hosted runners have a process of their own listening on
+          # 127.0.0.2:443. Publishing the proxy on every address collides with
+          # it; the tests only reach the stack through localhost.
+          OE_PROXY_BIND_ADDRESS: 127.0.0.1
         run: |
-          # GitHub's hosted runners sometimes refuse a published host port with
-          # "address already in use" although nothing in this stack holds it.
-          # Report who holds the web ports, then start again. Any other failure
-          # ends the step at once.
+          # A published host port can still be refused with "address already in
+          # use", for instance while a container from an earlier attempt lets go
+          # of it. Report who holds the web ports, then start again. Any other
+          # failure ends the step at once.
           set -o pipefail
           for attempt in 1 2 3; do
             if docker compose -f build.docker-compose.yml up -d --no-build --wait --wait-timeout 600 2>&1 | tee /tmp/compose-up.log; then

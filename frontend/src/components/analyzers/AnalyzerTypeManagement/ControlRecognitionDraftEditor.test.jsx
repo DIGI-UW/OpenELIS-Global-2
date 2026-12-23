@@ -218,6 +218,7 @@ describe("ControlRecognitionDraftEditor", () => {
         ],
       },
       expect.any(Function),
+      null,
     );
     expect(await screen.findByText("Control recognition saved")).toBeVisible();
     expect(onStateChange).toHaveBeenLastCalledWith(
@@ -269,6 +270,7 @@ describe("ControlRecognitionDraftEditor", () => {
         ]),
       }),
       expect.any(Function),
+      null,
     );
   });
 
@@ -302,6 +304,7 @@ describe("ControlRecognitionDraftEditor", () => {
         conditions: [],
       },
       expect.any(Function),
+      null,
     );
     expect(
       await screen.findByText("No control-result recognition"),
