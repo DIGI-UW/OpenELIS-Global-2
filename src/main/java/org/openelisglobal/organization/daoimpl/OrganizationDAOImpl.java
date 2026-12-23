@@ -88,16 +88,10 @@ public class OrganizationDAOImpl extends BaseDAOImpl<Organization, String> imple
     public List<Organization> getPageOfOrganizations(int startingRecNo) throws LIMSRuntimeException {
         List<Organization> list;
         try {
-            // calculate maxRow to be one more than the page size
-            int endingRecNo = startingRecNo
-                    + (Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"))
-                            + 1);
-
             // bugzilla 1399
             String sql = "from Organization o order by o.organizationName";
             TypedQuery<Organization> query = entityManager.createQuery(sql, Organization.class);
-            query.setFirstResult(startingRecNo - 1);
-            query.setMaxResults(endingRecNo - 1);
+            applyPageBounds(query, startingRecNo);
 
             list = query.getResultList();
         } catch (RuntimeException e) {
@@ -120,9 +114,6 @@ public class OrganizationDAOImpl extends BaseDAOImpl<Organization, String> imple
         String sql;
 
         try {
-            int endingRecNo = startingRecNo
-                    + (Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"))
-                            + 1);
             int wCdPosition = searchString.indexOf(wildCard);
 
             if (wCdPosition == -1) // no wild card looking for exact match
@@ -137,8 +128,7 @@ public class OrganizationDAOImpl extends BaseDAOImpl<Organization, String> imple
             }
             TypedQuery<Organization> query = entityManager.createQuery(sql, Organization.class);
             query.setParameter("param", newSearchStr);
-            query.setFirstResult(startingRecNo - 1);
-            query.setMaxResults(endingRecNo - 1);
+            applyPageBounds(query, startingRecNo);
 
             list = query.getResultList();
         } catch (RuntimeException e) {
