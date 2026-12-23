@@ -29,6 +29,11 @@ public class ReferenceLabReferralDTO {
     private Long daysTotal;
     private String resultSummary;
     private Boolean manuallyEntered;
+    // OGC-1802: sent from OpenELIS but its FHIR Task never reached the store, so
+    // the
+    // reference laboratory has not received it; it is sent again once the store
+    // answers.
+    private boolean notSent;
     // OGC-802: result cards read live from DiagnosticReport.Observation for the
     // Returned view. Null/empty for Outstanding and History.
     private List<ResultCard> results;
@@ -248,6 +253,14 @@ public class ReferenceLabReferralDTO {
 
     public void setManuallyEntered(Boolean manuallyEntered) {
         this.manuallyEntered = manuallyEntered;
+    }
+
+    public boolean isNotSent() {
+        return notSent;
+    }
+
+    public void setNotSent(boolean notSent) {
+        this.notSent = notSent;
     }
 
     public List<ResultCard> getResults() {

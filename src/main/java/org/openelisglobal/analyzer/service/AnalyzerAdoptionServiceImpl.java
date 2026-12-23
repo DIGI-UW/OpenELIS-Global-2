@@ -105,8 +105,11 @@ public class AnalyzerAdoptionServiceImpl implements AnalyzerAdoptionService {
             throw new AnalyzerRequestException("analyzer.adoption.error.notNewer", Map.of("revision", fromRevision),
                     "Adoption moves to a newer revision of " + profileId + " than " + fromRevision);
         }
-        BridgeAnalyzerProfile from = profile(profileId, fromRevision);
-        BridgeAnalyzerProfile to = profile(profileId, toRevision);
+        String bridgeId = current.mapping().getAnalyzer().getBridgeId();
+        BridgeProfileCatalogService selected = bridgeId == null ? profileCatalogService
+                : profileCatalogService.remote(bridgeId);
+        BridgeAnalyzerProfile from = profile(selected, profileId, fromRevision);
+        BridgeAnalyzerProfile to = profile(selected, profileId, toRevision);
         if (!"ACTIVE".equals(to.status())) {
             throw new AnalyzerRequestException("analyzer.adoption.error.revisionInactive",
                     Map.of("revision", toRevision), profileId + " revision " + toRevision + " is not active");
@@ -185,8 +188,8 @@ public class AnalyzerAdoptionServiceImpl implements AnalyzerAdoptionService {
         return actor.trim();
     }
 
-    private BridgeAnalyzerProfile profile(String profileId, int revision) {
-        BridgeProfileCatalog.ProfileRevision found = profileCatalogService.getProfile(profileId, revision);
+    private BridgeAnalyzerProfile profile(BridgeProfileCatalogService selected, String profileId, int revision) {
+        BridgeProfileCatalog.ProfileRevision found = selected.getProfile(profileId, revision);
         if (found == null) {
             throw new IllegalArgumentException(profileId + " revision " + revision + " was not found");
         }
