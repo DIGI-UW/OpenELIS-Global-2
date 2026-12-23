@@ -72,7 +72,10 @@ specification is not a claim that the new boundary has shipped.
    never picks an answer for it and never reads the value's text as one, even
    when the text equals an answer's name. A number is stored only where its
    place takes a number, and text only where it takes text; a value its place
-   cannot store is held.
+   cannot store is held. On the mapping page a row the operator changed must be
+   finished before it is saved, and the page names the ones that are not. A row
+   left as it was saved never stops the others, even when its test has no place
+   for what the code reports: the row says so and only its own results are held.
 5. **Placement is never silent and never blocked.** A result is pre-ticked only
    when its tube ID or accession resolves to one current analysis with no
    inference and the instrument's patient matches. Everything else is a visible
@@ -133,7 +136,10 @@ specification is not a claim that the new boundary has shipped.
     profile decides which kind each record is and its evidence page says so;
     OpenELIS never guesses.
 12. **A Bridge reads one shipped set, and a revision is its id and
-    number.** Core ships the baseline profiles and the templates. A Bridge's
+    number.** Core ships the baseline profiles and the templates. An ASTM
+    or HL7 profile says where each part of a result sits; a type created in
+    OpenELIS starts those positions from the Bridge's template for its
+    protocol, and the author can change them. A Bridge's
     shipped set is the one in its image or the complete folder a distro points
     it at (`BRIDGE_PROFILE_CATALOG_SHIPPED_PATTERN`), and then the image's
     profiles are not read. A distro that keeps its own set copies the core
