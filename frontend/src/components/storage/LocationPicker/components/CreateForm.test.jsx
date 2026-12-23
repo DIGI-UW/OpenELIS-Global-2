@@ -1,17 +1,17 @@
 /**
  * CreateForm tests — 5-level cascading dropdowns + inline create.
  *
- * Carbon @carbon/react 1.15 notes:
+ * Carbon @carbon/react notes:
  *   - Dropdown trigger is a <button>, not role=combobox. Use
  *     getByLabelText('Room').
- *   - `disabled` prop sets aria-disabled="true", not the native
- *     attribute. Assert with toHaveAttribute('aria-disabled', ...).
+ *   - `disabled` prop sets the native `disabled` attribute on the trigger
+ *     button. Assert with toBeEnabled() / toBeDisabled().
  *   - Render inside an IntlProvider; Carbon uses react-intl internally.
  */
 
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { waitFor } from "@testing-library/dom";
+import { waitFor, within } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import CreateForm from "./CreateForm";
@@ -61,29 +61,24 @@ describe("CreateForm — cascading dropdowns", () => {
     expect(document.querySelector("#location-picker-box")).toBeInTheDocument();
   });
 
-  // Carbon @carbon/react 1.15 Dropdown's `disabled` prop sets
-  // aria-disabled="true" on the inner trigger button, NOT the native
-  // disabled attribute. So we query the trigger and assert on aria-disabled.
+  // Carbon @carbon/react Dropdown's `disabled` prop sets the native
+  // `disabled` attribute on the inner trigger button.
   const triggerOf = (level) =>
     document
       .querySelector(`#location-picker-${level}`)
       .querySelector("button.cds--list-box__field");
 
-  // TODO(#3456): Jest→Vitest drift — Carbon v1.15 Dropdown aria-disabled
-  // timing differs under Vitest/JSDOM. Passes on develop under Jest.
-  it.skip("disables descendant dropdowns until their parent is selected", () => {
+  it("disables descendant dropdowns until their parent is selected", () => {
     mockRoomsApi([]);
     renderWithIntl(<CreateForm selection={{}} onLevelChange={vi.fn()} />);
-    expect(triggerOf("room")).toHaveAttribute("aria-disabled", "false");
-    expect(triggerOf("device")).toHaveAttribute("aria-disabled", "true");
-    expect(triggerOf("shelf")).toHaveAttribute("aria-disabled", "true");
-    expect(triggerOf("rack")).toHaveAttribute("aria-disabled", "true");
-    expect(triggerOf("box")).toHaveAttribute("aria-disabled", "true");
+    expect(triggerOf("room")).toBeEnabled();
+    expect(triggerOf("device")).toBeDisabled();
+    expect(triggerOf("shelf")).toBeDisabled();
+    expect(triggerOf("rack")).toBeDisabled();
+    expect(triggerOf("box")).toBeDisabled();
   });
 
-  // TODO(#3456): Jest→Vitest drift — Carbon v1.15 Dropdown aria-disabled
-  // timing differs under Vitest/JSDOM. Passes on develop under Jest.
-  it.skip("enables Device dropdown when Room is selected", () => {
+  it("enables Device dropdown when Room is selected", () => {
     mockRoomsApi([{ id: 1, name: "Main Lab" }]);
     renderWithIntl(
       <CreateForm
@@ -91,8 +86,8 @@ describe("CreateForm — cascading dropdowns", () => {
         onLevelChange={vi.fn()}
       />,
     );
-    expect(triggerOf("device")).toHaveAttribute("aria-disabled", "false");
-    expect(triggerOf("shelf")).toHaveAttribute("aria-disabled", "true");
+    expect(triggerOf("device")).toBeEnabled();
+    expect(triggerOf("shelf")).toBeDisabled();
   });
 
   it("loads rooms on mount", () => {
@@ -245,13 +240,13 @@ describe("CreateForm — inline create", () => {
     renderWithIntl(<CreateForm selection={{}} onLevelChange={onLevelChange} />);
     fireEvent.click(screen.getAllByRole("button", { name: /add new/i })[0]);
     fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: /create new room/i }),
+    ).not.toBeInTheDocument();
     expect(onLevelChange).not.toHaveBeenCalled();
   });
 
-  // TODO(#3456): Jest→Vitest drift — multiple role="alert" elements (Carbon
-  // InlineNotification + form-level). Passes on develop under Jest.
-  it.skip("surfaces a Carbon InlineNotification when the backend rejects the create", async () => {
+  it("surfaces a Carbon InlineNotification when the backend rejects the create", async () => {
     mockRoomsApi([]);
     // Simulate backend rejection: useCreateLocation treats a body without `id`
     // as a failure and rejects with the server-provided message.
@@ -270,18 +265,23 @@ describe("CreateForm — inline create", () => {
       fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
     });
     await waitFor(() => {
-      // Modal stays open on error so the user can retry or correct.
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
-      // Carbon InlineNotification with kind="error" renders role=alert. This
-      // disambiguates from Dropdown's hidden a11y live region (role=status).
-      const notification = screen.getByRole("alert");
-      expect(notification).toHaveTextContent(/Duplicate name/i);
+      // Inline form stays open on error so the user can retry or correct.
+      const inlineForm = screen.getByRole("group", {
+        name: /create new room/i,
+      });
+      expect(inlineForm).toBeInTheDocument();
+      // Carbon's TextInput also renders a hidden counter span with role="alert",
+      // so locate the error InlineNotification specifically inside the inline form.
+      const notification = within(inlineForm)
+        .getByText(/Duplicate name/i)
+        .closest('[role="alert"]');
+      expect(notification).toBeInTheDocument();
+      expect(notification).toHaveTextContent(/Duplicate name 'Main Lab'/i);
     });
     expect(onLevelChange).not.toHaveBeenCalled();
   });
 
-  // TODO(#3456): Jest→Vitest drift — multiple role="alert" elements.
-  it.skip("clears the error when the user edits the name and retries successfully", async () => {
+  it("clears the error when the user edits the name and retries successfully", async () => {
     mockRoomsApi([]);
     let callCount = 0;
     Utils.postToOpenElisServerJsonResponse.mockImplementation(
@@ -303,7 +303,16 @@ describe("CreateForm — inline create", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
     });
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    await waitFor(() => {
+      const inlineForm = screen.getByRole("group", {
+        name: /create new room/i,
+      });
+      expect(
+        within(inlineForm)
+          .getByText(/Duplicate name/i)
+          .closest('[role="alert"]'),
+      ).toBeInTheDocument();
+    });
 
     fireEvent.change(screen.getByLabelText(/^name$/i), {
       target: { value: "Fresh Lab" },
@@ -316,12 +325,13 @@ describe("CreateForm — inline create", () => {
         id: 42,
         name: "Fresh Lab",
       });
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("group", { name: /create new room/i }),
+      ).not.toBeInTheDocument();
     });
   });
 
-  // TODO(#3456): Jest→Vitest drift — multiple role="alert" elements.
-  it.skip("clears the error when the user cancels and reopens the dialog", async () => {
+  it("clears the error when the user cancels and reopens the dialog", async () => {
     mockRoomsApi([]);
     Utils.postToOpenElisServerJsonResponse.mockImplementation(
       (url, body, cb) => {
@@ -336,10 +346,27 @@ describe("CreateForm — inline create", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
     });
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    await waitFor(() => {
+      const inlineForm = screen.getByRole("group", {
+        name: /create new room/i,
+      });
+      expect(
+        within(inlineForm)
+          .getByText(/Duplicate name/i)
+          .closest('[role="alert"]'),
+      ).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
     fireEvent.click(screen.getAllByRole("button", { name: /add new/i })[0]);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const reopenedForm = screen.getByRole("group", {
+      name: /create new room/i,
+    });
+    expect(
+      within(reopenedForm).queryByText(/Duplicate name/i),
+    ).not.toBeInTheDocument();
+    expect(
+      reopenedForm.querySelector(".cds--inline-notification"),
+    ).not.toBeInTheDocument();
   });
 });
