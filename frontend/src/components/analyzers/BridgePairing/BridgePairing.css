@@ -13,6 +13,16 @@
   border-left: 3px solid var(--cds-support-success, #24a148);
 }
 
+.bridge-pairing__remote {
+  border-left-color: var(--cds-border-strong);
+}
+
+.bridge-pairing__remote .bridge-pairing__facts,
+.bridge-pairing__remote .bridge-pairing__facts > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .bridge-pairing__state {
   display: flex;
   align-items: center;

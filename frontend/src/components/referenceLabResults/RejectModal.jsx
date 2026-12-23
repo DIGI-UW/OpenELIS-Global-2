@@ -63,7 +63,6 @@ const RejectModal = ({ open, referral, onClose, onSuccess }) => {
       `/rest/reference-lab-results/referrals/${referral.id}/reject`,
       JSON.stringify({ reasonCode, reasonText: reasonText.trim() }),
       (status) => {
-        setSubmitting(false);
         if (status === 204 || status === 200) {
           addNotification({
             kind: "success",
@@ -72,14 +71,15 @@ const RejectModal = ({ open, referral, onClose, onSuccess }) => {
               id: "referral.notification.rejected",
             }),
           });
-          onSuccess(referral);
           close();
+          onSuccess(referral);
         } else {
           addNotification({
             kind: "error",
             title: intl.formatMessage({ id: "notification.error" }),
             message: intl.formatMessage({ id: "referral.reject.error" }),
           });
+          setSubmitting(false);
           setShowError(true);
         }
       },
