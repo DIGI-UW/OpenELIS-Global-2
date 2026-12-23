@@ -19,7 +19,7 @@ public class BridgeAnalyzerProfileTest {
                   "profileMeta":{"id":"site.mock-analyzer","displayName":"Mock Analyzer"},
                   "protocol":{"name":"ASTM","version":"LIS2-A2"},
                   "communication":{"mode":"ANALYZER_INITIATED","supports_lis_initiated":true},
-                  "configDefaults":{"connectionRole":"SERVER","aggregationMode":"PER_MESSAGE"},
+                  "configDefaults":{"connectionRole":"SERVER"},
                   "catalog":{
                     "revision":2,
                     "revisionFingerprint":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -31,8 +31,6 @@ public class BridgeAnalyzerProfileTest {
                       "test_code":"RAW-A",
                       "aliases":["RAW-A1","RAW-A2"],
                       "test_name_hint":"First result",
-                      "specimen_type_hint":"Plasma",
-                      "result_value_hints":{"POS":"Detected"},
                       "loinc":"94500-6",
                       "unit":"copies/mL",
                       "result_type":"qualitative",
