@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActionableNotification,
   Column,
@@ -64,6 +64,12 @@ const AnalyzerTypeDraftPage = () => {
   });
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState(null);
+  // A failed publish takes the user to the message rather than leaving focus on
+  // the Publish button, as a failed save does in the editor.
+  const publishErrorRegion = useRef(null);
+  useEffect(() => {
+    if (publishError) publishErrorRegion.current?.focus();
+  }, [publishError]);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -195,16 +201,18 @@ const AnalyzerTypeDraftPage = () => {
             }}
             notice={
               publishError && (
-                <InlineNotification
-                  kind="error"
-                  lowContrast
-                  className="analyzer-type-draft-page__bar-notice"
-                  title={intl.formatMessage({
-                    id: "analyzerType.notification.action.error",
-                  })}
-                  subtitle={publishError}
-                  onCloseButtonClick={() => setPublishError(null)}
-                />
+                <div ref={publishErrorRegion} role="alert" tabIndex={-1}>
+                  <InlineNotification
+                    kind="error"
+                    lowContrast
+                    className="analyzer-type-draft-page__bar-notice"
+                    title={intl.formatMessage({
+                      id: "analyzerType.notification.action.error",
+                    })}
+                    subtitle={publishError}
+                    onCloseButtonClick={() => setPublishError(null)}
+                  />
+                </div>
               )
             }
           />

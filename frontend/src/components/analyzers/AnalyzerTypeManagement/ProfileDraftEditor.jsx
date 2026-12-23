@@ -122,6 +122,15 @@ const ProfileDraftEditor = ({
   const [recognition, setRecognition] = useState(null);
   const [recognitionVersion, setRecognitionVersion] = useState(0);
   const recognitionEditor = useRef(null);
+  // After a failed save the user is taken to the message (or to Reload when the
+  // draft changed), and back into the editor once the draft is reloaded.
+  const editorHeading = useRef(null);
+  const errorRegion = useRef(null);
+  const reloadButton = useRef(null);
+  useEffect(() => {
+    if (!error) return;
+    (conflict ? reloadButton.current : errorRegion.current)?.focus();
+  }, [error, conflict]);
   const draftId = initialDraft.draftId;
   const columnsChanged = encode(columns) !== encode(columnsOf(draft.profile));
   const dirty =
@@ -198,6 +207,7 @@ const ProfileDraftEditor = ({
         setConflict(true);
         return;
       }
+      editorHeading.current?.focus();
       accept(response);
       setError(null);
       setConflict(false);
@@ -405,7 +415,9 @@ const ProfileDraftEditor = ({
     >
       {!draft.profile?.protocol?.name && <p>{text("newProtocolHelp")}</p>}
       <fieldset disabled={fieldsLocked} className="analyzer-type-modal__form">
-        <legend>{text("heading")}</legend>
+        <legend ref={editorHeading} tabIndex={-1}>
+          {text("heading")}
+        </legend>
         {input(["profileMeta", "displayName"], "name")}
         {input(["profileMeta", "version"], "version")}
         {select(["profileMeta", "confidence"], "confidence", [
@@ -825,16 +837,23 @@ const ProfileDraftEditor = ({
         </Button>
       </fieldset>
       {error && (
-        <InlineNotification
-          kind="error"
-          lowContrast
-          hideCloseButton
-          title={text("error")}
-          subtitle={error}
-        />
+        <div ref={errorRegion} role="alert" tabIndex={-1}>
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title={text("error")}
+            subtitle={error}
+          />
+        </div>
       )}
       {conflict && (
-        <Button kind="tertiary" onClick={reload} disabled={saving}>
+        <Button
+          ref={reloadButton}
+          kind="tertiary"
+          onClick={reload}
+          disabled={saving}
+        >
           {text("reload")}
         </Button>
       )}
@@ -874,8 +893,13 @@ const ProfileDraftEditor = ({
             lowContrast
             hideCloseButton
             title={text("validation")}
-            subtitle={validationIssues.join(" ")}
-          />
+          >
+            <ul>
+              {validationIssues.map((issue) => (
+                <li key={issue}>{issue}</li>
+              ))}
+            </ul>
+          </InlineNotification>
         )}
       <div
         className="analyzer-type-draft-page__bar"
