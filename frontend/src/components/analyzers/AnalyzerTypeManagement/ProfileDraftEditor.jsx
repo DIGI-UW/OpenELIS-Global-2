@@ -10,6 +10,7 @@ import { useIntl } from "react-intl";
 import { profileAuthoringMessage } from "./profileAuthoringMessages";
 import {
   getAnalyzerTypeDraft,
+  getAnalyzerTypeTemplate,
   updateAnalyzerTypeDraft,
 } from "../../../services/analyzerService";
 import ControlRecognitionDraftEditor from "./ControlRecognitionDraftEditor";
@@ -43,6 +44,47 @@ const columnsOf = (profile) =>
     source,
     field,
   }));
+
+// The parts of a result a profile can locate, in the order an author reads a record.
+const RESULT_PARTS = {
+  ASTM: [
+    "testCode",
+    "assayName",
+    "assayVersion",
+    "analyte",
+    "complement",
+    "call",
+    "number",
+    "unit",
+    "range",
+    "flag",
+    "status",
+    "operator",
+    "started",
+    "completed",
+    "instrument",
+    "note",
+    "patientId",
+    "patientName",
+    "specimenDescriptor",
+  ],
+  HL7: [
+    "testCode",
+    "subIdentity",
+    "value",
+    "unit",
+    "range",
+    "flag",
+    "status",
+    "operator",
+    "completed",
+    "instrument",
+    "note",
+    "patientId",
+    "patientName",
+    "specimenDescriptor",
+  ],
+};
 
 /**
  * A type's draft: its settings, then its control recognition, and one bar that
@@ -187,7 +229,6 @@ const ProfileDraftEditor = ({
         "transport",
         "transport_config",
         "communication",
-        "msh3_pattern",
         "supported_extensions",
         "column_mapping",
         "result_value_order",
@@ -199,6 +240,27 @@ const ProfileDraftEditor = ({
         next.default_test_mappings = [];
       return next;
     });
+    if (!RESULT_PARTS[name]) return;
+    setSaving(true);
+    getAnalyzerTypeTemplate(
+      name,
+      (starter) => {
+        setSaving(false);
+        const reading = starter?.configDefaults?.extractionOverrides;
+        if (!reading?.resultParts) {
+          setError(text("starterProfileUnavailable"));
+          return;
+        }
+        setProfile((current) => ({
+          ...current,
+          configDefaults: {
+            ...current.configDefaults,
+            extractionOverrides: structuredClone(reading),
+          },
+        }));
+      },
+      bridgeId,
+    );
   };
   const valueAt = (path) => path.reduce((value, key) => value?.[key], profile);
   const input = (path, label, kind = "text") => (
@@ -391,9 +453,7 @@ const ProfileDraftEditor = ({
             </Button>
           </div>
         )}
-        {boolean(["capabilities", "inboundResults"], "inboundResults")}
         {boolean(["capabilities", "outboundOrders"], "outboundOrders")}
-        {boolean(["capabilities", "connectionTest"], "connectionTest")}
         {file && (
           <>
             <h4>{text("fileHeading")}</h4>
@@ -404,10 +464,7 @@ const ProfileDraftEditor = ({
               FORMATS,
             )}
             {input(["configDefaults", "filePattern"], "filePattern")}
-            {boolean(["configDefaults", "hasHeader"], "hasHeader")}
             {input(["configDefaults", "delimiter"], "delimiter")}
-            {input(["configDefaults", "encoding"], "encoding")}
-            {input(["configDefaults", "sheetIndex"], "sheetIndex", "number")}
             {input(["configDefaults", "skipRows"], "skipRows", "number")}
             <ProfileStringList
               id="extensions"
@@ -506,7 +563,6 @@ const ProfileDraftEditor = ({
         {socket && (
           <>
             <h4>{text("communicationHeading")}</h4>
-            {input(["analyzer_name"], "analyzerName")}
             {input(["identifier_pattern"], "identifierPattern")}
             {input(["protocol", "version"], "protocolVersion")}
             {protocol === "ASTM" &&
@@ -514,7 +570,6 @@ const ProfileDraftEditor = ({
                 "LIS01_A",
                 "E1381_95",
               ])}
-            {protocol === "HL7" && input(["msh3_pattern"], "msh3Pattern")}
             <ProfileTransports
               profile={profile}
               input={input}
@@ -588,6 +643,21 @@ const ProfileDraftEditor = ({
                 "specimenPosition",
                 ["PRECEDING", "FOLLOWING_OBX"],
               )}
+            <fieldset aria-label={text("resultParts")}>
+              <legend>{text("resultParts")}</legend>
+              <p>{text("resultPartsHelp")}</p>
+              {(RESULT_PARTS[protocol] || []).map((part) =>
+                input(
+                  [
+                    "configDefaults",
+                    "extractionOverrides",
+                    "resultParts",
+                    part,
+                  ],
+                  `part.${part}`,
+                ),
+              )}
+            </fieldset>
             {select(["configDefaults", "dataFlow"], "dataFlow", [
               "RESULTS_ONLY",
               "TWO_WAY",
@@ -618,15 +688,6 @@ const ProfileDraftEditor = ({
             )}
             {profile.configDefaults?.port !== undefined &&
               input(["configDefaults", "port"], "clientProfilePort", "number")}
-            {select(["configDefaults", "aggregationMode"], "aggregationMode", [
-              "PER_MESSAGE",
-              "BY_SPECIMEN",
-            ])}
-            {input(
-              ["configDefaults", "aggregationWindowSeconds"],
-              "aggregationWindowSeconds",
-              "number",
-            )}
           </>
         )}
         <ProfileTestDefinitions

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="OGC-1686-clinical-findings-category" author="openelisglobal">
+  <preConditions onFail="MARK_RAN">
+   <tableExists schemaName="clinlims" tableName="dictionary_category"/>
+   <sqlCheck expectedResult="0">
+    SELECT count(*) FROM clinlims.dictionary_category WHERE name = 'clinicalFindings'
+   </sqlCheck>
+  </preConditions>
+  <comment>OGC-1686: the list the order's Clinical findings field picks from. Entries and their SNOMED CT codes are loaded with the dictionaries and answer-terminology catalog CSVs (category clinicalFindings), so a lab maintains its own list; none ship here until the SNOMED CT licensing question is settled.</comment>
+  <insert schemaName="clinlims" tableName="dictionary_category">
+   <column name="id" valueComputed="nextval('clinlims.dictionary_category_seq')"/>
+   <column name="name" value="clinicalFindings"/>
+   <column name="description" value="Clinical findings"/>
+   <column name="local_abbrev" value="CLINFIND"/>
+   <column name="lastupdated" valueComputed="now()"/>
+  </insert>
+ </changeSet>
+
+ <changeSet id="OGC-1686-sample-clinical-finding" author="openelisglobal">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="sample_clinical_finding"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1686: the coded clinical findings recorded on an order, each with the code, code system and display text it had when it was picked, so a later change to the list does not rewrite an order. dictionary_id names the list entry it was picked from; it is empty for a finding an incoming order sent that the list does not hold, and an entry removed from the list leaves the finding as recorded.</comment>
+  <createSequence schemaName="clinlims" sequenceName="sample_clinical_finding_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="sample_clinical_finding">
+   <column name="id" type="BIGINT">
+    <constraints primaryKey="true" nullable="false" primaryKeyName="pk_sample_clinical_finding"/>
+   </column>
+   <column name="sample_id" type="numeric(10)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="dictionary_id" type="numeric(10)"/>
+   <column name="code" type="VARCHAR(80)"/>
+   <column name="code_system" type="VARCHAR(255)"/>
+   <column name="display_text" type="VARCHAR(255)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="sort_order" type="INTEGER" defaultValueNumeric="0">
+    <constraints nullable="false"/>
+   </column>
+   <column name="created" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+    <constraints nullable="false"/>
+   </column>
+   <column name="last_updated" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP"/>
+  </createTable>
+  <addForeignKeyConstraint constraintName="fk_sample_clinical_finding_sample" baseTableSchemaName="clinlims"
+   baseTableName="sample_clinical_finding" baseColumnNames="sample_id" referencedTableSchemaName="clinlims"
+   referencedTableName="sample" referencedColumnNames="id" onDelete="CASCADE"/>
+  <addForeignKeyConstraint constraintName="fk_sample_clinical_finding_dictionary" baseTableSchemaName="clinlims"
+   baseTableName="sample_clinical_finding" baseColumnNames="dictionary_id" referencedTableSchemaName="clinlims"
+   referencedTableName="dictionary" referencedColumnNames="id" onDelete="SET NULL"/>
+  <createIndex schemaName="clinlims" tableName="sample_clinical_finding" indexName="idx_sample_clinical_finding_sample">
+   <column name="sample_id"/>
+  </createIndex>
+  <createIndex schemaName="clinlims" tableName="sample_clinical_finding"
+   indexName="idx_sample_clinical_finding_dictionary_created">
+   <column name="dictionary_id"/>
+   <column name="created"/>
+  </createIndex>
+ </changeSet>
+</databaseChangeLog>

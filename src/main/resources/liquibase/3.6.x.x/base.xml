@@ -127,4 +127,8 @@
   <include relativeToChangelogFile="true" file="069-microbiology-ast-agent-not-tested.xml"/>
   <!-- #5312: add B-tree indices on fhir_uuid for high-volume clinical tables -->
   <include relativeToChangelogFile="true" file="064-add-fhir-uuid-indexes.xml"/>
+  <!-- OGC-1686: coded clinical findings on an order, and the list they are picked from -->
+  <include relativeToChangelogFile="true" file="070-clinical-findings.xml"/>
+  <!-- OGC-1802: a referral whose FHIR Task did not reach the store is kept as not sent -->
+  <include relativeToChangelogFile="true" file="071-referral-fhir-send-pending.xml"/>
 </databaseChangeLog>
