@@ -193,6 +193,41 @@ describe("keyboard recovery after a failed save", () => {
     ).toHaveFocus();
   });
 
+  it("leaves focus alone after control recognition is saved", async () => {
+    mount();
+    updateAnalyzerTypeControlRecognition.mockImplementation(
+      (id, update, callback) =>
+        callback({
+          ...recognition(),
+          recognition: {
+            mode: "NONE",
+            affirmedNoControlResults: true,
+            conditions: [],
+            availableSources: [],
+          },
+        }),
+    );
+    await userEvent.click(
+      await screen.findByText(
+        "This interface does not transmit control results",
+      ),
+    );
+    await userEvent.click(
+      screen.getByText(
+        "I confirm this interface does not transmit control results",
+      ),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save control recognition" }),
+    );
+    await waitFor(() =>
+      expect(updateAnalyzerTypeControlRecognition).toHaveBeenCalled(),
+    );
+    expect(
+      screen.getByText("Type settings", { selector: "legend" }),
+    ).not.toHaveFocus();
+  });
+
   it("does not make the whole editor a focus stop when plain text is clicked", async () => {
     mount();
     const region = screen.getByRole("region", { name: "Type settings" });

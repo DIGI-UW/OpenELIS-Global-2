@@ -194,7 +194,12 @@ const ProfileDraftEditor = ({
   const saveDraft = (profile, callback) =>
     updateAnalyzerTypeDraft(draftId, profile, callback, bridgeId);
 
-  const reload = () => {
+  /**
+   * Reads the saved draft again. Only the Reload button after a conflict takes
+   * the user back to the top of the editor; a reload after the control
+   * recognition is saved leaves focus where it is.
+   */
+  const reload = ({ returnToEditor = false } = {}) => {
     setError(null);
     setSaving(true);
     loadDraft((response) => {
@@ -208,7 +213,9 @@ const ProfileDraftEditor = ({
         setConflict(true);
         return;
       }
-      editorHeading.current?.focus();
+      if (returnToEditor) {
+        editorHeading.current?.focus();
+      }
       accept(response);
       setError(null);
       setConflict(false);
@@ -852,7 +859,7 @@ const ProfileDraftEditor = ({
         <Button
           ref={reloadButton}
           kind="tertiary"
-          onClick={reload}
+          onClick={() => reload({ returnToEditor: true })}
           disabled={saving}
         >
           {text("reload")}
@@ -896,8 +903,8 @@ const ProfileDraftEditor = ({
             title={text("validation")}
           >
             <ul>
-              {validationIssues.map((issue) => (
-                <li key={issue}>{issue}</li>
+              {validationIssues.map((issue, index) => (
+                <li key={`${index}-${issue}`}>{issue}</li>
               ))}
             </ul>
           </InlineNotification>
