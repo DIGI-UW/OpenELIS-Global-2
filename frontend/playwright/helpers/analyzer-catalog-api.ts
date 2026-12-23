@@ -34,12 +34,13 @@ async function importCsv(page: Page, name: string, lines: string[]) {
 
 /**
  * Numeric catalog tests, each with its own name and LOINC code, in an existing
- * lab unit and specimen type. Returns them with the ids the catalog gave them.
+ * lab unit and specimen type, at sort order 990 unless a test names its own.
+ * Returns them with the ids the catalog gave them.
  */
 export async function seedNumericTests(
   page: Page,
   run: string,
-  tests: Array<{ name: string; loinc: string }>,
+  tests: Array<{ name: string; loinc: string; sortOrder?: number }>,
   placement: {
     testSection: string;
     sampleType: string;
@@ -49,8 +50,8 @@ export async function seedNumericTests(
   await importCsv(page, `tests-e2e-${run}.csv`, [
     "testName,testSection,sampleType,loinc,isActive,isOrderable,sortOrder,unitOfMeasure",
     ...tests.map(
-      ({ name, loinc }) =>
-        `${name},${placement.testSection},${placement.sampleType},${loinc},Y,Y,990,`,
+      ({ name, loinc, sortOrder }) =>
+        `${name},${placement.testSection},${placement.sampleType},${loinc},Y,Y,${sortOrder ?? 990},`,
     ),
   ]);
   await importCsv(page, `result-components-e2e-${run}.csv`, [
