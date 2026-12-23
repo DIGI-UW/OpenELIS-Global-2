@@ -427,6 +427,7 @@ public class AnalyzerResultsController extends BaseController {
         resultItem.setInstrumentFlags(result.getInstrumentFlags());
         resultItem.setInstrumentSampleFlags(result.getInstrumentSampleFlags());
         resultItem.setAssayName(result.getAssayName());
+        resultItem.setInstrumentReading(result.isInstrumentReading());
         resultItem.setAssayVersion(result.getAssayVersion());
         resultItem.setInstrumentOperator(result.getInstrumentOperator());
 
