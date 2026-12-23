@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
@@ -8,6 +8,7 @@ import "@testing-library/jest-dom";
 import messages from "../../../languages/en.json";
 import {
   getAnalyzerTypeDraft,
+  getAnalyzerTypeTemplate,
   updateAnalyzerTypeDraft,
   getAnalyzerTypeControlRecognition,
   updateAnalyzerTypeControlRecognition,
@@ -17,12 +18,13 @@ import { MemoryRouter, Route, useLocation } from "react-router-dom";
 import AnalyzerTypeDraftPage from "./AnalyzerTypeDraftPage";
 import newFileProfile from "./__fixtures__/new-file-profile.json";
 import ProfileDraftEditor from "./ProfileDraftEditor";
-import fileProfile from "./__fixtures__/fluorocycler-xt-v3.json";
-import astmProfile from "./__fixtures__/genexpert-astm-v5.json";
+import fileProfile from "../../../../../tools/openelis-analyzer-bridge/contracts/analyzer/v1/fixtures/analyzer-profile-file.json";
+import astmProfile from "../../../../../tools/openelis-analyzer-bridge/contracts/analyzer/v1/fixtures/analyzer-profile-astm.json";
 
 vi.mock("../../../services/analyzerService", () => ({
   publishAnalyzerTypeDraft: vi.fn(),
   getAnalyzerTypeDraft: vi.fn(),
+  getAnalyzerTypeTemplate: vi.fn(),
   updateAnalyzerTypeDraft: vi.fn(),
   getAnalyzerTypeControlRecognition: vi.fn(),
   updateAnalyzerTypeControlRecognition: vi.fn(),
@@ -89,6 +91,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   getAnalyzerTypeDraft.mockImplementation((id, callback) =>
     callback(clone(stored)),
+  );
+  getAnalyzerTypeTemplate.mockImplementation((protocol, callback) =>
+    callback(clone(starterProfiles[protocol])),
   );
   updateAnalyzerTypeDraft.mockImplementation((id, profile, callback) => {
     stored = { ...stored, profile: clone(profile) };
@@ -282,7 +287,7 @@ it("reloads saved recognition before a subsequent full-profile edit", async () =
 it("creates, saves, reopens, recognizes controls and explicitly publishes a new FILE profile", async () => {
   const empty = {
     $schema: newFileProfile.$schema,
-    schemaVersion: "1.0",
+    schemaVersion: "2.0",
     profileMeta: {
       id: "site.synthetic-file",
       displayName: "Synthetic CSV analyzer",
@@ -385,16 +390,13 @@ it("creates, saves, reopens, recognizes controls and explicitly publishes a new 
   await choose("Evidence confidence", "LOW");
   await choose("Laboratory discipline", "MOLECULAR");
   await choose("Protocol", "FILE");
-  await choose("Receives analyzer results", "true");
   await choose("Sends orders to the analyzer", "false");
-  await choose("Supports a connection test", "true");
   await choose("File format", "CSV");
   await choose("Default file format", "CSV");
   changeText(
     screen.getByRole("textbox", { name: "Filename pattern" }),
     "*.csv",
   );
-  await choose("First row contains column names", "true");
   changeText(screen.getByRole("textbox", { name: "Column delimiter" }), ",");
   const extensions = within(
     screen.getByRole("group", { name: "Supported file extensions" }),
@@ -767,7 +769,7 @@ it.each(["ASTM", "HL7"])(
   async (protocol) => {
     mount({
       $schema: newFileProfile.$schema,
-      schemaVersion: "1.0",
+      schemaVersion: "2.0",
       profileMeta: {
         id: "site.synthetic-socket",
         displayName: "Synthetic socket analyzer",
@@ -779,11 +781,8 @@ it.each(["ASTM", "HL7"])(
     await choose("Evidence confidence", "LOW");
     await choose("Laboratory discipline", "MOLECULAR");
     await choose("Protocol", protocol);
-    await choose("Receives analyzer results", "true");
     await choose("Sends orders to the analyzer", "false");
-    await choose("Supports a connection test", "true");
     await replace("Manufacturer", "Synthetic manufacturer");
-    await replace("Analyzer name in messages", "SYNTHETIC");
     await replace("Analyzer identifier pattern", "^SYNTHETIC$");
     await replace(
       "Protocol version",
@@ -801,7 +800,6 @@ it.each(["ASTM", "HL7"])(
     );
     await choose("Default connection role", "SERVER");
     await choose("Default transport", "TCP/IP");
-    await choose("Result grouping", "PER_MESSAGE");
     await userEvent.click(
       screen.getByRole("button", { name: "Add connection field" }),
     );
@@ -821,7 +819,7 @@ it.each(["ASTM", "HL7"])(
     await save();
     expect(stored.profile).toEqual({
       $schema: newFileProfile.$schema,
-      schemaVersion: "1.0",
+      schemaVersion: "2.0",
       profileMeta: {
         id: "site.synthetic-socket",
         displayName: "Synthetic socket analyzer",
@@ -830,16 +828,13 @@ it.each(["ASTM", "HL7"])(
       },
       manufacturer: "Synthetic manufacturer",
       category: "MOLECULAR",
-      analyzer_name: "SYNTHETIC",
       identifier_pattern: "^SYNTHETIC$",
       protocol:
         protocol === "ASTM"
           ? { name: "ASTM", version: "LIS02-A2", lowerLayerVersion: "LIS01_A" }
           : { name: "HL7", version: "2.5.1" },
       capabilities: {
-        inboundResults: true,
         outboundOrders: false,
-        connectionTest: true,
       },
       transport: ["TCP/IP"],
       transport_config: { "TCP/IP": {} },
@@ -850,10 +845,8 @@ it.each(["ASTM", "HL7"])(
       configDefaults: {
         connectionRole: "SERVER",
         transport: "TCP/IP",
-        aggregationMode: "PER_MESSAGE",
-        ...(protocol === "ASTM"
-          ? { extractionOverrides: { resultRecordSelection: { mode: "ALL" } } }
-          : {}),
+        extractionOverrides:
+          starterProfiles[protocol].configDefaults.extractionOverrides,
       },
       connectionFields: [
         {
@@ -907,7 +900,7 @@ it("edits serial settings and transport ports while retaining the complete exist
 it("requires confirmation before clearing settings when changing an unsaved protocol", async () => {
   mount({
     $schema: newFileProfile.$schema,
-    schemaVersion: "1.0",
+    schemaVersion: "2.0",
     profileMeta: { id: "site.switch", displayName: "Synthetic switch" },
   });
   await userEvent.selectOptions(screen.getByLabelText("Protocol"), "FILE");
@@ -932,9 +925,167 @@ it("requires confirmation before clearing settings when changing an unsaved prot
   expect(screen.getByLabelText("Protocol")).toHaveValue("ASTM");
   await save();
   expect(stored.profile.protocol).toEqual({ name: "ASTM" });
-  expect(stored.profile.configDefaults).toEqual({});
+  expect(stored.profile.configDefaults).toEqual({
+    extractionOverrides:
+      starterProfiles.ASTM.configDefaults.extractionOverrides,
+  });
   expect(stored.profile.profileMeta.displayName).toBe("Synthetic switch");
   expect(screen.getByLabelText("Protocol")).toBeDisabled();
+});
+
+const starterProfiles = {
+  ASTM: {
+    protocol: { name: "ASTM" },
+    identifier_pattern: "SENDER-NAME|MODEL",
+    configDefaults: {
+      connectionRole: "CLIENT",
+      extractionOverrides: {
+        resultRecordSelection: { mode: "ALL" },
+        resultParts: {
+          testCode: "R.3.4",
+          call: "R.4",
+          number: "R.4",
+          unit: "R.5",
+        },
+      },
+    },
+  },
+  HL7: {
+    protocol: { name: "HL7" },
+    configDefaults: {
+      extractionOverrides: {
+        resultRecordSelection: { mode: "ALL" },
+        resultParts: { testCode: "OBX.3.1", value: "OBX.5", unit: "OBX.6.1" },
+      },
+    },
+  },
+};
+
+describe("where each part of a result sits", () => {
+  const emptyDraft = {
+    $schema: newFileProfile.$schema,
+    schemaVersion: "2.0",
+    profileMeta: { id: "site.new-socket", displayName: "New socket analyzer" },
+  };
+  const parts = () =>
+    within(
+      screen.getByRole("group", { name: "Where each part of a result sits" }),
+    );
+  const part = (name) => parts().getByRole("textbox", { name });
+  const move = async (name, value) => {
+    const user = userEvent.setup();
+    await user.clear(part(name));
+    await user.paste(value);
+  };
+
+  it("starts a new ASTM type from the Bridge's starter profile and takes nothing else from it", async () => {
+    mount(emptyDraft);
+
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
+
+    expect(getAnalyzerTypeTemplate).toHaveBeenCalledWith(
+      "ASTM",
+      expect.any(Function),
+      null,
+    );
+    expect(part("Test code")).toHaveValue("R.3.4");
+    expect(part("Answer")).toHaveValue("R.4");
+    expect(part("Number")).toHaveValue("R.4");
+    expect(part("Unit")).toHaveValue("R.5");
+    expect(part("Reference range")).toHaveValue("");
+    await save();
+    expect(stored.profile.configDefaults).toEqual({
+      extractionOverrides:
+        starterProfiles.ASTM.configDefaults.extractionOverrides,
+    });
+    expect(stored.profile.identifier_pattern).toBeUndefined();
+  });
+
+  it("lets the author move a part and leave one out", async () => {
+    mount(emptyDraft);
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "HL7");
+
+    await move("Unit", "OBX.6");
+    await userEvent.clear(part("Value"));
+    await move("Reference range", "OBX.7");
+    await save();
+
+    expect(
+      stored.profile.configDefaults.extractionOverrides.resultParts,
+    ).toEqual({ testCode: "OBX.3.1", unit: "OBX.6", range: "OBX.7" });
+  });
+
+  it("shows the parts of a type that already has them without asking the Bridge again", () => {
+    mount(astmProfile);
+
+    expect(getAnalyzerTypeTemplate).not.toHaveBeenCalled();
+    expect(part("Test code")).toHaveValue(
+      astmProfile.configDefaults.extractionOverrides.resultParts.testCode,
+    );
+  });
+
+  it("offers no result parts for a file type", () => {
+    mount(newFileProfile);
+
+    expect(
+      screen.queryByRole("group", { name: "Where each part of a result sits" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("holds the form until the starter profile has arrived", async () => {
+    let deliver;
+    getAnalyzerTypeTemplate.mockImplementation((protocol, callback) => {
+      deliver = () => callback(clone(starterProfiles[protocol]));
+    });
+    mount(emptyDraft);
+
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
+
+    expect(part("Test code")).toBeDisabled();
+    act(() => deliver());
+    expect(part("Test code")).toBeEnabled();
+    expect(part("Test code")).toHaveValue("R.3.4");
+  });
+
+  it("says so when the starter profile cannot be read", async () => {
+    getAnalyzerTypeTemplate.mockImplementation((protocol, callback) =>
+      callback(undefined),
+    );
+    mount(emptyDraft);
+
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
+
+    expect(
+      screen.getByText(
+        "The Bridge's starter profile for this protocol could not be read. Enter where each part of a result sits.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("settings the Bridge does not act on", () => {
+  it.each([
+    ["a file profile", newFileProfile],
+    ["a socket profile", astmProfile],
+  ])("are not offered for %s", (_name, draftProfile) => {
+    mount(draftProfile);
+
+    for (const name of [
+      "Receives analyzer results",
+      "Supports a connection test",
+      "First row contains column names",
+      "Text encoding",
+      "Sheet number (starting at zero)",
+      "Analyzer name in messages",
+      "Sending application pattern",
+      "Result grouping",
+      "Result grouping window in seconds",
+    ])
+      expect(screen.queryByLabelText(name)).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Sends orders to the analyzer"),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("keyboard use of the file column rows", () => {
@@ -990,5 +1141,137 @@ describe("keyboard use of the file column rows", () => {
     await userEvent.clear(added);
     await userEvent.type(added, "Another column");
     expect(added).toBeValid();
+  });
+});
+
+describe("keyboard use of the connection field rows", () => {
+  const fieldRows = () =>
+    screen.getAllByRole("group", { name: /Connection field \d+/ });
+  const settingName = (row) =>
+    within(row).getByRole("textbox", { name: "Setting name" });
+  const choiceRows = (row) =>
+    within(row).getAllByRole("group", { name: /Choice \d+/ });
+  const choiceLabel = (choice) =>
+    within(choice).getByRole("textbox", { name: "Label translation key" });
+  const addField = () =>
+    screen.getByRole("button", { name: "Add connection field" });
+  const removeField = (row) =>
+    within(row).getByRole("button", { name: "Remove connection field" });
+  const astmFields = astmProfile.connectionFields.map((field) => field.key);
+
+  it("moves focus to the setting name of a connection field that was just added", async () => {
+    mount();
+    await userEvent.click(addField());
+    const rows = fieldRows();
+    expect(settingName(rows[rows.length - 1])).toHaveFocus();
+  });
+
+  it("keeps focus in the connection fields when one in the middle is removed", async () => {
+    mount(astmProfile);
+    await userEvent.click(removeField(fieldRows()[1]));
+    expect(fieldRows()).toHaveLength(astmFields.length - 1);
+    // the field that took the removed one's place receives focus
+    expect(settingName(fieldRows()[1])).toHaveFocus();
+    expect(settingName(fieldRows()[1])).toHaveValue(astmFields[2]);
+  });
+
+  it("moves focus to the previous connection field when the last one is removed", async () => {
+    mount(astmProfile);
+    const rows = fieldRows();
+    await userEvent.click(removeField(rows[rows.length - 1]));
+    const left = fieldRows();
+    expect(settingName(left[left.length - 1])).toHaveFocus();
+    expect(settingName(left[left.length - 1])).toHaveValue(
+      astmFields[astmFields.length - 2],
+    );
+  });
+
+  it("moves focus to Add connection field when the only connection field is removed", async () => {
+    mount();
+    while (fieldRows().length > 1) {
+      await userEvent.click(removeField(fieldRows()[0]));
+    }
+    await userEvent.click(removeField(fieldRows()[0]));
+    expect(addField()).toHaveFocus();
+  });
+
+  describe("choices", () => {
+    const withChoices = (...labels) => {
+      const profile = clone(fileProfile);
+      Object.assign(profile.connectionFields[0], {
+        inputKind: "SELECT",
+        choices: labels.map((labelKey) => ({ value: labelKey, labelKey })),
+      });
+      return profile;
+    };
+    const addChoice = () =>
+      within(fieldRows()[0]).getByRole("button", { name: "Add choice" });
+    const removeChoice = (choice) =>
+      within(choice).getByRole("button", { name: "Remove choice" });
+
+    it("moves focus to the label of a choice that was just added", async () => {
+      mount(withChoices("first"));
+      await userEvent.click(addChoice());
+      const choices = choiceRows(fieldRows()[0]);
+      expect(choices).toHaveLength(2);
+      expect(choiceLabel(choices[1])).toHaveFocus();
+    });
+
+    it("keeps focus in the choices when the first of two is removed", async () => {
+      mount(withChoices("first", "second"));
+      await userEvent.click(removeChoice(choiceRows(fieldRows()[0])[0]));
+      const choices = choiceRows(fieldRows()[0]);
+      expect(choices).toHaveLength(1);
+      expect(choiceLabel(choices[0])).toHaveFocus();
+      expect(choiceLabel(choices[0])).toHaveValue("second");
+    });
+
+    it("moves focus to the previous choice when the last one is removed", async () => {
+      mount(withChoices("first", "second"));
+      await userEvent.click(removeChoice(choiceRows(fieldRows()[0])[1]));
+      const left = choiceRows(fieldRows()[0]);
+      expect(left).toHaveLength(1);
+      expect(choiceLabel(left[0])).toHaveFocus();
+      expect(choiceLabel(left[0])).toHaveValue("first");
+    });
+
+    it("moves focus to Add choice when the only choice is removed", async () => {
+      mount(withChoices("first"));
+      await userEvent.click(removeChoice(choiceRows(fieldRows()[0])[0]));
+      expect(addChoice()).toHaveFocus();
+    });
+  });
+
+  describe("visibility condition", () => {
+    it("moves focus to the controlling setting when a condition is added", async () => {
+      mount();
+      await userEvent.click(
+        within(fieldRows()[1]).getByRole("button", {
+          name: "Add visibility condition",
+        }),
+      );
+      expect(
+        within(fieldRows()[1]).getByLabelText("Controlling setting"),
+      ).toHaveFocus();
+    });
+
+    it("moves focus to Add visibility condition when the condition is removed", async () => {
+      mount();
+      await userEvent.click(
+        within(fieldRows()[1]).getByRole("button", {
+          name: "Add visibility condition",
+        }),
+      );
+      await userEvent.click(
+        within(fieldRows()[1]).getByRole("button", {
+          name: "Remove visibility condition",
+        }),
+      );
+      expect(
+        within(fieldRows()[1]).getByRole("button", {
+          name: "Add visibility condition",
+        }),
+      ).toHaveFocus();
+    });
   });
 });

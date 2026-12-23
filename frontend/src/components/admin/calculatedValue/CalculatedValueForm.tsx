@@ -18,6 +18,8 @@ import {
   TextArea,
   Accordion,
   AccordionItem,
+  Pagination,
+  Search,
 } from "@carbon/react";
 import AutoComplete from "../../common/AutoComplete";
 import { Add, Subtract, Save } from "@carbon/react/icons";
@@ -101,6 +103,8 @@ interface TestComponent {
   primary?: boolean;
 }
 
+const RULE_PAGE_SIZES = [10, 20, 50];
+
 const CalculatedValue: React.FC<CalculatedValueProps> = () => {
   const componentMounted = useRef(true);
   const [calculationList, setCalculationList] = useState([
@@ -113,7 +117,22 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext<NotificationContextType>(NotificationContext);
   const [mathFunctions, setMathFunctions] = useState([mathFunction]);
+  const [ruleSearch, setRuleSearch] = useState("");
+  const [searchMatches, setSearchMatches] = useState<number[] | null>(null);
+  const ruleSearchRef = useRef("");
+  const calculationListRef = useRef(calculationList);
+  const sampleTestListRef = useRef(sampleTestList);
+  const [rulePage, setRulePage] = useState(1);
+  const [rulePageSize, setRulePageSize] = useState(RULE_PAGE_SIZES[1]);
   const intl = useIntl();
+
+  useEffect(() => {
+    calculationListRef.current = calculationList;
+  }, [calculationList]);
+
+  useEffect(() => {
+    sampleTestListRef.current = sampleTestList;
+  }, [sampleTestList]);
 
   useEffect(() => {
     getFromOpenElisServer("/rest/displayList/SAMPLE_TYPE_ACTIVE", fetchSamples);
@@ -141,6 +160,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       // console.log(JSON.stringify(reflexRuleList))
       const sampleList = [];
       if (calculations.length > 0) {
+        calculationListRef.current = calculations;
         setCalculationList(calculations);
 
         calculations.forEach((calculation, _index) => {
@@ -155,7 +175,8 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
           });
         });
         getFromOpenElisServer(
-          "/rest/test-display-beans-map?samplesTypes=" + sampleList.join(","),
+          "/rest/test-display-beans-map?samplesTypes=" +
+            [...new Set(sampleList)].join(","),
           (resp) => buildSampleTests(resp, calculations),
         );
       }
@@ -163,33 +184,43 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     }
   };
 
+  /**
+   * Gives every saved rule the tests of its sample types in one update
+   * (OGC-1787): one update per rule and operand redrew the page each time, so
+   * about 1,500 rules froze the tab for about 70 s. The search is matched
+   * again against the list as it is now, so a rule added while the tests
+   * loaded stays in it.
+   */
   const buildSampleTests = (sampleTestsMap, calculations) => {
-    if (calculations.length > 0) {
-      setCalculationList(calculations);
-
-      calculations.forEach((calculation, index) => {
-        if (calculation.sampleId) {
-          sampleList.push(calculation.sampleId);
-          fetchTests(
-            sampleTestsMap[calculation.sampleId],
-            "FINAL_RESULT",
-            index,
-            0,
-          );
-        }
-
-        calculation.operations.forEach((operation, opeartionIdex) => {
-          if (operation.sampleId) {
-            fetchTests(
-              sampleTestsMap[operation.sampleId],
-              "TEST_RESULT",
-              index,
-              opeartionIdex,
-            );
-          }
-        });
-      });
+    if (calculations.length === 0) {
+      return;
     }
+    const finalTests = {};
+    const operandTests = {};
+    calculations.forEach((calculation, index) => {
+      if (calculation.sampleId) {
+        finalTests[index] = sampleTestsMap[calculation.sampleId];
+      }
+      calculation.operations.forEach((operation, operationIndex) => {
+        if (operation.sampleId) {
+          operandTests[index] = operandTests[index] || {};
+          operandTests[index][operationIndex] = (
+            sampleTestsMap[operation.sampleId] || []
+          ).filter(hasOperandComponent);
+        }
+      });
+    });
+    setSampleTestList((current) => ({
+      ...current,
+      FINAL_RESULT: { ...current.FINAL_RESULT, ...finalTests },
+      TEST_RESULT: { ...current.TEST_RESULT, ...operandTests },
+    }));
+    setSearchMatches(
+      rulesMatching(ruleSearchRef.current, calculationListRef.current, {
+        ...sampleTestListRef.current.FINAL_RESULT,
+        ...finalTests,
+      }),
+    );
   };
 
   const loadMathFunctions = (functions) => {
@@ -223,9 +254,52 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     ],
   };
 
+  /** A new rule goes last, so the search is cleared and its page opened. */
   const handleRuleAdd = () => {
     setCalculationList([...calculationList, CalculatedValueObj]);
+    ruleSearchRef.current = "";
+    setRuleSearch("");
+    setSearchMatches(null);
+    setRulePage(Math.ceil((calculationList.length + 1) / rulePageSize));
   };
+
+  const finalTestName = (calculation, tests): string =>
+    (tests || []).find((test) => String(test.id) === String(calculation.testId))
+      ?.value || "";
+
+  /**
+   * The places in the whole list, which every handler is keyed on, of the
+   * rules a search names by rule name or final result test; null when nothing
+   * is searched. The match is taken when the search is typed, and again when
+   * the rules' tests arrive, so a rule being edited stays on screen even once
+   * its new name no longer fits the search.
+   */
+  const rulesMatching = (
+    search: string,
+    calculations,
+    finalTests,
+  ): number[] | null => {
+    const wanted = search.trim().toLowerCase();
+    if (!wanted) {
+      return null;
+    }
+    return calculations.flatMap((calculation, index) =>
+      (calculation.name || "").toLowerCase().includes(wanted) ||
+      finalTestName(calculation, finalTests[index])
+        .toLowerCase()
+        .includes(wanted)
+        ? [index]
+        : [],
+    );
+  };
+
+  const matchingRules = (
+    searchMatches ?? calculationList.map((_calculation, index) => index)
+  ).map((index) => ({ calculation: calculationList[index], index }));
+  const rulesOnPage = matchingRules.slice(
+    (rulePage - 1) * rulePageSize,
+    rulePage * rulePageSize,
+  );
 
   const addOperation = (index: number, type: OperationType) => {
     const list = [...calculationList];
@@ -238,7 +312,6 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     };
 
     list[index]["operations"].push(operation);
-    console.log(JSON.stringify(list[index]["operations"]));
     setCalculationList(list);
   };
 
@@ -257,7 +330,6 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     const list = [...calculationList];
     //list[index]['operations'].push(operation);
     list[index]["operations"].splice(operationIndex + 1, 0, operation);
-    console.log(JSON.stringify(list[index]["operations"]));
     setCalculationList(list);
   };
 
@@ -286,20 +358,19 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     item_index: number,
     resultList: any,
   ) => {
-    const results = { ...sampleTestList };
-    if (!results[field][index]) {
-      results[field][index] = {};
-    }
-    switch (field) {
-      case "TEST_RESULT":
-        results[field][index][item_index] =
-          resultList.filter(hasOperandComponent);
-        break;
-      case "FINAL_RESULT":
-        results[field][index] = resultList;
-        break;
-    }
-    setSampleTestList(results);
+    setSampleTestList((current) => ({
+      ...current,
+      [field]: {
+        ...current[field],
+        [index]:
+          field === "TEST_RESULT"
+            ? {
+                ...(current[field][index] || {}),
+                [item_index]: resultList.filter(hasOperandComponent),
+              }
+            : resultList,
+      },
+    }));
   };
 
   const fetchTests = (
@@ -497,8 +568,10 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       setNotificationVisible(true);
       const element = document.getElementById(
         "submit_" + index,
-      ) as HTMLInputElement;
-      element.disabled = true;
+      ) as HTMLInputElement | null;
+      if (element) {
+        element.disabled = true;
+      }
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -856,9 +929,11 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       postToOpenElisServerFullResponse(endpoint, "{}", async (response) => {
         if (response?.status !== 200) {
           const message = await refusalMessage(response, "save.error.msg");
-          const revert = [...list];
-          revert[index]["active"] = !e;
-          setCalculationList(revert);
+          setCalculationList((current) =>
+            current.map((rule, place) =>
+              place === index ? { ...rule, active: !e } : rule,
+            ),
+          );
           setNotificationVisible(true);
           addNotification({
             kind: NotificationKinds.error,
@@ -884,7 +959,30 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       </Grid>
       {notificationVisible === true ? <AlertDialog /> : ""}
       {loading && <Loading></Loading>}
-      {calculationList.map((calculation, index) => (
+      <div style={{ margin: "1rem 30px", maxWidth: "40rem" }}>
+        <Search
+          id="calculation-rule-search"
+          size="lg"
+          labelText={intl.formatMessage({ id: "testcalculation.search.label" })}
+          placeholder={intl.formatMessage({
+            id: "testcalculation.search.placeholder",
+          })}
+          value={ruleSearch}
+          onChange={(e) => {
+            ruleSearchRef.current = e.target.value;
+            setRuleSearch(e.target.value);
+            setSearchMatches(
+              rulesMatching(
+                e.target.value,
+                calculationList,
+                sampleTestList["FINAL_RESULT"],
+              ),
+            );
+            setRulePage(1);
+          }}
+        />
+      </div>
+      {rulesOnPage.map(({ calculation, index }) => (
         <div key={index} className="rules">
           <div className="first-division">
             <Form onSubmit={(e) => handleSubmit(e, index)}>
@@ -1358,21 +1456,55 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                 </div>
               </Stack>
             </Form>
-            {calculationList.length - 1 === index && (
-              <Button
-                data-cy="calcRule"
-                onClick={handleRuleAdd}
-                size="lg"
-                kind="tertiary"
-                renderIcon={Add}
-                style={{ marginLeft: "30px", marginTop: "1rem" }}
-              >
-                <FormattedMessage id="rulebuilder.label.addRule" />
-              </Button>
-            )}
           </div>
         </div>
       ))}
+      {ruleSearch.trim() && matchingRules.length === 0 && (
+        <p style={{ margin: "1rem 30px" }}>
+          <FormattedMessage
+            id="testcalculation.search.noMatch"
+            values={{ search: ruleSearch.trim() }}
+          />
+        </p>
+      )}
+      {matchingRules.length > 0 && (
+        <div style={{ margin: "1rem 30px" }}>
+          <Pagination
+            page={rulePage}
+            pageSize={rulePageSize}
+            pageSizes={RULE_PAGE_SIZES}
+            totalItems={matchingRules.length}
+            onChange={({ page, pageSize }) => {
+              setRulePage(page);
+              setRulePageSize(pageSize);
+            }}
+            forwardText={intl.formatMessage({ id: "pagination.forward" })}
+            backwardText={intl.formatMessage({ id: "pagination.backward" })}
+            itemsPerPageText={intl.formatMessage({
+              id: "pagination.items-per-page",
+            })}
+            itemRangeText={(min, max, total) =>
+              intl.formatMessage(
+                { id: "pagination.item-range" },
+                { min, max, total },
+              )
+            }
+            pageRangeText={(_current, total) =>
+              intl.formatMessage({ id: "pagination.page-range" }, { total })
+            }
+          />
+        </div>
+      )}
+      <Button
+        data-cy="calcRule"
+        onClick={handleRuleAdd}
+        size="lg"
+        kind="tertiary"
+        renderIcon={Add}
+        style={{ marginLeft: "30px", marginTop: "1rem" }}
+      >
+        <FormattedMessage id="rulebuilder.label.addRule" />
+      </Button>
     </div>
   );
 };

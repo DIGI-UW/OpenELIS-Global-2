@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.List;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -246,6 +247,100 @@ public class PanelConfigurationHandlerTest {
         verify(panelItemService, never()).insert(any(PanelItem.class));
         assertEquals("domain VECTOR is not the domain of every member test: Glucose (CLINICAL)",
                 handler.getLastSummary().getRows().get(0).reason());
+    }
+
+    /**
+     * OGC-1794: the Compliance Report lists a panel's tests by their place in the
+     * panel. A reloaded file that reorders the panel's tests moves the members the
+     * panel already has; a member the file does not list keeps its place.
+     */
+    @Test
+    public void reloadedTestsColumn_movesExistingMembersToTheirPlaceInTheFile() throws Exception {
+        Panel water = existingPanel("9", "Water Panel", "ENVIRONMENTAL");
+        org.openelisglobal.test.valueholder.Test ph = test("1", "pH", "ENVIRONMENTAL");
+        org.openelisglobal.test.valueholder.Test turbidity = test("2", "Turbidity", "ENVIRONMENTAL");
+        org.openelisglobal.test.valueholder.Test coli = test("3", "E. coli", "ENVIRONMENTAL");
+        PanelItem phItem = member(water, ph, "1");
+        PanelItem turbidityItem = member(water, turbidity, "2");
+        PanelItem coliItem = member(water, coli, "3");
+        when(panelItemService.getPanelItemsForPanel("9")).thenReturn(List.of(phItem, turbidityItem, coliItem));
+        when(testService.getTestByDescription("pH")).thenReturn(ph);
+        when(testService.getTestByDescription("Turbidity")).thenReturn(turbidity);
+
+        handler.processConfiguration(stream("panelName,tests\nWater Panel,Turbidity|pH\n"), "panels.csv");
+
+        assertEquals("Turbidity is first in the file", "1", turbidityItem.getSortOrder());
+        assertEquals("pH is second in the file", "2", phItem.getSortOrder());
+        assertEquals("a member the file does not list keeps its place", "3", coliItem.getSortOrder());
+        verify(panelItemService).update(turbidityItem);
+        verify(panelItemService).update(phItem);
+        verify(panelItemService, never()).update(coliItem);
+        verify(panelItemService, never()).insert(any(PanelItem.class));
+    }
+
+    @Test
+    public void reloadedTestsColumn_leavesAMemberAlreadyInPlaceUntouched() throws Exception {
+        Panel water = existingPanel("9", "Water Panel", "ENVIRONMENTAL");
+        org.openelisglobal.test.valueholder.Test ph = test("1", "pH", "ENVIRONMENTAL");
+        org.openelisglobal.test.valueholder.Test turbidity = test("2", "Turbidity", "ENVIRONMENTAL");
+        PanelItem phItem = member(water, ph, "1");
+        when(panelItemService.getPanelItemsForPanel("9")).thenReturn(List.of(phItem));
+        when(testService.getTestByDescription("pH")).thenReturn(ph);
+        when(testService.getTestByDescription("Turbidity")).thenReturn(turbidity);
+        when(testService.getTestByDescription("Acidity")).thenReturn(ph);
+
+        handler.processConfiguration(stream("panelName,tests\nWater Panel,pH|Turbidity|Acidity\n"), "panels.csv");
+
+        assertEquals("a test named twice keeps its first place", "1", phItem.getSortOrder());
+        verify(panelItemService, never()).update(any(PanelItem.class));
+        ArgumentCaptor<PanelItem> added = ArgumentCaptor.forClass(PanelItem.class);
+        verify(panelItemService).insert(added.capture());
+        assertEquals("2", added.getValue().getTest().getId());
+        assertEquals("the new member takes its place in the file", "2", added.getValue().getSortOrder());
+    }
+
+    /**
+     * A panel that already holds a test twice cannot move that member: the panel
+     * item service refuses the update as a duplicate. The member stays where it is
+     * and the rest of the row (the panel's own fields, the other members) loads.
+     */
+    @Test
+    public void reloadedTestsColumn_leavesAMemberThePanelHoldsTwiceWhereItIs() throws Exception {
+        Panel water = existingPanel("9", "Water Panel", "ENVIRONMENTAL");
+        org.openelisglobal.test.valueholder.Test ph = test("1", "pH", "ENVIRONMENTAL");
+        org.openelisglobal.test.valueholder.Test turbidity = test("2", "Turbidity", "ENVIRONMENTAL");
+        PanelItem phItem = member(water, ph, "1");
+        PanelItem turbidityItem = member(water, turbidity, "2");
+        when(panelItemService.getPanelItemsForPanel("9")).thenReturn(List.of(phItem, turbidityItem));
+        when(panelItemService.duplicatePanelItemExists(phItem)).thenReturn(true);
+        when(testService.getTestByDescription("pH")).thenReturn(ph);
+        when(testService.getTestByDescription("Turbidity")).thenReturn(turbidity);
+
+        handler.processConfiguration(stream("panelName,tests,sortOrder\nWater Panel,Turbidity|pH,7\n"), "panels.csv");
+
+        assertEquals("the member held twice keeps its place", "1", phItem.getSortOrder());
+        verify(panelItemService, never()).update(phItem);
+        assertEquals("the other member still moves", "1", turbidityItem.getSortOrder());
+        verify(panelItemService).update(turbidityItem);
+        assertEquals("the panel's own sort order still loads", 7, water.getSortOrderInt());
+        assertEquals(1, handler.getLastSummary().getUpdated());
+    }
+
+    private Panel existingPanel(String id, String name, String domain) {
+        Panel panel = new Panel();
+        panel.setId(id);
+        panel.setPanelName(name);
+        panel.setDomain(domain);
+        when(panelService.getPanelByName(name)).thenReturn(panel);
+        return panel;
+    }
+
+    private static PanelItem member(Panel panel, org.openelisglobal.test.valueholder.Test test, String place) {
+        PanelItem item = new PanelItem();
+        item.setPanel(panel);
+        item.setTest(test);
+        item.setSortOrder(place);
+        return item;
     }
 
     private static org.openelisglobal.test.valueholder.Test test(String id, String description, String domain) {

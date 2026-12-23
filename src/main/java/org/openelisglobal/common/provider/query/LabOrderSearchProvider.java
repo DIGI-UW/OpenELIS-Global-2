@@ -39,6 +39,8 @@ import org.hl7.fhir.r4.model.ResourceType;
 import org.hl7.fhir.r4.model.ServiceRequest;
 import org.hl7.fhir.r4.model.Specimen;
 import org.hl7.fhir.r4.model.Task;
+import org.openelisglobal.clinicalfinding.bean.ClinicalFindingSelection;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.ExternalOrderStatus;
@@ -67,6 +69,7 @@ import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeofsample.service.TypeOfSampleTestService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSampleTest;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 public class LabOrderSearchProvider extends BaseQueryProvider {
     // private TestDAO testDAO = new TestDAOImpl();
@@ -91,6 +94,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
     private TypeOfSampleService typeOfSampleService = SpringContext.getBean(TypeOfSampleService.class);
     private FhirPersistanceService fhirPersistanceService = SpringContext.getBean(FhirPersistanceService.class);
     private OrganizationService organizationService = SpringContext.getBean(OrganizationService.class);
+    private ClinicalFindingService clinicalFindingService = SpringContext.getBean(ClinicalFindingService.class);
     ElectronicOrderRequests orderRequests = new ElectronicOrderRequests();
 
     private Map<TypeOfSample, PanelTestLists> typeOfSampleMap;
@@ -369,6 +373,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
         addRequester(xml);
         addRequestingOrg(xml);
         addLocation(xml);
+        addClinicalFindings(xml);
         addPatientGuid(xml, patientGuid);
         addSampleTypes(xml);
         addCrossPanels(xml);
@@ -395,6 +400,24 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             XMLUtil.appendKeyValue("name", organization.getOrganizationName(), xml);
         }
         xml.append("</requestingOrg>");
+    }
+
+    /**
+     * OGC-1686: the order's reasons as clinical findings, each the list entry
+     * carrying its code or, when the list holds none, the reason as sent.
+     */
+    private void addClinicalFindings(StringBuilder xml) {
+        xml.append("<clinicalFindings>");
+        for (ClinicalFindingSelection finding : clinicalFindingService.fromReasons(serviceRequest.getReasonCode(),
+                LocaleContextHolder.getLocale())) {
+            xml.append("<finding>");
+            XMLUtil.appendKeyValue("dictionaryId", finding.getDictionaryId(), xml);
+            XMLUtil.appendKeyValue("code", finding.getCode(), xml);
+            XMLUtil.appendKeyValue("system", finding.getSystem(), xml);
+            XMLUtil.appendKeyValue("display", finding.getDisplay(), xml);
+            xml.append("</finding>");
+        }
+        xml.append("</clinicalFindings>");
     }
 
     private void addLocation(StringBuilder xml) {

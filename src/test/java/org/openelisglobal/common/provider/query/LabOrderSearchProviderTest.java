@@ -157,6 +157,38 @@ public class LabOrderSearchProviderTest extends BaseWebContextSensitiveTest {
                 xmlStr.contains("<sampleType>") && xmlStr.contains("<sampleTypes>"));
     }
 
+    @Test
+    public void theOrdersReasonsComeBackAsClinicalFindingsAsSentWhenTheListDoesNotHoldThem() {
+        String orderNumber = "ORD-SINGLE-SAMPLE";
+        List<ElectronicOrder> eOrders = electronicOrderService.getElectronicOrdersByExternalId(orderNumber);
+        ServiceRequest serviceRequest = new ServiceRequest();
+        serviceRequest.setId(UUID.randomUUID().toString());
+        serviceRequest.setCode(
+                new CodeableConcept().addCoding(new Coding().setSystem("http://loinc.org").setCode(LOINC_LEAD)));
+        serviceRequest.addReasonCode(
+                new CodeableConcept().addCoding(new Coding("http://snomed.info/sct", "29857009", "Chest pain")));
+        serviceRequest.addReasonCode(new CodeableConcept().setText("Fever <3 days & chills"));
+        Patient patient = new Patient();
+        patient.setId(UUID.randomUUID().toString());
+        patient.addIdentifier(new Identifier().setSystem(OE_FHIR_SYSTEM + "/pat_guid").setValue("test-guid-9001"));
+
+        ReflectionTestUtils.setField(provider, "serviceRequest", serviceRequest);
+        ReflectionTestUtils.setField(provider, "specimen", (Specimen) null);
+        ReflectionTestUtils.setField(provider, "eOrders", eOrders);
+        ReflectionTestUtils.setField(provider, "eOrder", eOrders.get(eOrders.size() - 1));
+        ReflectionTestUtils.setField(provider, "eOrderStatus", ExternalOrderStatus.Entered);
+        ReflectionTestUtils.setField(provider, "patient", patient);
+        ReflectionTestUtils.setField(provider, "task", buildMinimalTask());
+
+        StringBuilder xml = new StringBuilder();
+        ReflectionTestUtils.invokeMethod(provider, "createSearchResultXML", orderNumber, xml);
+
+        assertTrue(xml.toString(),
+                xml.toString().contains("<clinicalFindings><finding><code>29857009</code>"
+                        + "<system>http://snomed.info/sct</system><display>Chest pain</display></finding>"
+                        + "<finding><display>Fever &lt;3 days &amp; chills</display></finding></clinicalFindings>"));
+    }
+
     /**
      * Specimen has an abbreviation ("AIMI") that doesn't exist locally, but its
      * display ("Drinking Water") matches a configured sample type description. The

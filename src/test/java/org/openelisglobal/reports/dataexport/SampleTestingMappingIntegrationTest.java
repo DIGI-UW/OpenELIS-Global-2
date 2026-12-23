@@ -19,6 +19,8 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.clinicalfinding.bean.ClinicalFindingSelection;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.ExternalOrderStatus;
@@ -33,6 +35,7 @@ import org.openelisglobal.observationhistorytype.valueholder.ObservationHistoryT
 import org.openelisglobal.reports.dataexport.form.ExportFilter;
 import org.openelisglobal.reports.dataexport.form.ExportSnapshot;
 import org.openelisglobal.reports.dataexport.form.ReportSourceConfig;
+import org.openelisglobal.reports.dataexport.service.ReportingCatalogService;
 import org.openelisglobal.reports.dataexport.service.ReportingSource;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
@@ -68,6 +71,10 @@ public class SampleTestingMappingIntegrationTest extends BaseWebContextSensitive
     private ObservationHistoryService observations;
     @Autowired
     private ObservationHistoryTypeService observationTypes;
+    @Autowired
+    private ClinicalFindingService clinicalFindings;
+    @Autowired
+    private ReportingCatalogService catalog;
     @PersistenceContext
     private EntityManager entityManager;
     @Autowired
@@ -590,6 +597,50 @@ public class SampleTestingMappingIntegrationTest extends BaseWebContextSensitive
                         + "Age at collection (months),Age at collection (weeks),Order Status\r\n" + "12345," + entered
                         + ",Early Infant Diagnosis,Test Localization 1,43,525,2284," + orderStatus + "\r\n",
                 csv.toString().substring(1));
+    }
+
+    /**
+     * OGC-1686: Clinical Findings lists the order's findings in the order they were
+     * picked, each with its code when it has one.
+     */
+    @Test
+    public void clinicalFindingsListTheOrdersFindingsWithTheirCodes() throws Exception {
+        clinicalFindings
+                .replaceForSample("1",
+                        List.of(new ClinicalFindingSelection(null, "29857009", "http://snomed.info/sct", "Chest pain"),
+                                new ClinicalFindingSelection(null, null, null, "Malaise")),
+                        java.util.Locale.ENGLISH, "1");
+        Analysis analysis = analyses.get("1");
+        analysis.setStatusId(statuses.getStatusID(AnalysisStatus.Finalized));
+        analyses.update(analysis);
+        reading(analysis, options.get("1"), "85.0");
+        entityManager.flush();
+        List<String> fieldIds = List.of("accessionNumber", "clinicalFindings");
+        var fields = fieldIds.stream()
+                .map(id -> source.catalog().stream().filter(field -> field.id().equals(id)).findFirst().orElseThrow())
+                .toList();
+        ExportFilter filter = new ExportFilter("2023-11-15", "2023-11-15", List.of(analysis.getTestSection().getId()),
+                List.of("1"), List.of("FINALIZED"));
+        ReportSourceConfig definition = new ReportSourceConfig("SAMPLE_TESTING", 1, "Sample & Testing",
+                "SAMPLE_TESTING", "collectionDate", List.of("SPREADSHEET"), fieldIds, List.of(), List.of("testIds"),
+                Map.of("SPREADSHEET", fieldIds));
+        StringWriter csv = new StringWriter();
+
+        assertEquals(1, source.write(csv,
+                new ExportSnapshot(definition, "SPREADSHEET", fields, filter, "UTC", List.of(analysis.getStatusId()))));
+
+        assertEquals("Accession Number,Clinical Findings\r\n12345,29857009 Chest pain; Malaise\r\n",
+                csv.toString().substring(1));
+    }
+
+    @Test
+    public void theShippedSampleAndTestingReportOffersClinicalFindingsInBothLayouts() {
+        ReportSourceConfig shipped = catalog.definition("SAMPLE_TESTING");
+
+        for (String layout : List.of("SPREADSHEET", "RESULT_LIST")) {
+            List<String> ids = catalog.variables(shipped, layout).stream().map(field -> field.id()).toList();
+            assertTrue(layout + ": " + ids, ids.contains("clinicalFindings"));
+        }
     }
 
     /**
