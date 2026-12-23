@@ -1,9 +1,11 @@
 package org.openelisglobal.common.provider.validation;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 import java.util.Date;
 import org.junit.Test;
+import org.openelisglobal.common.util.validator.CustomDateValidator;
 
 public class DateValidationProviderTest {
 
@@ -106,7 +108,7 @@ public class DateValidationProviderTest {
         String result = provider.validateDate(futureDate, "TODAY");
 
         // Then
-        assertEquals("Future date should be invalid for TODAY relation", "invalid_value_to_small", result);
+        assertEquals("Future date should be invalid for TODAY relation", "invalid_value_to_large", result);
     }
 
     @Test
@@ -149,5 +151,10 @@ public class DateValidationProviderTest {
 
         // Then
         assertEquals("Should handle lowercase relation string", "valid", result);
+    }
+
+    @Test
+    public void validate24HourTime_shouldReturnFalseForNull() {
+        assertFalse("Null time should be invalid", CustomDateValidator.getInstance().validate24HourTime(null));
     }
 }
