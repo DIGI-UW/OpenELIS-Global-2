@@ -61,6 +61,8 @@ export interface AnalyzerConnection {
   } | null;
   desiredRuntimeState: string;
   actualRuntimeState: string;
+  /** The saved revision the Bridge is receiving on, when it is receiving. */
+  activeRuntimeRef?: { configRevision: number } | null;
   updatedAt: string;
 }
 

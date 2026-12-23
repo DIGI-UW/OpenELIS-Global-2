@@ -72,7 +72,7 @@ After the clips exist (each story is its own video, so later stories are additiv
 
 ```bash
 cd tools/openelis-analyzer-bridge && mvn test -DanalyzerMockDir=../analyzer-mock-server   # contract and fixture checks
-cd tools/analyzer-mock-server && ANALYZER_BRIDGE_PROFILES_DIR=../openelis-analyzer-bridge/src/main/resources/analyzer-profiles python -m pytest -m needs_bridge
+cd tools/analyzer-mock-server && ANALYZER_BRIDGE_PROFILES_DIR=../openelis-analyzer-bridge/src/main/resources/analyzer-profiles python -m pytest
 mvn test -Dtest=HarnessDictionaryIntegrationTest                                          # every baseline profile binds on a fresh setup
 cd frontend && npm run pw:test -- --project=harness-foundational --project=harness-demo --grep @evidence
 ```

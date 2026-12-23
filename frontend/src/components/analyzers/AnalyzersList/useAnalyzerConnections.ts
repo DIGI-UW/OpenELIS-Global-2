@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getAnalyzer } from "../../../services/analyzerService";
-import type { Analyzer } from "../types";
+import type { Analyzer, AnalyzerConnection } from "../types";
 
 export type ConnectionState =
   | "checking"
@@ -14,10 +14,17 @@ export type ConnectionState =
 export const expectsReception = (analyzer: Analyzer) =>
   analyzer.status === "ACTIVE" || analyzer.status === "VALIDATION";
 
+/** Whether the Bridge still receives on settings saved before the current ones. */
+export const runsEarlierSettings = (connection?: AnalyzerConnection | null) =>
+  connection?.actualRuntimeState === "ACTIVE" &&
+  Boolean(connection.activeRuntimeRef) &&
+  connection.activeRuntimeRef?.configRevision !== connection.configRevision;
+
 const observedState = (analyzer: Analyzer | undefined): ConnectionState => {
   if (!analyzer) return "unknown";
   if (!analyzer.connected || !analyzer.connection) return "unavailable";
   if (!analyzer.connection.readiness.ready) return "attention";
+  if (runsEarlierSettings(analyzer.connection)) return "attention";
   return analyzer.connection.actualRuntimeState === "ACTIVE"
     ? "running"
     : "stopped";
