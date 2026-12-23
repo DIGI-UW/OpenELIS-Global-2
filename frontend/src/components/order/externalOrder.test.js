@@ -262,6 +262,52 @@ describe("parseExternalOrder", () => {
     ).toBe("Patient details missing");
   });
 
+  it("reads the order's clinical findings, one or several, and none when the element is empty", () => {
+    const findings = {
+      finding: [
+        {
+          dictionaryId: 4321,
+          code: 49727002,
+          system: "http://snomed.info/sct",
+          display: "Cough",
+        },
+        { display: "Tired all the time" },
+      ],
+    };
+
+    expect(
+      parseExternalOrder(
+        lookup({ ...twoSampleOrder, clinicalFindings: findings }),
+        "en-US",
+      ).clinicalFindings,
+    ).toEqual([
+      {
+        dictionaryId: "4321",
+        code: "49727002",
+        system: "http://snomed.info/sct",
+        display: "Cough",
+      },
+      { dictionaryId: "", code: "", system: "", display: "Tired all the time" },
+    ]);
+    expect(
+      parseExternalOrder(
+        lookup({
+          ...twoSampleOrder,
+          clinicalFindings: { finding: { display: "Chest pain" } },
+        }),
+        "en-US",
+      ).clinicalFindings,
+    ).toEqual([
+      { dictionaryId: "", code: "", system: "", display: "Chest pain" },
+    ]);
+    expect(
+      parseExternalOrder(
+        lookup({ ...twoSampleOrder, clinicalFindings: "" }),
+        "en-US",
+      ).clinicalFindings,
+    ).toEqual([]);
+  });
+
   it("reports the provider's message when the order is not found", () => {
     expect(
       parseExternalOrder(

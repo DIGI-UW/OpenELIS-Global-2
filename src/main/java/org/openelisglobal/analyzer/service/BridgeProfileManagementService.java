@@ -17,6 +17,12 @@ public interface BridgeProfileManagementService {
     /** Discards a draft that was never published, freeing its display name. */
     void deleteDraft(String draftId);
 
+    /**
+     * The Bridge's starter profile for ASTM, HL7 or FILE, which a new type of that
+     * protocol starts from.
+     */
+    JsonNode getTemplate(String protocol);
+
     JsonNode getControlRecognition(String draftId);
 
     JsonNode updateDraft(String draftId, JsonNode profile, String actor);

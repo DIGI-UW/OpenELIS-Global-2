@@ -209,6 +209,17 @@ public class AnalyzerTypeRestControllerTest {
     }
 
     @Test
+    public void theStarterProfileOfAProtocolComesFromTheChosenBridge() throws Exception {
+        JsonNode response = objectMapper.readTree("{\"protocol\":{\"name\":\"HL7\"}}");
+        when(managementService.getTemplate("HL7")).thenReturn(response);
+
+        ResponseEntity<JsonNode> result = controller.getTemplate("HL7", null);
+
+        assertEquals(HttpStatus.OK, result.getStatusCode());
+        assertSame(response, result.getBody());
+    }
+
+    @Test
     public void getDraftReturnsTheExactBridgeOwnedDraft() throws Exception {
         JsonNode response = objectMapper.readTree("{\"draftId\":\"draft-1\",\"kind\":\"DUPLICATE\"}");
         when(managementService.getDraft("draft-1")).thenReturn(response);

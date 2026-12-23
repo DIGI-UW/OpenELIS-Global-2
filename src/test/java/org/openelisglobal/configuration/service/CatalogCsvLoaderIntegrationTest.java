@@ -396,6 +396,67 @@ public class CatalogCsvLoaderIntegrationTest extends BaseWebContextSensitiveTest
                 "name = '" + PREFIX + "Twice Panel'");
     }
 
+    /**
+     * OGC-1794: the Compliance Report lists a panel's tests by their place in the
+     * panel. A reloaded file moves the members to their place in it, a preview
+     * moves nothing, a member the file does not list keeps its place, and a member
+     * the panel holds twice stays where it is while the rest of the row loads.
+     */
+    @Test
+    public void panels_aReloadMovesTheMembersToTheirPlaceInTheFile() throws Exception {
+        loadSampleTypes();
+        load(testHandler,
+                TESTS_HEADER + PREFIX + "Alpha," + SECTION + "," + PREFIX + "Serum,,Y,Y,911,,,,I93ALP,,\n" + PREFIX
+                        + "Beta," + SECTION + "," + PREFIX + "Serum,,Y,Y,912,,,,I93BET,,\n" + PREFIX + "Gamma,"
+                        + SECTION + "," + PREFIX + "Serum,,Y,Y,913,,,,I93GAM,,\n",
+                "tests.csv");
+        String header = "panelName,sampleTypes,tests,isActive,sortOrder\n";
+        String panel = PREFIX + "Order Panel," + PREFIX + "Serum,";
+        load(panelHandler, header + panel + PREFIX + "Alpha|" + PREFIX + "Beta|" + PREFIX + "Gamma,Y,98\n",
+                "panels.csv");
+        assertEquals(Map.of("Alpha", 1, "Beta", 2, "Gamma", 3), places());
+
+        String reordered = header + panel + PREFIX + "Gamma|" + PREFIX + "Alpha,Y,98\n";
+        panelHandler.processConfiguration(new ByteArrayInputStream(reordered.getBytes(StandardCharsets.UTF_8)),
+                "panels.csv", true);
+        assertEquals("a preview moves nothing", Map.of("Alpha", 1, "Beta", 2, "Gamma", 3), places());
+
+        load(panelHandler, reordered, "panels.csv");
+        assertEquals("the listed members move; Beta, unlisted, keeps its place",
+                Map.of("Gamma", 1, "Alpha", 2, "Beta", 2), places());
+
+        Long panelId = jdbc.queryForObject("SELECT id FROM clinlims.panel WHERE name = ?", Long.class,
+                PREFIX + "Order Panel");
+        Long alpha = jdbc.queryForObject("SELECT id FROM clinlims.test WHERE description = ?", Long.class,
+                PREFIX + "Alpha");
+        jdbc.update("INSERT INTO clinlims.panel_item (id, panel_id, test_id, sort_order, lastupdated)"
+                + " VALUES (nextval('clinlims.panel_item_seq'), ?, ?, 7, NOW())", panelId, alpha);
+
+        load(panelHandler, header + panel + PREFIX + "Beta|" + PREFIX + "Alpha|" + PREFIX + "Gamma,Y,99\n",
+                "panels.csv");
+        assertEquals("SUMMARY file=panels.csv domain=panels created=0 updated=1 skipped=0",
+                panelHandler.getLastSummary().toLine());
+        assertEquals("the panel's own sort order still loads", Integer.valueOf(99),
+                jdbc.queryForObject("SELECT sort_order FROM clinlims.panel WHERE id = ?", Integer.class, panelId));
+        Map<String, Integer> after = places();
+        assertEquals(Integer.valueOf(1), after.get("Beta"));
+        assertEquals(Integer.valueOf(3), after.get("Gamma"));
+    }
+
+    /**
+     * Each member test of the order panel, by its name without the prefix, at its
+     * place.
+     */
+    private Map<String, Integer> places() {
+        Map<String, Integer> places = new java.util.HashMap<>();
+        jdbc.query("SELECT t.description, pi.sort_order FROM clinlims.panel_item pi"
+                + " JOIN clinlims.test t ON t.id = pi.test_id JOIN clinlims.panel p ON p.id = pi.panel_id"
+                + " WHERE p.name = ?", rs -> {
+                    places.put(rs.getString(1).substring(PREFIX.length()), rs.getInt(2));
+                }, PREFIX + "Order Panel");
+        return places;
+    }
+
     private void loadSampleTypes() throws Exception {
         load(sampleTypeHandler, "description,localAbbreviation,domain,isActive,sortOrder\n" + PREFIX
                 + "Serum,I93SER,H,Y,91\n" + PREFIX + "Plasma,I93PLA,H,Y,92\n" + PREFIX + "Blood,I93BLD,H,Y,93\n",

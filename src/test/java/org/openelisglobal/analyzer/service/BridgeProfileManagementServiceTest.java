@@ -216,6 +216,28 @@ public class BridgeProfileManagementServiceTest {
     }
 
     @Test
+    public void theStarterProfileOfAProtocolIsReadFromTheBridge() throws Exception {
+        when(bridgeHttpClient.get(eq("https://bridge.example/api/profiles/templates/ASTM"), any(Duration.class)))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(200,
+                        "{\"protocol\":{\"name\":\"ASTM\"},\"configDefaults\":{\"extractionOverrides\":"
+                                + "{\"resultParts\":{\"testCode\":\"R.3.4\"}}}}"));
+
+        JsonNode template = service.getTemplate("ASTM");
+
+        assertEquals("R.3.4", template.at("/configDefaults/extractionOverrides/resultParts/testCode").asText());
+    }
+
+    @Test
+    public void aStarterProfileIsAskedForByProtocolNameOnly() {
+        for (String protocol : new String[] { "../drafts/draft-1", "astm", "", null }) {
+            BridgeProfileManagementException refused = org.junit.Assert
+                    .assertThrows(BridgeProfileManagementException.class, () -> service.getTemplate(protocol));
+            assertEquals(400, refused.getStatus());
+        }
+        org.mockito.Mockito.verifyZeroInteractions(bridgeHttpClient);
+    }
+
+    @Test
     public void getDraftReadsTheExactBridgeOwnedDraft() throws Exception {
         when(bridgeHttpClient.get(eq("https://bridge.example/api/profiles/drafts/draft-1"), any(Duration.class)))
                 .thenReturn(new BridgeHttpClient.BridgeResponse(200,

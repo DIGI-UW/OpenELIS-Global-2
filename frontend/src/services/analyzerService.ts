@@ -1099,6 +1099,22 @@ export const createAnalyzerTypeDraft = (
   );
 };
 
+/** The Bridge's starter profile for a protocol, which a new type of that protocol starts from. */
+export const getAnalyzerTypeTemplate = (
+  protocol: string,
+  callback: DataCallback<Record<string, unknown> | undefined>,
+  bridgeId?: string | null,
+) => {
+  getFromOpenElisServer(
+    withQueryParam(
+      `/rest/analyzer-types/templates/${encodeURIComponent(protocol)}`,
+      "bridgeId",
+      bridgeId,
+    ),
+    callback,
+  );
+};
+
 export const getAnalyzerTypeDraft = (
   draftId: string,
   callback: DataCallback<AnalyzerProfileDraftResponse | undefined>,

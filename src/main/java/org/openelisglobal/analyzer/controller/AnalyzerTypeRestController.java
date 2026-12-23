@@ -121,6 +121,12 @@ public class AnalyzerTypeRestController extends BaseRestController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/templates/{protocol}")
+    public ResponseEntity<JsonNode> getTemplate(@PathVariable String protocol,
+            @RequestParam(required = false) String bridgeId) {
+        return ResponseEntity.ok(management(bridgeId).getTemplate(protocol));
+    }
+
     @GetMapping("/drafts/{draftId}/control-recognition")
     public ResponseEntity<JsonNode> getControlRecognition(@PathVariable String draftId,
             @RequestParam(required = false) String bridgeId) {
