@@ -47,6 +47,13 @@ public class Referral extends BaseObject<String> {
     private String cancelReason;
     private Boolean manuallyEntered = false;
 
+    /**
+     * Whether the referral's FHIR Task has yet to reach the configured store: its
+     * hand-off failed because the store could not be reached (OGC-1802). Read-only
+     * in the mapping; {@code ReferralService.markFhirSendPending} writes it.
+     */
+    private Boolean fhirSendPending = false;
+
     // OGC-803/804 reception actions
     private Boolean reconciled = false;
     private Timestamp reconciledAt;
@@ -261,6 +268,14 @@ public class Referral extends BaseObject<String> {
 
     public void setManuallyEntered(Boolean manuallyEntered) {
         this.manuallyEntered = manuallyEntered;
+    }
+
+    public Boolean getFhirSendPending() {
+        return fhirSendPending;
+    }
+
+    public void setFhirSendPending(Boolean fhirSendPending) {
+        this.fhirSendPending = fhirSendPending;
     }
 
     public Boolean getReconciled() {

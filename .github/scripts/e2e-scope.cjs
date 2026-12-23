@@ -2,11 +2,11 @@
 //
 // Two rules skip them, and both fail towards running E2E:
 //
-// - Documentation only. The rule is a skip-list, not an include-list: E2E is
-//   skipped only when every changed path is documentation. A path this list
-//   misses makes E2E run when it did not need to, which is safe; an
-//   include-list that missed a path would give a code change a green
-//   checkpoint without running anything.
+// - Nothing that reaches the E2E stack. The rule is a skip-list, not an
+//   include-list: E2E is skipped only when every changed path is on the list
+//   below. A path this list misses makes E2E run when it did not need to,
+//   which is safe; an include-list that missed a path would give a code change
+//   a green checkpoint without running anything.
 // - Below the top of a stack. GitHub runs every pull request in a stack as if
 //   it targeted the stack's base, so a 20-PR stack would run E2E 20 times. The
 //   top pull request contains every commit of the stack, so its run covers them
@@ -20,17 +20,32 @@
 // request can change its own copy of `03 - E2E`, but not the default branch's
 // copy of this script.
 
-const DOCS_PREFIXES = ["docs/", "specs/", ".github/ISSUE_TEMPLATE/"];
+// Paths that no image build and no test reads: documentation, files only git
+// reads, and files only an agent tool reads.
+const OUTSIDE_PREFIXES = [
+  "docs/",
+  "specs/",
+  ".github/ISSUE_TEMPLATE/",
+  ".githooks/",
+  ".specify/",
+  ".claude/",
+  ".cursor/",
+  ".agents/",
+  ".ai/",
+];
+const OUTSIDE_FILES = [".gitignore"];
 
 // Pull requests listing more files than this are treated as needing E2E,
 // because the files API stops returning entries past 3000.
 const MAX_LISTED_FILES = 3000;
 
-function isDocsPath(path) {
+function isOutsideE2E(path) {
   if (typeof path !== "string" || path === "") {
     return false;
   }
-  return path.endsWith(".md") || DOCS_PREFIXES.some((prefix) => path.startsWith(prefix));
+  return (
+    path.endsWith(".md") || OUTSIDE_FILES.includes(path) || OUTSIDE_PREFIXES.some((prefix) => path.startsWith(prefix))
+  );
 }
 
 // A rename counts on both sides: moving code into docs/ still removes code.
@@ -39,7 +54,8 @@ function requiresE2E(files) {
     return true;
   }
   return files.some(
-    (file) => !isDocsPath(file.filename) || (file.previous_filename !== undefined && !isDocsPath(file.previous_filename)),
+    (file) =>
+      !isOutsideE2E(file.filename) || (file.previous_filename !== undefined && !isOutsideE2E(file.previous_filename)),
   );
 }
 
@@ -105,7 +121,11 @@ async function skipReason({ github, owner, repo, pull }) {
     ? await listStackFiles({ github, owner, repo, pull })
     : await listPullRequestFiles({ github, owner, repo, pullNumber: pull.number });
   if (files !== null && !requiresE2E(files)) {
-    return { kind: "docs", files: files.length, description: "Documentation-only change; E2E suites skipped" };
+    return {
+      kind: "outside",
+      files: files.length,
+      description: "No changed file reaches the E2E stack; E2E suites skipped",
+    };
   }
   return null;
 }
@@ -188,7 +208,7 @@ async function resolvePullRequest({ github, owner, repo, claimedNumber, headOwne
 }
 
 module.exports = {
-  isDocsPath,
+  isOutsideE2E,
   requiresE2E,
   stackDeferral,
   isStackTop,

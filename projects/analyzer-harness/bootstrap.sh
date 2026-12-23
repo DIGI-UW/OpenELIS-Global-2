@@ -88,11 +88,20 @@ copy_if_missing "$ROOT_VOLUME/database/database.env" "$HARNESS_VOLUME/database/d
 copy_if_missing "$ROOT_VOLUME/properties/datasource.password" "$HARNESS_VOLUME/properties/datasource.password"
 copy_if_missing "$ROOT_VOLUME/properties/SystemConfiguration.properties" "$HARNESS_VOLUME/properties/SystemConfiguration.properties"
 
-# common.properties: adapt fhir.openelis.org -> fhir
-if [ -f "$ROOT_VOLUME/properties/common.properties" ] && [ ! -f "$HARNESS_VOLUME/properties/common.properties" ]; then
-  sed 's/fhir\.openelis\.org/fhir/g' "$ROOT_VOLUME/properties/common.properties" > "$HARNESS_VOLUME/properties/common.properties"
-  echo "  copied+adapted common.properties"
-fi
+# The FHIR store keeps its fhir.openelis.org name: the development certificate
+# covers *.openelis.org but not the short "fhir" alias, so OE and HAPI must use
+# the full name over TLS. Earlier bootstraps wrote the short name; repair it.
+copy_if_missing "$ROOT_VOLUME/properties/common.properties" "$HARNESS_VOLUME/properties/common.properties"
+FHIR_NAME_REPAIRED=false
+use_full_fhir_name() {
+  local file="$1"
+  if [ -f "$file" ] && grep -q '://fhir:8443' "$file"; then
+    sed 's#://fhir:8443#://fhir.openelis.org:8443#g' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+    echo "  $(basename "$file"): FHIR store named fhir.openelis.org"
+    FHIR_NAME_REPAIRED=true
+  fi
+}
+use_full_fhir_name "$HARNESS_VOLUME/properties/common.properties"
 # Ensure bridge URL is set for analyzer registration
 if [ -f "$HARNESS_VOLUME/properties/common.properties" ] && ! grep -q "analyzer.bridge.url" "$HARNESS_VOLUME/properties/common.properties"; then
   echo "" >> "$HARNESS_VOLUME/properties/common.properties"
@@ -101,10 +110,14 @@ if [ -f "$HARNESS_VOLUME/properties/common.properties" ] && ! grep -q "analyzer.
   echo "  added analyzer.bridge.url to common.properties"
 fi
 
-# hapi_application.yaml: adapt db.openelis.org -> db, fhir.openelis.org -> fhir
+# hapi_application.yaml: adapt db.openelis.org -> db
 if [ -f "$ROOT_VOLUME/properties/hapi_application.yaml" ] && [ ! -f "$HARNESS_VOLUME/properties/hapi_application.yaml" ]; then
-  sed -e 's/db\.openelis\.org/db/g' -e 's/fhir\.openelis\.org/fhir/g' "$ROOT_VOLUME/properties/hapi_application.yaml" > "$HARNESS_VOLUME/properties/hapi_application.yaml"
+  sed -e 's/db\.openelis\.org/db/g' "$ROOT_VOLUME/properties/hapi_application.yaml" > "$HARNESS_VOLUME/properties/hapi_application.yaml"
   echo "  copied+adapted hapi_application.yaml"
+fi
+use_full_fhir_name "$HARNESS_VOLUME/properties/hapi_application.yaml"
+if [ "$FHIR_NAME_REPAIRED" = true ]; then
+  echo -e "  ${YELLOW}Restart oe.openelis.org and fhir.openelis.org once so they read the FHIR store's new name.${NC}"
 fi
 
 # dbInit directory

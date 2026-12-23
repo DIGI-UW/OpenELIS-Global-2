@@ -13,12 +13,13 @@ final class BridgeConnectionLoss {
     private BridgeConnectionLoss() {
     }
 
-    static boolean confirmed(BridgeAnalyzerConnectionException failure, BridgeProfileCatalogService catalog) {
+    static boolean confirmed(BridgeAnalyzerConnectionException failure, BridgeProfileCatalogService catalogs,
+            String bridgeId) {
         if (!NOT_FOUND.equals(failure.messageKey())) {
             return false;
         }
         try {
-            catalog.getCatalog();
+            (bridgeId == null ? catalogs : catalogs.remote(bridgeId)).getCatalog();
             return true;
         } catch (BridgeProfileCatalogException | IllegalArgumentException unreadable) {
             return false;
