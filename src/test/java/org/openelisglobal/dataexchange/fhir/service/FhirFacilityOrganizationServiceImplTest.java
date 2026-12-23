@@ -269,8 +269,7 @@ public class FhirFacilityOrganizationServiceImplTest {
                     for (int i = 0; i < 500; i++) {
                         FacilityState state = ((java.util.concurrent.atomic.AtomicReference<FacilityState>) ReflectionTestUtils
                                 .getField(service, "stateRef")).get();
-                        if (state == null
-                                || !state.uuid().equals(state.organization().getIdElement().getIdPart())
+                        if (state == null || !state.uuid().equals(state.organization().getIdElement().getIdPart())
                                 || !("Organization/" + state.uuid()).equals(state.reference().getReference())) {
                             mismatch.set(true);
                         }
