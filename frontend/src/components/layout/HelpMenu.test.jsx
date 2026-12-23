@@ -291,4 +291,72 @@ describe("HelpMenu", () => {
     );
     expect(handlePanelToggle).toHaveBeenCalledWith("");
   });
+
+  test("moves focus to the close button on open and restores focus to #user-Help on close", () => {
+    getFromOpenElisServer.mockImplementation((_, callback) =>
+      callback({
+        "org.openelisglobal.help.manual.url": "https://example.org/manual",
+      }),
+    );
+
+    const StatefulHelpMenu = () => {
+      const [openPanel, setOpenPanel] = React.useState("");
+      return (
+        <HelpMenu
+          helpOpen={openPanel === "help"}
+          handlePanelToggle={setOpenPanel}
+        />
+      );
+    };
+
+    renderWithIntl(<StatefulHelpMenu />);
+    const helpButton = document.getElementById("user-Help");
+
+    // Close button
+    helpButton.focus();
+    fireEvent.click(helpButton);
+    const closeButton = document.getElementById("close-slide-over");
+    expect(closeButton).toBeInTheDocument();
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.activeElement).toBe(closeButton);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.click(closeButton);
+    expect(document.getElementById("close-slide-over")).toBeNull();
+    expect(document.activeElement).toBe(helpButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    // Backdrop click
+    fireEvent.click(helpButton);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    fireEvent.click(document.querySelector(".slide-over-backdrop"));
+    expect(document.getElementById("close-slide-over")).toBeNull();
+    expect(document.activeElement).toBe(helpButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    // Escape key
+    fireEvent.click(helpButton);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.getElementById("close-slide-over")).toBeNull();
+    expect(document.activeElement).toBe(helpButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+  });
+
+  test("does not leave focus on a detached element if unmounted while open", () => {
+    getFromOpenElisServer.mockImplementation((_, callback) => callback({}));
+    const { unmount } = renderWithIntl(
+      <HelpMenu helpOpen={true} handlePanelToggle={() => {}} />,
+    );
+    const closeButton = document.getElementById("close-slide-over");
+    expect(document.activeElement).toBe(closeButton);
+
+    unmount();
+    expect(document.activeElement.isConnected).toBe(true);
+    expect(document.body.style.overflow).not.toBe("hidden");
+  });
 });

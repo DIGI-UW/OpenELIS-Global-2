@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useLayoutEffect, useRef } from "react";
 import ReactDOM from "react-dom";
 import PropTypes from "prop-types";
 import classNames from "classnames";
@@ -14,7 +14,10 @@ const SlideOver = ({
   backdropBlur = true,
   closeOnBackdropClick = true,
   onCloseClick,
+  returnFocusRef,
 }) => {
+  const rootRef = useRef(null);
+  const closeButtonRef = useRef(null);
   const directionClasses = {
     left: {
       stick: "left-0 top-0 h-full",
@@ -55,8 +58,63 @@ const SlideOver = ({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, setOpen]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    closeButtonRef.current?.focus();
+
+    return () => {
+      const active = document.activeElement;
+      const shouldRestoreFocus =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        (rootRef.current && rootRef.current.contains(active));
+
+      if (!shouldRestoreFocus) {
+        return;
+      }
+
+      const returnTarget =
+        returnFocusRef?.current instanceof HTMLElement
+          ? returnFocusRef.current
+          : previouslyFocused;
+
+      if (returnTarget && returnTarget.isConnected) {
+        returnTarget.focus();
+      }
+    };
+  }, [open, returnFocusRef]);
+
   return ReactDOM.createPortal(
-    <div className={classNames("slide-over-root", { show: open })}>
+    <div
+      ref={rootRef}
+      className={classNames("slide-over-root", { show: open })}
+    >
       <div
         className={classNames("slide-over-backdrop", {
           "backdrop-blur": backdropBlur,
@@ -89,6 +147,7 @@ const SlideOver = ({
               style={{ marginTop: "1%", padding: "2%" }}
             >
               <button
+                ref={closeButtonRef}
                 id="close-slide-over"
                 type="button"
                 className="close-button"
@@ -122,6 +181,7 @@ SlideOver.propTypes = {
   backdropBlur: PropTypes.bool,
   closeOnBackdropClick: PropTypes.bool,
   onCloseClick: PropTypes.func,
+  returnFocusRef: PropTypes.shape({ current: PropTypes.any }),
 };
 
 export default SlideOver;

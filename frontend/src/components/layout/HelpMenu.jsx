@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useIntl } from "react-intl";
 import { HeaderGlobalAction } from "@carbon/react";
 import { Close, Help } from "@carbon/icons-react";
@@ -27,6 +27,7 @@ const parseUseInAppManual = (raw) =>
 
 const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   const intl = useIntl();
+  const helpButtonRef = useRef(null);
   const [helpUrls, setHelpUrls] = useState({
     manual: "",
     tutorials: "",
@@ -74,23 +75,6 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
     };
   }, [enabled]);
 
-  useEffect(() => {
-    if (!helpOpen) {
-      return;
-    }
-
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") {
-        handlePanelToggle("");
-      }
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [helpOpen, handlePanelToggle]);
-
   // Opens the help URL in a new window and then closes the help panel.
   // "manual" goes to the in-app viewer at /help when the site opted in.
   const openHelp = (type) => {
@@ -109,6 +93,7 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   return (
     <>
       <HeaderGlobalAction
+        ref={helpButtonRef}
         id="user-Help"
         aria-label={intl.formatMessage({ id: "header.icon.help" })}
         onClick={() => {
@@ -125,6 +110,7 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
           slideFrom="right"
           title={intl.formatMessage({ id: "banner.menu.help" })}
           dialogClass="slide-over-help-panel"
+          returnFocusRef={helpButtonRef}
         >
           <SlideOverHelp
             helpUrls={helpUrls}
