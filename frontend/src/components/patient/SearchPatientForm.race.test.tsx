@@ -235,6 +235,82 @@ describe("SearchPatientForm patient selection race conditions", () => {
       }),
     );
   });
+  it("does not select a patient after the search is cleared", async () => {
+    const getSelectedPatient = renderSearch();
+
+    await act(async () => {
+      fireEvent.click(document.getElementById("local_search")!);
+    });
+
+    await act(async () => {
+      fireEvent.click(document.getElementById("101")!);
+    });
+
+    expect(
+      pendingRequests.some((request) =>
+        request.url.includes("/rest/patient-details?patientID=101"),
+      ),
+    ).toBe(true);
+
+    await act(async () => {
+      fireEvent.click(document.getElementById("clear_search")!);
+    });
+
+    await act(async () => {
+      respondToRequest("/rest/patient-details?patientID=101", {
+        patientID: "101",
+        patientPK: "101",
+        firstName: "Alice",
+        lastName: "Patient",
+      });
+    });
+
+    expect(
+      pendingRequests.some((request) =>
+        request.url.includes("/rest/patient-photos/101/false"),
+      ),
+    ).toBe(false);
+
+    expect(getSelectedPatient).not.toHaveBeenCalled();
+  });
+  it("does not select a patient after a new search is started", async () => {
+    const getSelectedPatient = renderSearch();
+
+    await act(async () => {
+      fireEvent.click(document.getElementById("local_search")!);
+    });
+
+    await act(async () => {
+      fireEvent.click(document.getElementById("101")!);
+    });
+
+    expect(
+      pendingRequests.some((request) =>
+        request.url.includes("/rest/patient-details?patientID=101"),
+      ),
+    ).toBe(true);
+
+    await act(async () => {
+      fireEvent.click(document.getElementById("local_search")!);
+    });
+
+    await act(async () => {
+      respondToRequest("/rest/patient-details?patientID=101", {
+        patientID: "101",
+        patientPK: "101",
+        firstName: "Alice",
+        lastName: "Patient",
+      });
+    });
+
+    expect(
+      pendingRequests.some((request) =>
+        request.url.includes("/rest/patient-photos/101/false"),
+      ),
+    ).toBe(false);
+
+    expect(getSelectedPatient).not.toHaveBeenCalled();
+  });
 
   afterEach(() => {
     window.history.pushState({}, "", "/");

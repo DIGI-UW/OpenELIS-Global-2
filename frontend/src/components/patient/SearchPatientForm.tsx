@@ -184,6 +184,7 @@ function SearchPatientForm(props: SearchPatientFormProps) {
   };
 
   const handleSubmit = (values: PatientSearchCriteria) => {
+    patientSelectionRequestId.current++;
     setPatientSearchResults([]);
     setLoading(true);
     values.dateOfBirth = dob;
@@ -237,6 +238,7 @@ function SearchPatientForm(props: SearchPatientFormProps) {
 
   /** Back to a blank search: every criterion, the date, the CR toggle and the results. */
   const clearSearch = () => {
+    patientSelectionRequestId.current++;
     setSearchFormValues({ ...SearchPatientFormValues });
     setFormInstance((instance) => instance + 1);
     setDob("");
