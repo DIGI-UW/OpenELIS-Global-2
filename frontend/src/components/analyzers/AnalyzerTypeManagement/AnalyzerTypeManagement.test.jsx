@@ -15,6 +15,7 @@ import {
   createAnalyzerTypeDraft,
   duplicateAnalyzerType,
   getAnalyzerTypeCatalog,
+  getRemoteBridges,
   getAnalyzerTypeControlRecognition,
   getAnalyzerTypeDraft,
   getAnalyzerTypeRevision,
@@ -32,6 +33,7 @@ vi.mock("../../../services/analyzerService", () => ({
   createAnalyzerTypeDraft: vi.fn(),
   duplicateAnalyzerType: vi.fn(),
   getAnalyzerTypeCatalog: vi.fn(),
+  getRemoteBridges: vi.fn(),
   getAnalyzerTypeControlRecognition: vi.fn(),
   getAnalyzerTypeDraft: vi.fn(),
   updateAnalyzerTypeDraft: vi.fn(),
@@ -184,6 +186,7 @@ describe("AnalyzerTypeManagement", () => {
     getAnalyzerTypeCatalog.mockImplementation((callback) => {
       callback(catalog);
     });
+    getRemoteBridges.mockImplementation((callback) => callback([]));
     getAnalyzerTypeRevision.mockImplementation(
       (profileId, revision, callback) => {
         const latest = catalog.types.find(
@@ -591,6 +594,87 @@ describe("AnalyzerTypeManagement", () => {
     );
   });
 
+  it("ignores a late catalog response after switching Bridges", async () => {
+    getRemoteBridges.mockImplementation((callback) =>
+      callback([{ id: "2", name: "Lab East" }]),
+    );
+    let finishFirst;
+    getAnalyzerTypeCatalog.mockImplementationOnce((callback) => {
+      finishFirst = callback;
+    });
+    renderPage();
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Bridge" }),
+      "2",
+    );
+    await screen.findByText("Cepheid GeneXpert MTB/RIF");
+    act(() => finishFirst({ ...catalog, types: [] }));
+    expect(screen.getByText("Cepheid GeneXpert MTB/RIF")).toBeVisible();
+  });
+
+  it("lists and edits the types of the Bridge chosen above the list", async () => {
+    getRemoteBridges.mockImplementation((callback) =>
+      callback([
+        { id: "2", name: "Lab East", url: "https://lab", fingerprint: "ab" },
+      ]),
+    );
+    renderPage();
+    await screen.findByText("Cepheid GeneXpert MTB/RIF");
+
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Bridge" }),
+      "2",
+    );
+
+    await waitFor(() =>
+      expect(getAnalyzerTypeCatalog).toHaveBeenLastCalledWith(
+        expect.any(Function),
+        expect.any(AbortSignal),
+        "2",
+      ),
+    );
+    expect(new URLSearchParams(window.location.search).get("bridgeId")).toBe(
+      "2",
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Duplicate type" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Duplicate type" });
+    await userEvent.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Source analyzer type" }),
+      "shipped.genexpert",
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Duplicate type" }),
+    );
+
+    expect(duplicateAnalyzerType).toHaveBeenCalledWith(
+      "shipped.genexpert",
+      2,
+      "Cepheid GeneXpert MTB/RIF -1",
+      expect.any(Function),
+      "2",
+    );
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(
+        "/analyzers/types/drafts/draft-duplicate",
+      ),
+    );
+    expect(new URLSearchParams(window.location.search).get("bridgeId")).toBe(
+      "2",
+    );
+  });
+
+  it("shows no Bridge choice when OpenELIS has only its own Bridge", async () => {
+    renderPage();
+    await screen.findByText("Cepheid GeneXpert MTB/RIF");
+
+    expect(
+      screen.queryByRole("combobox", { name: "Bridge" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("names a new type in a dialog and opens its draft on its own page", async () => {
     renderPage();
     await screen.findByText("Cepheid GeneXpert MTB/RIF");
@@ -617,6 +701,7 @@ describe("AnalyzerTypeManagement", () => {
     expect(createAnalyzerTypeDraft).toHaveBeenCalledWith(
       "Sysmex XN Series",
       expect.any(Function),
+      null,
     );
     expect(postToOpenElisServerJsonResponse).not.toHaveBeenCalled();
     await waitFor(() =>
@@ -657,6 +742,7 @@ describe("AnalyzerTypeManagement", () => {
       2,
       "Cepheid GeneXpert MTB/RIF -1",
       expect.any(Function),
+      null,
     );
     await waitFor(() =>
       expect(window.location.pathname).toBe(
@@ -705,6 +791,7 @@ describe("AnalyzerTypeManagement", () => {
         "shipped.genexpert",
         1,
         expect.any(Function),
+        null,
       ),
     );
     expect(within(dialog).getByText(/revision 1/)).toBeVisible();
@@ -718,6 +805,7 @@ describe("AnalyzerTypeManagement", () => {
       1,
       "Cepheid GeneXpert MTB/RIF -1",
       expect.any(Function),
+      null,
     );
   });
 
@@ -755,6 +843,7 @@ describe("AnalyzerTypeManagement", () => {
       1,
       "Cepheid GeneXpert MTB/RIF -1",
       expect.any(Function),
+      null,
     );
   });
 
@@ -862,6 +951,7 @@ describe("AnalyzerTypeManagement", () => {
       "site.mindray",
       1,
       expect.any(Function),
+      null,
     );
     await waitFor(() =>
       expect(window.location.pathname).toBe(

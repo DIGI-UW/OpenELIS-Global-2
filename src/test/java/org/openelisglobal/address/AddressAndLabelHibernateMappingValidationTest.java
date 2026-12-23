@@ -164,9 +164,9 @@ public class AddressAndLabelHibernateMappingValidationTest {
 
     @Test
     public void liquibaseAddsTheLastUpdatedColumnsTheAnnotationsVersionOn() throws Exception {
-        assertTrue("base.xml should include 162-address-last-updated.xml",
-                resource("liquibase/3.5.x.x/base.xml").contains("file=\"162-address-last-updated.xml\""));
-        Document changelog = parse("liquibase/3.5.x.x/162-address-last-updated.xml");
+        assertTrue("base.xml should include 163-address-last-updated.xml",
+                resource("liquibase/3.5.x.x/base.xml").contains("file=\"163-address-last-updated.xml\""));
+        Document changelog = parse("liquibase/3.5.x.x/163-address-last-updated.xml");
         Set<String> added = new HashSet<>();
         NodeList addColumns = changelog.getElementsByTagNameNS("*", "addColumn");
         for (int i = 0; i < addColumns.getLength(); i++) {

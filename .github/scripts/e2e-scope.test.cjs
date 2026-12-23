@@ -1,24 +1,33 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isDocsPath, requiresE2E, resolvePullRequest, MAX_LISTED_FILES } = require("./e2e-scope.cjs");
+const { isOutsideE2E, requiresE2E, resolvePullRequest, MAX_LISTED_FILES } = require("./e2e-scope.cjs");
 
 const files = (...names) => names.map((filename) => ({ filename }));
 
-test("documentation paths are recognised", () => {
+test("documentation, git-only and agent-only paths are outside the E2E stack", () => {
   for (const path of [
     "README.md",
     "frontend/src/components/patient/README.md",
     "docs/install.rst",
     "specs/OGC-1054/spec.md",
     ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".githooks/pre-commit",
+    ".gitignore",
+    ".specify/scripts/bash/common.sh",
+    ".claude/settings.json",
+    ".agents/skills/playwright/SKILL.yaml",
   ]) {
-    assert.equal(isDocsPath(path), true, path);
+    assert.equal(isOutsideE2E(path), true, path);
   }
 });
 
-test("anything else is not documentation", () => {
+test("anything else reaches the E2E stack", () => {
   for (const path of [
     "pom.xml",
+    ".dockerignore",
+    "frontend/.gitignore",
+    ".gitattributes",
+    ".githooks-extra/run.sh",
     "src/main/java/Foo.java",
     "frontend/src/App.js",
     "tools/openelis-analyzer-bridge",
@@ -29,15 +38,16 @@ test("anything else is not documentation", () => {
     "",
     undefined,
   ]) {
-    assert.equal(isDocsPath(path), false, String(path));
+    assert.equal(isOutsideE2E(path), false, String(path));
   }
 });
 
-test("a documentation-only pull request skips E2E", () => {
+test("a pull request with only outside paths skips E2E", () => {
   assert.equal(requiresE2E(files("README.md", "docs/a.md", ".github/ISSUE_TEMPLATE/x.yml")), false);
+  assert.equal(requiresE2E(files(".githooks/pre-commit")), false);
 });
 
-test("one non-documentation file is enough to run E2E", () => {
+test("one file that reaches the stack is enough to run E2E", () => {
   assert.equal(requiresE2E(files("README.md", "src/main/java/Foo.java")), true);
 });
 
@@ -188,8 +198,8 @@ const skipAt = { owner: "o", repo: "r" };
 
 test("a pull request outside a stack is judged on its own files", async () => {
   const docs = await skipReason({ github: fakeFilesGithub({ own: ["docs/a.md"] }), ...skipAt, pull: { number: 7 } });
-  assert.equal(docs.kind, "docs");
-  assert.equal(docs.description, "Documentation-only change; E2E suites skipped");
+  assert.equal(docs.kind, "outside");
+  assert.equal(docs.description, "No changed file reaches the E2E stack; E2E suites skipped");
   assert.equal(await skipReason({ github: fakeFilesGithub({ own: ["src/main/java/Foo.java"] }), ...skipAt, pull: { number: 7 } }), null);
 });
 
@@ -204,7 +214,7 @@ test("the top of a stack is judged on the whole stack's files, not its own layer
   assert.equal(await skipReason({ github: codeBelow, ...skipAt, pull: stacked(20, 20) }), null);
   const allDocs = fakeFilesGithub({ own: ["src/main/java/Foo.java"], stack: ["docs/a.md", "docs/b.md"] });
   const reason = await skipReason({ github: allDocs, ...skipAt, pull: stacked(20, 20) });
-  assert.equal(reason.kind, "docs");
+  assert.equal(reason.kind, "outside");
   assert.equal(reason.files, 2);
 });
 

@@ -1,5 +1,6 @@
 import {
   Button,
+  Checkbox,
   Column,
   DatePickerInput,
   Grid,
@@ -24,6 +25,7 @@ import {
 import { DatePicker } from "../common/DatePicker";
 import {
   CheckmarkOutline,
+  Renew,
   Send,
   Warning,
   WarningAlt,
@@ -47,6 +49,7 @@ import ShipmentNavigation from "../shipment/ShipmentNavigation";
 import {
   getFromOpenElisServer,
   postToOpenElisServer,
+  postToOpenElisServerJsonResponse,
   putToOpenElisServer,
 } from "../utils/Utils";
 import MarkLostModal from "./MarkLostModal";
@@ -127,6 +130,7 @@ const ReferenceLabResults = () => {
   const [filterDateTo, setFilterDateTo] = useState(null);
   const [filterPriority, setFilterPriority] = useState([]);
   const [filterDaysBucket, setFilterDaysBucket] = useState("all");
+  const [filterNotSent, setFilterNotSent] = useState(false);
 
   const [expandedRow, setExpandedRow] = useState(null);
   const [markLostTarget, setMarkLostTarget] = useState(null);
@@ -136,12 +140,25 @@ const ReferenceLabResults = () => {
     setExpandedRow((prev) => (prev === id ? null : id));
   }, []);
 
+  /**
+   * Shows a freshly loaded list. "Not sent only" lets go once nothing in the
+   * list is left unsent, so a referral sent again (here or by the scheduled
+   * re-send) never leaves the page filtered down to nothing.
+   */
+  const showReferrals = useCallback((response) => {
+    const list = Array.isArray(response) ? response : [];
+    setReferrals(list);
+    if (!list.some((r) => r.notSent)) {
+      setFilterNotSent(false);
+    }
+  }, []);
+
   const refetchReferrals = useCallback(() => {
     getFromOpenElisServer(
       `/rest/reference-lab-results/referrals?view=${activeView}`,
       (response) => {
         if (!componentMounted.current) return;
-        setReferrals(Array.isArray(response) ? response : []);
+        showReferrals(response);
       },
     );
     getFromOpenElisServer("/rest/reference-lab-results/metrics", (response) => {
@@ -149,7 +166,7 @@ const ReferenceLabResults = () => {
         setMetrics(response);
       }
     });
-  }, [activeView]);
+  }, [activeView, showReferrals]);
 
   const acceptReferral = useCallback(
     (row) => {
@@ -205,6 +222,57 @@ const ReferenceLabResults = () => {
     [addNotification, intl],
   );
 
+  const resendReferral = useCallback(
+    (row) => {
+      postToOpenElisServerJsonResponse(
+        `/rest/reference-lab-results/referrals/${row.id}/resend`,
+        null,
+        (response) => {
+          if (response?.sent === true) {
+            addNotification({
+              kind: "success",
+              title: intl.formatMessage({ id: "notification.success" }),
+              message: intl.formatMessage({ id: "referral.sendAgain.sent" }),
+            });
+            refetchReferrals();
+          } else if (response?.sent === false) {
+            addNotification({
+              kind: "error",
+              title: intl.formatMessage({ id: "notification.error" }),
+              message: intl.formatMessage({
+                id: "referral.sendAgain.stillNotSent",
+              }),
+            });
+          } else if (response?.status === 409) {
+            addNotification({
+              kind: "info",
+              title: intl.formatMessage({ id: "notification.title" }),
+              message: intl.formatMessage({
+                id: "referral.sendAgain.notWaiting",
+              }),
+            });
+            refetchReferrals();
+          } else if (response?.status === 403) {
+            addNotification({
+              kind: "error",
+              title: intl.formatMessage({ id: "notification.error" }),
+              message: intl.formatMessage({
+                id: "referral.sendAgain.notAllowed",
+              }),
+            });
+          } else {
+            addNotification({
+              kind: "error",
+              title: intl.formatMessage({ id: "notification.error" }),
+              message: intl.formatMessage({ id: "referral.sendAgain.error" }),
+            });
+          }
+        },
+      );
+    },
+    [addNotification, intl, refetchReferrals],
+  );
+
   useEffect(() => {
     componentMounted.current = true;
     return () => {
@@ -235,11 +303,11 @@ const ReferenceLabResults = () => {
       `/rest/reference-lab-results/referrals?view=${activeView}`,
       (response) => {
         if (!componentMounted.current) return;
-        setReferrals(Array.isArray(response) ? response : []);
+        showReferrals(response);
         setLoading(false);
       },
     );
-  }, [activeView]);
+  }, [activeView, showReferrals]);
 
   const clearFilters = useCallback(() => {
     setFilterRefLab(null);
@@ -247,6 +315,7 @@ const ReferenceLabResults = () => {
     setFilterDateTo(null);
     setFilterPriority([]);
     setFilterDaysBucket("all");
+    setFilterNotSent(false);
   }, []);
 
   const switchView = useCallback(
@@ -261,6 +330,7 @@ const ReferenceLabResults = () => {
     [activeView, history, location.pathname, location.search, clearFilters],
   );
 
+  const stuckThreshold = metrics?.referralStuckThresholdDays ?? 7;
   const filteredRows = useMemo(() => {
     let rows = referrals;
     if (filterRefLab) {
@@ -276,7 +346,7 @@ const ReferenceLabResults = () => {
       from.setHours(0, 0, 0, 0);
       rows = rows.filter((r) => {
         const ref = activeView === "history" ? r.closedDate : r.sentDate;
-        return ref && new Date(ref) >= from;
+        return ref && parseDate(ref) >= from;
       });
     }
     if (filterDateTo) {
@@ -284,17 +354,19 @@ const ReferenceLabResults = () => {
       to.setHours(23, 59, 59, 999);
       rows = rows.filter((r) => {
         const ref = activeView === "history" ? r.closedDate : r.sentDate;
-        return ref && new Date(ref) <= to;
+        return ref && parseDate(ref) <= to;
       });
     }
+    if (activeView === "outstanding" && filterNotSent) {
+      rows = rows.filter((r) => r.notSent);
+    }
     if (activeView === "outstanding" && filterDaysBucket !== "all") {
-      const threshold = metrics?.referralStuckThresholdDays ?? 7;
       rows = rows.filter((r) => {
         const d = r.daysOutstanding ?? 0;
         if (filterDaysBucket === "0-7") return d <= 7;
         if (filterDaysBucket === "7-30") return d > 7 && d <= 30;
         if (filterDaysBucket === ">30") return d > 30;
-        if (filterDaysBucket === "stuck") return d > threshold;
+        if (filterDaysBucket === "stuck") return d > stuckThreshold;
         return true;
       });
     }
@@ -306,16 +378,23 @@ const ReferenceLabResults = () => {
     filterDateFrom,
     filterDateTo,
     filterDaysBucket,
+    filterNotSent,
     activeView,
-    metrics?.referralStuckThresholdDays,
+    stuckThreshold,
   ]);
 
-  const stuckThreshold = metrics?.referralStuckThresholdDays ?? 7;
   const stuckCount = useMemo(() => {
     if (activeView !== "outstanding") return 0;
     return referrals.filter((r) => (r.daysOutstanding ?? 0) > stuckThreshold)
       .length;
   }, [referrals, stuckThreshold, activeView]);
+  const notSentCount = useMemo(
+    () =>
+      activeView === "outstanding"
+        ? referrals.filter((r) => r.notSent).length
+        : 0,
+    [referrals, activeView],
+  );
 
   return (
     <div className="reference-lab-results">
@@ -339,6 +418,34 @@ const ReferenceLabResults = () => {
           </h1>
         </Column>
       </Grid>
+
+      {activeView === "outstanding" && notSentCount > 0 && (
+        <Grid fullWidth>
+          <Column lg={16} md={8} sm={4}>
+            <div className="reference-lab-results__aging-banner">
+              <InlineNotification
+                kind="error"
+                lowContrast
+                hideCloseButton
+                title={intl.formatMessage({
+                  id: "referral.banner.notSentTitle",
+                })}
+                subtitle={intl.formatMessage(
+                  { id: "referral.banner.notSentSubtitle" },
+                  { count: notSentCount },
+                )}
+              />
+              <Button
+                kind="ghost"
+                size="sm"
+                onClick={() => setFilterNotSent(true)}
+              >
+                {intl.formatMessage({ id: "referral.banner.filterToNotSent" })}
+              </Button>
+            </div>
+          </Column>
+        </Grid>
+      )}
 
       {activeView === "outstanding" && stuckCount > 0 && (
         <Grid fullWidth>
@@ -525,6 +632,21 @@ const ReferenceLabResults = () => {
               </Select>
             </Column>
           )}
+          {activeView === "outstanding" &&
+            (notSentCount > 0 || filterNotSent) && (
+              <Column lg={4} md={4} sm={4}>
+                <div className="reference-lab-results__not-sent">
+                  <Checkbox
+                    id="not-sent-filter"
+                    labelText={intl.formatMessage({
+                      id: "referral.filter.notSentOnly",
+                    })}
+                    checked={filterNotSent}
+                    onChange={(_, { checked }) => setFilterNotSent(checked)}
+                  />
+                </div>
+              </Column>
+            )}
           <Column lg={2} md={4} sm={4}>
             <div className="reference-lab-results__clear">
               <Button kind="ghost" size="sm" onClick={clearFilters}>
@@ -546,6 +668,7 @@ const ReferenceLabResults = () => {
           toggleExpand={toggleExpand}
           onMarkLost={setMarkLostTarget}
           onNotify={notifyReferenceLab}
+          onResend={resendReferral}
           onAccept={acceptReferral}
           onReject={setRejectTarget}
         />
@@ -612,6 +735,7 @@ const ReferralTable = ({
   toggleExpand,
   onMarkLost,
   onNotify,
+  onResend,
   onAccept,
   onReject,
 }) => {
@@ -622,6 +746,7 @@ const ReferralTable = ({
         {...shared}
         onMarkLost={onMarkLost}
         onNotify={onNotify}
+        onResend={onResend}
       />
     );
   }
@@ -633,8 +758,15 @@ const ReferralTable = ({
   return <HistoryTable {...shared} />;
 };
 
-const renderStatus = (status) => {
+const renderStatus = (status, notSent) => {
   if (!status) return null;
+  if (notSent) {
+    return (
+      <Tag type="red" size="sm">
+        <FormattedMessage id="referral.status.notSent" />
+      </Tag>
+    );
+  }
   const kind = STATUS_TAG_KIND[status] || "gray";
   return (
     <Tag type={kind} size="sm">
@@ -669,10 +801,20 @@ const renderTests = (tests) => {
   return tests.length > 2 ? `${head} +${tests.length - 2}` : head;
 };
 
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * A plain "yyyy-mm-dd" is a calendar day with no time of day (a referral date
+ * typed at Results Entry), read as that day here; anything else is an instant.
+ */
+const parseDate = (value) => {
+  const day = DATE_ONLY.exec(value);
+  return day ? new Date(+day[1], +day[2] - 1, +day[3]) : new Date(value);
+};
+
 const renderDate = (iso) => {
   if (!iso) return "—";
-  const d = new Date(iso);
-  return d.toLocaleDateString();
+  return parseDate(iso).toLocaleDateString();
 };
 
 const renderDays = (days) => {
@@ -791,6 +933,7 @@ const OutstandingTable = ({
   toggleExpand,
   onMarkLost,
   onNotify,
+  onResend,
 }) => {
   const headers = [
     intl.formatMessage({ id: "referral.column.labNumber" }),
@@ -818,6 +961,7 @@ const OutstandingTable = ({
         rows.map((row) => (
           <React.Fragment key={row.id}>
             <TableExpandRow
+              aria-label={intl.formatMessage({ id: "label.results.expandRow" })}
               isExpanded={expandedRow === row.id}
               onExpand={() => toggleExpand(row.id)}
             >
@@ -835,7 +979,7 @@ const OutstandingTable = ({
                 )}
               </TableCell>
               <TableCell>{renderDate(row.sentDate)}</TableCell>
-              <TableCell>{renderStatus(row.status)}</TableCell>
+              <TableCell>{renderStatus(row.status, row.notSent)}</TableCell>
               <TableCell>{renderDays(row.daysOutstanding)}</TableCell>
               <TableCell>{renderPriority(row.priority, intl)}</TableCell>
               <TableCell onClick={(e) => e.stopPropagation()}>
@@ -858,6 +1002,7 @@ const OutstandingTable = ({
                   intl={intl}
                   onMarkLost={onMarkLost}
                   onNotify={onNotify}
+                  onResend={onResend}
                 />
               </TableExpandedRow>
             )}
@@ -900,6 +1045,7 @@ const ReturnedTable = ({
         rows.map((row) => (
           <React.Fragment key={row.id}>
             <TableExpandRow
+              aria-label={intl.formatMessage({ id: "label.results.expandRow" })}
               isExpanded={expandedRow === row.id}
               onExpand={() => toggleExpand(row.id)}
             >
@@ -978,6 +1124,7 @@ const HistoryTable = ({ rows, intl, expandedRow, toggleExpand }) => {
         rows.map((row) => (
           <React.Fragment key={row.id}>
             <TableExpandRow
+              aria-label={intl.formatMessage({ id: "label.results.expandRow" })}
               isExpanded={expandedRow === row.id}
               onExpand={() => toggleExpand(row.id)}
             >
@@ -1015,6 +1162,7 @@ const HistoryTable = ({ rows, intl, expandedRow, toggleExpand }) => {
 
 const formatDateTime = (iso) => {
   if (!iso) return "—";
+  if (DATE_ONLY.test(iso)) return renderDate(iso);
   const d = new Date(iso);
   return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], {
     hour: "2-digit",
@@ -1028,6 +1176,7 @@ const ExpandPanel = ({
   intl,
   onMarkLost,
   onNotify,
+  onResend,
   onAccept,
   onReject,
 }) => (
@@ -1136,7 +1285,7 @@ const ExpandPanel = ({
               label={intl.formatMessage({
                 id: "referral.expand.detail.currentStatus",
               })}
-              value={renderStatus(row.status)}
+              value={renderStatus(row.status, row.notSent)}
             />
             <DetailRow
               label={intl.formatMessage({
@@ -1144,7 +1293,22 @@ const ExpandPanel = ({
               })}
               value={renderDays(row.daysOutstanding)}
             />
+            {row.notSent && (
+              <p className="reference-lab-results__expand-hint">
+                <FormattedMessage id="referral.expand.notSentHint" />
+              </p>
+            )}
             <div className="reference-lab-results__expand-actions">
+              {row.notSent && (
+                <Button
+                  kind="primary"
+                  size="sm"
+                  renderIcon={Renew}
+                  onClick={() => onResend && onResend(row)}
+                >
+                  <FormattedMessage id="referral.action.sendAgain" />
+                </Button>
+              )}
               <Button
                 kind="primary"
                 size="sm"

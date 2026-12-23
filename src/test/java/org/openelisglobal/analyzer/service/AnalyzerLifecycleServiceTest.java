@@ -110,6 +110,44 @@ public class AnalyzerLifecycleServiceTest {
     }
 
     @Test
+    public void missingConnectionIsConfirmedOnTheOwningBridge() {
+        Analyzer setup = analyzer(Analyzer.AnalyzerStatus.SETUP);
+        setup.setBridgeId("9");
+        setup.setBridgeConnectionId("conn-42");
+        given(setup);
+        var remote = org.mockito.Mockito.mock(BridgeAnalyzerConnectionClient.class);
+        var catalog = org.mockito.Mockito.mock(BridgeProfileCatalogService.class);
+        when(bridgeClient.remote("9")).thenReturn(remote);
+        when(profileCatalogService.remote("9")).thenReturn(catalog);
+        when(remote.getConnection("conn-42"))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound"));
+
+        service.retire("42", "17");
+
+        verify(catalog).getCatalog();
+        verify(profileCatalogService, never()).getCatalog();
+        verify(bridgeClient, never()).getConnection(any());
+        verify(analyzerService).update(any());
+    }
+
+    @Test
+    public void aNamedBridgeWhoseKeyCannotBeReadIsReportedAsUnreachable() {
+        Analyzer setup = analyzer(Analyzer.AnalyzerStatus.SETUP);
+        setup.setBridgeId("9");
+        setup.setBridgeConnectionId("conn-42");
+        given(setup);
+        when(bridgeClient.remote("9"))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.unreachable"));
+        org.mockito.Mockito.lenient().when(profileCatalogService.remote("9"))
+                .thenThrow(BridgeProfileCatalogException.notPaired(null));
+
+        assertEquals("analyzer.bridge.connection.unreachable",
+                assertThrows(BridgeAnalyzerConnectionException.class, () -> service.retire("42", "17")).messageKey());
+
+        verify(analyzerService, never()).update(any());
+    }
+
+    @Test
     public void aConnectionTheBridgeCannotReadDoesNotCountAsStopped() {
         Analyzer setup = analyzer(Analyzer.AnalyzerStatus.SETUP);
         setup.setBridgeConnectionId("conn-42");
