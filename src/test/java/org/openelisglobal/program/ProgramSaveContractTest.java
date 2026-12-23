@@ -266,22 +266,23 @@ public class ProgramSaveContractTest extends BaseWebContextSensitiveTest {
 
     /**
      * The administration endpoints are ADMIN-only like every other Test Management
-     * controller, while the two reads order entry performs stay open to any
-     * authenticated user. A class-level guard would lock non-admins out of
-     * ordering, so the split is asserted rather than left to a reviewer to notice.
+     * controller, while the two reads order entry performs also admit Reception. A
+     * class-level guard would lock Reception out of ordering, so the split is
+     * asserted rather than left to a reviewer to notice.
      */
     @Test
-    public void adminEndpointsRequireAdminWhileOrderEntryReadsStayOpen() throws Exception {
+    public void adminEndpointsRequireAdminWhileOrderEntryReadsAdmitReception() throws Exception {
         assertEquals("hasRole('ADMIN')",
                 preAuthorizeValue(ProgramController.class.getMethod("createProgram", EditProgramForm.class)));
         assertEquals("hasRole('ADMIN')", preAuthorizeValue(ProgramController.class.getMethod("listPrograms")));
         assertEquals("hasRole('ADMIN')",
                 preAuthorizeValue(ProgramController.class.getMethod("getOrderCount", String.class)));
 
-        assertNull("order entry reads a program for every user",
+        assertEquals("order entry reads a program", "hasAnyRole('RECEPTION', 'ADMIN')",
                 preAuthorizeValue(ProgramController.class.getMethod("createProgram", String.class)));
-        assertNull("order entry reads a questionnaire for every user", preAuthorizeValue(ProgramController.class
-                .getMethod("getAdditionalEntryQuestions", HttpServletRequest.class, String.class)));
+        assertEquals("order entry reads a questionnaire", "hasAnyRole('RECEPTION', 'ADMIN')",
+                preAuthorizeValue(ProgramController.class.getMethod("getAdditionalEntryQuestions",
+                        HttpServletRequest.class, String.class)));
     }
 
     private String preAuthorizeValue(Method method) {
