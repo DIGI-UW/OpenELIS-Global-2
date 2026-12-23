@@ -84,11 +84,10 @@ public final class AnalyzerTestProfileCatalog {
         profile.putObject("protocol").put("name", "ASTM").put("version", "LIS2-A2");
         profile.putArray("transport").add("TCP/IP");
         profile.putObject("communication").put("mode", "ANALYZER_INITIATED").put("supports_lis_initiated", false);
-        profile.putObject("capabilities").put("inboundResults", true).put("outboundOrders", false).put("connectionTest",
-                true);
+        profile.putObject("capabilities").put("outboundOrders", false);
         profile.putArray("default_test_mappings");
-        profile.putObject("configDefaults").put("connectionRole", "SERVER").put("transport", "TCP/IP").put("port", 9100)
-                .put("aggregationMode", "PER_MESSAGE");
+        profile.putObject("configDefaults").put("connectionRole", "SERVER").put("transport", "TCP/IP").put("port",
+                9100);
         ObjectNode catalog = profile.putObject("catalog");
         catalog.put("revision", PROFILE_REVISION);
         catalog.put("revisionFingerprint", PROFILE_FINGERPRINT);
@@ -108,11 +107,9 @@ public final class AnalyzerTestProfileCatalog {
         profile.putObject("protocol").put("name", "HL7").put("version", "HL7 v2.3.1");
         profile.putArray("transport").add("MLLP");
         profile.putObject("communication").put("mode", "ANALYZER_INITIATED").put("supports_lis_initiated", false);
-        profile.putObject("capabilities").put("inboundResults", true).put("outboundOrders", false).put("connectionTest",
-                true);
+        profile.putObject("capabilities").put("outboundOrders", false);
         profile.putArray("default_test_mappings");
-        profile.putObject("configDefaults").put("connectionRole", "SERVER").put("transport", "MLLP")
-                .put("aggregationMode", "PER_MESSAGE");
+        profile.putObject("configDefaults").put("connectionRole", "SERVER").put("transport", "MLLP");
         ObjectNode catalog = profile.putObject("catalog");
         catalog.put("revision", HL7_PROFILE_REVISION);
         catalog.put("revisionFingerprint", HL7_PROFILE_FINGERPRINT);
