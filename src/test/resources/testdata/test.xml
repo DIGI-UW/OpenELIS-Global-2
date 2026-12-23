@@ -55,13 +55,14 @@
         description="Label for specimen tracking" printer_type="L"
         scriptlet_id="2" lastupdated="2025-03-21 08:30:00" />
 
-    <method id="1" name="therapy" description="using therapy"
-        name_localization_id="1" reporting_description="" is_active="Y"
-        active_begin="2012-11-01" lastupdated="2023-10-01 12:00:00" />
-    <method id="2" name="imagining" description="scanning the body"
-        name_localization_id="2" reporting_description="" is_active="N"
-        active_begin="2013-11-01" active_end="2013-12-01"
+    <method id="1" name="therapy" code="THERAPY"
+        description="using therapy" name_localization_id="1"
+        reporting_description="" is_active="Y" active_begin="2012-11-01"
         lastupdated="2023-10-01 12:00:00" />
+    <method id="2" name="imagining" code="IMAGINING"
+        description="scanning the body" name_localization_id="2"
+        reporting_description="" is_active="N" active_begin="2013-11-01"
+        active_end="2013-12-01" lastupdated="2023-10-01 12:00:00" />
 
     <organization id="3" lastupdated="2024-06-03 12:00:00.0"
         name="Global Health Org" city="New York" zip_code="10001"

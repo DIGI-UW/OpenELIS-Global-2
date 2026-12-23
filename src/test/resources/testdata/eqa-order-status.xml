@@ -41,9 +41,10 @@
         scriptlet_id="1" lastupdated="2025-03-20 12:00:00" />
 
     <!-- method -->
-    <method id="1" name="therapy" description="using therapy"
-        name_localization_id="1" reporting_description=""
-        active_begin="2012-11-01" lastupdated="2023-10-01 12:00:00" />
+    <method id="1" name="therapy" code="THERAPY"
+        description="using therapy" name_localization_id="1"
+        reporting_description="" active_begin="2012-11-01"
+        lastupdated="2023-10-01 12:00:00" />
 
     <!-- organization -->
     <organization id="3" lastupdated="2024-06-03 12:00:00.0"

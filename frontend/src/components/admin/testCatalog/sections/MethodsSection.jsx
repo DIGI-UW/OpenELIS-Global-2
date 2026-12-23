@@ -28,7 +28,7 @@ import {
 import { requestFailed } from "../../../utils/requestOutcome";
 import { clearMethodChoices } from "../../../resultPage/unified/methodChoices";
 
-const CODE_REGEX = /^[A-Z0-9]{3,10}$/;
+const CODE_REGEX = /^[A-Z0-9-]{2,16}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const failureMessageKey = (res, conflictKey) => {

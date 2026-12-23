@@ -11,6 +11,7 @@ import java.util.List;
 import org.openelisglobal.common.controller.BaseController;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
+import org.openelisglobal.method.service.MethodService;
 import org.openelisglobal.testmethod.service.TestMethodService;
 import org.openelisglobal.testmethod.service.TestMethodService.InlineCreateData;
 import org.openelisglobal.testmethod.service.TestMethodService.TestMethodDto;
@@ -53,7 +54,7 @@ public class TestMethodRestController extends BaseController {
         @NotBlank
         public String nameFrench;
         @NotBlank
-        @Pattern(regexp = "^[A-Z0-9]{3,10}$", message = "Code must be 3-10 uppercase alphanumeric characters")
+        @Pattern(regexp = MethodService.CODE_PATTERN, message = "Code must be 2-16 uppercase letters, digits or hyphens")
         public String code;
         public boolean isDefault;
         @NotBlank
@@ -215,6 +216,9 @@ public class TestMethodRestController extends BaseController {
         TestMethod tm = testMethodService.findLinkById(id);
         if (!isActiveLinkOf(tm, testId)) {
             return ResponseEntity.notFound().build();
+        }
+        if (TestMethod.SOURCE_MANUAL_DEFAULT.equals(tm.getSource())) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(java.util.Map.of("reason", "MANUAL_REQUIRED"));
         }
         testMethodService.removeLink(id, getSysUserId(request));
         return ResponseEntity.noContent().build();

@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <!-- #3481: where a method comes from. The seeded MANUAL row is MANUAL, every other
+         row USER. plugin_id and analyzer_id are filled only for PLUGIN methods, which
+         nothing registers yet. -->
+    <changeSet id="072-method-source" author="mdshahansha">
+        <addColumn schemaName="clinlims" tableName="method">
+            <column name="source" type="VARCHAR(10)" defaultValue="USER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="plugin_id" type="VARCHAR(100)"/>
+            <column name="analyzer_id" type="NUMERIC(10)"/>
+        </addColumn>
+        <sql>UPDATE clinlims.method SET source = 'MANUAL' WHERE upper(trim(name)) = 'MANUAL';</sql>
+        <sql>ALTER TABLE clinlims.method ADD CONSTRAINT method_source_chk
+            CHECK (source IN ('MANUAL', 'USER', 'PLUGIN'));</sql>
+        <sql>ALTER TABLE clinlims.method ADD CONSTRAINT method_plugin_chk
+            CHECK ((source = 'PLUGIN' AND plugin_id IS NOT NULL AND analyzer_id IS NOT NULL)
+                OR (source != 'PLUGIN' AND plugin_id IS NULL AND analyzer_id IS NULL));</sql>
+        <addForeignKeyConstraint constraintName="method_analyzer_id_fkey"
+            baseTableSchemaName="clinlims" baseTableName="method" baseColumnNames="analyzer_id"
+            referencedTableSchemaName="clinlims" referencedTableName="analyzer" referencedColumnNames="id"/>
+        <rollback>
+            <dropForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="method" constraintName="method_analyzer_id_fkey"/>
+            <sql>ALTER TABLE clinlims.method DROP CONSTRAINT method_plugin_chk;</sql>
+            <sql>ALTER TABLE clinlims.method DROP CONSTRAINT method_source_chk;</sql>
+            <dropColumn schemaName="clinlims" tableName="method" columnName="analyzer_id"/>
+            <dropColumn schemaName="clinlims" tableName="method" columnName="plugin_id"/>
+            <dropColumn schemaName="clinlims" tableName="method" columnName="source"/>
+        </rollback>
+    </changeSet>
+
+    <!-- #3481: every method gets a code; a code already set is left as it is. Seeded names
+         that do not convert well are mapped by hand. Any other name is upper-cased, each run
+         of other characters becomes one hyphen, and it is cut to 16 characters; a code
+         already taken gets a number. MethodServiceImpl.generateCode follows the same rule. -->
+    <changeSet id="072-method-code-backfill" author="mdshahansha">
+        <sql splitStatements="false"><![CDATA[
+            DO $$
+            DECLARE
+                m record;
+                base text;
+                candidate text;
+                n int;
+            BEGIN
+                FOR m IN SELECT id, trim(name) AS name FROM clinlims.method
+                          WHERE code IS NULL OR trim(code) = '' ORDER BY id LOOP
+                    base := CASE m.name
+                        WHEN 'DNA SEQUENCING' THEN 'DNA-SEQ'
+                        WHEN 'HIV_TEST_KIT' THEN 'HIV-KIT'
+                        WHEN 'SYPHILIS_TEST_KIT' THEN 'SYPHILIS-KIT'
+                        ELSE trim(both '-' from left(trim(both '-' from
+                            regexp_replace(upper(m.name), '[^A-Z0-9]+', '-', 'g')), 16))
+                    END;
+                    IF length(base) < 2 THEN
+                        base := 'METHOD';
+                    END IF;
+                    candidate := base;
+                    n := 1;
+                    WHILE EXISTS (SELECT 1 FROM clinlims.method WHERE code = candidate) LOOP
+                        n := n + 1;
+                        candidate := left(base, 16 - length(n::text) - 1) || '-' || n;
+                    END LOOP;
+                    UPDATE clinlims.method SET code = candidate WHERE id = m.id;
+                END LOOP;
+            END $$;
+        ]]></sql>
+        <addNotNullConstraint schemaName="clinlims" tableName="method" columnName="code" columnDataType="VARCHAR(20)"/>
+        <rollback>
+            <dropNotNullConstraint schemaName="clinlims" tableName="method" columnName="code" columnDataType="VARCHAR(20)"/>
+        </rollback>
+    </changeSet>
+
+    <!-- #3481: why a method is on a test. Every existing link was added by a user. -->
+    <changeSet id="072-test-method-source" author="mdshahansha">
+        <addColumn schemaName="clinlims" tableName="test_method">
+            <column name="source" type="VARCHAR(20)" defaultValue="USER_ADDED">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <sql>ALTER TABLE clinlims.test_method ADD CONSTRAINT test_method_source_chk
+            CHECK (source IN ('MANUAL_DEFAULT', 'USER_ADDED'));</sql>
+        <rollback>
+            <sql>ALTER TABLE clinlims.test_method DROP CONSTRAINT test_method_source_chk;</sql>
+            <dropColumn schemaName="clinlims" tableName="test_method" columnName="source"/>
+        </rollback>
+    </changeSet>
+
+    <!-- #3481: the reporting range of one method on one test. With no row, the test's own
+         reporting range in result_limits applies. -->
+    <changeSet id="072-test-method-range" author="mdshahansha">
+        <createTable schemaName="clinlims" tableName="test_method_range">
+            <column name="id" type="VARCHAR(36)">
+                <constraints primaryKey="true" nullable="false" primaryKeyName="pk_test_method_range"/>
+            </column>
+            <column name="test_id" type="NUMERIC(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="method_id" type="NUMERIC(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="low_value" type="NUMERIC"/>
+            <column name="high_value" type="NUMERIC"/>
+            <column name="units" type="VARCHAR(50)"/>
+            <column name="last_updated" type="TIMESTAMP"/>
+        </createTable>
+        <addUniqueConstraint schemaName="clinlims" tableName="test_method_range"
+            columnNames="test_id, method_id" constraintName="uq_test_method_range"/>
+        <addForeignKeyConstraint constraintName="test_method_range_test_id_fkey"
+            baseTableSchemaName="clinlims" baseTableName="test_method_range" baseColumnNames="test_id"
+            referencedTableSchemaName="clinlims" referencedTableName="test" referencedColumnNames="id"
+            onDelete="CASCADE"/>
+        <addForeignKeyConstraint constraintName="test_method_range_method_id_fkey"
+            baseTableSchemaName="clinlims" baseTableName="test_method_range" baseColumnNames="method_id"
+            referencedTableSchemaName="clinlims" referencedTableName="method" referencedColumnNames="id"
+            onDelete="RESTRICT"/>
+        <sql>ALTER TABLE clinlims.test_method_range ADD CONSTRAINT test_method_range_pair_chk
+            CHECK ((low_value IS NULL) = (high_value IS NULL));</sql>
+        <sql>ALTER TABLE clinlims.test_method_range ADD CONSTRAINT test_method_range_order_chk
+            CHECK (low_value IS NULL OR high_value >= low_value);</sql>
+        <rollback>
+            <dropTable schemaName="clinlims" tableName="test_method_range"/>
+        </rollback>
+    </changeSet>
+
+    <!-- #3481: audit history is written only for tables listed in reference_tables. The
+         rollback leaves the two rows, since history may already point at them. -->
+    <changeSet id="072-register-audit-tables" author="mdshahansha">
+        <sql>
+            INSERT INTO clinlims.reference_tables (id, name, keep_history, is_hl7_encoded, lastupdated)
+            SELECT nextval('clinlims.reference_tables_seq'), t.name, 'Y', 'N', CURRENT_TIMESTAMP
+              FROM (VALUES ('TEST_METHOD'), ('TEST_METHOD_RANGE')) AS t(name)
+             WHERE NOT EXISTS (SELECT 1 FROM clinlims.reference_tables r WHERE upper(r.name) = t.name);
+        </sql>
+        <rollback/>
+    </changeSet>
+</databaseChangeLog>

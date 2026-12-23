@@ -32,13 +32,14 @@
     <scriptlet id="401" name="Scriptlet 2" code_type="T"
         code_source="Source2" lastupdated="2025-03-14 12:00:00" />
 
-    <method id="10" name="therapy" description="using therapy"
-        name_localization_id="201" reporting_description="" is_active="Y"
-        active_begin="2012-11-01" lastupdated="2023-10-01 12:00:00" />
-    <method id="11" name="imagining" description="scanning the body"
-        name_localization_id="202" reporting_description="" is_active="N"
-        active_begin="2013-11-01" active_end="2013-12-01"
+    <method id="10" name="therapy" code="THERAPY"
+        description="using therapy" name_localization_id="201"
+        reporting_description="" is_active="Y" active_begin="2012-11-01"
         lastupdated="2023-10-01 12:00:00" />
+    <method id="11" name="imagining" code="IMAGINING"
+        description="scanning the body" name_localization_id="202"
+        reporting_description="" is_active="N" active_begin="2013-11-01"
+        active_end="2013-12-01" lastupdated="2023-10-01 12:00:00" />
     <label id="100" name="Patient Label"
         description="Label for patient samples" printer_type="T"
         scriptlet_id="400" lastupdated="2025-03-20 12:00:00" />

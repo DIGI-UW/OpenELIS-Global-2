@@ -5,8 +5,7 @@ import java.util.stream.Collectors;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.util.IdValuePair;
-import org.openelisglobal.localization.service.LocalizationService;
-import org.openelisglobal.localization.valueholder.Localization;
+import org.openelisglobal.method.service.MethodCatalogService;
 import org.openelisglobal.method.service.MethodService;
 import org.openelisglobal.method.valueholder.Method;
 import org.openelisglobal.testmethod.dao.TestMethodDAO;
@@ -28,10 +27,14 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     private MethodService methodService;
 
     @Autowired
-    private LocalizationService localizationService;
+    private MethodCatalogService methodCatalogService;
+
+    @Autowired
+    private TestMethodRangeService testMethodRangeService;
 
     TestMethodServiceImpl() {
         super(TestMethod.class);
+        this.auditTrailLog = true;
     }
 
     @Override
@@ -60,7 +63,9 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     @Override
     @Transactional
     public TestMethod linkMethod(TestMethod testMethod) {
+        fillSysUserIdIfMissing(testMethod);
         if (testMethod.getIsDefaultMethod()) {
+            auditClearedDefaults(testMethod);
             baseObjectDAO.clearDefaultsForTest(testMethod.getTestId(), testMethod.getSysUserId());
         }
         insert(testMethod);
@@ -84,7 +89,15 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     @Override
     @Transactional
     public TestMethod updateLink(TestMethod testMethod) {
+        fillSysUserIdIfMissing(testMethod);
+        baseObjectDAO.get(testMethod.getId()).ifPresent(stored -> {
+            TestMethod changed = copyOf(stored);
+            changed.setIsDefaultMethod(testMethod.getIsDefaultMethod());
+            changed.setEffectiveDate(testMethod.getEffectiveDate());
+            saveHistoryAgainst(changed, stored, testMethod.getSysUserId());
+        });
         if (testMethod.getIsDefaultMethod()) {
+            auditClearedDefaults(testMethod);
             baseObjectDAO.clearDefaultsForTest(testMethod.getTestId(), testMethod.getSysUserId());
         }
         baseObjectDAO.updateIsDefaultAndEffectiveDate(testMethod.getId(), testMethod.getIsDefaultMethod(),
@@ -95,7 +108,46 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     @Override
     @Transactional
     public void removeLink(String testMethodId, String sysUserId) {
+        TestMethod stored = baseObjectDAO.get(testMethodId).orElse(null);
+        if (stored == null) {
+            return;
+        }
+        TestMethod changed = copyOf(stored);
+        changed.setIsActive(IActionConstants.NO);
+        saveHistoryAgainst(changed, stored, sysUserId);
         baseObjectDAO.deactivateLink(testMethodId);
+        Method manual = methodService.getManualMethod();
+        if (manual == null || !manual.getId().equals(stored.getMethodId())) {
+            testMethodRangeService.clear(stored.getTestId(), stored.getMethodId(), sysUserId);
+        }
+    }
+
+    /**
+     * The DAO changes links with bulk updates, which skip the audit trail, so each
+     * change is recorded here against a copy of the stored link.
+     */
+    private static TestMethod copyOf(TestMethod stored) {
+        TestMethod copy = new TestMethod();
+        copy.setId(stored.getId());
+        copy.setTestId(stored.getTestId());
+        copy.setMethodId(stored.getMethodId());
+        copy.setIsDefaultMethod(stored.getIsDefaultMethod());
+        copy.setEffectiveDate(stored.getEffectiveDate());
+        copy.setIsActive(stored.getIsActive());
+        copy.setSource(stored.getSource());
+        copy.setLastupdated(stored.getLastupdated());
+        return copy;
+    }
+
+    /** Records every other default of the test that newDefault replaces. */
+    private void auditClearedDefaults(TestMethod newDefault) {
+        for (TestMethod stored : baseObjectDAO.getActiveTestMethodsByTestId(newDefault.getTestId())) {
+            if (stored.getIsDefaultMethod() && !stored.getId().equals(newDefault.getId())) {
+                TestMethod changed = copyOf(stored);
+                changed.setIsDefaultMethod(false);
+                saveHistoryAgainst(changed, stored, newDefault.getSysUserId());
+            }
+        }
     }
 
     @Override
@@ -115,8 +167,16 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
         }
         List<IdValuePair> active = links.stream().map(tm -> methodService.findById(tm.getMethodId()))
                 .filter(TestMethodServiceImpl::isActive).map(m -> new IdValuePair(m.getId(), m.getLocalizedValue()))
-                .sorted(BY_NAME).collect(Collectors.toList());
-        return active.isEmpty() ? null : active;
+                .collect(Collectors.toList());
+        if (active.isEmpty()) {
+            return null;
+        }
+        Method manual = methodService.getManualMethod();
+        if (isActive(manual) && active.stream().noneMatch(pair -> pair.getId().equals(manual.getId()))) {
+            active.add(new IdValuePair(manual.getId(), manual.getLocalizedValue()));
+        }
+        active.sort(BY_NAME);
+        return active;
     }
 
     @Override
@@ -159,31 +219,8 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     @Override
     @Transactional
     public TestMethodDto createAndLinkMethod(String testId, InlineCreateData data) {
-        Localization localization = new Localization();
-        localization.setDescription("method name");
-        localization.setSysUserId(data.sysUserId);
-        // Seed all active locales — English value for "en", French for "fr",
-        // English as fallback for any other locale installed on this deployment.
-        for (java.util.Locale locale : localization.getAllActiveLocales()) {
-            String lang = locale.getLanguage();
-            if ("fr".equals(lang)) {
-                localization.setLocalizedValue(lang, data.nameFrench);
-            } else {
-                localization.setLocalizedValue(lang, data.nameEnglish);
-            }
-        }
-
-        Method method = new Method();
-        method.setMethodName(data.nameEnglish);
-        method.setDescription(data.nameEnglish);
-        method.setCode(data.code.toUpperCase());
-        method.setIsActive(IActionConstants.YES);
-        method.setNameKey("method." + data.nameEnglish.replaceAll(" ", "_"));
-        method.setSysUserId(data.sysUserId);
-
-        localizationService.insert(localization);
-        method.setLocalization(localization);
-        methodService.insert(method);
+        Method method = methodCatalogService.createUserMethod(data.nameEnglish, data.nameFrench, data.code, true,
+                data.sysUserId);
 
         TestMethod tm = new TestMethod();
         tm.setTestId(testId);
@@ -200,6 +237,7 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
         dto.id = tm.getId();
         dto.methodId = tm.getMethodId();
         dto.isDefault = tm.getIsDefaultMethod();
+        dto.source = tm.getSource();
         dto.effectiveDate = tm.getEffectiveDate() != null ? tm.getEffectiveDate().toString() : null;
         Method m = methodService.findById(tm.getMethodId());
         if (m != null) {
