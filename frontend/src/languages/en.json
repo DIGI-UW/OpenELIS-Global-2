@@ -1342,6 +1342,8 @@
   "analyzer.results.held.code": "Analyzer code: {code}",
   "analyzer.results.held.enableAssay": "Turn the assay on",
   "analyzer.results.held.instrumentNote": "Analyzer note: {note}",
+  "analyzer.results.held.instrumentReading": "Instrument reading",
+  "analyzer.results.held.instrumentReadingHelp": "An instrument reading is a probe or cycle value the analyzer sends with an assay's result. It is not the patient's result.",
   "analyzer.results.instrumentReported": "Analyzer reported",
   "analyzer.results.instrumentReported.assay": "Assay: {assay}",
   "analyzer.results.instrumentReported.assayVersion": "Assay: {assay}, version {version}",
