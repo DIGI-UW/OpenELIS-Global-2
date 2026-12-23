@@ -51,6 +51,20 @@ describe("AnalyzerTypeDraftList", () => {
     expect(listAnalyzerTypeDrafts).toHaveBeenCalledWith(
       "",
       expect.any(Function),
+      undefined,
+    );
+  });
+
+  it("lists the drafts of the chosen Bridge", async () => {
+    listAnalyzerTypeDrafts.mockImplementation((search, cb) => cb([]));
+    renderList({ bridgeId: "2" });
+
+    await waitFor(() =>
+      expect(listAnalyzerTypeDrafts).toHaveBeenCalledWith(
+        "",
+        expect.any(Function),
+        "2",
+      ),
     );
   });
 
@@ -82,6 +96,7 @@ describe("AnalyzerTypeDraftList", () => {
     expect(listAnalyzerTypeDrafts).toHaveBeenLastCalledWith(
       "7",
       expect.any(Function),
+      undefined,
     );
   });
 
@@ -148,6 +163,7 @@ describe("AnalyzerTypeDraftList", () => {
       expect(deleteAnalyzerTypeDraft).toHaveBeenCalledWith(
         "draft-1",
         expect.any(Function),
+        undefined,
       );
       expect(await screen.findByText("No drafts in progress.")).toBeVisible();
     });

@@ -106,6 +106,22 @@ public class AnalyzerTypeRestControllerTest {
     }
 
     @Test
+    public void aLabBridgesDraftsAreListedAndDiscardedOnThatBridge() throws Exception {
+        BridgeProfileManagementService lab = org.mockito.Mockito.mock(BridgeProfileManagementService.class);
+        when(managementService.remote("2")).thenReturn(lab);
+        when(lab.listDrafts()).thenReturn(drafts(draft("lab-draft", "Lab Type", "2026-08-01T10:00:00Z")));
+
+        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts(null, "2").getBody();
+        controller.discardDraft("lab-draft", "2");
+
+        assertEquals("lab-draft", page.get(0).draftId());
+        verify(lab).deleteDraft("lab-draft");
+        org.mockito.Mockito.verify(managementService, org.mockito.Mockito.never()).listDrafts();
+        org.mockito.Mockito.verify(managementService, org.mockito.Mockito.never())
+                .deleteDraft(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     public void searchMappingTestsReturnsCompleteActiveCatalogMatches() {
         List<AnalyzerMappingCatalogService.TestOption> expected = List.of(new AnalyzerMappingCatalogService.TestOption(
                 "1", "HIV Viral Load", "HIVVL", List.of(Coding.loinc("25836-8"))));
@@ -263,7 +279,7 @@ public class AnalyzerTypeRestControllerTest {
         when(managementService.listDrafts()).thenReturn(drafts(draft("old", "Alpha", "2026-08-01T10:00:00Z"),
                 draft("new", "Beta", "2026-08-03T10:00:00Z"), draft("mid", "Gamma", "2026-08-02T10:00:00Z")));
 
-        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts(null).getBody();
+        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts(null, null).getBody();
 
         assertEquals(List.of("new", "mid", "old"),
                 page.stream().map(AnalyzerTypeRestController.DraftSummary::draftId).toList());
@@ -279,7 +295,7 @@ public class AnalyzerTypeRestControllerTest {
         when(managementService.listDrafts()).thenReturn(drafts(draft("a", "Site Mindray", "2026-08-01T10:00:00Z"),
                 draft("b", "GeneXpert", "2026-08-02T10:00:00Z")));
 
-        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts("  mindRAY ").getBody();
+        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts("  mindRAY ", null).getBody();
 
         assertEquals(1, page.size());
         assertEquals("a", page.get(0).draftId());
@@ -287,7 +303,7 @@ public class AnalyzerTypeRestControllerTest {
 
     @Test
     public void discardDraftForwardsTheIdAndAnswersNoContent() {
-        ResponseEntity<Void> result = controller.discardDraft("draft-1");
+        ResponseEntity<Void> result = controller.discardDraft("draft-1", null);
 
         assertEquals(HttpStatus.NO_CONTENT, result.getStatusCode());
         verify(managementService).deleteDraft("draft-1");
@@ -299,7 +315,7 @@ public class AnalyzerTypeRestControllerTest {
                 .when(managementService).deleteDraft("gone");
 
         BridgeProfileManagementException thrown = org.junit.Assert.assertThrows(BridgeProfileManagementException.class,
-                () -> controller.discardDraft("gone"));
+                () -> controller.discardDraft("gone", null));
         ResponseEntity<AnalyzerTypeRestController.ErrorResponse> result = controller
                 .handleProfileManagementError(thrown);
 

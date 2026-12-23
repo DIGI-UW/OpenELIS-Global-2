@@ -1133,9 +1133,14 @@ export const getAnalyzerTypeDraft = (
 export const listAnalyzerTypeDrafts = (
   search: string,
   callback: DataCallback<AnalyzerTypeDraftSummary[] | undefined>,
+  bridgeId?: string | null,
 ) => {
   getFromOpenElisServer(
-    `/rest/analyzer-types/drafts?search=${encodeURIComponent(search)}`,
+    withQueryParam(
+      `/rest/analyzer-types/drafts?search=${encodeURIComponent(search)}`,
+      "bridgeId",
+      bridgeId,
+    ),
     callback,
   );
 };
@@ -1144,10 +1149,15 @@ export const listAnalyzerTypeDrafts = (
 export const deleteAnalyzerTypeDraft = (
   draftId: string,
   callback: DataCallback<AnalyzerTypeDraftDiscardView>,
+  bridgeId?: string | null,
 ) => {
   fetch(
     config.serverBaseUrl +
-      `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}`,
+      withQueryParam(
+        `/rest/analyzer-types/drafts/${encodeURIComponent(draftId)}`,
+        "bridgeId",
+        bridgeId,
+      ),
     {
       credentials: "include",
       method: "DELETE",

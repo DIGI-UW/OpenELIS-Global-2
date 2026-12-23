@@ -29,7 +29,7 @@ const SEARCH_DELAY_MS = 300;
  * its name until it is finished or discarded. The server filters and sorts them
  * and returns every draft unpaged, like the types list.
  */
-const AnalyzerTypeDraftList = ({ onEdit, onError }) => {
+const AnalyzerTypeDraftList = ({ bridgeId, onEdit, onError }) => {
   const intl = useIntl();
   const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
@@ -51,23 +51,27 @@ const AnalyzerTypeDraftList = ({ onEdit, onError }) => {
   useEffect(() => {
     let current = true;
     setLoading(true);
-    listAnalyzerTypeDrafts(search, (data) => {
-      if (!current) {
-        return;
-      }
-      if (!Array.isArray(data)) {
-        setDrafts(null);
-        setLoadError(true);
-      } else {
-        setDrafts(data);
-        setLoadError(false);
-      }
-      setLoading(false);
-    });
+    listAnalyzerTypeDrafts(
+      search,
+      (data) => {
+        if (!current) {
+          return;
+        }
+        if (!Array.isArray(data)) {
+          setDrafts(null);
+          setLoadError(true);
+        } else {
+          setDrafts(data);
+          setLoadError(false);
+        }
+        setLoading(false);
+      },
+      bridgeId,
+    );
     return () => {
       current = false;
     };
-  }, [search, reloads]);
+  }, [search, reloads, bridgeId]);
 
   const reload = useCallback(() => setReloads((count) => count + 1), []);
 
@@ -76,22 +80,26 @@ const AnalyzerTypeDraftList = ({ onEdit, onError }) => {
       return;
     }
     setDiscarding(true);
-    deleteAnalyzerTypeDraft(pendingDiscard.draftId, (response) => {
-      setDiscarding(false);
-      setPendingDiscard(null);
-      if (!response?.discarded) {
-        // A 405 means the server in front of the Bridge has no discard route.
-        onError(
-          response?.statusCode === 405
-            ? intl.formatMessage({
-                id: "analyzerType.drafts.discard.error.unsupported",
-              })
-            : response?.error,
-        );
-        return;
-      }
-      reload();
-    });
+    deleteAnalyzerTypeDraft(
+      pendingDiscard.draftId,
+      (response) => {
+        setDiscarding(false);
+        setPendingDiscard(null);
+        if (!response?.discarded) {
+          // A 405 means the server in front of the Bridge has no discard route.
+          onError(
+            response?.statusCode === 405
+              ? intl.formatMessage({
+                  id: "analyzerType.drafts.discard.error.unsupported",
+                })
+              : response?.error,
+          );
+          return;
+        }
+        reload();
+      },
+      bridgeId,
+    );
   };
 
   const formatWhen = (draft) => {

@@ -482,6 +482,8 @@ const AnalyzerTypeManagement = () => {
 
           {showDrafts ? (
             <AnalyzerTypeDraftList
+              key={bridgeId || "default"}
+              bridgeId={bridgeId}
               onEdit={(draftId) => history.push(draftLocation(draftId))}
               onError={handleDraftDiscardError}
             />

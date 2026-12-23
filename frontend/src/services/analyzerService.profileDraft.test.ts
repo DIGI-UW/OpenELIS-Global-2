@@ -115,3 +115,14 @@ it("reports a refused discard with the server's error", async () => {
     statusCode: 404,
   });
 });
+
+it("discards a draft on the chosen Bridge", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response);
+  await new Promise((resolve) =>
+    deleteAnalyzerTypeDraft("draft-1", resolve, "2"),
+  );
+  expect(fetch).toHaveBeenCalledWith(
+    expect.stringContaining("/rest/analyzer-types/drafts/draft-1?bridgeId=2"),
+    expect.objectContaining({ method: "DELETE" }),
+  );
+});

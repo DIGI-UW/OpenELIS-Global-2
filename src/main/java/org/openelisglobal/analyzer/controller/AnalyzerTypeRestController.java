@@ -100,9 +100,10 @@ public class AnalyzerTypeRestController extends BaseRestController {
     }
 
     @GetMapping("/drafts")
-    public ResponseEntity<List<DraftSummary>> listDrafts(@RequestParam(required = false) String search) {
+    public ResponseEntity<List<DraftSummary>> listDrafts(@RequestParam(required = false) String search,
+            @RequestParam(required = false) String bridgeId) {
         String needle = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
-        return ResponseEntity.ok(StreamSupport.stream(managementService.listDrafts().spliterator(), false)
+        return ResponseEntity.ok(StreamSupport.stream(management(bridgeId).listDrafts().spliterator(), false)
                 .map(AnalyzerTypeRestController::toDraftSummary)
                 .filter(draft -> draft.displayName().toLowerCase(Locale.ROOT).contains(needle))
                 .sorted(Comparator.comparing((DraftSummary draft) -> Instant.parse(draft.updatedAt())).reversed())
@@ -116,8 +117,9 @@ public class AnalyzerTypeRestController extends BaseRestController {
     }
 
     @DeleteMapping("/drafts/{draftId}")
-    public ResponseEntity<Void> discardDraft(@PathVariable String draftId) {
-        managementService.deleteDraft(draftId);
+    public ResponseEntity<Void> discardDraft(@PathVariable String draftId,
+            @RequestParam(required = false) String bridgeId) {
+        management(bridgeId).deleteDraft(draftId);
         return ResponseEntity.noContent().build();
     }
 
