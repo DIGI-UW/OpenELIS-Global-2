@@ -893,8 +893,8 @@ public class AnalyzerMappingEditorServiceTest {
                   "protocol":{"name":"ASTM","version":"LIS2-A2"},
                   "transport":["TCP/IP"],
                   "communication":{"mode":"ANALYZER_INITIATED","supports_lis_initiated":false},
-                  "capabilities":{"inboundResults":true,"outboundOrders":false,"connectionTest":true},
-                  "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP","aggregationMode":"PER_MESSAGE"},
+                  "capabilities":{"outboundOrders":false},
+                  "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP"},
                   "catalog":{
                     "revision":2,
                     "revisionFingerprint":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

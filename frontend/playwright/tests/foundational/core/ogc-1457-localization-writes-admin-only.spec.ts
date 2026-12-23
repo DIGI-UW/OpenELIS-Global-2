@@ -3,8 +3,9 @@ import { test, expect } from "../../../helpers/test-base";
 
 /**
  * OGC-1457: renaming a test (or any localized label) through
- * /rest/localizations is a catalog administration write. A lab technician is
- * refused on every write and nothing changes; an admin still saves.
+ * /rest/localizations is a catalog administration write, and only the admin
+ * screens read it. A lab technician is refused on every read and write and
+ * nothing changes; an admin still saves.
  */
 
 const API = "/api/OpenELIS-Global";
@@ -124,7 +125,7 @@ test.describe("Localization writes need the admin role (OGC-1457)", () => {
       const read = await tech.page.request.get(
         `${API}/rest/localizations/${localizationId}`,
       );
-      expect(read.status()).toBe(200);
+      expect(read.status()).toBe(403);
     } finally {
       await tech.context.close();
     }
