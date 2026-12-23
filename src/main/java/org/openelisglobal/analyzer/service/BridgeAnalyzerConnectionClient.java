@@ -31,6 +31,15 @@ public class BridgeAnalyzerConnectionClient {
         this.bridgeBaseUrl = stripTrailingSlashes(bridgeBaseUrl);
     }
 
+    public BridgeAnalyzerConnectionClient remote(String id) {
+        try {
+            BridgeHttpClient client = httpClient.remote(id);
+            return new BridgeAnalyzerConnectionClient(client, client.remoteUrl());
+        } catch (BridgePairingException e) {
+            throw new BridgeAnalyzerConnectionException("analyzer.bridge.connection.unreachable", Map.of(), e);
+        }
+    }
+
     public ObjectNode createConnection(ObjectNode request) {
         ObjectNode body = requireObject(request, "analyzer.bridge.connection.invalidRequest");
         return invoke("POST", connectionsEndpoint(), body, null, null);

@@ -490,6 +490,12 @@
   font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
 
+.analyzerResults__heldCode .analyzerResults__readingTag {
+  display: flex;
+  width: fit-content;
+  margin: 0.25rem 0 0;
+}
+
 .analyzerResults__heldValue {
   color: var(--cds-text-secondary, #525252);
 }

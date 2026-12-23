@@ -1216,13 +1216,23 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
                 classified.category(), row.getTestId(),
                 row.getTestId() == null ? StringUtils.trimToNull(row.getComponentId())
                         : componentOf(row.getTestId(), row.getComponentId()),
-                row.getResult(), classified.exceptionKind(), codeOf(row), classified.holdCause(),
+                row.getResult(), classified.exceptionKind(), recordOf(row), classified.holdCause(),
                 classified.missingQc());
     }
 
     /** What the analyzer called the value's test. */
     static String codeOf(AnalyzerResults row) {
         return StringUtils.defaultIfBlank(row.getRawTestCode(), row.getTestName());
+    }
+
+    /**
+     * What the analyzer called the value's record: its code and, for a code that
+     * reports several records, the record's sub-identity, as the mapping page names
+     * it.
+     */
+    static String recordOf(AnalyzerResults row) {
+        String subIdentity = StringUtils.trimToNull(row.getRawSubIdentity());
+        return subIdentity == null ? codeOf(row) : codeOf(row) + " " + subIdentity;
     }
 
     private String partKey(String accessionNumber, String testId, String componentId) {
