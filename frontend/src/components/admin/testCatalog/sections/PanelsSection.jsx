@@ -49,6 +49,7 @@ const PanelsSection = ({ testId, testDomain }) => {
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [memberships, setMemberships] = useState([]);
+  const [storedPositions, setStoredPositions] = useState({});
   const [panels, setPanels] = useState([]);
   const [newPanelName, setNewPanelName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -74,13 +75,47 @@ const PanelsSection = ({ testId, testDomain }) => {
     );
   };
 
+  /**
+   * Shows the memberships as the server holds them, and remembers each stored
+   * position for {@link positionHint} (OGC-1798).
+   */
+  const showStoredMemberships = (list) => {
+    setMemberships(list);
+    setStoredPositions(
+      Object.fromEntries(list.map((m) => [m.panelId, toInt(m.position)])),
+    );
+  };
+
+  /**
+   * What a blank position field means on save: a row the server holds
+   * unplaced, or a new one, is "Not placed"; a placed row cleared here keeps
+   * its stored place. A field holding a number gets no hint, since Carbon also
+   * copies the placeholder into the input's title (OGC-1798).
+   */
+  const positionHint = (m) => {
+    if (toInt(m.position) != null) {
+      return undefined;
+    }
+    const stored = storedPositions[m.panelId];
+    return stored == null
+      ? intl.formatMessage({ id: "label.testCatalog.panels.notPlaced" })
+      : intl.formatMessage(
+          { id: "label.testCatalog.panels.staysAt" },
+          { position: stored },
+        );
+  };
+
+  /**
+   * Moves a placed row one step. An unplaced row has no number to step from,
+   * so it waits for a typed position instead (OGC-1798).
+   */
   const nudgePosition = (panelId, delta) =>
     setMemberships((prev) =>
       prev.map((m) => {
-        if (m.panelId !== panelId) {
+        const current = toInt(m.position);
+        if (m.panelId !== panelId || current == null) {
           return m;
         }
-        const current = toInt(m.position) || 0;
         return { ...m, position: Math.max(1, current + delta) };
       }),
     );
@@ -101,7 +136,7 @@ const PanelsSection = ({ testId, testDomain }) => {
             return;
           }
           setPanels(panelsRes);
-          setMemberships(res.memberships || []);
+          showStoredMemberships(res.memberships || []);
         },
       );
     });
@@ -146,7 +181,7 @@ const PanelsSection = ({ testId, testDomain }) => {
         setNotificationVisible(true);
         if (response && response.status === 200) {
           response.json().then((saved) => {
-            setMemberships(saved.memberships || []);
+            showStoredMemberships(saved.memberships || []);
             addNotification({
               kind: "success",
               title: intl.formatMessage({
@@ -180,7 +215,7 @@ const PanelsSection = ({ testId, testDomain }) => {
                     `/rest/test-catalog/tests/${testId}/panels`,
                     (stored) => {
                       if (stored && Array.isArray(stored.memberships)) {
-                        setMemberships(stored.memberships);
+                        showStoredMemberships(stored.memberships);
                       }
                     },
                   );
@@ -424,8 +459,12 @@ const PanelsSection = ({ testId, testDomain }) => {
                   <TextInput
                     id={`panel-position-${m.panelId}`}
                     type="number"
-                    labelText=""
+                    labelText={intl.formatMessage(
+                      { id: "label.testCatalog.panels.positionIn" },
+                      { panel: m.panelName },
+                    )}
                     hideLabel
+                    placeholder={positionHint(m)}
                     value={m.position == null ? "" : m.position}
                     onChange={(e) => setPosition(m.panelId, e.target.value)}
                   />
@@ -439,6 +478,7 @@ const PanelsSection = ({ testId, testDomain }) => {
                     iconDescription={intl.formatMessage({
                       id: "label.testCatalog.panels.moveUp",
                     })}
+                    disabled={toInt(m.position) == null}
                     onClick={() => nudgePosition(m.panelId, -1)}
                   />
                   <Button
@@ -449,6 +489,7 @@ const PanelsSection = ({ testId, testDomain }) => {
                     iconDescription={intl.formatMessage({
                       id: "label.testCatalog.panels.moveDown",
                     })}
+                    disabled={toInt(m.position) == null}
                     onClick={() => nudgePosition(m.panelId, 1)}
                   />
                   <Button
