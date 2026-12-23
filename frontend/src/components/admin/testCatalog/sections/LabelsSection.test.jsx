@@ -15,6 +15,7 @@ vi.mock("../../../utils/Utils", () => ({
 // ========== IMPORTS ==========
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -225,6 +226,29 @@ describe("LabelsSection", () => {
           JSON.parse(putToOpenElisServer.mock.calls[1][1]).links[0].maxQty,
         ),
       ).toBe(7);
+    });
+
+    it("increments and decrements quantities when stepper buttons are clicked", async () => {
+      mockGets(CONFIG_ONE);
+      renderSection();
+      await waitFor(() =>
+        expect(document.getElementById("default-1")).not.toBeNull(),
+      );
+
+      const defaultUp = document
+        .getElementById("default-1")
+        .closest(".cds--number")
+        .querySelector(".up-icon");
+      const maxDown = document
+        .getElementById("max-1")
+        .closest(".cds--number")
+        .querySelector(".down-icon");
+
+      await userEvent.click(defaultUp);
+      await userEvent.click(maxDown);
+
+      expect(document.getElementById("default-1")).toHaveValue(2);
+      expect(document.getElementById("max-1")).toHaveValue(1);
     });
   });
 });
