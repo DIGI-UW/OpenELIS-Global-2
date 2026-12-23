@@ -195,6 +195,7 @@ const ProfileDraftEditor = ({
     updateAnalyzerTypeDraft(draftId, profile, callback, bridgeId);
 
   const reload = () => {
+    setError(null);
     setSaving(true);
     loadDraft((response) => {
       setSaving(false);

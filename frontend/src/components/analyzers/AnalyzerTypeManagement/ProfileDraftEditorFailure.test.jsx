@@ -1,5 +1,6 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
@@ -126,6 +127,39 @@ describe("keyboard recovery after a failed save", () => {
     });
     expect(reload).toHaveFocus();
     expect(updateAnalyzerTypeDraft).not.toHaveBeenCalled();
+  });
+
+  it("moves focus back to Reload when reloading fails twice with the same message", async () => {
+    mount();
+    getAnalyzerTypeDraft
+      .mockImplementationOnce((id, callback) =>
+        callback({
+          ...clone(stored),
+          profile: {
+            ...clone(stored.profile),
+            configDefaults: {
+              ...clone(stored.profile.configDefaults),
+              filePattern: "*.changed",
+            },
+          },
+        }),
+      )
+      .mockImplementation((id, callback) =>
+        // Asynchronous, like the real request: a synchronous callback would
+        // batch both state updates and hide the repeated message.
+        setTimeout(() => callback({ error: "Bridge is unreachable" }), 0),
+      );
+    await edit("Filename pattern", "*.csv");
+    await save();
+    const reload = await screen.findByRole("button", {
+      name: "Reload saved draft and discard local edits",
+    });
+    fireEvent.click(reload);
+    await screen.findByText("Bridge is unreachable");
+    await waitFor(() => expect(reload).toHaveFocus());
+    reload.blur();
+    fireEvent.click(reload);
+    await waitFor(() => expect(reload).toHaveFocus());
   });
 
   it("returns focus to the editor after the draft is reloaded", async () => {
