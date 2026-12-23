@@ -239,10 +239,13 @@ public class ResultUtil {
         return null;
     }
 
-    /*
-     * The logic behind this code is that there are some other matching analytes for
-     * a specific result other than the Analyte fetched by getTestAnalyteForResult
-     * which is set to a Result
+    /**
+     * The test's reflex analytes other than the one the result is stored on
+     * ({@link #getTestAnalyteForResult}), so that every rule on the test is
+     * evaluated against the result, whether the test was ordered directly or added
+     * by another test's reflex. A repeat of a test that already ran up its reflex
+     * chain gets none: it is limited to the rule at its depth, which keeps it from
+     * adding the same test again on every result.
      */
     @SuppressWarnings("unchecked")
     public static List<Analyte> getOtherAnalyteForResult(Result result) {
@@ -265,9 +268,7 @@ public class ResultUtil {
 
             if (testAnalyteList.size() > 1) {
 
-                Analysis parentAnalysis = result.getAnalysis().getParentAnalysis();
-
-                if (parentAnalysis == null) {
+                if (!repeatsTestUpItsChain(result.getAnalysis(), result.getTestResult().getTest())) {
                     testAnalyteList.forEach(ta -> {
                         if (!ta.getAnalyte().getId().equals(defaultAnalyte.getId())) {
                             othertestAnalyteList.add(ta);
@@ -282,6 +283,24 @@ public class ResultUtil {
             }
         }
         return otherAnalyte;
+    }
+
+    /**
+     * True when an analysis up the reflex chain of {@code analysis} ran
+     * {@code test}, so that this analysis is a repeat of it.
+     */
+    private static boolean repeatsTestUpItsChain(Analysis analysis, org.openelisglobal.test.valueholder.Test test) {
+        if (analysis == null || test == null || test.getId() == null) {
+            return false;
+        }
+        Analysis ancestor = analysis.getParentAnalysis();
+        while (ancestor != null) {
+            if (ancestor.getTest() != null && test.getId().equals(ancestor.getTest().getId())) {
+                return true;
+            }
+            ancestor = ancestor.getParentAnalysis();
+        }
+        return false;
     }
 
     public static boolean areNotes(TestResultItem item) {
