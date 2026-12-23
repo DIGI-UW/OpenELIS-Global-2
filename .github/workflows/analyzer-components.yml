@@ -25,13 +25,17 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Mock fixtures and templates against the Bridge's profiles
+          # Keyed on the Bridge's own build files. The default key covers every
+          # pom in the checkout and is shared with jobs that download other
+          # things, and a restored cache is not saved again.
+          cache-dependency-path: tools/openelis-analyzer-bridge/**/pom.xml
+      - name: Mock's tests against the Bridge's profiles
         working-directory: tools/analyzer-mock-server
         env:
           ANALYZER_BRIDGE_PROFILES_DIR: ${{ github.workspace }}/tools/openelis-analyzer-bridge/src/main/resources/analyzer-profiles
         run: |
           python -m pip install -r requirements.txt pytest
-          python -m pytest -m needs_bridge -v
+          python -m pytest -v
       - name: Bridge profiles against the mock's files
         working-directory: tools/openelis-analyzer-bridge
         run: |
@@ -46,6 +50,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - uses: docker/setup-buildx-action@v4
+      # The suite rebuilds the image from this builder's layers. The cache the
+      # Bridge publishes holds Maven's downloads for its poms; downloading them
+      # again on a shared runner can be refused with 429 Too Many Requests.
+      # Loading the image is what fetches the cached layers into the builder.
+      - name: Build the Bridge image from its published cache
+        run: >-
+          docker buildx build --load
+          --cache-from type=registry,ref=itechuw/openelis-analyzer-bridge:buildcache
+          tools/openelis-analyzer-bridge
       # Builds the Bridge image and drives it with traffic the mock replays,
       # including the delivery-outage scenarios.
       - name: Run the Bridge acceptance suite

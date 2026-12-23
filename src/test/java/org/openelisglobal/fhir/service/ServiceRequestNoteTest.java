@@ -28,6 +28,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.TableIdService;
@@ -55,6 +56,8 @@ public class ServiceRequestNoteTest {
 
     private static final String SITE_SYSTEM = "https://lab.example.org/fhir";
 
+    @Mock
+    private ClinicalFindingService clinicalFindingService;
     @Mock
     private FhirConfig fhirConfig;
     @Mock
