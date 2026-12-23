@@ -34,6 +34,38 @@ public class BridgeProfileManagementServiceTest {
     }
 
     @Test
+    public void aLabBridgesDraftsAreReadAndSavedOnThatBridge() throws Exception {
+        BridgeHttpClient lab = org.mockito.Mockito.mock(BridgeHttpClient.class);
+        when(bridgeHttpClient.remote("2")).thenReturn(lab);
+        when(lab.remoteUrl()).thenReturn("https://lab.example:8442");
+        when(lab.get(eq("https://lab.example:8442/api/profiles/drafts/draft-7"), any(Duration.class)))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(200, "{\"draftId\":\"draft-7\"}"));
+        when(lab.post(eq("https://lab.example:8442/api/profiles/drafts/draft-7/publish"), any(String.class),
+                any(Duration.class))).thenReturn(new BridgeHttpClient.BridgeResponse(201, "{\"draftId\":\"draft-7\"}"));
+
+        BridgeProfileManagementService onLab = service.remote("2");
+        onLab.getDraft("draft-7");
+        onLab.publishDraft("draft-7", "17");
+
+        verify(lab).get(eq("https://lab.example:8442/api/profiles/drafts/draft-7"), any(Duration.class));
+        verify(lab).post(eq("https://lab.example:8442/api/profiles/drafts/draft-7/publish"), any(String.class),
+                any(Duration.class));
+        org.mockito.Mockito.verify(bridgeHttpClient, org.mockito.Mockito.never()).get(any(String.class),
+                any(Duration.class));
+    }
+
+    @Test
+    public void aBridgeThatIsNotPairedIsReportedAsUnavailable() {
+        when(bridgeHttpClient.remote("9"))
+                .thenThrow(new BridgePairingException("analyzer.bridgePairing.error.notConfigured"));
+
+        BridgeProfileManagementException failure = assertThrows(BridgeProfileManagementException.class,
+                () -> service.remote("9"));
+
+        assertEquals(502, failure.getStatus());
+    }
+
+    @Test
     public void createDraftSuppliesAuthenticatedActorAndLetsBridgeGenerateIdentity() throws Exception {
         when(bridgeHttpClient.post(eq("https://bridge.example/api/profiles/drafts"), any(String.class),
                 any(Duration.class))).thenReturn(new BridgeHttpClient.BridgeResponse(201,
@@ -134,6 +166,28 @@ public class BridgeProfileManagementServiceTest {
         JsonNode history = service.history("site.mock");
 
         assertEquals(true, history.isArray());
+    }
+
+    @Test
+    public void theStarterProfileOfAProtocolIsReadFromTheBridge() throws Exception {
+        when(bridgeHttpClient.get(eq("https://bridge.example/api/profiles/templates/ASTM"), any(Duration.class)))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(200,
+                        "{\"protocol\":{\"name\":\"ASTM\"},\"configDefaults\":{\"extractionOverrides\":"
+                                + "{\"resultParts\":{\"testCode\":\"R.3.4\"}}}}"));
+
+        JsonNode template = service.getTemplate("ASTM");
+
+        assertEquals("R.3.4", template.at("/configDefaults/extractionOverrides/resultParts/testCode").asText());
+    }
+
+    @Test
+    public void aStarterProfileIsAskedForByProtocolNameOnly() {
+        for (String protocol : new String[] { "../drafts/draft-1", "astm", "", null }) {
+            BridgeProfileManagementException refused = org.junit.Assert
+                    .assertThrows(BridgeProfileManagementException.class, () -> service.getTemplate(protocol));
+            assertEquals(400, refused.getStatus());
+        }
+        org.mockito.Mockito.verifyZeroInteractions(bridgeHttpClient);
     }
 
     @Test

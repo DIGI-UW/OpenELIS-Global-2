@@ -147,7 +147,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
         "org.openelisglobal.batchworkplan", "org.openelisglobal.resultrun", "org.openelisglobal.containertype",
         "org.openelisglobal.validationpolicy", "org.openelisglobal.facilityregistry", "org.openelisglobal.reportqueue",
         "org.openelisglobal.delivery", "org.openelisglobal.workplan.daoimpl", "org.openelisglobal.dashboard",
-        "org.openelisglobal.textmacro.service", "org.openelisglobal.textmacro.daoimpl" }, excludeFilters = {
+        "org.openelisglobal.textmacro.service", "org.openelisglobal.textmacro.daoimpl",
+        "org.openelisglobal.clinicalfinding.service", "org.openelisglobal.clinicalfinding.daoimpl" }, excludeFilters = {
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.patient.controller.*"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.organization.controller.*"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.sample.controller.[BS].*"),
@@ -196,6 +197,11 @@ public class AppTestConfig implements WebMvcConfigurer {
     @Profile("test")
     public BridgeProfileCatalogService bridgeProfileCatalogService() {
         return new BridgeProfileCatalogService() {
+            @Override
+            public BridgeProfileCatalogService remote(String id) {
+                return this;
+            }
+
             @Override
             public org.openelisglobal.analyzer.service.BridgeProfileCatalog getCatalog() {
                 return AnalyzerTestProfileCatalog.catalog();

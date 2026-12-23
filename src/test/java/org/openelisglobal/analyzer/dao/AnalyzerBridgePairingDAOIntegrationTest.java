@@ -33,6 +33,26 @@ public class AnalyzerBridgePairingDAOIntegrationTest extends BaseWebContextSensi
     }
 
     @Test
+    public void remoteCreatedFirstCannotBecomeTheConfiguredPairing() {
+        AnalyzerBridgePairing row = new AnalyzerBridgePairing();
+        row.setClientPrivateKey("encrypted-key");
+        row.setClientCertificate("client");
+        row.setBridgeName("Lab East");
+        row.setBridgeCertificateSha256("cd".repeat(32));
+        String id = dao.insert(row);
+        assertTrue(dao.findCurrent().isEmpty());
+        assertEquals(id, dao.findRemotes().get(0).getId());
+        assertEquals("Lab East", dao.findRemote(id).orElseThrow().getBridgeName());
+        assertEquals(id, dao.findByFingerprint("cd".repeat(32)).orElseThrow().getId());
+        AnalyzerBridgePairing local = new AnalyzerBridgePairing();
+        local.setClientPrivateKey("other-encrypted-key");
+        local.setClientCertificate("other-client");
+        String localId = dao.insert(local);
+        assertEquals(localId, dao.findCurrent().orElseThrow().getId());
+        assertTrue(dao.findRemote(localId).isEmpty());
+    }
+
+    @Test
     public void anIdentityIsStoredBeforeAnyPairingAndThePairingIsAddedToIt() {
         AnalyzerBridgePairing identity = new AnalyzerBridgePairing();
         identity.setClientPrivateKey("encrypted-key");
