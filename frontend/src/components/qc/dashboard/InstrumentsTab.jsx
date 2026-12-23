@@ -24,6 +24,7 @@ import {
   Button,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import {
   getComplianceTagType,
   getComplianceLabelKey,
@@ -35,6 +36,7 @@ import "./InstrumentsTab.css";
 
 const InstrumentsTab = ({ instruments = [], loading: _loading }) => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
   const history = useHistory();
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -259,7 +261,7 @@ const InstrumentsTab = ({ instruments = [], loading: _loading }) => {
                                 </span>
                               );
                           } else if (cell.info.header === "lastUpdate") {
-                            cellContent = formatTimestamp(cell.value);
+                            cellContent = formatTimestamp(cell.value, pattern);
                           } else if (cell.info.header === "actions") {
                             cellContent = (
                               <Button
