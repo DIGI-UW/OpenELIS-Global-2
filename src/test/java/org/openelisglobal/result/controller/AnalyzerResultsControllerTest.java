@@ -119,6 +119,17 @@ public class AnalyzerResultsControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aReviewRowSaysWhetherItIsAnInstrumentReading() throws Exception {
+        new JdbcTemplate(dataSource).update("UPDATE clinlims.analyzer_results SET instrument_reading = true"
+                + " WHERE id = (SELECT id FROM clinlims.analyzer_results WHERE raw_sub_identity = 'N2')");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.resultList[0].instrumentReading").value(false))
+                .andExpect(jsonPath("$.resultList[1].rawSubIdentity").value("N2"))
+                .andExpect(jsonPath("$.resultList[1].instrumentReading").value(true));
+    }
+
+    @Test
     public void aReviewRowOnAComponentCarriesTheComponentsLabel() throws Exception {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, is_primary, is_active,"
@@ -273,6 +284,29 @@ public class AnalyzerResultsControllerTest extends BaseWebContextSensitiveTest {
         mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.resultList[?(@.id == 1009)].readOnly").value(true))
                 .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(false));
+    }
+
+    @Test
+    public void twoDifferentValuesForOneTestAreLeftForTheReviewerToChoose() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        stageCopyOf1001(1009, "6.1", "2025-07-01 08:15:00");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.id == 1009)].differentReading").value(true))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].differentReading").value(false))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(false));
+    }
+
+    @Test
+    public void theSameValueSentAgainKeepsTheMatchedReadingPreselected() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        stageCopyOf1001(1009, "5.6", "2025-07-01 08:15:00");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.id == 1009)].differentReading").value(false))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(true));
     }
 
     @Test
