@@ -129,4 +129,6 @@
   <include relativeToChangelogFile="true" file="064-add-fhir-uuid-indexes.xml"/>
   <!-- OGC-1686: coded clinical findings on an order, and the list they are picked from -->
   <include relativeToChangelogFile="true" file="070-clinical-findings.xml"/>
+  <!-- #2892: template for the CUSTOM lab number format -->
+  <include relativeToChangelogFile="true" file="071-lab-number-template.xml"/>
 </databaseChangeLog>

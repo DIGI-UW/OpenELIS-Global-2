@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+  <changeSet id="071-lab-number-template" author="deepak">
+    <preConditions onFail="MARK_RAN">
+      <sqlCheck expectedResult="0">
+        SELECT COUNT(*) FROM clinlims.site_information WHERE name = 'labNumberTemplate'
+      </sqlCheck>
+      <sqlCheck expectedResult="1">
+        SELECT COUNT(*) FROM clinlims.site_information_domain WHERE name = 'labNumberManagement'
+      </sqlCheck>
+    </preConditions>
+    <comment>
+      Template for the CUSTOM lab number format (#2892), such as {PREFIX}-{YYYY}-{SEQ:5}.
+      Only read when the lab number format is CUSTOM.
+    </comment>
+    <insert schemaName="clinlims" tableName="site_information">
+      <column name="id" valueSequenceNext="site_information_seq"/>
+      <column name="name" value="labNumberTemplate"/>
+      <column name="value" value="{PREFIX}-{YYYY}-{SEQ:5}"/>
+      <column name="description" value="template for the CUSTOM lab number format"/>
+      <column name="value_type" value="text"/>
+      <column name="domain_id" valueComputed="(SELECT id FROM clinlims.site_information_domain WHERE name = 'labNumberManagement')"/>
+      <column name="encrypted" value="false"/>
+      <column name="group" value="0"/>
+      <column name="lastupdated" valueComputed="CURRENT_TIMESTAMP"/>
+    </insert>
+    <rollback>
+      <delete schemaName="clinlims" tableName="site_information">
+        <where>name = 'labNumberTemplate'</where>
+      </delete>
+    </rollback>
+  </changeSet>
+
+</databaseChangeLog>

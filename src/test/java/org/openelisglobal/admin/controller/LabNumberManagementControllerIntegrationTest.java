@@ -91,6 +91,58 @@ public class LabNumberManagementControllerIntegrationTest extends BaseWebContext
         labNumberMvc.perform(get(URL)).andExpect(status().isOk()).andExpect(jsonPath("$.usePrefix").value(false));
     }
 
+    @Test
+    public void theCustomFormat_storesItsTemplate_andShowsIt() throws Exception {
+        save("{\"labNumberType\":\"CUSTOM\",\"usePrefix\":true,\"alphanumPrefix\":\"lab\","
+                + "\"labNumberTemplate\":\" {PREFIX}-{YY}{MM}-{SEQ:4} \"}");
+
+        assertEquals("CUSTOM", stored(Property.AccessionFormat));
+        assertEquals("{PREFIX}-{YY}{MM}-{SEQ:4}", stored(Property.LAB_NUMBER_TEMPLATE));
+        labNumberMvc.perform(get(URL)).andExpect(status().isOk()).andExpect(jsonPath("$.labNumberType").value("CUSTOM"))
+                .andExpect(jsonPath("$.labNumberTemplate").value("{PREFIX}-{YY}{MM}-{SEQ:4}"));
+    }
+
+    @Test
+    public void theCustomFormat_withAnInvalidTemplate_isRefused_andNothingIsStored() throws Exception {
+        String before = stored(Property.LAB_NUMBER_TEMPLATE);
+
+        labNumberMvc
+                .perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(
+                        "{\"labNumberType\":\"CUSTOM\",\"usePrefix\":false,\"labNumberTemplate\":\"{PREFIX}-{YYYY}\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertEquals("ALPHANUM", stored(Property.AccessionFormat));
+        assertEquals(before, stored(Property.LAB_NUMBER_TEMPLATE));
+    }
+
+    @Test
+    public void theCustomFormat_withoutATemplate_isRefused() throws Exception {
+        labNumberMvc
+                .perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"labNumberType\":\"CUSTOM\",\"usePrefix\":false,\"labNumberTemplate\":\"\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertEquals("ALPHANUM", stored(Property.AccessionFormat));
+    }
+
+    @Test
+    public void anotherFormat_savedWithoutATemplate_keepsTheStoredTemplate() throws Exception {
+        save("{\"labNumberType\":\"CUSTOM\",\"usePrefix\":false,\"labNumberTemplate\":\"{YYYY}{SEQ:6}\"}");
+        save("{\"labNumberType\":\"ALPHANUM\",\"usePrefix\":false}");
+
+        assertEquals("ALPHANUM", stored(Property.AccessionFormat));
+        assertEquals("{YYYY}{SEQ:6}", stored(Property.LAB_NUMBER_TEMPLATE));
+    }
+
+    @Test
+    public void thePreview_showsTheFirstNumber_orWhyTheTemplateIsInvalid() throws Exception {
+        String year = String.valueOf(java.time.LocalDate.now().getYear());
+        labNumberMvc.perform(get(URL + "/preview").param("template", "{PREFIX}-{YYYY}-{SEQ:5}").param("prefix", "lab"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.example").value("LAB-" + year + "-00001"));
+        labNumberMvc.perform(get(URL + "/preview").param("template", "{PREFIX}-{YYYY}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.error").exists()).andExpect(jsonPath("$.example").doesNotExist());
+    }
+
     private void save(String body) throws Exception {
         labNumberMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());

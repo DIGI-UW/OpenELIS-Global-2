@@ -30,7 +30,7 @@ public class LabNumberTemplateEngineTest {
 
     @Test
     public void generateFillsShortYearMonthAndDay() {
-        assertEquals("260115/042", LabNumberTemplateEngine.generate("{YY}{MM}{DD}/{SEQ:3}", 42, null, JAN_15_2026));
+        assertEquals("260115-042", LabNumberTemplateEngine.generate("{YY}{MM}{DD}-{SEQ:3}", 42, null, JAN_15_2026));
     }
 
     @Test
@@ -39,8 +39,25 @@ public class LabNumberTemplateEngineTest {
     }
 
     @Test
-    public void generateCopiesCharactersThatAreSpecialInRegex() {
-        assertEquals("A.B$(1)", LabNumberTemplateEngine.generate("A.B$({SEQ:1})", 1, "", JAN_15_2026));
+    public void generateCopiesTheTextBetweenTokens() {
+        assertEquals("A.B_1-x", LabNumberTemplateEngine.generate("A.B_{SEQ:1}-x", 1, "", JAN_15_2026));
+    }
+
+    // --- sequenceKey ---
+
+    @Test
+    public void sequenceKeyChangesWithTheDatePartsOfTheTemplate() {
+        assertEquals("LAB-2026-{SEQ}",
+                LabNumberTemplateEngine.sequenceKey("{PREFIX}-{YYYY}-{SEQ:5}", "LAB", JAN_15_2026));
+        assertEquals("LAB-2027-{SEQ}",
+                LabNumberTemplateEngine.sequenceKey("{PREFIX}-{YYYY}-{SEQ:5}", "LAB", LocalDate.of(2027, 1, 1)));
+        assertEquals("2601{SEQ}", LabNumberTemplateEngine.sequenceKey("{YY}{MM}{SEQ:4}", null, JAN_15_2026));
+    }
+
+    @Test
+    public void sequenceKeyOfATemplateWithoutADateStaysTheSame() {
+        assertEquals(LabNumberTemplateEngine.sequenceKey("{PREFIX}{SEQ:8}", "LAB", JAN_15_2026),
+                LabNumberTemplateEngine.sequenceKey("{PREFIX}{SEQ:8}", "LAB", LocalDate.of(2030, 6, 1)));
     }
 
     @Test
@@ -126,7 +143,23 @@ public class LabNumberTemplateEngineTest {
         assertNotNull(LabNumberTemplateEngine.validateTemplate("{-{SEQ:3}"));
     }
 
+    @Test
+    public void textWithCharactersLabNumbersMayNotHoldIsInvalid() {
+        assertNotNull(LabNumberTemplateEngine.validateTemplate("LAB/{SEQ:3}"));
+        assertNotNull(LabNumberTemplateEngine.validateTemplate("A({SEQ:3})"));
+        assertNotNull(LabNumberTemplateEngine.validateTemplate("A B{SEQ:3}"));
+        assertNotNull(LabNumberTemplateEngine.validateTemplate("<b>{SEQ:3}"));
+    }
+
     // --- toRegex ---
+
+    @Test
+    public void regexForADateMatchesOnlyThatDate() {
+        Pattern pattern = LabNumberTemplateEngine.toRegex("{PREFIX}-{YYYY}-{SEQ:3}", "LAB", JAN_15_2026);
+
+        assertTrue(pattern.matcher("LAB-2026-001").matches());
+        assertFalse(pattern.matcher("LAB-2025-001").matches());
+    }
 
     @Test
     public void regexMatchesWhatGenerateProduces() {

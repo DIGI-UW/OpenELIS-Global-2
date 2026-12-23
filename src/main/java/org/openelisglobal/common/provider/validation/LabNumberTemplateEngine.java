@@ -29,6 +29,7 @@ public final class LabNumberTemplateEngine {
     public static final int MAX_SEQ_DIGITS = 10;
 
     private static final Pattern TOKEN = Pattern.compile("\\{([A-Z]+)(?::(\\d+))?\\}");
+    private static final Pattern LITERAL = Pattern.compile("[A-Za-z0-9._-]*");
     private static final Set<String> DATE_AND_PREFIX_TOKENS = Set.of("PREFIX", "YYYY", "YY", "MM", "DD");
     private static final String SEQ = "SEQ";
 
@@ -106,26 +107,24 @@ public final class LabNumberTemplateEngine {
         if (seq < 0) {
             throw new IllegalArgumentException("The sequence number must not be negative");
         }
-        String safePrefix = prefix == null ? "" : prefix;
+        return fill(template, prefix, date, seq);
+    }
 
-        StringBuilder result = new StringBuilder();
-        int literalStart = 0;
-        Matcher matcher = TOKEN.matcher(template);
-        while (matcher.find()) {
-            result.append(template, literalStart, matcher.start());
-            literalStart = matcher.end();
-            switch (matcher.group(1)) {
-            case "PREFIX" -> result.append(safePrefix);
-            case "YYYY" -> result.append(String.format("%04d", date.getYear()));
-            case "YY" -> result.append(String.format("%02d", date.getYear() % 100));
-            case "MM" -> result.append(String.format("%02d", date.getMonthValue()));
-            case "DD" -> result.append(String.format("%02d", date.getDayOfMonth()));
-            case SEQ -> result.append(formatSeq(seq, parseWidth(matcher.group(2))));
-            default -> throw new IllegalStateException("Unexpected token " + matcher.group());
-            }
+    /**
+     * The key the sequence for a date is counted under: the template filled in for
+     * the prefix and date, with the sequence left as {@code {SEQ}}. Numbers whose
+     * template has a year start again from one each year, those with a month each
+     * month, and those with a day each day; a template without a date counts on.
+     *
+     * @throws IllegalArgumentException when the template is invalid or the date is
+     *                                  missing
+     */
+    public static String sequenceKey(String template, String prefix, LocalDate date) {
+        requireValid(template);
+        if (date == null) {
+            throw new IllegalArgumentException("The date must not be null");
         }
-        result.append(template, literalStart, template.length());
-        return result.toString();
+        return fill(template, prefix, date, null);
     }
 
     /**
@@ -136,6 +135,17 @@ public final class LabNumberTemplateEngine {
      * @throws IllegalArgumentException when the template is invalid
      */
     public static Pattern toRegex(String template, String prefix) {
+        return toRegex(template, prefix, null);
+    }
+
+    /**
+     * Builds a pattern that matches the numbers a valid template generates for the
+     * given prefix and date, for any sequence number. With a {@code null} date it
+     * matches any date.
+     *
+     * @throws IllegalArgumentException when the template is invalid
+     */
+    public static Pattern toRegex(String template, String prefix, LocalDate date) {
         requireValid(template);
         String safePrefix = prefix == null ? "" : prefix;
 
@@ -145,7 +155,12 @@ public final class LabNumberTemplateEngine {
         while (matcher.find()) {
             appendQuoted(regex, template.substring(literalStart, matcher.start()));
             literalStart = matcher.end();
-            switch (matcher.group(1)) {
+            String name = matcher.group(1);
+            if (date != null && !SEQ.equals(name) && !"PREFIX".equals(name)) {
+                appendQuoted(regex, formatDatePart(name, date));
+                continue;
+            }
+            switch (name) {
             case "PREFIX" -> appendQuoted(regex, safePrefix);
             case "YYYY" -> regex.append("\\d{4}");
             case "YY" -> regex.append("\\d{2}");
@@ -159,6 +174,40 @@ public final class LabNumberTemplateEngine {
         return Pattern.compile(regex.toString());
     }
 
+    /**
+     * Fills in a valid template. A {@code null} sequence is left as {@code {SEQ}}.
+     */
+    private static String fill(String template, String prefix, LocalDate date, Long seq) {
+        String safePrefix = prefix == null ? "" : prefix;
+        StringBuilder result = new StringBuilder();
+        int literalStart = 0;
+        Matcher matcher = TOKEN.matcher(template);
+        while (matcher.find()) {
+            result.append(template, literalStart, matcher.start());
+            literalStart = matcher.end();
+            String name = matcher.group(1);
+            if ("PREFIX".equals(name)) {
+                result.append(safePrefix);
+            } else if (SEQ.equals(name)) {
+                result.append(seq == null ? "{SEQ}" : formatSeq(seq, parseWidth(matcher.group(2))));
+            } else {
+                result.append(formatDatePart(name, date));
+            }
+        }
+        result.append(template, literalStart, template.length());
+        return result.toString();
+    }
+
+    private static String formatDatePart(String name, LocalDate date) {
+        return switch (name) {
+        case "YYYY" -> String.format("%04d", date.getYear());
+        case "YY" -> String.format("%02d", date.getYear() % 100);
+        case "MM" -> String.format("%02d", date.getMonthValue());
+        case "DD" -> String.format("%02d", date.getDayOfMonth());
+        default -> throw new IllegalStateException("Unexpected token {" + name + "}");
+        };
+    }
+
     private static void requireValid(String template) {
         String error = validateTemplate(template);
         if (error != null) {
@@ -166,9 +215,16 @@ public final class LabNumberTemplateEngine {
         }
     }
 
+    /**
+     * Text between tokens may hold letters, digits and {@code - _ .}: lab numbers
+     * are refused elsewhere when they hold characters such as {@code / ( ) $ +}.
+     */
     private static String checkLiteral(String literal) {
         if (literal.indexOf('{') >= 0 || literal.indexOf('}') >= 0) {
             return "Unknown token or stray brace in \"" + literal + "\"";
+        }
+        if (!LITERAL.matcher(literal).matches()) {
+            return "The template text \"" + literal + "\" may hold only letters, digits and - _ .";
         }
         return null;
     }
