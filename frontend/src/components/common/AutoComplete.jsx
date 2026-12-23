@@ -42,7 +42,7 @@ function AutoComplete(props) {
   }, [props.suggestions]);
 
   const onChange = (e) => {
-    const { suggestions } = props;
+    const suggestions = props.suggestions || [];
     const userInput = e.currentTarget.value;
     setTextValue(userInput);
     const filteredSuggestions = suggestions.filter(

@@ -13,6 +13,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
+import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -51,6 +53,9 @@ public class CatalogCsvLoaderIntegrationTest extends BaseWebContextSensitiveTest
     private DomainConfigurationHandler panelHandler;
 
     @Autowired
+    private TypeOfSampleService typeOfSampleService;
+
+    @Autowired
     private DataSource dataSource;
 
     private JdbcTemplate jdbc;
@@ -66,6 +71,7 @@ public class CatalogCsvLoaderIntegrationTest extends BaseWebContextSensitiveTest
     @After
     public void tearDown() {
         cleanup();
+        typeOfSampleService.clearCache();
     }
 
     @Test
@@ -394,6 +400,108 @@ public class CatalogCsvLoaderIntegrationTest extends BaseWebContextSensitiveTest
         assertPreviewMatchesApply(panelHandler,
                 "panelName,sampleTypes,tests,isActive,sortOrder\n" + panelRow + panelRow, "panels-twice.csv", "panel",
                 "name = '" + PREFIX + "Twice Panel'");
+    }
+
+    /**
+     * OGC-1794: the Compliance Report lists a panel's tests by their place in the
+     * panel. A reloaded file moves the members to their place in it, a preview
+     * moves nothing, a member the file does not list keeps its place, and a member
+     * the panel holds twice stays where it is while the rest of the row loads.
+     */
+    @Test
+    public void panels_aReloadMovesTheMembersToTheirPlaceInTheFile() throws Exception {
+        loadSampleTypes();
+        load(testHandler,
+                TESTS_HEADER + PREFIX + "Alpha," + SECTION + "," + PREFIX + "Serum,,Y,Y,911,,,,I93ALP,,\n" + PREFIX
+                        + "Beta," + SECTION + "," + PREFIX + "Serum,,Y,Y,912,,,,I93BET,,\n" + PREFIX + "Gamma,"
+                        + SECTION + "," + PREFIX + "Serum,,Y,Y,913,,,,I93GAM,,\n",
+                "tests.csv");
+        String header = "panelName,sampleTypes,tests,isActive,sortOrder\n";
+        String panel = PREFIX + "Order Panel," + PREFIX + "Serum,";
+        load(panelHandler, header + panel + PREFIX + "Alpha|" + PREFIX + "Beta|" + PREFIX + "Gamma,Y,98\n",
+                "panels.csv");
+        assertEquals(Map.of("Alpha", 1, "Beta", 2, "Gamma", 3), places());
+
+        String reordered = header + panel + PREFIX + "Gamma|" + PREFIX + "Alpha,Y,98\n";
+        panelHandler.processConfiguration(new ByteArrayInputStream(reordered.getBytes(StandardCharsets.UTF_8)),
+                "panels.csv", true);
+        assertEquals("a preview moves nothing", Map.of("Alpha", 1, "Beta", 2, "Gamma", 3), places());
+
+        load(panelHandler, reordered, "panels.csv");
+        assertEquals("the listed members move; Beta, unlisted, keeps its place",
+                Map.of("Gamma", 1, "Alpha", 2, "Beta", 2), places());
+
+        Long panelId = jdbc.queryForObject("SELECT id FROM clinlims.panel WHERE name = ?", Long.class,
+                PREFIX + "Order Panel");
+        Long alpha = jdbc.queryForObject("SELECT id FROM clinlims.test WHERE description = ?", Long.class,
+                PREFIX + "Alpha");
+        jdbc.update("INSERT INTO clinlims.panel_item (id, panel_id, test_id, sort_order, lastupdated)"
+                + " VALUES (nextval('clinlims.panel_item_seq'), ?, ?, 7, NOW())", panelId, alpha);
+
+        load(panelHandler, header + panel + PREFIX + "Beta|" + PREFIX + "Alpha|" + PREFIX + "Gamma,Y,99\n",
+                "panels.csv");
+        assertEquals("SUMMARY file=panels.csv domain=panels created=0 updated=1 skipped=0",
+                panelHandler.getLastSummary().toLine());
+        assertEquals("the panel's own sort order still loads", Integer.valueOf(99),
+                jdbc.queryForObject("SELECT sort_order FROM clinlims.panel WHERE id = ?", Integer.class, panelId));
+        Map<String, Integer> after = places();
+        assertEquals(Integer.valueOf(1), after.get("Beta"));
+        assertEquals(Integer.valueOf(3), after.get("Gamma"));
+    }
+
+    /**
+     * Each member test of the order panel, by its name without the prefix, at its
+     * place.
+     */
+    private Map<String, Integer> places() {
+        Map<String, Integer> places = new java.util.HashMap<>();
+        jdbc.query("SELECT t.description, pi.sort_order FROM clinlims.panel_item pi"
+                + " JOIN clinlims.test t ON t.id = pi.test_id JOIN clinlims.panel p ON p.id = pi.panel_id"
+                + " WHERE p.name = ?", rs -> {
+                    places.put(rs.getString(1).substring(PREFIX.length()), rs.getInt(2));
+                }, PREFIX + "Order Panel");
+        return places;
+    }
+
+    /**
+     * OGC-1798: the test editor, the calculated values and the lab-order search
+     * read a test's or a panel's specimens through the sample-type cache. A test or
+     * panel the loader writes is seen there at once, as one made in the editor is,
+     * not only after a Basic Info save or a restart.
+     */
+    @Test
+    public void aLoadedTestAndPanelAreSeenThroughTheSampleTypeCacheAtOnce() throws Exception {
+        loadSampleTypes();
+        String serumId = sampleTypeId(PREFIX + "Serum");
+        typeOfSampleService.getActiveTestsBySampleTypeId(serumId, false);
+        typeOfSampleService.getTypeOfSampleForTest("1");
+        typeOfSampleService.getTypeOfSampleForPanelId("1");
+
+        load(testHandler, TESTS_HEADER + PREFIX + "Cached," + SECTION + "," + PREFIX + "Serum,,Y,Y,906,,,,,,\n",
+                "tests.csv");
+        String testId = String.valueOf(testRow(PREFIX + "Cached").get("id"));
+
+        assertEquals("the specimen's active tests", List.of(testId), typeOfSampleService
+                .getActiveTestsBySampleTypeId(serumId, false).stream().map(test -> test.getId()).toList());
+        assertEquals("the test's specimens", List.of(serumId), ids(typeOfSampleService.getTypeOfSampleForTest(testId)));
+
+        typeOfSampleService.getTypeOfSampleForPanelId("1");
+        load(panelHandler, "panelName,sampleTypes,tests,isActive,sortOrder\n" + PREFIX + "Cached Panel," + PREFIX
+                + "Serum," + PREFIX + "Cached,Y,98\n", "panels.csv");
+        String panelId = String.valueOf(jdbc.queryForObject("SELECT id FROM clinlims.panel WHERE name = ?", Long.class,
+                PREFIX + "Cached Panel"));
+
+        assertEquals("the panel's specimens", List.of(serumId),
+                ids(typeOfSampleService.getTypeOfSampleForPanelId(panelId)));
+    }
+
+    private String sampleTypeId(String description) {
+        return String.valueOf(jdbc.queryForObject("SELECT id FROM clinlims.type_of_sample WHERE description = ?",
+                Long.class, description));
+    }
+
+    private static List<String> ids(List<TypeOfSample> types) {
+        return types == null ? List.of() : types.stream().map(TypeOfSample::getId).toList();
     }
 
     private void loadSampleTypes() throws Exception {

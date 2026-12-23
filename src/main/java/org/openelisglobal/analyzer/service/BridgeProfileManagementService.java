@@ -4,9 +4,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 public interface BridgeProfileManagementService {
 
+    /** The same operations on a named Bridge. */
+    BridgeProfileManagementService remote(String bridgeId);
+
     JsonNode createDraft(String displayName, String actor);
 
     JsonNode getDraft(String draftId);
+
+    /**
+     * The Bridge's starter profile for ASTM, HL7 or FILE, which a new type of that
+     * protocol starts from.
+     */
+    JsonNode getTemplate(String protocol);
 
     JsonNode getControlRecognition(String draftId);
 

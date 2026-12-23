@@ -29,6 +29,26 @@ public class AnalyzerBridgePairingRestController extends BaseRestController {
     public record PairingRequest(String code, String fingerprint) {
     }
 
+    public record RemoteRequest(String id, String name, String url, String code, String fingerprint) {
+    }
+
+    @GetMapping("/remotes")
+    public java.util.List<AnalyzerBridgePairingService.Remote> remotes() {
+        return pairing.remotes();
+    }
+
+    @GetMapping("/remotes/{id}")
+    public AnalyzerBridgePairingService.Status remoteStatus(
+            @org.springframework.web.bind.annotation.PathVariable String id) {
+        return pairing.remoteStatus(id);
+    }
+
+    @PostMapping("/remotes")
+    public AnalyzerBridgePairingService.Remote pairRemote(@RequestBody RemoteRequest body, HttpServletRequest request) {
+        return pairing.pairRemote(body.id(), body.name(), body.url(), body.code(), body.fingerprint(),
+                getSysUserId(request));
+    }
+
     @GetMapping
     public ResponseEntity<AnalyzerBridgePairingService.Status> status() {
         return ResponseEntity.ok(pairing.getStatus());
