@@ -24,6 +24,7 @@ import {
   getAnalyzerTypeRevision,
   updateSharedAnalyzerType,
 } from "../../../services/analyzerService";
+import { withQueryParam } from "../../utils/UrlUtils";
 import AffectedAnalyzerList from "./AffectedAnalyzerList";
 
 const nextDuplicateName = (displayName, types) => {
@@ -43,7 +44,13 @@ const isExactUpdateDraft = (draft, profile) =>
   draft.baseRevision === profile.revision;
 
 // Names a new type; its draft then opens on its own page.
-const CreateProfileModal = ({ types, onClose, onError, onDraftCreated }) => {
+const CreateProfileModal = ({
+  types,
+  bridgeId,
+  onClose,
+  onError,
+  onDraftCreated,
+}) => {
   const intl = useIntl();
   const [displayName, setDisplayName] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -59,14 +66,18 @@ const CreateProfileModal = ({ types, onClose, onError, onDraftCreated }) => {
       return;
     }
     setSubmitting(true);
-    createAnalyzerTypeDraft(normalizedName, (response) => {
-      setSubmitting(false);
-      if (hasError(response) || !response.draftId) {
-        onError(response?.error);
-        return;
-      }
-      onDraftCreated(response.draftId);
-    });
+    createAnalyzerTypeDraft(
+      normalizedName,
+      (response) => {
+        setSubmitting(false);
+        if (hasError(response) || !response.draftId) {
+          onError(response?.error);
+          return;
+        }
+        onDraftCreated(response.draftId);
+      },
+      bridgeId,
+    );
   };
 
   return (
@@ -110,6 +121,7 @@ const CreateProfileModal = ({ types, onClose, onError, onDraftCreated }) => {
 // own page.
 const DuplicateProfileModal = ({
   types,
+  bridgeId,
   initialProfileId,
   initialRevision,
   onClose,
@@ -139,16 +151,28 @@ const DuplicateProfileModal = ({
     if (!initialProfileId || !initialRevision || initialPinnedSource) {
       return;
     }
-    getAnalyzerTypeRevision(initialProfileId, initialRevision, (response) => {
-      if (hasError(response)) {
-        onError(response?.error);
-        return;
-      }
-      setPinnedSource(response);
-      setSourceId(response.profileId);
-      setDisplayName(nextDuplicateName(response.displayName, types));
-    });
-  }, [initialPinnedSource, initialProfileId, initialRevision, onError, types]);
+    getAnalyzerTypeRevision(
+      initialProfileId,
+      initialRevision,
+      (response) => {
+        if (hasError(response)) {
+          onError(response?.error);
+          return;
+        }
+        setPinnedSource(response);
+        setSourceId(response.profileId);
+        setDisplayName(nextDuplicateName(response.displayName, types));
+      },
+      bridgeId,
+    );
+  }, [
+    bridgeId,
+    initialPinnedSource,
+    initialProfileId,
+    initialRevision,
+    onError,
+    types,
+  ]);
 
   const exactInitialRevisionRequested =
     initialProfileId === sourceId && Boolean(initialRevision);
@@ -189,6 +213,7 @@ const DuplicateProfileModal = ({
         }
         onDraftCreated(response.draftId);
       },
+      bridgeId,
     );
   };
 
@@ -274,6 +299,7 @@ const DuplicateProfileModal = ({
 // its own page.
 const UpdateSharedProfileModal = ({
   profile,
+  bridgeId,
   onClose,
   onError,
   onDraftCreated,
@@ -305,6 +331,7 @@ const UpdateSharedProfileModal = ({
         }
         onDraftCreated(response.draftId);
       },
+      bridgeId,
     );
   };
 
@@ -341,6 +368,7 @@ const UpdateSharedProfileModal = ({
 const LifecycleConfirmationModal = ({
   action,
   profile,
+  bridgeId,
   onClose,
   onSuccess,
   onError,
@@ -363,7 +391,11 @@ const LifecycleConfirmationModal = ({
     }
     setSubmitting(true);
     postToOpenElisServerJsonResponse(
-      `/rest/analyzer-types/${encodeURIComponent(profile.profileId)}/${action}`,
+      withQueryParam(
+        `/rest/analyzer-types/${encodeURIComponent(profile.profileId)}/${action}`,
+        "bridgeId",
+        bridgeId,
+      ),
       "{}",
       (response) => {
         setSubmitting(false);
@@ -408,14 +440,18 @@ const LifecycleConfirmationModal = ({
   );
 };
 
-const ProfileHistoryModal = ({ profile, onClose, onError }) => {
+const ProfileHistoryModal = ({ profile, bridgeId, onClose, onError }) => {
   const intl = useIntl();
   const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     getFromOpenElisServer(
-      `/rest/analyzer-types/${encodeURIComponent(profile.profileId)}/history`,
+      withQueryParam(
+        `/rest/analyzer-types/${encodeURIComponent(profile.profileId)}/history`,
+        "bridgeId",
+        bridgeId,
+      ),
       (response) => {
         setLoading(false);
         if (!Array.isArray(response)) {
@@ -425,7 +461,7 @@ const ProfileHistoryModal = ({ profile, onClose, onError }) => {
         setHistory(response);
       },
     );
-  }, [onError, profile.profileId]);
+  }, [bridgeId, onError, profile.profileId]);
 
   const actionLabel = (action) =>
     intl.formatMessage({
@@ -522,6 +558,7 @@ const ProfileHistoryModal = ({ profile, onClose, onError }) => {
 
 const AnalyzerTypeLifecycleModals = ({
   action,
+  bridgeId,
   profileId,
   revision,
   types,
@@ -535,6 +572,7 @@ const AnalyzerTypeLifecycleModals = ({
   if (action === "create") {
     return (
       <CreateProfileModal
+        bridgeId={bridgeId}
         types={types}
         onClose={onClose}
         onError={onError}
@@ -545,6 +583,7 @@ const AnalyzerTypeLifecycleModals = ({
   if (action === "duplicate") {
     return (
       <DuplicateProfileModal
+        bridgeId={bridgeId}
         types={types}
         initialProfileId={profileId}
         initialRevision={revision}
@@ -557,6 +596,7 @@ const AnalyzerTypeLifecycleModals = ({
   if (action === "history" && profile) {
     return (
       <ProfileHistoryModal
+        bridgeId={bridgeId}
         profile={profile}
         onClose={onClose}
         onError={onError}
@@ -570,6 +610,7 @@ const AnalyzerTypeLifecycleModals = ({
   ) {
     return (
       <UpdateSharedProfileModal
+        bridgeId={bridgeId}
         profile={profile}
         onClose={onClose}
         onError={onError}
@@ -580,6 +621,7 @@ const AnalyzerTypeLifecycleModals = ({
   if ((action === "deactivate" || action === "reactivate") && profile) {
     return (
       <LifecycleConfirmationModal
+        bridgeId={bridgeId}
         action={action}
         profile={profile}
         onClose={onClose}

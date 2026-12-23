@@ -18,7 +18,12 @@ public record ResultRunException(String key, ResultRunExceptionKind kind, String
         String componentId, String testName, String code, String value, String issue, String reportedPatient,
         List<String> rowIds, MappingTarget mapping, Hold hold) {
 
-    public record MappingTarget(String analyzerId, String focusTest, String focusValue) {
+    /**
+     * @param focusSubIdentity the analyzer's name for the record under the code
+     *                         when the code reports several, null for the code's
+     *                         main record
+     */
+    public record MappingTarget(String analyzerId, String focusTest, String focusSubIdentity, String focusValue) {
     }
 
     public record Hold(String reason, String heldBy, String heldAt) {
