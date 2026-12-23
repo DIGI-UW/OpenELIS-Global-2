@@ -125,9 +125,8 @@ public class FhirObservationSource implements ReportingSource {
         try {
             client = fhirUtil.getLocalFhirClient();
             // Standard FHIR R4 has no Observation.issued search parameter, so
-            // Observation.DATE bounds
-            // the server-side query and ObservationRecordIterator enforces obs.getIssued()
-            // bounds
+            // Observation.DATE bounds the server-side query, and
+            // ObservationRecordIterator enforces the obs.getIssued() bounds
             // when dateBasis is "issued".
             firstPage = client.search().forResource(Observation.class)
                     .where(Observation.DATE.afterOrEquals().second(range.start().toString()))
