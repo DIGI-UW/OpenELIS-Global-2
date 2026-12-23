@@ -185,9 +185,16 @@ const OrderDashboardContent = () => {
 
   // Identifies the load in flight, so a superseded response is dropped.
   const latestRequest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const applyPage = useCallback((requestId, response) => {
-    if (requestId !== latestRequest.current) {
+    if (!mounted.current || requestId !== latestRequest.current) {
       return;
     }
     setIsLoading(false);

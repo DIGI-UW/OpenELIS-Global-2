@@ -386,4 +386,366 @@ describe("ImportExportView (OGC-1363)", () => {
       "Preview",
     );
   });
+
+  it("restates in the confirmation what Apply does with each answered rename and decision, and names the skipped rows (OGC-1805)", async () => {
+    const decision = PLAN.rows[2];
+    const plan = {
+      ...PLAN,
+      mode: "merge",
+      deactivations: [],
+      counts: {
+        new: 1,
+        updated: 1,
+        unchanged: 0,
+        reactivated: 0,
+        deactivated: 0,
+        decision: 3,
+        rejected: 0,
+        rename: 2,
+      },
+      rows: [
+        PLAN.rows[0],
+        PLAN.rows[1],
+        { ...decision, line: 4 },
+        { ...decision, line: 5 },
+        { ...decision, line: 6 },
+        {
+          ...PLAN.rows[1],
+          line: 7,
+          outcome: "rename",
+          name: "Eye Clinik",
+          pair: { id: "p1", name: "Eye Clinic" },
+        },
+        {
+          ...PLAN.rows[1],
+          line: 8,
+          outcome: "rename",
+          name: "Ear Clinic",
+          pair: { id: "p2", name: "Eat Clinic" },
+        },
+      ],
+    };
+    const applied = {
+      ...plan,
+      counts: {
+        new: 3,
+        updated: 2,
+        unchanged: 1,
+        reactivated: 0,
+        deactivated: 0,
+        decision: 0,
+        rejected: 0,
+        skipped: 1,
+      },
+      rows: [],
+    };
+    utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+      (path, data, cb) => cb(path.endsWith("/apply") ? applied : plan),
+    );
+    api.getJson.mockResolvedValue([
+      {
+        id: "r3",
+        startedAt: "2026-12-20 11:22",
+        user: "admin",
+        mode: "merge",
+        summary: '{"new":3,"updated":2,"unchanged":1,"skipped":1}',
+        files: ["organizations-png.csv"],
+        action: "apply",
+      },
+    ]);
+    wrap();
+    fireEvent.change(document.querySelector('input[type="file"]'), {
+      target: {
+        files: [
+          new File(["type,name\n"], "organizations-png.csv", {
+            type: "text/csv",
+          }),
+        ],
+      },
+    });
+    await screen.findByTestId("locations-import-file");
+    fireEvent.click(screen.getByTestId("locations-import-preview"));
+    await screen.findByTestId("locations-import-count-new");
+    [
+      "decision-4-new",
+      "decision-5-skip",
+      "decision-6-c1",
+      "rename-7-same",
+      "rename-8-different",
+    ].forEach((id) => fireEvent.click(document.getElementById(id)));
+    fireEvent.click(screen.getByTestId("locations-import-apply"));
+    expect(await screen.findByText("Apply this import?")).toBeInTheDocument();
+
+    expect(screen.getByText("3 New")).toBeInTheDocument();
+    expect(screen.getByText("2 Updated")).toBeInTheDocument();
+    expect(
+      screen.getByText("Matched to the record you chose: 1"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 Skipped")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Apply" }).pop());
+    expect(
+      await screen.findByTestId("locations-import-done"),
+    ).toHaveTextContent(
+      "3 New, 2 Updated, 1 Unchanged, 0 Reactivated, 0 Deactivated, 0 Needs decision, 0 Rejected, 1 Skipped.",
+    );
+    expect(screen.getByTestId("locations-import-run-r3")).toHaveTextContent(
+      "3 New, 2 Updated, 1 Unchanged, 1 Skipped",
+    );
+  });
+
+  describe("a run the proxy stopped waiting for (OGC-1805)", () => {
+    const EARLIER = {
+      id: "r1",
+      startedAt: "2026-12-20 08:00",
+      user: "admin",
+      mode: "merge",
+      summary: '{"new":2}',
+      files: ["organizations-png.csv"],
+      action: "preview",
+    };
+    const finished = (action) => ({
+      id: "r9",
+      startedAt: "2026-12-20 09:00",
+      user: "admin",
+      mode: "merge",
+      summary: '{"new":4090}',
+      files: ["organizations-png.csv"],
+      action,
+    });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const stageFile = async () => {
+      wrap();
+      const input = document.querySelector('input[type="file"]');
+      fireEvent.change(input, {
+        target: {
+          files: [
+            new File(["type,name\n"], "organizations-png.csv", {
+              type: "text/csv",
+            }),
+          ],
+        },
+      });
+      await screen.findByTestId("locations-import-file");
+    };
+
+    it("says the server is still previewing, not that the file cannot be read, and shows the run when it lands", async () => {
+      api.getJson.mockResolvedValue([EARLIER]);
+      utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+        (path, data, cb) => cb({ status: 504, error: "Gateway Time-out" }),
+      );
+      await stageFile();
+      await screen.findByTestId("locations-import-run-r1");
+
+      fireEvent.click(screen.getByTestId("locations-import-preview"));
+
+      expect(
+        await screen.findByTestId("locations-import-still-working"),
+      ).toHaveTextContent(
+        "The server is still previewing this file. It appears under Recent imports when it finishes.",
+      );
+      expect(
+        screen.queryByText(/The import could not be read/),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("locations-import-preview")).toBeDisabled();
+
+      api.getJson.mockResolvedValue([finished("preview"), EARLIER]);
+      await vi.advanceTimersByTimeAsync(10000);
+
+      expect(
+        await screen.findByTestId("locations-import-finished-late"),
+      ).toHaveTextContent(
+        "The preview finished: 4090 New. Download its report under Recent imports.",
+      );
+      expect(screen.getByTestId("locations-import-run-r9")).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("locations-import-still-working"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("locations-import-preview")).toBeEnabled();
+    });
+
+    it("tells the user not to apply again while the server is still applying, and names the outcome when it lands", async () => {
+      api.getJson.mockResolvedValue([EARLIER]);
+      utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+        (path, data, cb) =>
+          path.endsWith("/preview")
+            ? cb({ ...PLAN, mode: "merge", deactivations: [] })
+            : cb({ status: 504, error: "Gateway Time-out" }),
+      );
+      await stageFile();
+      fireEvent.click(screen.getByTestId("locations-import-preview"));
+      fireEvent.click(
+        await screen.findByLabelText(/Use this record: Outpatient Department/),
+      );
+      fireEvent.click(screen.getByTestId("locations-import-apply"));
+      fireEvent.click(screen.getAllByRole("button", { name: "Apply" }).pop());
+
+      expect(
+        await screen.findByTestId("locations-import-still-working"),
+      ).toHaveTextContent(
+        "The server is still applying this file. Do not apply it again: it appears under Recent imports when it finishes.",
+      );
+      expect(screen.getByTestId("locations-import-apply")).toBeDisabled();
+      expect(notify).not.toHaveBeenCalled();
+
+      api.getJson.mockResolvedValue([finished("apply"), EARLIER]);
+      await vi.advanceTimersByTimeAsync(10000);
+
+      expect(
+        await screen.findByTestId("locations-import-finished-late"),
+      ).toHaveTextContent(
+        "The import finished: 4090 New. Download its report under Recent imports.",
+      );
+      expect(
+        screen.queryByTestId("locations-import-apply"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("names a late run that found nothing to add or change by its counts, not by an empty list", async () => {
+      api.getJson.mockResolvedValue([EARLIER]);
+      utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+        (path, data, cb) => cb({ status: 504, error: "Gateway Time-out" }),
+      );
+      await stageFile();
+      await screen.findByTestId("locations-import-run-r1");
+      fireEvent.click(screen.getByTestId("locations-import-preview"));
+      await screen.findByTestId("locations-import-still-working");
+
+      api.getJson.mockResolvedValue([
+        { ...finished("preview"), summary: '{"new":0,"updated":0}' },
+        EARLIER,
+      ]);
+      await vi.advanceTimersByTimeAsync(10000);
+
+      expect(
+        await screen.findByTestId("locations-import-finished-late"),
+      ).toHaveTextContent(
+        "The preview finished: 0 New. Download its report under Recent imports.",
+      );
+    });
+
+    it("waits for its own run, not an earlier preview of the same file made on this page", async () => {
+      const earlierPreview = {
+        ...finished("preview"),
+        id: "r5",
+        summary: '{"new":1,"updated":1}',
+      };
+      let recentNow = [EARLIER];
+      api.getJson.mockImplementation(() => Promise.resolve(recentNow));
+      let posts = 0;
+      utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+        (path, data, cb) => {
+          posts += 1;
+          if (posts === 1) {
+            recentNow = [earlierPreview, EARLIER];
+            cb({ ...PLAN, mode: "merge", deactivations: [] });
+          } else {
+            cb({ status: 504, error: "Gateway Time-out" });
+          }
+        },
+      );
+      await stageFile();
+      fireEvent.click(screen.getByTestId("locations-import-preview"));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "← Back to List" }),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      fireEvent.click(screen.getByTestId("locations-import-preview"));
+      await screen.findByTestId("locations-import-still-working");
+
+      await vi.advanceTimersByTimeAsync(10000);
+
+      expect(
+        screen.queryByTestId("locations-import-finished-late"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("locations-import-still-working"),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("locations-import-preview")).toBeDisabled();
+
+      recentNow = [finished("preview"), earlierPreview, EARLIER];
+      await vi.advanceTimersByTimeAsync(10000);
+
+      expect(
+        await screen.findByTestId("locations-import-finished-late"),
+      ).toHaveTextContent(
+        "The preview finished: 4090 New. Download its report under Recent imports.",
+      );
+    });
+
+    it("does not take a run of the same file in the other mode for its own", async () => {
+      api.getJson.mockResolvedValue([EARLIER]);
+      utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+        (path, data, cb) => cb({ status: 504, error: "Gateway Time-out" }),
+      );
+      await stageFile();
+      await screen.findByTestId("locations-import-run-r1");
+      fireEvent.click(screen.getByTestId("locations-import-preview"));
+      await screen.findByTestId("locations-import-still-working");
+
+      api.getJson.mockResolvedValue([
+        { ...finished("preview"), id: "r8", mode: "replace" },
+        EARLIER,
+      ]);
+      await vi.advanceTimersByTimeAsync(10000);
+
+      expect(
+        screen.queryByTestId("locations-import-finished-late"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("locations-import-still-working"),
+      ).toBeInTheDocument();
+    });
+
+    it("says a late run that failed on the server ended with errors, and marks it failed under Recent imports", async () => {
+      api.getJson.mockResolvedValue([EARLIER]);
+      utils.postToOpenElisServerFormDataJsonResponse.mockImplementation(
+        (path, data, cb) =>
+          path.endsWith("/preview")
+            ? cb({ ...PLAN, mode: "merge", deactivations: [] })
+            : cb({ status: 504, error: "Gateway Time-out" }),
+      );
+      await stageFile();
+      fireEvent.click(screen.getByTestId("locations-import-preview"));
+      fireEvent.click(
+        await screen.findByLabelText(/Use this record: Outpatient Department/),
+      );
+      fireEvent.click(screen.getByTestId("locations-import-apply"));
+      fireEvent.click(screen.getAllByRole("button", { name: "Apply" }).pop());
+      await screen.findByTestId("locations-import-still-working");
+
+      api.getJson.mockResolvedValue([
+        {
+          ...finished("apply"),
+          summary: '{"new":12}',
+          status: "FAILED",
+        },
+        EARLIER,
+      ]);
+      await vi.advanceTimersByTimeAsync(10000);
+
+      expect(
+        await screen.findByTestId("locations-import-failed-late"),
+      ).toHaveTextContent(
+        "The import ended with errors: 12 New. Download its report under Recent imports to see what was not saved.",
+      );
+      expect(
+        screen.queryByTestId("locations-import-finished-late"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("locations-import-run-r9")).toHaveTextContent(
+        "Failed",
+      );
+      expect(
+        screen.getByTestId("locations-import-run-r1"),
+      ).not.toHaveTextContent("Failed");
+    });
+  });
 });
