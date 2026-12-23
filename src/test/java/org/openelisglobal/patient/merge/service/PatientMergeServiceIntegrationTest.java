@@ -3,6 +3,7 @@ package org.openelisglobal.patient.merge.service;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.UUID;
@@ -271,16 +272,15 @@ public class PatientMergeServiceIntegrationTest extends BaseWebContextSensitiveT
     }
 
     /**
-     * Test: Patient merge with FHIR resources - verify database and FHIR state.
-     * Business Rule: When both patients have FHIR UUIDs, the FHIR integration
-     * should be invoked (though actual FHIR updates require FHIR server).
+     * Test: Patient merge with missing FHIR resources - verify strict pre-merge
+     * validation prevents merge execution and leaves both patients unmodified.
      *
-     * This test verifies: 1. Database merge completes successfully 2. Patients with
-     * FHIR UUIDs trigger FHIR integration path 3. Merge succeeds even if FHIR store
-     * is not available (graceful degradation)
+     * This test verifies: 1. Merge fails before mutating patients when FHIR
+     * resources do not exist in the FHIR store 2. No merge audit ID is created 3.
+     * Merged patient remains unmerged and both FHIR UUIDs remain unchanged
      */
     @Test
-    public void testMergeExecution_WithFhirUuids_ShouldCompleteSuccessfully() {
+    public void testMergeExecution_WithMissingFhirResources_ShouldFailWithoutModifyingPatients() {
         // Arrange - Add FHIR UUIDs to both patients (simulating FHIR-enabled patients)
         UUID patient1FhirUuid = UUID.randomUUID();
         UUID patient2FhirUuid = UUID.randomUUID();
@@ -305,24 +305,22 @@ public class PatientMergeServiceIntegrationTest extends BaseWebContextSensitiveT
         request.setReason("Testing FHIR-enabled patient merge");
         request.setConfirmed(true);
 
-        // Act - Execute merge (FHIR integration will be attempted)
-        // Note: Actual FHIR store updates require external FHIR server
-        // This test verifies graceful degradation when FHIR store unavailable
+        // Act - Execute merge (pre-merge FHIR validation should fail without FHIR
+        // resources in the FHIR store)
         PatientMergeExecutionResultDTO result = patientMergeService.executeMerge(request, "1");
 
-        // Assert - Database merge should succeed
-        assertTrue("Merge should succeed even without FHIR store", result.isSuccess());
-        assertNotNull("Should have merge audit ID", result.getMergeAuditId());
-        assertEquals("Should return correct primary patient ID", patient1.getId(), result.getPrimaryPatientId());
-        assertEquals("Should return correct merged patient ID", patient2.getId(), result.getMergedPatientId());
+        // Assert - Merge should fail without creating audit record
+        assertFalse("Merge should fail when FHIR resources are missing", result.isSuccess());
+        assertNull("Merge audit ID should be null when merge fails", result.getMergeAuditId());
+        assertTrue("Error message should mention missing primary FHIR resource",
+                result.getMessage().contains("Primary patient FHIR resource not found"));
 
-        // Verify database state
+        // Verify database state remains unmodified
         Patient mergedPatient = patientDAO.getData(patient2.getId());
-        assertTrue("Merged patient should be marked as merged in database",
+        assertFalse("Merged patient should NOT be marked as merged in database",
                 Boolean.TRUE.equals(mergedPatient.getIsMerged()));
-        assertEquals("Merged patient should reference primary patient", patient1.getId(),
-                mergedPatient.getMergedIntoPatientId());
-        assertNotNull("Merged patient should have merge date", mergedPatient.getMergeDate());
+        assertNull("Merged patient should NOT reference primary patient", mergedPatient.getMergedIntoPatientId());
+        assertNull("Merged patient should NOT have merge date", mergedPatient.getMergeDate());
 
         // Verify primary patient unchanged
         Patient primaryPatient = patientDAO.getData(patient1.getId());
