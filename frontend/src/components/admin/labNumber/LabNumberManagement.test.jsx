@@ -179,6 +179,25 @@ describe("Custom lab number format", () => {
     expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
   });
 
+  // catchesInversion: without clearing the example on a refused template the
+  // New Format line keeps showing the number of the last valid one.
+  it("drops the previous example once the template is refused", () => {
+    const template = chooseCustom();
+    deliverPreview(templatePreviewUrl("{PREFIX}-{YYYY}-{SEQ:5}", "LAB"), {
+      example: "LAB-2026-00001",
+    });
+    expect(screen.getByText("New Format: LAB-2026-00001")).toBeVisible();
+
+    fireEvent.change(template, { target: { value: "{PREFIX}-{YYYY}" } });
+    deliverPreview(templatePreviewUrl("{PREFIX}-{YYYY}", "LAB"), {
+      error: "The template needs a {SEQ:N} token",
+    });
+
+    expect(
+      screen.queryByText("New Format: LAB-2026-00001"),
+    ).not.toBeInTheDocument();
+  });
+
   // catchesInversion: without the latest-request check the slower reply for
   // an older template overwrites the preview of the one now typed.
   it("ignores a late reply for a template that has since changed", () => {

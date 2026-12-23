@@ -196,6 +196,7 @@ function LabNumberManagement() {
         }
         if (res.error) {
           setTemplateError(res.error);
+          setSampleLabNumForDisplay("");
         } else {
           setTemplateError("");
           setSampleLabNumForDisplay(res.example || "");
