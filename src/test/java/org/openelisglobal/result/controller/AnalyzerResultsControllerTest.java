@@ -243,6 +243,72 @@ public class AnalyzerResultsControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aSampleWarningOnOneComponentLeavesTheWholeTestForExplicitReview() throws Exception {
+        orderWithPatientFor("ACC123456");
+        partsOf4001();
+        List<String> ids = stageFirstMessage();
+        new JdbcTemplate(dataSource).update("UPDATE clinlims.analyzer_results SET instrument_sample_flags = ?"
+                + " WHERE component_id = ? AND accession_number = 'ACC123456'", "Internal control failed", CT);
+        MockHttpSession session = new MockHttpSession();
+
+        // Save the form exactly as loaded, as happens when reviewing another sample.
+        mockMvc.perform(saveDecision(session, load(session))).andExpect(status().isOk());
+        org.junit.Assert.assertEquals(3, stagedCount(ids.toArray(String[]::new)));
+        org.junit.Assert.assertEquals(0, storedResultCount("ACC123456"));
+
+        MockHttpSession next = new MockHttpSession();
+        mockMvc.perform(saveDecision(next, decide(load(next), "isAccepted", ids.toArray(String[]::new))))
+                .andExpect(status().isOk());
+        org.junit.Assert.assertEquals(List.of("0.75", "31.0", "5.6"), storedValues());
+    }
+
+    @Test
+    public void aWarningOnAReadOnlyCopyKeepsTheMatchedReadingUnticked() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        stageCopyOf1001(1009, "5.6", "2025-07-01 08:15:00");
+        new JdbcTemplate(dataSource).update(
+                "UPDATE clinlims.analyzer_results SET instrument_sample_flags = ? WHERE id = 1009",
+                "Internal control failed");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.resultList[?(@.id == 1009)].readOnly").value(true))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(false));
+    }
+
+    @Test
+    public void twoDifferentValuesForOneTestAreLeftForTheReviewerToChoose() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        stageCopyOf1001(1009, "6.1", "2025-07-01 08:15:00");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.id == 1009)].differentReading").value(true))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].differentReading").value(false))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(false));
+    }
+
+    @Test
+    public void theSameValueSentAgainKeepsTheMatchedReadingPreselected() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        stageCopyOf1001(1009, "5.6", "2025-07-01 08:15:00");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.id == 1009)].differentReading").value(false))
+                .andExpect(jsonPath("$.resultList[?(@.id == 1001)].isAccepted").value(true));
+    }
+
+    @Test
+    public void aResultFlagAloneDoesNotPreventPreselection() throws Exception {
+        orderFor("ACC123456", 4001, true);
+        new JdbcTemplate(dataSource).update("UPDATE clinlims.analyzer_results SET instrument_flags = 'H',"
+                + " instrument_sample_flags = '   ' WHERE id = 1001");
+
+        mockMvc.perform(get("/rest/AnalyzerResults").with(user("admin").roles("ADMIN")).param("id", "2001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.resultList[0].isAccepted").value(true));
+    }
+
+    @Test
     public void aGroupingWithOneUnorderedResultIsNotPreTickedForAnyOfItsResults() throws Exception {
         orderFor("ACC123456", 4001, true);
         new JdbcTemplate(dataSource).update("INSERT INTO clinlims.analyzer_results (id, analyzer_id, accession_number,"

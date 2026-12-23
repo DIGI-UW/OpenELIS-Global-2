@@ -142,6 +142,8 @@ public class AnalyzerResultItem implements Serializable {
      * row.
      */
     private String instrumentSampleFlags;
+    /** A later reading of the test with another value than the ones before it. */
+    private boolean differentReading;
     private String assayName;
     private String assayVersion;
     private String instrumentOperator;
@@ -696,6 +698,14 @@ public class AnalyzerResultItem implements Serializable {
 
     public void setInstrumentSampleFlags(String instrumentSampleFlags) {
         this.instrumentSampleFlags = instrumentSampleFlags;
+    }
+
+    public boolean isDifferentReading() {
+        return differentReading;
+    }
+
+    public void setDifferentReading(boolean differentReading) {
+        this.differentReading = differentReading;
     }
 
     public String getAssayName() {

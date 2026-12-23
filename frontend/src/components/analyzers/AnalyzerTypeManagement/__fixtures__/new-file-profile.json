@@ -13,14 +13,11 @@
     "format": "CSV"
   },
   "capabilities": {
-    "inboundResults": true,
-    "outboundOrders": false,
-    "connectionTest": true
+    "outboundOrders": false
   },
   "configDefaults": {
     "fileFormat": "CSV",
     "filePattern": "*.csv",
-    "hasHeader": true,
     "delimiter": ","
   },
   "supported_extensions": [".csv"],

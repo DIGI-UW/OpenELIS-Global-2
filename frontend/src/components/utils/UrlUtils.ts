@@ -16,3 +16,13 @@ export const safeInternalPath = (
     return fallback;
   }
 };
+
+/** Adds a query parameter to an address when the value is set. */
+export const withQueryParam = (
+  path: string,
+  key: string,
+  value: string | null | undefined,
+): string =>
+  value
+    ? `${path}${path.includes("?") ? "&" : "?"}${encodeURIComponent(key)}=${encodeURIComponent(value)}`
+    : path;

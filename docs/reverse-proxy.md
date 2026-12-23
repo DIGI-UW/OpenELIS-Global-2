@@ -32,6 +32,11 @@ OE_WEBAPP_HTTPS_PORT=18443
 
 Then open `https://<server>:8443/`; `http://<server>:8080/` redirects there.
 
+The proxy is published on every address of the machine. Set
+`OE_PROXY_BIND_ADDRESS` to publish it on one address only, for example
+`127.0.0.1` when a reverse proxy on the same machine is the only thing that
+should reach it.
+
 ### Put a reverse proxy in front
 
 When another proxy (a hospital gateway, a load balancer, a second nginx)

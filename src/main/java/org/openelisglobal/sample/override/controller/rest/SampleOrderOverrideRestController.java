@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/order-override")
-@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'ADMIN')")
+@PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
 public class SampleOrderOverrideRestController extends BaseRestController {
 
     @Autowired

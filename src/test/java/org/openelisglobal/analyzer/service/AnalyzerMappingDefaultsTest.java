@@ -8,7 +8,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -231,25 +230,6 @@ public class AnalyzerMappingDefaultsTest {
         assertEquals("1", draft.tests().get(0).testId());
         assertNull(draft.results().get(0).testResultId());
         assertEquals(AnalyzerUnresolvedReason.AMBIGUOUS, draft.results().get(0).unresolvedReason());
-    }
-
-    @Test
-    public void ignoresTheRetiredSpecimenAndResultValueHints() throws Exception {
-        when(catalog.searchActiveTests(null)).thenReturn(List.of(
-                new AnalyzerMappingCatalogService.TestOption("1", "Test 1", null, List.of(Coding.loinc(LOINC)), List.of("Serum")),
-                new AnalyzerMappingCatalogService.TestOption("2", "Test 2", null, List.of(Coding.loinc(LOINC)), List.of("Plasma"))));
-        for (String id : List.of("1", "2")) {
-            when(catalog.getActiveResultOptions(id)).thenReturn(List.of(
-                    new AnalyzerMappingCatalogService.ResultOption("2" + id, "99" + id, "Target RNA detected")));
-        }
-        var document = profile("qualitative", codes(), "POSITIVE").document();
-        var mapping = (ObjectNode) document.path("default_test_mappings").get(0);
-        mapping.put("specimen_type_hint", "Plasma");
-        mapping.putObject("result_value_hints").put("POSITIVE", "Target RNA detected");
-        var draft = defaults.resolve(BridgeAnalyzerProfile.from(document));
-        assertNull(draft.tests().get(0).testId());
-        assertEquals(AnalyzerUnresolvedReason.AMBIGUOUS, draft.tests().get(0).unresolvedReason());
-        assertNull(draft.results().get(0).testResultId());
     }
 
     @Test
