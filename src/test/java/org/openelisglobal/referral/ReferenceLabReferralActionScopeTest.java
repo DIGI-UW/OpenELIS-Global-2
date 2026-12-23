@@ -13,10 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.Before;
 import org.junit.Test;
+import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.referral.controller.rest.ReferenceLabResultsRestController;
 import org.openelisglobal.referral.service.ReferenceLabResultsService;
 import org.openelisglobal.referral.service.ReferralService;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -46,13 +49,13 @@ public class ReferenceLabReferralActionScopeTest {
     public void everyActionOnAReferralOutsideTheUsersUnitsIsNotFound() throws Exception {
         when(referenceLabResultsService.isReferralVisible(eq("7"), any())).thenReturn(false);
 
-        mockMvc.perform(put("/rest/reference-lab-results/referrals/7/accept")).andExpect(status().isNotFound());
-        mockMvc.perform(put("/rest/reference-lab-results/referrals/7/reject").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(put("/rest/reference-lab-results/referrals/7/accept").session(signedIn())).andExpect(status().isNotFound());
+        mockMvc.perform(put("/rest/reference-lab-results/referrals/7/reject").session(signedIn()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reasonCode\":\"OTHER\",\"reasonText\":\"wrong tube\"}")).andExpect(status().isNotFound());
-        mockMvc.perform(put("/rest/reference-lab-results/referrals/7/mark-lost")
+        mockMvc.perform(put("/rest/reference-lab-results/referrals/7/mark-lost").session(signedIn())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"lost in transit\"}"))
                 .andExpect(status().isNotFound());
-        mockMvc.perform(post("/rest/reference-lab-results/referrals/7/notify")).andExpect(status().isNotFound());
+        mockMvc.perform(post("/rest/reference-lab-results/referrals/7/notify").session(signedIn())).andExpect(status().isNotFound());
 
         verify(referenceLabResultsService, never()).acceptReferral(anyString(), any());
         verify(referralService, never()).markReferralRejected(anyString(), any(), any(), any());
@@ -64,8 +67,21 @@ public class ReferenceLabReferralActionScopeTest {
     public void anActionOnAReferralInsideTheUsersUnitsGoesThrough() throws Exception {
         when(referenceLabResultsService.isReferralVisible(eq("7"), any())).thenReturn(true);
 
-        mockMvc.perform(put("/rest/reference-lab-results/referrals/7/accept")).andExpect(status().isNoContent());
+        mockMvc.perform(put("/rest/reference-lab-results/referrals/7/accept").session(signedIn())).andExpect(status().isNoContent());
 
         verify(referenceLabResultsService).acceptReferral(eq("7"), any());
+    }
+
+    /**
+     * The user the controller reads from the session; without one it falls back to
+     * a Spring bean that a standalone MockMvc has no context for, so these tests
+     * failed whenever they ran before any test class that loads one.
+     */
+    private static MockHttpSession signedIn() {
+        UserSessionData sessionData = new UserSessionData();
+        sessionData.setSytemUserId(1);
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(IActionConstants.USER_SESSION_DATA, sessionData);
+        return session;
     }
 }
