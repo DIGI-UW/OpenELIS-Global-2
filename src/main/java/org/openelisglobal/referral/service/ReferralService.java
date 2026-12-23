@@ -86,6 +86,19 @@ public interface ReferralService extends BaseObjectService<Referral, String> {
     void markReferralReconciled(String referralId, String actorUserId);
 
     /**
+     * Records whether the referral's FHIR Task has yet to reach the store, so that
+     * Reference Lab Results lists it as not sent and it is sent again (OGC-1802).
+     * Leaves the referral's version and other fields alone.
+     */
+    void markFhirSendPending(String referralId, boolean pending);
+
+    /**
+     * The referrals still awaiting their reference laboratory whose FHIR Task has
+     * yet to reach the store, oldest first, at most {@code maxResults}.
+     */
+    List<String> getReferralIdsAwaitingFhirSend(int maxResults);
+
+    /**
      * OGC-804 Reject: terminally reject a returned reference-lab result the lab
      * declines to reconcile. Transitions COMPLETED -> REJECTED, persists the
      * reason, closes the originating Analysis to RejectedByReferenceLab, and fires

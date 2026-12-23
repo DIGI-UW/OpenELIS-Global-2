@@ -51,10 +51,20 @@ const openRow = async (page: Page, accession: string, labUnit = false) => {
   });
 };
 
+/** Leaving the page while the save is in flight cancels it, so wait for its reply. */
 const saveValue = async (page: Page, value: string) => {
   await page.locator('input[id^="unifiedResultValue-"]').first().fill(value);
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/results-entry\/analysis\/\d+\/result$/.test(
+        new URL(response.url()).pathname,
+      ),
+    { timeout: LONG_TIMEOUT },
+  );
   await page.getByRole("button", { name: "Save" }).first().click();
   await signIfAsked(page);
+  await saved;
 };
 
 const expandRow = async (page: Page) => {
@@ -110,13 +120,7 @@ test.describe("OGC-1200 a single save is a run of one", () => {
     const accession = await orderTests(page, SERUM, [AMYLASE_TEST]);
 
     await openRow(page, accession);
-    const saved = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        /\/rest\/results-entry/.test(new URL(response.url()).pathname),
-    );
     await saveValue(page, "81");
-    await saved;
 
     await openRow(page, accession);
     await expandRow(page);

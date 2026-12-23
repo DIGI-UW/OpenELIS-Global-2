@@ -59,6 +59,22 @@ import org.springframework.test.util.ReflectionTestUtils;
  * while OE2 and the Bridge both move to revision 2.
  */
 public class AnalyzerAdoptionIntegrationTest extends BaseWebContextSensitiveTest {
+    @Autowired
+    private org.openelisglobal.analyzer.dao.AnalyzerBridgePairingDAO pairingDAO;
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    private org.openelisglobal.analyzer.TestBridgeSender sender;
+
+    @Before
+    public void registerSender() {
+        sender = new org.openelisglobal.analyzer.TestBridgeSender(pairingDAO, transactionManager);
+    }
+
+    @After
+    public void removeSender() {
+        if (sender != null)
+            sender.close();
+    }
 
     private static final String CONNECTION_ID = "bridge-connection-adoption";
     private static final String CONFIG_FINGERPRINT = "sha256:" + "c".repeat(64);
@@ -285,7 +301,7 @@ public class AnalyzerAdoptionIntegrationTest extends BaseWebContextSensitiveTest
         apply(adopted);
 
         importService.importBundle(delivery(AnalyzerTestProfileCatalog.ADOPTABLE_PROFILE_ID, 1, "ADOPT-A", "ADOPT-C"),
-                "1");
+                "1", sender.pin());
 
         AnalyzerResults fixed = staged("ADOPT-A");
         assertFalse("revision 2 only fixed ADOPT-A's LOINC", fixed.isReadOnly());
@@ -303,7 +319,7 @@ public class AnalyzerAdoptionIntegrationTest extends BaseWebContextSensitiveTest
         markActive();
         bindLocalTargetsOnRevisionOne();
         importService.importBundle(delivery(AnalyzerTestProfileCatalog.ADOPTABLE_PROFILE_ID, 1, "ADOPT-A", "ADOPT-D"),
-                "1");
+                "1", sender.pin());
         AnalyzerResults heldA = staged("ADOPT-A");
         assertTrue("the local mapping has not been confirmed", heldA.isReadOnly());
         assertTrue(staged("ADOPT-D").isReadOnly());
@@ -336,7 +352,8 @@ public class AnalyzerAdoptionIntegrationTest extends BaseWebContextSensitiveTest
         confirm(adopted);
         bridgeOn(1);
         apply(adopted);
-        importService.importBundle(delivery(AnalyzerTestProfileCatalog.ADOPTABLE_PROFILE_ID, 1, "ADOPT-A"), "1");
+        importService.importBundle(delivery(AnalyzerTestProfileCatalog.ADOPTABLE_PROFILE_ID, 1, "ADOPT-A"), "1",
+                sender.pin());
         assertFalse(staged("ADOPT-A").isReadOnly());
         assertEquals(catalogTests.get(0), staged("ADOPT-A").getTestId());
         assertEquals(Integer.valueOf(1), staged("ADOPT-A").getSourceProfileRevision());
@@ -357,7 +374,7 @@ public class AnalyzerAdoptionIntegrationTest extends BaseWebContextSensitiveTest
         analyzerOnRevisionOne();
         markActive();
 
-        importService.importBundle(delivery("test.other-analyzer", 1, "ADOPT-A"), "1");
+        importService.importBundle(delivery("test.other-analyzer", 1, "ADOPT-A"), "1", sender.pin());
 
         AnalyzerResults held = staged("ADOPT-A");
         assertTrue(held.isReadOnly());
