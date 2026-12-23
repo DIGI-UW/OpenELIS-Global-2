@@ -131,6 +131,4 @@
   <include relativeToChangelogFile="true" file="070-clinical-findings.xml"/>
   <!-- OGC-1802: a referral whose FHIR Task did not reach the store is kept as not sent -->
   <include relativeToChangelogFile="true" file="071-referral-fhir-send-pending.xml"/>
-  <!-- #2892: template for the CUSTOM lab number format -->
-  <include relativeToChangelogFile="true" file="072-lab-number-template.xml"/>
 </databaseChangeLog>

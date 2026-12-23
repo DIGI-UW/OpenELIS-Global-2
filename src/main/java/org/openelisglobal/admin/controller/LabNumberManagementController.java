@@ -99,11 +99,13 @@ public class LabNumberManagementController {
     public Map<String, String> preview(@RequestParam("template") String template,
             @RequestParam(value = "prefix", required = false) String prefix) {
         Map<String, String> result = new LinkedHashMap<>();
-        String error = LabNumberTemplateEngine.validateTemplate(template);
+        // trimmed as setValues() trims it, so the preview accepts what Submit saves
+        String trimmed = StringUtils.trimToEmpty(template);
+        String error = LabNumberTemplateEngine.validateTemplate(trimmed);
         if (error != null) {
             result.put("error", error);
         } else {
-            result.put("example", LabNumberTemplateEngine.generate(template, 1,
+            result.put("example", LabNumberTemplateEngine.generate(trimmed, 1,
                     StringUtils.upperCase(StringUtils.defaultString(prefix)), LocalDate.now()));
         }
         return result;
