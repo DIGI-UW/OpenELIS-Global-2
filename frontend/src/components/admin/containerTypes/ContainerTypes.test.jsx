@@ -1,5 +1,11 @@
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -17,6 +23,7 @@ import ContainerTypes from "./ContainerTypes";
 import {
   getFromOpenElisServer,
   postToOpenElisServerFullResponse,
+  putToOpenElisServerFullResponse,
 } from "../../utils/Utils";
 
 const SST = {
@@ -203,5 +210,190 @@ describe("Container Types (OGC-1611 P1)", () => {
 
     expect(screen.getByLabelText("Name *")).toHaveAttribute("maxLength", "120");
     expect(screen.getByLabelText("Code *")).toHaveAttribute("maxLength", "40");
+  });
+});
+
+describe("Container Types: cap colour, counts and the edit form (OGC-1797)", () => {
+  const WHITE = {
+    ...SST,
+    id: 24,
+    code: "URINE",
+    name: "Sterile urine container",
+    capColourHex: null,
+    capColourName: "White",
+  };
+
+  beforeEach(() => {
+    cleanup();
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(postToOpenElisServerFullResponse).mockReset();
+    vi.mocked(putToOpenElisServerFullResponse).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/container-types")) {
+        return callback([SST, WHITE]);
+      }
+      if (url === "/rest/test-catalog/sample-types") {
+        return callback([{ id: "2", name: "Serum", domain: "CLINICAL" }]);
+      }
+      return callback(undefined);
+    });
+  });
+
+  it("names a cap colour that has no colour value instead of reading None", () => {
+    renderPage();
+
+    const row = screen.getByTestId("container-type-URINE");
+    expect(row).toHaveTextContent("White");
+    expect(row).not.toHaveTextContent("None");
+    expect(row.querySelector(".containerTypeSwatch")).toBeNull();
+    expect(
+      screen
+        .getByTestId("container-type-SST")
+        .querySelector(".containerTypeSwatch"),
+    ).toHaveStyle({ backgroundColor: "#D4AF37" });
+  });
+
+  it("offers no colour until one is picked, and keeps the white it starts on", async () => {
+    vi.mocked(postToOpenElisServerFullResponse).mockImplementation(
+      (url, body, callback) => callback({ ok: true, json: () => ({}) }),
+    );
+    renderPage();
+
+    fireEvent.click(screen.getByTestId("container-type-add"));
+    expect(screen.queryByLabelText("Cap colour")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pick a cap colour" }));
+    expect(screen.getByLabelText("Cap colour")).toHaveValue("#ffffff");
+    expect(screen.getByLabelText("Cap colour")).toHaveFocus();
+    fireEvent.change(screen.getByLabelText("Name *"), {
+      target: { value: "QA white bottle" },
+    });
+    fireEvent.change(screen.getByLabelText("Code *"), {
+      target: { value: "QAWHITE" },
+    });
+    fireEvent.change(screen.getByLabelText("Colour name"), {
+      target: { value: "White" },
+    });
+    fireEvent.click(screen.getByTestId("container-type-save"));
+
+    const [, body] = vi.mocked(postToOpenElisServerFullResponse).mock.calls[0];
+    expect(JSON.parse(body)).toMatchObject({
+      capColourHex: "#FFFFFF",
+      capColourName: "White",
+    });
+  });
+
+  it("asks for a colour on a container whose cap is named but has none", () => {
+    renderPage();
+
+    fireEvent.click(
+      within(screen.getByTestId("container-type-URINE")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    expect(screen.queryByLabelText("Cap colour")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Pick a cap colour" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Colour name")).toHaveValue("White");
+  });
+
+  it("brings a row's edit form into view and puts the cursor on its name", () => {
+    renderPage();
+    const scroller = document.querySelector(".cds--data-table-content");
+    let scrolled = 332;
+    Object.defineProperty(scroller, "scrollLeft", {
+      configurable: true,
+      get: () => scrolled,
+      set: (value) => {
+        scrolled = value;
+      },
+    });
+
+    fireEvent.click(
+      within(screen.getByTestId("container-type-SST")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    expect(scrolled).toBe(0);
+    expect(screen.getByLabelText("Name *")).toHaveFocus();
+    expect(screen.getByLabelText("Name *")).toHaveValue(
+      "Serum separator tube (SST)",
+    );
+  });
+
+  it("keeps the code the server says links a container to the Sample Container list", () => {
+    const HDPE = {
+      ...SST,
+      id: 37,
+      code: "ENV-2033",
+      name: "1L HDPE bottle",
+      domains: ["ENVIRONMENTAL"],
+      codeLocked: true,
+    };
+    const TYPED = {
+      ...SST,
+      id: 90,
+      code: "ENV-90001",
+      name: "Typed bottle",
+      codeLocked: false,
+    };
+    vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/container-types")) {
+        return callback([SST, HDPE, TYPED]);
+      }
+      return callback(
+        url === "/rest/test-catalog/sample-types" ? [] : undefined,
+      );
+    });
+    renderPage();
+
+    fireEvent.click(
+      within(screen.getByTestId("container-type-ENV-2033")).getByRole(
+        "button",
+        { name: "Edit" },
+      ),
+    );
+    expect(screen.getByLabelText("Code *")).toHaveAttribute("readonly");
+    expect(
+      screen.getByText(messages["admin.containerTypes.field.codeLockedHelp"]),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(screen.getByTestId("container-type-ENV-90001")).getByRole(
+        "button",
+        { name: "Edit" },
+      ),
+    );
+    expect(screen.getByLabelText("Code *")).not.toHaveAttribute("readonly");
+    expect(
+      screen.getByText(messages["admin.containerTypes.field.codeHelp"]),
+    ).toBeInTheDocument();
+  });
+
+  it("says why the server kept an environmental container's code", async () => {
+    vi.mocked(putToOpenElisServerFullResponse).mockImplementation(
+      (url, body, callback) =>
+        callback({
+          ok: false,
+          json: () => Promise.resolve({ field: "code", code: "codeLocked" }),
+        }),
+    );
+    renderPage();
+
+    fireEvent.click(
+      within(screen.getByTestId("container-type-SST")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    fireEvent.click(screen.getByTestId("container-type-save"));
+
+    expect(
+      await screen.findByText(
+        messages["admin.containerTypes.error.codeLocked"],
+      ),
+    ).toBeInTheDocument();
   });
 });

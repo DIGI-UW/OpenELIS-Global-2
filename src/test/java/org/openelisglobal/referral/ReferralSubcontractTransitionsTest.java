@@ -12,6 +12,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.sql.Timestamp;
 import java.util.List;
@@ -51,7 +52,7 @@ public class ReferralSubcontractTransitionsTest extends BaseWebContextSensitiveT
     private ReferralStatusHistoryDAO statusHistoryDAO;
 
     // Swap the live FhirReferralService for a mock so dispatch tests can assert
-    // whether/how often referAnalysisesToOrganization fires without touching the
+    // whether/how often sendReferral fires without touching the
     // FHIR store. Restored in @After.
     private FhirReferralService fhirReferralServiceMock;
     private Object originalFhirReferralServiceOnReferralService;
@@ -195,7 +196,7 @@ public class ReferralSubcontractTransitionsTest extends BaseWebContextSensitiveT
         // FHIR push fires exactly once on DRAFT -> REQUESTED, with the referral
         // whose status just transitioned.
         ArgumentCaptor<Referral> referralCaptor = ArgumentCaptor.forClass(Referral.class);
-        verify(fhirReferralServiceMock, times(1)).referAnalysisesToOrganization(referralCaptor.capture());
+        verify(fhirReferralServiceMock, times(1)).sendReferral(referralCaptor.capture());
         Referral pushed = referralCaptor.getValue();
         assertEquals("1", pushed.getId());
         assertEquals(ReferralStatus.REQUESTED, pushed.getStatus());
@@ -205,13 +206,12 @@ public class ReferralSubcontractTransitionsTest extends BaseWebContextSensitiveT
     @Test
     @Transactional
     public void dispatch_logsAndContinues_whenFhirPushFails() throws Exception {
-        doThrow(new FhirLocalPersistingException("FHIR store unreachable")).when(fhirReferralServiceMock)
-                .referAnalysisesToOrganization(any(Referral.class));
+        when(fhirReferralServiceMock.sendReferral(any(Referral.class))).thenReturn(false);
         Timestamp handoff = Timestamp.valueOf("2026-05-15 10:30:00");
 
-        // FHIR outage must NOT abort the DB transition — operator gets a stable
-        // REQUESTED state to retry FHIR pushing against, history row is written,
-        // no exception escapes to the caller.
+        // A referral the FHIR store did not take must NOT abort the DB transition:
+        // it stays REQUESTED, kept as not sent and sent again later (OGC-1802), the
+        // history row is written, no exception escapes to the caller.
         referralService.dispatchReferral("1", handoff, "42", "courier ABC pickup");
 
         Referral fresh = referralService.getReferralById("1");
@@ -229,13 +229,13 @@ public class ReferralSubcontractTransitionsTest extends BaseWebContextSensitiveT
         // Only the DRAFT -> REQUESTED leg pushes to FHIR. RECEIVED and COMPLETED
         // must not push. Reset the mock between calls to count cleanly.
         referralService.dispatchReferral("1", Timestamp.valueOf("2026-05-15 10:30:00"), "42", null);
-        verify(fhirReferralServiceMock, times(1)).referAnalysisesToOrganization(any(Referral.class));
+        verify(fhirReferralServiceMock, times(1)).sendReferral(any(Referral.class));
         Mockito.reset(fhirReferralServiceMock);
 
         referralService.markReferralReceived("1", "42", "received at lab");
         referralService.markReferralCompleted("1", "1", "results back");
 
-        verify(fhirReferralServiceMock, never()).referAnalysisesToOrganization(any(Referral.class));
+        verify(fhirReferralServiceMock, never()).sendReferral(any(Referral.class));
     }
 
     // -- OGC-799 Manual Entry path: completes the referral, sets manually_entered,
