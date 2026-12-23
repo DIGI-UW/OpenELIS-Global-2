@@ -23,6 +23,6 @@ jobs:
       - uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
-          # The action checks only runtime dependencies unless told otherwise,
+          # List every scope: the action checks only runtime dependencies by default,
           # which would let vulnerable build and test tooling through.
-          fail-on-scopes: runtime, development
+          fail-on-scopes: runtime, development, unknown
