@@ -11,6 +11,7 @@ import org.openelisglobal.delivery.service.DeliveryOutboxService;
 import org.openelisglobal.delivery.service.DeliveryRequest;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.valueholder.AnalysisNotificationConfig;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.notification.valueholder.NotificationConfig;
@@ -62,6 +63,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     private DaemonContextExecutor daemonContextExecutor;
     @Autowired
     private DeliveryOutboxService deliveryOutboxService;
+    @Autowired
+    private ConfigurationProperties configurationProperties;
 
     @Value("${org.openelisglobal.ozeki.active:false}")
     private Boolean ozekiActive;
@@ -80,7 +83,7 @@ public class TestNotificationServiceImpl implements TestNotificationService {
 
     private NotificationPayloadTemplate createSystemDefaultNotificationPayloadTemplate(NotificationPayloadType type) {
         NotificationPayloadTemplate template = new NotificationPayloadTemplate();
-        DefaultPayloadTemplates.Default factory = DefaultPayloadTemplates.forType(type);
+        DefaultPayloadTemplates.Default factory = DefaultPayloadTemplates.forSite(type, configurationProperties);
         template.setMessageTemplate(factory.getMessage());
         template.setSubjectTemplate(factory.getSubject());
         template.setSysUserId(userContextHolder.getDaemonSysUserId());
@@ -221,7 +224,18 @@ public class TestNotificationServiceImpl implements TestNotificationService {
             ClientResultsViewBean resultsViewInfo, Person testPerson) {
         NotificationPayloadTemplate template = findTemplate(option);
         return new PatientResultsViewNotificationPayload(resultsViewInfo.getPassword(), "",
-                resultsViewInfo.getResult().getAnalysis().getTest().getName(), resultForDisplay, "", "", template);
+                resultsViewInfo.getResult().getAnalysis().getTest().getName(), resultForDisplay, "", "", labName(),
+                template);
+    }
+
+    /**
+     * The site name, or "The laboratory" in the site's language when no name is
+     * set, so the notice never opens with an empty name.
+     */
+    private String labName() {
+        String siteName = configurationProperties.getPropertyValue(Property.SiteName);
+        return GenericValidator.isBlankOrNull(siteName) ? MessageUtil.getMessage("notification.template.labName.unset",
+                DefaultPayloadTemplates.siteLocale(configurationProperties)) : siteName;
     }
 
     /**

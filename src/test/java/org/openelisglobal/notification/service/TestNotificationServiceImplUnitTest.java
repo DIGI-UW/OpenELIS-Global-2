@@ -14,6 +14,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.UserContextHolder;
 import org.openelisglobal.delivery.service.DeliveryOutboxService;
 import org.openelisglobal.delivery.service.DeliveryRequest;
@@ -58,6 +60,8 @@ public class TestNotificationServiceImplUnitTest {
     private DaemonContextExecutor daemonContextExecutor;
     @Mock
     private DeliveryOutboxService deliveryOutboxService;
+    @Mock
+    private ConfigurationProperties configurationProperties;
 
     @InjectMocks
     private TestNotificationServiceImpl service;
@@ -102,6 +106,7 @@ public class TestNotificationServiceImplUnitTest {
         when(clientResultsViewInfoService.save(any(ClientResultsViewBean.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         when(deliveryOutboxService.isChannelSetUp(NotificationChannel.EMAIL)).thenReturn(true);
+        when(configurationProperties.getPropertyValue(Property.SiteName)).thenReturn("Central Lab");
         when(deliveryOutboxService.isChannelSetUp(NotificationChannel.SMS)).thenReturn(true);
         when(notificationPayloadTemplateService
                 .getSystemDefaultPayloadTemplateForType(NotificationPayloadType.TEST_RESULT)).thenReturn(template);
