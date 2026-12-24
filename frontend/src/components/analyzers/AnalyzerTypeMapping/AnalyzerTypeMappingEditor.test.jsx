@@ -1254,6 +1254,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       mappingState: "UNRESOLVED",
       unresolvedReason: "NO_MATCH",
       enabled: true,
+      declared: true,
       testId: null,
       selectedTest: null,
       suggestedTest: null,
@@ -1267,14 +1268,33 @@ describe("AnalyzerTypeMappingEditor", () => {
       loinc: "92142-9",
       codings: [{ system: "http://loinc.org", code: "92142-9" }],
     };
+    const heldCodeNotInProfile = {
+      ...shippedWithoutCode,
+      sourceRowKey: "NOTINPROFILE",
+      rawCode: "NOTINPROFILE",
+      testNameHint: null,
+      declared: false,
+    };
     getAnalyzerMapping.mockImplementation((_id, callback) =>
-      callback({ ...mapping, tests: [shippedWithoutCode, coded] }),
+      callback({
+        ...mapping,
+        tests: [shippedWithoutCode, coded, heldCodeNotInProfile],
+      }),
     );
     renderEditor();
 
     const rows = await screen.findAllByTestId("analyzer-type-mapping-row");
     const mgit = rows.find((row) => within(row).queryByText("MGIT"));
     const flu = rows.find((row) => within(row).queryByText("FLU"));
+    const held = rows.find((row) => within(row).queryByText("NOTINPROFILE"));
+    expect(
+      within(held).getByText(
+        "Not mapped: no test in this lab's catalog carries its code.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(held).queryByText(/the profile gives it no standard code/),
+    ).not.toBeInTheDocument();
     expect(
       within(mgit).getByText(
         "Not mapped: the profile gives it no standard code. Choose the test in this lab that receives it.",

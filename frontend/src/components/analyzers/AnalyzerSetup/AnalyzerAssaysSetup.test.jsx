@@ -102,11 +102,22 @@ describe("AnalyzerAssaysSetup", () => {
       callback({
         ...mapping,
         tests: [
-          assay("MGIT", { unresolvedReason: "NO_MATCH", codings: [] }),
+          assay("MGIT", {
+            unresolvedReason: "NO_MATCH",
+            codings: [],
+            declared: true,
+          }),
           assay("FLU", {
             unresolvedReason: "NO_MATCH",
             enabled: false,
             codings: [{ system: "http://loinc.org", code: "92142-9" }],
+            declared: true,
+          }),
+          assay("NOTINPROFILE", {
+            unresolvedReason: "NO_MATCH",
+            enabled: false,
+            codings: [],
+            declared: false,
           }),
         ],
       }),
@@ -127,6 +138,12 @@ describe("AnalyzerAssaysSetup", () => {
     expect(
       within(row("FLU")).getByRole("checkbox", { name: /FLU/ }),
     ).not.toBeChecked();
+    expect(
+      within(row("NOTINPROFILE")).getByText("No test in this lab's catalog"),
+    ).toBeVisible();
+    expect(
+      within(row("NOTINPROFILE")).queryByText(/No standard code/),
+    ).not.toBeInTheDocument();
   });
 
   it("puts the assays the catalog matched ahead of the ones it did not", async () => {
