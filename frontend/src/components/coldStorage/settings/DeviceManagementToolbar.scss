@@ -1,0 +1,17 @@
+@use "@carbon/styles/scss/breakpoint";
+@use "@carbon/styles/scss/spacing";
+
+@include breakpoint.breakpoint-down(md) {
+  .cds--toolbar-content.device-management-toolbar {
+    flex-wrap: wrap;
+    align-items: center;
+    block-size: auto;
+    gap: spacing.$spacing-03;
+
+    > .cds--dropdown__wrapper,
+    > .cds--btn {
+      flex-grow: 1;
+      max-inline-size: none;
+    }
+  }
+}
