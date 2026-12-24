@@ -285,16 +285,25 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldReturnTrueForDifferentRecordWithMatchingActionScriptlet() {
+        // Preserves existing scriptlet OR-branch matching behavior without defining a
+        // new business requirement for scriptlet reuse. Base fields (test=2,
+        // testAnalyte=1/"Cholesterol", testResult=1, addedTest=1) match neither
+        // fixture row 1001 (test=1, addedTest=2) nor row 1002 (analyte="Potassium",
+        // testResult=2, non_dictionary_value="Trigger Value B"), so only the
+        // actionScriptlet branch can match row 1001.
         TestReflex testReflex = new TestReflex();
 
         testReflex.setId("9999");
-        testReflex.setTest(testService.get("1"));
+        testReflex.setTest(testService.get("2"));
         testReflex.setTestAnalyte(testAnalyteService.get("1"));
         testReflex.setTestResult(testResultService.get("1"));
-        testReflex.setAddedTest(testService.get("2"));
-        testReflex.setActionScriptlet(scriptletService.get("1"));
+        testReflex.setAddedTest(testService.get("1"));
         testReflex.setRelation(ReflexRuleOptions.NumericRelationOptions.EQUALS);
         testReflex.setNonDictionaryValue("Trigger Value A");
+
+        assertFalse(testReflexDAO.duplicateTestReflexExists(testReflex));
+
+        testReflex.setActionScriptlet(scriptletService.get("1"));
 
         assertTrue(testReflexDAO.duplicateTestReflexExists(testReflex));
     }
