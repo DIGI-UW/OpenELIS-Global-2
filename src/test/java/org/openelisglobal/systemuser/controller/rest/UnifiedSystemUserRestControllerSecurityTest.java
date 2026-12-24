@@ -34,6 +34,7 @@ import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.systemuser.validator.UnifiedSystemUserFormValidator;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.test.service.TestSectionService;
+import org.openelisglobal.userrole.service.LabUnitStaffService;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.openelisglobal.view.PageBuilderService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -231,6 +232,11 @@ public class UnifiedSystemUserRestControllerSecurityTest extends SecuritySliceMo
             adminRole.setName(Constants.ROLE_GLOBAL_ADMIN);
             when(mock.getRoleByName(any())).thenReturn(adminRole);
             return mock;
+        }
+
+        @Bean
+        LabUnitStaffService labUnitStaffService() {
+            return mock(LabUnitStaffService.class);
         }
 
         @Bean
