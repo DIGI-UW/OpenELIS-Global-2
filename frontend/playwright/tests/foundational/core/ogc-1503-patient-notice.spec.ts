@@ -15,8 +15,8 @@ import {
 } from "../../../helpers/timeouts";
 
 /**
- * OGC-1503: the message a patient gets once a result is validated says the
- * results are ready and names the laboratory. It never names the test or
+ * OGC-1503: the message a patient gets once an order's results are validated
+ * says the results are ready and names the laboratory. It never names the test or
  * carries the result, which anyone reading a shared phone or mailbox would
  * see. Test Notifications sends it by email, and Sent Messages shows the text
  * that went out.
@@ -77,20 +77,25 @@ test("the patient's ready notice names the laboratory, not the test or its resul
   const patient = await seedPatient(page, {
     email: `ogc1503.${run}@example.org`,
   });
-  const catalog = await (
+  const catalog = (await (
     await page.request.get(`${API}/rest/sample-type-tests?sampleType=${SERUM}`)
-  ).json();
+  ).json()) as { tests?: { id: string; resultType?: string }[] };
+  const numeric = (catalog.tests ?? []).find((t) => t.resultType === "N");
+  expect(numeric, "a numeric Serum test").toBeTruthy();
   const accession = await seedOrderForPatient(page, patient, {
     sampleTypeId: SERUM,
-    testIds: (catalog.tests ?? []).slice(0, 8).map((t: { id: string }) => t.id),
+    testIds: [numeric!.id],
   });
   const worklist = (await (
     await page.request.get(
       `${API}/rest/LogbookResults?labNumber=${encodeURIComponent(accession)}`,
     )
   ).json()) as { testResult: WorklistRow[] };
-  const row = worklist.testResult.find((r) => r.resultType === "N");
-  expect(row, "a numeric Serum test on the order").toBeTruthy();
+  const row = worklist.testResult.find((r) => r.testId === numeric!.id);
+  expect(
+    row,
+    "the order's one test, so its release completes the order",
+  ).toBeTruthy();
   const testId = row!.testId!;
   const testName = row!.testName!;
   const value = "7.3";

@@ -37,9 +37,11 @@ import org.openelisglobal.notification.valueholder.NotificationLog.Product;
 import org.openelisglobal.notification.valueholder.NotificationLogAttempt;
 import org.openelisglobal.notification.valueholder.NotificationLogChannel;
 import org.openelisglobal.notification.valueholder.NotificationLogChannel.ChannelStatus;
+import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,6 +68,9 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
     private SystemUserService systemUserService;
     @Autowired
     private List<DeliverySender> senderBeans;
+    @Lazy
+    @Autowired
+    private RecipientAddressService recipientAddressService;
 
     /** The application's clock, for the times this service stamps on its rows. */
     private Clock clock = Clock.systemDefaultZone();
@@ -153,9 +158,34 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         for (NotificationLogChannel channel : source.getChannels()) {
             if (!anyFailed || channel.getStatus() != ChannelStatus.SUCCESS) {
                 request.addChannel(channel.getChannel());
+                addressSkippedChannel(source, request, channel.getChannel());
             }
         }
         return enqueue(request);
+    }
+
+    /**
+     * A channel the message had no address for goes to the address the patient or
+     * provider has on file now. With still none, the resend is refused with the
+     * reason rather than written as another Skipped row.
+     */
+    private void addressSkippedChannel(NotificationLog source, DeliveryRequest request, NotificationChannel channel) {
+        if (!GenericValidator
+                .isBlankOrNull(addressFor(request.getRecipientEmail(), request.getRecipientPhone(), channel))) {
+            return;
+        }
+        String current = recipientAddressService.currentAddress(source.getReferenceAccession(),
+                source.getRecipientType(), channel);
+        if (GenericValidator.isBlankOrNull(current)) {
+            throw new IllegalArgumentException(GenericValidator.isBlankOrNull(source.getRecipientDisplayName())
+                    ? MessageUtil.getMessage("delivery.resend.noAddress.unnamed")
+                    : MessageUtil.getMessage("delivery.resend.noAddress", source.getRecipientDisplayName()));
+        }
+        if (channel == NotificationChannel.EMAIL) {
+            request.setRecipientEmail(current);
+        } else {
+            request.setRecipientPhone(current);
+        }
     }
 
     private NotificationLog rowFor(DeliveryRequest request) {
@@ -362,6 +392,19 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
     @Transactional(readOnly = true)
     public boolean isChannelSetUp(NotificationChannel channel) {
         return channelReady(senders(), channel);
+    }
+
+    @Override
+    @Transactional
+    public void lockReference(String referenceAccession) {
+        queueDAO.lockReference(referenceAccession);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasQueued(Product product, String eventCode, String referenceAccession,
+            NotificationRecipientType recipientType, NotificationChannel channel) {
+        return queueDAO.exists(product, eventCode, referenceAccession, recipientType, channel);
     }
 
     static OverallStatus overall(Set<NotificationLogChannel> rows) {
