@@ -148,15 +148,15 @@ public class SecurityConfig {
      * factor, treating wildcard or missing {@code Accept} headers as non-HTML.
      */
     public static boolean prefersHtml(HttpServletRequest request) {
-        List<MediaType> acceptedTypes;
         try {
-            acceptedTypes = HEADER_NEGOTIATION_STRATEGY.resolveMediaTypes(new ServletWebRequest(request));
-        } catch (HttpMediaTypeNotAcceptableException e) {
+            List<MediaType> acceptedTypes = HEADER_NEGOTIATION_STRATEGY
+                    .resolveMediaTypes(new ServletWebRequest(request));
+            double htmlQuality = effectiveQuality(acceptedTypes, MediaType.TEXT_HTML);
+            double jsonQuality = effectiveQuality(acceptedTypes, MediaType.APPLICATION_JSON);
+            return htmlQuality > 0.0 && htmlQuality > jsonQuality;
+        } catch (HttpMediaTypeNotAcceptableException | IllegalArgumentException e) {
             return false;
         }
-        double htmlQuality = effectiveQuality(acceptedTypes, MediaType.TEXT_HTML);
-        double jsonQuality = effectiveQuality(acceptedTypes, MediaType.APPLICATION_JSON);
-        return htmlQuality > 0.0 && htmlQuality > jsonQuality;
     }
 
     private static double effectiveQuality(List<MediaType> acceptedTypes, MediaType target) {

@@ -69,6 +69,10 @@ public class ContentNegotiationAuthResponseTest extends SecuritySliceMockMvcTest
         malformed.addHeader("Accept", "not-a-valid-media-type");
         assertFalse(SecurityConfig.prefersHtml(malformed));
 
+        MockHttpServletRequest uppercaseInvalidQ = new MockHttpServletRequest();
+        uppercaseInvalidQ.addHeader("Accept", "text/html;Q=abc");
+        assertFalse(SecurityConfig.prefersHtml(uppercaseInvalidQ));
+
         MockHttpServletRequest jsonPreferred = new MockHttpServletRequest();
         jsonPreferred.addHeader("Accept", "application/json;q=1,text/html;q=0.5");
         assertFalse(SecurityConfig.prefersHtml(jsonPreferred));
@@ -116,6 +120,11 @@ public class ContentNegotiationAuthResponseTest extends SecuritySliceMockMvcTest
                 .andExpect(jsonPath("$.status").value(403));
 
         mockMvc.perform(get("/non-rest/admin").with(user("tech").roles("RESULTS")).header("Accept", "text/html;q=0"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(get("/non-rest/admin").with(user("tech").roles("RESULTS")).header("Accept", "text/html;Q=abc"))
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.status").value(403));
