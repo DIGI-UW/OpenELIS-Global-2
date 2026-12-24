@@ -19,7 +19,8 @@ import {
  * laboratory-wide notice get one "results ready" message each per order, once
  * every test on the order is released, however many of its tests asked for it.
  * A patient with no email on file gets a Skipped row in Sent Messages that says
- * why.
+ * why. An order whose last open test is canceled in Modify Order gets its
+ * notice too.
  */
 
 const API = "/api/OpenELIS-Global";
@@ -167,6 +168,70 @@ async function enterResults(page: Page, accession: string, value: string) {
   }
 }
 
+/** Enters a value for the order's first test only, and returns the worklist. */
+async function enterFirstResult(page: Page, accession: string, value: string) {
+  const rows = await worklist(page, accession);
+  await page.goto(`/Results?accessionNumber=${encodeURIComponent(accession)}`, {
+    waitUntil: "domcontentloaded",
+    timeout: NAV_TIMEOUT,
+  });
+  const field = page.getByRole("textbox", {
+    name: `Result for ${rows[0].testName}`,
+    exact: true,
+  });
+  await expect(field).toBeVisible({ timeout: NAV_TIMEOUT });
+  await field.fill(value);
+  const entered = page.waitForResponse(
+    (r) =>
+      r
+        .url()
+        .includes(
+          `/rest/results-entry/analysis/${rows[0].analysisId}/result`,
+        ) && r.request().method() === "POST",
+    { timeout: LONG_TIMEOUT },
+  );
+  await page
+    .getByRole("row")
+    .filter({ has: field })
+    .first()
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
+  expect((await entered).status()).toBeLessThan(300);
+  return rows;
+}
+
+/** Ticks "Cancel Test" for one test in Modify Order and submits the order. */
+async function cancelInModifyOrder(
+  page: Page,
+  accession: string,
+  testName: string,
+) {
+  await page.goto("/SampleEdit", {
+    waitUntil: "domcontentloaded",
+    timeout: NAV_TIMEOUT,
+  });
+  const labNumber = page.getByRole("textbox", { name: /^Enter Lab Number/ });
+  await expect(labNumber).toBeVisible({ timeout: NAV_TIMEOUT });
+  await labNumber.fill(accession);
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  const row = page
+    .getByRole("table", { name: "Current Tests" })
+    .getByRole("row")
+    .filter({ hasText: testName });
+  await expect(row).toHaveCount(1, { timeout: NAV_TIMEOUT });
+  await row.locator("label.cds--checkbox-label").last().click();
+  await expect(row.getByRole("checkbox").last()).toBeChecked();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/rest/SampleEdit") && r.request().method() === "POST",
+    { timeout: LONG_TIMEOUT },
+  );
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  expect((await saved).status()).toBe(200);
+}
+
 async function noticesFor(
   page: Page,
   accession: string,
@@ -224,6 +289,10 @@ test("an order gets one ready notice, after its last test is released", async ({
   const noEmailOrder = await seedOrderForPatient(page, unreachable, {
     sampleTypeId: SERUM,
     testIds: [chosen[0]],
+  });
+  const cancelOrder = await seedOrderForPatient(page, patient, {
+    sampleTypeId: SERUM,
+    testIds: chosen,
   });
 
   try {
@@ -292,6 +361,28 @@ test("an order gets one ready notice, after its last test is released", async ({
       expect(
         await noticesFor(page, accession, "ORDERING_PROVIDER"),
       ).toHaveLength(1);
+    });
+
+    await test.step("an order whose last open test is canceled in Modify Order gets its notice", async () => {
+      const rows = await enterFirstResult(page, cancelOrder, "4.6");
+      await openValidationQueue(page, cancelOrder);
+      await validateAndReleaseFirst(page);
+      expect(
+        await noticesFor(page, cancelOrder),
+        "the second test is still open",
+      ).toHaveLength(0);
+
+      await cancelInModifyOrder(
+        page,
+        cancelOrder,
+        (rows[1].testName ?? "").replace(/\s*\([^)]*\)$/, ""),
+      );
+
+      await expect
+        .poll(async () => (await noticesFor(page, cancelOrder)).length, {
+          timeout: LONG_TIMEOUT,
+        })
+        .toBe(1);
     });
   } finally {
     for (const testId of chosen) {

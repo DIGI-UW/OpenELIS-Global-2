@@ -21,6 +21,8 @@ import org.junit.Test;
 import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.delivery.dto.DeliveryChannelDTO;
@@ -64,6 +66,8 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
     private NotificationPayloadTemplateService payloadTemplateService;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private IStatusService statusService;
 
     private TestNotificationServiceImpl service;
     private Map<String, Object> storedTemplate;
@@ -420,5 +424,65 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         List<Map<String, Object>> rows = providerRows();
         assertEquals("Urea still waits, but a test's own message does not", 1, rows.size());
         assertEquals(NotificationPayloadType.TEST_RESULT.name(), rows.get(0).get("event_code"));
+    }
+
+    private void moveUreaTo(AnalysisStatus status) {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = ? WHERE id = 9302",
+                Integer.valueOf(statusService.getStatusID(status)));
+    }
+
+    @Test
+    public void anOrderWhoseLastOpenTestIsCanceledGetsItsReadyNotice() {
+        setUpEmail();
+        release(GLUCOSE);
+        assertEquals(0, noticeRows());
+
+        moveUreaTo(AnalysisStatus.Canceled);
+        service.notifyOrdersSettled(List.of("9302"));
+
+        Map<String, Object> row = onlyNotice();
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, row.get("event_code"));
+        assertEquals(PATIENT_EMAIL, row.get("recipient_email"));
+    }
+
+    @Test
+    public void anOrderWhoseLastOpenTestIsRejectedGetsItsReadyNotice() {
+        setUpEmail();
+        release(GLUCOSE);
+
+        moveUreaTo(AnalysisStatus.SampleRejected);
+        service.notifyOrdersSettled(List.of("9302"));
+
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, onlyNotice().get("event_code"));
+    }
+
+    @Test
+    public void anOrderCompletedByAReleaseOutsideResultValidationGetsItsReadyNotice() {
+        setUpEmail();
+
+        validateUrea();
+        service.notifyOrdersSettled(List.of("9302"));
+
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, onlyNotice().get("event_code"));
+    }
+
+    @Test
+    public void settlingATestWhileAnotherIsStillOpenQueuesNothing() {
+        setUpEmail();
+
+        service.notifyOrdersSettled(List.of(GLUCOSE));
+
+        assertEquals("Urea still awaits validation", 0, noticeRows());
+    }
+
+    @Test
+    public void aReleaseAndACancelThatBothSeeTheOrderCompleteQueueOneNotice() {
+        setUpEmail();
+        moveUreaTo(AnalysisStatus.Canceled);
+
+        release(GLUCOSE);
+        service.notifyOrdersSettled(List.of("9302", GLUCOSE));
+
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, onlyNotice().get("event_code"));
     }
 }

@@ -1,0 +1,136 @@
+package org.openelisglobal.notification.service;
+
+import static org.junit.Assert.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import java.sql.Timestamp;
+import java.util.List;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.mockito.Mockito;
+import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.sample.service.SampleItemRejectionService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * The ready notice hears about every save that settles a test, whichever
+ * workflow made it. Order V1RPT0000009301 holds Glucose (9301, released), Urea
+ * (9302, awaiting validation, alone on tube 9302), Potassium (9303, sample
+ * rejected) and Creatinine (9305, released). The context holds a mocked
+ * {@link TestNotificationService}, so these tests see what the listener hands
+ * over, and TestNotificationServiceImplTest covers what the order check does
+ * with it.
+ */
+public class AnalysisSettledListenerTest extends BaseWebContextSensitiveTest {
+
+    private static final String ADMIN = "1";
+    private static final String GLUCOSE = "9301";
+    private static final String UREA = "9302";
+
+    @Autowired
+    private TestNotificationService testNotificationService;
+    @Autowired
+    private AnalysisService analysisService;
+    @Autowired
+    private SampleItemRejectionService sampleItemRejectionService;
+    @Autowired
+    private IStatusService statusService;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Before
+    public void loadOrder() throws Exception {
+        executeDataSetWithStateManagement("testdata/patient-report-v1.xml");
+        Mockito.reset(testNotificationService);
+    }
+
+    @After
+    public void cleanUp() {
+        Mockito.reset(testNotificationService);
+        jdbcTemplate.update("DELETE FROM clinlims.note WHERE subject = 'Sample rejection' AND reference_id = 9302");
+    }
+
+    private void moveTo(AnalysisStatus status, String... analysisIds) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            for (String analysisId : analysisIds) {
+                Analysis analysis = analysisService.get(analysisId);
+                analysis.setStatusId(statusService.getStatusID(status));
+                analysis.setSysUserId(ADMIN);
+                analysisService.update(analysis);
+            }
+        });
+    }
+
+    @Test
+    public void aCommittedCancelHandsTheTestOver() {
+        moveTo(AnalysisStatus.Canceled, UREA);
+
+        verify(testNotificationService).notifyOrdersSettled(List.of(UREA));
+    }
+
+    @Test
+    public void aRejectedSpecimenHandsItsOpenTestOver() {
+        sampleItemRejectionService.reject("9302", "Specimen lost", ADMIN);
+
+        verify(testNotificationService).notifyOrdersSettled(List.of(UREA));
+    }
+
+    @Test
+    public void aReleaseOutsideResultValidationHandsTheTestOver() {
+        moveTo(AnalysisStatus.Finalized, UREA);
+
+        verify(testNotificationService).notifyOrdersSettled(List.of(UREA));
+    }
+
+    @Test
+    public void oneSaveThatSettlesTwoTestsHandsThemOverInOneCall() {
+        moveTo(AnalysisStatus.Canceled, GLUCOSE, UREA);
+
+        verify(testNotificationService, times(1)).notifyOrdersSettled(List.of(GLUCOSE, UREA));
+    }
+
+    @Test
+    public void aSaveThatRollsBackHandsNothingOver() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            Analysis urea = analysisService.get(UREA);
+            urea.setStatusId(statusService.getStatusID(AnalysisStatus.Canceled));
+            urea.setSysUserId(ADMIN);
+            analysisService.update(urea);
+            tx.setRollbackOnly();
+        });
+
+        verify(testNotificationService, never()).notifyOrdersSettled(any());
+    }
+
+    @Test
+    public void aTestStillInProgressIsNotHandedOver() {
+        moveTo(AnalysisStatus.TechnicalAcceptance, UREA);
+
+        verify(testNotificationService, never()).notifyOrdersSettled(any());
+    }
+
+    @Test
+    public void aSaveThatLeavesAReleasedTestReleasedIsNotHandedOver() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            Analysis glucose = analysisService.get(GLUCOSE);
+            glucose.setStatusId(statusService.getStatusID(AnalysisStatus.Finalized));
+            glucose.setStartedDate(Timestamp.valueOf("2026-10-02 08:30:00"));
+            glucose.setSysUserId(ADMIN);
+            analysisService.update(glucose);
+        });
+
+        assertEquals("the save was written", Timestamp.valueOf("2026-10-02 08:30:00"), jdbcTemplate
+                .queryForObject("SELECT started_date FROM clinlims.analysis WHERE id = 9301", Timestamp.class));
+        verify(testNotificationService, never()).notifyOrdersSettled(any());
+    }
+}

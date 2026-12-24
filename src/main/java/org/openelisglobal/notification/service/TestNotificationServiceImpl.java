@@ -2,7 +2,9 @@ package org.openelisglobal.notification.service;
 
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -159,6 +161,47 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                 LogEvent.logError(e);
             }
         }
+    }
+
+    /**
+     * Runs on its own thread, after the save committed, with the same order check
+     * as a release: the lock and the check for an earlier notice keep it to one
+     * notice per order when a release and this both see the order complete.
+     */
+    @Override
+    @Async
+    public void notifyOrdersSettled(Collection<String> analysisIds) {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Set<String> sampleIds;
+        try {
+            sampleIds = tx.execute(status -> sampleIdsOf(analysisIds));
+        } catch (RuntimeException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "notifyOrdersSettled",
+                    "could not find the orders of analyses " + analysisIds);
+            LogEvent.logError(e);
+            return;
+        }
+        for (String sampleId : sampleIds) {
+            try {
+                tx.executeWithoutResult(status -> notifyIfOrderReady(sampleId));
+            } catch (RuntimeException e) {
+                LogEvent.logError(this.getClass().getSimpleName(), "notifyOrdersSettled",
+                        "could not queue the ready notice of sample " + sampleId);
+                LogEvent.logError(e);
+            }
+        }
+    }
+
+    private Set<String> sampleIdsOf(Collection<String> analysisIds) {
+        Set<String> sampleIds = new LinkedHashSet<>();
+        for (String analysisId : analysisIds) {
+            Analysis analysis = analysisService.get(analysisId);
+            if (analysis != null && analysis.getSampleItem() != null && analysis.getSampleItem().getSample() != null) {
+                sampleIds.add(analysis.getSampleItem().getSample().getId());
+            }
+        }
+        return sampleIds;
     }
 
     /**
