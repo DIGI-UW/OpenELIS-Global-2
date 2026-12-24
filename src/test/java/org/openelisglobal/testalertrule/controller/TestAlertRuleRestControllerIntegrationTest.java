@@ -39,10 +39,11 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * OGC-949 / OGC-763 — per-test alert rule REST endpoints, round-tripped against
  * a real DB. Covers create + list, the 400 validation guards, the 404 guards,
- * update, delete — AND the full HTTP/JSON layer via MockMvc: the original
- * direct-invocation tests bypassed Jackson entirely, which is how the
- * un-PUT-able GET representation (raw entity leaking id/testId/lastupdated
- * against a strict-whitelist request DTO) shipped unnoticed.
+ * update, turn off (rules are never deleted) — AND the full HTTP/JSON layer via
+ * MockMvc: the original direct-invocation tests bypassed Jackson entirely,
+ * which is how the un-PUT-able GET representation (raw entity leaking
+ * id/testId/lastupdated against a strict-whitelist request DTO) shipped
+ * unnoticed.
  *
  * <p>
  * Contract under test: GET returns a plain DTO (id, testId + the 13 editable
@@ -237,13 +238,6 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
     }
 
-    @Test
-    public void delete_removesRule() {
-        AlertRuleDto created = controller.create(testId(), req("R1", "ALL", null), authedRequest()).getBody();
-        assertEquals(204, controller.delete(testId(), created.id, null, authedRequest()).getStatusCode().value());
-        assertTrue(controller.list(testId()).isEmpty());
-    }
-
     // ---------- HTTP/JSON layer (MockMvc — exercises Jackson binding) ----------
 
     @Test
@@ -415,16 +409,27 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
                 .andExpect(status().isBadRequest());
     }
 
-    /** DELETE over HTTP removes the rule. */
+    /**
+     * OGC-1506 FR-E9: alert rules are turned off, never deleted. A DELETE is not a
+     * method this resource offers, and the rule stays on, unchanged.
+     */
     @Test
-    public void http_delete_removesRule() throws Exception {
+    public void http_aRuleCannotBeDeleted_andStaysOn() throws Exception {
         mockMvc.perform(post(alertsPath()).contentType(MediaType.APPLICATION_JSON)
-                .content(jsonRule("Doomed", "ALL").toString()).session(session)).andExpect(status().isCreated());
-        MvcResult listResult = mockMvc.perform(get(alertsPath()).session(session)).andReturn();
-        String id = json.readTree(listResult.getResponse().getContentAsString()).get(0).get("id").asText();
+                .content(jsonRule("Kept", "ALL").toString()).session(session)).andExpect(status().isCreated());
+        JsonNode rule = json.readTree(
+                mockMvc.perform(get(alertsPath()).session(session)).andReturn().getResponse().getContentAsString())
+                .get(0);
+        String path = alertsPath() + "/" + rule.get("id").asText();
 
-        mockMvc.perform(delete(alertsPath() + "/" + id).session(session)).andExpect(status().isNoContent());
-        mockMvc.perform(get(alertsPath()).session(session)).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(delete(path).session(session)).andExpect(status().isMethodNotAllowed());
+        mockMvc.perform(delete(path).param("version", rule.get("version").asText()).session(session))
+                .andExpect(status().isMethodNotAllowed());
+
+        mockMvc.perform(get(alertsPath()).session(session)).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("Kept")).andExpect(jsonPath("$[0].enabled").value(true));
+        assertEquals(Integer.valueOf(1), jdbc.queryForObject(
+                "SELECT COUNT(*) FROM clinlims.test_alert_rule WHERE id = ?", Integer.class, rule.get("id").asText()));
     }
 
     /**
@@ -453,32 +458,39 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
     }
 
     /**
-     * OGC-1463 review: a delete from a page loaded before another admin edited the
-     * rule is refused as stale and the rule stays; one with the current version
-     * deletes.
+     * OGC-1506 FR-E9: "Turn off rule" from a page loaded before another admin
+     * edited the rule is refused as stale and the rule stays on; with the current
+     * version it turns off and is still listed, so "Show inactive rules" can show
+     * it and turn it back on.
      */
     @Test
-    public void http_aDeleteFromAnOldPageIsRefusedAsStale() throws Exception {
+    public void http_aTurnOffFromAnOldPageIsRefusedAsStale_andATurnedOffRuleIsStillListed() throws Exception {
         mockMvc.perform(post(alertsPath()).contentType(MediaType.APPLICATION_JSON)
-                .content(jsonRule("Delete Race", "ALL").toString()).session(session)).andExpect(status().isCreated());
+                .content(jsonRule("Turn Off Race", "ALL").toString()).session(session)).andExpect(status().isCreated());
         ObjectNode pageA = (ObjectNode) json.readTree(
                 mockMvc.perform(get(alertsPath()).session(session)).andReturn().getResponse().getContentAsString())
                 .get(0);
         String path = alertsPath() + "/" + pageA.get("id").asText();
         ObjectNode pageB = pageA.deepCopy();
-        pageB.put("name", "Delete Race edited");
+        pageB.put("name", "Turn Off Race edited");
         String current = json.readTree(mockMvc
                 .perform(put(path).contentType(MediaType.APPLICATION_JSON).content(pageB.toString()).session(session))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("version").asText();
 
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path)
-                .param("version", pageA.get("version").asText()).session(session)).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.conflict").value("stale"));
-        mockMvc.perform(get(alertsPath()).session(session))
-                .andExpect(jsonPath("$[0].name").value("Delete Race edited"));
+        ObjectNode staleOff = pageA.deepCopy();
+        staleOff.put("enabled", false);
+        mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(staleOff.toString()).session(session))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.conflict").value("stale"));
+        mockMvc.perform(get(alertsPath()).session(session)).andExpect(jsonPath("$[0].enabled").value(true))
+                .andExpect(jsonPath("$[0].name").value("Turn Off Race edited"));
 
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path)
-                .param("version", current).session(session)).andExpect(status().isNoContent());
-        assertTrue(controller.list(testId()).isEmpty());
+        ObjectNode off = pageB.deepCopy();
+        off.put("enabled", false);
+        off.put("version", current);
+        mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(off.toString()).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
+        mockMvc.perform(get(alertsPath()).session(session)).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("Turn Off Race edited"))
+                .andExpect(jsonPath("$[0].enabled").value(false));
     }
 }

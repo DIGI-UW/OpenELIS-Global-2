@@ -21,20 +21,20 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * OGC-949 / OGC-763 — CRUD endpoints for per-test alert rules, consumed by the
- * v2 Alerts section (OGC-994..997).
+ * OGC-949 / OGC-763 — create, list and update endpoints for per-test alert
+ * rules, consumed by the v2 Alerts section (OGC-994..997). A rule is turned off
+ * with an update that sets {@code enabled} to false and is never deleted
+ * (OGC-1506 FR-E9), so this resource offers no DELETE.
  *
  * <p>
  * Authoring only: the rule's trigger, channels, recipients and
@@ -223,23 +223,6 @@ public class TestAlertRuleRestController extends BaseRestController {
         rule.setSysUserId(ControllerUtills.getSysUserId(request));
         alertRuleService.update(rule);
         return ResponseEntity.ok(AlertRuleDto.of(requireRule(testId, ruleId)));
-    }
-
-    /**
-     * Deletes a rule. A delete sent with the version the page loaded is refused as
-     * stale when another admin changed the rule since (OGC-1463); one sent without
-     * a version still deletes.
-     */
-    @DeleteMapping(value = "/{ruleId}")
-    public ResponseEntity<Object> delete(@PathVariable String testId, @PathVariable String ruleId,
-            @RequestParam(required = false) String version, HttpServletRequest request) {
-        TestAlertRule rule = requireRule(testId, ruleId);
-        if (StaleSaveGuard.isStale(version, rule.getLastupdated())) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(staleBody(rule));
-        }
-        rule.setSysUserId(ControllerUtills.getSysUserId(request));
-        alertRuleService.delete(rule);
-        return ResponseEntity.noContent().build();
     }
 
     private static Map<String, Object> staleBody(TestAlertRule rule) {

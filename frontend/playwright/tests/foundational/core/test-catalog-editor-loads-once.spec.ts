@@ -129,7 +129,16 @@ test.describe("Test catalog editor, Alerts and Test Activation", () => {
         waitUntil: "domcontentloaded",
       });
       const row = page.getByTestId(`alert-row-${ruleId}`);
-      await expect(row).toContainText(rule.name, { timeout: NAV_TIMEOUT });
+      const showInactive = page.getByRole("switch", {
+        name: "Show inactive rules",
+      });
+      await expect(showInactive).toBeVisible({ timeout: NAV_TIMEOUT });
+      await expect(
+        row,
+        "a rule that is off waits for Show inactive",
+      ).toHaveCount(0);
+      await page.locator("#alerts-show-inactive_label").click();
+      await expect(row).toContainText(rule.name, { timeout: UI_TIMEOUT });
       const enabled = row.getByRole("switch", { name: "Enabled" });
       await expect(enabled).toHaveAttribute("aria-checked", "false");
       await expect(row).not.toContainText("Enabled");
@@ -154,8 +163,9 @@ test.describe("Test catalog editor, Alerts and Test Activation", () => {
       expect(ruleLoads, "the section loads its rules once").toHaveLength(1);
       expect(warnings).toEqual([]);
     } finally {
-      await page.request.delete(`${TC}/${testId}/alerts/${ruleId}`, {
+      await page.request.put(`${TC}/${testId}/alerts/${ruleId}`, {
         headers,
+        data: { ...rule, enabled: false },
       });
       await retire(page, headers, testId);
     }

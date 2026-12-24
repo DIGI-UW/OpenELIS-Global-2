@@ -3,7 +3,6 @@ import {
   Stack,
   Button,
   Toggle,
-  Modal,
   DataTable,
   Table,
   TableHead,
@@ -16,12 +15,11 @@ import {
   Tag,
   InlineNotification,
 } from "@carbon/react";
-import { Add, Edit, TrashCan } from "@carbon/icons-react";
+import { Add, Edit } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
 import {
   getFromOpenElisServer,
   putToOpenElisServerFullResponse,
-  deleteFromOpenElisServer,
 } from "../../../utils/Utils";
 import AlertRuleModal from "./AlertRuleModal";
 import StaleSaveNotice, {
@@ -33,7 +31,9 @@ import StaleSaveNotice, {
  *
  * Lists the rules (GET /rest/test-catalog/{testId}/alerts) with trigger,
  * channels, acknowledgment flag and an inline enable/disable toggle; add/edit
- * via {@link AlertRuleModal} (OGC-995/996/997); delete with confirmation.
+ * via {@link AlertRuleModal} (OGC-995/996/997). OGC-1506 FR-E9: rules are
+ * turned off, never deleted; a rule that is off stays hidden until
+ * "Show inactive rules" is on.
  */
 const AlertsSection = ({ testId }) => {
   const intl = useIntl();
@@ -46,7 +46,7 @@ const AlertsSection = ({ testId }) => {
   const [sampleTypes, setSampleTypes] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [showInactive, setShowInactive] = useState(false);
   const [notification, setNotification] = useState(null);
   const [stale, setStale] = useState(false);
 
@@ -151,6 +151,17 @@ const AlertsSection = ({ testId }) => {
                 : r,
             ),
           );
+          setNotification(
+            checked
+              ? null
+              : {
+                  kind: "success",
+                  text: intl.formatMessage(
+                    { id: "label.testCatalog.alerts.turnedOff" },
+                    { name: rule.name },
+                  ),
+                },
+          );
         } else if (isStaleConflict(status, body)) {
           setStale(true);
         } else {
@@ -161,40 +172,6 @@ const AlertsSection = ({ testId }) => {
             }),
           });
           load();
-        }
-      },
-    );
-  };
-
-  const confirmDelete = () => {
-    const target = deleteTarget;
-    setDeleteTarget(null);
-    if (!target) {
-      return;
-    }
-    const version = target.version
-      ? `?version=${encodeURIComponent(target.version)}`
-      : "";
-    deleteFromOpenElisServer(
-      `/rest/test-catalog/${testId}/alerts/${target.id}${version}`,
-      (status) => {
-        if (status === 409) {
-          setStale(true);
-        } else if (status >= 200 && status < 300) {
-          setNotification({
-            kind: "success",
-            text: intl.formatMessage({
-              id: "label.testCatalog.alerts.deleted",
-            }),
-          });
-          load();
-        } else {
-          setNotification({
-            kind: "error",
-            text: intl.formatMessage({
-              id: "label.testCatalog.alerts.deleteError",
-            }),
-          });
         }
       },
     );
@@ -239,7 +216,9 @@ const AlertsSection = ({ testId }) => {
     },
   ];
 
-  const rows = rules.map((r) => ({
+  const shownRules = showInactive ? rules : rules.filter((r) => r.enabled);
+
+  const rows = shownRules.map((r) => ({
     id: r.id,
     name: r.name,
     trigger: r.triggerType,
@@ -295,7 +274,30 @@ const AlertsSection = ({ testId }) => {
         />
       )}
 
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "flex-end",
+          alignItems: "center",
+          gap: "1rem",
+        }}
+      >
+        <Toggle
+          id="alerts-show-inactive"
+          size="sm"
+          labelText={intl.formatMessage({
+            id: "label.testCatalog.alerts.showInactive",
+          })}
+          hideLabel
+          labelA={intl.formatMessage({
+            id: "label.testCatalog.alerts.showInactive",
+          })}
+          labelB={intl.formatMessage({
+            id: "label.testCatalog.alerts.showInactive",
+          })}
+          toggled={showInactive}
+          onToggle={setShowInactive}
+        />
         <Button
           kind="ghost"
           size="sm"
@@ -310,12 +312,17 @@ const AlertsSection = ({ testId }) => {
         </Button>
       </div>
 
-      {rules.length === 0 ? (
+      {shownRules.length === 0 ? (
         <InlineNotification
           kind="info"
           lowContrast
           hideCloseButton
-          title={intl.formatMessage({ id: "label.testCatalog.alerts.empty" })}
+          title={intl.formatMessage({
+            id:
+              rules.length === 0
+                ? "label.testCatalog.alerts.empty"
+                : "label.testCatalog.alerts.allInactive",
+          })}
         />
       ) : (
         <DataTable rows={rows} headers={headers} isSortable>
@@ -392,31 +399,42 @@ const AlertsSection = ({ testId }) => {
                           />
                         </TableCell>
                         <TableCell>
-                          <Button
-                            kind="ghost"
-                            size="sm"
-                            hasIconOnly
-                            renderIcon={Edit}
-                            iconDescription={intl.formatMessage({
-                              id: "label.testCatalog.alerts.edit.action",
-                            })}
-                            onClick={() => {
-                              setEditing(rule);
-                              setModalOpen(true);
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              whiteSpace: "nowrap",
                             }}
-                            data-testid={`edit-alert-${row.id}`}
-                          />
-                          <Button
-                            kind="ghost"
-                            size="sm"
-                            hasIconOnly
-                            renderIcon={TrashCan}
-                            iconDescription={intl.formatMessage({
-                              id: "label.testCatalog.alerts.delete.action",
-                            })}
-                            onClick={() => setDeleteTarget(rule)}
-                            data-testid={`delete-alert-${row.id}`}
-                          />
+                          >
+                            <Button
+                              kind="ghost"
+                              size="sm"
+                              hasIconOnly
+                              renderIcon={Edit}
+                              iconDescription={intl.formatMessage({
+                                id: "label.testCatalog.alerts.edit.action",
+                              })}
+                              onClick={() => {
+                                setEditing(rule);
+                                setModalOpen(true);
+                              }}
+                              data-testid={`edit-alert-${row.id}`}
+                            />
+                            <Button
+                              kind="ghost"
+                              size="sm"
+                              onClick={() => toggleEnabled(rule, !rule.enabled)}
+                              data-testid={`${
+                                rule.enabled ? "turn-off" : "turn-on"
+                              }-alert-${row.id}`}
+                            >
+                              {intl.formatMessage({
+                                id: rule.enabled
+                                  ? "label.testCatalog.alerts.turnOff"
+                                  : "label.testCatalog.alerts.turnOn",
+                              })}
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -441,26 +459,6 @@ const AlertsSection = ({ testId }) => {
           load();
         }}
       />
-
-      <Modal
-        open={!!deleteTarget}
-        danger
-        modalHeading={intl.formatMessage({
-          id: "label.testCatalog.alerts.delete.title",
-        })}
-        primaryButtonText={intl.formatMessage({
-          id: "label.testCatalog.alerts.delete.confirm",
-        })}
-        secondaryButtonText={intl.formatMessage({ id: "button.cancel" })}
-        onRequestClose={() => setDeleteTarget(null)}
-        onRequestSubmit={confirmDelete}
-      >
-        {deleteTarget &&
-          intl.formatMessage(
-            { id: "label.testCatalog.alerts.delete.body" },
-            { name: deleteTarget.name },
-          )}
-      </Modal>
     </Stack>
   );
 };
