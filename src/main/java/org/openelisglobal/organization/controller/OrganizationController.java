@@ -342,7 +342,7 @@ public class OrganizationController extends BaseController {
                 result.reject("errors.OptimisticLockException");
             } else {
                 // bugzilla 1482
-                if (e.getCause() instanceof LIMSDuplicateRecordException) {
+                if (e instanceof LIMSDuplicateRecordException || e.getCause() instanceof LIMSDuplicateRecordException) {
                     String messageKey = "organization.organization";
                     String msg = MessageUtil.getMessage(messageKey);
                     result.reject("errors.DuplicateRecord.activeonly", new String[] { msg },
