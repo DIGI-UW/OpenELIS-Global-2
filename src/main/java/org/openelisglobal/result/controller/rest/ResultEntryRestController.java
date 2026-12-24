@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
+import org.hibernate.ObjectNotFoundException;
 import org.hibernate.StaleStateException;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.service.AnalysisServiceImpl;
@@ -343,7 +344,12 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
         }
 
-        Analysis analysis = analysisService.get(analysisId);
+        Analysis analysis;
+        try {
+            analysis = analysisService.get(analysisId);
+        } catch (ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        }
         if (analysis == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
