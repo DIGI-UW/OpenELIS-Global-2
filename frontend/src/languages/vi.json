@@ -2504,7 +2504,7 @@
   "coldStorage.device.deactivateMessage": "Ngừng dùng thiết bị này sẽ dừng giám sát và thu thập dữ liệu. Dữ liệu lịch sử vẫn được giữ lại.",
   "coldStorage.device.delete": "Xóa thiết bị",
   "coldStorage.device.deleteConfirm": "Bạn có chắc muốn xóa {name}?",
-  "coldStorage.device.deleteWarning": "Thao tác này đánh dấu thiết bị là không hoạt động và đưa khỏi giám sát. Dữ liệu lịch sử vẫn được giữ lại.",
+  "coldStorage.device.deleteWarning": "",
   "coldStorage.device.deleted": "Đã xóa thiết bị “{name}” thành công",
   "coldStorage.device.deviceStatus": "Trạng thái thiết bị",
   "coldStorage.device.edit": "Sửa thiết bị",

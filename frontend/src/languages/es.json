@@ -2504,7 +2504,7 @@
   "coldStorage.device.deactivateMessage": "Si desactiva este dispositivo, se interrumpirá la supervisión y la recopilación de datos. Los datos históricos se conservarán.",
   "coldStorage.device.delete": "Eliminar dispositivo",
   "coldStorage.device.deleteConfirm": "¿Está seguro de que desea eliminar «{name}»?",
-  "coldStorage.device.deleteWarning": "De este modo, el dispositivo quedará marcado como inactivo y se eliminará de la supervisión activa. Los datos históricos se conservarán.",
+  "coldStorage.device.deleteWarning": "De este modo, el dispositivo quedará marcado como eliminado y se retirará de la supervisión activa. Los datos históricos se conservarán, pero el dispositivo no podrá restaurarse.",
   "coldStorage.device.deleted": "El dispositivo «{name}» se ha eliminado correctamente.",
   "coldStorage.device.deviceStatus": "Estado del dispositivo",
   "coldStorage.device.edit": "Editar dispositivo",

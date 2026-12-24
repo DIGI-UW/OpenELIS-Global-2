@@ -2504,7 +2504,7 @@
   "coldStorage.device.deactivateMessage": "Menginaktivasi perangkat ini akan menghentikan pemantauan dan pengumpulan data. Riwayat data akan tersimpan.",
   "coldStorage.device.delete": "Hapus Perangkat",
   "coldStorage.device.deleteConfirm": "Apakah Anda yakin akan menghapus {name}?",
-  "coldStorage.device.deleteWarning": "Aksi ini akan menandai perangkat sebagai inaktif dan menghapusnya dari pemantauan aktif. Riwayat data akan tersimpan.",
+  "coldStorage.device.deleteWarning": "",
   "coldStorage.device.deleted": "Perangkat \"{name}\" berhasil dihapus",
   "coldStorage.device.deviceStatus": "Status Perangkat",
   "coldStorage.device.edit": "Edit perangkat",
