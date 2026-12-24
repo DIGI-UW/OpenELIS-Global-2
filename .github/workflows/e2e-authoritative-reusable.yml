@@ -1,6 +1,8 @@
 # Thin orchestrator for E2E test execution. Calls the unified Playwright
 # reusable workflow for core, setup, and traffic, plus the Cypress workflow.
-# All Playwright suites follow the same pattern: test-shards → merge → gate.
+# All Playwright suites follow the same pattern: test-shards → merge. The caller
+# reads one result for the whole call: it is `success` only when every suite
+# passed, so nothing here repeats that check.
 name: E2E / Authoritative Executor (Reusable)
 
 on:
@@ -115,26 +117,3 @@ jobs:
       head_sha: ${{ inputs.checkout_ref }}
       test_user: ${{ inputs.test_user || vars.TEST_USER || 'admin' }}
       test_pass: ${{ inputs.test_pass || vars.TEST_PASS || 'adminADMIN!' }}
-
-  # ─── Suite Gate ─────────────────────────────────────────────────────────────
-  e2e-suite-gate:
-    name: E2E Suite Gate
-    if: always()
-    needs: [playwright-core, playwright-harness, cypress]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Enforce suite outcomes
-        run: |
-          if [[ "${{ needs.playwright-core.result }}" != "success" ]]; then
-            echo "Playwright Core failed: ${{ needs.playwright-core.result }}"
-            exit 1
-          fi
-          if [[ "${{ needs.playwright-harness.result }}" != "success" ]]; then
-            echo "Playwright Harness failed: ${{ needs.playwright-harness.result }}"
-            exit 1
-          fi
-          if [[ "${{ needs.cypress.result }}" != "success" ]]; then
-            echo "Cypress failed: ${{ needs.cypress.result }}"
-            exit 1
-          fi
-          echo "Authoritative E2E suite gate passed."
