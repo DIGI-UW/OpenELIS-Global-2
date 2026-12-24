@@ -105,7 +105,8 @@ public class PriorResultsRestControllerSecurityTest extends SecuritySliceMockMvc
     private static MockHttpServletRequestBuilder signedIn(String url) {
         UserSessionData userSessionData = new UserSessionData();
         userSessionData.setSytemUserId(1);
-        return get(url).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, userSessionData);
+        return get(url).with(user("tech").roles("RESULTS")).sessionAttr(IActionConstants.USER_SESSION_DATA,
+                userSessionData);
     }
 
     @Configuration

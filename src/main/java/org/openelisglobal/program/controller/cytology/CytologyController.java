@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,6 +38,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@PreAuthorize("hasAnyRole('RESULTS', 'CYTOPATHOLOGIST', 'ADMIN')")
 public class CytologyController extends BaseRestController {
 
     @Autowired
@@ -135,6 +137,7 @@ public class CytologyController extends BaseRestController {
     }
 
     @PostMapping(value = "/rest/cytology/assignCytoPathologist", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('CYTOPATHOLOGIST', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<String> assignPathologist(@RequestParam Integer cytologySampleId,
             HttpServletRequest request) {

@@ -554,7 +554,11 @@ export default function App() {
                   path="/CytologyDashboard"
                   exact
                   render={() => <CytologyDashboard />}
-                  role=""
+                  role={[
+                    Roles.GLOBAL_ADMIN,
+                    Roles.RESULTS,
+                    Roles.CYTOPATHOLOGIST,
+                  ]}
                 />
                 <SecureRoute
                   path="/genericProgram"

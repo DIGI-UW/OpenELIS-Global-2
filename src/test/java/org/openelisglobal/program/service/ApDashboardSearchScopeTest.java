@@ -129,9 +129,9 @@ public class ApDashboardSearchScopeTest extends BaseWebContextSensitiveTest {
     }
 
     private List<String> labNumbers(String bench, String status) throws Exception {
-        MockHttpServletResponse response = mockMvc
-                .perform(get("/rest/" + bench + "/dashboard").param("statuses", status)
-                        .param("searchTerm", PART_OF_BOTH_NAMES).session(new MockHttpSession()).with(user("admin")))
+        MockHttpServletResponse response = mockMvc.perform(
+                get("/rest/" + bench + "/dashboard").param("statuses", status).param("searchTerm", PART_OF_BOTH_NAMES)
+                        .session(new MockHttpSession()).with(user("admin").roles("RESULTS")))
                 .andReturn().getResponse();
         assertEquals("the dashboard answered", 200, response.getStatus());
         JsonNode items = objectMapper.readTree(response.getContentAsString()).get("items");

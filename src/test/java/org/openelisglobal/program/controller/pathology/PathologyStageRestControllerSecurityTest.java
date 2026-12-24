@@ -79,8 +79,9 @@ public class PathologyStageRestControllerSecurityTest extends SecuritySliceMockM
     /** A signed-in user reaches the service with the stage the page showed. */
     @Test
     public void aSignedInAdvance_reachesTheServiceAsThatUser() throws Exception {
-        mockMvc.perform(post(ADVANCE).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())
-                .contentType(MediaType.APPLICATION_JSON).content("{\"from\":\"GROSSING\"}")).andExpect(status().isOk());
+        mockMvc.perform(post(ADVANCE).with(user("tech").roles("RESULTS"))
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"from\":\"GROSSING\"}")).andExpect(status().isOk());
 
         verify(service).advance(eq(7), eq(PathologyStatus.GROSSING), eq("1"), eq(List.of()));
     }
@@ -91,8 +92,8 @@ public class PathologyStageRestControllerSecurityTest extends SecuritySliceMockM
      */
     @Test
     public void anAdvanceAcknowledgingRequests_passesTheirIdsOn() throws Exception {
-        mockMvc.perform(post(ADVANCE).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())
-                .contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post(ADVANCE).with(user("tech").roles("RESULTS"))
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"from\":\"COVERSLIPPING\",\"acknowledgedRequestIds\":[31,32]}")).andExpect(status().isOk());
 
         verify(service).advance(eq(7), eq(PathologyStatus.COVERSLIPPING), eq("1"), eq(List.of(31, 32)));
@@ -104,18 +105,18 @@ public class PathologyStageRestControllerSecurityTest extends SecuritySliceMockM
      */
     @Test
     public void anAdvanceNamingOnlyTheStage_stillParsesAndAcknowledgesNothing() throws Exception {
-        mockMvc.perform(post(ADVANCE).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())
-                .contentType(MediaType.APPLICATION_JSON).content("{\"from\":\"COVERSLIPPING\"}"))
-                .andExpect(status().isOk());
+        mockMvc.perform(post(ADVANCE).with(user("tech").roles("RESULTS"))
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"from\":\"COVERSLIPPING\"}")).andExpect(status().isOk());
 
         verify(service).advance(eq(7), eq(PathologyStatus.COVERSLIPPING), eq("1"), eq(List.of()));
     }
 
     @Test
     public void aSignedInReturn_reachesTheServiceWithTheReason() throws Exception {
-        mockMvc.perform(post(RETURN).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())
-                .contentType(MediaType.APPLICATION_JSON).content("{\"from\":\"PROCESSING\",\"reason\":\"re-cut\"}"))
-                .andExpect(status().isOk());
+        mockMvc.perform(post(RETURN).with(user("tech").roles("RESULTS"))
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"from\":\"PROCESSING\",\"reason\":\"re-cut\"}")).andExpect(status().isOk());
 
         verify(service).returnToPreviousStage(eq(7), eq(PathologyStatus.PROCESSING), eq("re-cut"), eq("1"));
     }
@@ -128,7 +129,7 @@ public class PathologyStageRestControllerSecurityTest extends SecuritySliceMockM
     public void anAdvanceThatLosesTheVersionCheck_answers409() throws Exception {
         when(service.advance(any(), any(), any(), any())).thenThrow(new OptimisticLockException());
 
-        mockMvc.perform(post(ADVANCE).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())
+        mockMvc.perform(post(ADVANCE).with(user("tech").roles("RESULTS")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"from\":\"GROSSING\"}"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.conflict").value("version"));
     }

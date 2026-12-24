@@ -45,8 +45,9 @@ public class PathologyControllerCaseTest extends PathologyControllerTestSupport 
      */
     @Test
     public void anUnknownCase_answers404OnReadAndSave() throws Exception {
-        MockHttpServletResponse read = mockMvc.perform(get("/rest/pathology/caseView/424242").with(user("technician1")))
-                .andReturn().getResponse();
+        MockHttpServletResponse read = mockMvc
+                .perform(get("/rest/pathology/caseView/424242").with(user("technician1").roles("RESULTS"))).andReturn()
+                .getResponse();
         MockHttpServletResponse save = postAsTechnician("/rest/pathology/caseView/424242", saveBody(""));
 
         assertEquals("reading a case nobody has is not found", HttpStatus.NOT_FOUND.value(), read.getStatus());
@@ -184,7 +185,8 @@ public class PathologyControllerCaseTest extends PathologyControllerTestSupport 
 
     private Map<String, Object> counts() throws Exception {
         MockHttpServletResponse response = mockMvc
-                .perform(get("/rest/pathology/dashboard/count").with(user("technician1"))).andReturn().getResponse();
+                .perform(get("/rest/pathology/dashboard/count").with(user("technician1").roles("RESULTS"))).andReturn()
+                .getResponse();
         assertEquals("the tiles are served", HttpStatus.OK.value(), response.getStatus());
         return bodyOf(response);
     }

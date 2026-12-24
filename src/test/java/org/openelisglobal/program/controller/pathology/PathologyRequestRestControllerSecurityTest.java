@@ -143,8 +143,8 @@ public class PathologyRequestRestControllerSecurityTest extends SecuritySliceMoc
      */
     @Test
     public void aRaiseWithNoBody_reachesTheServiceWithNoDraft() throws Exception {
-        mockMvc.perform(post(RAISE).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()))
-                .andExpect(status().isOk());
+        mockMvc.perform(post(RAISE).with(user("tech").roles("RESULTS")).sessionAttr(IActionConstants.USER_SESSION_DATA,
+                sessionUser())).andExpect(status().isOk());
 
         verify(service).raiseRequest(eq(7), isNull(), eq("1"));
     }
@@ -179,9 +179,9 @@ public class PathologyRequestRestControllerSecurityTest extends SecuritySliceMoc
     // helpers
 
     private ResultActions signedIn(String endpoint, String body) throws Exception {
-        return mockMvc.perform(
-                post(endpoint).with(user("tech")).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())
-                        .contentType(MediaType.APPLICATION_JSON).content(body));
+        return mockMvc.perform(post(endpoint).with(user("tech").roles("RESULTS"))
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     private static UserSessionData sessionUser() {
