@@ -4377,6 +4377,7 @@
   "label.results.nce.disposition.rejectArmed": "Rejection armed on the row — Save (e-signature) to apply it.",
   "label.results.nce.disposition.cancelled": "Result cancelled.",
   "label.results.nce.disposition.retested": "Retest ordered.",
+  "label.results.nce.disposition.failed": "The result disposition was not applied. {reason}",
   "label.results.critical.range": "Critical",
   "label.results.critical.banner.title": "Critical value: provider notification required",
   "label.results.critical.banner.notify": "The responsible provider must be notified. Record that on the Alerts dashboard and log the call below.",

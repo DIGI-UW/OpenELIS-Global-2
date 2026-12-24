@@ -36,6 +36,8 @@ import org.openelisglobal.notification.valueholder.NotificationConfigOption.Noti
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.NotificationPayloadType;
 import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
+import org.openelisglobal.sampleitem.form.CancelTestForm;
+import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -68,6 +70,8 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
     private PlatformTransactionManager transactionManager;
     @Autowired
     private IStatusService statusService;
+    @Autowired
+    private SampleManagementService sampleManagementService;
 
     private TestNotificationServiceImpl service;
     private Map<String, Object> storedTemplate;
@@ -110,6 +114,7 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log");
         jdbcTemplate.update("DELETE FROM clinlims.client_results_view WHERE result_id IN (9301, 9302, 9305)");
+        jdbcTemplate.update("DELETE FROM clinlims.analysis WHERE sampitem_id = 9302 AND id <> 9302");
         jdbcTemplate.update("UPDATE clinlims.delivery_channel SET host = NULL, port = NULL, username = NULL,"
                 + " secret = NULL, sender_address = NULL WHERE channel = 'EMAIL'");
     }
@@ -484,5 +489,25 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         service.notifyOrdersSettled(List.of("9302", GLUCOSE));
 
         assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, onlyNotice().get("event_code"));
+    }
+
+    @Test
+    public void aRetestedTestHoldsTheNoticeUntilItsRepeatIsReleased() {
+        setUpEmail();
+        release(GLUCOSE);
+        CancelTestForm form = new CancelTestForm();
+        form.setAnalysisId("9302");
+        form.setSampleItemId("9302");
+
+        String repeat = sampleManagementService.retest(form, ADMIN).getAnalysisId();
+        service.notifyOrdersSettled(List.of("9302"));
+        assertEquals("the repeat is still to be done", 0, noticeRows());
+
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 6 WHERE id = ?", Integer.valueOf(repeat));
+        release(repeat);
+
+        Map<String, Object> row = onlyNotice();
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, row.get("event_code"));
+        assertEquals(PATIENT_EMAIL, row.get("recipient_email"));
     }
 }

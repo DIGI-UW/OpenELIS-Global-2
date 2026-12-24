@@ -281,6 +281,32 @@ public class SampleManagementRestController extends BaseRestController {
     }
 
     /**
+     * Retest a test: cancels the analysis and orders the same test again on its
+     * sample item in one save, so a refusal leaves the test as it was.
+     *
+     * <p>
+     * Example: POST /rest/sample-management/retest-test Body: {"analysisId": "123",
+     * "sampleItemId": "456"}
+     *
+     * @param form    the analysis and its sample item
+     * @param request the HTTP request for authentication
+     * @return CancelTestResponse whose analysis ID is the repeat's
+     */
+    @PostMapping(value = "/retest-test", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<CancelTestResponse> retestTest(@Valid @RequestBody CancelTestForm form,
+            HttpServletRequest request) {
+        String sysUserId = getSysUserId(request);
+        if (sysUserId == null) {
+            throw new IllegalStateException("User not authenticated");
+        }
+        if (!sampleLabUnitScopeService.isSampleItemVisible(sysUserId, form.getSampleItemId())) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(sampleManagementService.retest(form, sysUserId));
+    }
+
+    /**
      * Exception handler for {@code @Valid @RequestBody} validation failures.
      *
      * <p>

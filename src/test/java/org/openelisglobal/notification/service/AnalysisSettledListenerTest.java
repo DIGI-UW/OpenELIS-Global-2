@@ -7,6 +7,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.After;
 import org.junit.Before;
@@ -18,6 +19,8 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.sample.service.SampleItemRejectionService;
+import org.openelisglobal.sampleitem.form.CancelTestForm;
+import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,6 +47,8 @@ public class AnalysisSettledListenerTest extends BaseWebContextSensitiveTest {
     @Autowired
     private SampleItemRejectionService sampleItemRejectionService;
     @Autowired
+    private SampleManagementService sampleManagementService;
+    @Autowired
     private IStatusService statusService;
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -58,6 +63,7 @@ public class AnalysisSettledListenerTest extends BaseWebContextSensitiveTest {
     public void cleanUp() {
         Mockito.reset(testNotificationService);
         jdbcTemplate.update("DELETE FROM clinlims.note WHERE subject = 'Sample rejection' AND reference_id = 9302");
+        jdbcTemplate.update("DELETE FROM clinlims.analysis WHERE sampitem_id = 9302 AND id <> 9302");
     }
 
     private void moveTo(AnalysisStatus status, String... analysisIds) {
@@ -132,5 +138,21 @@ public class AnalysisSettledListenerTest extends BaseWebContextSensitiveTest {
         assertEquals("the save was written", Timestamp.valueOf("2026-10-02 08:30:00"), jdbcTemplate
                 .queryForObject("SELECT started_date FROM clinlims.analysis WHERE id = 9301", Timestamp.class));
         verify(testNotificationService, never()).notifyOrdersSettled(any());
+    }
+
+    @Test
+    public void aRetestHandsTheTestOverOnlyOnceItsRepeatIsOrdered() {
+        List<Integer> repeatsSeen = new ArrayList<>();
+        Mockito.doAnswer(call -> repeatsSeen.add(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM clinlims.analysis WHERE sampitem_id = 9302 AND id <> 9302", Integer.class)))
+                .when(testNotificationService).notifyOrdersSettled(any());
+        CancelTestForm form = new CancelTestForm();
+        form.setAnalysisId(UREA);
+        form.setSampleItemId("9302");
+
+        sampleManagementService.retest(form, ADMIN);
+
+        verify(testNotificationService, times(1)).notifyOrdersSettled(List.of(UREA));
+        assertEquals("the repeat was already ordered when the order was checked", List.of(1), repeatsSeen);
     }
 }

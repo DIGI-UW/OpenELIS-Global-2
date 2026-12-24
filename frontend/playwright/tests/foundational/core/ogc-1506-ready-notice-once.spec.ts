@@ -20,7 +20,8 @@ import {
  * every test on the order is released, however many of its tests asked for it.
  * A patient with no email on file gets a Skipped row in Sent Messages that says
  * why. An order whose last open test is canceled in Modify Order gets its
- * notice too.
+ * notice too, and one whose open test is retested from the Results page waits
+ * for the repeat.
  */
 
 const API = "/api/OpenELIS-Global";
@@ -168,15 +169,19 @@ async function enterResults(page: Page, accession: string, value: string) {
   }
 }
 
-/** Enters a value for the order's first test only, and returns the worklist. */
-async function enterFirstResult(page: Page, accession: string, value: string) {
-  const rows = await worklist(page, accession);
+/** Enters and saves a value for one test on the Results page. */
+async function enterResultFor(
+  page: Page,
+  accession: string,
+  row: WorklistRow,
+  value: string,
+) {
   await page.goto(`/Results?accessionNumber=${encodeURIComponent(accession)}`, {
     waitUntil: "domcontentloaded",
     timeout: NAV_TIMEOUT,
   });
   const field = page.getByRole("textbox", {
-    name: `Result for ${rows[0].testName}`,
+    name: `Result for ${row.testName}`,
     exact: true,
   });
   await expect(field).toBeVisible({ timeout: NAV_TIMEOUT });
@@ -185,9 +190,8 @@ async function enterFirstResult(page: Page, accession: string, value: string) {
     (r) =>
       r
         .url()
-        .includes(
-          `/rest/results-entry/analysis/${rows[0].analysisId}/result`,
-        ) && r.request().method() === "POST",
+        .includes(`/rest/results-entry/analysis/${row.analysisId}/result`) &&
+      r.request().method() === "POST",
     { timeout: LONG_TIMEOUT },
   );
   await page
@@ -197,7 +201,88 @@ async function enterFirstResult(page: Page, accession: string, value: string) {
     .getByRole("button", { name: "Save", exact: true })
     .click();
   expect((await entered).status()).toBeLessThan(300);
+}
+
+/** Enters a value for the order's first test only, and returns the worklist. */
+async function enterFirstResult(page: Page, accession: string, value: string) {
+  const rows = await worklist(page, accession);
+  await enterResultFor(page, accession, rows[0], value);
   return rows;
+}
+
+/**
+ * Reports a nonconformity on one result with the Retest disposition, and
+ * returns the repeat's analysis id once the page shows it as not started.
+ */
+async function retestFromResults(
+  page: Page,
+  accession: string,
+  row: WorklistRow,
+) {
+  await page.goto(`/Results?accessionNumber=${encodeURIComponent(accession)}`, {
+    waitUntil: "domcontentloaded",
+    timeout: NAV_TIMEOUT,
+  });
+  const field = page.getByRole("textbox", {
+    name: `Result for ${row.testName}`,
+    exact: true,
+  });
+  await expect(field).toBeVisible({ timeout: NAV_TIMEOUT });
+  await page
+    .getByRole("row")
+    .filter({ has: field })
+    .first()
+    .getByRole("button", { name: /Expand row/i })
+    .click();
+  await page.getByTestId(`nce-toggle-${row.analysisId}-primary`).click();
+  await page.getByTestId("disposition-RETEST").click();
+  const nce = page.getByTestId(`nce-${row.analysisId}-primary`);
+  await nce.getByRole("button", { name: "Open" }).click();
+  await page
+    .getByRole("listbox", { name: "Reporting Unit" })
+    .getByRole("option")
+    .first()
+    .click();
+  await expect(
+    nce.getByRole("combobox", { name: "Reporting Unit" }),
+  ).not.toHaveValue("");
+  const category = nce.getByRole("combobox", { name: "Category" });
+  await category.focus();
+  await category.selectOption({ index: 1 });
+  await expect(category).not.toHaveValue("");
+  await nce.getByText("Minor", { exact: true }).click();
+  await expect(nce.getByRole("radio", { name: /^Minor/ })).toBeChecked();
+  const description = nce.getByRole("textbox", { name: "Description" });
+  await description.fill("Implausible value; repeat on the same tube.");
+  await expect(description).toHaveValue(
+    "Implausible value; repeat on the same tube.",
+  );
+  const retested = page.waitForResponse(
+    (r) =>
+      r.url().includes("/rest/sample-management/retest-test") &&
+      r.request().method() === "POST",
+    { timeout: LONG_TIMEOUT },
+  );
+  const reloaded = page.waitForResponse(
+    (r) =>
+      r.url().includes("/rest/LogbookResults") &&
+      r.request().method() === "GET",
+    { timeout: LONG_TIMEOUT },
+  );
+  await nce.getByRole("button", { name: /Create NCE/ }).click();
+  const repeatId = ((await (await retested).json()) as { analysisId: string })
+    .analysisId;
+  await expect(page.getByText("Retest ordered.")).toBeVisible({
+    timeout: UI_TIMEOUT,
+  });
+  await reloaded;
+  await expect(
+    page.getByRole("textbox", {
+      name: `Result for ${row.testName}`,
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: UI_TIMEOUT });
+  return repeatId;
 }
 
 /** Ticks "Cancel Test" for one test in Modify Order and submits the order. */
@@ -294,6 +379,10 @@ test("an order gets one ready notice, after its last test is released", async ({
     sampleTypeId: SERUM,
     testIds: chosen,
   });
+  const retestOrder = await seedOrderForPatient(page, patient, {
+    sampleTypeId: SERUM,
+    testIds: chosen,
+  });
 
   try {
     await test.step("set the Email channel up and email the patient and provider for both tests", async () => {
@@ -380,6 +469,32 @@ test("an order gets one ready notice, after its last test is released", async ({
 
       await expect
         .poll(async () => (await noticesFor(page, cancelOrder)).length, {
+          timeout: LONG_TIMEOUT,
+        })
+        .toBe(1);
+    });
+
+    await test.step("an order whose open test is retested from the Results page waits for the repeat", async () => {
+      const rows = await enterFirstResult(page, retestOrder, "4.8");
+      await openValidationQueue(page, retestOrder);
+      await validateAndReleaseFirst(page);
+
+      const repeatId = await retestFromResults(page, retestOrder, rows[1]);
+      await enterResultFor(
+        page,
+        retestOrder,
+        { ...rows[1], analysisId: repeatId },
+        "4.9",
+      );
+      expect(
+        await noticesFor(page, retestOrder),
+        "the repeat is entered but not released",
+      ).toHaveLength(0);
+
+      await openValidationQueue(page, retestOrder);
+      await validateAndReleaseFirst(page);
+      await expect
+        .poll(async () => (await noticesFor(page, retestOrder)).length, {
           timeout: LONG_TIMEOUT,
         })
         .toBe(1);
