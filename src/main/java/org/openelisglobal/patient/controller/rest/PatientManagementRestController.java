@@ -30,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindException;
 import org.springframework.validation.BindingResult;
@@ -62,6 +63,7 @@ public class PatientManagementRestController extends BaseRestController {
     StaleSaveGuard staleSaveGuard;
 
     @PostMapping(value = "PatientManagement", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Map<String, Object>> savepatient(HttpServletRequest request,
             @Validated(SamplePatientEntryForm.SamplePatientEntry.class) @RequestBody PatientManagementInfo patientInfo,
@@ -230,6 +232,7 @@ public class PatientManagementRestController extends BaseRestController {
     }
 
     @PutMapping("patient-id-documents/{documentId}")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Map<String, String>> updateIdDocument(HttpServletRequest request,
             @PathVariable Integer documentId, @RequestBody PatientIdDocumentInfo docInfo) throws LIMSRuntimeException {
@@ -242,6 +245,7 @@ public class PatientManagementRestController extends BaseRestController {
     }
 
     @DeleteMapping("patient-id-documents/{documentId}")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Map<String, String>> deleteIdDocument(HttpServletRequest request,
             @PathVariable Integer documentId) throws LIMSRuntimeException {

@@ -30,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -147,12 +148,14 @@ public class ReportNonConformEventsRestController extends BaseRestController {
     }
 
     @PostMapping(value = "/rest/reportnonconformingevent", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<?> postReportNonConformingEvent(@RequestBody NonConformingEventForm form,
             HttpServletRequest request) {
         return saveNonConformingEvent(form, null, request);
     }
 
     @PostMapping(value = "/rest/reportnonconformingevent/with-attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<?> postReportNonConformingEventWithAttachments(@RequestPart("nceData") String nceDataJson,
             @RequestPart(value = "files", required = false) List<MultipartFile> files, HttpServletRequest request) {
         try {

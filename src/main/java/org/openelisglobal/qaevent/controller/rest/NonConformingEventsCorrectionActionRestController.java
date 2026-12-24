@@ -18,6 +18,7 @@ import org.openelisglobal.qaevent.worker.NonConformingEventWorker;
 import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -82,6 +83,7 @@ public class NonConformingEventsCorrectionActionRestController extends BaseRestC
     }
 
     @PostMapping(value = "/NCECorrectiveAction")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<?> updateNCECorretiveActionForm(@RequestBody NonConformingEventForm form,
             HttpServletRequest request) {
 

@@ -34,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.WebDataBinder;
@@ -84,6 +85,7 @@ public class SampleBatchEntryRestController extends BaseController {
     }
 
     @PostMapping(value = "/SampleBatchEntry", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     public SampleBatchEntryForm showSampleBatchEntry(HttpServletRequest request, @RequestBody SampleBatchEntryForm form,
             BindingResult result, RedirectAttributes redirectAttributes) throws DocumentException {
         formValidator.validate(form, result);
@@ -146,6 +148,7 @@ public class SampleBatchEntryRestController extends BaseController {
     }
 
     @PostMapping(value = "/SamplePatientEntryBatch", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Object> showSamplePatientEntrySave(HttpServletRequest request,
             @RequestBody @Validated(SamplePatientEntryForm.SamplePatientEntryBatch.class) SampleBatchEntrySaveForm form,
