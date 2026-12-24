@@ -1270,6 +1270,7 @@
   "analyzerType.mappingEditor.tests.heading": "Test and result mappings",
   "analyzerType.mappingEditor.title": "{name} mappings",
   "analyzerType.mappingEditor.unsaved": "Unsaved mapping changes",
+  "analyzerType.mappingEditor.useSuggestedAnswer": "Use suggested answer",
   "analyzerType.mappingEditor.useSuggestion": "Use suggested test",
   "analyzerType.modal.deactivate.subtitle": "Existing analyzers and revision history stay linked. This type will no longer be available for new analyzer setup.",
   "analyzerType.modal.deactivate.title": "Deactivate {name}",

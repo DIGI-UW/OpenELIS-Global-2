@@ -2458,4 +2458,205 @@ describe("AnalyzerTypeMappingEditor", () => {
     expect(screen.queryAllByRole("combobox")).toHaveLength(0);
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
+
+  describe("an answer the server suggests for an unmapped value", () => {
+    const [resistant, susceptible] = resultOptions["9701"];
+    const mtbDetectionTest = {
+      id: "9704",
+      name: "MTB detection",
+      code: "MTBDET",
+      codings: [{ system: "http://loinc.org", code: "94551-9" }],
+    };
+    // Every value carries a suggestion, so only the row's state decides
+    // whether it is offered.
+    const suggestingMapping = {
+      ...mapping,
+      tests: [
+        {
+          ...mapping.tests[0],
+          results: [
+            { ...mapping.tests[0].results[0], suggestedOption: resistant },
+            { ...mapping.tests[0].results[1], suggestedOption: susceptible },
+            {
+              rawValue: "INVALID",
+              mappingState: "EXCLUDED",
+              resultOptionId: null,
+              selectedOption: null,
+              suggestedOption: resistant,
+            },
+            {
+              rawValue: "ERROR",
+              mappingState: "UNRESOLVED",
+              unresolvedReason: "NO_MATCH",
+              resultOptionId: null,
+              selectedOption: null,
+              suggestedOption: null,
+            },
+          ],
+        },
+        ...mapping.tests.slice(1),
+      ],
+    };
+
+    const rowFor = (rawCode) =>
+      screen
+        .getAllByTestId("analyzer-type-mapping-row")
+        .find((row) => within(row).queryByText(rawCode));
+    const valueRow = (row, rawValue) =>
+      within(row)
+        .getAllByRole("listitem")
+        .find((item) => within(item).queryByText(rawValue));
+
+    beforeEach(() => {
+      getAnalyzerMapping.mockImplementation((_id, callback) =>
+        callback(suggestingMapping),
+      );
+      getAnalyzerTypeDefaults.mockImplementation(
+        (_profileId, _revision, callback) =>
+          callback({ ...suggestingMapping, analyzerId: null, mappingId: null }),
+      );
+      getAnalyzerMappingTests.mockImplementation((callback) =>
+        callback([...catalogTests, mtbDetectionTest]),
+      );
+      getAnalyzerMappingResultOptions.mockImplementation((testId, callback) =>
+        callback(
+          testId === mtbDetectionTest.id
+            ? [{ id: "821", value: "MTB", label: "MTB detected" }]
+            : resultOptions[testId] || [],
+        ),
+      );
+    });
+
+    it("offers it on the unmapped value and maps the value to it in one click", async () => {
+      renderEditor();
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Cepheid GeneXpert MTB/RIF mappings",
+      });
+      const notDetected = valueRow(rowFor("RAW-A"), "NOT DETECTED");
+      expect(
+        within(notDetected).getByText("Suggested match: Susceptible"),
+      ).toBeVisible();
+
+      await userEvent.click(
+        within(notDetected).getByRole("button", {
+          name: "Use suggested answer",
+        }),
+      );
+
+      const mapped = valueRow(rowFor("RAW-A"), "NOT DETECTED");
+      expect(
+        within(mapped).getByRole("combobox", {
+          name: "OpenELIS result for NOT DETECTED",
+        }),
+      ).toHaveTextContent("Susceptible");
+      expect(
+        within(mapped).queryByRole("button", { name: "Use suggested answer" }),
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Save mapping" }),
+      );
+      await userEvent.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "Save changes",
+        }),
+      );
+      await waitFor(() => expect(saveAnalyzerMapping).toHaveBeenCalledTimes(1));
+      expect(saveAnalyzerMapping.mock.calls[0][1].results).toContainEqual({
+        sourceRowKey: "RAW-A",
+        subIdentity: "",
+        rawValue: "NOT DETECTED",
+        mappingState: "BOUND",
+        testResultId: susceptible.id,
+      });
+    });
+
+    it("offers it only on a value that is still unmapped", async () => {
+      renderEditor();
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Cepheid GeneXpert MTB/RIF mappings",
+      });
+      await showAllRows();
+      const rawA = rowFor("RAW-A");
+
+      // Mapped (DETECTED), excluded (INVALID) and suggestion-less (ERROR)
+      // values offer nothing; only NOT DETECTED does.
+      const offers = within(rawA).getAllByRole("button", {
+        name: "Use suggested answer",
+      });
+      expect(offers).toHaveLength(1);
+      expect(valueRow(rawA, "NOT DETECTED")).toContainElement(offers[0]);
+      expect(
+        within(rawA).queryByText("Suggested match: Resistant"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("offers nothing in a type's read-only defaults", async () => {
+      renderDefaults();
+      expect(
+        await screen.findByText(/Defaults for new analyzers of this type/),
+      ).toBeVisible();
+      await showAllRows();
+      expect(valueRow(rowFor("RAW-A"), "NOT DETECTED")).toBeInTheDocument();
+
+      expect(
+        screen.queryByRole("button", { name: "Use suggested answer" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("Suggested match: Susceptible"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("withdraws it while the value's test is one the suggestion was not made for", async () => {
+      renderEditor();
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Cepheid GeneXpert MTB/RIF mappings",
+      });
+      expect(
+        within(valueRow(rowFor("RAW-A"), "NOT DETECTED")).getByRole("button", {
+          name: "Use suggested answer",
+        }),
+      ).toBeVisible();
+
+      const pickTest = async (code, optionName) => {
+        const picker = within(rowFor("RAW-A")).getByRole("combobox", {
+          name: "OpenELIS test for RAW-A",
+        });
+        await userEvent.clear(picker);
+        await userEvent.type(picker, code);
+        await userEvent.click(
+          await screen.findByRole("option", { name: optionName }),
+        );
+      };
+
+      // Susceptible is not an answer of MTB detection.
+      await pickTest("MTBDET", "MTB detection · MTBDET · 94551-9");
+      const onOtherTest = valueRow(rowFor("RAW-A"), "NOT DETECTED");
+      expect(
+        await within(onOtherTest).findByRole("combobox", {
+          name: "OpenELIS result for NOT DETECTED",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(onOtherTest).queryByRole("button", {
+          name: "Use suggested answer",
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(onOtherTest).queryByText("Suggested match: Susceptible"),
+      ).not.toBeInTheDocument();
+
+      // Back on the test it was made for, the suggestion holds again.
+      await pickTest("RIF", "Rifampin Resistance · RIF · 46244-0");
+      expect(
+        await within(valueRow(rowFor("RAW-A"), "NOT DETECTED")).findByRole(
+          "button",
+          { name: "Use suggested answer" },
+        ),
+      ).toBeVisible();
+    });
+  });
 });
