@@ -40,6 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
 public class ReportNonConformEventsRestController extends BaseRestController {
 
     private final SampleService sampleService;
@@ -148,14 +149,12 @@ public class ReportNonConformEventsRestController extends BaseRestController {
     }
 
     @PostMapping(value = "/rest/reportnonconformingevent", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<?> postReportNonConformingEvent(@RequestBody NonConformingEventForm form,
             HttpServletRequest request) {
         return saveNonConformingEvent(form, null, request);
     }
 
     @PostMapping(value = "/rest/reportnonconformingevent/with-attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<?> postReportNonConformingEventWithAttachments(@RequestPart("nceData") String nceDataJson,
             @RequestPart(value = "files", required = false) List<MultipartFile> files, HttpServletRequest request) {
         try {

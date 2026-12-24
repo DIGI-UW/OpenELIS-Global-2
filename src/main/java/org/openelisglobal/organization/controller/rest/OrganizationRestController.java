@@ -139,6 +139,7 @@ public class OrganizationRestController extends BaseController {
     }
 
     @GetMapping(value = { "/Organization", "/NextPreviousOrganization" })
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Object> showOrganization(HttpServletRequest request)
             throws IllegalAccessException, InvocationTargetException, NoSuchMethodException {
 
@@ -320,6 +321,7 @@ public class OrganizationRestController extends BaseController {
     }
 
     @GetMapping("/organization-list")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'REPORTS', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<List<Organization>> getAllOrganizations() {
         try {
             List<Organization> organizations = organizationService.getAllOrganizations();
@@ -332,6 +334,7 @@ public class OrganizationRestController extends BaseController {
     }
 
     @GetMapping("/organization/{id}")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'REPORTS', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<Organization> getOrganization(@PathVariable("id") String id) {
         Organization organization = findOrganization(id);
         if (organization != null) {
@@ -347,6 +350,7 @@ public class OrganizationRestController extends BaseController {
      * read again by its id shows the same city and type as when it was picked.
      */
     @GetMapping(value = "/organization/{id}/summary", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'REPORTS', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<Map<String, Object>> getOrganizationSummary(@PathVariable("id") String id) {
         Organization organization = findOrganization(id);
         if (organization == null) {
@@ -485,6 +489,7 @@ public class OrganizationRestController extends BaseController {
      * Get all organization types.
      */
     @GetMapping(value = "/organization/types", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'REPORTS', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<List<OrganizationType>> getOrganizationTypes() {
         return ResponseEntity.ok(organizationTypeService.getAll());
     }
@@ -587,6 +592,7 @@ public class OrganizationRestController extends BaseController {
     }
 
     @GetMapping(value = "/CancelOrganization")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<String> cancelOrganization(HttpServletRequest request, SessionStatus status) {
         status.setComplete();
         // return findForward(FWD_CANCEL, new OrganizationForm());
@@ -631,6 +637,7 @@ public class OrganizationRestController extends BaseController {
     }
 
     @GetMapping(value = "/organization/search", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'REPORTS', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<Map<String, Object>> searchOrganizations(@RequestParam(required = false) String search,
             @RequestParam(required = false) String type, @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize) {

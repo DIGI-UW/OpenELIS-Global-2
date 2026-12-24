@@ -46,6 +46,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 @Controller
 @RequestMapping(value = "/rest/")
+@PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
 public class PatientManagementRestController extends BaseRestController {
     @Autowired
     SearchResultsService searchService;
@@ -63,7 +64,6 @@ public class PatientManagementRestController extends BaseRestController {
     StaleSaveGuard staleSaveGuard;
 
     @PostMapping(value = "PatientManagement", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Map<String, Object>> savepatient(HttpServletRequest request,
             @Validated(SamplePatientEntryForm.SamplePatientEntry.class) @RequestBody PatientManagementInfo patientInfo,
@@ -190,6 +190,7 @@ public class PatientManagementRestController extends BaseRestController {
     }
 
     @GetMapping("patient-photos/{id}/{isThumbnail}")
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'REPORTS', 'PATHOLOGIST', 'CYTOPATHOLOGIST', 'ADMIN')")
     public ResponseEntity<Map<String, String>> getPhoto(@PathVariable String id, @PathVariable boolean isThumbnail)
             throws LIMSRuntimeException {
         String photo = photoService.getPhotoByPatientId(id, isThumbnail);
@@ -232,7 +233,6 @@ public class PatientManagementRestController extends BaseRestController {
     }
 
     @PutMapping("patient-id-documents/{documentId}")
-    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Map<String, String>> updateIdDocument(HttpServletRequest request,
             @PathVariable Integer documentId, @RequestBody PatientIdDocumentInfo docInfo) throws LIMSRuntimeException {
@@ -245,7 +245,6 @@ public class PatientManagementRestController extends BaseRestController {
     }
 
     @DeleteMapping("patient-id-documents/{documentId}")
-    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Map<String, String>> deleteIdDocument(HttpServletRequest request,
             @PathVariable Integer documentId) throws LIMSRuntimeException {

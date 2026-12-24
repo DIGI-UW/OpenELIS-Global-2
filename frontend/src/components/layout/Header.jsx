@@ -35,10 +35,26 @@ import {
   Theme,
 } from "@carbon/react";
 import SlideOverNotifications from "../notifications/SlideOverNotifications";
-import { getFromOpenElisServer, putToOpenElisServer } from "../utils/Utils";
+import {
+  getFromOpenElisServer,
+  hasRole,
+  putToOpenElisServer,
+  Roles,
+} from "../utils/Utils";
 import SearchBar from "./search/searchBar";
 import { getBranding } from "../utils/BrandingUtils";
 import config from "../../config.json";
+
+// The roles /rest/patient-search admits.
+const PATIENT_SEARCH_ROLES = [
+  Roles.GLOBAL_ADMIN,
+  Roles.RECEPTION,
+  Roles.RESULTS,
+  Roles.VALIDATION,
+  Roles.REPORTS,
+  Roles.PATHOLOGIST,
+  Roles.CYTOPATHOLOGIST,
+];
 
 function OEHeader({
   onChangeLanguage,
@@ -347,16 +363,28 @@ function OEHeader({
             <HeaderGlobalBar>
               {userSessionDetails.authenticated && (
                 <>
-                  {searchBar && <SearchBar />}
-                  <HeaderGlobalAction
-                    id="search-Icon"
-                    aria-label={intl.formatMessage({
-                      id: "header.icon.search",
-                    })}
-                    onClick={() => handlePanelToggle(searchBar ? "" : "search")}
-                  >
-                    {!searchBar ? <Search size={20} /> : <Close size={20} />}
-                  </HeaderGlobalAction>
+                  {PATIENT_SEARCH_ROLES.some((role) =>
+                    hasRole(userSessionDetails, role),
+                  ) && (
+                    <>
+                      {searchBar && <SearchBar />}
+                      <HeaderGlobalAction
+                        id="search-Icon"
+                        aria-label={intl.formatMessage({
+                          id: "header.icon.search",
+                        })}
+                        onClick={() =>
+                          handlePanelToggle(searchBar ? "" : "search")
+                        }
+                      >
+                        {!searchBar ? (
+                          <Search size={20} />
+                        ) : (
+                          <Close size={20} />
+                        )}
+                      </HeaderGlobalAction>
+                    </>
+                  )}
                   <HeaderGlobalAction
                     id="notification-Icon"
                     // The visible unread count is part of the name, so assistive

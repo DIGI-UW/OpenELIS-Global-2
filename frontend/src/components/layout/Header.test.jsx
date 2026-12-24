@@ -50,7 +50,7 @@ Object.defineProperty(window, "localStorage", { value: localStorageMock });
 // Test configuration
 const mockUserSessionDetails = {
   authenticated: true,
-  roles: ["ROLE_USER"],
+  roles: ["Reception"],
   userId: "1",
   firstName: "Test",
   lastName: "User",
@@ -610,13 +610,27 @@ describe("Header Component - M2b Enhancement Tests", () => {
       });
     });
 
-    test("search icon is visible when authenticated", async () => {
+    test("search icon is visible to a user who works with patients", async () => {
       const { container } = renderHeader();
 
       await waitFor(() => {
         const searchIcon = container.querySelector("#search-Icon");
         expect(searchIcon).toBeTruthy();
       });
+    });
+
+    test("search icon is hidden from a user the patient search refuses", async () => {
+      const { container } = renderHeader({
+        sessionDetails: {
+          ...mockUserSessionDetails,
+          roles: ["User Account Administrator"],
+        },
+      });
+
+      await waitFor(() => {
+        expect(container.querySelector("#notification-Icon")).toBeTruthy();
+      });
+      expect(container.querySelector("#search-Icon")).toBeNull();
     });
 
     test("notification icon is visible when authenticated", async () => {

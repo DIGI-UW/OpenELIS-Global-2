@@ -58,12 +58,14 @@ public class MenuController {
     private UserRoleService userRoleService;
 
     @GetMapping(value = "/rest/menu", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
     public List<MenuItem> getMenuTree(HttpServletRequest request) {
         List<MenuItem> tree = MenuUtil.getMenuTree();
         return applyDomainFilter(tree, ControllerUtills.getSysUserId(request));
     }
 
     @GetMapping(value = "/rest/menu/{elementId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
     public Optional<MenuItem> getMenuTree(@PathVariable String elementId) {
         return findMenuItem(elementId, MenuUtil.getMenuTree());
     }

@@ -26,12 +26,14 @@ import org.openelisglobal.test.service.TestServiceImpl;
 import org.openelisglobal.workplan.action.util.WorkplanPaging;
 import org.openelisglobal.workplan.form.WorkplanForm;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController("WorkplanByPriorityRestController")
+@PreAuthorize("hasAnyRole('RESULTS', 'ADMIN')")
 public class WorkplanByPriorityRestController extends WorkplanRestController {
 
     @Autowired

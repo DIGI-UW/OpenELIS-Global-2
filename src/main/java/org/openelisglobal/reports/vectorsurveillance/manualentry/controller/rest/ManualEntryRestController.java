@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/reports/vector-surveillance/manual-entry")
+@PreAuthorize("hasAnyRole('REPORTS', 'ADMIN')")
 public class ManualEntryRestController extends BaseRestController {
 
     @Autowired
@@ -51,7 +52,6 @@ public class ManualEntryRestController extends BaseRestController {
     }
 
     @PostMapping(value = "/submit", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAnyRole('REPORTS', 'ADMIN')")
     public ResponseEntity<ManualEntrySubmissionAudit> submit(@RequestBody ManualEntrySubmitRequest request,
             HttpServletRequest httpRequest) {
         try {

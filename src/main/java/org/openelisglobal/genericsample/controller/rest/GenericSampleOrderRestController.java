@@ -81,6 +81,7 @@ public class GenericSampleOrderRestController extends BaseController {
     }
 
     @GetMapping(value = "/GenericSampleOrder", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
     public ResponseEntity<?> getGenericSampleOrderByAccessionNumber(
             @RequestParam(required = true) String accessionNumber, HttpServletRequest request) {
         try {

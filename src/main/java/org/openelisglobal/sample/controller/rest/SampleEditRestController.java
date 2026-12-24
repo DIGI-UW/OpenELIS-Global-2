@@ -73,6 +73,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 @Controller
 @RequestMapping(value = "/rest/")
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
 public class SampleEditRestController extends BaseSampleEntryController {
     @Autowired
     SampleEditFormValidator formValidator;
@@ -193,6 +194,7 @@ public class SampleEditRestController extends BaseSampleEntryController {
     }
 
     @GetMapping(value = "patientByLabNumer", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<Patient> getPatientByLabNumber(HttpServletRequest request,
             @RequestParam(required = false) String accessionNumber) {
@@ -214,7 +216,6 @@ public class SampleEditRestController extends BaseSampleEntryController {
     }
 
     @PostMapping(value = "SampleEdit", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
     @ResponseBody
     public ResponseEntity<?> saveSampleEdit(HttpServletRequest request,
             @Validated(SampleEdit.class) @RequestBody SampleEditForm form, BindingResult result)

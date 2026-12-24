@@ -42,6 +42,7 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSampleTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -50,6 +51,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 @Controller
 @RequestMapping(value = "/rest/")
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'REPORTS', 'ADMIN')")
 public class SampleEntryTestsForTypeProviderRestController extends BaseRestController {
 
     private final PanelService panelService;
@@ -165,6 +167,7 @@ public class SampleEntryTestsForTypeProviderRestController extends BaseRestContr
     }
 
     @GetMapping(value = "user-programs", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public List<ProgramOption> getUserSPrograms(HttpServletRequest request, HttpServletResponse response,
             @RequestParam(value = "domain", required = false) String domain) throws ServletException, IOException {

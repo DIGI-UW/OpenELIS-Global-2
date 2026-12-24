@@ -46,6 +46,7 @@ public class UnitOfMeasureRestController {
     }
 
     @GetMapping(value = "/uom", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'ADMIN')")
     public ResponseEntity<List<Map<String, String>>> getUnitOfMeasuresByType(
             @RequestParam(required = false) String type) {
         try {

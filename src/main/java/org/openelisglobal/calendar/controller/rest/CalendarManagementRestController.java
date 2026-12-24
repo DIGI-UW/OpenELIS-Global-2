@@ -41,6 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/rest/calendar")
+@PreAuthorize("hasRole('ADMIN')")
 public class CalendarManagementRestController extends BaseRestController {
 
     @Autowired

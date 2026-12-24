@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
 public class ViewNonConformEventsRestController extends BaseRestController {
 
     @Autowired
@@ -111,7 +112,6 @@ public class ViewNonConformEventsRestController extends BaseRestController {
     }
 
     @PostMapping(value = "/rest/viewNonConformEvents", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAnyRole('RECEPTION', 'RESULTS', 'VALIDATION', 'QA_OFFICER', 'ADMIN')")
     public ResponseEntity<?> postReportNonConformingEvent(@RequestBody NonConformingEventForm form,
             HttpServletRequest request) {
         try {
