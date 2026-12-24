@@ -8297,7 +8297,7 @@
   "validation.password.specialChar": "Le mot de passe doit contenir au moins un caractère spécial (*$#!) et une lettre majuscule ",
   "validation.no.records.display": "Aucun enregistrement trouvé",
   "validation.reject.all": "Rejeter tous les résultats",
-  "validation.save.error": "Validation enregistrée avec succès",
+  "validation.save.error": "Impossible d'enregistrer les résultats de l'analyseur",
   "validation.save.success": "Validation enregistrée avec succès",
   "validation.search.noresult": "Aucun résultat trouvé pour la validation",
   "validation.search.noresult.analyser": "Aucun résultat trouvé à partir de :",

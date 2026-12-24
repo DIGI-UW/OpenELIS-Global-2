@@ -8297,7 +8297,7 @@
   "validation.password.specialChar": "La contraseña debe contener al menos un carácter especial (*, $, #, !) y únicamente letras, números o dichos caracteres.",
   "validation.no.records.display": "No hay registros que mostrar",
   "validation.reject.all": " Rehacer todas las pruebas",
-  "validation.save.error": " Los resultados han sido validados exitosamente",
+  "validation.save.error": "No se pudieron guardar los resultados del analizador",
   "validation.save.success": " Los resultados han sido validados exitosamente",
   "validation.search.noresult": " No se encontraron resultados para validar",
   "validation.search.noresult.analyser": " No se encontraron resultados desde:",

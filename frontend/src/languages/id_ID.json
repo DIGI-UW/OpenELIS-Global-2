@@ -8297,7 +8297,7 @@
   "validation.password.specialChar": "Kata kunci harus mengandung setidaknya satu karakter khusus (*$#!) dan satu huruf besar",
   "validation.no.records.display": "Tidak ada rekaman untuk ditampilkan",
   "validation.reject.all": "Ulang Semua Pemeriksaan",
-  "validation.save.error": "Validasi Hasil berhasil",
+  "validation.save.error": "",
   "validation.save.success": "Validasi Hasil berhasil",
   "validation.search.noresult": "Hasil tidak ditemukan untuk divalidasi",
   "validation.search.noresult.analyser": "Hasil tidak ditemukan dari :",
