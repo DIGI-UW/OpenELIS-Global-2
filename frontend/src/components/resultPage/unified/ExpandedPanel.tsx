@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useState, useRef } from "react";
 import {
   Button,
   InlineNotification,
@@ -56,7 +56,7 @@ import {
 } from "./sectionLayout";
 import { labNow } from "../../utils/labClock";
 import { ConfigurationContext } from "../../layout/Layout";
-import { methodOptions, useMethodChoices } from "./methodChoices";
+import { methodOptions, useTestMethodChoices } from "./methodChoices";
 
 /**
  * OGC-1021 (R2 of OGC-811) — the expanded row panel.
@@ -272,12 +272,25 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
 
   const methodName =
     methods.find((m) => m.id === row.testMethod)?.value || row.testMethod || "";
-  const methodChoices = useMethodChoices(row.testId as string | undefined);
+  const { choices: methodChoices, defaultMethodId } = useTestMethodChoices(
+    row.testId as string | undefined,
+  );
   const methodsOffered = methodOptions(
     methodChoices,
     methods,
     row.testMethod as string | undefined,
   );
+  const defaultMethodAppliedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!editable || !defaultMethodId || row.testMethod) {
+      return;
+    }
+    if (defaultMethodAppliedFor.current === rowKey) {
+      return;
+    }
+    defaultMethodAppliedFor.current = rowKey;
+    onFieldChange("testMethod", defaultMethodId);
+  }, [editable, defaultMethodId, row.testMethod, rowKey, onFieldChange]);
   const analyzerName =
     analyzers.find((a) => a.id === row.analyzerId)?.value ||
     row.analyzerId ||
