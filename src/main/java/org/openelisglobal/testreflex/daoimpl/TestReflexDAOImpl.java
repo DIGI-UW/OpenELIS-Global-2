@@ -272,14 +272,16 @@ public class TestReflexDAOImpl extends BaseDAOImpl<TestReflex, String> implement
 
             // not case sensitive hemolysis and Hemolysis are considered
             // duplicates
-            String sql = "from TestReflex t where t.test.localizedTestName.id = :localizedTestNameId and "
+            String sql = "from TestReflex t where t.id != :testId and ("
+                    + "(t.test.localizedTestName.id = :localizedTestNameId and "
                     + "trim(lower(t.testAnalyte.analyte.analyteName)) = :analyteName and "
-                    + "t.testResult.id = :resultId and " + "t.addedTest.localizedTestName.id = :addedTestNameId "
-                    + "and t.id != :testId";
+                    + "t.testResult.id = :resultId and t.addedTest.localizedTestName.id = :addedTestNameId)";
 
             if (testReflex.getActionScriptlet() != null) {
-                sql = sql + " or trim(lower(t.actionScriptlet.scriptletName)) = :scriptletName ";
+                sql = sql + " or trim(lower(t.actionScriptlet.scriptletName)) = :scriptletName";
             }
+            sql = sql + ")";
+
             if (testReflex.getRelation() != null) {
                 sql = sql + " and t.relation = :relation";
             }
