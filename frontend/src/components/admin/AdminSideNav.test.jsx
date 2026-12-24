@@ -18,6 +18,10 @@ vi.mock("../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn((_endpoint, callback) =>
     callback({ name: "Hemoglobin" }),
   ),
+  Roles: {
+    GLOBAL_ADMIN: "Global Administrator",
+    USER_ACCOUNT_ADMIN: "User Account Administrator",
+  },
 }));
 
 // ========== IMPORTS ==========
@@ -30,6 +34,7 @@ import { V1_SECTIONS } from "./testCatalog/sectionConfig";
 import { SAMPLE_TYPE_SECTIONS } from "./sampleTypeManagement/sectionConfig";
 import { LAB_UNIT_SECTIONS } from "./labUnitManagement/sectionConfig";
 import { MICROBIOLOGY_REFERENCE_SECTIONS } from "./microbiologyReference/sectionConfig";
+import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import messages from "../../languages/en.json";
 
 const renderNav = () =>
@@ -40,6 +45,29 @@ const renderNav = () =>
   );
 
 beforeEach(() => vi.clearAllMocks());
+
+describe("AdminSideNav for a User Account Administrator", () => {
+  it("offers user management and the way back, and no other admin page", () => {
+    mockLocation = { pathname: "/MasterListsPage/userManagement", search: "" };
+    const { container } = render(
+      <UserSessionDetailsContext.Provider
+        value={{
+          userSessionDetails: { roles: ["User Account Administrator"] },
+        }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <AdminSideNav />
+        </IntlProvider>
+      </UserSessionDetailsContext.Provider>,
+    );
+
+    expect(
+      [...container.querySelectorAll("a")].map((link) =>
+        link.getAttribute("href"),
+      ),
+    ).toEqual(["/Dashboard", "/MasterListsPage/userManagement"]);
+  });
+});
 
 describe("AdminSideNav — Test Catalog Management entry", () => {
   it("does not expose the superseded Analyzer Test Name mapping screen", () => {

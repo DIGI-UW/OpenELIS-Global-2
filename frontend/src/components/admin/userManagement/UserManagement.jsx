@@ -117,8 +117,9 @@ function UserManagement() {
   }, [selectedRowCombinedUserID, userManagementListShow]);
 
   function deleteDeactivateUserManagementCallback(res) {
-    if (res) {
-      setLoading(false);
+    setLoading(false);
+    // A refusal answers a body too, so the body alone does not mean success.
+    if (res && !res.error && !(res.statusCode >= 400)) {
       setNotificationVisible(true);
       addNotification({
         title: intl.formatMessage({
@@ -135,7 +136,10 @@ function UserManagement() {
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "server.error.msg" }),
+        message:
+          res?.errorKey && res?.error
+            ? res.error
+            : intl.formatMessage({ id: "server.error.msg" }),
       });
       setNotificationVisible(true);
       // A failed delete leaves the list as it was: reloading here would have

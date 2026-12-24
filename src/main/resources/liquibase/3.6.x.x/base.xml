@@ -131,4 +131,6 @@
   <include relativeToChangelogFile="true" file="070-clinical-findings.xml"/>
   <!-- OGC-1802: a referral whose FHIR Task did not reach the store is kept as not sent -->
   <include relativeToChangelogFile="true" file="071-referral-fhir-send-pending.xml"/>
+  <!-- User search is part of User Management, which account administrators hold -->
+  <include relativeToChangelogFile="true" file="070-user-search-follows-user-management.xml"/>
 </databaseChangeLog>

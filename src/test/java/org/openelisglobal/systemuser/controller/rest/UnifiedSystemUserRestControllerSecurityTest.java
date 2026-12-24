@@ -30,6 +30,7 @@ import org.openelisglobal.role.valueholder.Role;
 import org.openelisglobal.security.SecuritySliceMockMvcTest;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.systemuser.service.SystemUserService;
+import org.openelisglobal.systemuser.service.UnifiedSystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.systemuser.validator.UnifiedSystemUserFormValidator;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
@@ -52,8 +53,9 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 /**
  * Security slice test verifying that user management endpoints
- * (/rest/UnifiedSystemUser) require ADMIN role, while utility lookups
- * (/rest/users) are accessible to all authenticated users.
+ * (/rest/UnifiedSystemUser) require an administrator or account administrator
+ * role, while utility lookups (/rest/users) are accessible to all authenticated
+ * users.
  */
 @WebAppConfiguration
 @ContextConfiguration(classes = { UnifiedSystemUserRestControllerSecurityTest.TestConfig.class })
@@ -74,9 +76,6 @@ public class UnifiedSystemUserRestControllerSecurityTest extends SecuritySliceMo
 
     @Autowired
     private UserRoleService userRoleService;
-
-    @Autowired
-    private UserModuleService userModuleService;
 
     @Before
     public void setUpMocks() {
@@ -99,8 +98,7 @@ public class UnifiedSystemUserRestControllerSecurityTest extends SecuritySliceMo
         ReflectionTestUtils.setField(DisplayListService.class, "instance", displayListService);
         when(displayListService.getList(any())).thenReturn(Collections.emptyList());
 
-        reset(roleService, systemUserService, userRoleService, userModuleService);
-        when(userModuleService.isUserAdmin(any())).thenReturn(true);
+        reset(roleService, systemUserService, userRoleService);
 
         Role adminRole = new Role();
         adminRole.setId("1");
@@ -167,6 +165,16 @@ public class UnifiedSystemUserRestControllerSecurityTest extends SecuritySliceMo
         mockMvc.perform(post("/rest/UnifiedSystemUser").session(adminSession())
                 .with(user("admin").roles("GLOBAL_ADMIN")).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void unifiedSystemUser_UserAccountAdminRole_PassesAuthorization() throws Exception {
+        mockMvc.perform(get("/rest/UnifiedSystemUser").session(adminSession())
+                .with(user("accounts").roles("USER_ACCOUNT_ADMIN"))).andExpect(status().isOk());
+
+        mockMvc.perform(post("/rest/UnifiedSystemUser").session(adminSession())
+                .with(user("accounts").roles("USER_ACCOUNT_ADMIN")).contentType(MediaType.APPLICATION_JSON)
+                .content("{}")).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -249,6 +257,11 @@ public class UnifiedSystemUserRestControllerSecurityTest extends SecuritySliceMo
         }
 
         @Bean
+        UnifiedSystemUserService unifiedSystemUserService() {
+            return mock(UnifiedSystemUserService.class);
+        }
+
+        @Bean
         UserService userService() {
             return mock(UserService.class);
         }
@@ -275,15 +288,14 @@ public class UnifiedSystemUserRestControllerSecurityTest extends SecuritySliceMo
         @Bean
         UnifiedSystemUserRestController unifiedSystemUserRestController(UnifiedSystemUserFormValidator formValidator,
                 LoginUserService loginService, RoleService roleService, UserRoleService userRoleService,
-                SystemUserService systemUserService, UserModuleService userModuleService, UserService userService,
-                TestSectionService testSectionService, PageBuilderService pageBuilderService) {
+                SystemUserService systemUserService, UserService userService, TestSectionService testSectionService,
+                PageBuilderService pageBuilderService) {
             UnifiedSystemUserRestController controller = new UnifiedSystemUserRestController();
             ReflectionTestUtils.setField(controller, "formValidator", formValidator);
             ReflectionTestUtils.setField(controller, "loginService", loginService);
             ReflectionTestUtils.setField(controller, "roleService", roleService);
             ReflectionTestUtils.setField(controller, "userRoleService", userRoleService);
             ReflectionTestUtils.setField(controller, "systemUserService", systemUserService);
-            ReflectionTestUtils.setField(controller, "userModuleService", userModuleService);
             ReflectionTestUtils.setField(controller, "userService", userService);
             ReflectionTestUtils.setField(controller, "testSectionService", testSectionService);
             ReflectionTestUtils.setField(controller, "pageBuilderService", pageBuilderService);

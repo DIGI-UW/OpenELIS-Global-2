@@ -5,6 +5,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
@@ -18,6 +19,7 @@ import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.common.validator.BaseErrors;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.service.LoginUserService;
 import org.openelisglobal.login.valueholder.LoginUser;
 import org.openelisglobal.systemuser.form.UnifiedSystemUserMenuForm;
@@ -31,6 +33,8 @@ import org.openelisglobal.userrole.valueholder.LabUnitRoleMap;
 import org.openelisglobal.userrole.valueholder.UserLabUnitRoles;
 import org.openelisglobal.userrole.valueholder.UserRole;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
@@ -44,7 +48,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/rest")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'ADMIN', 'USER_ACCOUNT_ADMIN')")
 public class UnifiedSystemUserMenuRestController extends BaseMenuController<UnifiedSystemUser> {
 
     // private static final String FWD_SUCCESS = "success";
@@ -261,11 +265,11 @@ public class UnifiedSystemUserMenuRestController extends BaseMenuController<Unif
     }
 
     @PostMapping(value = "/DeleteUnifiedSystemUser")
-    public String showDeleteUnifiedSystemUser(HttpServletRequest request, @RequestBody UnifiedSystemUserMenuForm form,
-            BindingResult result) {
+    public ResponseEntity<Map<String, String>> showDeleteUnifiedSystemUser(HttpServletRequest request,
+            @RequestBody UnifiedSystemUserMenuForm form, BindingResult result) {
         if (result.hasErrors()) {
             saveErrors(result);
-            return findForward(FWD_FAIL_DELETE);
+            return refusedDelete(HttpStatus.BAD_REQUEST, "errors.DeleteException");
         }
         List<String> selectedIDs = form.getSelectedIDs();
         List<LoginUser> loginUsers = new ArrayList<>();
@@ -277,6 +281,13 @@ public class UnifiedSystemUserMenuRestController extends BaseMenuController<Unif
         for (int i = 0; i < selectedIDs.size(); i++) {
             String systemUserId = UnifiedSystemUser.getSystemUserIDFromCombinedID(selectedIDs.get(i));
             Integer loginUserId = UnifiedSystemUser.getLoginUserIDFromCombinedID(selectedIDs.get(i));
+
+            if (!unifiedSystemUserService.canManageAccount(systemUserId, loginUserId)) {
+                return refusedDelete(HttpStatus.FORBIDDEN,
+                        unifiedSystemUserService.callerIsGlobalAdministrator()
+                                ? UnifiedSystemUserRestController.ERROR_ACCOUNT_IDENTITY
+                                : UnifiedSystemUserRestController.ERROR_GLOBAL_ADMIN_EDIT);
+            }
 
             LoginUser user = loginService.get(loginUserId);
             if (loginService.isUserAdmin(user)) {
@@ -314,18 +325,19 @@ public class UnifiedSystemUserMenuRestController extends BaseMenuController<Unif
             unifiedSystemUserService.deleteData(userRoles, systemUsers, loginUsers, getSysUserId(request));
         } catch (LIMSRuntimeException e) {
 
-            if (e.getCause() instanceof org.hibernate.StaleObjectStateException) {
-                result.reject("errors.OptimisticLockException", "errors.OptimisticLockException");
-            } else {
-                result.reject("errors.DeleteException", "errors.DeleteException");
-            }
-            // saveErrors(result);
-            return findLocalForward(FWD_FAIL_DELETE);
-
+            return refusedDelete(HttpStatus.BAD_REQUEST,
+                    e.getCause() instanceof org.hibernate.StaleObjectStateException ? "errors.OptimisticLockException"
+                            : "errors.DeleteException");
         }
 
         // return findForward(FWD_SUCCESS_DELETE, form);
-        return findLocalForward(FWD_SUCCESS_DELETE);
+        return ResponseEntity.ok(Map.of("forward", findLocalForward(FWD_SUCCESS_DELETE)));
+    }
+
+    /** The same body a refused save answers with, so the page can say why. */
+    private ResponseEntity<Map<String, String>> refusedDelete(HttpStatus status, String errorKey) {
+        return ResponseEntity.status(status).body(Map.of("forward", findLocalForward(FWD_FAIL_DELETE), "errorKey",
+                errorKey, "error", MessageUtil.getMessage(errorKey)));
     }
 
     @Override

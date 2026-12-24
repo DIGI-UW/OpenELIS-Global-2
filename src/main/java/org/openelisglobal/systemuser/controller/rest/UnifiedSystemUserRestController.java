@@ -4,6 +4,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.lang.reflect.InvocationTargetException;
+import java.math.BigInteger;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,7 +35,6 @@ import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.common.validator.BaseErrors;
 import org.openelisglobal.internationalization.MessageUtil;
-import org.openelisglobal.login.dao.UserModuleService;
 import org.openelisglobal.login.service.LoginUserService;
 import org.openelisglobal.login.valueholder.LoginUser;
 import org.openelisglobal.role.action.bean.DisplayRole;
@@ -42,6 +42,7 @@ import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.role.valueholder.Role;
 import org.openelisglobal.systemuser.form.UnifiedSystemUserForm;
 import org.openelisglobal.systemuser.service.SystemUserService;
+import org.openelisglobal.systemuser.service.UnifiedSystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.systemuser.validator.UnifiedSystemUserFormValidator;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
@@ -76,6 +77,9 @@ public class UnifiedSystemUserRestController extends BaseController {
     private static final String YES = "Y";
     private static final String NO = "N";
     public static final String ALL_LAB_UNITS = "AllLabUnits";
+    static final String ERROR_GLOBAL_ADMIN_GRANT = "errors.user.globalAdmin.grant";
+    static final String ERROR_GLOBAL_ADMIN_EDIT = "errors.user.globalAdmin.edit";
+    static final String ERROR_ACCOUNT_IDENTITY = "errors.user.identityMismatch";
     public static final String ERROR_ALL_LAB_UNITS_EXCLUSIVE = "labUnitRoles.allLabUnitsExclusive";
     private static final String RESERVED_ADMIN_NAME = "admin";
     private static final int NAME_MAX_LENGTH = UnifiedSystemUserForm.NAME_MAX_LENGTH;
@@ -100,9 +104,9 @@ public class UnifiedSystemUserRestController extends BaseController {
     @Autowired
     private SystemUserService systemUserService;
     @Autowired
-    private UserModuleService userModuleService;
-    @Autowired
     private UserService userService;
+    @Autowired
+    private UnifiedSystemUserService accountAdministration;
     @Autowired
     private TestSectionService testSectionService;
     // private static final String RESERVED_ADMIN_NAME = "admin";
@@ -156,7 +160,7 @@ public class UnifiedSystemUserRestController extends BaseController {
         return idValues;
     }
 
-    @PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'ADMIN', 'USER_ACCOUNT_ADMIN')")
     @GetMapping(value = "/UnifiedSystemUser")
     public ResponseEntity<UnifiedSystemUserForm> showUnifiedSystemUser(HttpServletRequest request,
             @RequestParam(name = "ID", defaultValue = "") String id)
@@ -196,10 +200,10 @@ public class UnifiedSystemUserRestController extends BaseController {
 
     private void setupRoles(UnifiedSystemUserForm form, HttpServletRequest request, boolean doFiltering) {
         List<Role> roles = getAllRoles();
-        doFiltering &= !userModuleService.isUserAdmin(request);
+        doFiltering &= !accountAdministration.callerIsGlobalAdministrator();
 
         if (doFiltering) {
-            roles = doRoleFiltering(roles, getSysUserId(request));
+            roles = doRoleFiltering(roles);
         }
 
         List<DisplayRole> displayRoles = convertToDisplayRoles(roles);
@@ -346,23 +350,94 @@ public class UnifiedSystemUserRestController extends BaseController {
         return currentWorkingList;
     }
 
-    private List<Role> doRoleFiltering(List<Role> roles, String loggedInUserId) {
-
-        List<String> rolesForLoggedInUser = userRoleService.getRoleIdsForUser(loggedInUserId);
-
-        if (!rolesForLoggedInUser.contains(GLOBAL_ADMIN_ID)) {
-            List<Role> tmpRoles = new ArrayList<>();
-
-            for (Role role : roles) {
-                if (!GLOBAL_ADMIN_ID.equals(role.getId())) {
-                    tmpRoles.add(role);
-                }
-            }
-
-            roles = tmpRoles;
+    /**
+     * The GET form hides the Global Administrator role from an administrator who
+     * does not hold it, but the save used to store whatever role list arrived and
+     * to rewrite any account, so a User Account Administrator could make anyone a
+     * Global Administrator or lock, rename or reset one. What the caller signed in
+     * as decides what a save may grant and which accounts it may touch; the
+     * reserved admin login is protected whatever roles it carries.
+     */
+    private Errors privilegeRefusal(UnifiedSystemUserForm form) {
+        Errors refusal = new BaseErrors();
+        if (!loginMatchesSystemUser(form)) {
+            refusal.reject(ERROR_ACCOUNT_IDENTITY);
+            return refusal;
         }
+        if (accountAdministration.callerIsGlobalAdministrator()) {
+            return refusal;
+        }
+        if (GLOBAL_ADMIN_ID == null) {
+            refusal.reject("errors.UpdateException");
+            return refusal;
+        }
+        // A Global Administrator's form carries that role, so the account is the reason
+        // to
+        // give first.
+        if (targetsProtectedAccount(form)) {
+            refusal.reject(ERROR_GLOBAL_ADMIN_EDIT);
+        }
+        if (grantsGlobalAdministrator(form)) {
+            refusal.reject(ERROR_GLOBAL_ADMIN_GRANT);
+        }
+        return refusal;
+    }
 
-        return roles;
+    private boolean grantsGlobalAdministrator(UnifiedSystemUserForm form) {
+        if (form.getSelectedRoles() != null
+                && form.getSelectedRoles().stream().anyMatch(this::isGlobalAdministratorRole)) {
+            return true;
+        }
+        Map<String, Set<String>> labUnitRoles = form.getSelectedTestSectionLabUnits();
+        if (labUnitRoles != null && labUnitRoles.values().stream()
+                .anyMatch(roles -> roles != null && roles.stream().anyMatch(this::isGlobalAdministratorRole))) {
+            return true;
+        }
+        String copiedFrom = form.getSystemUserIdToCopy() == null ? "" : form.getSystemUserIdToCopy().trim();
+        return YES.equals(form.getAllowCopyUserRoles()) && !copiedFrom.isEmpty()
+                && userRoleService.getRoleIdsForUser(copiedFrom).contains(GLOBAL_ADMIN_ID);
+    }
+
+    private boolean loginMatchesSystemUser(UnifiedSystemUserForm form) {
+        if (GenericValidator.isBlankOrNull(form.getLoginUserId())) {
+            // A profile saved without the login it has would get a second one and lose the
+            // first.
+            return GenericValidator.isBlankOrNull(form.getSystemUserId())
+                    || !accountAdministration.hasLogin(form.getSystemUserId());
+        }
+        try {
+            LoginUser login = loginService.get(Integer.parseInt(form.getLoginUserId()));
+            if (login == null) {
+                return false;
+            }
+            // Login and profile are linked by the stored login name, not by the submitted
+            // name.
+            SystemUser owner = systemUserService.getDataForLoginUser(login.getLoginName());
+            return owner != null && owner.getId().equals(form.getSystemUserId());
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private boolean isGlobalAdministratorRole(String roleId) {
+        if (roleId == null) {
+            return false;
+        }
+        try {
+            return new BigInteger(roleId).equals(new BigInteger(GLOBAL_ADMIN_ID));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private boolean targetsProtectedAccount(UnifiedSystemUserForm form) {
+        String loginName = form.getUserLoginName() == null ? "" : form.getUserLoginName().trim();
+        return RESERVED_ADMIN_NAME.equals(loginName) || !accountAdministration.canManageAccount(form.getSystemUserId(),
+                GenericValidator.isBlankOrNull(form.getLoginUserId()) ? null : Integer.valueOf(form.getLoginUserId()));
+    }
+
+    private List<Role> doRoleFiltering(List<Role> roles) {
+        return roles.stream().filter(role -> !role.getId().equals(GLOBAL_ADMIN_ID)).collect(Collectors.toList());
     }
 
     private void setDefaultProperties(UnifiedSystemUserForm form)
@@ -455,7 +530,7 @@ public class UnifiedSystemUserRestController extends BaseController {
         return roleService.getAllActiveRoles();
     }
 
-    @PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'ADMIN', 'USER_ACCOUNT_ADMIN')")
     @PostMapping(value = "/UnifiedSystemUser")
     public ResponseEntity<Map<String, String>> showUpdateUnifiedSystemUser(HttpServletRequest request,
             @RequestBody @Valid UnifiedSystemUserForm form, BindingResult result) {
@@ -466,6 +541,11 @@ public class UnifiedSystemUserRestController extends BaseController {
         Errors fieldRefusal = fieldRefusal(form, result);
         if (fieldRefusal.hasErrors()) {
             return ResponseEntity.badRequest().body(refusalBody(findForward(FWD_FAIL_INSERT), fieldRefusal));
+        }
+
+        Errors privilegeRefusal = privilegeRefusal(form);
+        if (privilegeRefusal.hasErrors()) {
+            return ResponseEntity.badRequest().body(refusalBody(findForward(FWD_FAIL_INSERT), privilegeRefusal));
         }
 
         if (result.hasErrors()) {
