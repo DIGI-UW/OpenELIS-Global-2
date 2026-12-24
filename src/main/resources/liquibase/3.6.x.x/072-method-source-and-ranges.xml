@@ -22,11 +22,7 @@
         <sql>ALTER TABLE clinlims.method ADD CONSTRAINT method_plugin_chk
             CHECK ((source = 'PLUGIN' AND plugin_id IS NOT NULL AND analyzer_id IS NOT NULL)
                 OR (source != 'PLUGIN' AND plugin_id IS NULL AND analyzer_id IS NULL));</sql>
-        <addForeignKeyConstraint constraintName="method_analyzer_id_fkey"
-            baseTableSchemaName="clinlims" baseTableName="method" baseColumnNames="analyzer_id"
-            referencedTableSchemaName="clinlims" referencedTableName="analyzer" referencedColumnNames="id"/>
         <rollback>
-            <dropForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="method" constraintName="method_analyzer_id_fkey"/>
             <sql>ALTER TABLE clinlims.method DROP CONSTRAINT method_plugin_chk;</sql>
             <sql>ALTER TABLE clinlims.method DROP CONSTRAINT method_source_chk;</sql>
             <dropColumn schemaName="clinlims" tableName="method" columnName="analyzer_id"/>
