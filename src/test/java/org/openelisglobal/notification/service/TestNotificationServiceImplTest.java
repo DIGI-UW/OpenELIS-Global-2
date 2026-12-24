@@ -4,13 +4,23 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.delivery.dto.DeliveryChannelDTO;
@@ -23,26 +33,29 @@ import org.openelisglobal.notification.valueholder.NotificationConfigOption.Noti
 import org.openelisglobal.notification.valueholder.NotificationConfigOption.NotificationPersonType;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.NotificationPayloadType;
-import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The per-test "results ready" notice queues through the outbox when the
- * laboratory has set the Email channel up, and queues nothing before that.
- * AppTestConfig keeps the implementation out of the context, so one is wired by
- * hand against the real outbox and the mocked configuration services.
+ * Notices queued after a save releases results. Order V1RPT0000009301 holds
+ * Glucose (9301, released), Urea (9302, awaiting validation), Potassium (9303,
+ * sample rejected) and Creatinine (9305, released). AppTestConfig keeps the
+ * implementation out of the context, so one is wired by hand against the real
+ * outbox and the mocked configuration services.
  */
 public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest {
 
     private static final String ADMIN = "9301";
-    private static final String RESULT = "9301";
-    private static final String ANALYSIS = "9301";
+    private static final long SAMPLE = 9301L;
+    private static final String GLUCOSE = "9301";
+    private static final String CREATININE = "9305";
     private static final String PATIENT_EMAIL = "mary.kila@example.org";
+    private static final String PROVIDER_EMAIL = "dr.okot@example.org";
 
     @Autowired
-    private ResultService resultService;
+    private AnalysisService analysisService;
     @Autowired
     private AnalysisNotificationConfigService analysisNotificationConfigService;
     @Autowired
@@ -53,6 +66,8 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
     private PlatformTransactionManager transactionManager;
 
     private TestNotificationServiceImpl service;
+    private Map<String, Object> storedTemplate;
+    private String originalSiteName;
 
     @Before
     public void loadOrder() throws Exception {
@@ -60,30 +75,37 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         cleanRows();
         jdbcTemplate.update("UPDATE clinlims.person SET email = ? WHERE id = 9301", PATIENT_EMAIL);
         ensureTestResultTemplate();
+        storedTemplate = jdbcTemplate.queryForMap("SELECT subject_template, message_template"
+                + " FROM clinlims.notification_payload_template WHERE type = 'TEST_RESULT'");
+        originalSiteName = ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName);
+        useLabWideTemplate(DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT).getSubject(),
+                DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT).getMessage());
         service = new TestNotificationServiceImpl();
         webApplicationContext.getAutowireCapableBeanFactory().autowireBean(service);
-
-        AnalysisNotificationConfig config = new AnalysisNotificationConfig();
-        config.setAnalysis(resultService.get(RESULT).getAnalysis());
-        NotificationConfigOption option = config.getOptionFor(NotificationNature.RESULT_VALIDATION,
-                NotificationMethod.EMAIL, NotificationPersonType.PATIENT);
-        option.setActive(true);
         Mockito.reset(analysisNotificationConfigService);
-        Mockito.when(analysisNotificationConfigService.getAnalysisNotificationConfigForAnalysisId(ANALYSIS))
-                .thenReturn(Optional.of(config));
+        askForPatientEmail(GLUCOSE, null);
     }
 
     @After
     public void cleanUp() {
         Mockito.reset(analysisNotificationConfigService);
         cleanRows();
+        jdbcTemplate.update(
+                "UPDATE clinlims.notification_payload_template SET subject_template = ?, message_template = ?"
+                        + " WHERE type = 'TEST_RESULT'",
+                storedTemplate.get("subject_template"), storedTemplate.get("message_template"));
+        ConfigurationProperties.getInstance().setPropertyValue(Property.SiteName,
+                originalSiteName == null ? "" : originalSiteName);
     }
 
     private void cleanRows() {
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = NULL WHERE id = 9301");
+        jdbcTemplate.update("DELETE FROM clinlims.provider WHERE id = 9391");
+        jdbcTemplate.update("DELETE FROM clinlims.person WHERE id = 9391");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_attempt");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log");
-        jdbcTemplate.update("DELETE FROM clinlims.client_results_view WHERE result_id = ?", Integer.valueOf(RESULT));
+        jdbcTemplate.update("DELETE FROM clinlims.client_results_view WHERE result_id IN (9301, 9302, 9305)");
         jdbcTemplate.update("UPDATE clinlims.delivery_channel SET host = NULL, port = NULL, username = NULL,"
                 + " secret = NULL, sender_address = NULL WHERE channel = 'EMAIL'");
     }
@@ -102,22 +124,79 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         }
     }
 
+    private void useLabWideTemplate(String subject, String message) {
+        jdbcTemplate.update("UPDATE clinlims.notification_payload_template SET subject_template = ?,"
+                + " message_template = ? WHERE type = 'TEST_RESULT'", subject, message);
+    }
+
     /**
-     * Production calls the service inside its own transaction; the hand-wired
-     * instance gets a frame here so the result's lazy associations can load.
+     * The order-entry box "email the patient" ticked for one test, with the given
+     * template of its own, or the laboratory-wide one when null.
      */
-    private void notifyReleased() {
-        TransactionTemplate frame = new TransactionTemplate(transactionManager);
-        frame.execute(status -> {
-            service.createAndSendNotificationsToConfiguredSources(NotificationNature.RESULT_VALIDATION,
-                    resultService.get(RESULT));
-            return null;
+    private void askForPatientEmail(String analysisId, NotificationPayloadTemplate ownTemplate) {
+        AnalysisNotificationConfig config = new TransactionTemplate(transactionManager).execute(status -> {
+            AnalysisNotificationConfig made = new AnalysisNotificationConfig();
+            made.setAnalysis(analysisService.get(analysisId));
+            return made;
         });
+        NotificationConfigOption option = config.getOptionFor(NotificationNature.RESULT_VALIDATION,
+                NotificationMethod.EMAIL, NotificationPersonType.PATIENT);
+        option.setActive(true);
+        option.setPayloadTemplate(ownTemplate);
+        Mockito.when(analysisNotificationConfigService.getAnalysisNotificationConfigForAnalysisId(analysisId))
+                .thenReturn(Optional.of(config));
+    }
+
+    /** Dr James Okot orders 9301, with the given email on file (null for none). */
+    private void orderedByDrOkot(String email) {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.person (id, last_name, first_name, email) VALUES (9391, 'Okot'," + " 'James', ?)",
+                email);
+        jdbcTemplate.update("INSERT INTO clinlims.provider (id, person_id) VALUES (9391, 9391)");
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = 9391 WHERE id = 9301");
+    }
+
+    /**
+     * The "email the ordering provider" box ticked for one test, lab-wide template.
+     */
+    private void askForProviderEmail(String analysisId) {
+        AnalysisNotificationConfig config = analysisNotificationConfigService
+                .getAnalysisNotificationConfigForAnalysisId(analysisId).get();
+        config.getOptionFor(NotificationNature.RESULT_VALIDATION, NotificationMethod.EMAIL,
+                NotificationPersonType.PROVIDER).setActive(true);
+    }
+
+    private List<Map<String, Object>> providerRows() {
+        return jdbcTemplate.queryForList("SELECT l.event_code, l.recipient_email, l.recipient_display_name,"
+                + " l.overall_status, c.error_message FROM clinlims.notification_log l"
+                + " JOIN clinlims.notification_log_channel c ON c.notification_log_id = l.id"
+                + " WHERE l.product = 'NOTICE' AND l.recipient_type = 'ORDERING_PROVIDER'");
+    }
+
+    private void release(String... analysisIds) {
+        Set<Long> analyses = new HashSet<>();
+        for (String id : analysisIds) {
+            analyses.add(Long.valueOf(id));
+        }
+        service.notifyReleased(new ResultsValidatedEvent(Set.of(SAMPLE), analyses));
+    }
+
+    private void validateUrea() {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 6 WHERE id = 9302");
     }
 
     private int noticeRows() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.notification_log WHERE product = 'NOTICE'",
                 Integer.class);
+    }
+
+    private Map<String, Object> onlyNotice() {
+        assertEquals(1, noticeRows());
+        return jdbcTemplate.queryForMap("SELECT l.event_code, l.recipient_type, l.recipient_email,"
+                + " l.reference_accession, l.overall_status, l.rendered_subject, l.rendered_message,"
+                + " c.channel, c.status AS channel_status, c.error_message FROM clinlims.notification_log l"
+                + " JOIN clinlims.notification_log_channel c ON c.notification_log_id = l.id"
+                + " WHERE l.product = 'NOTICE'");
     }
 
     private void setUpEmail() {
@@ -130,79 +209,142 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         channelService.save(Channel.EMAIL, email, ADMIN);
     }
 
-    /** Releases the result with the shipped notice and the given site name. */
-    private Map<String, Object> releaseWithShippedNotice(String siteName) {
+    @Test
+    public void theReadyNoticeWaitsUntilEveryCountedTestOfTheOrderIsReleased() {
         setUpEmail();
-        DefaultPayloadTemplates.Default shipped = DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT);
-        Map<String, Object> stored = jdbcTemplate.queryForMap("SELECT subject_template, message_template"
-                + " FROM clinlims.notification_payload_template WHERE type = 'TEST_RESULT'");
-        ConfigurationProperties properties = ConfigurationProperties.getInstance();
-        String originalSite = properties.getPropertyValue(Property.SiteName);
-        jdbcTemplate.update(
-                "UPDATE clinlims.notification_payload_template SET subject_template = ?,"
-                        + " message_template = ? WHERE type = 'TEST_RESULT'",
-                shipped.getSubject(), shipped.getMessage());
-        properties.setPropertyValue(Property.SiteName, siteName);
+
+        release(GLUCOSE);
+        assertEquals("Urea still awaits validation, so the order is not ready", 0, noticeRows());
+
+        validateUrea();
+        release("9302");
+
+        Map<String, Object> row = onlyNotice();
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, row.get("event_code"));
+        assertEquals("PATIENT", row.get("recipient_type"));
+        assertEquals(PATIENT_EMAIL, row.get("recipient_email"));
+        assertEquals("V1RPT0000009301", row.get("reference_accession"));
+        assertEquals("QUEUED", row.get("overall_status"));
+        assertEquals("EMAIL", row.get("channel"));
+    }
+
+    @Test
+    public void anOrderAskingForTheNoticeOnTwoTestsGetsOneAndARepeatedSaveAddsNone() {
+        setUpEmail();
+        askForPatientEmail(CREATININE, null);
+        validateUrea();
+
+        release(GLUCOSE, CREATININE, "9302");
+        release(GLUCOSE, CREATININE, "9302");
+
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, onlyNotice().get("event_code"));
+    }
+
+    @Test
+    public void twoSavesFinishingTogetherQueueOneReadyNotice() throws Exception {
+        setUpEmail();
+        askForPatientEmail(CREATININE, null);
+        validateUrea();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            notifyReleased();
+            for (int round = 0; round < 5; round++) {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<?>> saves = new ArrayList<>();
+                saves.add(pool.submit(() -> {
+                    start.await();
+                    release(GLUCOSE);
+                    return null;
+                }));
+                saves.add(pool.submit(() -> {
+                    start.await();
+                    release(CREATININE);
+                    return null;
+                }));
+                start.countDown();
+                for (Future<?> save : saves) {
+                    save.get(60, TimeUnit.SECONDS);
+                }
+                assertEquals("round " + round, 1, noticeRows());
+                cleanRows();
+                setUpEmail();
+            }
         } finally {
-            properties.setPropertyValue(Property.SiteName, originalSite == null ? "" : originalSite);
-            jdbcTemplate.update(
-                    "UPDATE clinlims.notification_payload_template SET subject_template = ?,"
-                            + " message_template = ? WHERE type = 'TEST_RESULT'",
-                    stored.get("subject_template"), stored.get("message_template"));
+            pool.shutdownNow();
         }
-        assertEquals(1, noticeRows());
-        return jdbcTemplate.queryForMap("SELECT rendered_subject, rendered_message FROM clinlims.notification_log"
-                + " WHERE product = 'NOTICE'");
+    }
+
+    @Test
+    public void aPatientWithNoEmailGetsASkippedNoticeThatSaysWhy() {
+        setUpEmail();
+        jdbcTemplate.update("UPDATE clinlims.person SET email = NULL WHERE id = 9301");
+        validateUrea();
+
+        release(GLUCOSE, "9302");
+
+        Map<String, Object> row = onlyNotice();
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, row.get("event_code"));
+        assertEquals("SKIPPED", row.get("overall_status"));
+        assertEquals("SKIPPED", row.get("channel_status"));
+        assertEquals("No Email address", row.get("error_message"));
+    }
+
+    @Test
+    public void aTestWithItsOwnTemplateIsSentAtOnceWithoutWaitingForTheOrder() {
+        setUpEmail();
+        NotificationPayloadTemplate own = new NotificationPayloadTemplate();
+        own.setType(NotificationPayloadType.TEST_RESULT);
+        own.setSubjectTemplate("[testName] result");
+        own.setMessageTemplate("Your [testName] result is [testResult].");
+        askForPatientEmail(GLUCOSE, own);
+
+        release(GLUCOSE);
+
+        Map<String, Object> row = onlyNotice();
+        assertEquals(NotificationPayloadType.TEST_RESULT.name(), row.get("event_code"));
+        String message = String.valueOf(row.get("rendered_message"));
+        assertTrue(message, message.contains("Glucose") && message.contains("6.3"));
     }
 
     @Test
     public void theShippedNoticeNamesTheLaboratoryAndNeitherTheTestNorItsResult() {
-        Map<String, Object> row = releaseWithShippedNotice("Walk Public Health Laboratory");
+        setUpEmail();
+        ConfigurationProperties.getInstance().setPropertyValue(Property.SiteName, "Walk Public Health Laboratory");
+        validateUrea();
 
+        release(GLUCOSE, "9302");
+
+        Map<String, Object> row = onlyNotice();
         assertEquals("Walk Public Health Laboratory: your results are ready", row.get("rendered_subject"));
         assertEquals("Walk Public Health Laboratory: your results are ready. Please contact your clinician or the"
                 + " laboratory.", row.get("rendered_message"));
         String rendered = row.get("rendered_subject") + " " + row.get("rendered_message");
-        String result = resultService.get(RESULT).getValue();
-        assertFalse(rendered, rendered.contains("Glucose"));
-        assertFalse("the result " + result + " is not in: " + rendered,
-                result != null && !result.isBlank() && rendered.contains(result));
+        assertFalse(rendered, rendered.contains("Glucose") || rendered.contains("Urea"));
+        assertFalse(rendered, rendered.contains("6.3") || rendered.contains("5.1"));
     }
 
     @Test
     public void aSiteWithNoNameIsCalledTheLaboratoryInTheNotice() {
-        Map<String, Object> row = releaseWithShippedNotice("");
+        setUpEmail();
+        ConfigurationProperties.getInstance().setPropertyValue(Property.SiteName, "");
+        validateUrea();
+
+        release(GLUCOSE, "9302");
 
         assertEquals("The laboratory: your results are ready. Please contact your clinician or the laboratory.",
-                row.get("rendered_message"));
+                onlyNotice().get("rendered_message"));
     }
 
     @Test
-    public void aReleasedResultQueuesAReadyNoticeToThePatientOnceEmailIsSetUp() {
+    public void aLabWideTemplateThatNamesTheTestIsSentPerTestWithoutThePatientsName() {
         setUpEmail();
-        String template = jdbcTemplate.queryForObject(
-                "SELECT message_template FROM clinlims.notification_payload_template WHERE type = 'TEST_RESULT'",
-                String.class);
-        jdbcTemplate.update(
-                "UPDATE clinlims.notification_payload_template SET message_template = ?"
-                        + " WHERE type = 'TEST_RESULT'",
-                "Dear [patientFirstName] [patientLastNameInitial], [testName] is ready.");
-        try {
-            notifyReleased();
-        } finally {
-            jdbcTemplate.update("UPDATE clinlims.notification_payload_template SET message_template = ?"
-                    + " WHERE type = 'TEST_RESULT'", template);
-        }
+        useLabWideTemplate("Results", "Dear [patientFirstName] [patientLastNameInitial], [testName] is ready.");
 
-        assertEquals(1, noticeRows());
-        Map<String, Object> row = jdbcTemplate.queryForMap("SELECT recipient_type, recipient_email,"
-                + " reference_accession, overall_status, rendered_message FROM clinlims.notification_log"
-                + " WHERE product = 'NOTICE'");
+        release(GLUCOSE);
+
+        Map<String, Object> row = onlyNotice();
+        assertEquals(NotificationPayloadType.TEST_RESULT.name(), row.get("event_code"));
         assertEquals("PATIENT", row.get("recipient_type"));
         assertEquals(PATIENT_EMAIL, row.get("recipient_email"));
-        assertEquals("V1RPT0000009301", row.get("reference_accession"));
         assertEquals("QUEUED", row.get("overall_status"));
         String message = String.valueOf(row.get("rendered_message"));
         assertFalse("a template that names the patient renders without the name: " + message,
@@ -212,8 +354,71 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
 
     @Test
     public void nothingIsQueuedWhileTheEmailChannelIsNotSetUp() {
-        notifyReleased();
+        validateUrea();
+
+        release(GLUCOSE, "9302");
 
         assertEquals(0, noticeRows());
+    }
+
+    @Test
+    public void theOrderingProviderGetsOneReadyNoticeOnceTheWholeOrderIsReleased() {
+        setUpEmail();
+        orderedByDrOkot(PROVIDER_EMAIL);
+        askForPatientEmail(CREATININE, null);
+        askForProviderEmail(GLUCOSE);
+        askForProviderEmail(CREATININE);
+
+        release(GLUCOSE, CREATININE);
+        assertEquals("Urea still awaits validation, so nothing goes to the provider yet", 0, providerRows().size());
+
+        validateUrea();
+        release("9302");
+        release(GLUCOSE, CREATININE, "9302");
+
+        List<Map<String, Object>> rows = providerRows();
+        assertEquals(1, rows.size());
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, rows.get(0).get("event_code"));
+        assertEquals(PROVIDER_EMAIL, rows.get(0).get("recipient_email"));
+        assertEquals("Okot, James", rows.get(0).get("recipient_display_name"));
+        assertEquals("one provider notice and one patient notice", 2, noticeRows());
+    }
+
+    @Test
+    public void aProviderWithNoEmailGetsASkippedReadyNoticeThatSaysWhy() {
+        setUpEmail();
+        orderedByDrOkot(null);
+        askForProviderEmail(GLUCOSE);
+        validateUrea();
+
+        release(GLUCOSE, "9302");
+
+        List<Map<String, Object>> rows = providerRows();
+        assertEquals(1, rows.size());
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, rows.get(0).get("event_code"));
+        assertEquals("SKIPPED", rows.get(0).get("overall_status"));
+        assertEquals("No Email address", rows.get(0).get("error_message"));
+    }
+
+    @Test
+    public void aProviderTestWithItsOwnTemplateIsSentAtOnce() {
+        setUpEmail();
+        orderedByDrOkot(PROVIDER_EMAIL);
+        NotificationPayloadTemplate own = new NotificationPayloadTemplate();
+        own.setType(NotificationPayloadType.TEST_RESULT);
+        own.setSubjectTemplate("[testName] result");
+        own.setMessageTemplate("The [testName] result is [testResult].");
+        AnalysisNotificationConfig config = analysisNotificationConfigService
+                .getAnalysisNotificationConfigForAnalysisId(GLUCOSE).get();
+        NotificationConfigOption provider = config.getOptionFor(NotificationNature.RESULT_VALIDATION,
+                NotificationMethod.EMAIL, NotificationPersonType.PROVIDER);
+        provider.setActive(true);
+        provider.setPayloadTemplate(own);
+
+        release(GLUCOSE);
+
+        List<Map<String, Object>> rows = providerRows();
+        assertEquals("Urea still waits, but a test's own message does not", 1, rows.size());
+        assertEquals(NotificationPayloadType.TEST_RESULT.name(), rows.get(0).get("event_code"));
     }
 }
