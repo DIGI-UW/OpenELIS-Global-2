@@ -9,11 +9,17 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.sampleitem.controller.SampleManagementRestController;
 import org.openelisglobal.sampleitem.dto.CancelTestResponse;
 import org.openelisglobal.sampleitem.form.CancelTestForm;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Retest from the Results page cancels a test and orders it again on its tube
@@ -30,6 +36,12 @@ public class SampleManagementRetestTest extends BaseWebContextSensitiveTest {
     private SampleManagementService sampleManagementService;
     @Autowired
     private IStatusService statusService;
+    @Autowired
+    private AnalysisService analysisService;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    @Autowired
+    private SampleManagementRestController controller;
 
     @Before
     public void loadOrder() throws Exception {
@@ -110,6 +122,24 @@ public class SampleManagementRetestTest extends BaseWebContextSensitiveTest {
 
         assertThrows(IllegalArgumentException.class, () -> sampleManagementService.retest(form, ADMIN));
 
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), statusOf(UREA));
+        assertEquals(1, testsOnTheTube());
+    }
+
+    @Test
+    public void aRetestThatLosesARaceToAnotherSaveIsToldSoAndChangesNothing() {
+        RuntimeException lost = assertThrows(RuntimeException.class,
+                () -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                    analysisService.get(UREA);
+                    jdbcTemplate.update(
+                            "UPDATE clinlims.analysis SET lastupdated = lastupdated + interval '1 second' WHERE id = 9302");
+                    sampleManagementService.retest(ureaOnItsTube(), ADMIN);
+                }));
+
+        ResponseEntity<SampleManagementRestController.ErrorResponse> answer = controller.handleGeneralException(lost);
+        assertEquals(lost.toString(), HttpStatus.CONFLICT, answer.getStatusCode());
+        assertEquals("This test was changed by someone else at the same time. Reload to see its current state.",
+                answer.getBody().getMessage());
         assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), statusOf(UREA));
         assertEquals(1, testsOnTheTube());
     }

@@ -13,9 +13,11 @@
  */
 package org.openelisglobal.sampleitem.controller;
 
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import org.hibernate.StaleStateException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.sample.service.SampleLabUnitScopeService;
@@ -33,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.annotation.Validated;
@@ -371,18 +374,41 @@ public class SampleManagementRestController extends BaseRestController {
     }
 
     /**
-     * Exception handler for general errors.
+     * Exception handler for general errors. A save that lost a race to another save
+     * of the same test (two people cancelling or retesting it at once) is told so
+     * with 409 CONFLICT, whatever wrapper the stale write arrives in; nothing it
+     * asked for was saved.
      *
      * @param e the exception
-     * @return error response with 500 INTERNAL SERVER ERROR
+     * @return error response with 409 CONFLICT for a concurrent change, else 500
+     *         INTERNAL SERVER ERROR
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGeneralException(Exception e) {
+        if (isConcurrentChange(e)) {
+            LogEvent.logWarn(this.getClass().getName(), "handleGeneralException",
+                    "Concurrent change: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse("Conflict",
+                    "This test was changed by someone else at the same time. Reload to see its current state."));
+        }
         LogEvent.logError(this.getClass().getName(), "handleGeneralException", "Unexpected error: " + e.getMessage());
 
         ErrorResponse error = new ErrorResponse("Internal Server Error",
                 "An unexpected error occurred. Please contact support if the problem persists.");
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+    }
+
+    private static boolean isConcurrentChange(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ObjectOptimisticLockingFailureException || cause instanceof OptimisticLockException
+                    || cause instanceof StaleStateException) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /**
