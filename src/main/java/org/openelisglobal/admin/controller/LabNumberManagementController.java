@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.admin.form.LabNumberManagementForm;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
@@ -25,6 +26,10 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @PreAuthorize("hasRole('ADMIN')")
 public class LabNumberManagementController {
+
+    // Alpha Numeric lab numbers are made of letters and digits; other characters
+    // are refused by the lab number check or cut short in URLs
+    private static final Pattern PREFIX_CHARACTERS = Pattern.compile("[A-Za-z0-9]*");
 
     @Autowired
     private SiteInformationService siteInformationService;
@@ -57,13 +62,22 @@ public class LabNumberManagementController {
     /**
      * Saves the settings. With Use Prefix off no prefix is stored, so new lab
      * numbers are generated and checked without one, as the page's preview shows.
+     * With it on, the prefix is trimmed, and for Alpha Numeric and Custom lab
+     * numbers (which use it through {@code {PREFIX}}) it may hold only letters and
+     * digits. The other types don't use the prefix, so a bad stored prefix doesn't
+     * stop a site from switching to them.
      * The CUSTOM format needs a valid template; any other format keeps a template
      * left blank as it was stored.
      */
     @PostMapping("/rest/labnumbermanagement")
     public LabNumberManagementForm setValues(@Valid @RequestBody LabNumberManagementForm form) {
         boolean usePrefix = Boolean.TRUE.equals(form.getUsePrefix());
-        String prefix = usePrefix && form.getAlphanumPrefix() != null ? form.getAlphanumPrefix().toUpperCase() : "";
+        String prefix = usePrefix ? StringUtils.trimToEmpty(form.getAlphanumPrefix()).toUpperCase() : "";
+        boolean prefixIsUsed = form.getLabNumberType() == AccessionFormat.ALPHANUM
+                || form.getLabNumberType() == AccessionFormat.CUSTOM;
+        if (prefixIsUsed && !PREFIX_CHARACTERS.matcher(prefix).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "labNumber.prefix.invalid");
+        }
         String template = StringUtils.trimToEmpty(form.getLabNumberTemplate());
         if (form.getLabNumberType() == AccessionFormat.CUSTOM || !template.isEmpty()) {
             String error = LabNumberTemplateEngine.validateTemplate(template);

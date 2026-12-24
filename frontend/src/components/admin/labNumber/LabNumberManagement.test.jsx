@@ -221,3 +221,69 @@ describe("Custom lab number format", () => {
     expect(screen.getByText("New Format: LAB-2026-00001")).toBeVisible();
   });
 });
+
+describe("Lab number prefix characters (#5737)", () => {
+  const renderWithStored = (stored) => {
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) => {
+      if (url === "/rest/labnumbermanagement") {
+        callback({ labNumberType: "ALPHANUM", ...stored });
+      }
+    });
+    renderForm();
+    return screen.getByRole("textbox", { name: "Prefix" });
+  };
+
+  // catchesInversion: without the character check the page saves a prefix
+  // such as A#B, whose lab numbers are refused or cut short in URLs.
+  it("refuses a prefix with characters other than letters and digits", () => {
+    const prefix = renderWithStored({ usePrefix: true, alphanumPrefix: "LAB" });
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+
+    fireEvent.change(prefix, { target: { value: "A#B" } });
+
+    expect(
+      screen.getByText("The prefix may hold only letters and digits"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+
+    fireEvent.change(prefix, { target: { value: "AB1" } });
+    expect(
+      screen.queryByText("The prefix may hold only letters and digits"),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
+  // catchesInversion: checking the prefix with Use Prefix off would leave a
+  // site that stored a bad prefix unable to save with the prefix turned off.
+  it("lets a stored bad prefix be turned off", () => {
+    renderWithStored({ usePrefix: true, alphanumPrefix: "A#B" });
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+
+    fireEvent.click(screen.getByLabelText("Use Prefix"));
+
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
+  it("accepts spaces around the prefix, which saving trims", () => {
+    renderWithStored({ usePrefix: true, alphanumPrefix: " LAB " });
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
+  // catchesInversion: checking only Alpha Numeric would let a Custom template
+  // with {PREFIX} save a prefix such as A#B.
+  it("refuses a bad prefix for the Custom format too", () => {
+    renderWithStored({ usePrefix: true, alphanumPrefix: "LAB" });
+    fireEvent.change(screen.getByLabelText("Lab Number Type"), {
+      target: { value: "CUSTOM" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Prefix" }), {
+      target: { value: "A#B" },
+    });
+
+    expect(
+      screen.getByText("The prefix may hold only letters and digits"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+  });
+});

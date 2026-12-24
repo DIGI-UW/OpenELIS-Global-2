@@ -164,6 +164,60 @@ public class LabNumberManagementControllerIntegrationTest extends BaseWebContext
                 .andExpect(jsonPath("$.error").doesNotExist());
     }
 
+    @Test
+    public void aPrefixWithCharactersOtherThanLettersAndDigits_isRefused_andNothingIsStored() throws Exception {
+        store("ALPHANUM", "true", "LAB");
+
+        for (String prefix : new String[] { "A#B", "LA/B", "L&D", "(AB)", "A B" }) {
+            labNumberMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(
+                    "{\"labNumberType\":\"ALPHANUM\",\"usePrefix\":true,\"alphanumPrefix\":\"" + prefix + "\"}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        assertEquals("LAB", stored(Property.ALPHANUM_ACCESSION_PREFIX));
+        assertEquals("LAB", new AlphanumAccessionValidator().getPrefix());
+    }
+
+    @Test
+    public void spacesAroundThePrefix_areTrimmed() throws Exception {
+        save("{\"labNumberType\":\"ALPHANUM\",\"usePrefix\":true,\"alphanumPrefix\":\" lab \"}");
+
+        assertEquals("LAB", stored(Property.ALPHANUM_ACCESSION_PREFIX));
+        assertEquals("LAB", new AlphanumAccessionValidator().getPrefix());
+    }
+
+    @Test
+    public void aStoredBadPrefix_canBeTurnedOff() throws Exception {
+        store("ALPHANUM", "true", "A#B");
+
+        save("{\"labNumberType\":\"ALPHANUM\",\"usePrefix\":false,\"alphanumPrefix\":\"A#B\"}");
+
+        assertEquals("", stored(Property.ALPHANUM_ACCESSION_PREFIX));
+        assertEquals("false", stored(Property.USE_ALPHANUM_ACCESSION_PREFIX));
+    }
+
+    @Test
+    public void aStoredBadPrefix_doesNotBlockSwitchingToLegacy() throws Exception {
+        store("ALPHANUM", "true", "A#B");
+
+        save("{\"labNumberType\":\"SITEYEARNUM\",\"usePrefix\":true,\"alphanumPrefix\":\"A#B\"}");
+
+        assertEquals("SITEYEARNUM", stored(Property.AccessionFormat));
+    }
+
+    @Test
+    public void aCustomTemplate_withABadPrefix_isRefused_andNothingIsStored() throws Exception {
+        store("ALPHANUM", "true", "LAB");
+
+        labNumberMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"labNumberType\":\"CUSTOM\",\"usePrefix\":true,\"alphanumPrefix\":\"A#B\","
+                        + "\"labNumberTemplate\":\"{PREFIX}-{YYYY}-{SEQ:5}\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertEquals("ALPHANUM", stored(Property.AccessionFormat));
+        assertEquals("LAB", stored(Property.ALPHANUM_ACCESSION_PREFIX));
+    }
+
     private void save(String body) throws Exception {
         labNumberMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());

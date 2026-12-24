@@ -3771,6 +3771,7 @@
   "labNumber.format.current": "Current Format",
   "labNumber.format.new": "New Format",
   "labNumber.prefix": "Prefix",
+  "labNumber.prefix.invalid": "The prefix may hold only letters and digits",
   "labNumber.type": "Lab Number Type",
   "labNumber.type.alphaNumeric": "Alpha Numeric",
   "labNumber.type.legacy": "Legacy",

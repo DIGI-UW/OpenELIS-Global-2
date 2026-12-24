@@ -67,6 +67,14 @@ function LabNumberManagement() {
   // Each template preview request takes the next number; only the answer to
   // the latest is shown, so a slow reply cannot replace a newer one.
   const latestTemplatePreview = useRef(0);
+  // Alpha Numeric and Custom lab numbers (through {PREFIX}) use the prefix. It
+  // may hold only letters and digits: other characters give numbers the lab
+  // number check refuses or URLs cut short.
+  const prefixInvalid =
+    (labNumberValues.labNumberType === "ALPHANUM" ||
+      labNumberValues.labNumberType === "CUSTOM") &&
+    labNumberValues.usePrefix &&
+    !/^[A-Za-z0-9]*$/.test((labNumberValues.alphanumPrefix || "").trim());
 
   useEffect(() => {
     componentMounted.current = true;
@@ -307,6 +315,10 @@ function LabNumberManagement() {
                       onChange={handleFieldChange}
                       enableCounter={true}
                       maxCount={5}
+                      invalid={prefixInvalid}
+                      invalidText={intl.formatMessage({
+                        id: "labNumber.prefix.invalid",
+                      })}
                     />
                   </Column>
                   <Column lg={8} md={4} sm={2}>
@@ -345,8 +357,9 @@ function LabNumberManagement() {
                   type="submit"
                   data-testid="submit-button"
                   disabled={
-                    labNumberValues.labNumberType === "CUSTOM" &&
-                    templateError !== ""
+                    prefixInvalid ||
+                    (labNumberValues.labNumberType === "CUSTOM" &&
+                      templateError !== "")
                   }
                 >
                   <FormattedMessage id="label.button.submit" />
