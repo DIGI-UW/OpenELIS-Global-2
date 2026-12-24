@@ -311,6 +311,42 @@ describe("SearchPatientForm patient selection race conditions", () => {
 
     expect(getSelectedPatient).not.toHaveBeenCalled();
   });
+  it("does not select a patient when the form unmounts while details are loading", async () => {
+    const getSelectedPatient = vi.fn();
+
+    window.history.pushState({}, "", "/patient");
+
+    const { unmount } = render(
+      <IntlProvider locale="en" messages={messages}>
+        <SearchPatientForm
+          getSelectedPatient={getSelectedPatient}
+          followUrlLabNumber={false}
+        />
+      </IntlProvider>,
+    );
+
+    await act(async () => {
+      fireEvent.click(document.getElementById("local_search")!);
+    });
+
+    await act(async () => {
+      fireEvent.click(document.getElementById("101")!);
+    });
+
+    expect(
+      pendingRequests.some((request) =>
+        request.url.includes("/rest/patient-details"),
+      ),
+    ).toBe(true);
+
+    unmount();
+
+    await act(async () => {
+      respondToRequest("/rest/patient-details", PATIENTS[0]);
+    });
+
+    expect(getSelectedPatient).not.toHaveBeenCalled();
+  });
 
   afterEach(() => {
     window.history.pushState({}, "", "/");

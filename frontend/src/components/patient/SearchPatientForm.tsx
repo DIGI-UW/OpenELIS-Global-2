@@ -361,7 +361,12 @@ function SearchPatientForm(props: SearchPatientFormProps) {
         (patient) => !excludedPatientIds.includes(String(patient.patientID)),
       )
     : patientSearchResults;
-
+  useEffect(
+    () => () => {
+      patientSelectionRequestId.current++;
+    },
+    [],
+  );
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const patientId = params.get("patientId");
