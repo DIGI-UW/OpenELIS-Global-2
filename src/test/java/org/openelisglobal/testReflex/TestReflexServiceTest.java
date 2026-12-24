@@ -12,6 +12,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analyte.service.AnalyteService;
 import org.openelisglobal.analyte.valueholder.Analyte;
 import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.scriptlet.service.ScriptletService;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.testanalyte.service.TestAnalyteService;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
@@ -42,6 +43,9 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private AnalyteService analyteService;
+
+    @Autowired
+    private ScriptletService scriptletService;
 
     @Before
     public void setUp() throws Exception {
@@ -247,5 +251,67 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
         // This exercises the case-insensitive trim(lower()) comparison in the HQL
         assertTrue(testReflexDAO.duplicateTestReflexExists(testReflex));
+    }
+
+    @Test
+    public void duplicateTestReflexExists_shouldExcludeCurrentRecordWhenActionScriptletPopulated() {
+        TestReflex testReflex = new TestReflex();
+
+        testReflex.setId("1001");
+        testReflex.setTest(testService.get("1"));
+        testReflex.setTestAnalyte(testAnalyteService.get("1"));
+        testReflex.setTestResult(testResultService.get("1"));
+        testReflex.setAddedTest(testService.get("2"));
+        testReflex.setActionScriptlet(scriptletService.get("1"));
+        testReflex.setRelation(ReflexRuleOptions.NumericRelationOptions.EQUALS);
+        testReflex.setNonDictionaryValue("Trigger Value A");
+
+        assertFalse(testReflexDAO.duplicateTestReflexExists(testReflex));
+    }
+
+    @Test
+    public void duplicateTestReflexExists_shouldExcludeCurrentRecordWithActionScriptletWithoutOptionalFilters() {
+        TestReflex testReflex = new TestReflex();
+
+        testReflex.setId("1001");
+        testReflex.setTest(testService.get("1"));
+        testReflex.setTestAnalyte(testAnalyteService.get("1"));
+        testReflex.setTestResult(testResultService.get("1"));
+        testReflex.setAddedTest(testService.get("2"));
+        testReflex.setActionScriptlet(scriptletService.get("1"));
+
+        assertFalse(testReflexDAO.duplicateTestReflexExists(testReflex));
+    }
+
+    @Test
+    public void duplicateTestReflexExists_shouldReturnTrueForDifferentRecordWithMatchingActionScriptlet() {
+        TestReflex testReflex = new TestReflex();
+
+        testReflex.setId("9999");
+        testReflex.setTest(testService.get("1"));
+        testReflex.setTestAnalyte(testAnalyteService.get("1"));
+        testReflex.setTestResult(testResultService.get("1"));
+        testReflex.setAddedTest(testService.get("2"));
+        testReflex.setActionScriptlet(scriptletService.get("1"));
+        testReflex.setRelation(ReflexRuleOptions.NumericRelationOptions.EQUALS);
+        testReflex.setNonDictionaryValue("Trigger Value A");
+
+        assertTrue(testReflexDAO.duplicateTestReflexExists(testReflex));
+    }
+
+    @Test
+    public void duplicateTestReflexExists_shouldApplyNonDictionaryFilterAcrossAllBranches() {
+        TestReflex testReflex = new TestReflex();
+
+        testReflex.setId("9999");
+        testReflex.setTest(testService.get("1"));
+        testReflex.setTestAnalyte(testAnalyteService.get("1"));
+        testReflex.setTestResult(testResultService.get("1"));
+        testReflex.setAddedTest(testService.get("2"));
+        testReflex.setActionScriptlet(scriptletService.get("1"));
+        testReflex.setRelation(ReflexRuleOptions.NumericRelationOptions.EQUALS);
+        testReflex.setNonDictionaryValue("Trigger Value B");
+
+        assertFalse(testReflexDAO.duplicateTestReflexExists(testReflex));
     }
 }
