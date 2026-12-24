@@ -131,4 +131,6 @@
   <include relativeToChangelogFile="true" file="070-clinical-findings.xml"/>
   <!-- OGC-1802: a referral whose FHIR Task did not reach the store is kept as not sent -->
   <include relativeToChangelogFile="true" file="071-referral-fhir-send-pending.xml"/>
+  <!-- OGC-1503: the patient results-ready notice names the laboratory, not the test -->
+  <include relativeToChangelogFile="true" file="072-patient-notice-names-no-test.xml"/>
 </databaseChangeLog>

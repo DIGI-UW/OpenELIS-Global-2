@@ -11,6 +11,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.delivery.dto.DeliveryChannelDTO;
 import org.openelisglobal.delivery.service.DeliveryChannelService;
 import org.openelisglobal.delivery.valueholder.DeliveryChannel.Channel;
@@ -118,8 +120,7 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
                 Integer.class);
     }
 
-    @Test
-    public void aReleasedResultQueuesAReadyNoticeToThePatientOnceEmailIsSetUp() {
+    private void setUpEmail() {
         DeliveryChannelDTO email = new DeliveryChannelDTO();
         email.setActive(true);
         email.setHost("smtp.example.org");
@@ -127,6 +128,60 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         email.setSecurity("STARTTLS");
         email.setSenderAddress("lab@example.org");
         channelService.save(Channel.EMAIL, email, ADMIN);
+    }
+
+    /** Releases the result with the shipped notice and the given site name. */
+    private Map<String, Object> releaseWithShippedNotice(String siteName) {
+        setUpEmail();
+        DefaultPayloadTemplates.Default shipped = DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT);
+        Map<String, Object> stored = jdbcTemplate.queryForMap("SELECT subject_template, message_template"
+                + " FROM clinlims.notification_payload_template WHERE type = 'TEST_RESULT'");
+        ConfigurationProperties properties = ConfigurationProperties.getInstance();
+        String originalSite = properties.getPropertyValue(Property.SiteName);
+        jdbcTemplate.update(
+                "UPDATE clinlims.notification_payload_template SET subject_template = ?,"
+                        + " message_template = ? WHERE type = 'TEST_RESULT'",
+                shipped.getSubject(), shipped.getMessage());
+        properties.setPropertyValue(Property.SiteName, siteName);
+        try {
+            notifyReleased();
+        } finally {
+            properties.setPropertyValue(Property.SiteName, originalSite == null ? "" : originalSite);
+            jdbcTemplate.update(
+                    "UPDATE clinlims.notification_payload_template SET subject_template = ?,"
+                            + " message_template = ? WHERE type = 'TEST_RESULT'",
+                    stored.get("subject_template"), stored.get("message_template"));
+        }
+        assertEquals(1, noticeRows());
+        return jdbcTemplate.queryForMap("SELECT rendered_subject, rendered_message FROM clinlims.notification_log"
+                + " WHERE product = 'NOTICE'");
+    }
+
+    @Test
+    public void theShippedNoticeNamesTheLaboratoryAndNeitherTheTestNorItsResult() {
+        Map<String, Object> row = releaseWithShippedNotice("Walk Public Health Laboratory");
+
+        assertEquals("Walk Public Health Laboratory: your results are ready", row.get("rendered_subject"));
+        assertEquals("Walk Public Health Laboratory: your results are ready. Please contact your clinician or the"
+                + " laboratory.", row.get("rendered_message"));
+        String rendered = row.get("rendered_subject") + " " + row.get("rendered_message");
+        String result = resultService.get(RESULT).getValue();
+        assertFalse(rendered, rendered.contains("Glucose"));
+        assertFalse("the result " + result + " is not in: " + rendered,
+                result != null && !result.isBlank() && rendered.contains(result));
+    }
+
+    @Test
+    public void aSiteWithNoNameIsCalledTheLaboratoryInTheNotice() {
+        Map<String, Object> row = releaseWithShippedNotice("");
+
+        assertEquals("The laboratory: your results are ready. Please contact your clinician or the laboratory.",
+                row.get("rendered_message"));
+    }
+
+    @Test
+    public void aReleasedResultQueuesAReadyNoticeToThePatientOnceEmailIsSetUp() {
+        setUpEmail();
         String template = jdbcTemplate.queryForObject(
                 "SELECT message_template FROM clinlims.notification_payload_template WHERE type = 'TEST_RESULT'",
                 String.class);
