@@ -13,15 +13,11 @@ describe("nceDisposition (FR-E3)", () => {
     ]);
   });
 
-  it("RETEST cancels the non-conforming analysis then re-orders the test", () => {
+  it("RETEST is one call, so the cancel and the re-order are saved together", () => {
     expect(dispositionRequests("RETEST", row)).toEqual([
       {
-        url: "/rest/sample-management/cancel-test",
+        url: "/rest/sample-management/retest-test",
         body: { analysisId: "18", sampleItemId: "17" },
-      },
-      {
-        url: "/rest/sample-management/add-tests",
-        body: { sampleItemIds: ["17"], testIds: ["6"] },
       },
     ]);
   });
@@ -34,5 +30,6 @@ describe("nceDisposition (FR-E3)", () => {
   it("missing identifiers disable the sequence rather than sending garbage", () => {
     expect(dispositionRequests("CANCEL", { analysisId: "18" })).toEqual([]);
     expect(dispositionRequests("RETEST", { sampleItemId: "17" })).toEqual([]);
+    expect(dispositionRequests("RETEST", { analysisId: "18" })).toEqual([]);
   });
 });

@@ -42,6 +42,7 @@ import { V1_SECTIONS } from "./testCatalog/sectionConfig";
 import { SAMPLE_TYPE_SECTIONS } from "./sampleTypeManagement/sectionConfig";
 import { PANEL_SECTIONS } from "./testCatalog/panelSectionConfig";
 import { LAB_UNIT_SECTIONS } from "./labUnitManagement/sectionConfig";
+import { onTestSaved } from "./testCatalog/testSavedSignal";
 import {
   MICROBIOLOGY_REFERENCE_SECTIONS,
   sectionPath,
@@ -155,8 +156,20 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
       },
       controller.signal,
     );
+    const stopListening = onTestSaved(editorTestId, () =>
+      getFromOpenElisServer(
+        `/rest/test-catalog/tests/${editorTestId}`,
+        (res) => {
+          if (res?.name) {
+            setEditorTest({ id: editorTestId, name: res.name });
+          }
+        },
+        controller.signal,
+      ),
+    );
     return () => {
       controller.abort();
+      stopListening();
     };
   }, [editorTestId]);
   const editorTestName =
@@ -940,6 +953,12 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
           {...navProps(`${path}/notificationTriggerConfig/channels`)}
         >
           <FormattedMessage id="sidenav.label.admin.notifications.channels" />
+        </SideNavMenuItem>
+        <SideNavMenuItem
+          data-cy="distributionLists"
+          {...navProps(`${path}/notificationTriggerConfig/lists`)}
+        >
+          <FormattedMessage id="sidenav.label.admin.notifications.lists" />
         </SideNavMenuItem>
         <SideNavMenuItem
           data-cy="deliverySettings"
