@@ -26,6 +26,7 @@ import { render, act, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import AdminSideNav from "./AdminSideNav";
+import { announceTestSaved } from "./testCatalog/testSavedSignal";
 import { V1_SECTIONS } from "./testCatalog/sectionConfig";
 import { SAMPLE_TYPE_SECTIONS } from "./sampleTypeManagement/sectionConfig";
 import { LAB_UNIT_SECTIONS } from "./labUnitManagement/sectionConfig";
@@ -153,6 +154,35 @@ describe("AdminSideNav — Test Catalog Management entry", () => {
       container.querySelector('[data-cy="testCatalogSectionsContext"]')
         .textContent,
     ).toBe("Editing test");
+  });
+
+  it("names the test as saved after a Basic Info save, and stops listening once closed", async () => {
+    const { getFromOpenElisServer } = await import("../utils/Utils");
+    mockLocation = {
+      pathname: "/MasterListsPage/TestCatalogEditor/7/basic-info",
+      search: "",
+    };
+    const { container, unmount } = renderNav();
+    const context = () =>
+      container.querySelector('[data-cy="testCatalogSectionsContext"]')
+        .textContent;
+    expect(context()).toBe("Editing: Hemoglobin");
+
+    getFromOpenElisServer.mockImplementation((_endpoint, callback) =>
+      callback({ name: "Hemoglobin A1c(Whole Blood)" }),
+    );
+    act(() => announceTestSaved("7"));
+    expect(context()).toBe("Editing: Hemoglobin A1c(Whole Blood)");
+
+    act(() => {
+      unmount();
+    });
+    const calls = getFromOpenElisServer.mock.calls.length;
+    act(() => announceTestSaved("7"));
+    expect(getFromOpenElisServer.mock.calls.length).toBe(calls);
+    getFromOpenElisServer.mockImplementation((_endpoint, callback) =>
+      callback({ name: "Hemoglobin" }),
+    );
   });
 
   it("aborts the in-flight test-name fetch on unmount", async () => {
