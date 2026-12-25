@@ -71,6 +71,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
   // to alert on.
   const [components, setComponents] = useState([]);
   const [sampleTypes, setSampleTypes] = useState([]);
+  const [sampleTypesLoaded, setSampleTypesLoaded] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -78,6 +79,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
     }
     setError(null);
     setStale(false);
+    setSampleTypesLoaded(false);
     setForm(rule && rule.id ? { ...blankRule(), ...rule } : blankRule());
     getFromOpenElisServer(`/rest/test-catalog/${testId}/alerts/roles`, (data) =>
       setRoles(Array.isArray(data) ? data : []),
@@ -88,14 +90,38 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
     );
     getFromOpenElisServer(
       `/rest/test-catalog/${testId}/alerts/sample-types`,
-      (data) => setSampleTypes(Array.isArray(data) ? data : []),
+      (data) => {
+        setSampleTypes(Array.isArray(data) ? data : []);
+        setSampleTypesLoaded(Array.isArray(data));
+      },
     );
   }, [open, rule, testId]);
 
   // A test with one component has nothing to disambiguate, so the picker stays
   // out of the way; the rule is unscoped and means what it always meant.
   const multiComponent = components.length > 1;
-  const multiSpecimen = sampleTypes.length > 1;
+  const goneSpecimenId =
+    isEdit &&
+    sampleTypesLoaded &&
+    rule.sampleTypeId &&
+    !sampleTypes.some((t) => t.id === rule.sampleTypeId)
+      ? rule.sampleTypeId
+      : null;
+  const specimenItems = [
+    { id: ANY, value: ANY },
+    ...sampleTypes.map((t) => ({ id: t.id, value: t.value })),
+    ...(goneSpecimenId
+      ? [
+          {
+            id: goneSpecimenId,
+            value: intl.formatMessage({
+              id: "label.testCatalog.alerts.scope.sampleTypeGone",
+            }),
+          },
+        ]
+      : []),
+  ];
+  const multiSpecimen = sampleTypes.length > 1 || !!goneSpecimenId;
 
   const set = (field, value) =>
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -250,10 +276,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
             label={intl.formatMessage({
               id: "label.testCatalog.alerts.scope.anySampleType",
             })}
-            items={[
-              { id: ANY, value: ANY },
-              ...sampleTypes.map((t) => ({ id: t.id, value: t.value })),
-            ]}
+            items={specimenItems}
             itemToString={(item) =>
               item && item.id
                 ? item.value
@@ -262,10 +285,8 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
                   })
             }
             selectedItem={
-              [
-                { id: ANY, value: ANY },
-                ...sampleTypes.map((t) => ({ id: t.id, value: t.value })),
-              ].find((i) => i.id === (form.sampleTypeId || ANY)) || null
+              specimenItems.find((i) => i.id === (form.sampleTypeId || ANY)) ||
+              null
             }
             onChange={({ selectedItem }) =>
               set("sampleTypeId", selectedItem ? selectedItem.id : ANY)
