@@ -60,6 +60,12 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
      */
     private static final long[] OTHER_SPECIMENS = { 95431L, 95432L };
 
+    /**
+     * A grouping role, which no rule may notify, inserted by the test that needs
+     * it.
+     */
+    private static final long GROUPING_ROLE = 95433L;
+
     @Autowired
     private TestAlertRuleService alertRuleService;
 
@@ -112,6 +118,7 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         jdbc.update("DELETE FROM clinlims.test WHERE id = ?", TEST_ID);
         jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", OTHER_SPECIMENS[0], OTHER_SPECIMENS[1]);
         jdbc.update("DELETE FROM clinlims.localization WHERE id IN (?, ?)", OTHER_SPECIMENS[0], OTHER_SPECIMENS[1]);
+        jdbc.update("DELETE FROM clinlims.system_role WHERE id = ?", GROUPING_ROLE);
     }
 
     private static MockHttpServletRequest authedRequest() {
@@ -522,9 +529,11 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
                     specimen, "AlertRuleIT " + specimen, specimen);
         }
         List<Long> specimens = List.of(OTHER_SPECIMENS[0], OTHER_SPECIMENS[1]);
-        List<Long> groupingRoles = jdbc.queryForList(
-                "SELECT id FROM clinlims.system_role WHERE is_grouping_role ORDER BY id LIMIT 1", Long.class);
-        assertEquals("a grouping role is seeded", 1, groupingRoles.size());
+        jdbc.update(
+                "INSERT INTO clinlims.system_role (id, name, description, is_grouping_role, active, editable)"
+                        + " VALUES (?, 'AlertRuleIT grouping', 'AlertRuleIT grouping role', true, true, false)",
+                GROUPING_ROLE);
+        List<Long> groupingRoles = List.of(GROUPING_ROLE);
         String ruleId = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO clinlims.test_alert_rule (id, test_id, name, is_enabled, trigger_type, notify_sms,"
                 + " notify_email, notify_ordering_physician, notify_patient, notify_referring_facility,"
