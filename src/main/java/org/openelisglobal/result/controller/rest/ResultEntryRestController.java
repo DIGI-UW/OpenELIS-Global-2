@@ -51,6 +51,7 @@ import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.valueholder.Note;
+import org.openelisglobal.notifications.service.StatPriorityNotificationService;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
 import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.referral.valueholder.Referral;
@@ -162,6 +163,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private HistoryDAO historyDAO;
     @Autowired(required = false)
     private TestAlertEvaluationService testAlertEvaluationService;
+    @Autowired
+    private StatPriorityNotificationService statPriorityNotificationService;
     @Autowired
     private AnalysisTimelineService analysisTimelineService;
     @Autowired
@@ -513,6 +516,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                     }
                 });
             }
+            notifyStatResults(dataSet);
         } catch (LIMSRuntimeException e) {
             if (isConcurrentWrite(e)) {
                 return rejectStale(analysis, body);
@@ -627,6 +631,22 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                     ResultsLoadUtility.componentStatusId(analysisStatusId, resultByComponent.get(component.getId())));
         }
         return statuses;
+    }
+
+    /**
+     * A first entry on a STAT order tells the validators of the analysis's lab
+     * unit, as the logbook pages always have; this page used to tell no one
+     * (OGC-1506). A correction reuses the saved result, so it is not new and tells
+     * no one again. The result is already saved, so a notice that cannot be sent is
+     * logged and never turns the save into a failure.
+     */
+    private void notifyStatResults(ResultsUpdateDataSet dataSet) {
+        try {
+            statPriorityNotificationService.notifyStatResults(dataSet.getNewResults().stream()
+                    .map(saved -> saved.result.getAnalysis()).collect(Collectors.toList()));
+        } catch (RuntimeException e) {
+            LogEvent.logError("sending the STAT result notices", e);
+        }
     }
 
     /**

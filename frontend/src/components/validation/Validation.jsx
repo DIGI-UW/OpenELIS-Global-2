@@ -701,6 +701,19 @@ const Validation = (props) => {
                 </Tag>
               </DefinitionTooltip>
             )}
+            {row.priorityAlert && (
+              <DefinitionTooltip
+                definition={intl.formatMessage({
+                  id: "label.delivery.validation.priorityTag.tooltip",
+                })}
+                align="bottom"
+                openOnHover
+              >
+                <Tag type="magenta" size="sm" data-testid="priority-alert-tag">
+                  <FormattedMessage id="label.delivery.validation.priorityTag" />
+                </Tag>
+              </DefinitionTooltip>
+            )}
           </>
         );
       case "testName": {

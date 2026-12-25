@@ -78,6 +78,16 @@ public interface UserService {
     boolean hasAllLabUnits(String systemUserId, String roleName);
 
     /**
+     * The active users who hold {@code roleName} for one lab unit: mapped to that
+     * unit or to all lab units, or a global administrator who holds the role. Read
+     * from each user's own lab unit roles, never from the signed-in session, so a
+     * message addressed to other users (an in-app alert raised while a technologist
+     * saves) reaches the users the unit's roles name, whatever unit the
+     * technologist signed in to.
+     */
+    List<String> getActiveUserIdsWithRoleForLabUnit(String labUnitId, String roleName);
+
+    /**
      * The programs this user may order under. Read from the cached display list,
      * which is rebuilt only when a program is saved: a program deleted straight
      * from the database therefore lingers there until the next restart, so an id

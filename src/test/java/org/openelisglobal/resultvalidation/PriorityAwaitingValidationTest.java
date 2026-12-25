@@ -1,0 +1,350 @@
+package org.openelisglobal.resultvalidation;
+
+import static org.junit.Assert.assertEquals;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mockingDetails;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.junit.Before;
+import org.junit.Test;
+import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.common.constants.Constants;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.distributionlist.service.DistributionListMemberService;
+import org.openelisglobal.distributionlist.service.DistributionListService;
+import org.openelisglobal.distributionlist.valueholder.DistributionList;
+import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
+import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.notifications.dao.NotificationDAO;
+import org.openelisglobal.notifications.entity.Notification;
+import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.role.service.RoleService;
+import org.openelisglobal.systemuser.service.SystemUserService;
+import org.openelisglobal.systemuser.service.UserService;
+import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
+import org.openelisglobal.testalertrule.service.TestAlertRuleService;
+import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * OGC-1506 FR-E10: a result waiting for validation that an alert rule will
+ * message people outside the laboratory about is a priority result. Entering it
+ * alerts every active validator of its lab unit in-app, and the validation
+ * queue lists it first, marked, for as long as it matches. Fixture:
+ * {@code testdata/validation-review-panel.xml}, accession VAL-RP-001 with
+ * analyses 100 (10.5) and 102 (8.0) of test 1 in lab unit 1, both awaiting
+ * validation; role 9400 is Validation.
+ */
+@Transactional
+public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest {
+
+    private static final String ACCESSION = "VAL-RP-001";
+    private static final String RULE = "FRE10 priority rule";
+    private static final String LIST = "FRE10 list";
+    private static final String VALIDATION = "9400";
+    private static final int RESULTS_ROLE = 9401;
+    private static final String UNIT_VALIDATOR = "9411";
+    private static final String OTHER_UNIT_VALIDATOR = "9412";
+    private static final String ALL_UNITS_VALIDATOR = "9413";
+    private static final String INACTIVE_VALIDATOR = "9414";
+    private static final String UNIT_RESULTS_USER = "9415";
+    private static final String PRIORITY_PREFIX = "Priority result waiting for validation:";
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    @Autowired
+    private TestAlertEvaluationService alertEvaluationService;
+
+    @Autowired
+    private TestAlertRuleService alertRuleService;
+
+    @Autowired
+    private ResultService resultService;
+
+    @Autowired
+    private UserService userService;
+
+    @Autowired
+    private SystemUserService systemUserService;
+
+    @Autowired
+    private RoleService roleService;
+
+    @Autowired
+    private IStatusService statusService;
+
+    @Autowired
+    private DistributionListService distributionListService;
+
+    @Autowired
+    private DistributionListMemberService distributionListMemberService;
+
+    @Autowired
+    @Qualifier("notificationDAO")
+    private NotificationDAO notificationDAO;
+
+    private MockHttpSession session;
+
+    @Before
+    public void setUp() throws Exception {
+        super.setUp();
+        executeDataSetWithStateManagement("testdata/validation-review-panel.xml");
+        statusService.refreshCache();
+        authenticateAs("testUser");
+        ensureSystemRole(Constants.ROLE_RESULTS, RESULTS_ROLE);
+        String results = roleService.getRoleByName(Constants.ROLE_RESULTS).getId();
+        user(UNIT_VALIDATOR, "Y", Map.of("1", Set.of(VALIDATION)));
+        user(OTHER_UNIT_VALIDATOR, "Y", Map.of("2", Set.of(VALIDATION)));
+        user(ALL_UNITS_VALIDATOR, "Y", Map.of("AllLabUnits", Set.of(VALIDATION)));
+        user(INACTIVE_VALIDATOR, "N", Map.of("1", Set.of(VALIDATION)));
+        user(UNIT_RESULTS_USER, "Y", Map.of("1", Set.of(results)));
+        userService.saveUserLabUnitRoles(systemUserService.get("1"), Map.of("AllLabUnits", Set.of(VALIDATION)), "1");
+        entityManager.flush();
+        entityManager.clear();
+        clearInvocations(notificationDAO);
+        session = validatorSession();
+    }
+
+    @Test
+    public void anEnteredResultARuleSendsOutsideAbout_alertsEveryActiveValidatorOfItsLabUnit() {
+        rule("8", r -> r.setNotifyCustomEmail("officer@example.org"));
+
+        enter("102");
+
+        Map<String, List<String>> alerts = priorityAlerts();
+        assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), alerts.keySet());
+        String message = alerts.get(UNIT_VALIDATOR).get(0);
+        assertEquals(message, 1, alerts.get(UNIT_VALIDATOR).size());
+        assertEquals(message, true, message.contains(ACCESSION));
+    }
+
+    @Test
+    public void aRuleWithOnlyAnInAppRecipient_raisesNoPriorityAlert() {
+        rule("8", r -> {
+            r.setNotifyEmail(false);
+            r.setNotifyRoleId(VALIDATION);
+        });
+
+        enter("102");
+
+        assertEquals(Map.of(), priorityAlerts());
+    }
+
+    @Test
+    public void aTickedChannelWithNobodyOnIt_raisesNoPriorityAlert() {
+        rule("8", r -> r.setNotifyCustomPhone("+256700000001"));
+
+        enter("102");
+
+        assertEquals("email is ticked but only a phone is typed", Map.of(), priorityAlerts());
+    }
+
+    @Test
+    public void aTypedAddressOnAChannelTheRuleDoesNotTick_raisesNoPriorityAlert() {
+        rule("8", r -> {
+            r.setNotifyEmail(false);
+            r.setNotifyCustomEmail("officer@example.org");
+        });
+
+        enter("102");
+
+        assertEquals(Map.of(), priorityAlerts());
+    }
+
+    @Test
+    public void aRuleWhoseOnlyListIsInactive_raisesNoPriorityAlert_andAnActiveListDoes() {
+        DistributionList retired = list(LIST + " retired", false);
+        member(retired, "retired@example.org");
+        TestAlertRule rule = rule("8", r -> r.setDistributionListIds(new HashSet<>(Set.of(retired.getId()))));
+
+        enter("102");
+        assertEquals(Map.of(), priorityAlerts());
+
+        DistributionList officials = list(LIST + " officials", true);
+        member(officials, "one@example.org");
+        rule.setDistributionListIds(new HashSet<>(Set.of(retired.getId(), officials.getId())));
+        rule.setSysUserId("1");
+        alertRuleService.update(rule);
+        enter("102");
+        assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
+    }
+
+    @Test
+    public void aRuleThatMessagesThePatient_raisesThePriorityAlert() {
+        rule("8", r -> {
+            r.setNotifyEmail(false);
+            r.setNotifySms(true);
+            r.setNotifyPatient(true);
+        });
+
+        enter("102");
+
+        assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
+    }
+
+    @Test
+    public void aResultReleasedAtEntry_raisesNoPriorityAlert() {
+        rule("8", r -> r.setNotifyCustomEmail("officer@example.org"));
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 6 WHERE id = 102");
+        entityManager.clear();
+
+        enter("102");
+
+        assertEquals(Map.of(), priorityAlerts());
+    }
+
+    @Test
+    public void aResultTheRuleDoesNotMatch_orARuleTurnedOff_raisesNoPriorityAlert() {
+        TestAlertRule rule = rule("8", r -> r.setNotifyCustomEmail("officer@example.org"));
+
+        enter("100");
+        assertEquals(Map.of(), priorityAlerts());
+
+        rule.setEnabled(false);
+        rule.setSysUserId("1");
+        alertRuleService.update(rule);
+        enter("102");
+        assertEquals(Map.of(), priorityAlerts());
+    }
+
+    @Test
+    public void theQueueListsThePriorityResultFirst_marked() throws Exception {
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[0].analysisId").value("100"))
+                .andExpect(jsonPath("$.resultList[0].priorityAlert").value(false))
+                .andExpect(jsonPath("$.resultList[1].priorityAlert").value(false));
+
+        rule("8", r -> r.setNotifyCustomEmail("officer@example.org"));
+        entityManager.flush();
+        entityManager.clear();
+
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.resultList.length()").value(2))
+                .andExpect(jsonPath("$.resultList[0].analysisId").value("102"))
+                .andExpect(jsonPath("$.resultList[0].priorityAlert").value(true))
+                .andExpect(jsonPath("$.resultList[1].analysisId").value("100"))
+                .andExpect(jsonPath("$.resultList[1].priorityAlert").value(false));
+    }
+
+    @Test
+    public void aCorrectionThatStopsTheResultMatching_takesItsMarkAndPlaceAway() throws Exception {
+        rule("8", r -> r.setNotifyCustomEmail("officer@example.org"));
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '9.0' WHERE id = 102");
+        entityManager.flush();
+        entityManager.clear();
+
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[0].analysisId").value("100"))
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='102')].priorityAlert").value(false));
+    }
+
+    @Test
+    public void aRuleWithOnlyAnInAppRecipient_leavesTheQueueUnmarked() throws Exception {
+        rule("8", r -> {
+            r.setNotifyEmail(false);
+            r.setNotifyRoleId(VALIDATION);
+        });
+        entityManager.flush();
+        entityManager.clear();
+
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[0].analysisId").value("100"))
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='102')].priorityAlert").value(false));
+    }
+
+    private interface RuleShape {
+        void apply(TestAlertRule rule);
+    }
+
+    private TestAlertRule rule(String value, RuleShape shape) {
+        TestAlertRule rule = new TestAlertRule();
+        rule.setTestId("1");
+        rule.setName(RULE);
+        rule.setTriggerType("SPECIFIC_VALUE");
+        rule.setTriggerValue(value);
+        rule.setEnabled(true);
+        rule.setNotifyEmail(true);
+        shape.apply(rule);
+        rule.setSysUserId("1");
+        alertRuleService.insert(rule);
+        return rule;
+    }
+
+    private void enter(String resultId) {
+        alertEvaluationService.evaluateAndDispatch(resultService.getResultById(resultId), "1", new HashSet<>());
+    }
+
+    private void user(String id, String active, Map<String, Set<String>> labUnitRoles) {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.system_user (id, login_name, last_name, first_name, is_active,"
+                        + " is_employee, lastupdated) VALUES (?, ?, 'Priority', 'Validator', ?, 'Y', NOW())",
+                Integer.valueOf(id), "fre" + id, active);
+        userService.saveUserLabUnitRoles(systemUserService.get(id), labUnitRoles, "1");
+    }
+
+    private DistributionList list(String name, boolean active) {
+        DistributionList list = new DistributionList();
+        list.setName(name);
+        list.setActive(active);
+        list.setSysUserId("1");
+        distributionListService.insert(list);
+        return list;
+    }
+
+    private void member(DistributionList list, String email) {
+        DistributionListMember member = new DistributionListMember();
+        member.setListId(list.getId());
+        member.setName("Officer " + email);
+        member.setEmail(email);
+        member.setActive(true);
+        member.setSysUserId("1");
+        distributionListMemberService.insert(member);
+    }
+
+    /** The priority in-app alerts saved, by the id of the user each went to. */
+    private Map<String, List<String>> priorityAlerts() {
+        return mockingDetails(notificationDAO).getInvocations().stream()
+                .filter(call -> "save".equals(call.getMethod().getName()))
+                .map(call -> (Notification) call.getArgument(0))
+                .filter(notification -> notification.getMessage().startsWith(PRIORITY_PREFIX))
+                .collect(Collectors.groupingBy(notification -> notification.getUser().getId(),
+                        Collectors.mapping(Notification::getMessage, Collectors.toList())));
+    }
+
+    private MockHttpSession validatorSession() {
+        UserDetails userDetails = User.withUsername("testUser").password("N/A")
+                .authorities("ROLE_ADMIN", "ROLE_VALIDATION").build();
+        SecurityContext securityContext = new SecurityContextImpl();
+        securityContext.setAuthentication(
+                new UsernamePasswordAuthenticationToken(userDetails, "N/A", userDetails.getAuthorities()));
+        UserSessionData userSessionData = new UserSessionData();
+        userSessionData.setSytemUserId(1);
+        MockHttpSession httpSession = new MockHttpSession();
+        httpSession.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, securityContext);
+        httpSession.setAttribute(IActionConstants.USER_SESSION_DATA, userSessionData);
+        return httpSession;
+    }
+}

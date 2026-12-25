@@ -252,6 +252,12 @@ public class AnalysisItem implements Serializable {
 
     private boolean ackPending = false;
 
+    /**
+     * OGC-1506 FR-E10: validating this result as it stands sends an alert rule's
+     * message outside the laboratory, so the queue lists it first with a tag.
+     */
+    private boolean priorityAlert = false;
+
     private boolean critical = false;
 
     private String qcStatus;
@@ -1087,6 +1093,14 @@ public class AnalysisItem implements Serializable {
 
     public void setAckPending(boolean ackPending) {
         this.ackPending = ackPending;
+    }
+
+    public boolean isPriorityAlert() {
+        return priorityAlert;
+    }
+
+    public void setPriorityAlert(boolean priorityAlert) {
+        this.priorityAlert = priorityAlert;
     }
 
     public boolean isCritical() {

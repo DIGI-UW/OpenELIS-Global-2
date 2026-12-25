@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useContext } from "react";
-import { Grid, Column, TextInput, Button, Tile, Form } from "@carbon/react";
+import {
+  Grid,
+  Column,
+  TextInput,
+  Button,
+  Tile,
+  Form,
+  InlineNotification,
+} from "@carbon/react";
+import { useIntl } from "react-intl";
 import { getFromOpenElisServer, postToOpenElisServer } from "../utils/Utils";
-import { ConfigurationContext } from "../layout/Layout";
+import { ConfigurationContext } from "../layout/contexts";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 
 interface DepartmentOption {
@@ -21,12 +30,20 @@ interface LandingUserSessionContext {
   };
 }
 
+/**
+ * Asks a user who must pick a lab unit at login for one, saves it to their
+ * session, and only then sends them back where they came from: leaving before
+ * the save answers can cancel it, and the next page would send them here again.
+ */
 const LandingPage: React.FC = () => {
+  const intl = useIntl();
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [filteredDepartments, setFilteredDepartments] = useState<
     DepartmentOption[]
   >([]);
   const [selectedDepartment, setSelectedDepartment] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const { configurationProperties } = useContext(
     ConfigurationContext,
@@ -65,27 +82,35 @@ const LandingPage: React.FC = () => {
     setSelectedDepartment(departmentId);
   };
 
-  const handleContinue = () => {
-    if (selectedDepartment) {
-      // if(rememberChoice){
-      //   localStorage.setItem("selectedDepartment", selectedDepartment);
-      // }
-      postToOpenElisServer(
-        "/rest/setUserLoginLabUnit/" + selectedDepartment,
-        {},
-        handlePostLabUbit,
-      );
-    }
+  const returnToReferrer = () => {
     const refererUrl = document.referrer;
-    if (refererUrl.endsWith("/landing")) {
+    if (!refererUrl || refererUrl.endsWith("/landing")) {
       window.location.href = "/";
     } else {
       window.location.href = refererUrl;
     }
   };
 
-  const handlePostLabUbit = (_status: unknown) => {
-    void _status;
+  const handleContinue = () => {
+    if (!selectedDepartment) {
+      return;
+    }
+    setSaving(true);
+    setSaveFailed(false);
+    postToOpenElisServer(
+      "/rest/setUserLoginLabUnit/" + selectedDepartment,
+      {},
+      handleLabUnitSaved,
+    );
+  };
+
+  const handleLabUnitSaved = (status: number) => {
+    setSaving(false);
+    if (status === 200) {
+      returnToReferrer();
+    } else {
+      setSaveFailed(true);
+    }
   };
 
   return (
@@ -125,12 +150,12 @@ const LandingPage: React.FC = () => {
             boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
           }}
         >
-          <h2>Welcome!</h2>
-          <p>Please select a unit to continue</p>
+          <h2>{intl.formatMessage({ id: "landing.labUnit.welcome" })}</h2>
+          <p>{intl.formatMessage({ id: "landing.labUnit.prompt" })}</p>
           <Form>
             <TextInput
               id="department-search"
-              labelText="Search for a department"
+              labelText={intl.formatMessage({ id: "landing.labUnit.search" })}
               value={searchTerm}
               onChange={handleSearch}
               light
@@ -180,12 +205,20 @@ const LandingPage: React.FC = () => {
               checked={rememberChoice}
               onChange={(e) => setRememberChoice(e.target.checked)}
             /> */}
+            {saveFailed && (
+              <InlineNotification
+                kind="error"
+                lowContrast
+                hideCloseButton
+                title={intl.formatMessage({ id: "landing.labUnit.saveFailed" })}
+              />
+            )}
             <Button
               onClick={handleContinue}
-              disabled={!selectedDepartment}
+              disabled={!selectedDepartment || saving}
               style={{ marginTop: "1rem", width: "100%", maxWidth: "100%" }}
             >
-              Continue
+              {intl.formatMessage({ id: "landing.labUnit.continue" })}
             </Button>
           </Form>
         </Tile>

@@ -3,7 +3,6 @@ package org.openelisglobal.result.controller;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.InvocationTargetException;
 import java.sql.Timestamp;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -28,7 +27,6 @@ import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.paging.PagingUtility;
-import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
 import org.openelisglobal.common.services.IStatusService;
@@ -50,8 +48,7 @@ import org.openelisglobal.method.service.MethodService;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
-import org.openelisglobal.notifications.dao.NotificationDAO;
-import org.openelisglobal.notifications.entity.Notification;
+import org.openelisglobal.notifications.service.StatPriorityNotificationService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
@@ -78,16 +75,13 @@ import org.openelisglobal.result.valueholder.ResultSignature;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.sample.service.SampleService;
-import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.statusofsample.util.StatusRules;
-import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.valueholder.TestSection;
-import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindingResult;
@@ -152,11 +146,7 @@ public class LogbookResultsController extends LogbookResultsBaseController {
     @Autowired
     private MethodService methodService;
     @Autowired
-    private NotificationDAO notificationDAO;
-    @Autowired
-    private SystemUserService systemUserService;
-    @Autowired
-    private UserRoleService userRoleService;
+    private StatPriorityNotificationService statPriorityNotificationService;
 
     private final String RESULT_SUBJECT = "Result Note";
     private final String REFERRAL_CONFORMATION_ID;
@@ -921,40 +911,15 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         }
     }
 
+    /**
+     * The results are already saved here, so a notice that cannot be sent is logged
+     * and never turns the save into a failure.
+     */
     void sendStatResultNotifications(List<Analysis> newResultAnalyses) {
-        if (newResultAnalyses == null || newResultAnalyses.isEmpty()) {
-            return;
-        }
-        List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_VALIDATION);
-        if (systemUserIds == null || systemUserIds.isEmpty()) {
-            return;
-        }
-        String message = MessageUtil.getMessage("notification.result.stat");
-        String prefix = (message != null && message.endsWith(" ")) ? message : message + " ";
-        for (String userId : systemUserIds) {
-            List<Analysis> userAnalyses = userService
-                    .filterAnalysesByLabUnitRoles(userId, newResultAnalyses, Constants.ROLE_VALIDATION).stream()
-                    .filter(a -> a.getSampleItem() != null && a.getSampleItem().getSample() != null
-                            && OrderPriority.STAT.equals(a.getSampleItem().getSample().getPriority()))
-                    .collect(Collectors.toList());
-
-            if (userAnalyses != null && !userAnalyses.isEmpty()) {
-                List<String> userTests = userAnalyses.stream()
-                        .map(a -> AlphanumAccessionValidator
-                                .convertAlphaNumLabNumForDisplay(a.getSampleItem().getSample().getAccessionNumber())
-                                + " - " + a.getTest().getLocalizedName())
-                        .collect(Collectors.toList());
-                String testString = String.join(", ", userTests);
-                try {
-                    Notification notification = new Notification();
-                    notification.setMessage(prefix + testString);
-                    notification.setUser(systemUserService.getUserById(userId));
-                    notification.setCreatedDate(OffsetDateTime.now());
-                    notification.setReadAt(null);
-                    notificationDAO.save(notification);
-                } catch (Exception e) {
-                }
-            }
+        try {
+            statPriorityNotificationService.notifyStatResults(newResultAnalyses);
+        } catch (RuntimeException e) {
+            LogEvent.logError("sending the STAT result notices", e);
         }
     }
 

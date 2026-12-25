@@ -256,6 +256,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
                 filteredresultList = userService.filterAnalysisResultsByLabUnitRoles(getSysUserId(request),
                         loadQueue(filter), Constants.ROLE_VALIDATION);
                 markQcHolds(filteredresultList);
+                pinPriorityAlerts(filteredresultList);
                 request.setAttribute("pageSize", filteredresultList.size());
                 form.setSearchFinished(true);
             } else if (!(GenericValidator.isBlankOrNull(form.getTestSectionId())
@@ -280,6 +281,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
                 filteredresultList = userService.filterAnalysisResultsByLabUnitRoles(getSysUserId(request), resultList,
                         Constants.ROLE_VALIDATION);
                 markQcHolds(filteredresultList);
+                pinPriorityAlerts(filteredresultList);
                 request.setAttribute("pageSize", filteredresultList.size());
                 form.setSearchFinished(true);
             } else {
@@ -1907,6 +1909,38 @@ public class AccessionValidationRestController extends BaseResultValidationContr
             }
         }
         return testResult;
+    }
+
+    /**
+     * OGC-1506 FR-E10: marks the rows whose validation, as they stand, will send an
+     * alert rule's message outside the laboratory, and moves them to the top of the
+     * queue, each group keeping its order. Done before paging, so the first page
+     * leads with them. A failure leaves the queue in its usual order, unmarked.
+     */
+    private void pinPriorityAlerts(List<AnalysisItem> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        Set<String> priority;
+        try {
+            priority = testAlertEvaluationService.priorityAlertAnalysisIds(
+                    items.stream().map(AnalysisItem::getAnalysisId).filter(Objects::nonNull).toList());
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return;
+        }
+        if (priority.isEmpty()) {
+            return;
+        }
+        List<AnalysisItem> pinned = new ArrayList<>();
+        List<AnalysisItem> rest = new ArrayList<>();
+        for (AnalysisItem item : items) {
+            item.setPriorityAlert(priority.contains(item.getAnalysisId()));
+            (item.isPriorityAlert() ? pinned : rest).add(item);
+        }
+        items.clear();
+        items.addAll(pinned);
+        items.addAll(rest);
     }
 
     /**
