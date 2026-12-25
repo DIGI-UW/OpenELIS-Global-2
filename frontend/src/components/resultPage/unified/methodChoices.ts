@@ -99,3 +99,7 @@ export const methodOptions = (
   const recorded = allMethods.find((m) => m.id === current);
   return recorded ? [recorded, ...choices] : choices;
 };
+export const getDefaultMethodId = (
+  testId: string | undefined,
+): string | null =>
+  testId ? (choicesByTest.get(testId)?.defaultMethodId ?? null) : null;

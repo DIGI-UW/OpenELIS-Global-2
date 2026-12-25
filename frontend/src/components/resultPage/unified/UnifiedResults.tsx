@@ -105,7 +105,7 @@ import SearchableSelect from "../../common/SearchableSelect";
 import { PatientRecord } from "../../patient/types";
 import "./unified-results.scss";
 import RunsChip from "./runs/RunsChip";
-import { clearMethodChoices } from "./methodChoices";
+import { clearMethodChoices, getDefaultMethodId } from "./methodChoices";
 import WaitingTag, { WaitingRun } from "./runs/WaitingTag";
 import BatchTheseBar, { BatchPick } from "./runs/BatchTheseBar";
 import { displayRange, rangeNotAppliedKey } from "../../common/rangeNotApplied";
@@ -1638,6 +1638,20 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       // TestResultItem serializes reportable as "Y"/"N" but deserializes it
       // as boolean — same normalization the legacy page applies before POST
       item.reportable = item.reportable !== "N";
+      // If the user didn't explicitly pick or clear a method, persist the test's
+      // defaultMethodId (matching what ExpandedPanel visually pre-selected)
+      if (
+        !item.testMethod &&
+        row.testMethod === undefined &&
+        writesResultValue(rowStates[worklistRowKey(row)] || "EMPTY")
+      ) {
+        const defaultMethodId = getDefaultMethodId(
+          row.testId as string | undefined,
+        );
+        if (defaultMethodId) {
+          item.testMethod = defaultMethodId;
+        }
+      }
       const key = worklistRowKey(row);
       const incomplete = incompleteReferral(key);
       if (incomplete) {

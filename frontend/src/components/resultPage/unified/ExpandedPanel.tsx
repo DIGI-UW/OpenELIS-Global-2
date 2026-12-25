@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState, useRef } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import {
   Button,
   InlineNotification,
@@ -280,17 +280,10 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
     methods,
     row.testMethod as string | undefined,
   );
-  const defaultMethodAppliedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!editable || !defaultMethodId || row.testMethod) {
-      return;
-    }
-    if (defaultMethodAppliedFor.current === rowKey) {
-      return;
-    }
-    defaultMethodAppliedFor.current = rowKey;
-    onFieldChange("testMethod", defaultMethodId);
-  }, [editable, defaultMethodId, row.testMethod, rowKey, onFieldChange]);
+  const [clearedMethodFor, setClearedMethodFor] = useState<string | null>(null);
+  const userClearedMethod = clearedMethodFor === rowKey;
+  const displayedMethod =
+    row.testMethod || (!userClearedMethod && editable && defaultMethodId) || "";
   const analyzerName =
     analyzers.find((a) => a.id === row.analyzerId)?.value ||
     row.analyzerId ||
@@ -452,10 +445,11 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
               <Select
                 id={`method-${rowKey}`}
                 noLabel
-                value={row.testMethod || ""}
-                onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                  onFieldChange("testMethod", e.target.value)
-                }
+                value={displayedMethod}
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                  setClearedMethodFor(e.target.value === "" ? rowKey : null);
+                  onFieldChange("testMethod", e.target.value);
+                }}
               >
                 <SelectItem text="" value="" />
                 {methodsOffered.map((m) => (

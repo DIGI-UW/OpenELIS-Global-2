@@ -94,26 +94,32 @@ describe("ExpandedPanel default method pre-selection", () => {
     );
   });
 
-  it("pre-selects the test default method when editable and no method is set", async () => {
+  it("visually pre-selects the test default method without marking the row dirty", async () => {
     const onFieldChange = vi.fn();
-    renderPanel(baseRow, { onFieldChange });
+    const { container } = renderPanel(baseRow, { onFieldChange });
 
-    await waitFor(() =>
-      expect(onFieldChange).toHaveBeenCalledWith("testMethod", "48"),
-    );
-    expect(onFieldChange).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      const select = container.querySelector(
+        "select[id^='method-']",
+      ) as HTMLSelectElement;
+      expect(select?.value).toBe("48");
+    });
+    expect(onFieldChange).not.toHaveBeenCalled();
   });
 
   it("does not overwrite an already-recorded method", async () => {
     const onFieldChange = vi.fn();
-    renderPanel({ ...baseRow, testMethod: "41" }, { onFieldChange });
-
-    await waitFor(() =>
-      expect(getFromOpenElisServer).toHaveBeenCalledWith(
-        "/rest/methods-for-test/4",
-        expect.any(Function),
-      ),
+    const { container } = renderPanel(
+      { ...baseRow, testMethod: "41" },
+      { onFieldChange },
     );
+
+    await waitFor(() => {
+      const select = container.querySelector(
+        "select[id^='method-']",
+      ) as HTMLSelectElement;
+      expect(select?.value).toBe("41");
+    });
     expect(onFieldChange).not.toHaveBeenCalled();
   });
 
