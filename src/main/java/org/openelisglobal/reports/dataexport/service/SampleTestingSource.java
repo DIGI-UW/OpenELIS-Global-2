@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -48,13 +49,15 @@ public class SampleTestingSource implements ReportingSource {
     private static final List<String> BOTH = List.of("SPREADSHEET", "RESULT_LIST");
     private static final List<String> DETAIL = List.of("RESULT_LIST");
     private static final List<String> SPREADSHEET = List.of("SPREADSHEET");
-    private static final Set<String> ORDER_FIELDS = Set.of("enteredDate", "program", "labUnit");
+    private static final Set<String> ORDER_FIELDS = Set.of("enteredDate", "program", "labUnit", "clinicalFindings");
     private static final List<Interval> RESULT_INTERVALS = List.of(
             new Interval("orderToResultMinutes", "Order to Result (min)"),
             new Interval("receivedToValidatedMinutes", "Received to Validated (min)"),
             new Interval("resultedToValidatedMinutes", "Resulted to Validated (min)"));
     @Autowired
     private SampleTestingExportDAO dao;
+    @Autowired
+    private ClinicalFindingService clinicalFindingService;
     @Autowired
     private ReportingCsvWriter csv;
     @Autowired
@@ -118,6 +121,7 @@ public class SampleTestingSource implements ReportingSource {
         common(fields, "enteredDate", "Date Entered", "datetime", "sample", BOTH);
         common(fields, "program", "Program", "text", "sample", BOTH);
         common(fields, "labUnit", "Lab Unit", "text", "sample", BOTH);
+        common(fields, "clinicalFindings", "Clinical Findings", "text", "sample", BOTH);
         common(fields, "ageYears", "Age at collection (years)", "number", "sample", BOTH);
         common(fields, "ageMonths", "Age at collection (months)", "number", "sample", BOTH);
         common(fields, "ageWeeks", "Age at collection (weeks)", "number", "sample", BOTH);
@@ -385,6 +389,11 @@ public class SampleTestingSource implements ReportingSource {
         fields.put("program", dao.program(sampleId));
         fields.put("labUnit", dao.labUnits(specimenId, labSectionIds).stream()
                 .map(unit -> ExportTestNames.sectionName(unit, locale)).sorted().collect(Collectors.joining("; ")));
+        fields.put("clinicalFindings",
+                clinicalFindingService.getForSample(sampleId).stream()
+                        .map(finding -> finding.getCode() == null ? finding.getDisplay()
+                                : finding.getCode() + " " + finding.getDisplay())
+                        .collect(Collectors.joining("; ")));
         return fields;
     }
 

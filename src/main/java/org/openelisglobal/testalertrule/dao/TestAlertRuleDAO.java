@@ -8,4 +8,7 @@ public interface TestAlertRuleDAO extends BaseDAO<TestAlertRule, String> {
 
     /** All alert rules for a test, ordered for display. */
     List<TestAlertRule> getByTestId(String testId);
+
+    /** The rules that are on and alert at least one distribution list. */
+    List<TestAlertRule> getEnabledLinkingDistributionLists();
 }

@@ -21,6 +21,7 @@ import AnalyzerConnectionFields, {
 } from "./AnalyzerConnectionFields";
 import AnalyzerSetupReception from "./AnalyzerSetupReception";
 import AnalyzerReceivedSources from "./AnalyzerReceivedSources";
+import { runsEarlierSettings } from "../AnalyzersList/useAnalyzerConnections";
 
 const EMPTY_FIELDS = [];
 
@@ -223,6 +224,8 @@ const AnalyzerConnectionSetup = ({
   const [action, setAction] = useState(null);
   const [probe, setProbe] = useState(null);
   const [error, setError] = useState(false);
+  // Why the settings just saved are not in use yet, as the server names it.
+  const [notInUseReason, setNotInUseReason] = useState(null);
   const [readiness, setReadiness] = useState(null);
   const [readinessLoading, setReadinessLoading] = useState(
     Boolean(candidate?.id),
@@ -357,7 +360,10 @@ const AnalyzerConnectionSetup = ({
 
     setAction(nextAction);
     updateAnalyzer(candidate.id, connectionPayload(values), (saved) => {
-      if (isApiError(saved) || !saved.connection) {
+      // A connection returned with an error is saved, but the Bridge could not
+      // start on it and keeps receiving on the earlier settings.
+      const notInUse = (saved?.connection && saved.connectionErrorKey) || null;
+      if (!notInUse && (isApiError(saved) || !saved.connection)) {
         setAction(null);
         setError(true);
         return;
@@ -367,7 +373,12 @@ const AnalyzerConnectionSetup = ({
       setSubmitAttempted(false);
       setProbe(null);
       setError(false);
+      setNotInUseReason(notInUse);
       onCandidateChange?.(saved);
+      if (notInUse) {
+        setAction(null);
+        return;
+      }
       onSaved(saved);
     });
   };
@@ -665,6 +676,27 @@ const AnalyzerConnectionSetup = ({
           lowContrast
           hideCloseButton
           title={intl.formatMessage({ id: "analyzer.setup.connect.error" })}
+        />
+      )}
+
+      {(notInUseReason || runsEarlierSettings(candidate.connection)) && (
+        <InlineNotification
+          kind="warning"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({
+            id: "analyzer.setup.connect.notInUse.title",
+          })}
+          subtitle={
+            hasMessage(intl, notInUseReason)
+              ? intl.formatMessage(
+                  { id: "analyzer.setup.connect.notInUse.reason" },
+                  { reason: intl.formatMessage({ id: notInUseReason }) },
+                )
+              : intl.formatMessage({
+                  id: "analyzer.setup.connect.notInUse.saveAgain",
+                })
+          }
         />
       )}
 
