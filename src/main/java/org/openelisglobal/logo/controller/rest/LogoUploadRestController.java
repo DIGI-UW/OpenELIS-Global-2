@@ -16,8 +16,9 @@ package org.openelisglobal.logo.controller.rest;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
@@ -66,29 +67,25 @@ public class LogoUploadRestController {
         String whichLogo = form.getLogoName();
         boolean removeImage = "true".equals(request.getParameter("removeImage"));
 
-        boolean success = removeImage ? removeImage(whichLogo) : updateImage(form.getLogoFile(), whichLogo);
-        if (!success) {
-            return ResponseEntity.internalServerError().body(Map.of("error", "saveFailed"));
-        }
-        return ResponseEntity.ok().build();
+        return removeImage ? removeImage(whichLogo) : updateImage(form.getLogoFile(), whichLogo);
     }
 
-    private boolean removeImage(String logoName) {
-        File previewFile = new File(imageService.getFullPreviewPath() + imageService.getImageNameFilePath(logoName));
-
-        boolean deleteSuccess = previewFile.delete();
-        if (!deleteSuccess) {
-            LogEvent.logError(this.getClass().getSimpleName(), "removeImage", "could not delete preview file");
+    private ResponseEntity<?> removeImage(String logoName) {
+        File previewFile = resolvePreviewFile(logoName);
+        if (previewFile == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "invalidPath"));
         }
 
         SiteInformation logoInformation = siteInformationService.getSiteInformationByName(logoName);
-
         if (logoInformation == null) {
-            return true;
+            return ResponseEntity.status(404).body(Map.of("error", "logoNotFound"));
+        }
+
+        if (previewFile.exists() && !previewFile.delete()) {
+            LogEvent.logError(this.getClass().getSimpleName(), "removeImage", "could not delete preview file");
         }
 
         String imageId = logoInformation.getValue();
-
         if (!GenericValidator.isBlankOrNull(imageId)) {
             Image image = imageService.get(imageId);
 
@@ -96,97 +93,76 @@ public class LogoUploadRestController {
                 logoUploadService.removeImage(image, logoInformation);
             } catch (LIMSRuntimeException e) {
                 LogEvent.logError(e);
-                return false;
+                return ResponseEntity.internalServerError().body(Map.of("error", "saveFailed"));
             }
         }
-        return true;
+        return ResponseEntity.ok().build();
     }
 
-    private boolean updateImage(MultipartFile logoFile, String whichLogo) throws ServletException {
+    private ResponseEntity<?> updateImage(MultipartFile logoFile, String whichLogo) throws ServletException {
         try {
-            if (validToWrite(logoFile)) {
-
-                File previewFile = new File(
-                        imageService.getFullPreviewPath() + imageService.getImageNameFilePath(whichLogo));
-
-                logoFile.transferTo(previewFile);
-
-                return writeFileImageToDatabase(previewFile, whichLogo);
-            }
-        } catch (RuntimeException e) {
-            throw new ServletException(e);
-        } catch (Exception e) {
-            throw new ServletException(e);
+            logoUploadService.validateLogo(logoFile);
+        } catch (IllegalArgumentException e) {
+            LogEvent.logWarn(this.getClass().getName(), "updateImage", "Logo rejected: " + e.getMessage());
+            String message = e.getMessage() != null ? e.getMessage() : "Invalid logo file";
+            return ResponseEntity.badRequest().body(Map.of("error", "invalidFile", "message", message));
         }
-        return true;
-    }
 
-    private boolean writeFileImageToDatabase(File file, String logoName) {
-        if (!fileInImageDirectory(file)) {
-            return true;
+        File previewFile = resolvePreviewFile(whichLogo);
+        if (previewFile == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "invalidPath"));
         }
-        SiteInformation logoInformation = siteInformationService.getSiteInformationByName(logoName);
 
+        SiteInformation logoInformation = siteInformationService.getSiteInformationByName(whichLogo);
         if (logoInformation == null) {
-            return true;
+            return ResponseEntity.status(404).body(Map.of("error", "logoNotFound"));
         }
 
-        String imageId = logoInformation.getValue();
-
-        boolean newImage = GenericValidator.isBlankOrNull(imageId);
-
-        long fileSize = file.length();
-        byte[] imageData = new byte[(int) fileSize];
-
-        FileInputStream fileInputStream = null;
         try {
-            fileInputStream = new FileInputStream(file);
-            int bytesRead = fileInputStream.read(imageData);
-            if (bytesRead != fileSize) {
-                throw new IOException("file size changed between array allocation and file read, suspected attack");
-            }
+            logoFile.transferTo(previewFile);
+        } catch (IOException | IllegalStateException e) {
+            throw new ServletException(e);
+        }
+
+        byte[] imageData;
+        try {
+            imageData = Files.readAllBytes(previewFile.toPath());
         } catch (IOException e) {
             LogEvent.logError(e);
-        } finally {
-            if (fileInputStream != null) {
-                try {
-                    fileInputStream.close();
-                } catch (IOException e) {
-                    LogEvent.logError(e.getMessage(), e);
-                }
-            }
+            return ResponseEntity.internalServerError().body(Map.of("error", "readFailed"));
         }
 
         Image image = new Image();
         image.setImage(imageData);
-        image.setDescription(logoName);
+        image.setDescription(whichLogo);
 
+        String imageId = logoInformation.getValue();
+        boolean newImage = GenericValidator.isBlankOrNull(imageId);
         try {
             logoUploadService.saveImage(image, newImage, imageId, logoInformation);
         } catch (LIMSRuntimeException e) {
             LogEvent.logError(e);
-            return false;
+            return ResponseEntity.internalServerError().body(Map.of("error", "saveFailed"));
         }
-        return true;
+        return ResponseEntity.ok().build();
+    }
+
+    private File resolvePreviewFile(String logoName) {
+        String relativePath = imageService.getImageNameFilePath(logoName);
+        if (GenericValidator.isBlankOrNull(relativePath)) {
+            return null;
+        }
+        File previewFile = new File(imageService.getFullPreviewPath() + relativePath);
+        return fileInImageDirectory(previewFile) ? previewFile : null;
     }
 
     private boolean fileInImageDirectory(File file) {
-        String filePath;
         try {
-            filePath = file.getCanonicalPath();
-            return filePath.startsWith((new File(imageService.getFullPreviewPath()).getCanonicalPath()));
+            Path basePath = new File(imageService.getFullPreviewPath()).getCanonicalFile().toPath();
+            Path targetPath = file.getCanonicalFile().toPath();
+            return targetPath.startsWith(basePath);
         } catch (IOException e) {
             LogEvent.logError(e);
-            return false;
-        }
-    }
-
-    private boolean validToWrite(MultipartFile logoFile) {
-        try {
-            logoUploadService.validateLogo(logoFile);
-            return true;
-        } catch (IllegalArgumentException e) {
-            LogEvent.logWarn(this.getClass().getName(), "validToWrite", "Logo rejected: " + e.getMessage());
             return false;
         }
     }
