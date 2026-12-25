@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -95,13 +96,13 @@ public class LabUnitImportExportRestControllerSecurityTest extends SecuritySlice
 
     @Test
     public void preview_WithoutAuthentication_Returns401() throws Exception {
-        mockMvc.perform(multipart("/rest/lab-units-management/import/preview").file(sampleFile()))
+        mockMvc.perform(multipart("/rest/lab-units-management/import/preview").file(sampleFile()).with(csrf()))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     public void preview_NonAdminRole_Returns403() throws Exception {
-        mockMvc.perform(multipart("/rest/lab-units-management/import/preview").file(sampleFile())
+        mockMvc.perform(multipart("/rest/lab-units-management/import/preview").file(sampleFile()).with(csrf())
                 .with(user("results").roles("RESULTS"))).andExpect(status().isForbidden());
     }
 
@@ -109,19 +110,19 @@ public class LabUnitImportExportRestControllerSecurityTest extends SecuritySlice
     public void preview_AdminRole_Returns200() throws Exception {
         when(importExportService.preview(any(), eq("units.json"), eq("both")))
                 .thenReturn(new ImportPlan("both", false, Map.of(), List.of(), List.of()));
-        mockMvc.perform(multipart("/rest/lab-units-management/import/preview").file(sampleFile())
+        mockMvc.perform(multipart("/rest/lab-units-management/import/preview").file(sampleFile()).with(csrf())
                 .with(user("admin").roles("ADMIN"))).andExpect(status().isOk());
     }
 
     @Test
     public void apply_WithoutAuthentication_Returns401() throws Exception {
-        mockMvc.perform(multipart("/rest/lab-units-management/import/apply").file(sampleFile()))
+        mockMvc.perform(multipart("/rest/lab-units-management/import/apply").file(sampleFile()).with(csrf()))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     public void apply_NonAdminRole_Returns403() throws Exception {
-        mockMvc.perform(multipart("/rest/lab-units-management/import/apply").file(sampleFile())
+        mockMvc.perform(multipart("/rest/lab-units-management/import/apply").file(sampleFile()).with(csrf())
                 .with(user("results").roles("RESULTS"))).andExpect(status().isForbidden());
     }
 
@@ -129,7 +130,7 @@ public class LabUnitImportExportRestControllerSecurityTest extends SecuritySlice
     public void apply_AdminRole_Returns200() throws Exception {
         when(importExportService.apply(any(), eq("units.json"), eq("both"), eq("1")))
                 .thenReturn(new ImportPlan("both", true, Map.of(), List.of(), List.of()));
-        mockMvc.perform(multipart("/rest/lab-units-management/import/apply").file(sampleFile())
+        mockMvc.perform(multipart("/rest/lab-units-management/import/apply").file(sampleFile()).with(csrf())
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, adminSession()).with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk());
     }
@@ -141,8 +142,7 @@ public class LabUnitImportExportRestControllerSecurityTest extends SecuritySlice
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
