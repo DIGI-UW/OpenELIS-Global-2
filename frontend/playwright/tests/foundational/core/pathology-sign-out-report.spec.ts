@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, BrowserContext, Page, Response } from "@playwright/test";
 import { test, expect } from "../../../helpers/test-base";
@@ -281,7 +282,7 @@ async function signOutFromBar(
 const letters = (n: number) =>
   Array.from(
     { length: n },
-    () => "abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 26)],
+    () => "abcdefghijklmnopqrstuvwxyz"[randomInt(26)],
   ).join("");
 
 /**
