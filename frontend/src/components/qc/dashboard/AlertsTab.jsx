@@ -35,6 +35,7 @@ import {
 } from "@carbon/react";
 import { CheckmarkFilled } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import {
   ACKNOWLEDGE_FAILED_KEY,
   acknowledgeViolation,
@@ -47,6 +48,7 @@ import "./AlertsTab.css";
 
 const AlertsTab = ({ refreshSignal, onAcknowledged }) => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
   const intlRef = useRef(intl);
   intlRef.current = intl;
 
@@ -169,7 +171,7 @@ const AlertsTab = ({ refreshSignal, onAcknowledged }) => {
     analyte: v.testName || "-",
     rule: v.ruleCode || "-",
     acknowledgedBy: v.resolvedByUserName || "-",
-    acknowledgedDate: formatTimestamp(v.acknowledgedDate),
+    acknowledgedDate: formatTimestamp(v.acknowledgedDate, pattern),
   }));
 
   if (loading && violations.length === 0) {
@@ -265,7 +267,7 @@ const AlertsTab = ({ refreshSignal, onAcknowledged }) => {
                 </div>
                 <div className="alerts-tab__card-footer">
                   <span className="alerts-tab__card-timestamp">
-                    {formatTimestamp(violation.violationDateTime)}
+                    {formatTimestamp(violation.violationDateTime, pattern)}
                   </span>
                   <Button
                     kind="tertiary"
