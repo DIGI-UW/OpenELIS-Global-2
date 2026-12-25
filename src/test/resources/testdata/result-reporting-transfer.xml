@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dataset>
+    <result id="8101" result_type="N" value="13.6" is_reportable="Y"
+        lastupdated="2025-04-15 10:00:00" />
+    <result id="8102" result_type="N" value="12.4" is_reportable="Y"
+        lastupdated="2025-04-15 11:00:00" />
+    <hl7_message_out />
+    <document_track />
+    <report_external_export />
+</dataset>
