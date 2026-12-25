@@ -73,7 +73,10 @@ interface PendingAnalysis {
 }
 
 type PendingSection =
-  "notStarted" | "technicianRejection" | "biologistRejection" | "notValidated";
+  | "notStarted"
+  | "technicianRejection"
+  | "biologistRejection"
+  | "notValidated";
 
 /** Pending analyses of the chosen test, grouped by status; `{}` until loaded. */
 type PendingAnalyses = Partial<Record<PendingSection, PendingAnalysis[]>>;
