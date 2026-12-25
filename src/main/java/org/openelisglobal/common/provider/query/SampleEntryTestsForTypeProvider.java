@@ -90,7 +90,7 @@ public class SampleEntryTestsForTypeProvider extends BaseQueryProvider {
 
         String result = createSearchResultXML(sampleType, xml, testUnitIds);
 
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private String createSearchResultXML(String sampleType, StringBuilder xml, List<String> testUnitIds) {

@@ -13,7 +13,9 @@ public enum NotificationRecipientType {
     /** The order's facility or client organization. */
     FACILITY,
     /** An address typed by a user, such as a channel test. */
-    TYPED_ADDRESS;
+    TYPED_ADDRESS,
+    /** A member of a distribution list an alert rule names (OGC-1506 FR-B7). */
+    DISTRIBUTION_LIST;
 
     /**
      * The roles a notification trigger can be pointed at: the ones the resolver can
