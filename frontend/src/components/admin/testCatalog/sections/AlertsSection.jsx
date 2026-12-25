@@ -65,7 +65,7 @@ const AlertsSection = ({ testId }) => {
       `/rest/test-catalog/${testId}/alerts/sample-types`,
       (data) => {
         setSampleTypes(Array.isArray(data) ? data : []);
-        setSampleTypesLoaded(true);
+        setSampleTypesLoaded(Array.isArray(data));
       },
     );
     getFromOpenElisServer(`/rest/test-catalog/${testId}/alerts`, (res) => {

@@ -92,7 +92,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       `/rest/test-catalog/${testId}/alerts/sample-types`,
       (data) => {
         setSampleTypes(Array.isArray(data) ? data : []);
-        setSampleTypesLoaded(true);
+        setSampleTypesLoaded(Array.isArray(data));
       },
     );
   }, [open, rule, testId]);

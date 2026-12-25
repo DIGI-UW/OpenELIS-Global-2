@@ -55,6 +55,11 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
 
     private static final long TEST_ID = 95421L;
 
+    /**
+     * Sample types the test does not run on, inserted by the test that needs them.
+     */
+    private static final long[] OTHER_SPECIMENS = { 95431L, 95432L };
+
     @Autowired
     private TestAlertRuleService alertRuleService;
 
@@ -105,6 +110,8 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         jdbc.update("DELETE FROM clinlims.test_alert_rule WHERE test_id = ?", TEST_ID);
         jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id = ?", TEST_ID);
         jdbc.update("DELETE FROM clinlims.test WHERE id = ?", TEST_ID);
+        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", OTHER_SPECIMENS[0], OTHER_SPECIMENS[1]);
+        jdbc.update("DELETE FROM clinlims.localization WHERE id IN (?, ?)", OTHER_SPECIMENS[0], OTHER_SPECIMENS[1]);
     }
 
     private static MockHttpServletRequest authedRequest() {
@@ -506,11 +513,17 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         String componentId = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, is_active)"
                 + " VALUES (?, ?, 'RETIRED', 'Retired component', 'N')", componentId, TEST_ID);
-        List<Long> specimens = jdbc.queryForList("SELECT id FROM clinlims.type_of_sample ORDER BY id LIMIT 2",
-                Long.class);
+        for (long specimen : OTHER_SPECIMENS) {
+            jdbc.update("INSERT INTO clinlims.localization (id, description, lastupdated) VALUES (?, ?, NOW())",
+                    specimen, "AlertRuleIT specimen " + specimen);
+            jdbc.update(
+                    "INSERT INTO clinlims.type_of_sample (id, description, domain, is_active, sort_order,"
+                            + " name_localization_id, lastupdated) VALUES (?, ?, 'H', true, 990, ?, NOW())",
+                    specimen, "AlertRuleIT " + specimen, specimen);
+        }
+        List<Long> specimens = List.of(OTHER_SPECIMENS[0], OTHER_SPECIMENS[1]);
         List<Long> groupingRoles = jdbc.queryForList(
                 "SELECT id FROM clinlims.system_role WHERE is_grouping_role ORDER BY id LIMIT 1", Long.class);
-        assertEquals("two specimens are seeded", 2, specimens.size());
         assertEquals("a grouping role is seeded", 1, groupingRoles.size());
         String ruleId = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO clinlims.test_alert_rule (id, test_id, name, is_enabled, trigger_type, notify_sms,"

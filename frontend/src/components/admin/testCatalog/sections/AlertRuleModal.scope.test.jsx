@@ -185,6 +185,27 @@ describe("AlertRuleModal scope", () => {
     ).toBeNull();
   });
 
+  it("never calls a specimen gone when the specimens could not be read", async () => {
+    getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.endsWith("/components")) cb([{ id: "c-only", value: "Result" }]);
+      else if (url.endsWith("/sample-types")) cb(undefined);
+      else cb([]);
+    });
+    renderModal({
+      id: "r1",
+      name: "Serum rule",
+      triggerType: "ALL",
+      sampleTypeId: "30",
+    });
+
+    await screen.findByDisplayValue("Serum rule");
+    expect(
+      screen.queryByText(
+        messages["label.testCatalog.alerts.scope.sampleTypeGone"],
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("keeps a single-specimen test's form simple when the rule's specimen is still on it", async () => {
     serve({
       components: [{ id: "c-only", value: "Result" }],

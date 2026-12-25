@@ -100,13 +100,18 @@ const TestCatalogEditor = () => {
     if (!testId || isCreate) {
       return undefined;
     }
-    return onTestSaved(testId, () =>
+    let current = true;
+    const stopListening = onTestSaved(testId, () =>
       getFromOpenElisServer(`/rest/test-catalog/tests/${testId}`, (res) => {
-        if (res) {
+        if (current && res) {
           setEnvelope(res);
         }
       }),
     );
+    return () => {
+      current = false;
+      stopListening();
+    };
   }, [testId, isCreate]);
 
   // Canonicalize the section into the URL so deep-links + the SideNav agree.

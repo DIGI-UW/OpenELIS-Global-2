@@ -380,6 +380,22 @@ describe("AlertsSection", () => {
     ).toBeInTheDocument();
   });
 
+  it("never calls a sample type gone when the sample types could not be read", async () => {
+    getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.endsWith("/sample-types")) cb(undefined);
+      else if (url.endsWith("/components")) cb([]);
+      else cb([{ ...RULES[0], sampleTypeId: "30" }]);
+    });
+    renderSection();
+    const row = await screen.findByTestId("alert-row-rule-1");
+
+    expect(
+      within(row).queryByText(
+        messages["label.testCatalog.alerts.scope.sampleTypeGone"],
+      ),
+    ).toBeNull();
+  });
+
   it("keeps the rule on and says so when Turn off rule is refused as stale", async () => {
     getFromOpenElisServer.mockImplementation((url, cb) =>
       cb([{ ...RULES[0], version: "v1" }]),
