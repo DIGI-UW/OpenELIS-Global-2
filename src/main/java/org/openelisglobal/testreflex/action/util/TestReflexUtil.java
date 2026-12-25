@@ -788,7 +788,8 @@ public class TestReflexUtil {
                     List<Result> resultList = resultService.getResultsForSample(reflexList.get(0).getSample());
 
                     // We're Unfortunately hard coding some business rules here
-                    if (CD4_SCRIPTLET_ID.equals(scriptletReflex.getActionScriptlet().getId())) {
+                    if (CD4_SCRIPTLET_ID != null
+                            && CD4_SCRIPTLET_ID.equals(scriptletReflex.getActionScriptlet().getId())) {
                         RetroCIReflexActions reflexAction = new RetroCIReflexActions();
                         Result calculatedResults = reflexAction.getCD4CalculationResult(reflexList.get(0).getSample());
 
@@ -855,21 +856,25 @@ public class TestReflexUtil {
         return null;
     }
 
-    private boolean noConclusionInModifiedResult(List<TestReflexBean> reflexBeanList) {
-
+    boolean noConclusionInModifiedResult(List<TestReflexBean> reflexBeanList) {
         for (TestReflexBean bean : reflexBeanList) {
             if (isConclusion(bean.getResult())) {
-                return true;
+                return false;
             }
         }
         return true;
     }
 
     private boolean isConclusion(Result result) {
+        if (result == null) {
+            return false;
+        }
         Analyte analyte = result.getAnalyte();
-
-        return analyte != null
-                && (CONCLUSION_ANAYLETE_ID.equals(analyte.getId()) || CD4_ANAYLETE.getId().equals(analyte.getId()));
+        if (analyte == null || analyte.getId() == null) {
+            return false;
+        }
+        return (CONCLUSION_ANAYLETE_ID != null && CONCLUSION_ANAYLETE_ID.equals(analyte.getId()))
+                || (CD4_ANAYLETE != null && analyte.getId().equals(CD4_ANAYLETE.getId()));
     }
 
     /**
