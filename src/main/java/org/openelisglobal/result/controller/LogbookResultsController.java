@@ -437,9 +437,8 @@ public class LogbookResultsController extends LogbookResultsBaseController {
             } catch (FhirTransformationException | FhirPersistanceException e) {
                 LogEvent.logError(e);
             }
-            List<Analysis> newResultAnalyses = actionDataSet.getNewResults().stream().map(a -> a.result.getAnalysis())
-                    .collect(Collectors.toList());
-            sendStatResultNotifications(newResultAnalyses);
+            sendStatResultNotifications(
+                    actionDataSet.getNewResults().stream().map(rs -> rs.result).collect(Collectors.toList()));
         } catch (LIMSRuntimeException e) {
             String errorMsg;
             if (e.getCause() instanceof StaleObjectStateException) {
@@ -915,9 +914,9 @@ public class LogbookResultsController extends LogbookResultsBaseController {
      * The results are already saved here, so a notice that cannot be sent is logged
      * and never turns the save into a failure.
      */
-    void sendStatResultNotifications(List<Analysis> newResultAnalyses) {
+    void sendStatResultNotifications(List<Result> newResults) {
         try {
-            statPriorityNotificationService.notifyStatResults(newResultAnalyses);
+            statPriorityNotificationService.notifyStatResults(newResults);
         } catch (RuntimeException e) {
             LogEvent.logError("sending the STAT result notices", e);
         }

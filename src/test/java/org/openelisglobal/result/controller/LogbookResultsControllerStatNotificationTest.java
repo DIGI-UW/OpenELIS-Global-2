@@ -11,16 +11,16 @@ import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
-import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.notifications.service.StatPriorityNotificationService;
 import org.openelisglobal.referral.service.ReferralTypeService;
+import org.openelisglobal.result.valueholder.Result;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * The legacy logbook result save hands its newly entered analyses to the shared
- * notice service, which decides which are STAT and who is told
- * (StatPriorityNotificationServiceTest). Here: the hand-off, and that a notice
- * that fails never fails the save that already happened.
+ * The legacy logbook result save hands its newly entered results to the shared
+ * notice service, which decides which are first results on STAT orders and who
+ * is told (StatPriorityNotificationServiceTest). Here: the hand-off, and that a
+ * notice that fails never fails the save that already happened.
  */
 @RunWith(MockitoJUnitRunner.class)
 public class LogbookResultsControllerStatNotificationTest {
@@ -39,8 +39,8 @@ public class LogbookResultsControllerStatNotificationTest {
     }
 
     @Test
-    public void theNewlyEnteredAnalyses_areHandedToTheNoticeService() {
-        List<Analysis> entered = List.of(mock(Analysis.class), mock(Analysis.class));
+    public void theNewlyEnteredResults_areHandedToTheNoticeService() {
+        List<Result> entered = List.of(mock(Result.class), mock(Result.class));
 
         controller.sendStatResultNotifications(entered);
 
@@ -49,7 +49,7 @@ public class LogbookResultsControllerStatNotificationTest {
 
     @Test
     public void aNoticeThatFails_leavesTheSavedResultsAlone() {
-        List<Analysis> entered = List.of(mock(Analysis.class));
+        List<Result> entered = List.of(mock(Result.class));
         doThrow(new IllegalStateException("bell down")).when(statPriorityNotificationService)
                 .notifyStatResults(entered);
 

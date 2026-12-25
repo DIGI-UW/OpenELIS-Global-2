@@ -424,6 +424,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         // wrapper object for holding modifedResultSet and newResultSet
         IResultSaveService resultSaveService = new ResultValidationSaveService();
         List<Result> correctedList = new ArrayList<>();
+        Set<String> raised = priorityRaisedBefore(
+                resultItemList.stream().map(AnalysisItem::getAnalysisId).collect(Collectors.toList()));
 
         // if (testSectionName.equals("serology")) {
         // createUpdateElisaList(resultItemList, analysisUpdateList);
@@ -465,7 +467,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         } catch (LIMSRuntimeException e) {
             return saveFailure(e);
         }
-        raiseAlertsForCorrections(correctedList);
+        raiseAlertsForCorrections(correctedList, raised);
 
         for (IResultUpdate updater : updaters) {
 
@@ -895,6 +897,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         List<AnalysisItem> items = new ArrayList<>();
         items.add(item);
         List<Result> correctedList = new ArrayList<>();
+        Set<String> raised = priorityRaisedBefore(Collections.singletonList(analysisId));
         if (!createUpdateList(items, analysisUpdateList, resultUpdateList, noteUpdateList, deletableList,
                 resultSaveService, !registered.isEmpty(), correctedList).isEmpty()) {
             return errorResponse(409, "qcHold");
@@ -906,7 +909,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         }
         return alertOnSave(persistSingleAnalysis(analysisId, items, analysisUpdateList, resultUpdateList,
                 noteUpdateList, deletableList, resultSaveService, updaters,
-                analysisUpdateList.isEmpty() ? "accepted" : "released"), correctedList);
+                analysisUpdateList.isEmpty() ? "accepted" : "released"), correctedList, raised);
     }
 
     /**
@@ -1000,6 +1003,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
                     .body(acknowledgementService.refusalBody(owed));
         }
 
+        Set<String> raised = priorityRaisedBefore(Collections.singletonList(analysisId));
         analysis.setSysUserId(getSysUserId(request));
         analysis.setRevision(
                 org.openelisglobal.resultvalidation.util.ValidationSignals.nextRevision(analysis.getRevision()));
@@ -1024,7 +1028,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
                 org.openelisglobal.validationpolicy.valueholder.AnalysisReviewSignOff.SupersededReason.MODIFIED,
                 getSysUserId(request)));
         return alertOnSave(persistSingleAnalysis(analysisId, items, analysisUpdateList, resultUpdateList,
-                noteUpdateList, deletableList, new ResultValidationSaveService(), updaters, "modified"), correctedList);
+                noteUpdateList, deletableList, new ResultValidationSaveService(), updaters, "modified"), correctedList,
+                raised);
     }
 
     /**
@@ -1032,11 +1037,22 @@ public class AccessionValidationRestController extends BaseResultValidationContr
      * it succeeded.
      */
     private org.springframework.http.ResponseEntity<Map<String, Object>> alertOnSave(
-            org.springframework.http.ResponseEntity<Map<String, Object>> saved, List<Result> correctedList) {
+            org.springframework.http.ResponseEntity<Map<String, Object>> saved, List<Result> correctedList,
+            Set<String> raised) {
         if (saved.getStatusCode().is2xxSuccessful()) {
-            raiseAlertsForCorrections(correctedList);
+            raiseAlertsForCorrections(correctedList, raised);
         }
         return saved;
+    }
+
+    /**
+     * Read before the save: the analyses that already wait for validation as
+     * priority results. Their validators were told when they became one, so a
+     * correction that keeps them one does not tell them again (OGC-1506).
+     */
+    private Set<String> priorityRaisedBefore(List<String> analysisIds) {
+        return testAlertEvaluationService == null ? new HashSet<>()
+                : testAlertEvaluationService.raisedBeforeSave(analysisIds);
     }
 
     /**
@@ -1045,12 +1061,11 @@ public class AccessionValidationRestController extends BaseResultValidationContr
      * rule alerts as a value saved on Results Entry. Only changed values are
      * evaluated: a value released as entered was evaluated when it was entered.
      */
-    private void raiseAlertsForCorrections(List<Result> correctedList) {
+    private void raiseAlertsForCorrections(List<Result> correctedList, Set<String> raised) {
         if (testAlertEvaluationService == null || correctedList.isEmpty()) {
             return;
         }
         String sysUserId = getSysUserId(request);
-        Set<String> raised = new HashSet<>();
         for (Result corrected : correctedList) {
             try {
                 testAlertEvaluationService.evaluateAndDispatch(corrected, sysUserId, raised);

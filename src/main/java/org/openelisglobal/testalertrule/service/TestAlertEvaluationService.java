@@ -33,4 +33,14 @@ public interface TestAlertEvaluationService {
      * matching, or a rule turned off, takes the analysis out.
      */
     Set<String> priorityAlertAnalysisIds(Collection<String> analysisIds);
+
+    /**
+     * Read before a save, for that save's {@code raised} set: a key for each
+     * analysis among {@code analysisIds} that already waits for validation as a
+     * priority result. Its validators were told when it became one, so a save that
+     * keeps it one, such as another part of its test or a correction, tells them
+     * nothing new. Never throws: what cannot be read is left out, so the save goes
+     * ahead and at worst repeats a notice.
+     */
+    Set<String> raisedBeforeSave(Collection<String> analysisIds);
 }

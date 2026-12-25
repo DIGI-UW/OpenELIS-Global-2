@@ -5,13 +5,18 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -42,6 +47,9 @@ public class StatPriorityNotificationServiceImpl implements StatPriorityNotifica
     @Autowired
     private HeaderNotificationService headerNotificationService;
 
+    @Autowired
+    private ResultService resultService;
+
     @Override
     public void notifyStatOrder(String accessionNumber) {
         if (accessionNumber == null) {
@@ -62,25 +70,45 @@ public class StatPriorityNotificationServiceImpl implements StatPriorityNotifica
     }
 
     @Override
-    public void notifyStatResults(List<Analysis> newResultAnalyses) {
-        if (newResultAnalyses == null || newResultAnalyses.isEmpty()) {
+    public void notifyStatResults(List<Result> newResults) {
+        if (newResults == null || newResults.isEmpty()) {
             return;
         }
-        Map<Analysis, Sample> statSamples = new LinkedHashMap<>();
-        for (Analysis analysis : newResultAnalyses) {
-            Sample sample = analysis == null ? null : analysisAnchorService.resolveSample(analysis);
-            if (sample != null && OrderPriority.STAT.equals(sample.getPriority())) {
-                statSamples.put(analysis, sample);
+        Set<String> newResultIds = newResults.stream().filter(Objects::nonNull).map(Result::getId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<String, Analysis> statAnalyses = new LinkedHashMap<>();
+        Map<String, Sample> statSamples = new HashMap<>();
+        for (Result result : newResults) {
+            Analysis analysis = result == null ? null : result.getAnalysis();
+            if (analysis == null || analysis.getId() == null || statAnalyses.containsKey(analysis.getId())) {
+                continue;
             }
+            Sample sample = analysisAnchorService.resolveSample(analysis);
+            if (sample == null || !OrderPriority.STAT.equals(sample.getPriority())
+                    || hadAResultBefore(analysis, newResultIds)) {
+                continue;
+            }
+            statAnalyses.put(analysis.getId(), analysis);
+            statSamples.put(analysis.getId(), sample);
         }
-        if (statSamples.isEmpty()) {
+        if (statAnalyses.isEmpty()) {
             return;
         }
         String prefix = prefix(MessageUtil.getMessage("notification.result.stat"));
         send(prefix,
-                entriesByRecipient(new ArrayList<>(statSamples.keySet()), Constants.ROLE_VALIDATION,
+                entriesByRecipient(new ArrayList<>(statAnalyses.values()), Constants.ROLE_VALIDATION,
                         analysis -> AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(
-                                statSamples.get(analysis).getAccessionNumber()) + " - " + testName(analysis)));
+                                statSamples.get(analysis.getId()).getAccessionNumber()) + " - " + testName(analysis)));
+    }
+
+    /**
+     * Whether the analysis held a result with a value that is not one of this
+     * save's new results, so its first result was entered, and announced, earlier.
+     */
+    private boolean hadAResultBefore(Analysis analysis, Set<String> newResultIds) {
+        List<Result> results = resultService.getResultsByAnalysis(analysis);
+        return results != null && results.stream()
+                .anyMatch(r -> r.getValue() != null && !r.getValue().isBlank() && !newResultIds.contains(r.getId()));
     }
 
     /**

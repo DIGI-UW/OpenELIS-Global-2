@@ -1,7 +1,7 @@
 package org.openelisglobal.notifications.service;
 
 import java.util.List;
-import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.result.valueholder.Result;
 
 /**
  * The in-app notices a STAT order raises (OGC-1506): one to the people who
@@ -26,8 +26,11 @@ public interface StatPriorityNotificationService {
 
     /**
      * Tells the Validation users of each analysis's lab unit that results were
-     * entered on a STAT order, naming the lab number and test of each. Analyses on
-     * orders that are not STAT are left out.
+     * entered on a STAT order, naming the lab number and test of each analysis
+     * once. Only an analysis's first result tells them: an analysis that already
+     * had a result with a value before these new ones, such as a test with several
+     * parts saved one part at a time, is left out, and so are analyses on orders
+     * that are not STAT.
      */
-    void notifyStatResults(List<Analysis> newResultAnalyses);
+    void notifyStatResults(List<Result> newResults);
 }

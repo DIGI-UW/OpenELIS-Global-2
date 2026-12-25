@@ -554,6 +554,9 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
         updaters.add(acknowledgementService.acknowledgementRecorder(alerts,
                 ResultEntryAcknowledgement.SOURCE_RESULTS_ENTRY, getSysUserId(request)));
 
+        Set<String> raised = testAlertEvaluationService == null ? new HashSet<>()
+                : testAlertEvaluationService.raisedBeforeSave(actionDataSet.getModifiedItems().stream()
+                        .map(TestResultItem::getAnalysisId).filter(Objects::nonNull).toList());
         ResultUtil.createResultsFromItems(actionDataSet, supportReferrals, alwaysValidate, useTechnicianName,
                 statusRuleSet, request);
         ResultUtil.createAnalysisOnlyUpdates(actionDataSet, request);
@@ -578,9 +581,8 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             } catch (FhirTransformationException | FhirPersistanceException e) {
                 LogEvent.logError(e);
             }
-            List<Analysis> newResultAnalyses = actionDataSet.getNewResults().stream().map(a -> a.result.getAnalysis())
-                    .collect(Collectors.toList());
-            sendStatResultNotifications(newResultAnalyses);
+            sendStatResultNotifications(
+                    actionDataSet.getNewResults().stream().map(rs -> rs.result).collect(Collectors.toList()));
 
             String currentUser = getSysUserId(request);
             // Reflex / calculated tests triggered by this result entry: surface in
@@ -604,7 +606,6 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
                 // original value did not.
                 List<ResultSet> alertable = new ArrayList<>(actionDataSet.getNewResults());
                 alertable.addAll(actionDataSet.getModifiedResults());
-                Set<String> raised = new HashSet<>();
                 alertable.forEach(rs -> {
                     try {
                         testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser, raised);
@@ -828,9 +829,9 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
      * The results are already saved here, so a notice that cannot be sent is logged
      * and never turns the save into a failure.
      */
-    void sendStatResultNotifications(List<Analysis> newResultAnalyses) {
+    void sendStatResultNotifications(List<Result> newResults) {
         try {
-            statPriorityNotificationService.notifyStatResults(newResultAnalyses);
+            statPriorityNotificationService.notifyStatResults(newResults);
         } catch (RuntimeException e) {
             LogEvent.logError("sending the STAT result notices", e);
         }

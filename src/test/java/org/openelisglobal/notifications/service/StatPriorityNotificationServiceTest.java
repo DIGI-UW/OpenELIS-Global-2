@@ -15,7 +15,6 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
-import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.util.ConfigurationProperties;
@@ -23,6 +22,7 @@ import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.entity.Notification;
+import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
@@ -44,8 +44,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * Who hears about a STAT order and a STAT result, judged from each user's own
  * lab-unit roles and active flag. Fixture
  * {@code testdata/validation-review-panel.xml}: accession VAL-RP-001 (made STAT
- * here) with analyses 100 and 102 of test "Lead (Pb)" in lab unit 1; role 9400
- * is Validation. A second lab unit, 9852, is added here.
+ * here) with analyses 100 and 102 of test "Lead (Pb)" in lab unit 1, holding
+ * results 100 and 102; role 9400 is Validation. A second lab unit, 9852, is
+ * added here.
  */
 @Transactional
 public class StatPriorityNotificationServiceTest extends BaseWebContextSensitiveTest {
@@ -76,7 +77,7 @@ public class StatPriorityNotificationServiceTest extends BaseWebContextSensitive
     private StatPriorityNotificationService statPriorityNotificationService;
 
     @Autowired
-    private AnalysisService analysisService;
+    private ResultService resultService;
 
     @Autowired
     private UserService userService;
@@ -153,7 +154,7 @@ public class StatPriorityNotificationServiceTest extends BaseWebContextSensitive
 
     @Test
     public void aStatResult_tellsTheActiveValidatorsOfItsUnitOnly() {
-        statPriorityNotificationService.notifyStatResults(Arrays.asList(analysisService.get("100")));
+        statPriorityNotificationService.notifyStatResults(Arrays.asList(resultService.getResultById("100")));
 
         Map<String, List<String>> notices = notices("STAT priority Test Results");
         assertEquals(Set.of(UNIT_VALIDATOR), notices.keySet());
@@ -165,9 +166,34 @@ public class StatPriorityNotificationServiceTest extends BaseWebContextSensitive
         jdbcTemplate.update("UPDATE clinlims.sample SET order_priority = 'ROUTINE' WHERE id = 100");
         entityManager.clear();
 
-        statPriorityNotificationService.notifyStatResults(Arrays.asList(analysisService.get("100")));
+        statPriorityNotificationService.notifyStatResults(Arrays.asList(resultService.getResultById("100")));
 
         assertEquals(Map.of(), notices("STAT priority"));
+    }
+
+    /**
+     * A test with several parts can be saved one part at a time. Its validators
+     * hear about its first result once; a later part, a new result on an analysis
+     * that already had one, tells no one again.
+     */
+    @Test
+    public void aLaterPartOfATest_doesNotTellTheValidatorsAgain() {
+        secondPart("100", "9430");
+
+        statPriorityNotificationService.notifyStatResults(Arrays.asList(resultService.getResultById("9430")));
+
+        assertEquals(Map.of(), notices("STAT priority"));
+    }
+
+    @Test
+    public void partsSavedTogether_nameTheirTestOnceInOneNotice() {
+        secondPart("100", "9430");
+
+        statPriorityNotificationService.notifyStatResults(
+                Arrays.asList(resultService.getResultById("100"), resultService.getResultById("9430")));
+
+        assertEquals(Map.of(UNIT_VALIDATOR, List.of(RESULT_NOTICE + ACCESSION + " - " + LEAD)),
+                notices("STAT priority Test Results"));
     }
 
     /**
@@ -181,11 +207,19 @@ public class StatPriorityNotificationServiceTest extends BaseWebContextSensitive
         signInWithLoginLabUnit(Integer.parseInt(SECOND_UNIT));
 
         statPriorityNotificationService.notifyStatOrder(ACCESSION);
-        statPriorityNotificationService.notifyStatResults(Arrays.asList(analysisService.get("100")));
+        statPriorityNotificationService.notifyStatResults(Arrays.asList(resultService.getResultById("100")));
 
         assertEquals(Set.of(UNIT_RESULTS_USER, ALL_UNITS_RESULTS_USER, TWO_UNITS_RESULTS_USER),
                 notices("STAT priority Order").keySet());
         assertEquals(Set.of(UNIT_VALIDATOR), notices("STAT priority Test Results").keySet());
+    }
+
+    private void secondPart(String analysisId, String resultId) {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.result (id, analysis_id, result_type, value, is_reportable,"
+                        + " lastupdated) VALUES (?, ?, 'N', '3.0', 'Y', NOW())",
+                Integer.valueOf(resultId), Integer.valueOf(analysisId));
+        entityManager.clear();
     }
 
     private void user(String id, String active, Map<String, Set<String>> labUnitRoles) {

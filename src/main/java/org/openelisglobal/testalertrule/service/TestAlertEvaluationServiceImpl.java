@@ -151,8 +151,9 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                 dispatchHeader(rule, message, sysUserId);
             }
         }
-        if (matching.stream().anyMatch(this::sendsOutsideTheLab) && isAwaitingValidation(result.getAnalysis())
-                && raised.add(result.getAnalysis().getId() + "|awaitingValidation")) {
+        if (matching.stream().anyMatch(rule -> sendsOutsideTheLab(rule, result))
+                && isAwaitingValidation(result.getAnalysis())
+                && raised.add(awaitingValidationKey(result.getAnalysis().getId()))) {
             alertValidators(result.getAnalysis(), test);
         }
     }
@@ -174,7 +175,8 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                 }
                 for (Result result : resultService.getResultsByAnalysis(analysis)) {
                     boolean critical = isCriticalValue(result, result.getValue());
-                    if (matchingRules(result, test, critical).stream().anyMatch(this::sendsOutsideTheLab)) {
+                    if (matchingRules(result, test, critical).stream()
+                            .anyMatch(rule -> sendsOutsideTheLab(rule, result))) {
                         priority.add(analysisId);
                         break;
                     }
@@ -186,27 +188,73 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         return priority;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> raisedBeforeSave(Collection<String> analysisIds) {
+        Set<String> raised = new HashSet<>();
+        if (analysisIds == null) {
+            return raised;
+        }
+        List<String> waiting = new ArrayList<>();
+        for (String analysisId : new LinkedHashSet<>(analysisIds)) {
+            try {
+                Analysis analysis = analysisId == null ? null : analysisService.get(analysisId);
+                if (analysis != null && isAwaitingValidation(analysis)) {
+                    waiting.add(analysisId);
+                }
+            } catch (RuntimeException e) {
+                LogEvent.logError(e);
+            }
+        }
+        if (!waiting.isEmpty()) {
+            priorityAlertAnalysisIds(waiting).forEach(analysisId -> raised.add(awaitingValidationKey(analysisId)));
+        }
+        return raised;
+    }
+
+    private static String awaitingValidationKey(String analysisId) {
+        return analysisId + "|awaitingValidation";
+    }
+
     private boolean hasOutsideRule(String testId) {
         List<TestAlertRule> rules = alertRuleService.getByTestId(testId);
-        return rules != null
-                && rules.stream().anyMatch(rule -> Boolean.TRUE.equals(rule.getEnabled()) && sendsOutsideTheLab(rule));
+        return rules != null && rules.stream()
+                .anyMatch(rule -> Boolean.TRUE.equals(rule.getEnabled()) && mayReachOutsideTheLab(rule));
     }
 
     /**
      * Whether validating a result the rule matches sends a message outside the
      * laboratory: a channel the rule ticks has someone to reach on it, the rule's
      * typed address for that channel, an active member of one of its active lists
-     * with an address for it, or the patient. The ordering clinician and the
-     * facility count once their messages are sent.
+     * with an address for it, or the result's patient with an address for it. The
+     * ordering clinician and the facility count once their messages are sent.
      */
-    private boolean sendsOutsideTheLab(TestAlertRule rule) {
+    private boolean sendsOutsideTheLab(TestAlertRule rule, Result result) {
         boolean sms = Boolean.TRUE.equals(rule.getNotifySms());
         boolean email = Boolean.TRUE.equals(rule.getNotifyEmail());
+        if (!reachesSomeoneBesidesThePatient(rule, sms, email)) {
+            return Boolean.TRUE.equals(rule.getNotifyPatient()) && ((sms && notBlank(patientContact(result, true)))
+                    || (email && notBlank(patientContact(result, false))));
+        }
+        return true;
+    }
+
+    /**
+     * {@link #sendsOutsideTheLab(TestAlertRule, Result)} for any result of the
+     * test: a rule that messages the patient may, whichever patient it is.
+     */
+    private boolean mayReachOutsideTheLab(TestAlertRule rule) {
+        boolean sms = Boolean.TRUE.equals(rule.getNotifySms());
+        boolean email = Boolean.TRUE.equals(rule.getNotifyEmail());
+        return reachesSomeoneBesidesThePatient(rule, sms, email)
+                || ((sms || email) && Boolean.TRUE.equals(rule.getNotifyPatient()));
+    }
+
+    private boolean reachesSomeoneBesidesThePatient(TestAlertRule rule, boolean sms, boolean email) {
         if (!sms && !email) {
             return false;
         }
-        if (Boolean.TRUE.equals(rule.getNotifyPatient()) || (sms && notBlank(rule.getNotifyCustomPhone()))
-                || (email && notBlank(rule.getNotifyCustomEmail()))) {
+        if ((sms && notBlank(rule.getNotifyCustomPhone())) || (email && notBlank(rule.getNotifyCustomEmail()))) {
             return true;
         }
         return listMembers(rule).stream()

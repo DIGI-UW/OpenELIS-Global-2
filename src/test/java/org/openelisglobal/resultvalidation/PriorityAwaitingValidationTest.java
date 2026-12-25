@@ -68,6 +68,7 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
     private static final String INACTIVE_VALIDATOR = "9414";
     private static final String UNIT_RESULTS_USER = "9415";
     private static final String PRIORITY_PREFIX = "Priority result waiting for validation:";
+    private static final int PATIENT = 9416;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -190,16 +191,79 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
     }
 
     @Test
-    public void aRuleThatMessagesThePatient_raisesThePriorityAlert() {
+    public void aRuleThatTextsThePatient_raisesThePriorityAlertOnlyOnceThePatientHasAPhone() {
         rule("8", r -> {
             r.setNotifyEmail(false);
             r.setNotifySms(true);
             r.setNotifyPatient(true);
         });
+        patient(null, "patient@example.org");
 
         enter("102");
+        assertEquals("the rule texts and the patient has only an email", Map.of(), priorityAlerts());
+
+        jdbcTemplate.update("UPDATE clinlims.person SET cell_phone = '+256700000002' WHERE id = ?", PATIENT);
+        entityManager.clear();
+        enter("102");
+        assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
+    }
+
+    @Test
+    public void aRuleThatOnlyEmailsAPatientWithNoEmail_leavesTheQueueUnmarked() throws Exception {
+        rule("8", r -> r.setNotifyPatient(true));
+        patient("+256700000002", null);
+        entityManager.flush();
+        entityManager.clear();
+
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[0].analysisId").value("100"))
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='102')].priorityAlert").value(false));
+    }
+
+    /**
+     * A later save on a priority result, another part of its test or a correction
+     * that still matches, finds it already waiting as one: its validators were told
+     * the first time and are not told again.
+     */
+    @Test
+    public void aSaveThatKeepsTheResultAPriorityResult_doesNotAlertTheValidatorsAgain() {
+        rule("8", r -> r.setNotifyCustomEmail("officer@example.org"));
+        enter("102");
+        assertEquals(1, priorityAlerts().get(UNIT_VALIDATOR).size());
+
+        Set<String> raised = alertEvaluationService.raisedBeforeSave(List.of("100", "102"));
+        alertEvaluationService.evaluateAndDispatch(resultService.getResultById("102"), "1", raised);
+
+        assertEquals("told once", 1, priorityAlerts().get(UNIT_VALIDATOR).size());
+    }
+
+    @Test
+    public void aSaveThatMakesTheResultAPriorityResult_alertsTheValidators() {
+        rule("8", r -> r.setNotifyCustomEmail("officer@example.org"));
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '9.0' WHERE id = 102");
+        entityManager.clear();
+
+        Set<String> raised = alertEvaluationService.raisedBeforeSave(List.of("102"));
+        assertEquals(Set.of(), raised);
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '8.0' WHERE id = 102");
+        entityManager.clear();
+        alertEvaluationService.evaluateAndDispatch(resultService.getResultById("102"), "1", raised);
 
         assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
+    }
+
+    /**
+     * A matching part saved while the test was not yet waiting for validation told
+     * no one, so the save that brings the test to the queue still does.
+     */
+    @Test
+    public void aMatchingResultNotYetWaitingForValidation_isNotCountedAsAlreadyTold() {
+        rule("8", r -> r.setNotifyCustomEmail("officer@example.org"));
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 6 WHERE id = 102");
+        entityManager.clear();
+
+        assertEquals(Set.of(), alertEvaluationService.raisedBeforeSave(List.of("102")));
     }
 
     @Test
@@ -303,6 +367,17 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
                         + " is_employee, lastupdated) VALUES (?, ?, 'Priority', 'Validator', ?, 'Y', NOW())",
                 Integer.valueOf(id), "fre" + id, active);
         userService.saveUserLabUnitRoles(systemUserService.get(id), labUnitRoles, "1");
+    }
+
+    /** The order's patient, with the phone and email given (either may be null). */
+    private void patient(String cellPhone, String email) {
+        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, cell_phone, email, lastupdated)"
+                + " VALUES (?, 'Priority', 'Patient', ?, ?, NOW())", PATIENT, cellPhone, email);
+        jdbcTemplate.update("INSERT INTO clinlims.patient (id, person_id, lastupdated) VALUES (?, ?, NOW())", PATIENT,
+                PATIENT);
+        jdbcTemplate.update("INSERT INTO clinlims.sample_human (id, samp_id, patient_id, lastupdated)"
+                + " VALUES (?, 100, ?, NOW())", PATIENT, PATIENT);
+        entityManager.clear();
     }
 
     private DistributionList list(String name, boolean active) {

@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -26,6 +27,8 @@ import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -56,11 +59,15 @@ public class StatPriorityNotificationServiceImplTest {
     private HeaderNotificationService headerNotificationService;
     @Mock
     private MessageSource messageSource;
+    @Mock
+    private ResultService resultService;
 
     @InjectMocks
     private StatPriorityNotificationServiceImpl service;
 
     private Object previousMessageUtil;
+
+    private static int nextId = 1;
 
     @Before
     public void setUp() {
@@ -85,7 +92,7 @@ public class StatPriorityNotificationServiceImplTest {
         when(userService.getActiveUserIdsWithRoleForLabUnit("20", Constants.ROLE_VALIDATION))
                 .thenReturn(Arrays.asList("user2", "user3"));
 
-        service.notifyStatResults(Arrays.asList(bloodCount, liverPanel));
+        service.notifyStatResults(Arrays.asList(newResult(bloodCount), newResult(liverPanel)));
 
         verify(headerNotificationService).notifyUser("user1", RESULT_PREFIX + " LAB-101 - Full Blood Count");
         verify(headerNotificationService).notifyUser("user2", RESULT_PREFIX + " LAB-102 - Liver Function Test");
@@ -102,7 +109,7 @@ public class StatPriorityNotificationServiceImplTest {
         when(userService.getActiveUserIdsWithRoleForLabUnit("10", Constants.ROLE_VALIDATION))
                 .thenReturn(Collections.singletonList("user1"));
 
-        service.notifyStatResults(Collections.singletonList(bloodCount));
+        service.notifyStatResults(Collections.singletonList(newResult(bloodCount)));
 
         verify(headerNotificationService).notifyUser("user1", RESULT_PREFIX + " LAB-101 - Full Blood Count");
     }
@@ -110,7 +117,7 @@ public class StatPriorityNotificationServiceImplTest {
     @Test
     public void statResults_routineResultsAreLeftOut() {
         Analysis statCount = analysis("Full Blood Count", "10");
-        Analysis routinePanel = mock(Analysis.class);
+        Analysis routinePanel = withId(mock(Analysis.class));
         stat(statCount, "LAB-101");
         Sample routine = mock(Sample.class);
         when(routine.getPriority()).thenReturn(OrderPriority.ROUTINE);
@@ -119,7 +126,7 @@ public class StatPriorityNotificationServiceImplTest {
         when(userService.getActiveUserIdsWithRoleForLabUnit("10", Constants.ROLE_VALIDATION))
                 .thenReturn(Collections.singletonList("user1"));
 
-        service.notifyStatResults(Arrays.asList(statCount, routinePanel));
+        service.notifyStatResults(Arrays.asList(newResult(statCount), newResult(routinePanel)));
 
         verify(headerNotificationService).notifyUser("user1", RESULT_PREFIX + " LAB-101 - Full Blood Count");
         verifyNoMoreInteractions(headerNotificationService);
@@ -127,12 +134,12 @@ public class StatPriorityNotificationServiceImplTest {
 
     @Test
     public void statResults_onlyRoutineResultsTellNoOne() {
-        Analysis routinePanel = mock(Analysis.class);
+        Analysis routinePanel = withId(mock(Analysis.class));
         Sample routine = mock(Sample.class);
         when(routine.getPriority()).thenReturn(OrderPriority.ROUTINE);
         when(analysisAnchorService.resolveSample(routinePanel)).thenReturn(routine);
 
-        service.notifyStatResults(Collections.singletonList(routinePanel));
+        service.notifyStatResults(Collections.singletonList(newResult(routinePanel)));
 
         verifyZeroInteractions(userService, headerNotificationService);
     }
@@ -155,7 +162,7 @@ public class StatPriorityNotificationServiceImplTest {
         when(userService.getActiveUserIdsWithRoleForLabUnit("10", Constants.ROLE_VALIDATION))
                 .thenReturn(Collections.singletonList("user1"));
 
-        service.notifyStatResults(Arrays.asList(bloodCount, haemoglobin));
+        service.notifyStatResults(Arrays.asList(newResult(bloodCount), newResult(haemoglobin)));
 
         verify(userService, times(1)).getActiveUserIdsWithRoleForLabUnit("10", Constants.ROLE_VALIDATION);
         verify(headerNotificationService).notifyUser("user1",
@@ -164,7 +171,7 @@ public class StatPriorityNotificationServiceImplTest {
 
     @Test
     public void statResults_anAnalysisWithNoUnitIsFiledUnderItsTestsUnit() {
-        Analysis bloodCount = mock(Analysis.class);
+        Analysis bloodCount = withId(mock(Analysis.class));
         org.openelisglobal.test.valueholder.Test test = mock(org.openelisglobal.test.valueholder.Test.class);
         when(test.getLocalizedName()).thenReturn("Full Blood Count");
         when(test.getTestSection()).thenReturn(section("30"));
@@ -174,7 +181,7 @@ public class StatPriorityNotificationServiceImplTest {
         when(userService.getActiveUserIdsWithRoleForLabUnit("30", Constants.ROLE_VALIDATION))
                 .thenReturn(Collections.singletonList("user1"));
 
-        service.notifyStatResults(Collections.singletonList(bloodCount));
+        service.notifyStatResults(Collections.singletonList(newResult(bloodCount)));
 
         verify(headerNotificationService).notifyUser("user1", RESULT_PREFIX + " LAB-101 - Full Blood Count");
     }
@@ -189,9 +196,57 @@ public class StatPriorityNotificationServiceImplTest {
         doThrow(new IllegalStateException("no such user")).when(headerNotificationService).notifyUser(eq("user1"),
                 anyString());
 
-        service.notifyStatResults(Collections.singletonList(bloodCount));
+        service.notifyStatResults(Collections.singletonList(newResult(bloodCount)));
 
         verify(headerNotificationService).notifyUser("user2", RESULT_PREFIX + " LAB-101 - Full Blood Count");
+    }
+
+    @Test
+    public void statResults_aLaterPartOfATestThatAlreadyHadAResultTellsNoOne() {
+        Analysis viralLoad = analysis("HIV-1 Viral Load", "10");
+        stat(viralLoad, "LAB-101");
+        Result firstPart = mock(Result.class);
+        when(firstPart.getId()).thenReturn("earlier");
+        when(firstPart.getValue()).thenReturn("1200");
+        Result laterPart = newResult(viralLoad);
+        when(resultService.getResultsByAnalysis(viralLoad)).thenReturn(Arrays.asList(firstPart, laterPart));
+
+        service.notifyStatResults(Collections.singletonList(laterPart));
+
+        verifyZeroInteractions(userService, headerNotificationService);
+    }
+
+    @Test
+    public void statResults_anEarlierPartWithNoValueDoesNotCountAsAResult() {
+        Analysis viralLoad = analysis("HIV-1 Viral Load", "10");
+        stat(viralLoad, "LAB-101");
+        resultMessage(RESULT_PREFIX);
+        Result blankPart = mock(Result.class);
+        when(blankPart.getValue()).thenReturn(" ");
+        Result laterPart = newResult(viralLoad);
+        when(resultService.getResultsByAnalysis(viralLoad)).thenReturn(Arrays.asList(blankPart, laterPart));
+        when(userService.getActiveUserIdsWithRoleForLabUnit("10", Constants.ROLE_VALIDATION))
+                .thenReturn(Collections.singletonList("user1"));
+
+        service.notifyStatResults(Collections.singletonList(laterPart));
+
+        verify(headerNotificationService).notifyUser("user1", RESULT_PREFIX + " LAB-101 - HIV-1 Viral Load");
+    }
+
+    @Test
+    public void statResults_partsSavedTogetherNameTheirTestOnce() {
+        Analysis viralLoad = analysis("HIV-1 Viral Load", "10");
+        stat(viralLoad, "LAB-101");
+        resultMessage(RESULT_PREFIX);
+        Result copies = newResult(viralLoad);
+        Result logValue = newResult(viralLoad);
+        when(userService.getActiveUserIdsWithRoleForLabUnit("10", Constants.ROLE_VALIDATION))
+                .thenReturn(Collections.singletonList("user1"));
+
+        service.notifyStatResults(Arrays.asList(copies, logValue));
+
+        verify(headerNotificationService).notifyUser("user1", RESULT_PREFIX + " LAB-101 - HIV-1 Viral Load");
+        verifyNoMoreInteractions(headerNotificationService);
     }
 
     @Test
@@ -246,8 +301,21 @@ public class StatPriorityNotificationServiceImplTest {
         when(messageSource.getMessage(eq("notification.result.stat"), any(), any(), any())).thenReturn(message);
     }
 
+    /** A result this save created, so not yet one the analysis held before. */
+    private static Result newResult(Analysis analysis) {
+        Result result = mock(Result.class);
+        when(result.getAnalysis()).thenReturn(analysis);
+        when(result.getId()).thenReturn("new" + nextId++);
+        return result;
+    }
+
+    private static Analysis withId(Analysis analysis) {
+        lenient().when(analysis.getId()).thenReturn(String.valueOf(nextId++));
+        return analysis;
+    }
+
     private static Analysis analysis(String testName, String unitId) {
-        Analysis analysis = mock(Analysis.class);
+        Analysis analysis = withId(mock(Analysis.class));
         org.openelisglobal.test.valueholder.Test test = mock(org.openelisglobal.test.valueholder.Test.class);
         when(test.getLocalizedName()).thenReturn(testName);
         when(analysis.getTest()).thenReturn(test);

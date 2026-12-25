@@ -1,11 +1,18 @@
+import { randomInt } from "node:crypto";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { expect } from "./test-base";
-import { letters } from "./seed-patient-order";
 import { NAV_TIMEOUT } from "./timeouts";
 
 const API = "/api/OpenELIS-Global";
 
 export const userPassword = process.env.TEST_PASS || "adminADMIN!";
+
+/** Capital letters from a secure source: they make up a login name. */
+function loginLetters(length: number): string {
+  return Array.from({ length }, () =>
+    String.fromCharCode(65 + randomInt(26)),
+  ).join("");
+}
 
 /**
  * Adds an active, non-admin user who holds one lab-unit role (for example
@@ -26,7 +33,7 @@ export async function createLabUnitUser(
     (role: { roleName: string }) => role.roleName === roleName,
   )?.roleId;
   expect(roleId, `the ${roleName} lab unit role`).toBeTruthy();
-  const username = `${prefix}${letters(8)}`;
+  const username = `${prefix}${loginLetters(8)}`;
   const created = await page.request.post(endpoint, {
     headers,
     data: {
