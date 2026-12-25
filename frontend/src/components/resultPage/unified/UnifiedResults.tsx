@@ -1209,7 +1209,8 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   // FR-E3: the disposition chosen alongside an NCE applies once the NCE is
   // filed. Cancel/Retest call their shipped endpoints; Reject arms the legacy
   // rejection on the row so the e-signature Save applies it (FR-A4). The rows
-  // reload once Cancel/Retest is applied, keeping every other row's unsaved edit.
+  // reload once Cancel/Retest is applied, keeping every other row's unsaved edit;
+  // a refusal shows the server's reason and claims nothing was done.
   const handleNceApplyDisposition = useCallback(
     (target: WorklistRow, disposition: NceDisposition, reasonId: string) => {
       // the NCE itself is filed by this point (this runs on submit success);
@@ -1256,10 +1257,27 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
           loadWorklist(undefined, undefined, worklistRowKey(target));
           return;
         }
-        postToOpenElisServerJsonResponse(
+        postToOpenElisServerJsonResponse<{
+          success?: boolean;
+          message?: string;
+        }>(
           requests[index].url,
           JSON.stringify(requests[index].body),
-          () => runNext(index + 1),
+          (response) => {
+            if (response?.success === true) {
+              runNext(index + 1);
+              return;
+            }
+            addNotification({
+              kind: NotificationKinds.error,
+              title: intl.formatMessage({ id: "label.results.nce.report" }),
+              message: intl.formatMessage(
+                { id: "label.results.nce.disposition.failed" },
+                { reason: response?.message || "" },
+              ),
+            });
+            setNotificationVisible(true);
+          },
         );
       };
       runNext(0);

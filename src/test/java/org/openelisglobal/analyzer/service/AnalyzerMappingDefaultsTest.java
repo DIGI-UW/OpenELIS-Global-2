@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -239,6 +240,22 @@ public class AnalyzerMappingDefaultsTest {
         var row = defaults.resolveTest(definition, List.of(test("1")));
         assertEquals(AnalyzerMappingState.UNRESOLVED, row.mappingState());
         assertEquals(AnalyzerUnresolvedReason.NO_MATCH, row.unresolvedReason());
+    }
+
+    @Test
+    public void aProfileTestShippedWithNoCodingStartsOnForTheLabToMap() throws Exception {
+        when(catalog.searchActiveTests(null)).thenReturn(List.of(test("1")));
+        var document = profile("qualitative", codes("DETECTED", DETECTED)).document();
+        ((ObjectNode) document.path("default_test_mappings").get(0)).remove("loinc");
+
+        var draft = defaults.resolve(BridgeAnalyzerProfile.from(document));
+
+        var row = draft.tests().get(0);
+        assertEquals(AnalyzerMappingState.UNRESOLVED, row.mappingState());
+        assertNull(row.testId());
+        assertEquals(AnalyzerUnresolvedReason.NO_MATCH, row.unresolvedReason());
+        assertTrue("the profile leaves its test to the lab, so Verify asks for it", row.isEnabled());
+        assertEquals(AnalyzerMappingState.UNRESOLVED, draft.results().get(0).mappingState());
     }
 
     @Test
