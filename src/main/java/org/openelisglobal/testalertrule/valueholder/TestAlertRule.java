@@ -1,9 +1,15 @@
 package org.openelisglobal.testalertrule.valueholder;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 import org.hibernate.annotations.Type;
 import org.openelisglobal.common.valueholder.BaseObject;
@@ -86,6 +92,15 @@ public class TestAlertRule extends BaseObject<String> {
 
     @Column(name = "acknowledgment_required", nullable = false)
     private Boolean acknowledgmentRequired = false;
+
+    /**
+     * The distribution lists this rule alerts (OGC-1506 FR-E2). Loaded with the
+     * rule, since every reader of a rule needs its recipients.
+     */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "test_alert_rule_distribution_list", schema = "clinlims", joinColumns = @JoinColumn(name = "rule_id"))
+    @Column(name = "list_id", length = 36)
+    private Set<String> distributionListIds = new LinkedHashSet<>();
 
     public TestAlertRule() {
         super();
@@ -228,5 +243,13 @@ public class TestAlertRule extends BaseObject<String> {
 
     public void setAcknowledgmentRequired(Boolean acknowledgmentRequired) {
         this.acknowledgmentRequired = acknowledgmentRequired;
+    }
+
+    public Set<String> getDistributionListIds() {
+        return distributionListIds;
+    }
+
+    public void setDistributionListIds(Set<String> distributionListIds) {
+        this.distributionListIds = distributionListIds;
     }
 }

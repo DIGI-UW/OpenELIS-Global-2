@@ -92,7 +92,7 @@ public class SampleItemTestProvider extends BaseQueryProvider {
 
         xml.append(isChecked);
 
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     /**
