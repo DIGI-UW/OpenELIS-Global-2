@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ControllerUtills;
 import org.openelisglobal.notification.service.DefaultPayloadTemplates;
 import org.openelisglobal.notification.service.EventVariableRegistry;
@@ -199,7 +200,8 @@ public class NotificationTriggerConfigRestController {
 
     private Map<String, Object> toTemplateDto(NotificationPayloadType type) {
         NotificationPayloadTemplate persisted = payloadTemplateService.getSystemDefaultPayloadTemplateForType(type);
-        DefaultPayloadTemplates.Default factory = DefaultPayloadTemplates.forType(type);
+        DefaultPayloadTemplates.Default factory = DefaultPayloadTemplates.forSite(type,
+                ConfigurationProperties.getInstance());
 
         Map<String, Object> dto = new HashMap<>();
         dto.put("type", type.name());

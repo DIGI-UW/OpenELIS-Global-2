@@ -44,10 +44,7 @@ public class AnalyzerMappingDefaults {
             TestResolution resolution = resolve(definition, active);
             if (resolution.options() == null) {
                 AnalyzerUnresolvedReason reason = resolution.draft().unresolvedReason();
-                // No local test carries the assay's code: most likely a cartridge this lab
-                // does not run, so it starts off; the operator turns it on if it does.
-                tests.add(reason == AnalyzerUnresolvedReason.NO_MATCH ? resolution.draft().withAssay(false)
-                        : resolution.draft());
+                tests.add(startsOff(definition, reason) ? resolution.draft().withAssay(false) : resolution.draft());
                 definition.resultValues().forEach(raw -> results.add(unresolvedAnswer(definition, raw, reason)));
                 for (var component : definition.recordComponents()) {
                     tests.add(unresolvedRecord(definition, component, reason));
@@ -245,6 +242,17 @@ public class AnalyzerMappingDefaults {
         }
         return !numeric || testResults.getActiveTestResultsByTest(test.id()).stream()
                 .anyMatch(option -> "N".equals(option.getTestResultType()));
+    }
+
+    /**
+     * Whether an unmatched assay starts switched off. One whose code no local test
+     * carries is most likely a cartridge this lab does not run, so it starts off
+     * and the operator turns it on if it does. One the profile ships with no code
+     * at all is left to each lab to map, so it starts on and Verify asks for its
+     * test.
+     */
+    private static boolean startsOff(BridgeAnalyzerProfile.TestDefinition definition, AnalyzerUnresolvedReason reason) {
+        return reason == AnalyzerUnresolvedReason.NO_MATCH && !definition.codings().isEmpty();
     }
 
     private static TestResolution unresolvedTest(BridgeAnalyzerProfile.TestDefinition definition,

@@ -127,4 +127,12 @@
   <include relativeToChangelogFile="true" file="069-microbiology-ast-agent-not-tested.xml"/>
   <!-- #5312: add B-tree indices on fhir_uuid for high-volume clinical tables -->
   <include relativeToChangelogFile="true" file="064-add-fhir-uuid-indexes.xml"/>
+  <!-- OGC-1686: coded clinical findings on an order, and the list they are picked from -->
+  <include relativeToChangelogFile="true" file="070-clinical-findings.xml"/>
+  <!-- OGC-1802: a referral whose FHIR Task did not reach the store is kept as not sent -->
+  <include relativeToChangelogFile="true" file="071-referral-fhir-send-pending.xml"/>
+  <!-- OGC-1503: the patient results-ready notice names the laboratory, not the test -->
+  <include relativeToChangelogFile="true" file="072-patient-notice-names-no-test.xml"/>
+  <!-- OGC-1506 FR-B7: distribution lists for priority result alerts -->
+  <include relativeToChangelogFile="true" file="073-distribution-lists.xml"/>
 </databaseChangeLog>
