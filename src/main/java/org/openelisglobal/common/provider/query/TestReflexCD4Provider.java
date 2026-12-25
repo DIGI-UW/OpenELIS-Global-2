@@ -77,7 +77,7 @@ public class TestReflexCD4Provider extends BaseQueryProvider {
         } else {
             result = createTestReflexXML(resultIds, values, childRow, xml);
         }
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private boolean initialConditionsSatisfied(String resultIds, String values, String childRow) {

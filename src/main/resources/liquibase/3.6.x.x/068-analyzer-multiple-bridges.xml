@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <changeSet id="analyzer-multiple-bridges" author="OpenELIS">
+        <!-- An unnamed pairing is the original deployment-configured Bridge.
+             Null on an analyzer retains that binding even before first pairing. -->
+        <addColumn schemaName="clinlims" tableName="analyzer_bridge_pairing">
+            <column name="bridge_name" type="VARCHAR(100)"/>
+        </addColumn>
+        <addUniqueConstraint schemaName="clinlims" tableName="analyzer_bridge_pairing"
+            columnNames="bridge_certificate_sha256" constraintName="uq_analyzer_bridge_fingerprint"/>
+        <addUniqueConstraint schemaName="clinlims" tableName="analyzer_bridge_pairing"
+            columnNames="bridge_name" constraintName="uq_analyzer_bridge_name"/>
+        <addColumn schemaName="clinlims" tableName="analyzer">
+            <column name="bridge_pairing_id" type="numeric(10)"/>
+        </addColumn>
+        <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="analyzer"
+            baseColumnNames="bridge_pairing_id" referencedTableSchemaName="clinlims"
+            referencedTableName="analyzer_bridge_pairing" referencedColumnNames="id"
+            constraintName="fk_analyzer_bridge_pairing"/>
+        <rollback>
+            <dropForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="analyzer"
+                constraintName="fk_analyzer_bridge_pairing"/>
+            <dropColumn schemaName="clinlims" tableName="analyzer" columnName="bridge_pairing_id"/>
+            <dropUniqueConstraint schemaName="clinlims" tableName="analyzer_bridge_pairing"
+                constraintName="uq_analyzer_bridge_name"/>
+            <dropUniqueConstraint schemaName="clinlims" tableName="analyzer_bridge_pairing"
+                constraintName="uq_analyzer_bridge_fingerprint"/>
+            <dropColumn schemaName="clinlims" tableName="analyzer_bridge_pairing" columnName="bridge_name"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

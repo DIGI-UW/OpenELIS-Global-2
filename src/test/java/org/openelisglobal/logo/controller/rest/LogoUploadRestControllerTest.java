@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -93,6 +94,49 @@ public class LogoUploadRestControllerTest {
                 .andExpect(status().isOk());
 
         verify(logoUploadService).removeImage(image, logoInformation);
+    }
+
+    @Test
+    public void invalidLogoFileShouldReturnBadRequestAndNotSave() throws Exception {
+        doThrow(new IllegalArgumentException("Empty file")).when(logoUploadService).validateLogo(any());
+
+        mockMvc.perform(multipart("/rest/logoUpload").file(logoFile()).param("logoName", "headerLogo"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalidFile"))
+                .andExpect(jsonPath("$.message").value("Empty file"));
+
+        verify(logoUploadService, never()).saveImage(any(), any(Boolean.class), any(), any());
+    }
+
+    @Test
+    public void pathOutsidePreviewDirectoryShouldReturnBadRequestAndNotSave() throws Exception {
+        when(imageService.getImageNameFilePath("headerLogo")).thenReturn("../outside.png");
+
+        mockMvc.perform(multipart("/rest/logoUpload").file(logoFile()).param("logoName", "headerLogo"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalidPath"));
+
+        verify(logoUploadService, never()).saveImage(any(), any(Boolean.class), any(), any());
+    }
+
+    @Test
+    public void unknownLogoNameShouldReturnNotFoundAndNotSave() throws Exception {
+        when(imageService.getImageNameFilePath("unknownLogo")).thenReturn("unknown.png");
+        when(siteInformationService.getSiteInformationByName("unknownLogo")).thenReturn(null);
+
+        mockMvc.perform(multipart("/rest/logoUpload").file(logoFile()).param("logoName", "unknownLogo"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("logoNotFound"));
+
+        verify(logoUploadService, never()).saveImage(any(), any(Boolean.class), any(), any());
+    }
+
+    @Test
+    public void removeUnknownLogoShouldReturnNotFound() throws Exception {
+        when(imageService.getImageNameFilePath("unknownLogo")).thenReturn("unknown.png");
+        when(siteInformationService.getSiteInformationByName("unknownLogo")).thenReturn(null);
+
+        mockMvc.perform(post("/rest/logoUpload").param("logoName", "unknownLogo").param("removeImage", "true"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("logoNotFound"));
+
+        verify(logoUploadService, never()).removeImage(any(), any());
     }
 
     private Image prepareExistingImage() throws Exception {

@@ -130,6 +130,7 @@ import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { BrowserRouter } from "react-router-dom";
 import TestCatalogEditor from "./TestCatalogEditor";
+import { announceTestSaved } from "./testSavedSignal";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import messages from "../../../languages/en.json";
 
@@ -255,6 +256,66 @@ describe("TestCatalogEditor shell", () => {
 
     expect(await screen.findByTestId("basic-info-section")).toBeInTheDocument();
     expect(sectionMounts.basicInfo).toEqual(["7"]);
+  });
+
+  /**
+   * A Basic Info save can rename the test and change its sample types; the
+   * heading follows without remounting the section (which would drop its
+   * form), and a failed re-read keeps the editor as it was.
+   */
+  it("shows the saved name after a Basic Info save, without remounting the section", async () => {
+    mockParams = { testId: "7", section: "basic-info" };
+    getFromOpenElisServer.mockImplementation((url, cb) => cb(envelope));
+    renderEditor();
+    await screen.findByText("Glucose Panel");
+    sectionMounts.basicInfo.length = 0;
+
+    getFromOpenElisServer.mockImplementation((url, cb) =>
+      cb({ ...envelope, name: "Glucose Fasting(Serum)" }),
+    );
+    act(() => announceTestSaved("8"));
+    expect(screen.getByText("Glucose Panel")).toBeInTheDocument();
+    act(() => announceTestSaved("7"));
+
+    expect(
+      await screen.findByText("Glucose Fasting(Serum)"),
+    ).toBeInTheDocument();
+    getFromOpenElisServer.mockImplementation((url, cb) => cb(undefined));
+    act(() => announceTestSaved("7"));
+    expect(screen.getByText("Glucose Fasting(Serum)")).toBeInTheDocument();
+    expect(screen.getByTestId("basic-info-section")).toBeInTheDocument();
+    expect(sectionMounts.basicInfo).toEqual([]);
+  });
+
+  it("ignores a re-read that comes back after another test was opened", async () => {
+    const lipid = { ...envelope, testId: "8", name: "Lipid Panel" };
+    mockParams = { testId: "7", section: "basic-info" };
+    getFromOpenElisServer.mockImplementation((url, cb) =>
+      cb(url.endsWith("/8") ? lipid : envelope),
+    );
+    const tree = () => (
+      <BrowserRouter>
+        <IntlProvider locale="en" messages={messages}>
+          <TestCatalogEditor />
+        </IntlProvider>
+      </BrowserRouter>
+    );
+    const { rerender } = render(tree());
+    await screen.findByText("Glucose Panel");
+
+    let lateReply;
+    getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.endsWith("/7")) lateReply = cb;
+      else cb(lipid);
+    });
+    act(() => announceTestSaved("7"));
+    mockParams = { testId: "8", section: "basic-info" };
+    rerender(tree());
+    expect(await screen.findByText("Lipid Panel")).toBeInTheDocument();
+
+    act(() => lateReply({ ...envelope, name: "Glucose Fasting(Serum)" }));
+    expect(screen.getByText("Lipid Panel")).toBeInTheDocument();
+    expect(screen.queryByText("Glucose Fasting(Serum)")).toBeNull();
   });
 
   it("navigates to the test list on Cancel", async () => {

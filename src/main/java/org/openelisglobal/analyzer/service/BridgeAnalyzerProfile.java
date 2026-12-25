@@ -187,7 +187,9 @@ public final class BridgeAnalyzerProfile {
 
     /**
      * The codings that name a test: {@code loinc} as shorthand for a LOINC coding,
-     * then its {@code codings} in any system, each once.
+     * then its {@code codings} in any system, each once. A test the profile names
+     * by its analyzer code alone has none, and is mapped by hand like an observed
+     * code.
      */
     private static List<Coding> testCodings(JsonNode mapping) {
         List<Coding> codings = new ArrayList<>();
@@ -199,9 +201,6 @@ public final class BridgeAnalyzerProfile {
             if (codings.stream().noneMatch(coding::sameAs)) {
                 codings.add(coding);
             }
-        }
-        if (codings.isEmpty()) {
-            throw new IllegalArgumentException("Bridge analyzer profile test must be named by loinc or codings");
         }
         return List.copyOf(codings);
     }
