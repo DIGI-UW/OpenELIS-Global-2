@@ -9,6 +9,7 @@ import {
   TextInput,
   TextArea,
   Checkbox,
+  InlineNotification,
 } from "@carbon/react";
 import {
   getFromOpenElisServer,
@@ -22,6 +23,7 @@ import {
 import { FormattedMessage, injectIntl, useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import { patientNoticeDiscloses } from "./patientNoticeDisclosure";
 
 let breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -232,6 +234,12 @@ function TestNotificationConfigEdit() {
     "config.patientSMS.payloadTemplate",
   ];
 
+  const patientSeesTestOrResult = patientNoticeDiscloses({
+    config: testNotificationConfigEditDataPost?.config,
+    systemDefault:
+      testNotificationConfigEditDataPost?.systemDefaultPayloadTemplate,
+  });
+
   function testNotificationConfigEditSavePostCall() {
     if (TEMPLATE_PATHS.some(subjectWithoutMessage)) {
       addNotification({
@@ -278,9 +286,7 @@ function TestNotificationConfigEdit() {
         title: intl.formatMessage({
           id: "notification.title",
         }),
-        message: intl.formatMessage({
-          id: "notification.user.post.save.success",
-        }),
+        message: intl.formatMessage({ id: "save.success" }),
         kind: NotificationKinds.success,
       });
       setNotificationVisible(true);
@@ -385,6 +391,20 @@ function TestNotificationConfigEdit() {
               </Column>
             </Grid>
           )}
+          {patientSeesTestOrResult && (
+            <InlineNotification
+              kind="warning"
+              lowContrast
+              hideCloseButton
+              data-testid="patient-notice-disclosure-warning"
+              title={intl.formatMessage({
+                id: "testnotification.disclosure.title",
+              })}
+              subtitle={intl.formatMessage({
+                id: "testnotification.disclosure.body",
+              })}
+            />
+          )}
           <br />
           <hr />
           <br />
@@ -425,6 +445,9 @@ function TestNotificationConfigEdit() {
               <br />
               <br />
               <FormattedMessage id="testnotification.instructionis.variables.body.0" />
+              <br />
+              <br />
+              <FormattedMessage id="testnotification.instructionis.variables.body.1" />
               <br />
               <br />
             </Column>
