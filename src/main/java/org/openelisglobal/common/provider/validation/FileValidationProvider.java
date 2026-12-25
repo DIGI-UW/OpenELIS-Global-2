@@ -22,7 +22,6 @@ import org.openelisglobal.common.servlet.validation.AjaxServlet;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.samplepdf.service.SamplePdfService;
 import org.openelisglobal.spring.util.SpringContext;
-import org.owasp.encoder.Encode;
 
 public class FileValidationProvider extends BaseValidationProvider {
 
@@ -46,7 +45,7 @@ public class FileValidationProvider extends BaseValidationProvider {
         String targetId = request.getParameter("id");
         String formField = request.getParameter("field");
         String result = validate(targetId);
-        ajaxServlet.sendData(Encode.forXmlContent(formField), result, request, response);
+        ajaxServlet.sendData(formField, result, request, response);
     }
 
     public String validate(String targetId) throws LIMSRuntimeException {

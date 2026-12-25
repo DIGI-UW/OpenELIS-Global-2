@@ -131,6 +131,10 @@
   <include relativeToChangelogFile="true" file="070-clinical-findings.xml"/>
   <!-- OGC-1802: a referral whose FHIR Task did not reach the store is kept as not sent -->
   <include relativeToChangelogFile="true" file="071-referral-fhir-send-pending.xml"/>
+  <!-- OGC-1503: the patient results-ready notice names the laboratory, not the test -->
+  <include relativeToChangelogFile="true" file="072-patient-notice-names-no-test.xml"/>
+  <!-- OGC-1506 FR-B7: distribution lists for priority result alerts -->
+  <include relativeToChangelogFile="true" file="073-distribution-lists.xml"/>
   <!-- #5436: correct the shipped adult MCH and RBC reference ranges without overwriting local edits. -->
-  <include relativeToChangelogFile="true" file="072-correct-hematology-reference-ranges.xml"/>
+  <include relativeToChangelogFile="true" file="074-correct-hematology-reference-ranges.xml"/>
 </databaseChangeLog>

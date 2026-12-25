@@ -26,7 +26,7 @@ import org.w3c.dom.NodeList;
  */
 public class HematologyReferenceRangeCorrectionTest extends BaseWebContextSensitiveTest {
 
-    private static final String CHANGESET = "liquibase/3.6.x.x/072-correct-hematology-reference-ranges.xml";
+    private static final String CHANGESET = "liquibase/3.6.x.x/074-correct-hematology-reference-ranges.xml";
     private static final double EXACT = 1e-9;
 
     @Autowired
