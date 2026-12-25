@@ -1,7 +1,9 @@
 package org.openelisglobal.testalertrule.controller.rest;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -10,6 +12,8 @@ import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.services.StaleSaveGuard;
 import org.openelisglobal.common.util.ControllerUtills;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.distributionlist.service.DistributionListService;
+import org.openelisglobal.distributionlist.valueholder.DistributionList;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
@@ -62,14 +66,17 @@ public class TestAlertRuleRestController extends BaseRestController {
 
     private final TypeOfSampleService typeOfSampleService;
 
+    private final DistributionListService distributionListService;
+
     public TestAlertRuleRestController(TestAlertRuleService alertRuleService, TestService testService,
             RoleService roleService, TestResultComponentService testResultComponentService,
-            TypeOfSampleService typeOfSampleService) {
+            TypeOfSampleService typeOfSampleService, DistributionListService distributionListService) {
         this.alertRuleService = alertRuleService;
         this.testService = testService;
         this.roleService = roleService;
         this.testResultComponentService = testResultComponentService;
         this.typeOfSampleService = typeOfSampleService;
+        this.distributionListService = distributionListService;
     }
 
     /**
@@ -136,6 +143,11 @@ public class TestAlertRuleRestController extends BaseRestController {
         public String notifyCustomEmail;
         public String notifyRoleId;
         public Boolean acknowledgmentRequired;
+        /**
+         * The distribution lists the rule alerts (OGC-1506 FR-E2). Null on an update
+         * keeps the rule's lists as they are; an empty list removes them all.
+         */
+        public List<String> distributionListIds;
     }
 
     /**
@@ -163,6 +175,7 @@ public class TestAlertRuleRestController extends BaseRestController {
         public String notifyCustomEmail;
         public String notifyRoleId;
         public Boolean acknowledgmentRequired;
+        public List<String> distributionListIds;
 
         static AlertRuleDto of(TestAlertRule rule) {
             AlertRuleDto dto = new AlertRuleDto();
@@ -184,6 +197,8 @@ public class TestAlertRuleRestController extends BaseRestController {
             dto.notifyCustomEmail = rule.getNotifyCustomEmail();
             dto.notifyRoleId = rule.getNotifyRoleId();
             dto.acknowledgmentRequired = rule.getAcknowledgmentRequired();
+            dto.distributionListIds = rule.getDistributionListIds() == null ? new ArrayList<>()
+                    : rule.getDistributionListIds().stream().sorted().collect(Collectors.toList());
             return dto;
         }
     }
@@ -204,12 +219,33 @@ public class TestAlertRuleRestController extends BaseRestController {
                 .map(r -> new IdValuePair(r.getId(), r.getName())).collect(Collectors.toList());
     }
 
+    /**
+     * The distribution lists a rule may alert, active or not, so the editor can
+     * offer the active ones and still name an inactive list a rule already has.
+     * Rule authors read them here, under the Test Catalog's access, rather than on
+     * the Distribution Lists page, whose upkeep needs its own privilege.
+     */
+    @GetMapping(value = "/distribution-lists", produces = MediaType.APPLICATION_JSON_VALUE)
+    public List<Map<String, Object>> distributionLists(@PathVariable String testId) {
+        requireTest(testId);
+        return distributionListService.getSummaries().stream().map(summary -> {
+            DistributionList list = summary.list();
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", list.getId());
+            item.put("name", list.getName());
+            item.put("active", list.getActive());
+            item.put("mayReceiveIdentifiers", list.getMayReceiveIdentifiers());
+            return item;
+        }).collect(Collectors.toList());
+    }
+
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AlertRuleDto> create(@PathVariable String testId, @RequestBody AlertRuleRequest body,
             HttpServletRequest request) {
         requireTest(testId);
         validate(body, null);
         validateScope(testId, body, null);
+        validateLists(body, null);
 
         TestAlertRule rule = new TestAlertRule();
         rule.setTestId(testId);
@@ -228,6 +264,7 @@ public class TestAlertRuleRestController extends BaseRestController {
         }
         validate(body, rule);
         validateScope(testId, body, rule);
+        validateLists(body, rule);
         apply(rule, body);
         rule.setSysUserId(ControllerUtills.getSysUserId(request));
         alertRuleService.update(rule);
@@ -323,6 +360,37 @@ public class TestAlertRuleRestController extends BaseRestController {
     }
 
     /**
+     * Every list a rule names must exist and be active. A list the rule already
+     * alerts may stay after it was deactivated, so a rule stays editable; it
+     * receives nothing while it is inactive.
+     */
+    private void validateLists(AlertRuleRequest body, TestAlertRule stored) {
+        if (body.distributionListIds == null) {
+            return;
+        }
+        Set<String> kept = stored == null || stored.getDistributionListIds() == null ? Set.of()
+                : stored.getDistributionListIds();
+        for (String listId : body.distributionListIds) {
+            String id = blankToNull(listId);
+            if (id == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "distributionListIds holds a blank id");
+            }
+            if (kept.contains(id)) {
+                continue;
+            }
+            DistributionList list = distributionListService.getMatch("id", id).orElse(null);
+            if (list == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "distributionListIds names no known list: " + id);
+            }
+            if (!Boolean.TRUE.equals(list.getActive())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "distributionListIds names a list that is not active: " + id);
+            }
+        }
+    }
+
+    /**
      * Whether a save leaves the rule off and keeps a reference it already stores.
      * Rules are turned off, never deleted (OGC-1506 FR-E9), so turning off must
      * work even after the rule's specimen, component or role stopped fitting the
@@ -353,5 +421,15 @@ public class TestAlertRuleRestController extends BaseRestController {
         rule.setNotifyCustomEmail(body.notifyCustomEmail);
         rule.setNotifyRoleId(blankToNull(body.notifyRoleId));
         rule.setAcknowledgmentRequired(Boolean.TRUE.equals(body.acknowledgmentRequired));
+        if (body.distributionListIds != null) {
+            Set<String> lists = new LinkedHashSet<>();
+            body.distributionListIds.forEach(id -> lists.add(id.trim()));
+            if (rule.getDistributionListIds() == null) {
+                rule.setDistributionListIds(lists);
+            } else {
+                rule.getDistributionListIds().retainAll(lists);
+                rule.getDistributionListIds().addAll(lists);
+            }
+        }
     }
 }

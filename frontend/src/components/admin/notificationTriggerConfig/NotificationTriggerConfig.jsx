@@ -17,6 +17,7 @@ import TriggersTab from "./tabs/TriggersTab";
 import TemplatesTab from "./tabs/TemplatesTab";
 import ChannelsTab from "./tabs/ChannelsTab";
 import DeliverySettingsTab from "./tabs/DeliverySettingsTab";
+import DistributionListsTab from "./tabs/DistributionListsTab";
 
 const breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -32,6 +33,7 @@ export const NOTIFICATION_TABS = [
   "triggers",
   "templates",
   "channels",
+  "lists",
   "delivery",
 ];
 
@@ -98,6 +100,9 @@ function NotificationTriggerConfig() {
                 <FormattedMessage id="sidenav.label.admin.notifications.channels" />
               </Tab>
               <Tab>
+                <FormattedMessage id="sidenav.label.admin.notifications.lists" />
+              </Tab>
+              <Tab>
                 <FormattedMessage id="sidenav.label.admin.notifications.delivery" />
               </Tab>
             </TabList>
@@ -106,7 +111,10 @@ function NotificationTriggerConfig() {
               <TabPanel>{selectedIndex === 1 && <TemplatesTab />}</TabPanel>
               <TabPanel>{selectedIndex === 2 && <ChannelsTab />}</TabPanel>
               <TabPanel>
-                {selectedIndex === 3 && <DeliverySettingsTab />}
+                {selectedIndex === 3 && <DistributionListsTab />}
+              </TabPanel>
+              <TabPanel>
+                {selectedIndex === 4 && <DeliverySettingsTab />}
               </TabPanel>
             </TabPanels>
           </Tabs>

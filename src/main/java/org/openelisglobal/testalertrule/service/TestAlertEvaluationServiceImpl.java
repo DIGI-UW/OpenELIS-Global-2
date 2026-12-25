@@ -22,6 +22,8 @@ import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
+import org.openelisglobal.distributionlist.service.DistributionListService;
+import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.service.sender.AsyncNotificationDispatcher;
 import org.openelisglobal.notification.valueholder.EmailNotification;
@@ -93,6 +95,9 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
 
     @Autowired
     private UserRoleService userRoleService;
+
+    @Autowired
+    private DistributionListService distributionListService;
 
     @Override
     @Transactional
@@ -377,11 +382,27 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         }
     }
 
+    /**
+     * Sends the rule's message on each channel it ticks: to its typed address, to
+     * the active members of its active distribution lists, and to the patient. An
+     * address reached through more than one of the rule's recipients gets one
+     * message per channel.
+     */
     private void dispatchExternal(TestAlertRule rule, String subject, String message, Result result) {
+        List<DistributionListMember> listMembers = listMembers(rule);
         if (Boolean.TRUE.equals(rule.getNotifySms())) {
-            if (notBlank(rule.getNotifyCustomPhone())) {
+            Set<String> phones = new HashSet<>();
+            if (notBlank(rule.getNotifyCustomPhone()) && phones.add(addressKey(rule.getNotifyCustomPhone()))) {
                 sendSms(rule, result, rule.getNotifyCustomPhone(), subject, message,
                         NotificationRecipientType.TYPED_ADDRESS);
+            }
+            for (DistributionListMember member : listMembers) {
+                if (notBlank(member.getPhone()) && phones.add(addressKey(member.getPhone()))) {
+                    SMSNotification sms = new SMSNotification();
+                    sms.setReceiverPhoneNumber(member.getPhone());
+                    sms.setPayload(new AlertNotificationPayload(subject, message));
+                    dispatch(rule, result, sms, NotificationRecipientType.DISTRIBUTION_LIST, member.getName());
+                }
             }
             if (Boolean.TRUE.equals(rule.getNotifyPatient())) {
                 String phone = patientContact(result, true);
@@ -391,9 +412,18 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             }
         }
         if (Boolean.TRUE.equals(rule.getNotifyEmail())) {
-            if (notBlank(rule.getNotifyCustomEmail())) {
+            Set<String> emails = new HashSet<>();
+            if (notBlank(rule.getNotifyCustomEmail()) && emails.add(addressKey(rule.getNotifyCustomEmail()))) {
                 sendEmail(rule, result, rule.getNotifyCustomEmail(), subject, message,
                         NotificationRecipientType.TYPED_ADDRESS);
+            }
+            for (DistributionListMember member : listMembers) {
+                if (notBlank(member.getEmail()) && emails.add(addressKey(member.getEmail()))) {
+                    EmailNotification mail = new EmailNotification();
+                    mail.setRecipientEmailAddress(member.getEmail());
+                    mail.setPayload(new AlertNotificationPayload(subject, message));
+                    dispatch(rule, result, mail, NotificationRecipientType.DISTRIBUTION_LIST, member.getName());
+                }
             }
             if (Boolean.TRUE.equals(rule.getNotifyPatient())) {
                 String email = patientContact(result, false);
@@ -428,13 +458,40 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      */
     private void dispatch(TestAlertRule rule, Result result, RemoteNotification notification,
             NotificationRecipientType recipientType) {
+        dispatch(rule, result, notification, recipientType, null);
+    }
+
+    private void dispatch(TestAlertRule rule, Result result, RemoteNotification notification,
+            NotificationRecipientType recipientType, String recipientName) {
         String accession = null;
         try {
             accession = result.getAnalysis().getSampleItem().getSample().getAccessionNumber();
         } catch (RuntimeException e) {
             // an alert without an order reference is still queued
         }
-        asyncNotificationDispatcher.dispatch(notification, rule.getName(), accession, recipientType, null);
+        asyncNotificationDispatcher.dispatch(notification, rule.getName(), accession, recipientType, recipientName,
+                null);
+    }
+
+    /**
+     * The people the rule's distribution lists reach now: active members of active
+     * lists. A rule with no lists asks nothing of the lists.
+     */
+    private List<DistributionListMember> listMembers(TestAlertRule rule) {
+        if (rule.getDistributionListIds() == null || rule.getDistributionListIds().isEmpty()) {
+            return List.of();
+        }
+        try {
+            return distributionListService.getActiveRecipients(rule.getDistributionListIds());
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return List.of();
+        }
+    }
+
+    /** Addresses compared without case or spaces, so one inbox gets one copy. */
+    private static String addressKey(String address) {
+        return address.replaceAll("\\s", "").toLowerCase(java.util.Locale.ROOT);
     }
 
     private String patientContact(Result result, boolean phone) {
