@@ -344,6 +344,11 @@ describe("SearchPatientForm patient selection race conditions", () => {
     await act(async () => {
       respondToRequest("/rest/patient-details", PATIENTS[0]);
     });
+    expect(
+      pendingRequests.some((request) =>
+        request.url.includes("/rest/patient-photos"),
+      ),
+    ).toBe(false);
 
     expect(getSelectedPatient).not.toHaveBeenCalled();
   });
