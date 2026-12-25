@@ -371,10 +371,6 @@ describe("SampleBatchEntry referring site departments effect", () => {
     getFromOpenElisServer.mockImplementation((endpoint, callback) => {
       if (endpoint === "/rest/SamplePatientEntry") {
         callback({ sampleOrderItems: { referringSiteList: [] } });
-      } else if (endpoint === "/rest/departments-for-site?refferingSiteId=1") {
-        callback([{ id: "d1", value: "Cardiology" }]);
-      } else if (endpoint === "/rest/departments-for-site?refferingSiteId=2") {
-        callback([{ id: "d2", value: "Oncology" }]);
       } else {
         callback([]);
       }
@@ -385,23 +381,23 @@ describe("SampleBatchEntry referring site departments effect", () => {
     vi.clearAllMocks();
   });
 
-  test("refetches departments when orderFormValues.sampleOrderItems.referringSiteId changes", async () => {
+  test("does not fetch departments when rendering or when orderFormValues.sampleOrderItems.referringSiteId changes", async () => {
     const { rerender } = render(renderWithSite("1"));
 
     await waitFor(() =>
       expect(getFromOpenElisServer).toHaveBeenCalledWith(
-        "/rest/departments-for-site?refferingSiteId=1",
+        "/rest/SamplePatientEntry",
         expect.any(Function),
       ),
     );
 
     rerender(renderWithSite("2"));
 
-    await waitFor(() =>
-      expect(getFromOpenElisServer).toHaveBeenCalledWith(
-        "/rest/departments-for-site?refferingSiteId=2",
-        expect.any(Function),
-      ),
+    const departmentCalls = getFromOpenElisServer.mock.calls.filter(
+      ([endpoint]) =>
+        typeof endpoint === "string" &&
+        endpoint.startsWith("/rest/departments-for-site"),
     );
+    expect(departmentCalls).toEqual([]);
   });
 });
