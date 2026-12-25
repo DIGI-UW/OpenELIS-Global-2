@@ -14,8 +14,6 @@ import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.valueholder.Note;
-import org.openelisglobal.notification.service.TestNotificationService;
-import org.openelisglobal.notification.valueholder.NotificationConfigOption.NotificationNature;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.QcEvaluation;
 import org.openelisglobal.result.valueholder.Result;
@@ -39,7 +37,6 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     private ResultService resultService;
     private NoteService noteService;
     private SampleService sampleService;
-    private TestNotificationService testNotificationService;
 
     @Autowired
     private ResultSelfValidationPolicy selfValidationPolicy;
@@ -57,12 +54,11 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     private ApplicationEventPublisher eventPublisher;
 
     public ResultValidationServiceImpl(AnalysisService analysisService, ResultService resultService,
-            NoteService noteService, SampleService sampleService, TestNotificationService testNotificationService) {
+            NoteService noteService, SampleService sampleService) {
         this.analysisService = analysisService;
         this.resultService = resultService;
         this.noteService = noteService;
         this.sampleService = sampleService;
-        this.testNotificationService = testNotificationService;
     }
 
     @Override
@@ -118,14 +114,6 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
                         "Result with id: " + id + " created while validating");
             }
-            if (isResultAnalysisFinalized(resultUpdate, analysisUpdateList)) {
-                try {
-                    testNotificationService.createAndSendNotificationsToConfiguredSources(
-                            NotificationNature.RESULT_VALIDATION, resultUpdate);
-                } catch (RuntimeException e) {
-                    LogEvent.logError(e);
-                }
-            }
         }
 
         runQcService.parentResultsSaved(resultUpdateList.stream().map(Result::getAnalysis)
@@ -156,17 +144,6 @@ public class ResultValidationServiceImpl implements ResultValidationService {
         }
 
         eventPublisher.publishEvent(ResultsValidatedEvent.finalized(analysisUpdateList));
-    }
-
-    private boolean isResultAnalysisFinalized(Result result, List<Analysis> analysisUpdateList) {
-        String analysisId = result.getAnalysis().getId();
-        for (Analysis analysis : analysisUpdateList) {
-            if (analysis.getId().equals(analysisId)) {
-                return analysis.getStatusId()
-                        .equals(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
-            }
-        }
-        return false;
     }
 
     private void checkIfSamplesFinished(List<AnalysisItem> resultItemList, List<Sample> sampleUpdateList) {
