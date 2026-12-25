@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { Page, expect } from "@playwright/test";
 import { existingPatientProperties } from "./program-order";
 import { serverOrderDates } from "./seed-tat-data";
@@ -1490,7 +1491,7 @@ interface UserFormAnswer {
 /** Random uppercase letters, which the site's name validators accept. */
 function upperLetters(length: number): string {
   return Array.from({ length }, () =>
-    String.fromCharCode(65 + Math.floor(Math.random() * 26)),
+    String.fromCharCode(65 + randomInt(26)),
   ).join("");
 }
 

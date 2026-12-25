@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { writeFile } from "fs/promises";
 import type { Browser, Page } from "@playwright/test";
@@ -172,7 +173,7 @@ async function seedQueuedCase(page: Page): Promise<SeededPathologyCase> {
 const letters = (n: number) =>
   Array.from(
     { length: n },
-    () => "abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 26)],
+    () => "abcdefghijklmnopqrstuvwxyz"[randomInt(26)],
   ).join("");
 
 /**

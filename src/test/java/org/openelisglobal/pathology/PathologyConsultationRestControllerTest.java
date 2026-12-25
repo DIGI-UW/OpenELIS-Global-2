@@ -77,8 +77,7 @@ public class PathologyConsultationRestControllerTest extends PathologyController
         /** The rule the application's chain applies to /rest/**, as a status. */
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.csrf(csrf -> csrf.disable()).authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
-                    .httpBasic(Customizer.withDefaults());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
     }
