@@ -2504,7 +2504,6 @@
   "coldStorage.device.deactivateMessage": "La désactivation de cet appareil mettra fin à la surveillance et à la collecte de données. Les données historiques seront conservées.",
   "coldStorage.device.delete": "Supprimer l'appareil",
   "coldStorage.device.deleteConfirm": "Êtes-vous sûr de vouloir supprimer « {name} » ?",
-  "coldStorage.device.deleteWarning": "",
   "coldStorage.device.deleted": "L'appareil « {name} » a été supprimé avec succès",
   "coldStorage.device.deviceStatus": "Statut de l'appareil",
   "coldStorage.device.edit": "Modifier l'appareil",

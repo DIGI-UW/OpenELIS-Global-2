@@ -8297,7 +8297,6 @@
   "validation.password.specialChar": "Password must contain at least one special character (*, $, #, !) and only letters, numbers or those characters",
   "validation.no.records.display": "There are no records to display",
   "validation.reject.all": "Retestează toate testele",
-  "validation.save.error": "",
   "validation.save.success": "Rezultatele au fost validate cu succes",
   "validation.search.noresult": "Nu s-au găsit rezultate pentru validare",
   "validation.search.noresult.analyser": "Nu s-au găsit rezultate de la: ",
