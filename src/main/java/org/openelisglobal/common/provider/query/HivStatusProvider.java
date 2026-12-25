@@ -52,7 +52,7 @@ public class HivStatusProvider extends BaseQueryProvider {
         String patientId = request.getParameter("patientId");
         StringBuilder xml = new StringBuilder();
         String result = findHivStatus(patientId, xml);
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     public String findHivStatus(String patientId, StringBuilder xml) throws LIMSRuntimeException {

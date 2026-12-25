@@ -13,6 +13,7 @@ import {
   saveAnalyzerMapping,
 } from "../../../services/analyzerService";
 import { analyzerErrorText } from "../analyzerErrors";
+import { shipsWithoutCode } from "../profileTestCoding";
 
 // How the catalog matched an assay, for an operator deciding whether this
 // instrument runs it.
@@ -28,6 +29,9 @@ const matchMessage = (assay) => {
   }
   if (assay.mappingState === "EXCLUDED") {
     return "analyzer.setup.assays.match.excluded";
+  }
+  if (shipsWithoutCode(assay)) {
+    return "analyzer.setup.assays.match.noCoding";
   }
   return "analyzer.setup.assays.match.noMatch";
 };

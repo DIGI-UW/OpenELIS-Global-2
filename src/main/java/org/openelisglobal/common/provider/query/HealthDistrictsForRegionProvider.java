@@ -47,7 +47,7 @@ public class HealthDistrictsForRegionProvider extends BaseQueryProvider {
         List<Organization> districts = organizationService.getOrganizationsByParentId(request.getParameter("regionId"));
         createDistrictXml(districts, request.getParameter("selectedValue"), xml);
 
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private void createDistrictXml(List<Organization> districts, String selectedValue, StringBuilder xml) {

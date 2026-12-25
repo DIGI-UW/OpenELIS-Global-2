@@ -295,12 +295,18 @@ const ShipmentDashboard = () => {
   };
 
   const getFilteredUnassignedSamples = () => {
-    if (!searchTerm) return unassignedSamples;
-    const lowerSearch = searchTerm.toLowerCase();
+    const trimmedSearch = searchTerm.trim().toLowerCase();
+    if (!trimmedSearch) return unassignedSamples;
     return unassignedSamples.filter(
       (sample) =>
-        sample.accessionNumber?.toLowerCase().includes(lowerSearch) ||
-        sample.destinationFacilityName?.toLowerCase().includes(lowerSearch),
+        sample.accessionNumber?.toLowerCase().includes(trimmedSearch) ||
+        sample.typeOfSample?.toLowerCase().includes(trimmedSearch) ||
+        sample.destinationFacilityName?.toLowerCase().includes(trimmedSearch) ||
+        sample.referralTests?.some(
+          (test) =>
+            test.testName?.toLowerCase().includes(trimmedSearch) ||
+            test.organizationName?.toLowerCase().includes(trimmedSearch),
+        ),
     );
   };
 
@@ -344,6 +350,27 @@ const ShipmentDashboard = () => {
     fetchUnassignedSamples();
     setShowAddToBoxModal(false);
     setSelectedSample(null);
+  };
+
+  const handlePartialReferralSuccess = (completedIds = []) => {
+    if (completedIds.length > 0) {
+      const completedSet = new Set(completedIds);
+      setUnassignedSamples((prev) =>
+        prev
+          .map((item) => {
+            if (!Array.isArray(item.referralTests)) return item;
+            const remaining = item.referralTests.filter(
+              (t) => !completedSet.has(t?.referralId),
+            );
+            if (remaining.length === item.referralTests.length) return item;
+            return remaining.length > 0
+              ? { ...item, referralTests: remaining }
+              : null;
+          })
+          .filter(Boolean),
+      );
+    }
+    fetchUnassignedSamples(true);
   };
 
   // Handle mark sample as lost
@@ -840,6 +867,7 @@ const ShipmentDashboard = () => {
           }}
           sample={sampleToMarkLost}
           onSuccess={handleMarkAsLostSuccess}
+          onPartialSuccess={handlePartialReferralSuccess}
         />
       )}
 
@@ -853,6 +881,7 @@ const ShipmentDashboard = () => {
           }}
           sample={sampleToCancel}
           onSuccess={handleCancelReferralSuccess}
+          onPartialSuccess={handlePartialReferralSuccess}
         />
       )}
     </div>

@@ -18,6 +18,7 @@ import org.openelisglobal.delivery.dao.DeliveryQueueSearch;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.notification.valueholder.NotificationLog;
 import org.openelisglobal.notification.valueholder.NotificationLogChannel.ChannelStatus;
+import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -155,6 +156,43 @@ public class DeliveryQueueDAOImpl implements DeliveryQueueDAO {
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in DeliveryQueue refreshOverallStatus()", e);
+        }
+    }
+
+    /** Advisory lock namespace for one-off messages per lab number. */
+    private static final int REFERENCE_LOCK_NAMESPACE = 1506;
+
+    @Override
+    public void lockReference(String referenceAccession) {
+        try {
+            entityManager
+                    .createNativeQuery("SELECT CAST(pg_advisory_xact_lock(:namespace, hashtext(:reference)) AS text)")
+                    .setParameter("namespace", REFERENCE_LOCK_NAMESPACE)
+                    .setParameter("reference", referenceAccession == null ? "" : referenceAccession).getSingleResult();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in DeliveryQueue lockReference()", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean exists(NotificationLog.Product product, String eventCode, String referenceAccession,
+            NotificationRecipientType recipientType, NotificationChannel channel) {
+        try {
+            Object found = entityManager.createNativeQuery("""
+                    SELECT count(*) FROM clinlims.notification_log l
+                    JOIN clinlims.notification_log_channel c ON c.notification_log_id = l.id
+                    WHERE l.product = :product AND l.event_code = :eventCode
+                      AND l.reference_accession = :reference AND l.recipient_type = :recipientType
+                      AND c.channel = :channel
+                    """).setParameter("product", product.name()).setParameter("eventCode", eventCode)
+                    .setParameter("reference", referenceAccession).setParameter("recipientType", recipientType.name())
+                    .setParameter("channel", channel.name()).getSingleResult();
+            return found != null && ((Number) found).longValue() > 0;
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in DeliveryQueue exists()", e);
         }
     }
 

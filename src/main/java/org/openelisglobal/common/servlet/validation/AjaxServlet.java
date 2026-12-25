@@ -27,6 +27,11 @@ public abstract class AjaxServlet extends HttpServlet {
     public abstract void sendData(String field, String message, HttpServletRequest request,
             HttpServletResponse response) throws IOException, ServletException;
 
+    public void sendXmlData(String xmlField, String message, HttpServletRequest request, HttpServletResponse response)
+            throws IOException, ServletException {
+        throw new UnsupportedOperationException("sendXmlData is not supported by " + getClass().getSimpleName());
+    }
+
     public abstract void doGet(HttpServletRequest request, HttpServletResponse response)
             throws IOException, ServletException;
 }
