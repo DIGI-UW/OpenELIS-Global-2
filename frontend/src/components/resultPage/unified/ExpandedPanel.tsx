@@ -155,6 +155,12 @@ interface ExpandedPanelProps {
     field: "testMethod" | "analyzerId" | "eqaAnalystId",
     value: string,
   ) => void;
+  /**
+   * #2891: the user cleared this row's Method, so the test's default is no
+   * longer offered in its place. The page keeps it across a collapse, which
+   * unmounts the panel.
+   */
+  methodCleared?: boolean;
   onValueChange: (
     field: "resultValue" | "multiSelectResultValues",
     value: string,
@@ -239,6 +245,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   sectionLayout,
   onSectionLayoutChange,
   onFieldChange,
+  methodCleared = false,
   onValueChange,
   onNoteDraftChange,
   onDilutionDraftChange,
@@ -281,7 +288,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
     row.testMethod as string | undefined,
   );
   const [clearedMethodFor, setClearedMethodFor] = useState<string | null>(null);
-  const userClearedMethod = clearedMethodFor === rowKey;
+  const userClearedMethod = methodCleared || clearedMethodFor === rowKey;
   const displayedMethod =
     row.testMethod || (!userClearedMethod && editable && defaultMethodId) || "";
   const analyzerName =

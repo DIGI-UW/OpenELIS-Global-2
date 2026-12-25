@@ -133,6 +133,7 @@ vi.mock("../../nonconform/common/InlineNceForm", () => ({
 
 import UnifiedResults, { RunEntry } from "./UnifiedResults";
 import { chooseLabUnit } from "./chooseLabUnit.test-utils";
+import { clearMethodChoices } from "./methodChoices";
 
 const row = (overrides: Record<string, unknown>) => ({
   id: null,
@@ -1214,5 +1215,94 @@ describe("OGC-1766: Save all on the unified Results page", () => {
     fireEvent.click(saveAll());
     await waitFor(() => expect(savesTo("801")).toHaveLength(1));
     expect(payload("801").testResult.note).toBe("Repeated and confirmed.");
+  });
+});
+
+describe("#2891: the test's default method on a saved result", () => {
+  /** Glucose links EIA and PCR; PCR is its default. */
+  const answerGlucoseMethods = () => {
+    const page = utilsMock.getFromOpenElisServer.getMockImplementation()!;
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (endPoint: string, callback: (data: unknown) => void) =>
+        endPoint === "/rest/methods-for-test/31"
+          ? callback({
+              methods: [
+                { id: "39", value: "EIA" },
+                { id: "40", value: "PCR" },
+              ],
+              defaultMethodId: "40",
+            })
+          : page(endPoint, callback),
+    );
+  };
+
+  const method = () =>
+    document.getElementById("method-801-primary") as HTMLSelectElement;
+
+  const expandGlucose = () =>
+    fireEvent.click(screen.getAllByRole("button", { name: "Expand row" })[0]);
+
+  beforeEach(() => {
+    cleanup();
+    clearMethodChoices();
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.postToOpenElisServerJsonResponse.mockReset();
+    notify.addNotification.mockReset();
+    esig.isEsigEnabled.mockReset().mockResolvedValue({ enabled: false });
+    esig.isUserCertified.mockReset().mockResolvedValue({ certified: true });
+    rowButton.runsBeforeSign = false;
+    rowButton.grants = null;
+    rowButton.results = [];
+    window.localStorage.clear();
+  });
+
+  it("saves the default the row showed when the user left Method alone", async () => {
+    renderPage([{ ...GLUCOSE, testMethod: "" }]);
+    answerGlucoseMethods();
+    answerSaves();
+
+    expandGlucose();
+    await waitFor(() => expect(method()).toHaveValue("40"));
+    expect(saveAll()).toHaveTextContent("Save all (0)");
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.testMethod).toBe("40");
+  });
+
+  it("saves no method when the user cleared it, and does not offer the default again", async () => {
+    renderPage([{ ...GLUCOSE, testMethod: "" }]);
+    answerGlucoseMethods();
+    answerSaves();
+
+    expandGlucose();
+    await waitFor(() => expect(method()).toHaveValue("40"));
+    fireEvent.change(method(), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse row" }));
+    expect(method()).toBeNull();
+    expandGlucose();
+    await waitFor(() => expect(method()).toBeInTheDocument());
+    expect(method()).toHaveValue("");
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.testMethod).toBe("");
+  });
+
+  it("saves the method the user picked over the default", async () => {
+    renderPage([{ ...GLUCOSE, testMethod: "" }]);
+    answerGlucoseMethods();
+    answerSaves();
+
+    expandGlucose();
+    await waitFor(() => expect(method()).toHaveValue("40"));
+    fireEvent.change(method(), { target: { value: "39" } });
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.testMethod).toBe("39");
   });
 });
