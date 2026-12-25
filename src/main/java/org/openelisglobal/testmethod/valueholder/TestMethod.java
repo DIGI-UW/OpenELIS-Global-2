@@ -15,8 +15,6 @@ public class TestMethod extends EnumValueItemImpl {
 
     private static final long serialVersionUID = 1L;
 
-    /** On the test because it is the manual method; it cannot be removed. */
-    public static final String SOURCE_MANUAL_DEFAULT = "MANUAL_DEFAULT";
     /** Added to the test by a user. */
     public static final String SOURCE_USER_ADDED = "USER_ADDED";
 

@@ -29,9 +29,9 @@ import org.testcontainers.utility.MountableFile;
 @IsolatedDatabase
 public class MethodSourceAndRangesLiquibaseTest {
 
-    private static final String CHANGE_LOG = "liquibase/3.6.x.x/072-method-source-and-ranges.xml";
+    private static final String CHANGE_LOG = "liquibase/3.6.x.x/073-method-source-and-ranges.xml";
 
-    private static final int CHANGE_SETS = 5;
+    private static final int CHANGE_SETS = 6;
 
     private PostgreSQLContainer<?> postgres;
     private Connection connection;
@@ -98,14 +98,8 @@ public class MethodSourceAndRangesLiquibaseTest {
     }
 
     @Test
-    public void onlyAPluginMethodNamesItsPluginAndAnalyzer() throws Exception {
-        execute("INSERT INTO clinlims.analyzer (id, name) VALUES (9001, 'Analyzer')");
+    public void aMethodHasOnlyAKnownSource() throws Exception {
         refused("23514", "UPDATE clinlims.method SET source = 'OTHER' WHERE id = 1");
-        refused("23514", "UPDATE clinlims.method SET source = 'PLUGIN' WHERE id = 1");
-        refused("23514", "UPDATE clinlims.method SET source = 'PLUGIN', plugin_id = 'p' WHERE id = 1");
-        refused("23514", "UPDATE clinlims.method SET plugin_id = 'p' WHERE id = 1");
-        execute("UPDATE clinlims.method SET source = 'PLUGIN', plugin_id = 'p', analyzer_id = 9001 WHERE id = 1");
-        assertEquals("PLUGIN", text("SELECT source FROM clinlims.method WHERE id = 1"));
     }
 
     @Test
@@ -134,14 +128,14 @@ public class MethodSourceAndRangesLiquibaseTest {
         execute("INSERT INTO clinlims.method (id, name, description) VALUES (905, 'No code', 'd')");
 
         changelog.update(new Contexts("test"));
-        assertEquals("5", newColumnsAndTables());
+        assertEquals("3", newColumnsAndTables());
         assertEquals("NO-CODE", codeOf(905));
         theAuditedTablesAreRegisteredOnce();
     }
 
     private String newColumnsAndTables() throws Exception {
         return text("SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'clinlims'"
-                + " AND ((table_name = 'method' AND column_name IN ('source', 'plugin_id', 'analyzer_id'))"
+                + " AND ((table_name = 'method' AND column_name = 'source')"
                 + " OR (table_name = 'test_method' AND column_name = 'source')))"
                 + " + (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'clinlims'"
                 + " AND table_name = 'test_method_range')");

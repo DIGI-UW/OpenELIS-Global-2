@@ -28,8 +28,6 @@ public class Method extends EnumValueItemImpl {
     public static final String SOURCE_MANUAL = "MANUAL";
     /** Created by an administrator. */
     public static final String SOURCE_USER = "USER";
-    /** Registered for an analyzer, and read-only. */
-    public static final String SOURCE_PLUGIN = "PLUGIN";
 
     private String id;
 
@@ -52,10 +50,6 @@ public class Method extends EnumValueItemImpl {
     private String code;
 
     private String source = SOURCE_USER;
-
-    private String pluginId;
-
-    private String analyzerId;
 
     private ValueHolderInterface localization;
 
@@ -136,22 +130,6 @@ public class Method extends EnumValueItemImpl {
 
     public String getSource() {
         return source;
-    }
-
-    public void setPluginId(String pluginId) {
-        this.pluginId = pluginId;
-    }
-
-    public String getPluginId() {
-        return pluginId;
-    }
-
-    public void setAnalyzerId(String analyzerId) {
-        this.analyzerId = analyzerId;
-    }
-
-    public String getAnalyzerId() {
-        return analyzerId;
     }
 
     public void setActiveBeginDateForDisplay(String activeBeginDateForDisplay) {

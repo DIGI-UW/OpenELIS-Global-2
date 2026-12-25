@@ -128,13 +128,16 @@ public class LegacyTestConfigurationRefusalIntegrationTest extends BaseWebContex
     public void methodCreate_isCreatedOnce_andTheSameNameAgainIs409() throws Exception {
         ensureRole(RESULTS_ROLE_ID, Constants.ROLE_RESULTS);
         ensureRole(VALIDATION_ROLE_ID, Constants.ROLE_VALIDATION);
-        String body = "{\"methodEnglishName\":\"" + METHOD_NAME + "\",\"methodFrenchName\":\"" + METHOD_NAME + " FR\"}";
+        String body = "{\"methodEnglishName\":\"" + METHOD_NAME + "\",\"methodFrenchName\":\"" + METHOD_NAME
+                + " FR\",\"methodCode\":\"refusal-1\"}";
         postJson("/rest/MethodCreate", body).andExpect(status().isOk());
         postJson("/rest/MethodCreate", body).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("duplicate"));
 
         assertEquals(Integer.valueOf(1),
                 jdbc.queryForObject("SELECT count(*) FROM clinlims.method WHERE name = ?", Integer.class, METHOD_NAME));
+        assertEquals("REFUSAL-1",
+                jdbc.queryForObject("SELECT code FROM clinlims.method WHERE name = ?", String.class, METHOD_NAME));
     }
 
     /**
@@ -163,12 +166,10 @@ public class LegacyTestConfigurationRefusalIntegrationTest extends BaseWebContex
         ensureRole(RESULTS_ROLE_ID, Constants.ROLE_RESULTS);
         ensureRole(VALIDATION_ROLE_ID, Constants.ROLE_VALIDATION);
         String second = METHOD_NAME + " Two";
-        postJson("/rest/MethodCreate",
-                "{\"methodEnglishName\":\"" + METHOD_NAME + "\",\"methodFrenchName\":\"" + METHOD_NAME + " FR\"}")
-                .andExpect(status().isOk());
-        postJson("/rest/MethodCreate",
-                "{\"methodEnglishName\":\"" + second + "\",\"methodFrenchName\":\"" + second + " FR\"}")
-                .andExpect(status().isOk());
+        postJson("/rest/MethodCreate", "{\"methodEnglishName\":\"" + METHOD_NAME + "\",\"methodFrenchName\":\""
+                + METHOD_NAME + " FR\",\"methodCode\":\"REFUSAL-1\"}").andExpect(status().isOk());
+        postJson("/rest/MethodCreate", "{\"methodEnglishName\":\"" + second + "\",\"methodFrenchName\":\"" + second
+                + " FR\",\"methodCode\":\"REFUSAL-2\"}").andExpect(status().isOk());
         String firstId = jdbc.queryForObject("SELECT CAST(id AS varchar) FROM clinlims.method WHERE name = ?",
                 String.class, METHOD_NAME);
 

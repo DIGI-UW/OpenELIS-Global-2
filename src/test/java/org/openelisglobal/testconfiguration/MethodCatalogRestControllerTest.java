@@ -1,5 +1,6 @@
 package org.openelisglobal.testconfiguration;
 
+import static org.junit.Assert.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -86,5 +87,42 @@ public class MethodCatalogRestControllerTest extends BaseWebContextSensitiveTest
         send(delete(CATALOG + "/300"), "").andExpect(status().isForbidden());
         send(delete(CATALOG + "/200"), "").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.reason").value("METHOD_IN_USE")).andExpect(jsonPath("$.usageCount").value(2));
+    }
+
+    @Test
+    public void aMethodWithARangeOrAnotherReferenceIsNotDeleted() throws Exception {
+        send(post(CATALOG), "{\"nameEnglish\":\"Lamp assay\",\"code\":\"lamp-1\"}").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("LAMP-1"));
+        String id = idOf("LAMP-1");
+
+        jdbcTemplate.update("INSERT INTO clinlims.test_method_range (id, test_id, method_id)"
+                + " VALUES ('m3481', 10, CAST(? AS numeric))", id);
+        send(delete(CATALOG + "/" + id), "").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.reason").value("METHOD_IN_USE")).andExpect(jsonPath("$.usageCount").value(1));
+        jdbcTemplate.update("DELETE FROM clinlims.test_method_range WHERE id = 'm3481'");
+
+        // method_result has no entity, so only its foreign key knows about this row.
+        jdbcTemplate.update("INSERT INTO clinlims.method_result (id, method_id) VALUES (96481, CAST(? AS numeric))",
+                id);
+        try {
+            send(delete(CATALOG + "/" + id), "").andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.reason").value("METHOD_IN_USE"));
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.method_result WHERE id = 96481");
+        }
+        send(delete(CATALOG + "/" + id), "").andExpect(status().isNoContent());
+    }
+
+    @Test
+    public void theAddMethodFormNeedsAValidUnusedCode() throws Exception {
+        String form = "{\"methodEnglishName\":\"%s\",\"methodFrenchName\":\"%s\"%s}";
+
+        send(post("/rest/MethodCreate"), String.format(form, "Lamp", "Lampe", "")).andExpect(status().isBadRequest());
+        send(post("/rest/MethodCreate"), String.format(form, "Lamp", "Lampe", ",\"methodCode\":\" \""))
+                .andExpect(status().isBadRequest());
+        send(post("/rest/MethodCreate"), String.format(form, "Lamp", "Lampe", ",\"methodCode\":\"PCR\""))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.field").value("code"));
+        assertEquals("nothing was saved", Integer.valueOf(0),
+                jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.method WHERE name = 'Lamp'", Integer.class));
     }
 }

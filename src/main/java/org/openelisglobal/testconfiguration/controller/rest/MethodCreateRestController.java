@@ -151,8 +151,15 @@ public class MethodCreateRestController extends BaseController {
         try {
             methodCreateService.insertMethod(localization, method, workplanModule, resultModule, validationModule,
                     workplanResultModule, resultResultModule, validationValidationModule);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("field", "code", "message", e.getMessage()));
         } catch (LIMSRuntimeException e) {
-            return saveFailure(e);
+            return isCodeTaken(e) ? codeTaken() : saveFailure(e);
+        } catch (RuntimeException e) {
+            if (isCodeTaken(e)) {
+                return codeTaken();
+            }
+            throw e;
         }
 
         DisplayListService.getInstance().refreshList(DisplayListService.ListType.METHODS);
@@ -204,6 +211,28 @@ public class MethodCreateRestController extends BaseController {
         });
     }
 
+    /** The SQL state of a refused foreign key. */
+    private static final String FOREIGN_KEY_VIOLATION = "23503";
+
+    private static ConstraintViolationException violationIn(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation) {
+                return violation;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isCodeTaken(Throwable e) {
+        ConstraintViolationException violation = violationIn(e);
+        return violation != null && "uq_method_code".equals(violation.getConstraintName());
+    }
+
+    private static ResponseEntity<?> codeTaken() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of("field", "code", "message", "Method code already exists"));
+    }
+
     /** Runs one catalog change and turns each refusal into its status code. */
     private ResponseEntity<?> changeCatalog(Supplier<ResponseEntity<?>> change) {
         ResponseEntity<?> response;
@@ -222,13 +251,13 @@ public class MethodCreateRestController extends BaseController {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("field", "name", "message", "A method with this name already exists"));
         } catch (RuntimeException e) {
-            // Only the unique code can still be refused by the database here.
-            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException violation
-                        && "uq_method_code".equals(violation.getConstraintName())) {
-                    return ResponseEntity.status(HttpStatus.CONFLICT)
-                            .body(Map.of("field", "code", "message", "Method code already exists"));
-                }
+            if (isCodeTaken(e)) {
+                return codeTaken();
+            }
+            // A row countUsage does not count, or one added since, refers to the method.
+            ConstraintViolationException violation = violationIn(e);
+            if (violation != null && FOREIGN_KEY_VIOLATION.equals(violation.getSQLState())) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("reason", "METHOD_IN_USE"));
             }
             throw e;
         }
@@ -265,9 +294,7 @@ public class MethodCreateRestController extends BaseController {
         method.setIsActive("N");
         String identifyingNameKey = identifyingName.replaceAll(" ", "_");
         method.setNameKey("method." + identifyingNameKey);
-        if (code != null && !code.isBlank()) {
-            method.setCode(code.toUpperCase());
-        }
+        method.setCode(code);
         method.setSysUserId(userId);
         return method;
     }

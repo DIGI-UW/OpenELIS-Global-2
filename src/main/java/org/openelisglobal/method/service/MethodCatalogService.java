@@ -13,8 +13,6 @@ public interface MethodCatalogService {
         public String nameEnglish;
         public String nameFrench;
         public String source;
-        public String analyzerId;
-        public String analyzerName;
         public int linkedTestCount;
         public boolean active;
     }
@@ -33,8 +31,7 @@ public interface MethodCatalogService {
 
     /**
      * Changes a USER method's names or status; a null leaves that one as it is. The
-     * code never changes. Throws MethodReadOnlyException for a MANUAL or PLUGIN
-     * method.
+     * code never changes. Throws MethodReadOnlyException for the MANUAL method.
      */
     void updateUserMethod(String methodId, String nameEnglish, String nameFrench, Boolean active, String sysUserId);
 }

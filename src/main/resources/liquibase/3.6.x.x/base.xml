@@ -134,5 +134,5 @@
   <!-- OGC-1503: the patient results-ready notice names the laboratory, not the test -->
   <include relativeToChangelogFile="true" file="072-patient-notice-names-no-test.xml"/>
   <!-- #3481: method source, method codes, and per-method reporting ranges -->
-  <include relativeToChangelogFile="true" file="072-method-source-and-ranges.xml"/>
+  <include relativeToChangelogFile="true" file="073-method-source-and-ranges.xml"/>
 </databaseChangeLog>

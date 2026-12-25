@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.form.BaseForm;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.method.service.MethodService;
 import org.openelisglobal.validation.annotations.SafeHtml;
 
 public class MethodCreateForm extends BaseForm {
@@ -32,8 +33,8 @@ public class MethodCreateForm extends BaseForm {
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE)
     private String methodFrenchName;
 
-    // blank is allowed: the method then gets a code made from its name
-    @Pattern(regexp = "^([A-Za-z0-9-]{2,16})?$")
+    @NotBlank
+    @Pattern(regexp = MethodService.CODE_PATTERN, flags = Pattern.Flag.CASE_INSENSITIVE)
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE)
     private String methodCode;
 

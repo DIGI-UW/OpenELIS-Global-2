@@ -54,7 +54,7 @@ public class TestMethodRestController extends BaseController {
         @NotBlank
         public String nameFrench;
         @NotBlank
-        @Pattern(regexp = MethodService.CODE_PATTERN, message = "Code must be 2-16 uppercase letters, digits or hyphens")
+        @Pattern(regexp = MethodService.CODE_PATTERN, flags = Pattern.Flag.CASE_INSENSITIVE, message = "Code must be 2-16 letters, digits or hyphens")
         public String code;
         public boolean isDefault;
         @NotBlank
@@ -216,9 +216,6 @@ public class TestMethodRestController extends BaseController {
         TestMethod tm = testMethodService.findLinkById(id);
         if (!isActiveLinkOf(tm, testId)) {
             return ResponseEntity.notFound().build();
-        }
-        if (TestMethod.SOURCE_MANUAL_DEFAULT.equals(tm.getSource())) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(java.util.Map.of("reason", "MANUAL_REQUIRED"));
         }
         testMethodService.removeLink(id, getSysUserId(request));
         return ResponseEntity.noContent().build();

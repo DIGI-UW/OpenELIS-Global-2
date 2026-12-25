@@ -82,6 +82,16 @@ public class TestMethodRangeServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aMethodTurnedOffIsNotGivenARange() {
+        save("200", "1", "2");
+        jdbcTemplate.update("UPDATE clinlims.method SET is_active = 'N' WHERE id IN (100, 400)");
+
+        assertThrows(IllegalArgumentException.class, () -> save("100", "5", "40"));
+        assertThrows(IllegalArgumentException.class, () -> save("400", "5", "40"));
+        assertEquals(0, rangeService.applyToAll("10", "200", TEST_SYS_USER_ID).size());
+    }
+
+    @Test
     public void theManualMethodTakesARangeWithoutALink() {
         save("400", "5", "40");
         assertEquals("5-40 mg/dL", stored("400"));

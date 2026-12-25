@@ -193,7 +193,8 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     private static final java.util.Comparator<IdValuePair> BY_NAME = java.util.Comparator
             .comparing(pair -> pair.getValue() == null ? "" : pair.getValue(), String.CASE_INSENSITIVE_ORDER);
 
-    private static boolean isActive(Method method) {
+    /** A turned-off method is neither offered for results nor given a range. */
+    static boolean isActive(Method method) {
         return method != null && !"N".equals(method.getIsActive());
     }
 

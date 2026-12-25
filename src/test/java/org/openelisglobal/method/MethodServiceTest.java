@@ -29,6 +29,7 @@ public class MethodServiceTest extends BaseWebContextSensitiveTest {
 
         Method method = new Method();
         method.setMethodName("Questionnaire");
+        method.setCode("QUESTIONNAIRE");
         method.setDescription("asking questions");
         method.setActiveBeginDate(date);
         method.setIsActive("Y");
@@ -89,23 +90,16 @@ public class MethodServiceTest extends BaseWebContextSensitiveTest {
         return method;
     }
 
-    /** #3481: a method added by name only gets a code made from its name. */
-    @Test
-    public void insertWithoutACodeMakesOneFromTheName() {
-        Assert.assertEquals("GENE-XPERT", mService.get(mService.insert(newMethod("Gene_Xpert", null))).getCode());
-        Assert.assertEquals("GENE-XPERT-2", mService.get(mService.insert(newMethod("Gene Xpert", " "))).getCode());
-        Assert.assertEquals("RAPID-BLOOD-TEST",
-                mService.get(mService.insert(newMethod("Rapid (blood) test A", null))).getCode());
-        Assert.assertEquals("METHOD", mService.get(mService.insert(newMethod("?", null))).getCode());
-    }
-
+    /** #3481 */
     @Test
     public void insertRefusesABadCode() {
-        for (String code : List.of("A", "ABCDEFGHIJKLMNOPQ", "abc", "A_B", "A B")) {
+        for (String code : List.of("", " ", "A", "ABCDEFGHIJKLMNOPQ", "A_B", "A B")) {
             Assert.assertThrows(code, IllegalArgumentException.class,
                     () -> mService.insert(newMethod("Bad code", code)));
         }
-        Assert.assertEquals("AB-1", mService.get(mService.insert(newMethod("Good code", "AB-1"))).getCode());
+        Assert.assertThrows("no code", IllegalArgumentException.class,
+                () -> mService.insert(newMethod("Bad code", null)));
+        Assert.assertEquals("AB-1", mService.get(mService.insert(newMethod("Good code", " ab-1 "))).getCode());
     }
 
     @Test

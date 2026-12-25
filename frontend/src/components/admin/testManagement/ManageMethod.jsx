@@ -46,11 +46,14 @@ const breadcrumbs = [
   },
 ];
 
-const EMPTY_FORM = { english: "", french: "" };
+const EMPTY_FORM = { english: "", french: "", code: "" };
+
+const CODE_REGEX = /^[A-Z0-9-]{2,16}$/;
 
 /**
  * Lists every method with both of its names and its status, adds a method and
- * renames one. A new method stays inactive until a test uses it.
+ * renames one. A code is given when the method is added and never changes. A
+ * new method stays inactive until a test uses it.
  */
 function ManageMethod() {
   const { notificationVisible, setNotificationVisible, addNotification } =
@@ -111,7 +114,9 @@ function ManageMethod() {
   const openForm = (method) => {
     setEditing(method ? method.id : "new");
     setForm(
-      method ? { english: method.english, french: method.french } : EMPTY_FORM,
+      method
+        ? { ...EMPTY_FORM, english: method.english, french: method.french }
+        : EMPTY_FORM,
     );
     setErrors({});
   };
@@ -130,6 +135,21 @@ function ManageMethod() {
     });
   };
 
+  const showTaken = (isCode) =>
+    setErrors(
+      isCode
+        ? {
+            code: intl.formatMessage({
+              id: "admin.testCatalog.methods.error.duplicateCode",
+            }),
+          }
+        : {
+            english: intl.formatMessage({
+              id: "configuration.method.create.duplicate",
+            }),
+          },
+    );
+
   const handleSaved = (res) => {
     setSaving(false);
     if (res && (res.status === 200 || res.status === 201)) {
@@ -137,11 +157,14 @@ function ManageMethod() {
       notify(NotificationKinds.success, "save.config.success.msg");
       loadMethods();
     } else if (res && res.status === 409) {
-      setErrors({
-        english: intl.formatMessage({
-          id: "configuration.method.create.duplicate",
-        }),
-      });
+      if (editing === "new") {
+        res
+          .json()
+          .then((body) => showTaken(body?.field === "code"))
+          .catch(() => showTaken(false));
+      } else {
+        showTaken(false);
+      }
     } else {
       closeForm();
       notify(NotificationKinds.error, "server.error.msg");
@@ -151,11 +174,21 @@ function ManageMethod() {
   const save = () => {
     const english = form.english.trim();
     const french = form.french.trim();
+    const code = form.code.trim().toUpperCase();
     const required = intl.formatMessage({ id: "label.field.required" });
-    if (!english || !french) {
+    let codeError = "";
+    if (editing === "new" && !code) {
+      codeError = required;
+    } else if (editing === "new" && !CODE_REGEX.test(code)) {
+      codeError = intl.formatMessage({
+        id: "admin.testCatalog.methods.error.codeFormat",
+      });
+    }
+    if (!english || !french || codeError) {
       setErrors({
         english: english ? "" : required,
         french: french ? "" : required,
+        code: codeError,
       });
       return;
     }
@@ -166,6 +199,7 @@ function ManageMethod() {
         JSON.stringify({
           methodEnglishName: english,
           methodFrenchName: french,
+          methodCode: code,
         }),
         handleSaved,
       );
@@ -182,7 +216,7 @@ function ManageMethod() {
     }
   };
 
-  const nameField = (key, labelId) => (
+  const textField = (key, labelId, props) => (
     <TextInput
       id={`method-${key}`}
       labelText={intl.formatMessage({ id: labelId })}
@@ -190,6 +224,7 @@ function ManageMethod() {
       required
       invalid={Boolean(errors[key])}
       invalidText={errors[key]}
+      {...props}
       onChange={(e) => {
         setForm({ ...form, [key]: e.target.value });
         setErrors({ ...errors, [key]: "" });
@@ -315,12 +350,19 @@ function ManageMethod() {
             onRequestSubmit={save}
             onRequestClose={closeForm}
           >
-            {nameField("english", "english.label")}
-            {nameField("french", "french.label")}
+            {textField("english", "english.label")}
+            {textField("french", "french.label")}
             {editing === "new" && (
-              <p className="cds--form__helper-text">
-                <FormattedMessage id="message.method.activation" />
-              </p>
+              <>
+                {textField("code", "label.code", {
+                  helperText: intl.formatMessage({
+                    id: "admin.testCatalog.methods.inline.codeHint",
+                  }),
+                })}
+                <p className="cds--form__helper-text">
+                  <FormattedMessage id="message.method.activation" />
+                </p>
+              </>
             )}
           </Modal>
         )}

@@ -1,5 +1,6 @@
 package org.openelisglobal.testmethod.controller;
 
+import static org.junit.Assert.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -7,6 +8,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.sql.Connection;
+import java.sql.Statement;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -57,5 +65,32 @@ public class TestMethodRangeRestControllerTest extends BaseWebContextSensitiveTe
         send(post(RANGES + "/apply-all"), "{}").andExpect(status().isBadRequest());
         send(get("/rest/test/999/method-ranges"), "").andExpect(status().isNotFound());
         send(get(RANGES), "").andExpect(jsonPath("$.length()").value(0));
+    }
+
+    /** Another administrator's first range for the same method commits first. */
+    @Test
+    public void theLaterOfTwoFirstSavesAtOnceIsRefused() throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (Connection other = jdbcTemplate.getDataSource().getConnection()) {
+            other.setAutoCommit(false);
+            Future<ResultActions> save;
+            try (Statement statement = other.createStatement()) {
+                statement.execute(
+                        "INSERT INTO clinlims.test_method_range (id, test_id, method_id, low_value, high_value)"
+                                + " VALUES ('m3481', 10, 100, 1, 2)");
+                save = executor.submit(() -> send(put(RANGES + "/100"), "{\"low\":5,\"high\":40}"));
+                // The save now waits for the other transaction's row.
+                assertThrows(TimeoutException.class, () -> save.get(3, TimeUnit.SECONDS));
+                other.commit();
+            } finally {
+                other.rollback();
+                other.setAutoCommit(true);
+            }
+            save.get(30, TimeUnit.SECONDS).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.reason").value("RANGE_CHANGED"));
+        } finally {
+            executor.shutdown();
+        }
+        send(get(RANGES), "").andExpect(jsonPath("$[0].high").value(2));
     }
 }

@@ -75,7 +75,10 @@ public class TestMethodRangeRestController extends BaseRestController {
 
     /** Two administrators saved the first range of the same method at once. */
     @ExceptionHandler(ConstraintViolationException.class)
-    public ResponseEntity<Map<String, String>> savedByAnother() {
+    public ResponseEntity<Map<String, String>> savedByAnother(ConstraintViolationException e) {
+        if (!"uq_test_method_range".equals(e.getConstraintName())) {
+            throw e;
+        }
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("reason", "RANGE_CHANGED"));
     }
 

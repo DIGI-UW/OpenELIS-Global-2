@@ -154,14 +154,16 @@ public class TestMethodRangeServiceImpl extends AuditableBaseObjectServiceImpl<T
         return changes;
     }
 
-    /** The methods linked to the test, plus the manual method. */
+    /** The active methods linked to the test, plus the manual method if active. */
     private Set<String> allowedMethodIds(String testId) {
         Set<String> ids = new LinkedHashSet<>();
         for (TestMethod link : testMethodDAO.getActiveTestMethodsByTestId(testId)) {
-            ids.add(link.getMethodId());
+            if (TestMethodServiceImpl.isActive(methodService.findById(link.getMethodId()))) {
+                ids.add(link.getMethodId());
+            }
         }
         Method manual = methodService.getManualMethod();
-        if (manual != null) {
+        if (TestMethodServiceImpl.isActive(manual)) {
             ids.add(manual.getId());
         }
         return ids;

@@ -38,8 +38,6 @@ public interface MethodDAO extends BaseDAO<Method, String> {
 
     Method getManualMethod();
 
-    boolean codeExists(String code);
-
     int countUsage(String methodId);
 
     Map<String, Integer> countLinkedTestsByMethod();

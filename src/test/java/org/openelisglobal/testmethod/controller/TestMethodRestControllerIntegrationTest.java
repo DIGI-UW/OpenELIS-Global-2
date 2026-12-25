@@ -273,19 +273,6 @@ public class TestMethodRestControllerIntegrationTest extends BaseWebContextSensi
         assertEquals(List.of("8001"), linked);
     }
 
-    /** #3481: the manual method's own link cannot be removed from a test. */
-    @org.junit.Test
-    public void removingAManualDefaultLink_returns409() {
-        String linkId = link(TEST_ID, "8001", false);
-        jdbc.update("UPDATE clinlims.test_method SET source = 'MANUAL_DEFAULT' WHERE id = ?", linkId);
-
-        ResponseEntity<?> resp = controller.removeLink(String.valueOf(TEST_ID), linkId, authedRequest());
-
-        assertEquals(409, resp.getStatusCode().value());
-        assertEquals("MANUAL_REQUIRED", ((java.util.Map<?, ?>) resp.getBody()).get("reason"));
-        assertEquals(1, testMethodService.getLinkedMethodDtos(String.valueOf(TEST_ID)).size());
-    }
-
     @org.junit.Test
     public void inlineCreateMakesAUserMethodAddedByAUser() {
         ResponseEntity<?> created = controller.inlineCreateAndLink(String.valueOf(TEST_ID),

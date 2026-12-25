@@ -5,7 +5,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import org.openelisglobal.analyzer.service.AnalyzerService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
 import org.openelisglobal.localization.service.LocalizationService;
@@ -26,9 +25,6 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
 
     @Autowired
     private LocalizationService localizationService;
-
-    @Autowired
-    private AnalyzerService analyzerService;
 
     @Override
     @Transactional(readOnly = true)
@@ -67,9 +63,6 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
         item.nameEnglish = names == null ? method.getMethodName() : names.getLocalizedValue(Locale.ENGLISH);
         item.nameFrench = names == null ? null : names.getLocalizedValue(Locale.FRENCH);
         item.source = method.getSource();
-        item.analyzerId = method.getAnalyzerId();
-        item.analyzerName = method.getAnalyzerId() == null ? null
-                : analyzerService.get(method.getAnalyzerId()).getName();
         item.linkedTestCount = linkedTests.getOrDefault(method.getId(), 0);
         item.active = IActionConstants.YES.equals(method.getIsActive());
         return item;
@@ -81,8 +74,7 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
             String sysUserId) {
         String english = requireName(nameEnglish);
         String french = nameFrench == null || nameFrench.isBlank() ? english : nameFrench.trim();
-        String newCode = code == null ? null : code.trim().toUpperCase(Locale.ROOT);
-        methodService.validateNewCode(newCode);
+        String newCode = methodService.normalizeNewCode(code);
 
         Method method = new Method();
         method.setMethodName(english);

@@ -136,32 +136,29 @@ public class MethodDAOImpl extends BaseDAOImpl<Method, String> implements Method
         return query.uniqueResult();
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public boolean codeExists(String code) {
-        Query<Long> query = entityManager.unwrap(Session.class)
-                .createQuery("select count(m) from Method m where m.code = :code", Long.class);
-        query.setParameter("code", code);
-        return query.uniqueResult() > 0;
-    }
-
-    /** Every column that refers to method.id, except links already removed. */
-    private static final String USAGE_SQL = "SELECT"
-            + " (SELECT count(*) FROM clinlims.test_method WHERE is_active = 'Y' AND method_id = CAST(:id AS numeric))"
-            + " + (SELECT count(*) FROM clinlims.test WHERE method_id = CAST(:id AS numeric))"
-            + " + (SELECT count(*) FROM clinlims.analysis WHERE method_id = CAST(:id AS numeric))"
-            + " + (SELECT count(*) FROM clinlims.micro_case WHERE culture_method_id = CAST(:id AS numeric))"
-            + " + (SELECT count(*) FROM clinlims.micro_case_order_detail WHERE culture_method_id = :id)"
-            + " + (SELECT count(*) FROM clinlims.micro_case_inoculation WHERE method_id = CAST(:id AS numeric))"
-            + " + (SELECT count(*) FROM clinlims.instrument_analyte WHERE method_id = CAST(:id AS numeric))"
-            + " + (SELECT count(*) FROM clinlims.method_analyte WHERE method_id = CAST(:id AS numeric))"
-            + " + (SELECT count(*) FROM clinlims.method_result WHERE method_id = CAST(:id AS numeric))";
+    /**
+     * What can refer to a method, except links already removed. instrument_analyte,
+     * method_analyte and method_result refer to it too but have no entity; their
+     * foreign keys refuse the delete instead.
+     */
+    private static final List<String> USAGE_QUERIES = List.of(
+            "select count(*) from TestMethod tm where tm.isActive = 'Y' and tm.methodId = :id",
+            "select count(*) from TestMethodRange r where r.methodId = :id",
+            "select count(*) from Test t where t.method.id = :id",
+            "select count(*) from Analysis a where a.method.id = :id",
+            "select count(*) from MicroCase c where c.cultureMethodId = :id",
+            "select count(*) from MicroCaseOrderDetail d where d.cultureMethodId = :id",
+            "select count(*) from MicroCaseInoculation i where i.methodId = :id");
 
     @Override
     @Transactional(readOnly = true)
     public int countUsage(String methodId) {
-        Object count = entityManager.createNativeQuery(USAGE_SQL).setParameter("id", methodId).getSingleResult();
-        return ((Number) count).intValue();
+        long count = 0;
+        for (String hql : USAGE_QUERIES) {
+            count += entityManager.unwrap(Session.class).createQuery(hql, Long.class).setParameter("id", methodId)
+                    .uniqueResult();
+        }
+        return Math.toIntExact(count);
     }
 
     @Override

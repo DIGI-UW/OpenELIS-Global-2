@@ -29,25 +29,28 @@ public interface MethodService extends BaseObjectService<Method, String> {
     /** The built-in manual method, or null when the database has none. */
     Method getManualMethod();
 
-    /** Throws IllegalArgumentException unless the code fits CODE_PATTERN. */
-    void validateNewCode(String code);
+    /**
+     * The code trimmed and in upper case. Throws IllegalArgumentException unless it
+     * then fits CODE_PATTERN.
+     */
+    String normalizeNewCode(String code);
 
-    /** How many tests, results and cultures refer to a method. */
+    /** How many tests, ranges, results and cultures refer to a method. */
     int countUsage(String methodId);
 
     /** The number of tests each method is linked to, by method id. */
     Map<String, Integer> countLinkedTestsByMethod();
 
     /**
-     * Turns a USER method on or off. Throws MethodReadOnlyException for a MANUAL or
-     * PLUGIN method.
+     * Turns a USER method on or off. Throws MethodReadOnlyException for the MANUAL
+     * method.
      */
     Method setUserMethodActive(String methodId, boolean active, String sysUserId);
 
     /**
      * Deletes a USER method's row. {@link #delete} only turns a method off. Throws
-     * MethodReadOnlyException for a MANUAL or PLUGIN method and
-     * MethodInUseException when anything refers to it.
+     * MethodReadOnlyException for the MANUAL method and MethodInUseException when
+     * anything refers to it.
      */
     void deleteUserMethod(String methodId, String sysUserId);
 }

@@ -120,11 +120,16 @@ describe("Manage Methods", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
     fill(/English/, "PCR");
     fill(/French/, "PCR FR");
+    fill(/Code/, "pcr-1");
     fireEvent.click(within(modal()).getByRole("button", { name: "Save" }));
 
     expect(utilsMock.postToOpenElisServerFullResponse).toHaveBeenCalledWith(
       "/rest/MethodCreate",
-      JSON.stringify({ methodEnglishName: "PCR", methodFrenchName: "PCR FR" }),
+      JSON.stringify({
+        methodEnglishName: "PCR",
+        methodFrenchName: "PCR FR",
+        methodCode: "PCR-1",
+      }),
       expect.any(Function),
     );
     await waitFor(() => expect(cell("PCR")).toBeInTheDocument());
@@ -185,12 +190,64 @@ describe("Manage Methods", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
     fill(/English/, "PCR");
+    fill(/Code/, "PCR");
     fireEvent.click(within(modal()).getByRole("button", { name: "Save" }));
 
     expect(utilsMock.postToOpenElisServerFullResponse).not.toHaveBeenCalled();
     expect(
       within(modal()).getByText("This field is required"),
     ).toBeInTheDocument();
+  });
+
+  it("does not send a new method without a valid code", () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
+    fill(/English/, "PCR");
+    fill(/French/, "PCR FR");
+    const save = within(modal()).getByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    expect(
+      within(modal()).getByText("This field is required"),
+    ).toBeInTheDocument();
+
+    fill(/Code/, "PCR_1");
+    fireEvent.click(save);
+    expect(
+      within(modal()).getByText(
+        messages["admin.testCatalog.methods.error.codeFormat"],
+      ),
+    ).toBeInTheDocument();
+    expect(utilsMock.postToOpenElisServerFullResponse).not.toHaveBeenCalled();
+  });
+
+  it("refuses a code another method has, on the code field", async () => {
+    utilsMock.postToOpenElisServerFullResponse.mockImplementation(
+      (url, body, callback) =>
+        callback({
+          status: 409,
+          json: () => Promise.resolve({ field: "code" }),
+        }),
+    );
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
+    fill(/English/, "PCR");
+    fill(/French/, "PCR FR");
+    fill(/Code/, "EIA");
+    fireEvent.click(within(modal()).getByRole("button", { name: "Save" }));
+
+    expect(
+      await within(modal()).findByText(
+        messages["admin.testCatalog.methods.error.duplicateCode"],
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("does not offer the code when a method is renamed", () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole("button", { name: /Edit/ })[0]);
+    expect(within(modal()).queryByLabelText(/Code/)).toBeNull();
   });
 
   it("says so when the list cannot be loaded", () => {

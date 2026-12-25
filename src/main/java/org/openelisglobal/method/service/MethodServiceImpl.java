@@ -54,13 +54,7 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
 
     @Override
     public String insert(Method method) {
-        // The screen that adds a method by name only sends no code, and every method
-        // needs one.
-        if (method.getCode() == null || method.getCode().isBlank()) {
-            method.setCode(generateCode(method.getMethodName()));
-        } else {
-            validateNewCode(method.getCode());
-        }
+        method.setCode(normalizeNewCode(method.getCode()));
         if (getBaseObjectDAO().duplicateMethodExists(method)) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + method.getMethodName());
         }
@@ -122,32 +116,13 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
         return method.getLocalization().getLocalizedValue();
     }
 
-    private static final int CODE_MAX_LENGTH = 16;
-
-    /**
-     * A code built from the name by the rule the 072-method-code-backfill changeset
-     * used: upper case, one hyphen for each run of other characters, 16 characters
-     * at most, and a number when the code is taken.
-     */
-    private String generateCode(String methodName) {
-        String base = methodName.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]+", "-").replaceAll("^-", "");
-        base = base.substring(0, Math.min(base.length(), CODE_MAX_LENGTH)).replaceAll("-$", "");
-        if (base.length() < 2) {
-            base = "METHOD";
-        }
-        String code = base;
-        for (int n = 2; getBaseObjectDAO().codeExists(code); n++) {
-            String suffix = "-" + n;
-            code = base.substring(0, Math.min(base.length(), CODE_MAX_LENGTH - suffix.length())) + suffix;
-        }
-        return code;
-    }
-
     @Override
-    public void validateNewCode(String code) {
-        if (code == null || !code.matches(CODE_PATTERN)) {
-            throw new IllegalArgumentException("Code must be 2-16 uppercase letters, digits or hyphens");
+    public String normalizeNewCode(String code) {
+        String normalized = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
+        if (!normalized.matches(CODE_PATTERN)) {
+            throw new IllegalArgumentException("Code must be 2-16 letters, digits or hyphens");
         }
+        return normalized;
     }
 
     @Override

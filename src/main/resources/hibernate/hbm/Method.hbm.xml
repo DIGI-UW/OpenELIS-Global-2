@@ -33,13 +33,6 @@
         <property name="source" type="java.lang.String">
             <column name="SOURCE" length="10" not-null="true" />
         </property>
-        <property name="pluginId" type="java.lang.String">
-            <column name="PLUGIN_ID" length="100" />
-        </property>
-        <property name="analyzerId"
-            type="org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType">
-            <column name="ANALYZER_ID" precision="10" scale="0" />
-        </property>
         <property name="activeBeginDate" type="java.sql.Date">
             <column name="ACTIVE_BEGIN" length="7" />
         </property>
