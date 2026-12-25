@@ -143,7 +143,7 @@ public class NameValidator implements ConstraintValidator<ValidName, String>, Co
         String lastName = allowedCharacters(NameType.LAST_NAME);
         FIRST_NAME_REGEX = onlyThese(firstName);
         LAST_NAME_REGEX = onlyThese(lastName);
-        FULL_NAME_REGEX = "(?iu)^[" + firstName + "]*([ ]*[" + lastName + "]*)?$";
+        FULL_NAME_REGEX = "(?iu)^[[" + firstName + "][" + lastName + "] ]*$";
         USER_NAME_REGEX = onlyThese(allowedCharacters(NameType.USERNAME));
     }
 }

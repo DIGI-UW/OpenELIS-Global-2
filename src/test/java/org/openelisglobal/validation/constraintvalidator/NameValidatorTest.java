@@ -111,6 +111,13 @@ public class NameValidatorTest {
         assertFalse(userValidator.isValid("j doe", null));
     }
 
+    @Test(timeout = 2000)
+    public void fullName_refusesALongRunOfSpacesEndingInADisallowedCharacterWithoutBacktracking() {
+        NameValidator fullNameValidator = validatorFor(NameType.FULL_NAME);
+
+        assertFalse(fullNameValidator.isValid(" ".repeat(2000) + "!", null));
+    }
+
     @Test
     public void blankAndNullValues_areAccepted() {
         NameValidator fullNameValidator = validatorFor(NameType.FULL_NAME);
