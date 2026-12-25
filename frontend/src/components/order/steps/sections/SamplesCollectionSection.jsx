@@ -6,6 +6,7 @@ import SampleCollectionCard from "./SampleCollectionCard";
 import ReceivedByLine from "./ReceivedByLine";
 import { sampleObject } from "../../OrderContext";
 import { currentLocalTime, todayLocalIso } from "../../dateUtils";
+import { withoutSample } from "../../qcSampleLinks";
 
 /**
  * SamplesCollectionSection - Container for all sample collection cards
@@ -43,7 +44,7 @@ const SamplesCollectionSection = ({
 
   // Handle sample removal
   const handleSampleRemove = (sampleIndex) => {
-    const updated = samples.filter((_, i) => i !== sampleIndex);
+    const updated = withoutSample(samples, sampleIndex);
     // Re-index remaining samples
     const reindexed = updated.map((s, i) => ({ ...s, index: i }));
     setSamples(reindexed);
