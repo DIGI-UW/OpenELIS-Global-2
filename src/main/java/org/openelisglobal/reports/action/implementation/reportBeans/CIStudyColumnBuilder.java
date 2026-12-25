@@ -76,11 +76,17 @@ public abstract class CIStudyColumnBuilder extends CSVColumnBuilder {
      * @return String starting "WHERE ..." joining patient, sample, organization
      */
     protected String buildWhereSamplePatienOrgSQL(String lowDatePostgres, String highDatePostgres, String byDate) {
+        String projectFilter = "";
+        if (!GenericValidator.isBlankOrNull(projectStr)) {
+            if (!projectStr.trim().matches("\\d+")) {
+                throw new IllegalArgumentException("Invalid project ID: must be numeric");
+            }
+            projectFilter = " AND sp.proj_id = " + projectStr.trim();
+        }
         String WHERE_SAMPLE_PATIENT_ORG = " WHERE " + "\n pat.id = sh.patient_id " + "\n AND sh.samp_id = s.id "
                 + "\n AND " + byDate + " >= '" + lowDatePostgres + "'" + "\n AND " + byDate + " <= '" + highDatePostgres
                 + "'" + "\n AND s.id = sp.samp_id " + "\n AND pat.person_id = per.id " + "\n AND so.samp_id = s.id "
-                + ((GenericValidator.isBlankOrNull(projectStr)) ? "" : " AND sp.proj_id = " + projectStr)
-                + "\n AND o.id = so.org_id ";
+                + projectFilter + "\n AND o.id = so.org_id ";
         return WHERE_SAMPLE_PATIENT_ORG;
     }
 
