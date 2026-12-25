@@ -1,6 +1,6 @@
 {
   "$schema": "https://openelis-global.org/contracts/analyzer/v1/analyzer-profile.schema.json",
-  "schemaVersion": "1.0",
+  "schemaVersion": "2.0",
   "profileMeta": {
     "id": "site.synthetic-file",
     "displayName": "Synthetic CSV analyzer",

@@ -23,7 +23,6 @@ import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
-import org.owasp.encoder.Encode;
 
 /**
  * The QuickEntrySampleTypeValidationProvider class is used to validate, via
@@ -51,7 +50,7 @@ public class QuickEntrySampleTypeValidationProvider extends BaseValidationProvid
         String targetId = request.getParameter("id");
         String formField = request.getParameter("field");
         String result = validate(targetId);
-        ajaxServlet.sendData(Encode.forXmlContent(formField), Encode.forXmlContent(result), request, response);
+        ajaxServlet.sendData(formField, result, request, response);
     }
     // ==============================================================
 
