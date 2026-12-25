@@ -112,7 +112,7 @@ public class SampleSearchPopulateProvider extends BaseQueryProvider {
             createReturnXML(sample, patientId, xml);
         }
 
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private Sample getSampleByAccessionNumberAndTestId(String accessionNo, String testId, boolean unvalidatedTestOnly) {

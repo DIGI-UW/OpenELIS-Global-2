@@ -7,7 +7,7 @@
 
     <!-- #3481: where a method comes from. The seeded MANUAL row is MANUAL, every other
          row USER. -->
-    <changeSet id="073-method-source" author="mdshahansha">
+    <changeSet id="074-method-source" author="mdshahansha">
         <addColumn schemaName="clinlims" tableName="method">
             <column name="source" type="VARCHAR(10)" defaultValue="USER">
                 <constraints nullable="false"/>
@@ -27,7 +27,7 @@
          of other characters becomes one hyphen, and it is cut to 16 characters; a code
          already taken gets a number. The rollback allows empty codes again and leaves the
          codes made here. -->
-    <changeSet id="073-method-code-backfill" author="mdshahansha">
+    <changeSet id="074-method-code-backfill" author="mdshahansha">
         <sql splitStatements="false"><![CDATA[
             DO $$
             DECLARE
@@ -65,7 +65,7 @@
     </changeSet>
 
     <!-- #3481: why a method is on a test. Every existing link was added by a user. -->
-    <changeSet id="073-test-method-source" author="mdshahansha">
+    <changeSet id="074-test-method-source" author="mdshahansha">
         <addColumn schemaName="clinlims" tableName="test_method">
             <column name="source" type="VARCHAR(20)" defaultValue="USER_ADDED">
                 <constraints nullable="false"/>
@@ -81,7 +81,7 @@
 
     <!-- #3481: the reporting range of one method on one test. With no row, the test's own
          reporting range in result_limits applies. -->
-    <changeSet id="073-test-method-range" author="mdshahansha">
+    <changeSet id="074-test-method-range" author="mdshahansha">
         <createTable schemaName="clinlims" tableName="test_method_range">
             <column name="id" type="VARCHAR(36)">
                 <constraints primaryKey="true" nullable="false" primaryKeyName="pk_test_method_range"/>
@@ -118,7 +118,7 @@
 
     <!-- #3481: audit history is written only for tables listed in reference_tables. The
          rollback leaves the two rows, since history may already point at them. -->
-    <changeSet id="073-register-test-method-audit" author="mdshahansha">
+    <changeSet id="074-register-test-method-audit" author="mdshahansha">
         <preConditions onFail="MARK_RAN">
             <sqlCheck expectedResult="0">
                 SELECT COUNT(*) FROM clinlims.reference_tables WHERE UPPER(name) = 'TEST_METHOD'
@@ -134,7 +134,7 @@
         <rollback/>
     </changeSet>
 
-    <changeSet id="073-register-test-method-range-audit" author="mdshahansha">
+    <changeSet id="074-register-test-method-range-audit" author="mdshahansha">
         <preConditions onFail="MARK_RAN">
             <sqlCheck expectedResult="0">
                 SELECT COUNT(*) FROM clinlims.reference_tables WHERE UPPER(name) = 'TEST_METHOD_RANGE'

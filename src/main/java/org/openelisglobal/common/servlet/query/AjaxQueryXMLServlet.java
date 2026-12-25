@@ -13,6 +13,7 @@ import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.dao.UserModuleService;
 import org.openelisglobal.spring.util.SpringContext;
+import org.owasp.encoder.Encode;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
@@ -27,21 +28,46 @@ public class AjaxQueryXMLServlet extends AjaxServlet {
 
         response.setCharacterEncoding("utf-8");
 
-        if (!StringUtil.isNullorNill(field)) {
-            StringBuilder sb = new StringBuilder().append("<fieldmessage>").append("<formfield>").append(field)
-                    .append("</formfield>").append("<message>").append(message).append("</message>")
-                    .append("</fieldmessage>");
-            if ("true".equals(request.getParameter("asJSON"))) {
-                response.setContentType("application/json");
-                response.setHeader("Cache-Control", "no-cache");
-                response.getWriter().write(XML.toJSONObject(sb.toString()).toString());
-            } else {
-                response.setContentType("text/xml");
-                response.setHeader("Cache-Control", "no-cache");
-                response.getWriter().write(sb.toString());
-            }
-        } else {
+        if (StringUtil.isNullorNill(field)) {
             response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+            return;
+        }
+        writeResponse(Encode.forXmlContent(field), message, request, response);
+    }
+
+    /**
+     * Sends a response where {@code xmlField} is a pre-escaped XML fragment (for
+     * example, built via {@code XMLUtil}). {@code xmlField} is placed directly
+     * inside {@code <formfield>}, while {@code message} is still XML-encoded
+     * centrally.
+     */
+    @Override
+    public void sendXmlData(String xmlField, String message, HttpServletRequest request, HttpServletResponse response)
+            throws IOException, ServletException {
+
+        response.setCharacterEncoding("utf-8");
+
+        if (StringUtil.isNullorNill(xmlField)) {
+            response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+            return;
+        }
+        writeResponse(xmlField, message, request, response);
+    }
+
+    private void writeResponse(String formFieldContent, String message, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
+        String encodedMessage = message == null ? "" : Encode.forXmlContent(message);
+        StringBuilder sb = new StringBuilder().append("<fieldmessage>").append("<formfield>").append(formFieldContent)
+                .append("</formfield>").append("<message>").append(encodedMessage).append("</message>")
+                .append("</fieldmessage>");
+        if ("true".equals(request.getParameter("asJSON"))) {
+            response.setContentType("application/json");
+            response.setHeader("Cache-Control", "no-cache");
+            response.getWriter().write(XML.toJSONObject(sb.toString()).toString());
+        } else {
+            response.setContentType("text/xml");
+            response.setHeader("Cache-Control", "no-cache");
+            response.getWriter().write(sb.toString());
         }
     }
 

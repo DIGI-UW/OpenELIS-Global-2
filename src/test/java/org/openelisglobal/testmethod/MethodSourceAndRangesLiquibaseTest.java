@@ -29,7 +29,7 @@ import org.testcontainers.utility.MountableFile;
 @IsolatedDatabase
 public class MethodSourceAndRangesLiquibaseTest {
 
-    private static final String CHANGE_LOG = "liquibase/3.6.x.x/073-method-source-and-ranges.xml";
+    private static final String CHANGE_LOG = "liquibase/3.6.x.x/074-method-source-and-ranges.xml";
 
     private static final int CHANGE_SETS = 6;
 

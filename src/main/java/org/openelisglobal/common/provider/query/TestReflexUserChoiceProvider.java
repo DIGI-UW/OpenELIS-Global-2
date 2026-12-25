@@ -45,7 +45,6 @@ import org.openelisglobal.testreflex.service.TestReflexService;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
-import org.owasp.encoder.Encode;
 
 public class TestReflexUserChoiceProvider extends BaseQueryProvider {
 
@@ -96,7 +95,7 @@ public class TestReflexUserChoiceProvider extends BaseQueryProvider {
                 jString = "Internal error, please contact Admin and file bug report";
             }
         }
-        ajaxServlet.sendData(Encode.forXmlContent(jString), Encode.forXmlContent(jResult), request, response);
+        ajaxServlet.sendData(jString, jResult, request, response);
     }
 
     private String createJsonTestReflex(String resultIds, String analysisIds, String testIds, String accessionNumber,
