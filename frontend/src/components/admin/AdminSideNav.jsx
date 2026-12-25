@@ -955,6 +955,12 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
           <FormattedMessage id="sidenav.label.admin.notifications.channels" />
         </SideNavMenuItem>
         <SideNavMenuItem
+          data-cy="distributionLists"
+          {...navProps(`${path}/notificationTriggerConfig/lists`)}
+        >
+          <FormattedMessage id="sidenav.label.admin.notifications.lists" />
+        </SideNavMenuItem>
+        <SideNavMenuItem
           data-cy="deliverySettings"
           {...navProps(`${path}/notificationTriggerConfig/delivery`)}
         >
