@@ -6,15 +6,14 @@
  *   REJECT — arms the legacy rejection mechanics (reason + cleared value) on
  *            the row; the tech's e-signature Save applies it (FR-A4 — nothing
  *            bypasses the signature).
- *   RETEST — orders the same test again on the sample item via the shipped
- *            add-tests endpoint; the new analysis appears as pending.
+ *   RETEST — cancels the analysis and orders the same test again on its
+ *            sample item in one server save; the repeat appears as pending.
  */
 export type NceDisposition = "NONE" | "CANCEL" | "REJECT" | "RETEST";
 
 export interface DispositionRow {
   analysisId?: string;
   sampleItemId?: string;
-  testId?: string;
 }
 
 export interface DispositionRequest {
@@ -23,41 +22,28 @@ export interface DispositionRequest {
 }
 
 /**
- * The REST call sequence a disposition maps to, executed in order; empty when
- * it rides the row's Save instead. RETEST is two steps: the shipped add-tests
- * endpoint skips tests that already have an active analysis on the item, so
- * the non-conforming analysis is cancelled first and the test re-ordered — the
- * repeat then appears as a fresh pending analysis.
+ * The REST call a disposition maps to; empty when it rides the row's Save
+ * instead. RETEST is one call so the cancel and the re-order are saved
+ * together: the order never looks complete in between, which would send the
+ * patient's ready notice before the repeat is done, and a refused re-order
+ * leaves the test as it was.
  */
 export const dispositionRequests = (
   disposition: NceDisposition,
   row: DispositionRow,
 ): DispositionRequest[] => {
-  const cancel: DispositionRequest | null =
-    row.analysisId && row.sampleItemId
-      ? {
-          url: "/rest/sample-management/cancel-test",
-          body: {
-            analysisId: String(row.analysisId),
-            sampleItemId: String(row.sampleItemId),
-          },
-        }
-      : null;
-  const addSameTest: DispositionRequest | null =
-    row.sampleItemId && row.testId
-      ? {
-          url: "/rest/sample-management/add-tests",
-          body: {
-            sampleItemIds: [String(row.sampleItemId)],
-            testIds: [String(row.testId)],
-          },
-        }
-      : null;
+  if (!row.analysisId || !row.sampleItemId) {
+    return [];
+  }
+  const body = {
+    analysisId: String(row.analysisId),
+    sampleItemId: String(row.sampleItemId),
+  };
   switch (disposition) {
     case "CANCEL":
-      return cancel ? [cancel] : [];
+      return [{ url: "/rest/sample-management/cancel-test", body }];
     case "RETEST":
-      return cancel && addSameTest ? [cancel, addSameTest] : [];
+      return [{ url: "/rest/sample-management/retest-test", body }];
     default:
       return [];
   }

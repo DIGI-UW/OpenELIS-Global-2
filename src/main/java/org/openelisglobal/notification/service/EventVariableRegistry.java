@@ -233,19 +233,19 @@ public final class EventVariableRegistry {
 
     private static List<Variable> testResultVariables() {
         List<Variable> vars = new ArrayList<>();
+        vars.add(new Variable("labName", "lab_name", "This laboratory's name"));
         vars.add(new Variable("testName", "test_name", "Name of the test whose result was released"));
         vars.add(new Variable("testResult", "test_result", "The released result, as displayed"));
         vars.add(new Variable("accessPassword", "access_password", "One-time password for the results view"));
-        vars.add(new Variable("accessAddress", "access_address", "Address of the results view"));
         return vars;
     }
 
     private static Map<String, String> testResultSampleValues() {
         Map<String, String> values = new LinkedHashMap<>();
+        values.put("labName", "Central Public Health Laboratory");
         values.put("testName", "Malaria RDT");
         values.put("testResult", "Negative");
         values.put("accessPassword", "K7M-PQ4");
-        values.put("accessAddress", "https://openelis.example.org/results");
         return values;
     }
 }
