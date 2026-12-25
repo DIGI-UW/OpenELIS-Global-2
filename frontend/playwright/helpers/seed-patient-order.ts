@@ -31,6 +31,8 @@ export interface PatientSeed {
   gender?: "M" | "F";
   /** In the server's display format; pick day == month to stay locale-proof. */
   birthDate?: string;
+  /** The patient's own email, where result notices are sent. */
+  email?: string;
 }
 
 export async function seedPatient(
@@ -57,6 +59,7 @@ export async function seedPatient(
       subjectNumber: "",
       gender: patient.gender,
       birthDateForDisplay: patient.birthDate,
+      ...(seed.email ? { email: seed.email } : {}),
       idDocuments: [],
       // PatientUtil#setSystemUserID fails without a contact person.
       patientContact: {

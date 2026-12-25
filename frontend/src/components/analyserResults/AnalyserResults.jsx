@@ -873,6 +873,30 @@ const AnalyserResults = (props) => {
     </span>
   );
 
+  /**
+   * Says a row is the analyzer's own probe or cycle reading, as the server
+   * marked it on arrival (OGC-1791), so nobody takes it for the patient's result.
+   */
+  const renderReadingTag = (row) =>
+    row.instrumentReading && (
+      <Tag type="cool-gray" size="sm" className="analyzerResults__readingTag">
+        <FormattedMessage id="analyzer.results.held.instrumentReading" />
+      </Tag>
+    );
+
+  /**
+   * Whether a reading is among the sample's results to decide: one the mapping
+   * receives on a test whose own result is held, so it stands on its own.
+   */
+  const decidesReading = (group) =>
+    group.reviewRows.some((row) => row.instrumentReading);
+
+  const renderReadingHelp = () => (
+    <p className="analyzerResults__secondary">
+      <FormattedMessage id="analyzer.results.held.instrumentReadingHelp" />
+    </p>
+  );
+
   /** A held result on its own: beneath a test as one of its parts, or among the controls. */
   const renderHeldResult = (row, headerReceiptId) => (
     <div
@@ -888,6 +912,7 @@ const AnalyserResults = (props) => {
           }
         />
       </Tag>
+      {renderReadingTag(row)}
       <div>
         <strong>{row.rawResultValue || row.result}</strong>
       </div>
@@ -909,13 +934,26 @@ const AnalyserResults = (props) => {
     </div>
   );
 
-  /** The sample's held results, by reason, each code with its value and its one next step. */
+  /**
+   * The sample's held results, by reason, each code with its value and its one
+   * next step. Under each reason the analyzer's own readings follow the
+   * results, each marked, with one line saying what a reading is unless the
+   * sample's results to decide already say it.
+   */
   const renderHeldBlock = (group) => {
     const byReason = new Map();
-    group.heldRows.forEach((row) => {
+    [
+      ...group.heldRows.filter((row) => !row.instrumentReading),
+      ...group.heldRows.filter((row) => row.instrumentReading),
+    ].forEach((row) => {
       const reason = row.importIssueReason;
       byReason.set(reason, [...(byReason.get(reason) || []), row]);
     });
+    const showsReading = group.heldRows.some((row) =>
+      [row, ...(partsByHeadId.get(row.id) || [])].some(
+        (shown) => shown.instrumentReading,
+      ),
+    );
     return (
       <section
         className="analyzerResults__held"
@@ -931,6 +969,7 @@ const AnalyserResults = (props) => {
             values={{ count: group.heldRows.length }}
           />
         </h4>
+        {showsReading && !decidesReading(group) && renderReadingHelp()}
         {Array.from(byReason.entries()).map(([reason, rows]) => (
           <div className="analyzerResults__heldGroup" key={reason}>
             <div className="analyzerResults__heldReason">
@@ -953,6 +992,7 @@ const AnalyserResults = (props) => {
                 >
                   <span className="analyzerResults__heldCode">
                     {instrumentCode(row)}
+                    {renderReadingTag(row)}
                   </span>
                   <span className="analyzerResults__heldValue">
                     {row.rawResultValue || row.result}
@@ -1420,6 +1460,7 @@ const AnalyserResults = (props) => {
             )}
             {instrumentCode(row) !== row.testName ||
             row.importIssueReason ||
+            row.instrumentReading ||
             (!group.uniformState && row.placement) ||
             patientMismatchOnRow(row, group) ||
             differentReading ||
@@ -1436,6 +1477,7 @@ const AnalyserResults = (props) => {
                     <FormattedMessage id="analyzer.results.held.tag" />
                   </Tag>
                 )}
+                {renderReadingTag(row)}
                 {!group.uniformState && row.placement && (
                   <PlacementStateTag
                     placement={row.placement}
@@ -1576,6 +1618,7 @@ const AnalyserResults = (props) => {
           >
             {group.reviewRows.map((row) => renderResultRow(row, group))}
           </ul>
+          {decidesReading(group) && renderReadingHelp()}
         </div>
       )}
       {group.heldRows.length > 0 && renderHeldBlock(group)}
