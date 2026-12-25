@@ -103,6 +103,7 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
 
     private void cleanup() {
         jdbc.update("DELETE FROM clinlims.test_alert_rule WHERE test_id = ?", TEST_ID);
+        jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id = ?", TEST_ID);
         jdbc.update("DELETE FROM clinlims.test WHERE id = ?", TEST_ID);
     }
 
@@ -492,5 +493,75 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         mockMvc.perform(get(alertsPath()).session(session)).andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].name").value("Turn Off Race edited"))
                 .andExpect(jsonPath("$[0].enabled").value(false));
+    }
+
+    /**
+     * OGC-1506 FR-E9: with Delete gone, a rule whose specimen, component and role
+     * stopped fitting the test (specimen unlinked, component retired, role made a
+     * grouping role) can still be turned off and edited while off. It turns back on
+     * only once its scope fits again, and a new reference is checked as before.
+     */
+    @Test
+    public void http_aRuleWhoseScopeNoLongerFits_canBeTurnedOff_andTurnsBackOnOnlyOnceItFits() throws Exception {
+        String componentId = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, is_active)"
+                + " VALUES (?, ?, 'RETIRED', 'Retired component', 'N')", componentId, TEST_ID);
+        List<Long> specimens = jdbc.queryForList("SELECT id FROM clinlims.type_of_sample ORDER BY id LIMIT 2",
+                Long.class);
+        List<Long> groupingRoles = jdbc.queryForList(
+                "SELECT id FROM clinlims.system_role WHERE is_grouping_role ORDER BY id LIMIT 1", Long.class);
+        assertEquals("two specimens are seeded", 2, specimens.size());
+        assertEquals("a grouping role is seeded", 1, groupingRoles.size());
+        String ruleId = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO clinlims.test_alert_rule (id, test_id, name, is_enabled, trigger_type, notify_sms,"
+                + " notify_email, notify_ordering_physician, notify_patient, notify_referring_facility,"
+                + " acknowledgment_required, component_id, sample_type_id, notify_role_id, last_updated)"
+                + " VALUES (?, ?, 'Orphaned scope', true, 'ALL', false, true, false, false, false, false, ?, ?, ?,"
+                + " NOW())", ruleId, TEST_ID, componentId, specimens.get(0), groupingRoles.get(0));
+        String path = alertsPath() + "/" + ruleId;
+
+        mockMvc.perform(get(alertsPath() + "/sample-types").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        ObjectNode rule = (ObjectNode) json.readTree(
+                mockMvc.perform(get(alertsPath()).session(session)).andReturn().getResponse().getContentAsString())
+                .get(0);
+
+        rule.put("enabled", false);
+        rule = (ObjectNode) json.readTree(mockMvc
+                .perform(put(path).contentType(MediaType.APPLICATION_JSON).content(rule.toString()).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false)).andReturn().getResponse()
+                .getContentAsString());
+        assertEquals(Boolean.FALSE, jdbc.queryForObject("SELECT is_enabled FROM clinlims.test_alert_rule WHERE id = ?",
+                Boolean.class, ruleId));
+        assertEquals(componentId, rule.get("componentId").asText());
+        assertEquals(String.valueOf(specimens.get(0)), rule.get("sampleTypeId").asText());
+        assertEquals(String.valueOf(groupingRoles.get(0)), rule.get("notifyRoleId").asText());
+
+        rule.put("name", "Orphaned scope renamed");
+        rule = (ObjectNode) json.readTree(mockMvc
+                .perform(put(path).contentType(MediaType.APPLICATION_JSON).content(rule.toString()).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Orphaned scope renamed")).andReturn()
+                .getResponse().getContentAsString());
+
+        ObjectNode turnOn = rule.deepCopy();
+        turnOn.put("enabled", true);
+        mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(turnOn.toString()).session(session))
+                .andExpect(status().isBadRequest());
+        ObjectNode newSpecimen = rule.deepCopy();
+        newSpecimen.put("sampleTypeId", String.valueOf(specimens.get(1)));
+        mockMvc.perform(
+                put(path).contentType(MediaType.APPLICATION_JSON).content(newSpecimen.toString()).session(session))
+                .andExpect(status().isBadRequest());
+        assertEquals(Boolean.FALSE, jdbc.queryForObject("SELECT is_enabled FROM clinlims.test_alert_rule WHERE id = ?",
+                Boolean.class, ruleId));
+
+        ObjectNode rescoped = rule.deepCopy();
+        rescoped.put("enabled", true);
+        rescoped.putNull("componentId");
+        rescoped.putNull("sampleTypeId");
+        rescoped.putNull("notifyRoleId");
+        mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(rescoped.toString()).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.sampleTypeId").doesNotExist());
     }
 }

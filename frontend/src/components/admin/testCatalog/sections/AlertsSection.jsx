@@ -44,6 +44,7 @@ const AlertsSection = ({ testId }) => {
   // Resolved so the list can name what a rule watches rather than print ids.
   const [components, setComponents] = useState([]);
   const [sampleTypes, setSampleTypes] = useState([]);
+  const [sampleTypesLoaded, setSampleTypesLoaded] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [showInactive, setShowInactive] = useState(false);
@@ -62,7 +63,10 @@ const AlertsSection = ({ testId }) => {
     );
     getFromOpenElisServer(
       `/rest/test-catalog/${testId}/alerts/sample-types`,
-      (data) => setSampleTypes(Array.isArray(data) ? data : []),
+      (data) => {
+        setSampleTypes(Array.isArray(data) ? data : []);
+        setSampleTypesLoaded(true);
+      },
     );
     getFromOpenElisServer(`/rest/test-catalog/${testId}/alerts`, (res) => {
       setLoading(false);
@@ -91,7 +95,17 @@ const AlertsSection = ({ testId }) => {
     const parts = [];
     if (r.sampleTypeId) {
       const specimen = sampleTypes.find((t) => t.id === r.sampleTypeId);
-      parts.push(specimen ? specimen.value : r.sampleTypeId);
+      if (specimen) {
+        parts.push(specimen.value);
+      } else if (sampleTypesLoaded) {
+        parts.push(
+          intl.formatMessage({
+            id: "label.testCatalog.alerts.scope.sampleTypeGone",
+          }),
+        );
+      } else {
+        parts.push(r.sampleTypeId);
+      }
     }
     if (r.componentId) {
       const component = components.find((c) => c.id === r.componentId);
@@ -168,7 +182,10 @@ const AlertsSection = ({ testId }) => {
           setNotification({
             kind: "error",
             text: intl.formatMessage({
-              id: "label.testCatalog.alerts.saveError",
+              id:
+                status === 400
+                  ? "label.testCatalog.alerts.saveRefused"
+                  : "label.testCatalog.alerts.saveError",
             }),
           });
           load();

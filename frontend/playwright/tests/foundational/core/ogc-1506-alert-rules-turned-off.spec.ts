@@ -8,6 +8,10 @@ import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
  * on, offers "Turn off rule" where Delete used to be, and turns a rule back
  * on from the inactive list. The API refuses a DELETE and keeps the rule.
  *
+ * A rule can outlive its sample type's link to the test: it can still be
+ * turned off, the list names the sample type as gone, a Turn on is refused in
+ * words, and the rule is re-scoped from its edit.
+ *
  * Every record the spec creates is turned off and its test retired.
  */
 
@@ -26,7 +30,11 @@ const csrfToken = async (page: Page): Promise<string> => {
 
 const stamp = () => `${Date.now()}`.slice(-7);
 
-const seedTest = async (page: Page, headers: Record<string, string>) => {
+const seedTest = async (
+  page: Page,
+  headers: Record<string, string>,
+  sampleTypeIds: string[] = ["2"],
+) => {
   const s = stamp();
   const name = `PW1506E9 ${s}`;
   const labUnits = await (await page.request.get(`${TC}/lab-units`)).json();
@@ -38,7 +46,7 @@ const seedTest = async (page: Page, headers: Record<string, string>) => {
       code: `PWE9${s}`,
       domain: "CLINICAL",
       labUnitId: labUnits[0].id,
-      sampleTypeIds: ["2"],
+      sampleTypeIds,
       description: name,
     },
   });
@@ -202,6 +210,118 @@ test.describe("Alert rules are turned off, never deleted (OGC-1506 FR-E9)", () =
           data: { ...body, enabled: false },
         });
       }
+      await retire(page, headers, testId);
+    }
+  });
+
+  test("a rule whose sample type left the test is turned off, named and re-scoped", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const headers = { "X-CSRF-Token": await csrfToken(page) };
+    const testId = await seedTest(page, headers, ["2", "3"]);
+    const rule = {
+      ...ruleBody(`PWE9 plasma ${stamp()}`, true),
+      sampleTypeId: "3",
+    };
+    const created = await page.request.post(`${TC}/${testId}/alerts`, {
+      headers,
+      data: rule,
+    });
+    expect(created.status()).toBe(201);
+    const ruleId = (await created.json()).id;
+    const storedRule = async () =>
+      (
+        (await (
+          await page.request.get(`${TC}/${testId}/alerts`)
+        ).json()) as (StoredRule & { sampleTypeId: string | null })[]
+      ).find((r) => r.id === ruleId);
+
+    try {
+      const info = await (
+        await page.request.get(`${TC}/tests/${testId}/basic-info`)
+      ).json();
+      const unlinked = await page.request.put(
+        `${TC}/tests/${testId}/basic-info`,
+        { headers, data: { ...info, sampleTypeIds: ["2"] } },
+      );
+      expect(unlinked.status(), await unlinked.text()).toBe(200);
+
+      await page.goto(`/MasterListsPage/TestCatalogEditor/${testId}/alerts`, {
+        waitUntil: "domcontentloaded",
+      });
+      const section = page.getByTestId("alerts-section");
+      const row = page.getByTestId(`alert-row-${ruleId}`);
+      await expect(row).toContainText("Sample type no longer on this test", {
+        timeout: NAV_TIMEOUT,
+      });
+
+      const turnedOff = page.waitForResponse(
+        (r) =>
+          r.url().endsWith(`/alerts/${ruleId}`) &&
+          r.request().method() === "PUT",
+      );
+      await row.getByRole("button", { name: "Turn off rule" }).click();
+      expect((await turnedOff).status(), "turning off always works").toBe(200);
+      await expect(row).toHaveCount(0, { timeout: UI_TIMEOUT });
+      expect(await storedRule()).toMatchObject({
+        enabled: false,
+        sampleTypeId: "3",
+      });
+
+      await page.locator("#alerts-show-inactive_label").click();
+      const refused = page.waitForResponse(
+        (r) =>
+          r.url().endsWith(`/alerts/${ruleId}`) &&
+          r.request().method() === "PUT",
+      );
+      await row.getByRole("button", { name: "Turn on rule" }).click();
+      expect((await refused).status()).toBe(400);
+      await expect(
+        section.getByText(/A rule that is on must watch a sample type/),
+      ).toBeVisible({ timeout: UI_TIMEOUT });
+      expect((await storedRule())?.enabled).toBe(false);
+
+      await page.getByTestId(`edit-alert-${ruleId}`).click();
+      const modal = page.getByRole("dialog");
+      const specimen = modal.locator("#alert-sample-type");
+      await expect(specimen).toContainText(
+        "Sample type no longer on this test",
+        { timeout: UI_TIMEOUT },
+      );
+      await specimen.getByRole("combobox").click();
+      await modal.getByRole("option", { name: "Any sample type" }).click();
+      const saved = page.waitForResponse(
+        (r) =>
+          r.url().endsWith(`/alerts/${ruleId}`) &&
+          r.request().method() === "PUT",
+      );
+      await modal.getByRole("button", { name: "Save" }).click();
+      expect((await saved).status()).toBe(200);
+      await expect(modal).toBeHidden({ timeout: UI_TIMEOUT });
+      await expect(row).toContainText("Whole test", { timeout: UI_TIMEOUT });
+
+      const turnedOn = page.waitForResponse(
+        (r) =>
+          r.url().endsWith(`/alerts/${ruleId}`) &&
+          r.request().method() === "PUT",
+      );
+      await row.getByRole("button", { name: "Turn on rule" }).click();
+      expect((await turnedOn).status()).toBe(200);
+      await expect(
+        row.getByRole("button", { name: "Turn off rule" }),
+      ).toBeVisible({ timeout: UI_TIMEOUT });
+      const rescoped = await storedRule();
+      expect(rescoped?.enabled).toBe(true);
+      expect(
+        rescoped?.sampleTypeId ?? null,
+        "watches every sample type",
+      ).toBeNull();
+    } finally {
+      await page.request.put(`${TC}/${testId}/alerts/${ruleId}`, {
+        headers,
+        data: { ...rule, sampleTypeId: null, enabled: false },
+      });
       await retire(page, headers, testId);
     }
   });

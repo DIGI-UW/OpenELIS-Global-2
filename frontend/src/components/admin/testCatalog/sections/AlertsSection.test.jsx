@@ -334,6 +334,52 @@ describe("AlertsSection", () => {
     expect(screen.getByTestId("alert-row-rule-2")).toBeInTheDocument();
   });
 
+  /**
+   * A rule outlives its specimen's link to the test (rules are never deleted):
+   * the list names that, rather than printing the specimen's id, and a Turn on
+   * the server refuses says what a rule that is on must watch.
+   */
+  it("names a specimen the test no longer runs on, and explains a refused Turn on", async () => {
+    getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.endsWith("/sample-types")) cb([{ id: "30", value: "Serum" }]);
+      else if (url.endsWith("/components")) cb([]);
+      else
+        cb([
+          { ...RULES[1], sampleTypeId: "44", version: "v5" },
+          { ...RULES[0], id: "rule-3", sampleTypeId: "30" },
+        ]);
+    });
+    putToOpenElisServerFullResponse.mockImplementation((url, body, cb) =>
+      cb({ status: 400, json: () => Promise.resolve({ status: 400 }) }),
+    );
+    renderSection();
+    const onRow = await screen.findByTestId("alert-row-rule-3");
+    expect(within(onRow).getByText("Serum")).toBeInTheDocument();
+    showInactive();
+    const goneRow = await screen.findByTestId("alert-row-rule-2");
+    expect(
+      within(goneRow).getByText(
+        messages["label.testCatalog.alerts.scope.sampleTypeGone"],
+      ),
+    ).toBeInTheDocument();
+    expect(within(goneRow).queryByText("44")).toBeNull();
+
+    fireEvent.click(
+      within(goneRow).getByRole("button", {
+        name: messages["label.testCatalog.alerts.turnOn"],
+      }),
+    );
+
+    expect(
+      await screen.findByText(messages["label.testCatalog.alerts.saveRefused"]),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("alert-row-rule-2")).getByRole("button", {
+        name: messages["label.testCatalog.alerts.turnOn"],
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the rule on and says so when Turn off rule is refused as stale", async () => {
     getFromOpenElisServer.mockImplementation((url, cb) =>
       cb([{ ...RULES[0], version: "v1" }]),

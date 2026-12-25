@@ -31,6 +31,7 @@ import PanelsSection from "./sections/PanelsSection";
 import ReagentsSection from "./sections/ReagentsSection";
 import LabelsSection from "./sections/LabelsSection";
 import AlertsSection from "./sections/AlertsSection";
+import { onTestSaved } from "./testSavedSignal";
 import AccreditationSection from "./sections/AccreditationSection";
 import ReflexCalcSection from "./sections/ReflexCalcSection";
 import LocalizationSection from "./sections/LocalizationSection";
@@ -93,6 +94,19 @@ const TestCatalogEditor = () => {
     return () => {
       current = false;
     };
+  }, [testId, isCreate]);
+
+  useEffect(() => {
+    if (!testId || isCreate) {
+      return undefined;
+    }
+    return onTestSaved(testId, () =>
+      getFromOpenElisServer(`/rest/test-catalog/tests/${testId}`, (res) => {
+        if (res) {
+          setEnvelope(res);
+        }
+      }),
+    );
   }, [testId, isCreate]);
 
   // Canonicalize the section into the URL so deep-links + the SideNav agree.
