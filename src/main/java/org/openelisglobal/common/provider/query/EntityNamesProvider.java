@@ -32,7 +32,6 @@ import org.openelisglobal.renametestsection.service.RenameTestSectionService;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.unitofmeasure.service.UnitOfMeasureService;
-import org.owasp.encoder.Encode;
 
 public class EntityNamesProvider extends BaseQueryProvider {
 
@@ -79,7 +78,7 @@ public class EntityNamesProvider extends BaseQueryProvider {
                 jString = "Internal error, please contact Admin and file bug report";
             }
         }
-        ajaxServlet.sendData(Encode.forXmlContent(jString), Encode.forXmlContent(jResult), request, response);
+        ajaxServlet.sendData(jString, jResult, request, response);
     }
 
     @SuppressWarnings("unchecked")
