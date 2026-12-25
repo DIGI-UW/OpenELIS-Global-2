@@ -385,6 +385,10 @@ test.describe("Distribution lists (OGC-1506 FR-B7, FR-E2)", () => {
         name: "Officer Two",
         email: `two.${r}@example.org`,
       });
+      await addMember(page, headers, listId, {
+        name: "Officer Shared Phone",
+        phone: "+256 (700) 000-101",
+      });
       const three = await addMember(page, headers, listId, {
         name: "Officer Three",
         email: `three.${r}@example.org`,
@@ -499,6 +503,10 @@ test.describe("Distribution lists (OGC-1506 FR-B7, FR-E2)", () => {
       await expect(sentRows.filter({ hasText: "Officer Three" })).toHaveCount(
         0,
       );
+      await expect(
+        sentRows.filter({ hasText: "Officer Shared Phone" }),
+        "a phone number Officer One has, punctuated differently, gets no second text",
+      ).toHaveCount(0);
     } finally {
       if (ruleId) await turnRuleOff(page, headers, testId, ruleId);
       if (listId) await deactivateList(page, headers, listId);

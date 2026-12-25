@@ -138,6 +138,11 @@ export default function DistributionListsTab() {
     load();
   };
 
+  const listRefreshed = () => {
+    setEditing(null);
+    load();
+  };
+
   const clearFilters = () => {
     setText("");
     setStatus("all");
@@ -377,6 +382,7 @@ export default function DistributionListsTab() {
           list={editing.id ? editing : null}
           onClose={() => setEditing(null)}
           onSaved={listSaved}
+          onRefresh={listRefreshed}
         />
       )}
       {confirming && (

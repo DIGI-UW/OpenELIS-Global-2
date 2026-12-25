@@ -15,7 +15,6 @@ import org.openelisglobal.distributionlist.service.DistributionListService;
 import org.openelisglobal.distributionlist.service.DistributionListSummary;
 import org.openelisglobal.distributionlist.valueholder.DistributionList;
 import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -194,8 +193,11 @@ public class DistributionListRestController extends BaseRestController {
         list.setSysUserId(ControllerUtills.getSysUserId(request));
         try {
             listService.insert(list);
-        } catch (DataIntegrityViolationException e) {
-            return nameTakenOrRethrow(e, name);
+        } catch (RuntimeException e) {
+            if (refusedByTheNameIndex(e)) {
+                return nameTaken(name);
+            }
+            throw e;
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(ListDto.of(requireSummary(list.getId())));
     }
@@ -220,9 +222,10 @@ public class DistributionListRestController extends BaseRestController {
         list.setSysUserId(ControllerUtills.getSysUserId(request));
         try {
             listService.update(list);
-        } catch (DataIntegrityViolationException e) {
-            return nameTakenOrRethrow(e, name);
         } catch (RuntimeException e) {
+            if (refusedByTheNameIndex(e)) {
+                return nameTaken(name);
+            }
             if (StaleSaveGuard.isOptimisticLockFailure(e)) {
                 return stale(requireSummary(listId).list().getLastupdated());
             }
@@ -312,15 +315,17 @@ public class DistributionListRestController extends BaseRestController {
 
     /**
      * Two saves of the same new name can both pass the lookup; the unique index
-     * then refuses the second, which is the same answer as the lookup's.
+     * then refuses the second, which is the same answer as the lookup's. The DAO
+     * hands the refusal back wrapped (a LIMSRuntimeException around Hibernate's
+     * constraint error), so the index is looked for along the whole cause chain.
      */
-    private static ResponseEntity<Object> nameTakenOrRethrow(DataIntegrityViolationException e, String name) {
+    private static boolean refusedByTheNameIndex(Throwable e) {
         for (Throwable cause = e; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
             if (cause.getMessage() != null && cause.getMessage().contains(NAME_INDEX)) {
-                return nameTaken(name);
+                return true;
             }
         }
-        throw e;
+        return false;
     }
 
     private static void validate(ListRequest body) {

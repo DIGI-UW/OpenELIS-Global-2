@@ -24,9 +24,10 @@ import {
 /**
  * Adds a list, or edits one's name, description and "May receive patient
  * identifiers". Rendered only while open, so each opening starts from the list
- * as loaded.
+ * as loaded. onSaved runs after a save; onRefresh, after a refused stale save,
+ * only reloads, because nothing was saved.
  */
-export function ListModal({ list, onClose, onSaved }) {
+export function ListModal({ list, onClose, onSaved, onRefresh }) {
   const intl = useIntl();
   const isEdit = !!list;
   const [name, setName] = useState(list ? list.name : "");
@@ -134,7 +135,7 @@ export function ListModal({ list, onClose, onSaved }) {
           })}
         </p>
         {stale && (
-          <StaleSaveNotice testId="list-stale-save" onRefresh={onSaved} />
+          <StaleSaveNotice testId="list-stale-save" onRefresh={onRefresh} />
         )}
         {failed && (
           <InlineNotification
@@ -154,9 +155,10 @@ export function ListModal({ list, onClose, onSaved }) {
 
 /**
  * Adds a member to a list, or edits one. A member needs a name and an email
- * address or a phone number.
+ * address or a phone number. onSaved runs after a save; onRefresh, after a
+ * refused stale save, only reloads, because nothing was saved.
  */
-export function MemberModal({ listId, member, onClose, onSaved }) {
+export function MemberModal({ listId, member, onClose, onSaved, onRefresh }) {
   const intl = useIntl();
   const isEdit = !!member;
   const [name, setName] = useState(member ? member.name : "");
@@ -278,7 +280,7 @@ export function MemberModal({ listId, member, onClose, onSaved }) {
           onChange={(e) => setPhone(e.target.value)}
         />
         {stale && (
-          <StaleSaveNotice testId="member-stale-save" onRefresh={onSaved} />
+          <StaleSaveNotice testId="member-stale-save" onRefresh={onRefresh} />
         )}
         {failed && (
           <InlineNotification

@@ -316,6 +316,74 @@ describe("DistributionListsTab", () => {
     expect(addNotification).not.toHaveBeenCalled();
   });
 
+  it("reloads the lists after a refused stale list edit without saying it was saved", async () => {
+    answers.push(respond(409, { conflict: "stale" }));
+    wrap();
+    await screen.findByTestId("list-row-L1");
+    expand("Duty officers");
+    const panel = await screen.findByTestId("list-members-L1");
+    fireEvent.click(
+      within(panel).getByRole("button", {
+        name: messages["admin.notifications.lists.edit"],
+      }),
+    );
+    fireEvent.change(screen.getByLabelText(messages["common.description"]), {
+      target: { value: "My stale edit" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: messages["label.button.save"] }),
+    );
+    const notice = await screen.findByTestId("list-stale-save");
+    const listLoads = () =>
+      calls.filter((c) => c === "GET /rest/notification/distribution-lists")
+        .length;
+    const loadsBefore = listLoads();
+
+    fireEvent.click(
+      within(notice).getByRole("button", {
+        name: messages["label.results.refresh"],
+      }),
+    );
+
+    await waitFor(() => expect(listLoads()).toBe(loadsBefore + 1));
+    expect(screen.queryByTestId("list-stale-save")).toBeNull();
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
+  it("reloads the members after a refused stale member edit without saying it was saved", async () => {
+    answers.push(respond(409, { conflict: "stale" }));
+    wrap();
+    await screen.findByTestId("list-row-L1");
+    expand("Duty officers");
+    const panel = await screen.findByTestId("list-members-L1");
+    const row = await within(panel).findByTestId("member-row-M2");
+    fireEvent.click(
+      within(row).getByRole("button", { name: messages["common.edit"] }),
+    );
+    fireEvent.change(
+      screen.getByLabelText(messages["admin.notifications.lists.member.phone"]),
+      { target: { value: "+256700999888" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: messages["label.button.save"] }),
+    );
+    const notice = await screen.findByTestId("member-stale-save");
+    const memberLoads = () =>
+      calls.filter((c) => c === "GET /rest/notification/distribution-lists/L1")
+        .length;
+    const loadsBefore = memberLoads();
+
+    fireEvent.click(
+      within(notice).getByRole("button", {
+        name: messages["label.results.refresh"],
+      }),
+    );
+
+    await waitFor(() => expect(memberLoads()).toBe(loadsBefore + 1));
+    expect(screen.queryByTestId("member-stale-save")).toBeNull();
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
   it("asks before deactivating a list that rules use, naming how many", async () => {
     wrap();
     await screen.findByTestId("list-row-L1");

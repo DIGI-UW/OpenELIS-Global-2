@@ -134,7 +134,8 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     /**
      * OGC-1506 FR-B7: a rule's distribution lists receive its alert on each channel
      * it ticks, but only their active members of the lists that are active, and an
-     * address the rule already reaches gets one copy.
+     * address the rule already reaches gets one copy: an email in any case, a phone
+     * number however it is spaced or punctuated.
      */
     @Test
     public void finalValidation_alertsTheActiveMembersOfTheRulesActiveLists_oncePerAddress() {
@@ -142,6 +143,7 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         member(officials, "Officer One", "one@example.org", "+256 700 000001", true);
         member(officials, "Officer Gone", "gone@example.org", "+256700000002", false);
         member(officials, "Officer Typed", "OFFICER@example.org", null, true);
+        member(officials, "Officer Same Phone", null, "+256 (700) 000-001", true);
         DistributionList retired = list(LIST_PREFIX + " retired", false);
         member(retired, "Retired List Member", "retired@example.org", "+256700000003", true);
         TestAlertRule rule = alertRuleService.getByTestId("1").stream().filter(r -> RULE.equals(r.getName()))

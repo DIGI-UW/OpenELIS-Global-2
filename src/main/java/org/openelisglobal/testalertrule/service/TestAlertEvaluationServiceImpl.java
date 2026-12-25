@@ -386,18 +386,19 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      * Sends the rule's message on each channel it ticks: to its typed address, to
      * the active members of its active distribution lists, and to the patient. An
      * address reached through more than one of the rule's recipients gets one
-     * message per channel.
+     * message per channel: the typed address first, then the members in name order,
+     * so the first of them with the address is the one the log names.
      */
     private void dispatchExternal(TestAlertRule rule, String subject, String message, Result result) {
         List<DistributionListMember> listMembers = listMembers(rule);
         if (Boolean.TRUE.equals(rule.getNotifySms())) {
             Set<String> phones = new HashSet<>();
-            if (notBlank(rule.getNotifyCustomPhone()) && phones.add(addressKey(rule.getNotifyCustomPhone()))) {
+            if (notBlank(rule.getNotifyCustomPhone()) && phones.add(phoneKey(rule.getNotifyCustomPhone()))) {
                 sendSms(rule, result, rule.getNotifyCustomPhone(), subject, message,
                         NotificationRecipientType.TYPED_ADDRESS);
             }
             for (DistributionListMember member : listMembers) {
-                if (notBlank(member.getPhone()) && phones.add(addressKey(member.getPhone()))) {
+                if (notBlank(member.getPhone()) && phones.add(phoneKey(member.getPhone()))) {
                     SMSNotification sms = new SMSNotification();
                     sms.setReceiverPhoneNumber(member.getPhone());
                     sms.setPayload(new AlertNotificationPayload(subject, message));
@@ -492,6 +493,16 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
     /** Addresses compared without case or spaces, so one inbox gets one copy. */
     private static String addressKey(String address) {
         return address.replaceAll("\\s", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * Phone numbers compared by their digits, since a number may be saved with
+     * spaces, dashes or brackets, so one phone gets one text. A value with no
+     * digits falls back to the address comparison.
+     */
+    private static String phoneKey(String phone) {
+        String digits = phone.replaceAll("\\D", "");
+        return digits.isEmpty() ? addressKey(phone) : digits;
     }
 
     private String patientContact(Result result, boolean phone) {

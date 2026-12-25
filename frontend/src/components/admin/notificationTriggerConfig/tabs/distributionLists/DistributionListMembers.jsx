@@ -70,6 +70,12 @@ export default function DistributionListMembers({
     onListChanged();
   };
 
+  const refreshed = () => {
+    setEditing(null);
+    load();
+    onListChanged();
+  };
+
   const toggleMember = (member) => {
     sendJson(
       "PUT",
@@ -233,6 +239,7 @@ export default function DistributionListMembers({
           member={editing.id ? editing : null}
           onClose={() => setEditing(null)}
           onSaved={saved}
+          onRefresh={refreshed}
         />
       )}
     </div>
