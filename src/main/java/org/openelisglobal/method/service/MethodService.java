@@ -35,6 +35,13 @@ public interface MethodService extends BaseObjectService<Method, String> {
      */
     String normalizeNewCode(String code);
 
+    /**
+     * Whether a method other than methodId (null for a new one) already has or
+     * shows the English name, or shows the French one. Names are compared trimmed
+     * and case-insensitively; a null name is not checked.
+     */
+    boolean isNameTaken(String methodId, String nameEnglish, String nameFrench);
+
     /** How many tests, ranges, results and cultures refer to a method. */
     int countUsage(String methodId);
 
@@ -50,7 +57,7 @@ public interface MethodService extends BaseObjectService<Method, String> {
     /**
      * Deletes a USER method's row. {@link #delete} only turns a method off. Throws
      * MethodReadOnlyException for the MANUAL method and MethodInUseException when
-     * anything refers to it.
+     * anything refers to it. The names saved with the method are deleted too.
      */
     void deleteUserMethod(String methodId, String sysUserId);
 }

@@ -113,6 +113,52 @@ public class MethodCatalogRestControllerTest extends BaseWebContextSensitiveTest
         send(delete(CATALOG + "/" + id), "").andExpect(status().isNoContent());
     }
 
+    /**
+     * A rename changes only the shown name, so a new method is checked against it.
+     */
+    @Test
+    public void aNewMethodCannotTakeANameAnotherMethodShows() throws Exception {
+        send(post(CATALOG), "{\"nameEnglish\":\"Lamp assay\",\"code\":\"LAMP-1\"}").andExpect(status().isCreated());
+        send(patch(CATALOG + "/" + idOf("LAMP-1")), "{\"nameEnglish\":\"Growth\",\"nameFrench\":\"Croissance\"}")
+                .andExpect(status().isOk());
+
+        send(post(CATALOG), "{\"nameEnglish\":\"growth\",\"code\":\"NEW-1\"}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.field").value("name"));
+        send(post(CATALOG), "{\"nameEnglish\":\"New\",\"nameFrench\":\"Croissance\",\"code\":\"NEW-1\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.field").value("name"));
+        send(post("/rest/MethodCreate"),
+                "{\"methodEnglishName\":\"Growth\",\"methodFrenchName\":\"Pousse\",\"methodCode\":\"NEW-1\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("duplicate"));
+        assertEquals("nothing was saved", Integer.valueOf(0), jdbcTemplate
+                .queryForObject("SELECT count(*) FROM clinlims.method WHERE code = 'NEW-1'", Integer.class));
+    }
+
+    @Test
+    public void deletingAMethodDeletesItsNames() throws Exception {
+        send(post(CATALOG), "{\"nameEnglish\":\"Lamp assay\",\"code\":\"LAMP-1\"}").andExpect(status().isCreated());
+        Integer namesId = jdbcTemplate.queryForObject(
+                "SELECT name_localization_id FROM clinlims.method WHERE code = 'LAMP-1'", Integer.class);
+
+        send(delete(CATALOG + "/" + idOf("LAMP-1")), "").andExpect(status().isNoContent());
+
+        assertEquals(Integer.valueOf(0), jdbcTemplate
+                .queryForObject("SELECT count(*) FROM clinlims.localization WHERE id = ?", Integer.class, namesId));
+        assertEquals(Integer.valueOf(0), jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM clinlims.localization_value WHERE localization_id = ?", Integer.class, namesId));
+    }
+
+    /** Deleting a name row deletes the test that uses it, so a shared one stays. */
+    @Test
+    public void deletingASeededMethodKeepsItsNameRow() throws Exception {
+        jdbcTemplate.update("INSERT INTO clinlims.method (id, name, description, code, name_localization_id,"
+                + " is_active, lastupdated) VALUES (400, 'Seeded', 'Seeded', 'SEEDED', 2, 'Y', now())");
+
+        send(delete(CATALOG + "/400"), "").andExpect(status().isNoContent());
+
+        assertEquals(Integer.valueOf(1),
+                jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.localization WHERE id = 2", Integer.class));
+    }
+
     @Test
     public void theAddMethodFormNeedsAValidUnusedCode() throws Exception {
         String form = "{\"methodEnglishName\":\"%s\",\"methodFrenchName\":\"%s\"%s}";

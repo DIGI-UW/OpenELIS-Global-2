@@ -130,12 +130,8 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
     private void rename(Method method, String nameEnglish, String nameFrench, String sysUserId) {
         String english = nameEnglish == null ? null : requireName(nameEnglish);
         String french = nameFrench == null || nameFrench.isBlank() ? null : nameFrench.trim();
-        for (Method other : methodService.getAll()) {
-            if (!other.getId().equals(method.getId())
-                    && (sameName(other.getMethodName(), english) || sameName(shownName(other, Locale.ENGLISH), english)
-                            || sameName(shownName(other, Locale.FRENCH), french))) {
-                throw new LIMSDuplicateRecordException("A method with this name already exists");
-            }
+        if (methodService.isNameTaken(method.getId(), english, french)) {
+            throw new LIMSDuplicateRecordException("A method with this name already exists");
         }
         Localization names = method.getLocalization();
         if (names == null) {
@@ -149,13 +145,5 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
         }
         names.setSysUserId(sysUserId);
         localizationService.update(names);
-    }
-
-    private static String shownName(Method method, Locale locale) {
-        return method.getLocalization() == null ? null : method.getLocalization().getLocalizedValue(locale);
-    }
-
-    private static boolean sameName(String existing, String candidate) {
-        return existing != null && candidate != null && existing.trim().equalsIgnoreCase(candidate);
     }
 }

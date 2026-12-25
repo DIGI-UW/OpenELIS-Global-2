@@ -7,6 +7,8 @@ import java.util.Map;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
+import org.openelisglobal.localization.service.LocalizationService;
+import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.method.dao.MethodDAO;
 import org.openelisglobal.method.valueholder.Method;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, String> implements MethodService {
     @Autowired
     protected MethodDAO baseObjectDAO;
+
+    @Autowired
+    private LocalizationService localizationService;
 
     private Map<String, String> methodUnitIdToNameMap;
 
@@ -53,9 +58,12 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
     }
 
     @Override
+    @Transactional
     public String insert(Method method) {
         method.setCode(normalizeNewCode(method.getCode()));
-        if (getBaseObjectDAO().duplicateMethodExists(method)) {
+        // A renamed method keeps its old method.name, so the shown names count too.
+        if (getBaseObjectDAO().duplicateMethodExists(method)
+                || isNameTaken(null, method.getMethodName(), shownName(method, Locale.FRENCH))) {
             throw new LIMSDuplicateRecordException("Duplicate record exists for " + method.getMethodName());
         }
         return super.insert(method);
@@ -127,6 +135,23 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
 
     @Override
     @Transactional(readOnly = true)
+    public boolean isNameTaken(String methodId, String nameEnglish, String nameFrench) {
+        return getAll().stream().filter(other -> !other.getId().equals(methodId))
+                .anyMatch(other -> sameName(other.getMethodName(), nameEnglish)
+                        || sameName(shownName(other, Locale.ENGLISH), nameEnglish)
+                        || sameName(shownName(other, Locale.FRENCH), nameFrench));
+    }
+
+    private static String shownName(Method method, Locale locale) {
+        return method.getLocalization() == null ? null : method.getLocalization().getLocalizedValue(locale);
+    }
+
+    private static boolean sameName(String existing, String candidate) {
+        return existing != null && candidate != null && existing.trim().equalsIgnoreCase(candidate.trim());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Method getManualMethod() {
         return getBaseObjectDAO().getManualMethod();
     }
@@ -170,6 +195,13 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
         return updateAgainst(method, stored);
     }
 
+    /**
+     * The description of a name saved for one method. The seeded methods' names
+     * have another one: they were looked up by text, so a test may share them, and
+     * deleting a test's name deletes the test.
+     */
+    private static final String OWN_NAME = "method name";
+
     @Override
     @Transactional
     public void deleteUserMethod(String methodId, String sysUserId) {
@@ -181,5 +213,10 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
         getBaseObjectDAO().deleteRemovedTestLinks(methodId);
         method.setSysUserId(sysUserId);
         super.delete(method);
+        Localization names = method.getLocalization();
+        if (names != null && OWN_NAME.equals(names.getDescription())) {
+            names.setSysUserId(sysUserId);
+            localizationService.delete(names);
+        }
     }
 }
