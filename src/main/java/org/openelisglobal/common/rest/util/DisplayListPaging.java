@@ -59,22 +59,15 @@ public class DisplayListPaging {
         public void createPages(List<IdValuePair> displayList, List<List<IdValuePair>> pagedResults) {
             List<IdValuePair> page = new ArrayList<>();
 
-            Boolean createNewPage = false;
-            int resultCount = 0;
+            int pageSize = SpringContext.getBean(PagingProperties.class).getDisplayListPageSize();
 
             for (IdValuePair item : displayList) {
-                if (createNewPage) {
-                    resultCount = 0;
-                    createNewPage = false;
+                if (!page.isEmpty() && page.size() >= pageSize) {
                     pagedResults.add(page);
                     page = new ArrayList<>();
                 }
-                if (resultCount >= SpringContext.getBean(PagingProperties.class).getDisplayListPageSize()) {
-                    createNewPage = true;
-                }
 
                 page.add(item);
-                resultCount++;
             }
 
             if (!page.isEmpty() || pagedResults.isEmpty()) {
