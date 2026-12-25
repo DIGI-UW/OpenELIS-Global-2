@@ -205,6 +205,26 @@ public class ComplianceStandardRestControllerIntegrationTest extends BaseWebCont
     }
 
     @Test
+    public void testDeleteStandard_usedByAnOrder_shouldReturn409AndKeepTheStandard() throws Exception {
+        executeDataSetWithStateManagement("testdata/compliance-standard-in-use.xml");
+
+        mockMvc.perform(delete("/rest/compliance/standards/{id}", "9801").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error", org.hamcrest.CoreMatchers.containsString("Archive it instead")));
+
+        mockMvc.perform(get("/rest/compliance/standards/{id}", "9801").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    public void testArchiveStandard_usedByAnOrder_stillWorks() throws Exception {
+        executeDataSetWithStateManagement("testdata/compliance-standard-in-use.xml");
+
+        mockMvc.perform(post("/rest/compliance/standards/{id}/archive", "9801").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status", is("ARCHIVED")));
+    }
+
+    @Test
     public void testCreateStandard_withInvalidData_shouldReturn400() throws Exception {
         ComplianceStandard invalidStandard = new ComplianceStandard();
 

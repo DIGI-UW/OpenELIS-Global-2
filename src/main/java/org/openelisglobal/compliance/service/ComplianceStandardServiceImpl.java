@@ -16,6 +16,7 @@ import org.openelisglobal.compliance.valueholder.ComplianceStandard.ComplianceSt
 import org.openelisglobal.compliance.valueholder.ComplianceThreshold;
 import org.openelisglobal.compliance.valueholder.ComplianceThresholdValueMap;
 import org.openelisglobal.compliance.valueholder.ParameterGroup;
+import org.openelisglobal.sample.dao.SampleComplianceStandardDAO;
 import org.openelisglobal.test.service.TestServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -41,6 +42,10 @@ public class ComplianceStandardServiceImpl extends AuditableBaseObjectServiceImp
     // we don't introduce a service-layer cycle.
     @Autowired
     private ComplianceThresholdDAO complianceThresholdDAO;
+
+    // Orders keep a foreign key to the standards they were registered against.
+    @Autowired
+    private SampleComplianceStandardDAO sampleComplianceStandardDAO;
 
     // FR-7-004 deep copy walks parameter groups + thresholds for the source
     // standard via these DAOs. Service-level call would re-introduce the
@@ -352,8 +357,8 @@ public class ComplianceStandardServiceImpl extends AuditableBaseObjectServiceImp
     }
 
     /**
-     * BR-002: a standard can only be deleted if no thresholds reference it.
-     * Previously we blocked on "has parameter groups", which over-blocked (a
+     * BR-002: a standard can only be deleted if no thresholds or orders reference
+     * it. Previously we blocked on "has parameter groups", which over-blocked (a
      * standard with empty groups but no thresholds was un-deletable). Switch to
      * checking the actual referencing rows.
      */
@@ -366,6 +371,9 @@ public class ComplianceStandardServiceImpl extends AuditableBaseObjectServiceImp
             }
             if (standard.getId() != null && complianceThresholdDAO.standardHasThresholds(standard.getId())) {
                 throw new LIMSRuntimeException(ComplianceMessages.standardCannotDeleteWithThresholds());
+            }
+            if (standard.getId() != null && sampleComplianceStandardDAO.existsForStandard(standard.getId())) {
+                throw new ComplianceStandardInUseException(ComplianceMessages.standardCannotDeleteInUse());
             }
         }
         super.delete(standard);
