@@ -21,7 +21,6 @@ import java.util.regex.Pattern;
 import org.openelisglobal.common.servlet.validation.AjaxServlet;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.internationalization.MessageUtil;
-import org.owasp.encoder.Encode;
 
 /**
  * The QuickEntryAccessionNumberValidationProvider class is used to validate,
@@ -60,7 +59,7 @@ public class NonConformityRecordNumberValidationProvider extends BaseValidationP
         }
 
         response.setCharacterEncoding("UTF-8");
-        ajaxServlet.sendData(Encode.forXmlContent(field), returnData, request, response);
+        ajaxServlet.sendData(field, returnData, request, response);
     }
 
     public static String getDocumentNumberFormat() {
