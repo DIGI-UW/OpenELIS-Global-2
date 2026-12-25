@@ -9,6 +9,7 @@ import {
   Checkbox,
   Toggle,
   InlineNotification,
+  FilterableMultiSelect,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
 import {
@@ -47,7 +48,19 @@ const blankRule = () => ({
   notifyRoleId: "",
   acknowledgmentRequired: false,
   enabled: true,
+  distributionListIds: [],
 });
+
+/**
+ * Carbon's Modal closes on any Escape, caught on the document before an open
+ * menu inside the modal sees the key, so Escape pressed to close the list or
+ * role menu threw the whole rule form away. An Escape from an open menu does
+ * not close the modal; the menu closes on Tab or a click elsewhere.
+ */
+const isEscapeFromOpenMenu = (event) =>
+  event?.type === "keydown" &&
+  event.target instanceof Element &&
+  !!event.target.closest('[role="combobox"][aria-expanded="true"]');
 
 /**
  * OGC-949 / OGC-994..997 (epic OGC-763) — Add/Edit Alert Rule modal.
@@ -72,6 +85,8 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
   const [components, setComponents] = useState([]);
   const [sampleTypes, setSampleTypes] = useState([]);
   const [sampleTypesLoaded, setSampleTypesLoaded] = useState(false);
+  const [distributionLists, setDistributionLists] = useState([]);
+  const [distributionListsLoaded, setDistributionListsLoaded] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -80,6 +95,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
     setError(null);
     setStale(false);
     setSampleTypesLoaded(false);
+    setDistributionListsLoaded(false);
     setForm(rule && rule.id ? { ...blankRule(), ...rule } : blankRule());
     getFromOpenElisServer(`/rest/test-catalog/${testId}/alerts/roles`, (data) =>
       setRoles(Array.isArray(data) ? data : []),
@@ -87,6 +103,13 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
     getFromOpenElisServer(
       `/rest/test-catalog/${testId}/alerts/components`,
       (data) => setComponents(Array.isArray(data) ? data : []),
+    );
+    getFromOpenElisServer(
+      `/rest/test-catalog/${testId}/alerts/distribution-lists`,
+      (data) => {
+        setDistributionLists(Array.isArray(data) ? data : []);
+        setDistributionListsLoaded(Array.isArray(data));
+      },
     );
     getFromOpenElisServer(
       `/rest/test-catalog/${testId}/alerts/sample-types`,
@@ -122,6 +145,22 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       : []),
   ];
   const multiSpecimen = sampleTypes.length > 1 || !!goneSpecimenId;
+
+  // A list the rule already alerts stays offered after it was deactivated, so
+  // the rule can be saved without silently dropping it; new picks are active.
+  const storedListIds = (isEdit && rule.distributionListIds) || [];
+  const listItems = distributionLists
+    .filter((list) => list.active || storedListIds.includes(list.id))
+    .map((list) => ({
+      id: list.id,
+      text: list.active
+        ? list.name
+        : intl.formatMessage(
+            { id: "label.testCatalog.alerts.recipient.lists.inactive" },
+            { name: list.name },
+          ),
+    }));
+  const selectedListIds = form.distributionListIds || [];
 
   const set = (field, value) =>
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -178,6 +217,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       notifyRoleId: form.notifyRoleId,
       acknowledgmentRequired: form.acknowledgmentRequired,
       enabled: form.enabled,
+      distributionListIds: form.distributionListIds || [],
       ...(isEdit ? { version: form.version } : {}),
     });
     if (isEdit) {
@@ -205,7 +245,9 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
   return (
     <Modal
       open={open}
-      onRequestClose={onClose}
+      onRequestClose={(event) => {
+        if (!isEscapeFromOpenMenu(event)) onClose();
+      }}
       onRequestSubmit={handleSubmit}
       modalHeading={intl.formatMessage({
         id: isEdit
@@ -358,6 +400,40 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
               id: "label.testCatalog.alerts.field.recipients",
             })}
           </legend>
+          {!distributionListsLoaded ? null : listItems.length > 0 ? (
+            <FilterableMultiSelect
+              id="recipient-lists"
+              titleText={intl.formatMessage({
+                id: "label.testCatalog.alerts.recipient.lists",
+              })}
+              placeholder={intl.formatMessage({
+                id: "label.testCatalog.alerts.recipient.lists.search",
+              })}
+              helperText={intl.formatMessage({
+                id: "label.testCatalog.alerts.recipient.lists.helper",
+              })}
+              items={listItems}
+              itemToString={(item) => (item ? item.text : "")}
+              selectedItems={listItems.filter((item) =>
+                selectedListIds.includes(item.id),
+              )}
+              onChange={({ selectedItems }) =>
+                set(
+                  "distributionListIds",
+                  selectedItems.map((item) => item.id),
+                )
+              }
+            />
+          ) : (
+            <p
+              className="cds--form__helper-text"
+              data-testid="recipient-lists-none"
+            >
+              {intl.formatMessage({
+                id: "label.testCatalog.alerts.recipient.lists.none",
+              })}
+            </p>
+          )}
           <Checkbox
             id="recipient-physician"
             labelText={intl.formatMessage({

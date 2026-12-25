@@ -66,6 +66,8 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
      */
     private static final long GROUPING_ROLE = 95433L;
 
+    private static final String LIST_PREFIX = "AlertRuleIT list ";
+
     @Autowired
     private TestAlertRuleService alertRuleService;
 
@@ -82,6 +84,9 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
     private org.openelisglobal.typeofsample.service.TypeOfSampleService typeOfSampleService;
 
     @Autowired
+    private org.openelisglobal.distributionlist.service.DistributionListService distributionListService;
+
+    @Autowired
     private javax.sql.DataSource dataSource;
 
     private TestAlertRuleRestController controller;
@@ -95,7 +100,7 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         super.setUp();
         jdbc = new JdbcTemplate(dataSource);
         controller = new TestAlertRuleRestController(alertRuleService, testService, roleService,
-                testResultComponentService, typeOfSampleService);
+                testResultComponentService, typeOfSampleService, distributionListService);
         cleanup();
         jdbc.update(
                 "INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated)"
@@ -113,7 +118,10 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
     }
 
     private void cleanup() {
+        jdbc.update("DELETE FROM clinlims.test_alert_rule_distribution_list WHERE rule_id IN"
+                + " (SELECT id FROM clinlims.test_alert_rule WHERE test_id = ?)", TEST_ID);
         jdbc.update("DELETE FROM clinlims.test_alert_rule WHERE test_id = ?", TEST_ID);
+        jdbc.update("DELETE FROM clinlims.distribution_list WHERE name LIKE ?", LIST_PREFIX + "%");
         jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id = ?", TEST_ID);
         jdbc.update("DELETE FROM clinlims.test WHERE id = ?", TEST_ID);
         jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", OTHER_SPECIMENS[0], OTHER_SPECIMENS[1]);
@@ -585,5 +593,130 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         mockMvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(rescoped.toString()).session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true))
                 .andExpect(jsonPath("$.sampleTypeId").doesNotExist());
+    }
+
+    private String insertList(String name, boolean active) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update(
+                "INSERT INTO clinlims.distribution_list (id, name, may_receive_identifiers, is_active, last_updated)"
+                        + " VALUES (?, ?, false, ?, NOW())",
+                id, LIST_PREFIX + name, active);
+        return id;
+    }
+
+    private ObjectNode ruleWithLists(String name, String... listIds) {
+        ObjectNode rule = json.createObjectNode();
+        rule.put("name", name);
+        rule.put("triggerType", "ALL");
+        rule.put("notifyEmail", true);
+        com.fasterxml.jackson.databind.node.ArrayNode ids = rule.putArray("distributionListIds");
+        for (String id : listIds) {
+            ids.add(id);
+        }
+        return rule;
+    }
+
+    private List<String> storedLists(String ruleId) {
+        return jdbc.queryForList("SELECT list_id FROM clinlims.test_alert_rule_distribution_list WHERE rule_id = ?"
+                + " ORDER BY list_id", String.class, ruleId);
+    }
+
+    /**
+     * OGC-1506 FR-E2: a rule alerts the distribution lists it names; GET returns
+     * them, an update without them keeps them and an empty set removes them.
+     */
+    @Test
+    public void http_aRuleAlertsTheListsItNames_andAnUpdateWithoutListsKeepsThem() throws Exception {
+        String officials = insertList("Officials", true);
+        String clinicians = insertList("Clinicians", true);
+        MvcResult created = mockMvc
+                .perform(post(alertsPath()).contentType(MediaType.APPLICATION_JSON)
+                        .content(ruleWithLists("Lists", officials, clinicians).toString()).session(session))
+                .andExpect(status().isCreated()).andReturn();
+        JsonNode rule = json.readTree(created.getResponse().getContentAsString());
+        String id = rule.get("id").asText();
+        List<String> both = new java.util.ArrayList<>(List.of(officials, clinicians));
+        java.util.Collections.sort(both);
+        assertEquals(both, storedLists(id));
+        mockMvc.perform(get(alertsPath()).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].distributionListIds.length()").value(2))
+                .andExpect(jsonPath("$[0].distributionListIds[0]").value(both.get(0)));
+
+        ObjectNode withoutLists = ruleWithLists("Lists renamed");
+        withoutLists.remove("distributionListIds");
+        withoutLists.put("version", rule.get("version").asText());
+        MvcResult renamed = mockMvc.perform(put(alertsPath() + "/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content(withoutLists.toString()).session(session)).andExpect(status().isOk()).andReturn();
+        assertEquals(both, storedLists(id));
+
+        ObjectNode onlyOfficials = ruleWithLists("Lists renamed", officials);
+        onlyOfficials.put("version", json.readTree(renamed.getResponse().getContentAsString()).get("version").asText());
+        MvcResult narrowed = mockMvc.perform(put(alertsPath() + "/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content(onlyOfficials.toString()).session(session)).andExpect(status().isOk()).andReturn();
+        assertEquals(List.of(officials), storedLists(id));
+
+        ObjectNode none = ruleWithLists("Lists renamed");
+        none.put("version", json.readTree(narrowed.getResponse().getContentAsString()).get("version").asText());
+        mockMvc.perform(put(alertsPath() + "/" + id).contentType(MediaType.APPLICATION_JSON).content(none.toString())
+                .session(session)).andExpect(status().isOk());
+        assertEquals(List.of(), storedLists(id));
+    }
+
+    /**
+     * A rule names only lists that exist and are active; a list it already alerts
+     * stays after the list is deactivated, so the rule can still be edited.
+     */
+    @Test
+    public void http_aRuleNamesOnlyActiveLists_butKeepsAListDeactivatedLater() throws Exception {
+        String officials = insertList("Officials", true);
+        String retired = insertList("Retired", false);
+
+        mockMvc.perform(post(alertsPath()).contentType(MediaType.APPLICATION_JSON)
+                .content(ruleWithLists("Unknown", UUID.randomUUID().toString()).toString()).session(session))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post(alertsPath()).contentType(MediaType.APPLICATION_JSON)
+                .content(ruleWithLists("Inactive", retired).toString()).session(session))
+                .andExpect(status().isBadRequest());
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject(
+                "SELECT COUNT(*) FROM clinlims.test_alert_rule WHERE test_id = ?", Integer.class, TEST_ID));
+
+        MvcResult created = mockMvc
+                .perform(post(alertsPath()).contentType(MediaType.APPLICATION_JSON)
+                        .content(ruleWithLists("Kept", officials).toString()).session(session))
+                .andExpect(status().isCreated()).andReturn();
+        JsonNode rule = json.readTree(created.getResponse().getContentAsString());
+        jdbc.update("UPDATE clinlims.distribution_list SET is_active = false WHERE id = ?", officials);
+
+        ObjectNode keep = ruleWithLists("Kept, renamed", officials);
+        keep.put("version", rule.get("version").asText());
+        MvcResult kept = mockMvc.perform(put(alertsPath() + "/" + rule.get("id").asText())
+                .contentType(MediaType.APPLICATION_JSON).content(keep.toString()).session(session))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(List.of(officials), storedLists(rule.get("id").asText()));
+
+        ObjectNode add = ruleWithLists("Kept, renamed", officials, retired);
+        add.put("version", json.readTree(kept.getResponse().getContentAsString()).get("version").asText());
+        mockMvc.perform(put(alertsPath() + "/" + rule.get("id").asText()).contentType(MediaType.APPLICATION_JSON)
+                .content(add.toString()).session(session)).andExpect(status().isBadRequest());
+        assertEquals(List.of(officials), storedLists(rule.get("id").asText()));
+    }
+
+    /**
+     * The rule editor offers every list with its state, so it can name an inactive
+     * list a rule still has.
+     */
+    @Test
+    public void http_theEditorReadsEveryListWithItsState() throws Exception {
+        String officials = insertList("Officials", true);
+        String retired = insertList("Retired", false);
+
+        MvcResult result = mockMvc.perform(get(alertsPath() + "/distribution-lists").session(session))
+                .andExpect(status().isOk()).andReturn();
+
+        JsonNode lists = json.readTree(result.getResponse().getContentAsString());
+        java.util.Map<String, Boolean> states = new java.util.HashMap<>();
+        lists.forEach(list -> states.put(list.get("id").asText(), list.get("active").asBoolean()));
+        assertEquals(Boolean.TRUE, states.get(officials));
+        assertEquals(Boolean.FALSE, states.get(retired));
     }
 }
