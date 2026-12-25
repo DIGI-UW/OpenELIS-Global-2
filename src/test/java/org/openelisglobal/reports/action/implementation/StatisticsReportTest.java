@@ -1,13 +1,19 @@
 package org.openelisglobal.reports.action.implementation;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.reports.action.implementation.reportBeans.StatisticsReportData;
 import org.openelisglobal.reports.form.ReportForm;
+import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.test.service.TestSectionService;
+import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.testsupport.PdfText;
 
 public class StatisticsReportTest extends BaseWebContextSensitiveTest {
@@ -75,6 +81,27 @@ public class StatisticsReportTest extends BaseWebContextSensitiveTest {
         assertLine(lines, "01/01/2026 - 31/12/2026 Site ID: DEV01");
         assertLine(lines, "Test Section:");
         assertLine(lines, "Priority:");
+    }
+
+    @Test
+    public void choosingNoLabUnitCountsEverySection() {
+        List<String> everySection = SpringContext.getBean(TestSectionService.class).getAllTestSections().stream()
+                .map(TestSection::getId).collect(Collectors.toList());
+        assertFalse("the test database has lab sections", everySection.isEmpty());
+
+        ReportForm noneSent = new ReportForm();
+        assertEquals(everySection, StatisticsReport.testSectionIdsToCount(noneSent));
+
+        ReportForm noneTicked = new ReportForm();
+        noneTicked.setLabSections(List.of());
+        assertEquals(everySection, StatisticsReport.testSectionIdsToCount(noneTicked));
+    }
+
+    @Test
+    public void choosingLabUnitsCountsOnlyThoseSections() {
+        ReportForm form = new ReportForm();
+        form.setLabSections(List.of("36", "56"));
+        assertEquals(List.of("36", "56"), StatisticsReport.testSectionIdsToCount(form));
     }
 
     private void assertLine(List<String> lines, String expected) {
