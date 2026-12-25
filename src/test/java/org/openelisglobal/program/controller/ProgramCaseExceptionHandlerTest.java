@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -67,7 +68,7 @@ public class ProgramCaseExceptionHandlerTest extends SecuritySliceMockMvcTest {
                 .when(pathologySampleService).updateWithFormValues(eq(5), isA(PathologySampleForm.class));
 
         MvcResult result = mockMvc
-                .perform(post("/rest/pathology/caseView/5").with(user("u").roles("ADMIN"))
+                .perform(post("/rest/pathology/caseView/5").with(user("u").roles("ADMIN")).with(csrf())
                         .requestAttr(IActionConstants.USER_SESSION_DATA, signedIn())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"assignedTechnicianId\":\"99\"}"))
                 .andReturn();
@@ -83,8 +84,8 @@ public class ProgramCaseExceptionHandlerTest extends SecuritySliceMockMvcTest {
                 isA(PathologySampleForm.class));
 
         MvcResult result = mockMvc.perform(post("/rest/pathology/caseView/6").with(user("u").roles("ADMIN"))
-                .requestAttr(IActionConstants.USER_SESSION_DATA, signedIn()).contentType(MediaType.APPLICATION_JSON)
-                .content("{}")).andReturn();
+                .with(csrf()).requestAttr(IActionConstants.USER_SESSION_DATA, signedIn())
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andReturn();
 
         assertEquals(500, result.getResponse().getStatus());
     }
@@ -95,8 +96,7 @@ public class ProgramCaseExceptionHandlerTest extends SecuritySliceMockMvcTest {
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
