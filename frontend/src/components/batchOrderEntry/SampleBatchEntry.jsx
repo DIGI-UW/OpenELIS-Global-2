@@ -124,10 +124,10 @@ const SampleBatchEntry = (props) => {
   useEffect(() => {
     getFromOpenElisServer(
       "/rest/departments-for-site?refferingSiteId=" +
-        (orderFormValues.sampleOrderItems.referringSiteId || ""),
+        (orderFormValues?.sampleOrderItems?.referringSiteId || ""),
       loadDepartments,
     );
-  }, [orderFormValues.referringSiteId]);
+  }, [orderFormValues?.sampleOrderItems?.referringSiteId]);
 
   const getSampleEntryPreform = (response) => {
     if (componentMounted.current) {

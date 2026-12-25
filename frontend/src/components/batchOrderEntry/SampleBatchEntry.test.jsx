@@ -334,3 +334,74 @@ describe("SampleBatchEntry notifications", () => {
     expect(screen.getAllByText("Order saved once")).toHaveLength(1);
   });
 });
+
+describe("SampleBatchEntry referring site departments effect", () => {
+  const buildOrderFormValues = (referringSiteId) => ({
+    ...baseOrderFormValues,
+    sampleOrderItems: {
+      ...baseOrderFormValues.sampleOrderItems,
+      referringSiteId,
+    },
+  });
+
+  const renderWithSite = (referringSiteId) => (
+    <BrowserRouter>
+      <IntlProvider locale="en" messages={messages}>
+        <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+          <NotificationContext.Provider
+            value={{
+              notificationVisible: false,
+              setNotificationVisible: vi.fn(),
+              addNotification: vi.fn(),
+            }}
+          >
+            <SampleBatchEntry
+              orderFormValues={buildOrderFormValues(referringSiteId)}
+              setOrderFormValues={vi.fn()}
+            />
+          </NotificationContext.Provider>
+        </ConfigurationContext.Provider>
+      </IntlProvider>
+    </BrowserRouter>
+  );
+
+  beforeEach(() => {
+    window.scrollTo = vi.fn();
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
+      if (endpoint === "/rest/SamplePatientEntry") {
+        callback({ sampleOrderItems: { referringSiteList: [] } });
+      } else if (endpoint === "/rest/departments-for-site?refferingSiteId=1") {
+        callback([{ id: "d1", value: "Cardiology" }]);
+      } else if (endpoint === "/rest/departments-for-site?refferingSiteId=2") {
+        callback([{ id: "d2", value: "Oncology" }]);
+      } else {
+        callback([]);
+      }
+    });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test("refetches departments when orderFormValues.sampleOrderItems.referringSiteId changes", async () => {
+    const { rerender } = render(renderWithSite("1"));
+
+    await waitFor(() =>
+      expect(getFromOpenElisServer).toHaveBeenCalledWith(
+        "/rest/departments-for-site?refferingSiteId=1",
+        expect.any(Function),
+      ),
+    );
+
+    rerender(renderWithSite("2"));
+
+    await waitFor(() =>
+      expect(getFromOpenElisServer).toHaveBeenCalledWith(
+        "/rest/departments-for-site?refferingSiteId=2",
+        expect.any(Function),
+      ),
+    );
+  });
+});
