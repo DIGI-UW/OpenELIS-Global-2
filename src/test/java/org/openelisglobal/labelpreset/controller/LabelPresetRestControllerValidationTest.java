@@ -37,6 +37,7 @@ import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
@@ -607,5 +608,23 @@ public class LabelPresetRestControllerValidationTest extends BaseWebContextSensi
                         + "(SELECT id FROM clinlims.label_preset WHERE name = ?) ORDER BY display_order",
                 String.class, TEST_PREFIX + "catalogued_fields");
         assertEquals(List.of("LAB_NUMBER", "SPECIMEN_TYPE", "TESTS"), stored);
+    }
+
+    @Test
+    public void post_withoutUserContext_returns401() throws Exception {
+        SecurityContextHolder.clearContext();
+        LabelPresetForm form = buildValidForm(TEST_PREFIX + "no_auth");
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(form)))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").value("Authentication required"));
+    }
+
+    @Test
+    public void post_withSecurityContextOnly_recordsActualAdminSysUserId() throws Exception {
+        authenticateAs("jdoe");
+        LabelPresetForm form = buildValidForm(TEST_PREFIX + "stateless_user");
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(form)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.sysUserId").value("3"));
     }
 }
