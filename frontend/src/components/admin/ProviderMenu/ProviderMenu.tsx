@@ -321,6 +321,14 @@ function ProviderMenu() {
     setSelectedRowIds([]);
   };
 
+  // The filter changes which providers are listed, as a search does, so the
+  // page and the ticked rows of the previous list no longer apply.
+  const handleTitleFilterChange = (event: ChangeEvent<HTMLSelectElement>) => {
+    setTitleFilter(event.target.value);
+    setPage(1);
+    setSelectedRowIds([]);
+  };
+
   const openAddModal = () => {
     setTitleCode("");
     setLastName("");
@@ -508,7 +516,7 @@ function ProviderMenu() {
                 id="providerTitleFilter"
                 labelText={intl.formatMessage({ id: "provider.title.filter" })}
                 value={titleFilter}
-                onChange={(e) => setTitleFilter(e.target.value)}
+                onChange={handleTitleFilterChange}
               >
                 <SelectItem
                   value=""
