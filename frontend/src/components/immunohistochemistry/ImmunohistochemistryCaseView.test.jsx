@@ -1,6 +1,7 @@
 import React from "react";
 import { vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -401,6 +402,270 @@ describe("the prior anatomic-pathology results under the patient band", () => {
         ([url]) => url === CASE_URL + "/priorResults",
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe("stable list keys", () => {
+  it("renders technique and conclusion tags without key warnings and preserves identity", async () => {
+    const originalError = console.error.bind(console);
+    const keyWarnings = [];
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args) => {
+        if (/\bkey\b/.test(args.join(" "))) {
+          keyWarnings.push(args);
+          return;
+        }
+        originalError(...args);
+      });
+    let caseCallback;
+    const baseCase = {
+      labNumber: "ACC4",
+      reffered: true,
+      status: "IN_PROGRESS",
+      assignedTechnicianId: "1",
+      assignedPathologistId: "1",
+      grossExam: "",
+      microscopyExam: "",
+      blocks: [],
+      slides: [],
+      reports: [],
+      requests: [],
+      techniques: [
+        { id: "11", value: "H&E" },
+        { id: "12", value: "PAS" },
+      ],
+      conclusions: [
+        { id: "21", value: "Benign" },
+        { id: "22", value: "Atypical" },
+      ],
+    };
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === CASE_URL) {
+        caseCallback = callback;
+        return callback(baseCase);
+      }
+      if (url.startsWith("/rest/paginatedDisplayList/")) {
+        return callback({
+          displayItems: [],
+          paging: { totalPages: 1, currentPage: 1 },
+        });
+      }
+      return callback([]);
+    });
+
+    try {
+      renderCaseView();
+      await waitFor(() => screen.getByText("PAS"));
+      const pasTag = screen.getByText("PAS").closest(".cds--tag");
+      const atypicalTag = screen.getByText("Atypical").closest(".cds--tag");
+      expect(pasTag).not.toBeNull();
+      expect(atypicalTag).not.toBeNull();
+
+      act(() =>
+        caseCallback({
+          ...baseCase,
+          techniques: baseCase.techniques.slice(1),
+          conclusions: baseCase.conclusions.slice(1),
+        }),
+      );
+
+      expect(screen.getByText("PAS").closest(".cds--tag")).toBe(pasTag);
+      expect(screen.getByText("Atypical").closest(".cds--tag")).toBe(
+        atypicalTag,
+      );
+      expect(keyWarnings).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("preserves select option DOM identity when earlier items are removed", async () => {
+    const callbacks = {};
+    const lists = {
+      "/rest/displayList/IMMUNOHISTOCHEMISTRY_STATUS": [
+        { id: "IN_PROGRESS", value: "In Progress" },
+        { id: "READY_PATHOLOGIST", value: "Ready for Pathologist" },
+      ],
+      "/rest/users": [
+        { id: "10", value: "Tech One" },
+        { id: "20", value: "Tech Two" },
+      ],
+      "/rest/users/Pathologist": [
+        { id: "30", value: "Path One" },
+        { id: "40", value: "Path Two" },
+      ],
+      "/rest/displayList/IMMUNOHISTOCHEMISTRY_REPORT_TYPES": [
+        { id: "BREAST_CANCER_HORMONE_RECEPTOR", value: "Breast Cancer" },
+        { id: "IMMUNOHISTOCHEMISTRY", value: "IHC" },
+      ],
+      "/rest/displayList/IHC_BREAST_CANCER_REPORT_INTENSITY": [
+        { id: "INT_1", value: "Mild" },
+        { id: "INT_2", value: "Strong" },
+      ],
+      "/rest/displayList/IHC_BREAST_CANCER_REPORT_MOLE_SUBTYPE": [
+        { id: "SUB_1", value: "Luminal A" },
+        { id: "SUB_2", value: "HER2 Enriched" },
+      ],
+    };
+
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      callbacks[url] = callback;
+      if (url === CASE_URL) {
+        return callback({
+          labNumber: "ACC4",
+          reffered: false,
+          status: "IN_PROGRESS",
+          assignedTechnicianId: "10",
+          assignedPathologistId: "30",
+          blocks: [],
+          slides: [],
+          reports: [{ id: 1, reportType: "BREAST_CANCER_HORMONE_RECEPTOR" }],
+          requests: [],
+          techniques: [],
+          conclusions: [],
+        });
+      }
+      if (lists[url]) {
+        return callback(lists[url]);
+      }
+      if (url.startsWith("/rest/paginatedDisplayList/")) {
+        return callback({
+          displayItems: [],
+          paging: { totalPages: 1, currentPage: 1 },
+        });
+      }
+      return callback([]);
+    });
+
+    const { container } = renderCaseView();
+    await waitFor(() =>
+      expect(container.querySelector('[id="0_toggle"]')).not.toBeNull(),
+    );
+    fireEvent.click(container.querySelector('[id="0_toggle"]'));
+    await waitFor(() =>
+      expect(
+        container.querySelector('#erIntensity_0 option[value="Strong"]'),
+      ).not.toBeNull(),
+    );
+
+    const statusOpt = container.querySelector(
+      '#status option[value="READY_PATHOLOGIST"]',
+    );
+    const techOpt = container.querySelector(
+      '#assignedTechnician option[value="20"]',
+    );
+    const pathOpt = container.querySelector(
+      '#assignedPathologist option[value="40"]',
+    );
+    const reportOpt = container.querySelector(
+      '#report option[value="IMMUNOHISTOCHEMISTRY"]',
+    );
+    const erOpt = container.querySelector(
+      '#erIntensity_0 option[value="Strong"]',
+    );
+    const prOpt = container.querySelector(
+      '#prIntensity_0 option[value="Strong"]',
+    );
+    const subtypeOpt = container.querySelector(
+      '#molecularSubType_0 option[value="HER2 Enriched"]',
+    );
+
+    [statusOpt, techOpt, pathOpt, reportOpt, erOpt, prOpt, subtypeOpt].forEach(
+      (node) => expect(node).not.toBeNull(),
+    );
+
+    act(() => {
+      Object.entries(lists).forEach(([url, items]) => {
+        callbacks[url](items.slice(1));
+      });
+    });
+
+    expect(
+      container.querySelector('#status option[value="READY_PATHOLOGIST"]'),
+    ).toBe(statusOpt);
+    expect(
+      container.querySelector('#assignedTechnician option[value="20"]'),
+    ).toBe(techOpt);
+    expect(
+      container.querySelector('#assignedPathologist option[value="40"]'),
+    ).toBe(pathOpt);
+    expect(
+      container.querySelector('#report option[value="IMMUNOHISTOCHEMISTRY"]'),
+    ).toBe(reportOpt);
+    expect(
+      container.querySelector('#erIntensity_0 option[value="Strong"]'),
+    ).toBe(erOpt);
+    expect(
+      container.querySelector('#prIntensity_0 option[value="Strong"]'),
+    ).toBe(prOpt);
+    expect(
+      container.querySelector(
+        '#molecularSubType_0 option[value="HER2 Enriched"]',
+      ),
+    ).toBe(subtypeOpt);
+  });
+
+  it("preserves coded conclusion tag DOM identity when an earlier tag is removed", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === CASE_URL) {
+        return callback({
+          labNumber: "ACC4",
+          reffered: false,
+          status: "IN_PROGRESS",
+          assignedTechnicianId: "10",
+          assignedPathologistId: "30",
+          blocks: [],
+          slides: [],
+          reports: [{ id: 1, reportType: "IMMUNOHISTOCHEMISTRY" }],
+          requests: [],
+          techniques: [],
+          conclusions: [],
+        });
+      }
+      if (url.startsWith("/rest/paginatedDisplayList/")) {
+        return callback({
+          displayItems: [
+            { id: "C1", value: "Positive control valid" },
+            { id: "C2", value: "Focal staining" },
+          ],
+          paging: { totalPages: 1, currentPage: 1 },
+        });
+      }
+      return callback([]);
+    });
+
+    const { container } = renderCaseView();
+    await waitFor(() =>
+      expect(container.querySelector('[id="0_toggle"]')).not.toBeNull(),
+    );
+    fireEvent.click(container.querySelector('[id="0_toggle"]'));
+    const input = await waitFor(() =>
+      container.querySelector("#conclusion-input"),
+    );
+    expect(input).not.toBeNull();
+    await userEvent.click(input);
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Positive control valid" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Focal staining" }),
+    );
+    await userEvent.keyboard("{Escape}");
+
+    const secondTag = screen.getByText("Focal staining").closest(".cds--tag");
+    const firstClose = screen
+      .getByText("Positive control valid")
+      .closest(".cds--tag")
+      .querySelector("button");
+    expect(secondTag).not.toBeNull();
+    expect(firstClose).not.toBeNull();
+
+    fireEvent.click(firstClose);
+
+    expect(screen.getByText("Focal staining").closest(".cds--tag")).toBe(
+      secondTag,
+    );
   });
 });
 
