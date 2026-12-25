@@ -1,0 +1,144 @@
+package org.openelisglobal.notification.service;
+
+import jakarta.annotation.PostConstruct;
+import jakarta.persistence.EntityManagerFactory;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import org.hibernate.engine.spi.SessionFactoryImplementor;
+import org.hibernate.event.service.spi.EventListenerRegistry;
+import org.hibernate.event.spi.EventType;
+import org.hibernate.event.spi.PostUpdateEvent;
+import org.hibernate.event.spi.PostUpdateEventListener;
+import org.hibernate.persister.entity.EntityPersister;
+import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/**
+ * Hands every test that a save moves to released, canceled or rejected to
+ * {@link TestNotificationService#notifyOrdersSettled} once that save commits,
+ * whichever screen or workflow made the change: Modify Order, specimen
+ * rejection, microbiology and pathology release, as well as result validation.
+ * The tests of one save go in one call, after the commit, and nothing goes when
+ * the save rolls back.
+ *
+ * <p>
+ * It listens to Hibernate's updates rather than to each workflow, because
+ * several of them change a test's status without any event of their own.
+ */
+@Component
+public class AnalysisSettledListener implements PostUpdateEventListener {
+
+    private static final long serialVersionUID = 1L;
+
+    private static final String STATUS_PROPERTY = "statusId";
+
+    @Autowired
+    private transient EntityManagerFactory entityManagerFactory;
+    @Autowired
+    private transient IStatusService statusService;
+    @Lazy
+    @Autowired
+    private transient TestNotificationService testNotificationService;
+
+    @PostConstruct
+    public void register() {
+        entityManagerFactory.unwrap(SessionFactoryImplementor.class).getServiceRegistry()
+                .getService(EventListenerRegistry.class).appendListeners(EventType.POST_UPDATE, this);
+    }
+
+    /**
+     * Never fails the save: anything that goes wrong here is logged, and the notice
+     * is the only thing lost.
+     */
+    @Override
+    public void onPostUpdate(PostUpdateEvent event) {
+        try {
+            if (event.getEntity() instanceof Analysis && movedToSettled(event)) {
+                settledOnCommit(String.valueOf(event.getId()));
+            }
+        } catch (RuntimeException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "onPostUpdate",
+                    "could not hand analysis " + event.getId() + " to the ready notice");
+            LogEvent.logError(e);
+        }
+    }
+
+    @Override
+    public boolean requiresPostCommitHanding(EntityPersister persister) {
+        return false;
+    }
+
+    private boolean movedToSettled(PostUpdateEvent event) {
+        int index = statusIndex(event.getPersister());
+        if (index < 0) {
+            return false;
+        }
+        Object now = event.getState()[index];
+        Object before = event.getOldState() == null ? null : event.getOldState()[index];
+        return now != null && !now.equals(before) && settledStatusIds().contains(String.valueOf(now));
+    }
+
+    private static int statusIndex(EntityPersister persister) {
+        String[] names = persister.getPropertyNames();
+        for (int i = 0; i < names.length; i++) {
+            if (STATUS_PROPERTY.equals(names[i])) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private Set<String> settledStatusIds() {
+        return Set.of(statusService.getStatusID(AnalysisStatus.Finalized),
+                statusService.getStatusID(AnalysisStatus.Canceled),
+                statusService.getStatusID(AnalysisStatus.SampleRejected));
+    }
+
+    /**
+     * Adds the test to this transaction's list, which goes out in one call after
+     * the commit. With no transaction to wait for, it goes out at once.
+     */
+    private void settledOnCommit(String analysisId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            testNotificationService.notifyOrdersSettled(List.of(analysisId));
+            return;
+        }
+        for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+            if (synchronization instanceof SettledTests settled) {
+                settled.analysisIds.add(analysisId);
+                return;
+            }
+        }
+        SettledTests settled = new SettledTests();
+        settled.analysisIds.add(analysisId);
+        TransactionSynchronizationManager.registerSynchronization(settled);
+    }
+
+    /**
+     * The tests one transaction settled. A failure to hand them over is logged and
+     * never reaches the save, which has already committed.
+     */
+    private final class SettledTests implements TransactionSynchronization {
+
+        private final Set<String> analysisIds = new LinkedHashSet<>();
+
+        @Override
+        public void afterCommit() {
+            try {
+                testNotificationService.notifyOrdersSettled(List.copyOf(analysisIds));
+            } catch (RuntimeException e) {
+                LogEvent.logError(AnalysisSettledListener.class.getSimpleName(), "afterCommit",
+                        "could not hand analyses " + analysisIds + " to the ready notice");
+                LogEvent.logError(e);
+            }
+        }
+    }
+}

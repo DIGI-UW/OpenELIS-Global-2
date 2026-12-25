@@ -97,6 +97,55 @@ describe("AnalyzerAssaysSetup", () => {
     ).not.toBeChecked();
   });
 
+  it("leaves an assay the profile ships with no code on, for Verify to map", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          assay("MGIT", {
+            unresolvedReason: "NO_MATCH",
+            codings: [],
+            declared: true,
+          }),
+          assay("FLU", {
+            unresolvedReason: "NO_MATCH",
+            enabled: false,
+            codings: [{ system: "http://loinc.org", code: "92142-9" }],
+            declared: true,
+          }),
+          assay("NOTINPROFILE", {
+            unresolvedReason: "NO_MATCH",
+            enabled: false,
+            codings: [],
+            declared: false,
+          }),
+        ],
+      }),
+    );
+    renderAssays();
+
+    expect(
+      await within(await screen.findByTestId("analyzer-assay-MGIT")).findByText(
+        "No standard code: choose its test in Verify",
+      ),
+    ).toBeVisible();
+    expect(
+      within(row("MGIT")).getByRole("checkbox", { name: /MGIT/ }),
+    ).toBeChecked();
+    expect(
+      within(row("FLU")).getByText("No test in this lab's catalog"),
+    ).toBeVisible();
+    expect(
+      within(row("FLU")).getByRole("checkbox", { name: /FLU/ }),
+    ).not.toBeChecked();
+    expect(
+      within(row("NOTINPROFILE")).getByText("No test in this lab's catalog"),
+    ).toBeVisible();
+    expect(
+      within(row("NOTINPROFILE")).queryByText(/No standard code/),
+    ).not.toBeInTheDocument();
+  });
+
   it("puts the assays the catalog matched ahead of the ones it did not", async () => {
     renderAssays();
 
