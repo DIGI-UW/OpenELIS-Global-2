@@ -600,6 +600,9 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
         return range;
     }
 
+    // absorbs floating point error when an age is an exact number of months
+    private static final double MONTH_ROUNDING_TOLERANCE = 1e-6;
+
     @Override
     @Transactional(readOnly = true)
     public String getDisplayAgeRange(ResultLimit resultLimit, String separator) {
@@ -612,8 +615,8 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
         double minDays = resultLimit.getMinAge();
         double minYears = Math.floor(minDays / 365);
         minDays = minDays - (minYears * 365);
-        double minMonths = Math.floor(minDays / (365 / 12));
-        minDays = minDays - Math.floor(minMonths * (365 / 12));
+        double minMonths = Math.floor(minDays * 12 / 365 + MONTH_ROUNDING_TOLERANCE);
+        minDays = Math.floor(minDays - minMonths * 365 / 12 + MONTH_ROUNDING_TOLERANCE);
 
         if (resultLimit.getMaxAge() == Float.POSITIVE_INFINITY) {
             return ">" + nf.format(minYears) + MessageUtil.getContextualMessage("abbreviation.year.single")
@@ -624,8 +627,8 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
         double maxDays = resultLimit.getMaxAge();
         double maxYears = Math.floor(maxDays / 365);
         maxDays = maxDays - (maxYears * 365);
-        double maxMonths = Math.floor(maxDays / (365 / 12));
-        maxDays = maxDays - Math.floor(maxMonths * (365 / 12));
+        double maxMonths = Math.floor(maxDays * 12 / 365 + MONTH_ROUNDING_TOLERANCE);
+        maxDays = Math.floor(maxDays - maxMonths * 365 / 12 + MONTH_ROUNDING_TOLERANCE);
 
         return nf.format(minDays) + MessageUtil.getContextualMessage("abbreviation.day.single") + "/"
                 + nf.format(minMonths) + MessageUtil.getContextualMessage("abbreviation.month.single") + "/"
