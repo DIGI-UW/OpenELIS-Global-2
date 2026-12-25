@@ -86,7 +86,7 @@ public class ObservationHistoryPopulateProvider extends BaseQueryProvider {
         // requestType = RequestType.valueOfAsUpperCase(s);
 
         String result = createSearchResultXML();
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private String createSearchResultXML() {
