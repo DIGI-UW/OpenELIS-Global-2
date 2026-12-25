@@ -85,7 +85,7 @@ public class ProviderTitleAdminRestController extends BaseRestController {
     @PutMapping("/{id}")
     public ResponseEntity<?> update(@PathVariable String id, @RequestBody ProviderTitleForm body,
             HttpServletRequest request) {
-        Dictionary entry = dictionaryService.get(id);
+        Dictionary entry = findTitle(id);
         if (entry == null) {
             return ResponseEntity.notFound().build();
         }
@@ -101,7 +101,7 @@ public class ProviderTitleAdminRestController extends BaseRestController {
     @PatchMapping("/{id}/active")
     public ResponseEntity<?> setActive(@PathVariable String id, @RequestParam boolean active,
             HttpServletRequest request) {
-        Dictionary entry = dictionaryService.get(id);
+        Dictionary entry = findTitle(id);
         if (entry == null) {
             return ResponseEntity.notFound().build();
         }
@@ -109,6 +109,19 @@ public class ProviderTitleAdminRestController extends BaseRestController {
         entry.setSysUserId(getSysUserId(request));
         dictionaryService.update(entry);
         return ResponseEntity.ok(toForm(entry));
+    }
+
+    /**
+     * The provider title with this id, or null when the id is unknown or names an
+     * entry in another dictionary category, which these endpoints must not edit.
+     */
+    private Dictionary findTitle(String id) {
+        Dictionary entry = dictionaryService.getDictionaryById(id);
+        if (entry == null || entry.getDictionaryCategory() == null
+                || !ProviderTitleService.CATEGORY_NAME.equals(entry.getDictionaryCategory().getCategoryName())) {
+            return null;
+        }
+        return entry;
     }
 
     private void apply(ProviderTitleForm body, Dictionary entry, HttpServletRequest request) {

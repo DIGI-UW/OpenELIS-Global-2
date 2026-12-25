@@ -1,7 +1,9 @@
 package org.openelisglobal.testalertrule.controller.rest;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -10,6 +12,8 @@ import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.services.StaleSaveGuard;
 import org.openelisglobal.common.util.ControllerUtills;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.distributionlist.service.DistributionListService;
+import org.openelisglobal.distributionlist.valueholder.DistributionList;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
@@ -17,24 +21,25 @@ import org.openelisglobal.testalertrule.service.TestAlertRuleService;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
+import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * OGC-949 / OGC-763 — CRUD endpoints for per-test alert rules, consumed by the
- * v2 Alerts section (OGC-994..997).
+ * OGC-949 / OGC-763 — create, list and update endpoints for per-test alert
+ * rules, consumed by the v2 Alerts section (OGC-994..997). A rule is turned off
+ * with an update that sets {@code enabled} to false and is never deleted
+ * (OGC-1506 FR-E9), so this resource offers no DELETE.
  *
  * <p>
  * Authoring only: the rule's trigger, channels, recipients and
@@ -61,14 +66,17 @@ public class TestAlertRuleRestController extends BaseRestController {
 
     private final TypeOfSampleService typeOfSampleService;
 
+    private final DistributionListService distributionListService;
+
     public TestAlertRuleRestController(TestAlertRuleService alertRuleService, TestService testService,
             RoleService roleService, TestResultComponentService testResultComponentService,
-            TypeOfSampleService typeOfSampleService) {
+            TypeOfSampleService typeOfSampleService, DistributionListService distributionListService) {
         this.alertRuleService = alertRuleService;
         this.testService = testService;
         this.roleService = roleService;
         this.testResultComponentService = testResultComponentService;
         this.typeOfSampleService = typeOfSampleService;
+        this.distributionListService = distributionListService;
     }
 
     /**
@@ -89,8 +97,16 @@ public class TestAlertRuleRestController extends BaseRestController {
     @GetMapping(value = "/sample-types", produces = MediaType.APPLICATION_JSON_VALUE)
     public List<IdValuePair> sampleTypes(@PathVariable String testId) {
         requireTest(testId);
-        return typeOfSampleService.getTypeOfSampleForTest(testId).stream()
-                .map(t -> new IdValuePair(t.getId(), t.getLocalizedName())).collect(Collectors.toList());
+        return specimensOf(testId).stream().map(t -> new IdValuePair(t.getId(), t.getLocalizedName()))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * The test's specimens; the shared lookup answers null for a test with none.
+     */
+    private List<TypeOfSample> specimensOf(String testId) {
+        List<TypeOfSample> specimens = typeOfSampleService.getTypeOfSampleForTest(testId);
+        return specimens == null ? List.of() : specimens;
     }
 
     /**
@@ -127,6 +143,11 @@ public class TestAlertRuleRestController extends BaseRestController {
         public String notifyCustomEmail;
         public String notifyRoleId;
         public Boolean acknowledgmentRequired;
+        /**
+         * The distribution lists the rule alerts (OGC-1506 FR-E2). Null on an update
+         * keeps the rule's lists as they are; an empty list removes them all.
+         */
+        public List<String> distributionListIds;
     }
 
     /**
@@ -154,6 +175,7 @@ public class TestAlertRuleRestController extends BaseRestController {
         public String notifyCustomEmail;
         public String notifyRoleId;
         public Boolean acknowledgmentRequired;
+        public List<String> distributionListIds;
 
         static AlertRuleDto of(TestAlertRule rule) {
             AlertRuleDto dto = new AlertRuleDto();
@@ -175,6 +197,8 @@ public class TestAlertRuleRestController extends BaseRestController {
             dto.notifyCustomEmail = rule.getNotifyCustomEmail();
             dto.notifyRoleId = rule.getNotifyRoleId();
             dto.acknowledgmentRequired = rule.getAcknowledgmentRequired();
+            dto.distributionListIds = rule.getDistributionListIds() == null ? new ArrayList<>()
+                    : rule.getDistributionListIds().stream().sorted().collect(Collectors.toList());
             return dto;
         }
     }
@@ -195,12 +219,33 @@ public class TestAlertRuleRestController extends BaseRestController {
                 .map(r -> new IdValuePair(r.getId(), r.getName())).collect(Collectors.toList());
     }
 
+    /**
+     * The distribution lists a rule may alert, active or not, so the editor can
+     * offer the active ones and still name an inactive list a rule already has.
+     * Rule authors read them here, under the Test Catalog's access, rather than on
+     * the Distribution Lists page, whose upkeep needs its own privilege.
+     */
+    @GetMapping(value = "/distribution-lists", produces = MediaType.APPLICATION_JSON_VALUE)
+    public List<Map<String, Object>> distributionLists(@PathVariable String testId) {
+        requireTest(testId);
+        return distributionListService.getSummaries().stream().map(summary -> {
+            DistributionList list = summary.list();
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", list.getId());
+            item.put("name", list.getName());
+            item.put("active", list.getActive());
+            item.put("mayReceiveIdentifiers", list.getMayReceiveIdentifiers());
+            return item;
+        }).collect(Collectors.toList());
+    }
+
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AlertRuleDto> create(@PathVariable String testId, @RequestBody AlertRuleRequest body,
             HttpServletRequest request) {
         requireTest(testId);
-        validate(body);
-        validateScope(testId, body);
+        validate(body, null);
+        validateScope(testId, body, null);
+        validateLists(body, null);
 
         TestAlertRule rule = new TestAlertRule();
         rule.setTestId(testId);
@@ -217,29 +262,13 @@ public class TestAlertRuleRestController extends BaseRestController {
         if (StaleSaveGuard.isStale(body.version, rule.getLastupdated())) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(staleBody(rule));
         }
-        validate(body);
-        validateScope(testId, body);
+        validate(body, rule);
+        validateScope(testId, body, rule);
+        validateLists(body, rule);
         apply(rule, body);
         rule.setSysUserId(ControllerUtills.getSysUserId(request));
         alertRuleService.update(rule);
         return ResponseEntity.ok(AlertRuleDto.of(requireRule(testId, ruleId)));
-    }
-
-    /**
-     * Deletes a rule. A delete sent with the version the page loaded is refused as
-     * stale when another admin changed the rule since (OGC-1463); one sent without
-     * a version still deletes.
-     */
-    @DeleteMapping(value = "/{ruleId}")
-    public ResponseEntity<Object> delete(@PathVariable String testId, @PathVariable String ruleId,
-            @RequestParam(required = false) String version, HttpServletRequest request) {
-        TestAlertRule rule = requireRule(testId, ruleId);
-        if (StaleSaveGuard.isStale(version, rule.getLastupdated())) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(staleBody(rule));
-        }
-        rule.setSysUserId(ControllerUtills.getSysUserId(request));
-        alertRuleService.delete(rule);
-        return ResponseEntity.noContent().build();
     }
 
     private static Map<String, Object> staleBody(TestAlertRule rule) {
@@ -266,7 +295,11 @@ public class TestAlertRuleRestController extends BaseRestController {
                         "Alert rule not found on this test: " + ruleId));
     }
 
-    private void validate(AlertRuleRequest body) {
+    /**
+     * Checks the request; {@code stored} is the rule being updated, or null on
+     * create.
+     */
+    private void validate(AlertRuleRequest body, TestAlertRule stored) {
         if (body.name == null || body.name.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "name is required");
         }
@@ -282,10 +315,13 @@ public class TestAlertRuleRestController extends BaseRestController {
         refuseLongerThan("triggerValue", body.triggerValue, 100);
         refuseLongerThan("notifyCustomPhone", body.notifyCustomPhone, 20);
         refuseLongerThan("notifyCustomEmail", body.notifyCustomEmail, 100);
-        if (body.notifyRoleId != null && !body.notifyRoleId.isBlank() && roleService.getAllActiveRoles().stream()
-                .noneMatch(r -> !r.getGroupingRole() && body.notifyRoleId.trim().equals(r.getId()))) {
+        String roleId = blankToNull(body.notifyRoleId);
+        if (roleId != null
+                && !keepsStoredValueWhileOff(body, stored, roleId, stored == null ? null : stored.getNotifyRoleId())
+                && roleService.getAllActiveRoles().stream()
+                        .noneMatch(r -> !r.getGroupingRole() && roleId.equals(r.getId()))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "notifyRoleId is not a role that can be notified: " + body.notifyRoleId);
+                    "notifyRoleId is not a role that can be notified: " + roleId);
         }
     }
 
@@ -304,29 +340,75 @@ public class TestAlertRuleRestController extends BaseRestController {
      * actually runs on. Without this the API accepts a rule that can never match
      * anything — it looks configured and silently never fires.
      */
-    private void validateScope(String testId, AlertRuleRequest body) {
-        if (body.componentId != null && !body.componentId.isBlank()) {
-            boolean belongs = testResultComponentService.getActiveComponentsByTestId(testId).stream()
-                    .anyMatch(c -> body.componentId.equals(c.getId()));
-            if (!belongs) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "componentId is not an active component of this test: " + body.componentId);
-            }
+    private void validateScope(String testId, AlertRuleRequest body, TestAlertRule stored) {
+        String componentId = blankToNull(body.componentId);
+        if (componentId != null
+                && !keepsStoredValueWhileOff(body, stored, componentId, stored == null ? null : stored.getComponentId())
+                && testResultComponentService.getActiveComponentsByTestId(testId).stream()
+                        .noneMatch(c -> componentId.equals(c.getId()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "componentId is not an active component of this test: " + componentId);
         }
-        if (body.sampleTypeId != null && !body.sampleTypeId.isBlank()) {
-            boolean runsOn = typeOfSampleService.getTypeOfSampleForTest(testId).stream()
-                    .anyMatch(t -> body.sampleTypeId.equals(t.getId()));
-            if (!runsOn) {
+        String sampleTypeId = blankToNull(body.sampleTypeId);
+        if (sampleTypeId != null
+                && !keepsStoredValueWhileOff(body, stored, sampleTypeId,
+                        stored == null ? null : stored.getSampleTypeId())
+                && specimensOf(testId).stream().noneMatch(t -> sampleTypeId.equals(t.getId()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "sampleTypeId is not a specimen this test runs on: " + sampleTypeId);
+        }
+    }
+
+    /**
+     * Every list a rule names must exist and be active. A list the rule already
+     * alerts may stay after it was deactivated, so a rule stays editable; it
+     * receives nothing while it is inactive.
+     */
+    private void validateLists(AlertRuleRequest body, TestAlertRule stored) {
+        if (body.distributionListIds == null) {
+            return;
+        }
+        Set<String> kept = stored == null || stored.getDistributionListIds() == null ? Set.of()
+                : stored.getDistributionListIds();
+        for (String listId : body.distributionListIds) {
+            String id = blankToNull(listId);
+            if (id == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "distributionListIds holds a blank id");
+            }
+            if (kept.contains(id)) {
+                continue;
+            }
+            DistributionList list = distributionListService.getMatch("id", id).orElse(null);
+            if (list == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "sampleTypeId is not a specimen this test runs on: " + body.sampleTypeId);
+                        "distributionListIds names no known list: " + id);
+            }
+            if (!Boolean.TRUE.equals(list.getActive())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "distributionListIds names a list that is not active: " + id);
             }
         }
     }
 
+    /**
+     * Whether a save leaves the rule off and keeps a reference it already stores.
+     * Rules are turned off, never deleted (OGC-1506 FR-E9), so turning off must
+     * work even after the rule's specimen, component or role stopped fitting the
+     * test; a rule that stays on, or a reference that changes, is checked in full.
+     */
+    private static boolean keepsStoredValueWhileOff(AlertRuleRequest body, TestAlertRule stored, String requested,
+            String storedValue) {
+        return stored != null && Boolean.FALSE.equals(body.enabled) && requested.equals(storedValue);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
     private void apply(TestAlertRule rule, AlertRuleRequest body) {
         rule.setName(body.name);
-        rule.setComponentId(body.componentId == null || body.componentId.isBlank() ? null : body.componentId);
-        rule.setSampleTypeId(body.sampleTypeId == null || body.sampleTypeId.isBlank() ? null : body.sampleTypeId);
+        rule.setComponentId(blankToNull(body.componentId));
+        rule.setSampleTypeId(blankToNull(body.sampleTypeId));
         rule.setEnabled(body.enabled == null ? Boolean.TRUE : body.enabled);
         rule.setTriggerType(body.triggerType);
         rule.setTriggerValue("SPECIFIC_VALUE".equals(body.triggerType) ? body.triggerValue : null);
@@ -337,8 +419,17 @@ public class TestAlertRuleRestController extends BaseRestController {
         rule.setNotifyReferringFacility(Boolean.TRUE.equals(body.notifyReferringFacility));
         rule.setNotifyCustomPhone(body.notifyCustomPhone);
         rule.setNotifyCustomEmail(body.notifyCustomEmail);
-        rule.setNotifyRoleId(
-                body.notifyRoleId == null || body.notifyRoleId.isBlank() ? null : body.notifyRoleId.trim());
+        rule.setNotifyRoleId(blankToNull(body.notifyRoleId));
         rule.setAcknowledgmentRequired(Boolean.TRUE.equals(body.acknowledgmentRequired));
+        if (body.distributionListIds != null) {
+            Set<String> lists = new LinkedHashSet<>();
+            body.distributionListIds.forEach(id -> lists.add(id.trim()));
+            if (rule.getDistributionListIds() == null) {
+                rule.setDistributionListIds(lists);
+            } else {
+                rule.getDistributionListIds().retainAll(lists);
+                rule.getDistributionListIds().addAll(lists);
+            }
+        }
     }
 }
