@@ -695,12 +695,6 @@ const ProfileDraftEditor = ({
               "RESULTS_ONLY",
               "TWO_WAY",
             ])}
-            {select(
-              ["configDefaults", "outboundPortMode"],
-              "outboundPortMode",
-              ["DEFAULT", "OVERRIDE"],
-            )}
-
             {select(["communication", "mode"], "communicationMode", [
               "ANALYZER_INITIATED",
               "LIS_INITIATED",
@@ -719,8 +713,6 @@ const ProfileDraftEditor = ({
               "transport",
               profile.transport || [],
             )}
-            {profile.configDefaults?.port !== undefined &&
-              input(["configDefaults", "port"], "clientProfilePort", "number")}
           </>
         )}
         <ProfileTestDefinitions

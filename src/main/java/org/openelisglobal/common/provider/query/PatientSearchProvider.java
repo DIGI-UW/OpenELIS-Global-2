@@ -89,7 +89,7 @@ public class PatientSearchProvider extends BaseQueryProvider {
                 xml.append("System is not configured correctly for searching for patients. Contact Administrator");
             }
         }
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private PatientSearchResults getSearchResultsForPatient(Patient patient) {

@@ -103,4 +103,101 @@ describe("HelpMenu", () => {
       ),
     ).not.toThrow();
   });
+
+  describe("manual button routing (in-app viewer opt-in)", () => {
+    const mockProperties = (properties) => {
+      getFromOpenElisServer.mockImplementation((url, callback) => {
+        if (url === "/rest/properties") callback(properties);
+      });
+    };
+
+    const renderOpen = () => {
+      const toggle = vi.fn();
+      renderWithIntl(<HelpMenu helpOpen={true} handlePanelToggle={toggle} />);
+      return { toggle };
+    };
+
+    const manualButton = () =>
+      screen.getByRole("button", {
+        name: messages["banner.menu.help.usermanual"],
+      });
+
+    let openSpy;
+    beforeEach(() => {
+      openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    });
+    afterEach(() => {
+      openSpy.mockRestore();
+    });
+
+    test("keeps opening the configured manual URL when useInApp is absent", () => {
+      mockProperties({
+        "org.openelisglobal.help.manual.url": "https://example.com/manual",
+      });
+      const { toggle } = renderOpen();
+      fireEvent.click(manualButton());
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://example.com/manual",
+        "_blank",
+        "noopener,noreferrer",
+      );
+      expect(toggle).toHaveBeenCalledWith("");
+    });
+
+    test("opens /help in a new tab when useInApp is true", () => {
+      mockProperties({
+        "org.openelisglobal.help.manual.url": "https://example.com/manual",
+        "org.openelisglobal.help.manual.useInApp": "true",
+      });
+      const { toggle } = renderOpen();
+      fireEvent.click(manualButton());
+      expect(openSpy).toHaveBeenCalledWith("/help", "_blank");
+      expect(toggle).toHaveBeenCalledWith("");
+    });
+
+    test("accepts any casing of 'true'", () => {
+      mockProperties({
+        "org.openelisglobal.help.manual.url": "https://example.com/manual",
+        "org.openelisglobal.help.manual.useInApp": " TRUE ",
+      });
+      renderOpen();
+      fireEvent.click(manualButton());
+      expect(openSpy).toHaveBeenCalledWith("/help", "_blank");
+    });
+
+    test("opens /help when useInApp is true and no manual URL is set", () => {
+      mockProperties({
+        "org.openelisglobal.help.manual.useInApp": "true",
+      });
+      renderOpen();
+      expect(manualButton()).toBeEnabled();
+      fireEvent.click(manualButton());
+      expect(openSpy).toHaveBeenCalledWith("/help", "_blank");
+    });
+
+    test("keeps the configured manual URL when useInApp=false", () => {
+      mockProperties({
+        "org.openelisglobal.help.manual.url": "https://example.com/manual",
+        "org.openelisglobal.help.manual.useInApp": "false",
+      });
+      renderOpen();
+      fireEvent.click(manualButton());
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://example.com/manual",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    });
+
+    test("opens nothing when useInApp is off and no manual URL is set", () => {
+      mockProperties({
+        "org.openelisglobal.help.manual.useInApp": "false",
+      });
+      const { toggle } = renderOpen();
+      expect(manualButton()).toBeDisabled();
+      fireEvent.click(manualButton());
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(toggle).not.toHaveBeenCalled();
+    });
+  });
 });

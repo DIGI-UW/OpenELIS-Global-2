@@ -51,7 +51,7 @@ public class DepartmentsForReferringClinicProvider extends BaseQueryProvider {
                 .filter(org -> org.getIsActive().equals(IActionConstants.YES)).collect(Collectors.toList());
         createDepartmentsXml(districts, request.getParameter("selectedValue"), xml);
 
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private void createDepartmentsXml(List<Organization> departments, String selectedValue, StringBuilder xml) {
