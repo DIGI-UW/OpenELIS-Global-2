@@ -56,15 +56,13 @@ public class EQALabelPDFServiceImpl implements EQALabelPDFService {
     private static final Font META_FONT = new Font(Font.HELVETICA, 8, Font.NORMAL);
 
     @Autowired
-    private EQAPanelService panelService;
-    @Autowired
     private EQAPanelSampleDAO panelSampleDAO;
     @Autowired
     private EQAPanelService eqaPanelService;
 
     @Override
     public byte[] generateLabelSheet(Long panelId) {
-        EQAPanel panel = panelService.get(panelId);
+        EQAPanel panel = eqaPanelService.get(panelId);
         if (!PRINTABLE_STATES.contains(panel.getStatus())) {
             // The sheet is scoped to after sealing and before unblinding:
             // before, the panel is still being built; after, the targets are out
