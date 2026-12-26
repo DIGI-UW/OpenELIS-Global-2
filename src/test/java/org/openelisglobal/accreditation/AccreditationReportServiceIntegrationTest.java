@@ -216,6 +216,41 @@ public class AccreditationReportServiceIntegrationTest extends AccreditationInte
     }
 
     @Test
+    public void namesTheClaimedBodiesInDisplayOrder_evenWhenCodeOrderOpposesDisplayOrder() {
+        Long firstByDisplay = createBody("SANAS", "SANAS", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
+                (short) 80, (short) 1);
+        Long secondByDisplay = createBody("ISO15189", "ISO 15189", TODAY.plusYears(1),
+                LogoVisibilityMode.ANY_ACCREDITED_TEST, (short) 80, (short) 2);
+        enrollWithLogo(secondByDisplay, TEST_GLUCOSE);
+        enrollWithLogo(firstByDisplay, TEST_GLUCOSE);
+
+        AccreditationReportData resolved = accreditationReportService.resolve(List.of(TEST_GLUCOSE), TODAY);
+
+        assertEquals(List.of("SANAS", "ISO 15189"), resolved.getBodyNames());
+    }
+
+    @Test
+    public void moreQualifyingBodiesThanSlots_dropsLastInDisplayOrderEvenWithEarliestCode() {
+        byte[] droppedLogo = enrollWithLogo(createBody("AAA", "Body Last Display", TODAY.plusYears(1),
+                LogoVisibilityMode.ANY_ACCREDITED_TEST, (short) 80, (short) 4), TEST_GLUCOSE);
+        enrollWithLogo(createBody("ZZZ1", "Body 1", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
+                (short) 80, (short) 1), TEST_GLUCOSE);
+        enrollWithLogo(createBody("ZZZ2", "Body 2", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
+                (short) 80, (short) 2), TEST_GLUCOSE);
+        enrollWithLogo(createBody("ZZZ3", "Body 3", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
+                (short) 80, (short) 3), TEST_GLUCOSE);
+
+        AccreditationReportData resolved = accreditationReportService.resolve(List.of(TEST_GLUCOSE), TODAY);
+
+        assertEquals("only three template slots exist", 3, resolved.getLogos().size());
+        for (byte[] printed : resolved.getLogos()) {
+            assertTrue("the dropped logo must be displayOrder=4 even though code AAA sorts first",
+                    !Arrays.equals(droppedLogo, printed));
+        }
+        assertEquals(List.of("Body 1", "Body 2", "Body 3", "Body Last Display"), resolved.getBodyNames());
+    }
+
+    @Test
     public void onlyTestsUnderABodyValidOnTheReleaseDateAreInScope() {
         Long body = createBody("ISO15189", "ISO 15189", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
                 (short) 80, (short) 0);
