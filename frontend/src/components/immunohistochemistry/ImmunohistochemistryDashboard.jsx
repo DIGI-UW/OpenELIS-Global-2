@@ -424,10 +424,10 @@ function ImmunohistochemistryDashboard() {
                 >
                   <SelectItem disabled value="placeholder" text="Status" />
                   <SelectItem text="All" value="All" />
-                  {statuses.map((status, index) => {
+                  {statuses.map((status) => {
                     return (
                       <SelectItem
-                        key={index}
+                        key={status.id}
                         text={programStatusLabel(
                           intl,
                           "immunohistochemistry.status.",
