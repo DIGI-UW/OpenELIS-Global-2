@@ -14,6 +14,9 @@ case "$1" in
     ;;
   frontend-image)
     printf 'code\n' > "$OE_CI_PHASE_FILE"
+    if [[ -n "${OE_CI_DOCKER_RUN:-}" ]]; then
+      python3 ../scripts/ci/owned_docker.py image "${OE_CI_IMAGE_PREFIX}-frontend:latest"
+    fi
     docker build -f Dockerfile -t "${OE_CI_IMAGE_PREFIX}-frontend" .
     ;;
   i18n)
