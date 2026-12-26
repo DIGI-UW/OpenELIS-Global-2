@@ -48,4 +48,29 @@ public class PrintWorkplanReportRestControllerTest {
 
         assertEquals(HttpServletResponse.SC_BAD_REQUEST, response.getStatus());
     }
+
+    @Test
+    public void nullFormShouldReturnBadRequest() {
+        PrintWorkplanReportRestController controller = new PrintWorkplanReportRestController();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        controller.showRestPrintWorkplanReport(new MockHttpServletRequest(), response, null,
+                new BeanPropertyBindingResult(new Object(), "form"));
+
+        assertEquals(HttpServletResponse.SC_BAD_REQUEST, response.getStatus());
+    }
+
+    @Test
+    public void bindingErrorsShouldReturnBadRequest() {
+        PrintWorkplanReportRestController controller = new PrintWorkplanReportRestController();
+        WorkplanForm form = new WorkplanForm();
+        form.setType("test");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        BeanPropertyBindingResult result = new BeanPropertyBindingResult(form, "form");
+        result.reject("invalid.form");
+
+        controller.showRestPrintWorkplanReport(new MockHttpServletRequest(), response, form, result);
+
+        assertEquals(HttpServletResponse.SC_BAD_REQUEST, response.getStatus());
+    }
 }
