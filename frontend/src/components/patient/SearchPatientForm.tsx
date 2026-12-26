@@ -150,8 +150,6 @@ function SearchPatientForm(props: SearchPatientFormProps) {
       },
     };
 
-    console.log("Data to send:", dataToSend);
-
     postToOpenElisServer(
       "/rest/PatientManagement",
       JSON.stringify(dataToSend),
