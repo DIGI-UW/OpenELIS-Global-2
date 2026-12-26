@@ -134,6 +134,9 @@ public final class ValidationSignals {
             if (isCritical(limit, numeric)) {
                 return FLAG_CRITICAL;
             }
+            if (Double.isNaN(limit.getLowNormal()) || Double.isNaN(limit.getHighNormal())) {
+                return null;
+            }
             if (numeric < limit.getLowNormal() || numeric > limit.getHighNormal()) {
                 return FLAG_ABNORMAL;
             }
@@ -158,13 +161,22 @@ public final class ValidationSignals {
         if (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(result.getResultType())) {
             return result.getValue().equals(limit.getDictionaryNormalId());
         }
-        String numeric = "N".equals(result.getResultType()) ? StringUtil.getActualNumericValue(result.getValue())
-                : result.getValue(true);
+        if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(result.getResultType())) {
+            // As at entry, a comparator describes a bound, not an exact value that
+            // can be cleared just because the bound falls inside the range.
+            return hasNormalBound(limit)
+                    && FLAG_NORMAL.equals(resultFlag(limit, result.getResultType(), result.getValue()));
+        }
+        String numeric = result.getValue();
         if (!GenericValidator.isDouble(numeric)) {
             return false;
         }
         double value = Double.parseDouble(numeric);
         return limit.getLowNormal() <= value && value <= limit.getHighNormal();
+    }
+
+    private static boolean hasNormalBound(ResultLimit limit) {
+        return Double.isFinite(limit.getLowNormal()) || Double.isFinite(limit.getHighNormal());
     }
 
     /** An authored (finite) bound as itself, an unauthored one as null. */
@@ -287,7 +299,7 @@ public final class ValidationSignals {
                 rangeKnown = !GenericValidator.isBlankOrNull(limit.getDictionaryNormalId());
                 inRange = rangeKnown && limit.getDictionaryNormalId().equals(value);
             } else if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(resultType)) {
-                rangeKnown = Double.isFinite(limit.getLowNormal()) || Double.isFinite(limit.getHighNormal());
+                rangeKnown = hasNormalBound(limit);
                 String flag = resultFlag(limit, resultType, value);
                 inRange = FLAG_NORMAL.equals(flag);
                 critical = FLAG_CRITICAL.equals(flag);
