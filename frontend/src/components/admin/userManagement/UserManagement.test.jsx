@@ -200,8 +200,8 @@ describe("UserManagement", () => {
 
     const lastRead = () => getFromOpenElisServer.mock.calls.at(-1)[0];
 
-    // Answers the way the endpoint does: narrow the list, then cut the page
-    // that starts at startingRecNo, which is empty past the end of the list.
+    // Answers the way the endpoint does: cut the page that starts at
+    // startingRecNo, then filter only that page. The total stays unfiltered.
     // Grace is the only active user, the only administrator and the only one
     // with a role in the lab unit.
     let listed;
@@ -210,16 +210,16 @@ describe("UserManagement", () => {
       getFromOpenElisServer.mockImplementation((url, cb) => {
         const params = new URLSearchParams(url.split("?")[1]);
         const from = Number(params.get("startingRecNo"));
-        const matching =
+        const onPage = listed.slice(from - 1, from - 1 + PAGE);
+        const rows =
           params.get("filter") || params.get("roleFilter")
-            ? listed.filter((item) => item.firstName === "Grace")
-            : listed;
-        const rows = matching.slice(from - 1, from - 1 + PAGE);
+            ? onPage.filter((item) => item.firstName === "Grace")
+            : onPage;
         cb({
           ...payload(rows),
           fromRecordCount: from,
           toRecordCount: from + rows.length - 1,
-          totalRecordCount: matching.length,
+          totalRecordCount: listed.length,
         });
       });
     });
@@ -237,7 +237,7 @@ describe("UserManagement", () => {
     ];
 
     it.each(FILTERS)(
-      "%s goes back to the first page, so the matches are not past the end",
+      "%s goes back to the first page",
       async (_name, applyFilter) => {
         renderScreen();
         await screen.findByText("Ada");
