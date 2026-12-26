@@ -807,11 +807,22 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void reportPreviewFlagsAStrictBoundAtTheNormalLimit() {
+        correctAwaitingValidation("9301", ">5.8");
+        release("9301");
+        ReportQueueRowDetailDTO.TestRowDTO test = reportQueueService.detail(SAMPLE, ADMIN).orElseThrow().getTests()
+                .stream().filter(t -> "9301".equals(String.valueOf(t.getAnalysisId()))).findFirst().orElseThrow();
+        assertEquals(">5.8", test.getResult());
+        assertEquals("E", test.getFlag());
+    }
+
+    @Test
     public void reportPreviewRetainsAQualifiedBound() {
         jdbcTemplate.update("UPDATE clinlims.result SET value = '<5.84', reporting_decimal_places = 0 WHERE id = 9301");
         ReportQueueRowDetailDTO.TestRowDTO test = reportQueueService.detail(SAMPLE, ADMIN).orElseThrow().getTests()
                 .stream().filter(t -> "9301".equals(String.valueOf(t.getAnalysisId()))).findFirst().orElseThrow();
         assertTrue(test.getResult(), test.getResult().startsWith("<5.84"));
+        assertEquals("", test.getFlag());
     }
 
     /**

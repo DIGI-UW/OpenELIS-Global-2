@@ -36,6 +36,7 @@ import org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPati
 import org.openelisglobal.reports.action.implementation.reportBeans.PatientReportOrder;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportSampleLine;
 import org.openelisglobal.reports.form.ReportForm;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.testsupport.PdfText;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.AopTestUtils;
@@ -113,6 +114,23 @@ public class PatientReportV1PopulatorTest extends BaseWebContextSensitiveTest {
                 reason, null), samples.get(2));
         assertEquals(time("2026-10-01 07:55:00"), order.getEarliestCollection());
         assertTrue(order.isCollectionsDiffer());
+    }
+
+    @Test
+    public void comparatorFlagsUseTheStoredRangeWithoutChangingTheResult() {
+        PatientReport report = new PatientCILNSPClinical_vreduit();
+        Result result = new Result();
+        result.setResultType("N");
+        result.setMinNormal(10d);
+        result.setMaxNormal(20d);
+        result.setValue("<10");
+        assertEquals(" <b>B</b>", report.getResultFlag(result, null));
+        assertEquals("<10", result.getEnteredValue());
+        result.setValue(">20");
+        assertEquals(" <b>E</b>", report.getResultFlag(result, null));
+        assertEquals(">20", result.getEnteredValue());
+        result.setValue(">=20");
+        assertEquals("", report.getResultFlag(result, null));
     }
 
     @Test
