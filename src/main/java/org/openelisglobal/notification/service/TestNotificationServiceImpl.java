@@ -441,9 +441,7 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      */
     private void queueTo(NotificationChannel channel, String eventCode, NotificationRecipientType recipientType,
             Person receiver, String address, NotificationPayload payload, Sample sample) {
-        String displayName = receiver == null ? address
-                : (receiver.getLastName() == null ? "" : receiver.getLastName() + ", ")
-                        + (receiver.getFirstName() == null ? "" : receiver.getFirstName());
+        String displayName = receiver == null ? address : RecipientAddresses.displayName(receiver);
         DeliveryRequest request = new DeliveryRequest().setProduct(Product.NOTICE).setEventCode(eventCode)
                 .setRecipientType(recipientType).setRecipientDisplayName(displayName)
                 .setRecipientEmail(NotificationChannel.EMAIL.equals(channel) ? address : null)

@@ -41,6 +41,8 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     private static final String USER = "1";
     private static final String DICTIONARY_ID = "990001";
     private static final String LIST_PREFIX = "AlertEvalIT list";
+    private static final int CLINICIAN = 990021;
+    private static final int PATIENT = 990022;
 
     @Autowired
     private TestAlertEvaluationService alertEvaluationService;
@@ -102,6 +104,10 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         jdbcTemplate.update("DELETE FROM clinlims.distribution_list_member WHERE list_id IN"
                 + " (SELECT id FROM clinlims.distribution_list WHERE name LIKE ?)", LIST_PREFIX + "%");
         jdbcTemplate.update("DELETE FROM clinlims.distribution_list WHERE name LIKE ?", LIST_PREFIX + "%");
+        jdbcTemplate.update("DELETE FROM clinlims.sample_human WHERE id IN (?, ?)", CLINICIAN, PATIENT);
+        jdbcTemplate.update("DELETE FROM clinlims.provider WHERE id = ?", CLINICIAN);
+        jdbcTemplate.update("DELETE FROM clinlims.patient WHERE id = ?", PATIENT);
+        jdbcTemplate.update("DELETE FROM clinlims.person WHERE id IN (?, ?)", CLINICIAN, PATIENT);
         jdbcTemplate.update("DELETE FROM clinlims.test_alert_rule WHERE name = ?", RULE);
         jdbcTemplate.update("DELETE FROM clinlims.dictionary WHERE id = ?", Integer.valueOf(DICTIONARY_ID));
         jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 5 WHERE status_id = 7");
@@ -166,6 +172,166 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
                 "DISTRIBUTION_LIST|one@example.org|null|Officer One",
                 "DISTRIBUTION_LIST|null|+256 700 000001|Officer One"), rows);
         assertEquals(3, sent.size());
+    }
+
+    /**
+     * OGC-1506 FR-E2, FR-B6: a rule that names the ordering clinician alerts the
+     * order's provider at the email and phone of the provider's person record,
+     * under the provider's name. The phone is the work phone, the one Provider
+     * Management and order entry write. The provider is saved without the active
+     * flag, as TB order entry saves one, and still counts as active.
+     */
+    @Test
+    public void finalValidation_alertsTheOrderingClinicianAtTheProvidersEmailAndPhone() {
+        clinician("dr.clinician@example.org", "+256 700 000 111");
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyOrderingPhysician(true);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org",
+                "ORDERING_PROVIDER|dr.clinician@example.org|null|Clinician, Daniel",
+                "ORDERING_PROVIDER|null|+256700000111|Clinician, Daniel"), recipients());
+        assertEquals(3, alertRows().size());
+        Set<String> clinicianChannels = channelRows("ORDERING_PROVIDER");
+        assertEquals(clinicianChannels.toString(), 2, clinicianChannels.size());
+        assertTrue("the clinician is sent the alert, not skipped: " + clinicianChannels,
+                clinicianChannels.stream().noneMatch(row -> row.contains("|SKIPPED|")));
+    }
+
+    @Test
+    public void finalValidation_sendsTheClinicianNoSecondCopyOfAnAddressTheRuleAlreadyReaches() {
+        clinician("OFFICER@example.org", null);
+        updateRule(rule -> rule.setNotifyOrderingPhysician(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org"), recipients());
+    }
+
+    /**
+     * OGC-1506 FR-A9: Skipped is a status, not a silence. A clinician the rule
+     * names who has no address for a channel the rule ticks gets a Skipped row on
+     * that channel that says why.
+     */
+    @Test
+    public void finalValidation_writesASkippedRowForAClinicianWithNoAddress_onEachTickedChannel() {
+        clinician(null, null);
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyOrderingPhysician(true);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("EMAIL|SKIPPED|No Email address|Clinician, Daniel",
+                "SMS|SKIPPED|No SMS address|Clinician, Daniel"), channelRows("ORDERING_PROVIDER"));
+    }
+
+    @Test
+    public void finalValidation_writesASkippedRowForAClinicianTurnedOffInProviderManagement() {
+        clinician("dr.clinician@example.org", null);
+        jdbcTemplate.update("UPDATE clinlims.provider SET active = false WHERE id = ?", CLINICIAN);
+        updateRule(rule -> rule.setNotifyOrderingPhysician(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("EMAIL|SKIPPED|Recipient is inactive|Clinician, Daniel"), channelRows("ORDERING_PROVIDER"));
+    }
+
+    @Test
+    public void finalValidation_writesASkippedRowForAPatientWithNoAddress() {
+        patient(null);
+        updateRule(rule -> rule.setNotifyPatient(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("EMAIL|SKIPPED|No Email address|Okafor, Ada"), channelRows("PATIENT"));
+    }
+
+    @Test
+    public void finalValidation_alertsThePatientUnderTheirName() {
+        patient("ada@example.org");
+        updateRule(rule -> rule.setNotifyPatient(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org",
+                "PATIENT|ada@example.org|null|Okafor, Ada"), recipients());
+    }
+
+    @Test
+    public void finalValidation_anOrderWithNoProvider_queuesNothingForTheClinician() {
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyOrderingPhysician(true);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org"), recipients());
+    }
+
+    private interface RuleChange {
+        void apply(TestAlertRule rule);
+    }
+
+    private void updateRule(RuleChange change) {
+        TestAlertRule rule = alertRuleService.getByTestId("1").stream().filter(r -> RULE.equals(r.getName()))
+                .findFirst().orElseThrow();
+        change.apply(rule);
+        rule.setSysUserId(USER);
+        alertRuleService.update(rule);
+    }
+
+    /**
+     * The order's provider, Daniel Clinician, with the email and work phone given.
+     */
+    private void clinician(String email, String workPhone) {
+        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, work_phone, lastupdated)"
+                + " VALUES (?, 'Clinician', 'Daniel', ?, ?, NOW())", CLINICIAN, email, workPhone);
+        jdbcTemplate.update("INSERT INTO clinlims.provider (id, person_id, lastupdated) VALUES (?, ?, NOW())",
+                CLINICIAN, CLINICIAN);
+        jdbcTemplate.update("INSERT INTO clinlims.sample_human (id, samp_id, provider_id, lastupdated)"
+                + " VALUES (?, 1, ?, NOW())", CLINICIAN, CLINICIAN);
+    }
+
+    /** The order's patient, Ada Okafor, with the email given and no phone. */
+    private void patient(String email) {
+        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, lastupdated)"
+                + " VALUES (?, 'Okafor', 'Ada', ?, NOW())", PATIENT, email);
+        jdbcTemplate.update("INSERT INTO clinlims.patient (id, person_id, lastupdated) VALUES (?, ?, NOW())", PATIENT,
+                PATIENT);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.sample_human (id, samp_id, patient_id, lastupdated)" + " VALUES (?, 1, ?, NOW())",
+                PATIENT, PATIENT);
+    }
+
+    private List<Map<String, Object>> alertRows() {
+        return jdbcTemplate.queryForList("SELECT recipient_email, recipient_phone, recipient_type,"
+                + " recipient_display_name FROM clinlims.notification_log WHERE product = 'ALERT' AND rule_name = ?",
+                RULE);
+    }
+
+    private Set<String> recipients() {
+        return alertRows().stream()
+                .map(row -> row.get("recipient_type") + "|" + row.get("recipient_email") + "|"
+                        + row.get("recipient_phone") + "|" + row.get("recipient_display_name"))
+                .collect(Collectors.toSet());
+    }
+
+    /** Each channel row of the rule's messages to one kind of recipient. */
+    private Set<String> channelRows(String recipientType) {
+        return jdbcTemplate
+                .queryForList("SELECT c.channel, c.status, c.error_message, l.recipient_display_name"
+                        + " FROM clinlims.notification_log l JOIN clinlims.notification_log_channel c"
+                        + " ON c.notification_log_id = l.id WHERE l.product = 'ALERT' AND l.rule_name = ?"
+                        + " AND l.recipient_type = ?", RULE, recipientType)
+                .stream().map(row -> row.get("channel") + "|" + row.get("status") + "|" + row.get("error_message") + "|"
+                        + row.get("recipient_display_name"))
+                .collect(Collectors.toSet());
     }
 
     private DistributionList list(String name, boolean active) {

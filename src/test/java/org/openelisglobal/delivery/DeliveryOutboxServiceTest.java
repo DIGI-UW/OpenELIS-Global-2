@@ -53,6 +53,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
 
     private static final String ADMIN = "1";
+    private static final int CLINICIAN = 9390;
 
     @Autowired
     private DeliveryOutboxService outbox;
@@ -139,6 +140,9 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_attempt");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log");
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = NULL WHERE provider_id = ?", CLINICIAN);
+        jdbcTemplate.update("DELETE FROM clinlims.provider WHERE id = ?", CLINICIAN);
+        jdbcTemplate.update("DELETE FROM clinlims.person WHERE id = ?", CLINICIAN);
     }
 
     private DeliveryRequest emailTo(String address, String accession) {
@@ -561,5 +565,58 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         }
         assertEquals("no second Skipped row is written", Integer.valueOf(1),
                 jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.notification_log", Integer.class));
+    }
+
+    /**
+     * An alert to Mary Kila's ordering clinician, Grace Tumusiime, skipped because
+     * the clinician was turned off in Provider Management.
+     */
+    private NotificationLog alertSkippedForATurnedOffClinician() throws Exception {
+        executeDataSetWithStateManagement("testdata/patient-report-v1.xml");
+        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, lastupdated)"
+                + " VALUES (?, 'Tumusiime', 'Grace', 'grace.t@example.org', NOW())", CLINICIAN);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.provider (id, person_id, active, lastupdated) VALUES (?, ?, false, NOW())",
+                CLINICIAN, CLINICIAN);
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = ? WHERE id = 9301", CLINICIAN);
+        NotificationLog source = outbox.enqueue(new DeliveryRequest().setProduct(Product.ALERT)
+                .setRecipientType(NotificationRecipientType.ORDERING_PROVIDER)
+                .setRecipientDisplayName("Tumusiime, Grace").setRecipientEmail("grace.t@example.org")
+                .setSubject("Priority result").setMessage("A result needs your attention.")
+                .setReferenceAccession("V1RPT0000009301").setSkipReason("Recipient is inactive")
+                .addChannel(NotificationChannel.EMAIL));
+        assertEquals(OverallStatus.SKIPPED, source.getOverallStatus());
+        return source;
+    }
+
+    /**
+     * FR-A9 and FR-A12: a message skipped because its recipient is inactive is
+     * resent only once the recipient is active again, as one skipped for want of an
+     * address is resent only once the address is added.
+     */
+    @Test
+    public void aResendToAClinicianStillTurnedOffIsRefusedWithTheReason() throws Exception {
+        NotificationLog source = alertSkippedForATurnedOffClinician();
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("nothing can be sent to a clinician who is still turned off");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Tumusiime, Grace is inactive. Set them back to active, then resend.", expected.getMessage());
+        }
+        assertEquals("nothing is queued", Integer.valueOf(1),
+                jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.notification_log", Integer.class));
+    }
+
+    @Test
+    public void aResendToAClinicianTurnedBackOnGoesToTheirAddress() throws Exception {
+        NotificationLog source = alertSkippedForATurnedOffClinician();
+        jdbcTemplate.update("UPDATE clinlims.provider SET active = true WHERE id = ?", CLINICIAN);
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals(OverallStatus.QUEUED, again.getOverallStatus());
+        assertEquals("grace.t@example.org", again.getRecipientEmail());
+        assertEquals(source.getId(), again.getResentFromId());
     }
 }

@@ -129,6 +129,14 @@ let breadcrumbs = [
     link: "/MasterListsPage/providerMenu",
   },
 ];
+
+/**
+ * A person's name as people write it: letters of any script with their
+ * accents, spaces, apostrophes, hyphens and periods (N'Diaye, Kéïta, St. John).
+ * Digits and other symbols are not taken.
+ */
+const PERSON_NAME = /^[\p{L}\p{M}\s'’.-]*$/u;
+
 function ProviderMenu() {
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext) as NotificationContextValue;
@@ -264,9 +272,13 @@ function ProviderMenu() {
     }
   }, [isSearching, panelSearchTerm]);
 
-  async function displayStatus(res: { status: string | number }) {
+  /**
+   * Reports a provider save. No response at all (the server could not be
+   * reached) is a failure too, so the user is told rather than left guessing.
+   */
+  async function displayStatus(res: { status: string | number } | undefined) {
     setNotificationVisible(true);
-    if (res.status == "201" || res.status == "200") {
+    if (res && (res.status == "201" || res.status == "200")) {
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -340,10 +352,10 @@ function ProviderMenu() {
     const provider = providerMenuListShow.find((p) => p.id === providerId)!;
     setCurrentProvider(provider);
     setTitleCode(provider.titleCode || "");
-    setLastName(provider.lastName);
-    setFirstName(provider.firstName);
-    setTelephone(provider.telephone);
-    setFax(provider.fax);
+    setLastName(provider.lastName || "");
+    setFirstName(provider.firstName || "");
+    setTelephone(provider.telephone || "");
+    setFax(provider.fax || "");
     setEmail(provider.email || "");
     setIsActive(
       provider.active ? { id: "yes", value: "Yes" } : { id: "no", value: "No" },
@@ -400,29 +412,36 @@ function ProviderMenu() {
 
   const handleLastNameChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
-    if (value === "" || /^[A-Za-z\s]+$/.test(value)) {
+    if (PERSON_NAME.test(value)) {
       setLastName(value);
     }
   };
 
   const handleFirstNameChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
-    if (value === "" || /^[A-Za-z\s]+$/.test(value)) {
+    if (PERSON_NAME.test(value)) {
       setFirstName(value);
     }
   };
+
+  const namesMissing = !lastName.trim() || !firstName.trim();
 
   const handleTelephoneChange = (event: ChangeEvent<HTMLInputElement>) => {
     setTelephone(event.target.value);
   };
 
+  /**
+   * Checks the phone format on the server. A check that cannot answer (no
+   * response, a dropped session) leaves the field unmarked, rather than
+   * storing nothing and taking the page down on the next render.
+   */
   const handlePhoneValidation = (e: ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     getFromOpenElisServer(
       "/rest/PhoneNumberValidationProvider?fieldId=patientPhone&value=" +
         encodeURIComponent(value),
-      (resp: ValidationResult) => {
-        setPhoneValidation(resp);
+      (resp: ValidationResult | undefined) => {
+        setPhoneValidation(resp ?? { body: "", status: true });
       },
     );
   };
@@ -549,6 +568,7 @@ function ProviderMenu() {
           })}
           onRequestSubmit={handleAddProvider}
           onRequestClose={closeAddModal}
+          primaryButtonDisabled={namesMissing}
         >
           <Select
             id="providerTitle"
@@ -653,6 +673,7 @@ function ProviderMenu() {
           })}
           onRequestSubmit={handleUpdateProvider}
           onRequestClose={closeUpdateModal}
+          primaryButtonDisabled={namesMissing}
         >
           <Select
             id="updateProviderTitle"

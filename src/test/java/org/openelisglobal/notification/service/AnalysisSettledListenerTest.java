@@ -22,6 +22,8 @@ import org.openelisglobal.sample.service.SampleItemRejectionService;
 import org.openelisglobal.sampleitem.form.CancelTestForm;
 import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -116,6 +118,29 @@ public class AnalysisSettledListenerTest extends BaseWebContextSensitiveTest {
         });
 
         verify(testNotificationService, never()).notifyOrdersSettled(any());
+    }
+
+    /**
+     * A status the site's database lacks resolves to "-1". Two of them made the
+     * settled-status set throw on every save, so no ready notice ever went out.
+     */
+    @Test
+    public void aReleaseIsHandedOverWhenTwoSettledStatusesAreMissing() {
+        Object listener = AopTestUtils.getTargetObject(webApplicationContext.getBean(AnalysisSettledListener.class));
+        Object real = ReflectionTestUtils.getField(listener, "statusService");
+        IStatusService missingTwo = Mockito.mock(IStatusService.class);
+        Mockito.when(missingTwo.getStatusID(AnalysisStatus.Finalized))
+                .thenReturn(statusService.getStatusID(AnalysisStatus.Finalized));
+        Mockito.when(missingTwo.getStatusID(AnalysisStatus.Canceled)).thenReturn("-1");
+        Mockito.when(missingTwo.getStatusID(AnalysisStatus.SampleRejected)).thenReturn("-1");
+        ReflectionTestUtils.setField(listener, "statusService", missingTwo);
+        try {
+            moveTo(AnalysisStatus.Finalized, UREA);
+        } finally {
+            ReflectionTestUtils.setField(listener, "statusService", real);
+        }
+
+        verify(testNotificationService).notifyOrdersSettled(List.of(UREA));
     }
 
     @Test

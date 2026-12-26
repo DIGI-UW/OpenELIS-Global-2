@@ -123,6 +123,15 @@ public class Provider extends BaseObject<String> implements DesynchronousCapable
         this.active = active;
     }
 
+    /**
+     * Whether the provider was turned off in Provider Management. A provider saved
+     * without the flag, as TB order entry and the non-conformity form do, was never
+     * turned off, although {@link #getActive()} reads it as false.
+     */
+    public boolean wasDeactivated() {
+        return Boolean.FALSE.equals(active);
+    }
+
     @Override
     public boolean isDesynchronized() {
         return desynchronized;

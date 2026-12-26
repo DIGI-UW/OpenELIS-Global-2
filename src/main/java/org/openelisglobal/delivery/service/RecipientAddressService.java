@@ -12,4 +12,11 @@ public interface RecipientAddressService {
      */
     String currentAddress(String referenceAccession, NotificationRecipientType recipientType,
             NotificationChannel channel);
+
+    /**
+     * Whether the order's ordering provider is turned off in Provider Management
+     * today, so nothing is resent to them until they are active again. False for
+     * any other kind of recipient.
+     */
+    boolean recipientTurnedOff(String referenceAccession, NotificationRecipientType recipientType);
 }

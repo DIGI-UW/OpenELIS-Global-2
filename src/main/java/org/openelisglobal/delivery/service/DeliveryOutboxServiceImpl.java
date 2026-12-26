@@ -95,7 +95,10 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         for (NotificationChannel channel : request.getChannels()) {
             NotificationLogChannel row = new NotificationLogChannel(channel, ChannelStatus.QUEUED, null, 0, now);
             String address = addressFor(request.getRecipientEmail(), request.getRecipientPhone(), channel);
-            if (GenericValidator.isBlankOrNull(address)) {
+            if (!GenericValidator.isBlankOrNull(request.getSkipReason())) {
+                row.setStatus(ChannelStatus.SKIPPED);
+                row.setErrorMessage(request.getSkipReason());
+            } else if (GenericValidator.isBlankOrNull(address)) {
                 row.setStatus(ChannelStatus.SKIPPED);
                 row.setErrorMessage(MessageUtil.getMessage("delivery.skip.noAddress", channelName(channel)));
             } else if (!channelReady(senders, channel)) {
@@ -142,6 +145,11 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
                 .orElseThrow(() -> new IllegalArgumentException("Source NotificationLog not found: " + sourceLogId));
         if (source.getOverallStatus() == OverallStatus.QUEUED) {
             throw new IllegalArgumentException("Resend rejected: message " + sourceLogId + " is still queued");
+        }
+        if (recipientAddressService.recipientTurnedOff(source.getReferenceAccession(), source.getRecipientType())) {
+            throw new IllegalArgumentException(GenericValidator.isBlankOrNull(source.getRecipientDisplayName())
+                    ? MessageUtil.getMessage("delivery.resend.inactive.unnamed")
+                    : MessageUtil.getMessage("delivery.resend.inactive", source.getRecipientDisplayName()));
         }
         DeliveryRequest request = new DeliveryRequest().setProduct(source.getProduct())
                 .setEventCode(source.getEventCode()).setRecipientType(source.getRecipientType())

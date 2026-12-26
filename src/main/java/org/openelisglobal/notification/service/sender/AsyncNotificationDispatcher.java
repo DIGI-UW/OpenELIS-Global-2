@@ -44,13 +44,25 @@ public class AsyncNotificationDispatcher {
      */
     public void dispatch(RemoteNotification notification, String ruleName, String accession,
             NotificationRecipientType recipientType, String recipientName, String sysUserId) {
+        dispatch(notification, ruleName, accession, recipientType, recipientName, sysUserId, null);
+    }
+
+    /**
+     * As
+     * {@link #dispatch(RemoteNotification, String, String, NotificationRecipientType, String, String)};
+     * a skip reason writes the row as Skipped with that reason instead of queuing
+     * it.
+     */
+    public void dispatch(RemoteNotification notification, String ruleName, String accession,
+            NotificationRecipientType recipientType, String recipientName, String sysUserId, String skipReason) {
         if (notification == null) {
             return;
         }
         DeliveryRequest request = new DeliveryRequest().setProduct(Product.ALERT).setEventCode("ALERT")
                 .setRuleName(ruleName).setReferenceAccession(accession)
                 .setRecipientType(recipientType == null ? NotificationRecipientType.TYPED_ADDRESS : recipientType)
-                .setSubject(notification.getSubject()).setMessage(notification.getMessage()).setSentByUserId(sysUserId);
+                .setSubject(notification.getSubject()).setMessage(notification.getMessage()).setSentByUserId(sysUserId)
+                .setSkipReason(skipReason);
         if (notification instanceof EmailNotification email) {
             request.setRecipientEmail(email.getRecipientEmailAddress())
                     .setRecipientDisplayName(email.getRecipientEmailAddress()).addChannel(NotificationChannel.EMAIL);

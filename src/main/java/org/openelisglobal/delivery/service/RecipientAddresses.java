@@ -24,7 +24,10 @@ public final class RecipientAddresses {
         return digits(firstFilled(person.getPrimaryPhone(), person.getCellPhone(), person.getWorkPhone()));
     }
 
-    /** The provider's email, or their primary phone, then work. */
+    /**
+     * The provider's email, or their primary phone, then mobile (OGC-1506 FR-B6),
+     * then work, the phone Provider Management and order entry write.
+     */
     public static String providerAddress(Person person, NotificationChannel channel) {
         if (person == null) {
             return null;
@@ -32,7 +35,19 @@ public final class RecipientAddresses {
         if (NotificationChannel.EMAIL.equals(channel)) {
             return blankToNull(person.getEmail());
         }
-        return digits(firstFilled(person.getPrimaryPhone(), person.getWorkPhone()));
+        return digits(firstFilled(person.getPrimaryPhone(), person.getCellPhone(), person.getWorkPhone()));
+    }
+
+    /**
+     * The name Sent Messages shows for a patient or provider: "Last, First", with a
+     * missing part left out.
+     */
+    public static String displayName(Person person) {
+        if (person == null) {
+            return null;
+        }
+        return (person.getLastName() == null ? "" : person.getLastName() + ", ")
+                + (person.getFirstName() == null ? "" : person.getFirstName());
     }
 
     private static String firstFilled(String... values) {

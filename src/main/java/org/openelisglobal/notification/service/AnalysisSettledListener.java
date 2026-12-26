@@ -2,6 +2,7 @@ package org.openelisglobal.notification.service;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityManagerFactory;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -39,6 +40,11 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
     private static final long serialVersionUID = 1L;
 
     private static final String STATUS_PROPERTY = "statusId";
+
+    private static final String UNKNOWN_STATUS_ID = "-1";
+
+    private static final List<AnalysisStatus> SETTLED = List.of(AnalysisStatus.Finalized, AnalysisStatus.Canceled,
+            AnalysisStatus.SampleRejected);
 
     @Autowired
     private transient EntityManagerFactory entityManagerFactory;
@@ -96,10 +102,18 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
         return -1;
     }
 
+    /**
+     * The ids of the statuses that settle a test. A status the database lacks
+     * resolves to "-1" and is left out, so one missing status cannot stop the
+     * others from being heard.
+     */
     private Set<String> settledStatusIds() {
-        return Set.of(statusService.getStatusID(AnalysisStatus.Finalized),
-                statusService.getStatusID(AnalysisStatus.Canceled),
-                statusService.getStatusID(AnalysisStatus.SampleRejected));
+        Set<String> ids = new HashSet<>();
+        for (AnalysisStatus status : SETTLED) {
+            ids.add(statusService.getStatusID(status));
+        }
+        ids.remove(UNKNOWN_STATUS_ID);
+        return ids;
     }
 
     /**

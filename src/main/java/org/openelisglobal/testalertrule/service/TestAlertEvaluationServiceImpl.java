@@ -29,6 +29,7 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.StringUtil;
+import org.openelisglobal.delivery.service.RecipientAddresses;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.distributionlist.service.DistributionListService;
@@ -36,12 +37,14 @@ import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.service.sender.AsyncNotificationDispatcher;
 import org.openelisglobal.notification.valueholder.EmailNotification;
+import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.openelisglobal.notification.valueholder.RemoteNotification;
 import org.openelisglobal.notification.valueholder.SMSNotification;
 import org.openelisglobal.notifications.service.HeaderNotificationService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
+import org.openelisglobal.provider.valueholder.Provider;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
@@ -226,31 +229,45 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      * Whether validating a result the rule matches sends a message outside the
      * laboratory: a channel the rule ticks has someone to reach on it, the rule's
      * typed address for that channel, an active member of one of its active lists
-     * with an address for it, or the result's patient with an address for it. The
-     * ordering clinician and the facility count once their messages are sent.
+     * with an address for it, or the order's clinician (not turned off) or patient
+     * with an address for it. The facility counts once it can hold report addresses
+     * (FR-B1).
      */
     private boolean sendsOutsideTheLab(TestAlertRule rule, Result result) {
         boolean sms = Boolean.TRUE.equals(rule.getNotifySms());
         boolean email = Boolean.TRUE.equals(rule.getNotifyEmail());
-        if (!reachesSomeoneBesidesThePatient(rule, sms, email)) {
-            return Boolean.TRUE.equals(rule.getNotifyPatient()) && ((sms && notBlank(patientContact(result, true)))
-                    || (email && notBlank(patientContact(result, false))));
+        if (reachesItsTypedAddressesOrLists(rule, sms, email)) {
+            return true;
         }
-        return true;
+        if (Boolean.TRUE.equals(rule.getNotifyOrderingPhysician())) {
+            Provider clinician = orderingClinician(result);
+            if (clinician != null && !clinician.wasDeactivated()
+                    && ((sms && notBlank(clinicianAddress(clinician, NotificationChannel.SMS)))
+                            || (email && notBlank(clinicianAddress(clinician, NotificationChannel.EMAIL))))) {
+                return true;
+            }
+        }
+        if (Boolean.TRUE.equals(rule.getNotifyPatient())) {
+            Person patient = orderPatient(result);
+            return (sms && notBlank(patientPhone(patient))) || (email && notBlank(patientEmail(patient)));
+        }
+        return false;
     }
 
     /**
      * {@link #sendsOutsideTheLab(TestAlertRule, Result)} for any result of the
-     * test: a rule that messages the patient may, whichever patient it is.
+     * test: a rule that messages the clinician or the patient may, whoever they
+     * are.
      */
     private boolean mayReachOutsideTheLab(TestAlertRule rule) {
         boolean sms = Boolean.TRUE.equals(rule.getNotifySms());
         boolean email = Boolean.TRUE.equals(rule.getNotifyEmail());
-        return reachesSomeoneBesidesThePatient(rule, sms, email)
-                || ((sms || email) && Boolean.TRUE.equals(rule.getNotifyPatient()));
+        return reachesItsTypedAddressesOrLists(rule, sms, email)
+                || ((sms || email) && (Boolean.TRUE.equals(rule.getNotifyPatient())
+                        || Boolean.TRUE.equals(rule.getNotifyOrderingPhysician())));
     }
 
-    private boolean reachesSomeoneBesidesThePatient(TestAlertRule rule, boolean sms, boolean email) {
+    private boolean reachesItsTypedAddressesOrLists(TestAlertRule rule, boolean sms, boolean email) {
         if (!sms && !email) {
             return false;
         }
@@ -555,86 +572,101 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
 
     /**
      * Sends the rule's message on each channel it ticks: to its typed address, to
-     * the active members of its active distribution lists, and to the patient. An
-     * address reached through more than one of the rule's recipients gets one
-     * message per channel: the typed address first, then the members in name order,
-     * so the first of them with the address is the one the log names.
+     * the active members of its active distribution lists, to the order's clinician
+     * and to its patient, the clinician and the patient under their names. An
+     * address the typed address, the lists and the clinician share gets one message
+     * per channel: the typed address first, then the members in name order, then
+     * the clinician, so the first of them with the address is the one the log
+     * names. The patient's message is the patient's own (OGC-1506 FR-E2 makes it an
+     * instruction), so it is sent whoever else has the address.
+     *
+     * <p>
+     * Skipped is a status, not a silence (FR-A9): a clinician or patient with no
+     * address for a ticked channel, and a clinician turned off in Provider
+     * Management, get a Skipped row that says why. An order with no provider or no
+     * patient has no one to skip. The order's facility is reached once it can hold
+     * report addresses (FR-B1); until then the rule's facility tick sends nothing.
      */
     private void dispatchExternal(TestAlertRule rule, String subject, String message, Result result) {
         List<DistributionListMember> listMembers = listMembers(rule);
+        Provider clinician = Boolean.TRUE.equals(rule.getNotifyOrderingPhysician()) ? orderingClinician(result) : null;
+        String clinicianSkip = clinician != null && clinician.wasDeactivated()
+                ? MessageUtil.getMessage("delivery.skip.inactive")
+                : null;
+        Person patient = Boolean.TRUE.equals(rule.getNotifyPatient()) ? orderPatient(result) : null;
         if (Boolean.TRUE.equals(rule.getNotifySms())) {
             Set<String> phones = new HashSet<>();
             if (notBlank(rule.getNotifyCustomPhone()) && phones.add(phoneKey(rule.getNotifyCustomPhone()))) {
                 sendSms(rule, result, rule.getNotifyCustomPhone(), subject, message,
-                        NotificationRecipientType.TYPED_ADDRESS);
+                        NotificationRecipientType.TYPED_ADDRESS, null, null);
             }
             for (DistributionListMember member : listMembers) {
                 if (notBlank(member.getPhone()) && phones.add(phoneKey(member.getPhone()))) {
-                    SMSNotification sms = new SMSNotification();
-                    sms.setReceiverPhoneNumber(member.getPhone());
-                    sms.setPayload(new AlertNotificationPayload(subject, message));
-                    dispatch(rule, result, sms, NotificationRecipientType.DISTRIBUTION_LIST, member.getName());
+                    sendSms(rule, result, member.getPhone(), subject, message,
+                            NotificationRecipientType.DISTRIBUTION_LIST, member.getName(), null);
                 }
             }
-            if (Boolean.TRUE.equals(rule.getNotifyPatient())) {
-                String phone = patientContact(result, true);
-                if (notBlank(phone)) {
-                    sendSms(rule, result, phone, subject, message, NotificationRecipientType.PATIENT);
+            if (clinician != null) {
+                String phone = clinicianAddress(clinician, NotificationChannel.SMS);
+                if (!notBlank(phone) || phones.add(phoneKey(phone))) {
+                    sendSms(rule, result, phone, subject, message, NotificationRecipientType.ORDERING_PROVIDER,
+                            RecipientAddresses.displayName(clinician.getPerson()), clinicianSkip);
                 }
+            }
+            if (patient != null) {
+                sendSms(rule, result, patientPhone(patient), subject, message, NotificationRecipientType.PATIENT,
+                        RecipientAddresses.displayName(patient), null);
             }
         }
         if (Boolean.TRUE.equals(rule.getNotifyEmail())) {
             Set<String> emails = new HashSet<>();
             if (notBlank(rule.getNotifyCustomEmail()) && emails.add(addressKey(rule.getNotifyCustomEmail()))) {
                 sendEmail(rule, result, rule.getNotifyCustomEmail(), subject, message,
-                        NotificationRecipientType.TYPED_ADDRESS);
+                        NotificationRecipientType.TYPED_ADDRESS, null, null);
             }
             for (DistributionListMember member : listMembers) {
                 if (notBlank(member.getEmail()) && emails.add(addressKey(member.getEmail()))) {
-                    EmailNotification mail = new EmailNotification();
-                    mail.setRecipientEmailAddress(member.getEmail());
-                    mail.setPayload(new AlertNotificationPayload(subject, message));
-                    dispatch(rule, result, mail, NotificationRecipientType.DISTRIBUTION_LIST, member.getName());
+                    sendEmail(rule, result, member.getEmail(), subject, message,
+                            NotificationRecipientType.DISTRIBUTION_LIST, member.getName(), null);
                 }
             }
-            if (Boolean.TRUE.equals(rule.getNotifyPatient())) {
-                String email = patientContact(result, false);
-                if (notBlank(email)) {
-                    sendEmail(rule, result, email, subject, message, NotificationRecipientType.PATIENT);
+            if (clinician != null) {
+                String email = clinicianAddress(clinician, NotificationChannel.EMAIL);
+                if (!notBlank(email) || emails.add(addressKey(email))) {
+                    sendEmail(rule, result, email, subject, message, NotificationRecipientType.ORDERING_PROVIDER,
+                            RecipientAddresses.displayName(clinician.getPerson()), clinicianSkip);
                 }
+            }
+            if (patient != null) {
+                sendEmail(rule, result, patientEmail(patient), subject, message, NotificationRecipientType.PATIENT,
+                        RecipientAddresses.displayName(patient), null);
             }
         }
-        // Ordering-physician and referring-facility recipient resolution is a
-        // follow-up; custom + patient channels are wired here.
     }
 
     private void sendSms(TestAlertRule rule, Result result, String phone, String subject, String message,
-            NotificationRecipientType recipientType) {
+            NotificationRecipientType recipientType, String recipientName, String skipReason) {
         SMSNotification sms = new SMSNotification();
         sms.setReceiverPhoneNumber(phone);
         sms.setPayload(new AlertNotificationPayload(subject, message));
-        dispatch(rule, result, sms, recipientType);
+        dispatch(rule, result, sms, recipientType, recipientName, skipReason);
     }
 
     private void sendEmail(TestAlertRule rule, Result result, String email, String subject, String message,
-            NotificationRecipientType recipientType) {
+            NotificationRecipientType recipientType, String recipientName, String skipReason) {
         EmailNotification mail = new EmailNotification();
         mail.setRecipientEmailAddress(email);
         mail.setPayload(new AlertNotificationPayload(subject, message));
-        dispatch(rule, result, mail, recipientType);
+        dispatch(rule, result, mail, recipientType, recipientName, skipReason);
     }
 
     /**
      * Queued in the delivery outbox under product Alert with the rule's name and
-     * the order's lab number; the delivery worker sends and retries it.
+     * the order's lab number; the delivery worker sends and retries it. A blank
+     * address or a skip reason writes it as Skipped instead.
      */
     private void dispatch(TestAlertRule rule, Result result, RemoteNotification notification,
-            NotificationRecipientType recipientType) {
-        dispatch(rule, result, notification, recipientType, null);
-    }
-
-    private void dispatch(TestAlertRule rule, Result result, RemoteNotification notification,
-            NotificationRecipientType recipientType, String recipientName) {
+            NotificationRecipientType recipientType, String recipientName, String skipReason) {
         String accession = null;
         try {
             accession = result.getAnalysis().getSampleItem().getSample().getAccessionNumber();
@@ -642,7 +674,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             // an alert without an order reference is still queued
         }
         asyncNotificationDispatcher.dispatch(notification, rule.getName(), accession, recipientType, recipientName,
-                null);
+                null, skipReason);
     }
 
     /**
@@ -676,21 +708,49 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         return digits.isEmpty() ? addressKey(phone) : digits;
     }
 
-    private String patientContact(Result result, boolean phone) {
+    /** The order's patient, as a person; null when it has none. */
+    private Person orderPatient(Result result) {
         try {
             Patient patient = sampleHumanService.getPatientForSample(result.getAnalysis().getSampleItem().getSample());
-            Person person = patient != null ? patient.getPerson() : null;
-            if (person == null) {
-                return null;
-            }
-            if (phone) {
-                return notBlank(person.getCellPhone()) ? person.getCellPhone() : person.getPrimaryPhone();
-            }
-            return person.getEmail();
+            return patient != null ? patient.getPerson() : null;
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             return null;
         }
+    }
+
+    /** The patient's mobile number, else their primary phone. */
+    private String patientPhone(Person patient) {
+        if (patient == null) {
+            return null;
+        }
+        return notBlank(patient.getCellPhone()) ? patient.getCellPhone() : blankToNull(patient.getPrimaryPhone());
+    }
+
+    private String patientEmail(Person patient) {
+        return patient == null ? null : blankToNull(patient.getEmail());
+    }
+
+    /** The order's ordering provider; null when it names none. */
+    private Provider orderingClinician(Result result) {
+        try {
+            return sampleHumanService.getProviderForSample(result.getAnalysis().getSampleItem().getSample());
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return null;
+        }
+    }
+
+    /**
+     * Where the clinician is reached on the channel: the email or phone of the
+     * provider's person record (OGC-1506 FR-B6).
+     */
+    private static String clinicianAddress(Provider clinician, NotificationChannel channel) {
+        return RecipientAddresses.providerAddress(clinician.getPerson(), channel);
+    }
+
+    private String blankToNull(String value) {
+        return notBlank(value) ? value : null;
     }
 
     private boolean notBlank(String s) {

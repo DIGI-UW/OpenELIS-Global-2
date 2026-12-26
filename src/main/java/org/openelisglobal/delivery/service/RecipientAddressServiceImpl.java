@@ -42,4 +42,16 @@ public class RecipientAddressServiceImpl implements RecipientAddressService {
             return null;
         }
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean recipientTurnedOff(String referenceAccession, NotificationRecipientType recipientType) {
+        if (GenericValidator.isBlankOrNull(referenceAccession)
+                || recipientType != NotificationRecipientType.ORDERING_PROVIDER) {
+            return false;
+        }
+        Sample sample = sampleService.getSampleByAccessionNumber(referenceAccession);
+        Provider provider = sample == null ? null : sampleHumanService.getProviderForSample(sample);
+        return provider != null && provider.wasDeactivated();
+    }
 }
