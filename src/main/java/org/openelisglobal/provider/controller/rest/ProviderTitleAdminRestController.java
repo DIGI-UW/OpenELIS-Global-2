@@ -133,8 +133,10 @@ public class ProviderTitleAdminRestController extends BaseRestController {
     }
 
     /**
-     * Title and abbreviation are each required and each unique among the active
-     * titles, compared without case so "dr" cannot join "Dr".
+     * Title and abbreviation are each required and each unique among all titles,
+     * compared without case so "dr" cannot join "Dr". Inactive titles count too:
+     * the dictionary refuses to save their duplicates, and the page hides them by
+     * default, so the reason says that the match is inactive.
      */
     private String validate(ProviderTitleForm body, String editingId) {
         if (body == null || body.title == null || body.title.isBlank()) {
@@ -150,14 +152,19 @@ public class ProviderTitleAdminRestController extends BaseRestController {
             return "an abbreviation is at most 10 characters";
         }
         for (Dictionary existing : providerTitleService.getAllTitles()) {
-            if (existing.getId().equals(editingId) || !"Y".equals(existing.getIsActive())) {
+            if (existing.getId().equals(editingId)) {
                 continue;
             }
+            boolean active = "Y".equals(existing.getIsActive());
             if (body.title.trim().equalsIgnoreCase(existing.getDictEntry())) {
-                return "\"" + body.title.trim() + "\" is already in the list";
+                return active ? "\"" + body.title.trim() + "\" is already in the list"
+                        : "\"" + existing.getDictEntry()
+                                + "\" is already in the list as an inactive title. Activate it instead.";
             }
             if (body.abbreviation.trim().equalsIgnoreCase(existing.getLocalAbbreviation())) {
-                return "\"" + body.abbreviation.trim() + "\" is already in the list";
+                return active ? "\"" + body.abbreviation.trim() + "\" is already in the list"
+                        : "\"" + body.abbreviation.trim() + "\" is already used by the inactive title \""
+                                + existing.getDictEntry() + "\"";
             }
         }
         return null;

@@ -2,6 +2,7 @@ package org.openelisglobal.provider.controller.rest;
 
 import static org.junit.Assert.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -18,11 +19,13 @@ import org.springframework.http.MediaType;
 
 /**
  * The provider title endpoints edit provider titles only: an unknown id, or the
- * id of an entry in another dictionary category, answers 404.
+ * id of an entry in another dictionary category, answers 404. A title or
+ * abbreviation another title already has, active or not, is refused with the
+ * reason.
  */
 public class ProviderTitleAdminRestControllerTest extends BaseWebContextSensitiveTest {
 
-    private static final String BASE = "/rest/admin/provider-titles/";
+    private static final String BASE = "/rest/admin/provider-titles";
 
     @Autowired
     private DictionaryService dictionaryService;
@@ -47,21 +50,21 @@ public class ProviderTitleAdminRestControllerTest extends BaseWebContextSensitiv
 
     @Test
     public void update_title_saves() throws Exception {
-        mockMvc.perform(put(BASE + "1").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+        mockMvc.perform(put(BASE + "/1").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
                 .contentType(MediaType.APPLICATION_JSON).content(titleJson("Doctor of Medicine", "Dr")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Doctor of Medicine"));
     }
 
     @Test
     public void update_unknownId_returns404() throws Exception {
-        mockMvc.perform(put(BASE + "99998").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+        mockMvc.perform(put(BASE + "/99998").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
                 .contentType(MediaType.APPLICATION_JSON).content(titleJson("Doctor", "Dr")))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     public void update_entryOfAnotherCategory_returns404AndLeavesItAlone() throws Exception {
-        mockMvc.perform(put(BASE + "2").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+        mockMvc.perform(put(BASE + "/2").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
                 .contentType(MediaType.APPLICATION_JSON).content(titleJson("Renamed", "REN")))
                 .andExpect(status().isNotFound());
 
@@ -71,14 +74,54 @@ public class ProviderTitleAdminRestControllerTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void create_nameOfActiveTitle_isRefused() throws Exception {
+        mockMvc.perform(post(BASE).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+                .contentType(MediaType.APPLICATION_JSON).content(titleJson("doctor", "Doc")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$").value("\"doctor\" is already in the list"));
+    }
+
+    @Test
+    public void create_nameOfInactiveTitle_isRefusedAndPointsToActivating() throws Exception {
+        mockMvc.perform(post(BASE).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+                .contentType(MediaType.APPLICATION_JSON).content(titleJson("sister", "Sis")))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$")
+                        .value("\"Sister\" is already in the list as an inactive title. Activate it instead."));
+    }
+
+    @Test
+    public void create_abbreviationOfInactiveTitle_isRefusedAndNamesTheTitle() throws Exception {
+        mockMvc.perform(post(BASE).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+                .contentType(MediaType.APPLICATION_JSON).content(titleJson("Senior", "SR")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$").value("\"SR\" is already used by the inactive title \"Sister\""));
+    }
+
+    @Test
+    public void update_toNameOfInactiveTitle_isRefusedAndLeavesTheTitleAlone() throws Exception {
+        mockMvc.perform(put(BASE + "/1").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+                .contentType(MediaType.APPLICATION_JSON).content(titleJson("Sister", "Dr")))
+                .andExpect(status().isUnprocessableEntity());
+
+        assertEquals("Doctor", dictionaryService.getDictionaryById("1").getDictEntry());
+    }
+
+    @Test
+    public void update_inactiveTitleKeepingItsName_saves() throws Exception {
+        mockMvc.perform(put(BASE + "/3").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+                .contentType(MediaType.APPLICATION_JSON).content(titleJson("Sister", "Sr"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(true));
+    }
+
+    @Test
     public void setActive_unknownId_returns404() throws Exception {
-        mockMvc.perform(patch(BASE + "99998/active").param("active", "false")
+        mockMvc.perform(patch(BASE + "/99998/active").param("active", "false")
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)).andExpect(status().isNotFound());
     }
 
     @Test
     public void setActive_entryOfAnotherCategory_returns404AndLeavesItActive() throws Exception {
-        mockMvc.perform(patch(BASE + "2/active").param("active", "false")
+        mockMvc.perform(patch(BASE + "/2/active").param("active", "false")
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)).andExpect(status().isNotFound());
 
         assertEquals("Y", dictionaryService.getDictionaryById("2").getIsActive());
