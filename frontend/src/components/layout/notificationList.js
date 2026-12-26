@@ -20,11 +20,26 @@ export const notificationTimeout = (kind, own) =>
  * whether or not that dialog is still mounted. One added just before the page
  * changes still shows on the next page, and one whose dialog was hidden early
  * does not come back with the next notification.
+ *
+ * A page and the notification panel can both mount a dialog; only the first
+ * mounted one shows the toasts, so each toast shows once. A dialog claims the
+ * display when it mounts and hands it on when it unmounts.
  */
 export function useNotificationList() {
   const [notifications, setNotifications] = useState([]);
   const nextId = useRef(0);
   const expiring = useRef(new Set());
+  const dialogs = useRef([]);
+  const [toastOwner, setToastOwner] = useState(null);
+
+  const claimToastDisplay = useCallback((dialog) => {
+    dialogs.current = [...dialogs.current, dialog];
+    setToastOwner(dialogs.current[0]);
+    return () => {
+      dialogs.current = dialogs.current.filter((other) => other !== dialog);
+      setToastOwner(dialogs.current[0] ?? null);
+    };
+  }, []);
 
   const addNotification = useCallback((notificationBody) => {
     nextId.current += 1;
@@ -62,5 +77,7 @@ export function useNotificationList() {
     addNotification,
     removeNotification,
     notificationShown,
+    toastOwner,
+    claimToastDisplay,
   };
 }

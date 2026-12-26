@@ -20,6 +20,10 @@ export interface NotificationContextValue {
   removeNotification: (id: number) => void;
   /** Starts the time a shown notification has left in the queue. */
   notificationShown?: (notification: Notification) => void;
+  /** The mounted dialog that shows the toasts. */
+  toastOwner?: object | null;
+  /** Registers a mounted dialog; returns the call that releases it. */
+  claimToastDisplay?: (dialog: object) => () => void;
 }
 
 export const NotificationContext: Context<NotificationContextValue | null>;
