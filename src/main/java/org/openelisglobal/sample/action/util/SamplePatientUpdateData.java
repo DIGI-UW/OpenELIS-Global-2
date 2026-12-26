@@ -887,6 +887,7 @@ public class SamplePatientUpdateData {
 
                 if (!GenericValidator.isBlankOrNull(orgId)) {
                     requester = createSiteRequester(orgId, TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+                    keepOrderOnlySiteContact(requester, orderItem, orgId);
                 }
             }
         }

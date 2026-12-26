@@ -398,6 +398,43 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     }
 
     /**
+     * A site added at order entry takes its first address from the form. A later
+     * save of the same order that still names the site rather than giving its id
+     * keeps an address edited for the order on the order, as a save by id does, and
+     * leaves the new site's own alone.
+     */
+    @Test
+    public void post_aNewSiteSavedAgainByName_keepsTheAddressEditedForTheOrder() throws Exception {
+        String siteName = "QA B8 site saved again " + System.nanoTime();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ObjectNode items = (ObjectNode) order.get("sampleOrderItems");
+        items.put("referringSiteId", "");
+        items.put("referringSiteName", siteName);
+        items.put("referringSiteEmail", "first@example.org");
+        save(order, 200);
+        String siteId = jdbc.queryForObject("SELECT id::text FROM clinlims.organization WHERE name = ?", String.class,
+                siteName);
+
+        ObjectNode resave = clinicalOrder(labNo);
+        resave.put("orderEntryOnly", true);
+        resave.put("sampleXML", emptySampleManifest());
+        resave.set("patientProperties", order.get("patientProperties"));
+        ObjectNode resaveItems = (ObjectNode) resave.get("sampleOrderItems");
+        resaveItems.put("sampleId", sampleIdFor(labNo));
+        resaveItems.put("referringSiteId", "");
+        resaveItems.put("referringSiteName", siteName);
+        resaveItems.put("referringSiteEmail", "edited@example.org");
+        save(resave, 200);
+
+        assertEquals("first@example.org", jdbc
+                .queryForObject("SELECT email FROM clinlims.organization WHERE id = ?::numeric", String.class, siteId));
+        assertEquals(List.of("edited@example.org"),
+                jdbc.queryForList("SELECT contact_email FROM clinlims.sample_requester WHERE sample_id = ?::numeric"
+                        + " AND requester_id = ?::numeric", String.class, sampleIdFor(labNo), siteId));
+    }
+
+    /**
      * An order opened again shows the address kept for it; one with none shows the
      * site's own. Both ways an order is read: the order steps' search and the order
      * form.

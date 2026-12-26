@@ -211,8 +211,9 @@ const RequesterSection = ({
     [referringSiteId, newRequesterName],
   );
   const effectiveSelectedSite =
-    selectedSite?.isNew ||
+    (selectedSite?.isNew && !referringSiteId) ||
     (selectedSite &&
+      !selectedSite.isNew &&
       (!referringSiteId || String(selectedSite.id) === String(referringSiteId)))
       ? selectedSite
       : pendingNewSite;

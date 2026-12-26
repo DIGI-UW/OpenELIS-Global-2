@@ -164,4 +164,67 @@ test.describe("OGC-1506 FR-B8: a site address typed at order entry", () => {
     await expect(page.locator("#siteContactEmail")).toHaveValue(typed);
     await expect(note).toBeVisible({ timeout: UI_TIMEOUT });
   });
+
+  test("for a site added on the order and edited after its first save stays with the order", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const stamp = Date.now();
+    const newSite = `QA1506B8 Site ${stamp}`;
+    const firstEmail = `site.${stamp}@example.org`;
+    const edited = `edited.${stamp}@example.org`;
+    const note = page.getByTestId("site-contact-this-order-only");
+    const newSiteCard = page
+      .locator(".selected-entity-card")
+      .filter({ hasText: newSite });
+
+    const labNumber = await openEnterOrder(page);
+    await enterNewPatient(page, `QA1506B8N${stamp}`);
+    await page.locator("#siteName").fill(newSite);
+    await page.getByText(`+ Add new organization "${newSite}"`).click();
+    await page.locator("#siteContactEmail").fill(firstEmail);
+    await chooseSerumWithOneTest(page);
+    const firstSave = page.waitForResponse(
+      (response) =>
+        response.url().includes(SAVE_ENDPOINT) &&
+        response.request().method() === "POST",
+      { timeout: LONG_TIMEOUT },
+    );
+    await page
+      .getByRole("button", { name: "Save and next", exact: true })
+      .click();
+    await firstSave;
+    await expect(page).toHaveURL(/\/order\/clinical\/collect/, {
+      timeout: NAV_TIMEOUT,
+    });
+
+    await page.getByRole("button", { name: /^Back/ }).first().click();
+    await expect(newSiteCard).toContainText("Selected", {
+      timeout: UI_TIMEOUT,
+    });
+    await expect(note).toHaveCount(0);
+    await newSiteCard.getByText("Edit details", { exact: true }).click();
+    const email = page.locator("#siteContactEmail");
+    await expect(email).toBeEnabled({ timeout: UI_TIMEOUT });
+    await email.fill(edited);
+    await expect(note).toBeVisible();
+    await saveAndExit(page);
+
+    const order = await page.request.get(
+      `${API}/order/search?labNumber=${encodeURIComponent(labNumber)}`,
+    );
+    expect(order.status()).toBe(200);
+    const items = (
+      (await order.json()) as {
+        sampleOrderItems?: {
+          referringSiteId?: string;
+          referringSiteEmail?: string;
+        };
+      }
+    ).sampleOrderItems;
+    expect(items?.referringSiteEmail).toBe(edited);
+    await expect
+      .poll(() => siteEmail(page, String(items?.referringSiteId)))
+      .toBe(firstEmail);
+  });
 });

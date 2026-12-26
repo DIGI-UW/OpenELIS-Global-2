@@ -1,11 +1,12 @@
 import React, { useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../../languages/en.json";
 import RequesterSection from "./RequesterSection";
+import { withSavedSite } from "../../orderDataUtils";
 import { ConfigurationContext } from "../../../layout/Layout";
 
 const { getFromOpenElisServerMock, possibleMatchesMock, postFullMock } =
@@ -1206,6 +1207,80 @@ describe("RequesterSection", () => {
         await screen.findByText(
           "Used for this order only. Change the facility's addresses in Locations & Organizations.",
         ),
+      ).toBeInTheDocument();
+    });
+
+    it("shows a site added on the order as that site once a save created it, and says when its address is edited for the order", async () => {
+      const note =
+        "Used for this order only. Change the facility's addresses in Locations & Organizations.";
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url.startsWith("/rest/organization/search")) {
+          callback({ organizations: [] });
+        }
+        if (url === "/rest/organization/77/summary") {
+          callback({
+            id: "77",
+            organizationName: "Brand New Clinic",
+            email: "new@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      let setOrderDataFromSave;
+      function OrderOnTheStep() {
+        const [orderData, setOrderData] = useState({ sampleOrderItems: {} });
+        setOrderDataFromSave = setOrderData;
+        return (
+          <RequesterSection
+            orderData={orderData}
+            setOrderData={setOrderData}
+            isReadOnly={false}
+            workflowType="clinical"
+          />
+        );
+      }
+      render(
+        <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+          <IntlProvider locale="en" messages={messages}>
+            <OrderOnTheStep />
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      fireEvent.change(screen.getByLabelText(/Site Name/), {
+        target: { value: "Brand New Clinic" },
+      });
+      await waitFor(() =>
+        screen.getByText('+ Add new organization "Brand New Clinic"'),
+      );
+      fireEvent.click(
+        screen.getByText('+ Add new organization "Brand New Clinic"'),
+      );
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText("Organization Email"),
+        "new@example.org",
+      );
+
+      act(() =>
+        setOrderDataFromSave((prev) => ({
+          ...prev,
+          sampleOrderItems: withSavedSite(prev.sampleOrderItems, {
+            referringSiteId: "77",
+            referringSiteName: "Brand New Clinic",
+          }),
+        })),
+      );
+
+      expect(await screen.findByText("Edit details")).toBeInTheDocument();
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("Edit details"));
+      const email = screen.getByLabelText("Organization Email");
+      await user.clear(email);
+      await user.type(email, "edited@example.org");
+      expect(
+        within(email.closest(".cds--form-item")).getByText(note),
       ).toBeInTheDocument();
     });
 
