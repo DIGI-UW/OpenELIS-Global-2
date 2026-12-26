@@ -23,6 +23,9 @@ public class SampleRequester extends BaseObject<String> {
     private long sampleId;
     private long requesterId;
     private long requesterTypeId;
+    private String contactPhone;
+    private String contactFax;
+    private String contactEmail;
 
     public long getSampleId() {
         return sampleId;
@@ -58,6 +61,36 @@ public class SampleRequester extends BaseObject<String> {
 
     public void setRequesterTypeId(String requesterTypeId) {
         this.requesterTypeId = Long.parseLong(requesterTypeId);
+    }
+
+    /**
+     * OGC-1506 FR-B8: on an order's link to its referring site, a phone typed at
+     * order entry for this order only. Null when the order uses the site's own.
+     */
+    public String getContactPhone() {
+        return contactPhone;
+    }
+
+    public void setContactPhone(String contactPhone) {
+        this.contactPhone = contactPhone;
+    }
+
+    /** The fax typed for this order only; null when the order uses the site's. */
+    public String getContactFax() {
+        return contactFax;
+    }
+
+    public void setContactFax(String contactFax) {
+        this.contactFax = contactFax;
+    }
+
+    /** The email typed for this order only; null when the order uses the site's. */
+    public String getContactEmail() {
+        return contactEmail;
+    }
+
+    public void setContactEmail(String contactEmail) {
+        this.contactEmail = contactEmail;
     }
 
     @Override

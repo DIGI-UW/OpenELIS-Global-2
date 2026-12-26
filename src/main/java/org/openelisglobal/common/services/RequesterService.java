@@ -18,6 +18,7 @@ package org.openelisglobal.common.services;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.organization.service.OrganizationTypeService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.organization.valueholder.OrganizationType;
@@ -205,6 +206,48 @@ public class RequesterService {
         }
 
         return organizationDepartment;
+    }
+
+    /**
+     * The site's phone for this order: the one typed for the order alone at order
+     * entry (OGC-1506 FR-B8), otherwise the site's own.
+     */
+    public String getSitePhoneForOrder(Organization site) {
+        SampleRequester link = siteLink(site);
+        return orderValueOrSites(link == null ? null : link.getContactPhone(), site == null ? null : site.getPhone());
+    }
+
+    /** As {@link #getSitePhoneForOrder}, for the fax. */
+    public String getSiteFaxForOrder(Organization site) {
+        SampleRequester link = siteLink(site);
+        return orderValueOrSites(link == null ? null : link.getContactFax(), site == null ? null : site.getFax());
+    }
+
+    /** As {@link #getSitePhoneForOrder}, for the email. */
+    public String getSiteEmailForOrder(Organization site) {
+        SampleRequester link = siteLink(site);
+        return orderValueOrSites(link == null ? null : link.getContactEmail(), site == null ? null : site.getEmail());
+    }
+
+    private String orderValueOrSites(String orderValue, String sitesOwn) {
+        return GenericValidator.isBlankOrNull(orderValue) ? sitesOwn : orderValue;
+    }
+
+    private SampleRequester siteLink(Organization site) {
+        if (site == null || GenericValidator.isBlankOrNull(site.getId())) {
+            return null;
+        }
+        if (requesters == null) {
+            buildRequesters();
+        }
+        long siteId = Long.parseLong(site.getId());
+        long organizationType = TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID;
+        for (SampleRequester requester : requesters) {
+            if (requester.getRequesterTypeId() == organizationType && requester.getRequesterId() == siteId) {
+                return requester;
+            }
+        }
+        return null;
     }
 
     public List<SampleRequester> getSampleRequestersByType(Requester type, boolean createIfNotFound) {

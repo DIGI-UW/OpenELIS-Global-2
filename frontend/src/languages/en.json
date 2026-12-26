@@ -13588,6 +13588,7 @@
   "admin.notifications.lists.clearFilters": "Clear filters",
   "admin.notifications.lists.loadFailed": "Distribution lists could not be loaded.",
   "admin.notifications.lists.membersLoadFailed": "The members of this list could not be loaded.",
+  "delivery.order.thisOrderOnly": "Used for this order only",
   "delivery.sent.title": "Sent Messages",
   "delivery.sent.subtitle": "Every message the laboratory sent or tried to send: reports, alerts, notices, notification triggers and channel tests",
   "delivery.sent.empty": "Nothing sent in this period.",

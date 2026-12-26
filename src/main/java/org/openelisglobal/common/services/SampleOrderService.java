@@ -213,9 +213,10 @@ public class SampleOrderService {
             sampleOrder.setReferringSiteCode(requesterService.getReferringSiteCode());
             sampleOrder.setReferringSiteName(requesterService.getReferringSiteName());
             if (requesterService.getOrganization() != null) {
-                sampleOrder.setReferringSitePhone(requesterService.getOrganization().getPhone());
-                sampleOrder.setReferringSiteFax(requesterService.getOrganization().getFax());
-                sampleOrder.setReferringSiteEmail(requesterService.getOrganization().getEmail());
+                Organization site = requesterService.getOrganization();
+                sampleOrder.setReferringSitePhone(requesterService.getSitePhoneForOrder(site));
+                sampleOrder.setReferringSiteFax(requesterService.getSiteFaxForOrder(site));
+                sampleOrder.setReferringSiteEmail(requesterService.getSiteEmailForOrder(site));
             }
 
             // Env/Vector Requestor contact — independent of Provider above

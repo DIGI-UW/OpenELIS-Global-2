@@ -186,6 +186,69 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
         assertEquals("555-0100", call.getRecipientContact());
     }
 
+    @Test
+    public void theCriticalCallUsesTheSitePhoneTypedForTheOrder_otherwiseTheSitesOwn() {
+        var source = fixtures.createSampleWithSampleItem("M8");
+        var order = source.getSample();
+        order.setDomain("E");
+        samples.update(order);
+        var site = new org.openelisglobal.vector.valueholder.VectorSamplingSite();
+        site.setCode(UUID.randomUUID().toString().substring(0, 20));
+        site.setName("Environmental order-only phone site");
+        site.setActive(true);
+        site.setSysUserId("1");
+        sites.insert(site);
+        var unit = fixtures.createLabUnit();
+        unit.setDomain("ENVIRONMENTAL");
+        units.update(unit);
+        var c = new MicroCase();
+        c.setSampleId(order.getId());
+        c.setSampleItemId(source.getId());
+        c.setSampleTypeId(source.getTypeOfSampleId());
+        c.setSiteId(site.getId().toString());
+        c.setLabUnitId(unit.getId());
+        c.setCreatedBy("1");
+        cases.insert(c);
+
+        var person = new org.openelisglobal.person.valueholder.Person();
+        person.setFirstName("Qaenv");
+        person.setLastName("Nophone");
+        person.setSysUserId("1");
+        var organization = new org.openelisglobal.organization.valueholder.Organization();
+        organization.setOrganizationName("Order-only phone hospital");
+        organization.setPhone("555-0200");
+        organization.setIsActive("Y");
+        organization.setMlsSentinelLabFlag("N");
+        organization.setSysUserId("1");
+        organizations.insert(organization);
+        organizations.linkOrganizationAndType(organization, referringClinicTypeId());
+        requester(order.getId(), persons.insert(person),
+                TableIdService.getInstance().REQUESTOR_CONTACT_REQUESTER_TYPE_ID);
+        var siteLink = requester(order.getId(), organization.getId(),
+                TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+        em.flush();
+        em.clear();
+
+        var shell = new MicroCaseShellForm();
+        context.compile(cases.get(c.getId()).orElseThrow(), shell);
+        assertEquals("555-0200", shell.requesterPhone);
+
+        var link = sampleRequesters.get(siteLink.getId());
+        link.setContactPhone("555-0300");
+        link.setSysUserId("1");
+        sampleRequesters.update(link);
+        em.flush();
+        em.clear();
+
+        shell = new MicroCaseShellForm();
+        context.compile(cases.get(c.getId()).orElseThrow(), shell);
+        assertEquals("555-0300", shell.requesterPhone);
+        var call = critical.logCommunication(c.getId(), MicroCriticalCommunicationTargetType.CASE, c.getId(),
+                "Ward physician", null, "PHONE", "CONFIRMED", "Critical water result", false, "1");
+        assertEquals("555-0300", call.getRecipientContact());
+        assertEquals("555-0200", organizations.get(organization.getId()).getPhone());
+    }
+
     // Organization fixtures truncate organization_type, so the id TableIdService
     // read at startup can dangle.
     private String referringClinicTypeId() {
@@ -200,12 +263,14 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
         return type.getId();
     }
 
-    private void requester(String sampleId, String requesterId, long typeId) {
+    private org.openelisglobal.requester.valueholder.SampleRequester requester(String sampleId, String requesterId,
+            long typeId) {
         var requester = new org.openelisglobal.requester.valueholder.SampleRequester();
         requester.setSampleId(Long.parseLong(sampleId));
         requester.setRequesterId(requesterId);
         requester.setRequesterTypeId(typeId);
         requester.setSysUserId("1");
         sampleRequesters.insert(requester);
+        return requester;
     }
 }

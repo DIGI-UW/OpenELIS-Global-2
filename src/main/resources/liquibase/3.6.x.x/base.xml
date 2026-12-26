@@ -135,4 +135,6 @@
   <include relativeToChangelogFile="true" file="072-patient-notice-names-no-test.xml"/>
   <!-- OGC-1506 FR-B7: distribution lists for priority result alerts -->
   <include relativeToChangelogFile="true" file="073-distribution-lists.xml"/>
+  <!-- OGC-1506 FR-B8: an address typed for the referring site at order entry is kept for that order only -->
+  <include relativeToChangelogFile="true" file="074-order-site-contact.xml"/>
 </databaseChangeLog>

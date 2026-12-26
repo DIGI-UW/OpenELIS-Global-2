@@ -1106,6 +1106,99 @@ describe("RequesterSection", () => {
       );
     });
 
+    it("says an address typed for a picked site is used for this order only (OGC-1506 FR-B8)", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({
+            id: "10",
+            organizationName: "Central Hospital",
+            email: "site@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: {
+          referringSiteId: "10",
+          referringSiteEmail: "site@example.org",
+        },
+      });
+
+      expect(await screen.findByText("Central Hospital")).toBeInTheDocument();
+      expect(
+        screen.queryByText("Used for this order only"),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByText("Edit details"));
+      const user = userEvent.setup();
+      const email = screen.getByLabelText("Organization Email");
+      await user.clear(email);
+      await user.type(email, "order.only@example.org");
+      expect(
+        within(email.closest(".cds--form-item")).getByText(
+          "Used for this order only",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getAllByText("Used for this order only")).toHaveLength(1);
+
+      await user.clear(email);
+      expect(
+        screen.queryByText("Used for this order only"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("takes no more of a site's phone, fax or email than the site can keep", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({ id: "10", organizationName: "Central Hospital" });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: { referringSiteId: "10" },
+      });
+
+      expect(await screen.findByText("Central Hospital")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("Edit details"));
+      const user = userEvent.setup();
+      const phone = screen.getByLabelText("Organization Phone");
+      await user.type(phone, "+256 (0) 700 000 000 x12");
+      expect(phone).toHaveValue("+256 (0) 700 000 000");
+      expect(screen.getByLabelText("Organization Email")).toHaveAttribute(
+        "maxlength",
+        "255",
+      );
+    });
+
+    it("says so at once for an order read again with its own site address", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({
+            id: "10",
+            organizationName: "Central Hospital",
+            email: "site@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: {
+          referringSiteId: "10",
+          referringSiteEmail: "order.only@example.org",
+        },
+      });
+
+      expect(
+        await screen.findByText("Used for this order only"),
+      ).toBeInTheDocument();
+    });
+
     it("shows a site read again from the order with its city and type, as when it was picked", async () => {
       getFromOpenElisServerMock.mockImplementation((url, callback) => {
         if (url === "/rest/organization/12/summary") {
