@@ -21,6 +21,7 @@ import org.openelisglobal.coldstorage.service.dto.FreezerWeeklyLogData;
 import org.openelisglobal.coldstorage.valueholder.Freezer;
 import org.openelisglobal.coldstorage.valueholder.FreezerReading;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
+import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -315,8 +316,9 @@ public class FreezerReportServiceImpl implements FreezerReportService {
 
     private FreezerTemperatureReportPdf.Heading buildHeading(Long freezerId, LocalDate startDate, LocalDate endDate,
             String reportType) {
-        String facilityName = siteInformationService.getSiteInformationByName("siteNumber") != null
-                ? siteInformationService.getSiteInformationByName("siteNumber").getValue()
+        SiteInformation siteName = siteInformationService.getSiteInformationByName("SiteName");
+        String facilityName = siteName != null && siteName.getValue() != null && !siteName.getValue().isBlank()
+                ? siteName.getValue()
                 : "Laboratory";
 
         String freezerName = "All Freezers";
