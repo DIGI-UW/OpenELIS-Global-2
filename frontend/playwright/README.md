@@ -65,6 +65,14 @@ produces a merged HTML report artifact:
 No `workflow_dispatch` manual workflows exist for Playwright. Video recording
 is local-only via the `-video` project variants.
 
+`scripts/pw-evidence-videos.mjs` turns a `harness-demo-video` run into one MP4
+per story. A walkthrough that also shows another program, such as a vendor's
+software over remote desktop or a terminal, is recorded in pieces and joined
+with `scripts/video-storyboard.mjs`: `capture` records the screen or a region
+of it, and `assemble` captions and masks each piece from a storyboard file,
+cuts its still stretches the same way, and writes the full video and one clip
+per chapter. The script's header documents the storyboard format.
+
 Analyzer-ingress scenarios post as a machine client. Set
 `ANALYZER_INGRESS_USER` / `ANALYZER_INGRESS_PASS` to use a dedicated
 analyzer-import account; otherwise they fall back to `TEST_USER` / `TEST_PASS`,

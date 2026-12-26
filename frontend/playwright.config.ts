@@ -52,6 +52,7 @@ const HARNESS_VIDEO_FRAME = { width: 1280, height: 800 };
 const HARNESS_MANUAL_ONLY_TESTS = [
   "**/manual-only/harness/analyzer-standalone-bridge.spec.ts",
   "**/manual-only/harness/analyzer-test-connection-manual-only.spec.ts",
+  "**/manual-only/walkthrough/*.spec.ts",
 ];
 
 const HARNESS_HANG_GUARD = 10 * 60_000;
@@ -255,6 +256,25 @@ export default defineConfig({
       dependencies: ["setup"],
     },
 
+    {
+      name: "harness-walkthrough-video",
+      timeout: HARNESS_HANG_GUARD,
+      // Walkthroughs recorded against an operator-managed instance, then
+      // joined with other footage by scripts/video-storyboard.mjs.
+      testMatch: ["**/manual-only/walkthrough/*.spec.ts"],
+      workers: 1,
+      use: {
+        ...devices["Desktop Chrome"],
+        storageState: "playwright/.auth/user.json",
+        trace: "on",
+        viewport: HARNESS_VIDEO_FRAME,
+        video: { mode: "on", size: HARNESS_VIDEO_FRAME },
+        launchOptions: {
+          slowMo: parseInt(process.env.PLAYWRIGHT_SLOWMO || "500"),
+        },
+      },
+      dependencies: ["setup"],
+    },
     // Real-hardware / manual-only coverage (excluded from standard CI jobs).
     {
       name: "harness-manual-only",
