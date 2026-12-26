@@ -1,6 +1,8 @@
 package org.openelisglobal.common.provider.validation;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -120,6 +122,110 @@ public class AccessionValidatorThreadSafetyTest {
         Set<String> results = runConcurrentReservations(validator, 16, 50);
 
         assertEquals(16 * 50, results.size());
+    }
+
+    @Test
+    public void boundedReservationSet_evictsOldestFifoAndTracksMonotonicFloor() {
+        Set<String> bounded = AccessionNumberReservationCache.newBoundedSet(3);
+        assertTrue(bounded.add("001"));
+        assertTrue(bounded.add("002"));
+        assertTrue(bounded.add("003"));
+        assertFalse(bounded.add("001")); // duplicate is rejected without changing FIFO order
+        assertTrue(bounded.contains("001")); // read path must not mutate eviction order
+        assertTrue(bounded.add("004")); // evicts 001 (oldest FIFO) and sets floor to 001
+
+        assertEquals(3, bounded.size());
+        // Evicted numbers at or below the floor still read as reserved so they are not
+        // re-issued
+        assertTrue(bounded.contains("001"));
+        assertFalse(bounded.add("001"));
+        assertTrue(bounded.contains("002"));
+        assertTrue(bounded.contains("003"));
+        assertTrue(bounded.contains("004"));
+
+        // Re-adding 002 fails without refreshing it; next insert evicts 002 (still
+        // keeping 003, 004)
+        assertFalse(bounded.add("002"));
+        assertTrue(bounded.add("005"));
+        assertEquals(3, bounded.size());
+        assertFalse(bounded.add("002"));
+        assertTrue(bounded.contains("003"));
+        assertTrue(bounded.contains("004"));
+        assertTrue(bounded.contains("005"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void yearNumValidator_fixedDbDoesNotReissueEvictedNumbers() {
+        String year = DateUtil.getTwoDigitYear();
+        when(sampleService.getLargestAccessionNumberWithPrefix(any())).thenReturn(year + "000001");
+        int total = AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS + 2;
+        YearNumAccessionValidator validator = new YearNumAccessionValidator(6, null);
+
+        Set<String> issued = new HashSet<>(total);
+        for (int i = 0; i < total; i++) {
+            String next = validator.getNextAvailableAccessionNumber(null, true);
+            assertTrue("Duplicate accession number issued after eviction: " + next, issued.add(next));
+        }
+        assertEquals(total, issued.size());
+
+        Set<String> requested = (Set<String>) ReflectionTestUtils.getField(YearNumAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS, requested.size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void digitValidator_fixedDbDoesNotReissueEvictedNumbers() {
+        when(sampleService.getLargestAccessionNumber()).thenReturn("0000001");
+        int total = AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS + 2;
+        DigitAccessionValidator validator = new DigitAccessionValidator(7);
+
+        Set<String> issued = new HashSet<>(total);
+        for (int i = 0; i < total; i++) {
+            String next = validator.getNextAvailableAccessionNumber(null, true);
+            assertTrue("Duplicate accession number issued after eviction: " + next, issued.add(next));
+        }
+        assertEquals(total, issued.size());
+
+        Set<String> requested = (Set<String>) ReflectionTestUtils.getField(DigitAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS, requested.size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void yearNumValidator_requestedNumbersCacheRemainsBounded() {
+        String year = DateUtil.getTwoDigitYear();
+        int total = AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS + 50;
+        YearNumAccessionValidator validator = new YearNumAccessionValidator(6, null);
+
+        for (int i = 1; i <= total; i++) {
+            String prev = String.format("%s%06d", year, i);
+            when(sampleService.getLargestAccessionNumberWithPrefix(any())).thenReturn(prev);
+            validator.getNextAvailableAccessionNumber(null, true);
+        }
+
+        Set<String> requested = (Set<String>) ReflectionTestUtils.getField(YearNumAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS, requested.size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void digitValidator_requestedNumbersCacheRemainsBounded() {
+        int total = AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS + 50;
+        DigitAccessionValidator validator = new DigitAccessionValidator(7);
+
+        for (int i = 1; i <= total; i++) {
+            String prev = String.format("%07d", i);
+            when(sampleService.getLargestAccessionNumber()).thenReturn(prev);
+            validator.getNextAvailableAccessionNumber(null, true);
+        }
+
+        Set<String> requested = (Set<String>) ReflectionTestUtils.getField(DigitAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(AccessionNumberReservationCache.MAX_REQUESTED_NUMBERS, requested.size());
     }
 
     private static Set<String> runConcurrentReservations(IAccessionNumberGenerator validator, int threads,
