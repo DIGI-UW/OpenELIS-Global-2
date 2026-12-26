@@ -93,7 +93,7 @@ public class LabelMakerServletTest {
 
     @Test
     public void validate_acceptsPositiveQuantity() {
-        Errors errors = servlet.validate("ACC-1", "", "order", "5", "false");
+        Errors errors = servlet.validate("ACC-1", "order", "5", "false");
 
         assertFalse(hasError(errors, "barcode.label.error.quantity.invalid"));
     }
@@ -103,21 +103,21 @@ public class LabelMakerServletTest {
         // Frontend NumberInput clamps to >= 0, but a tampered URL or scripted
         // caller can still hit the servlet directly. Reject rather than silently
         // emitting an empty PDF that the cap-prompt UI misinterprets.
-        Errors errors = servlet.validate("ACC-1", "", "order", "0", "false");
+        Errors errors = servlet.validate("ACC-1", "order", "0", "false");
 
         assertTrue(hasError(errors, "barcode.label.error.quantity.invalid"));
     }
 
     @Test
     public void validate_rejectsNegativeQuantity() {
-        Errors errors = servlet.validate("ACC-1", "", "order", "-3", "false");
+        Errors errors = servlet.validate("ACC-1", "order", "-3", "false");
 
         assertTrue(hasError(errors, "barcode.label.error.quantity.invalid"));
     }
 
     @Test
     public void validate_rejectsNonIntegerQuantity() {
-        Errors errors = servlet.validate("ACC-1", "", "order", "abc", "false");
+        Errors errors = servlet.validate("ACC-1", "order", "abc", "false");
 
         assertTrue(hasError(errors, "barcode.label.error.quantity.invalid"));
     }
@@ -128,7 +128,7 @@ public class LabelMakerServletTest {
         // PDF render loop in BarcodeLabelMaker. The cap is the only guard.
         // ConfigurationProperties is mocked to return null for this property,
         // so getMaxRequestQuantity() falls back to DEFAULT_MAX_REQUEST_QUANTITY.
-        Errors errors = servlet.validate("ACC-1", "", "order",
+        Errors errors = servlet.validate("ACC-1", "order",
                 Integer.toString(LabelMakerServlet.DEFAULT_MAX_REQUEST_QUANTITY + 1), "true");
 
         assertTrue(hasError(errors, "barcode.label.error.quantity.invalid"));
@@ -136,7 +136,7 @@ public class LabelMakerServletTest {
 
     @Test
     public void validate_acceptsQuantityAtCap() {
-        Errors errors = servlet.validate("ACC-1", "", "order",
+        Errors errors = servlet.validate("ACC-1", "order",
                 Integer.toString(LabelMakerServlet.DEFAULT_MAX_REQUEST_QUANTITY), "false");
 
         assertFalse(hasError(errors, "barcode.label.error.quantity.invalid"));
@@ -146,7 +146,7 @@ public class LabelMakerServletTest {
     public void validate_acceptsAllDispatcherBackedTypes() {
         for (String type : new String[] { "default", "order", "specimen", "blank", "blockOrder", "slideOrder",
                 "freezerOrder" }) {
-            Errors errors = servlet.validate("ACC-1", "", type, "1", "false");
+            Errors errors = servlet.validate("ACC-1", type, "1", "false");
 
             assertFalse("Expected " + type + " to be accepted", hasError(errors, "barcode.label.error.type.invalid"));
         }
@@ -157,7 +157,7 @@ public class LabelMakerServletTest {
         // BarcodeLabelMaker.generateLabels has no branch for these — accepting
         // them would silently produce empty PDFs misread as "max reached".
         for (String bareType : new String[] { "block", "slide", "freezer" }) {
-            Errors errors = servlet.validate("ACC-1", "", bareType, "1", "false");
+            Errors errors = servlet.validate("ACC-1", bareType, "1", "false");
 
             assertTrue("Expected " + bareType + " to be rejected",
                     hasError(errors, "barcode.label.error.type.invalid"));
@@ -166,7 +166,7 @@ public class LabelMakerServletTest {
 
     @Test
     public void validate_rejectsUnknownType() {
-        Errors errors = servlet.validate("ACC-1", "", "totallyUnknown", "1", "false");
+        Errors errors = servlet.validate("ACC-1", "totallyUnknown", "1", "false");
 
         assertTrue(hasError(errors, "barcode.label.error.type.invalid"));
     }
@@ -229,9 +229,9 @@ public class LabelMakerServletTest {
     public void validate_usesConfiguredLimitForBothOverrideValues() {
         when(configurationProperties.getPropertyValue(Property.MAX_REQUEST_LABEL_QUANTITY)).thenReturn("12");
         for (String override : new String[] { "false", "true", "TRUE" }) {
-            assertFalse(hasError(servlet.validate("ACC-1", "", "order", "12", override),
+            assertFalse(hasError(servlet.validate("ACC-1", "order", "12", override),
                     "barcode.label.error.quantity.invalid"));
-            assertTrue(hasError(servlet.validate("ACC-1", "", "order", "13", override),
+            assertTrue(hasError(servlet.validate("ACC-1", "order", "13", override),
                     "barcode.label.error.quantity.invalid"));
         }
     }
@@ -246,7 +246,7 @@ public class LabelMakerServletTest {
         formatCheckRefuses("26RVW000003");
 
         for (String labNo : new String[] { "26RVW000003", "26RVW000003.1" }) {
-            Errors errors = servlet.validate(labNo, "", "specimen", "1", "false");
+            Errors errors = servlet.validate(labNo, "specimen", "1", "false");
 
             assertFalse(labNo, hasError(errors, "barcode.label.error.accession.invalid"));
             assertFalse(labNo, errors.hasErrors());
@@ -259,7 +259,7 @@ public class LabelMakerServletTest {
         when(sampleService.getSampleByAccessionNumber("26RVW000099")).thenReturn(null);
 
         for (String labNo : new String[] { "26RVW000099", "26RVW000099.1" }) {
-            Errors errors = servlet.validate(labNo, "", "order", "1", "false");
+            Errors errors = servlet.validate(labNo, "order", "1", "false");
 
             assertTrue(labNo, hasError(errors, "barcode.label.error.accession.invalid"));
             assertTrue(labNo, hasError(errors, "barcode.label.error.accession.nosample"));
