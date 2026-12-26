@@ -537,13 +537,8 @@ public class TbSampleServiceImpl implements TbSampleService {
             sampleRequesterService.insert(requester);
             return;
         }
-        SampleRequester storedState = new SampleRequester();
-        storedState.setId(existing.getId());
-        storedState.setSampleId(existing.getSampleId());
-        storedState.setRequesterTypeId(existing.getRequesterTypeId());
-        storedState.setRequesterId(existing.getRequesterId());
-        storedState.setLastupdated(existing.getLastupdated());
-        existing.setRequesterId(requesterId);
+        SampleRequester storedState = existing.storedCopy();
+        existing.moveTo(requesterId);
         existing.setSysUserId(sysUserId);
         sampleRequesterService.updateAgainst(existing, storedState);
     }

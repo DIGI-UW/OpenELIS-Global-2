@@ -65,6 +65,36 @@ export const withSavedProvider = (sampleOrderItems = {}, stored = {}) => {
   };
 };
 
+/**
+ * The order's referring site fields, now naming the site a save created
+ * (OGC-1506 FR-B8).
+ *
+ * A site added with "+ Add new organization" has no id until a save creates
+ * it. The order kept only the typed name, so going back to the step showed
+ * the site as new again, an address edited for the order could not be told
+ * apart from the site's own, and every later save sent the site by name. The
+ * reload after a save names the site the order holds; it is adopted only when
+ * the order has no site id yet and the stored site carries the name that was
+ * typed. Returns the same object when nothing changes.
+ */
+export const withSavedSite = (sampleOrderItems = {}, stored = {}) => {
+  const typedName = sampleOrderItems.newRequesterName;
+  if (
+    sampleOrderItems.referringSiteId ||
+    !(typedName || "").trim() ||
+    !stored?.referringSiteId ||
+    !sameName(typedName, stored.referringSiteName)
+  ) {
+    return sampleOrderItems;
+  }
+  return {
+    ...sampleOrderItems,
+    referringSiteId: String(stored.referringSiteId),
+    referringSiteName: stored.referringSiteName,
+    newRequesterName: "",
+  };
+};
+
 export const buildSubmissionSampleOrderItems = (sampleOrderItems = {}) => {
   const serializableItems = { ...sampleOrderItems };
   [

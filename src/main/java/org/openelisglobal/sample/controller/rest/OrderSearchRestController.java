@@ -1466,9 +1466,9 @@ public class OrderSearchRestController extends BaseRestController {
             sampleOrderItems.put("referringSiteId", referringSite.getId());
             sampleOrderItems.put("referringSiteName", referringSite.getOrganizationName());
             sampleOrderItems.put("referringSiteCode", referringSite.getShortName());
-            sampleOrderItems.put("referringSitePhone", referringSite.getPhone());
-            sampleOrderItems.put("referringSiteFax", referringSite.getFax());
-            sampleOrderItems.put("referringSiteEmail", referringSite.getEmail());
+            sampleOrderItems.put("referringSitePhone", requesterService.getSitePhoneForOrder(referringSite));
+            sampleOrderItems.put("referringSiteFax", requesterService.getSiteFaxForOrder(referringSite));
+            sampleOrderItems.put("referringSiteEmail", requesterService.getSiteEmailForOrder(referringSite));
         }
 
         if (department != null) {

@@ -23,6 +23,9 @@ public class SampleRequester extends BaseObject<String> {
     private long sampleId;
     private long requesterId;
     private long requesterTypeId;
+    private String contactPhone;
+    private String contactFax;
+    private String contactEmail;
 
     public long getSampleId() {
         return sampleId;
@@ -58,6 +61,70 @@ public class SampleRequester extends BaseObject<String> {
 
     public void setRequesterTypeId(String requesterTypeId) {
         this.requesterTypeId = Long.parseLong(requesterTypeId);
+    }
+
+    /**
+     * OGC-1506 FR-B8: on an order's link to its referring site, a phone typed at
+     * order entry for this order only. Null when the order uses the site's own.
+     */
+    public String getContactPhone() {
+        return contactPhone;
+    }
+
+    public void setContactPhone(String contactPhone) {
+        this.contactPhone = contactPhone;
+    }
+
+    /** The fax typed for this order only; null when the order uses the site's. */
+    public String getContactFax() {
+        return contactFax;
+    }
+
+    public void setContactFax(String contactFax) {
+        this.contactFax = contactFax;
+    }
+
+    /** The email typed for this order only; null when the order uses the site's. */
+    public String getContactEmail() {
+        return contactEmail;
+    }
+
+    public void setContactEmail(String contactEmail) {
+        this.contactEmail = contactEmail;
+    }
+
+    /**
+     * Points the link at another requester. A phone, fax or email typed for this
+     * order belongs to the site it was typed for, so moving the link drops them and
+     * the new site's own apply (OGC-1506 FR-B8). Pointing it at the same requester
+     * keeps them.
+     */
+    public void moveTo(String newRequesterId) {
+        if (!String.valueOf(requesterId).equals(newRequesterId)) {
+            contactPhone = null;
+            contactFax = null;
+            contactEmail = null;
+        }
+        setRequesterId(newRequesterId);
+    }
+
+    /**
+     * A detached copy of the row as it stands, for the audit trail to compare a
+     * change against ({@code updateAgainst}). The session's own instance already
+     * holds the change by the time the update reads the stored state, so without
+     * this copy a change leaves no history row.
+     */
+    public SampleRequester storedCopy() {
+        SampleRequester copy = new SampleRequester();
+        copy.setId(id);
+        copy.setSampleId(sampleId);
+        copy.setRequesterId(requesterId);
+        copy.setRequesterTypeId(requesterTypeId);
+        copy.setContactPhone(contactPhone);
+        copy.setContactFax(contactFax);
+        copy.setContactEmail(contactEmail);
+        copy.setLastupdated(getLastupdated());
+        return copy;
     }
 
     @Override
