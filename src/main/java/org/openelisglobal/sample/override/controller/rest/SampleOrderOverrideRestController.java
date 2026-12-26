@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
 import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
@@ -43,9 +42,6 @@ public class SampleOrderOverrideRestController extends BaseRestController {
     @Autowired
     private SampleService sampleService;
 
-    @Autowired
-    private HttpServletRequest request;
-
     @GetMapping(value = "/{labNumber}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> getOverrides(@PathVariable String labNumber) {
         Sample sample = sampleService.getSampleByAccessionNumber(labNumber);
@@ -61,7 +57,12 @@ public class SampleOrderOverrideRestController extends BaseRestController {
 
     @PostMapping(value = "/{labNumber}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> recordOverride(@PathVariable String labNumber,
-            @RequestBody Map<String, Object> requestBody) {
+            @RequestBody Map<String, Object> requestBody, HttpServletRequest request) {
+        Long userId = resolveUserId(request);
+        if (userId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Authentication required"));
+        }
+
         Sample sample = sampleService.getSampleByAccessionNumber(labNumber);
         if (sample == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Order not found"));
@@ -83,21 +84,23 @@ public class SampleOrderOverrideRestController extends BaseRestController {
             return ResponseEntity.badRequest().body(Map.of("error", "A reason is required for a manual override"));
         }
 
-        Long userId = null;
-        try {
-            String sysUserId = getSysUserId(request);
-            if (sysUserId != null) {
-                userId = Long.valueOf(sysUserId);
-            }
-        } catch (Exception e) {
-            LogEvent.logWarn(this.getClass().getName(), "recordOverride", "no user id on the request");
-        }
-
         SampleOrderOverride saved = sampleOrderOverrideService.record(Long.valueOf(sample.getId()), overrideType,
                 reasonCode, reason, userId);
         Map<String, Object> body = toMap(saved);
         body.put("success", true);
         return ResponseEntity.ok(body);
+    }
+
+    private Long resolveUserId(HttpServletRequest request) {
+        String sysUserId = getSysUserId(request);
+        if (sysUserId == null || sysUserId.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(sysUserId.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private Map<String, Object> toMap(SampleOrderOverride override) {
