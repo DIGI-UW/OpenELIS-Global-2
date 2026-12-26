@@ -51,27 +51,16 @@ public class ResultSelectListServiceImpl implements ResultSelectListService {
         List<TestResult> testResults = resultService.getAllSortedTestResults();
 
         Map<String, List<IdValuePair>> testDictionary = new HashMap<>();
-        String currentTestId = null;
-        String dictionaryIdGroup = null;
         for (TestResult testResult : testResults) {
             if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(testResult.getTestResultType())) {
-                if (testResult.getTest().getId().equals(currentTestId)) {
-                    dictionaryIdGroup += "," + testResult.getValue();
-                } else {
-                    String previousTestId = currentTestId;
-                    currentTestId = testResult.getTest().getId();
-                    if (dictionaryIdGroup != null) {
-                        List<IdValuePair> pairs = new ArrayList<>();
-                        String[] dictionaryIds = dictionaryIdGroup.split(",");
-                        for (String id : dictionaryIds) {
-                            Dictionary dictionary = dictionaryService.getDictionaryById(id);
-                            if (dictionary != null) {
-                                pairs.add(new IdValuePair(id, dictionary.getLocalizedName()));
-                            }
-                        }
-                        testDictionary.put(previousTestId, pairs);
+                String testId = testResult.getTest().getId();
+                List<IdValuePair> pairs = testDictionary.computeIfAbsent(testId, k -> new ArrayList<>());
+                String dictionaryId = testResult.getValue();
+                if (!GenericValidator.isBlankOrNull(dictionaryId)) {
+                    Dictionary dictionary = dictionaryService.getDictionaryById(dictionaryId);
+                    if (dictionary != null) {
+                        pairs.add(new IdValuePair(dictionaryId, dictionary.getLocalizedName()));
                     }
-                    dictionaryIdGroup = testResult.getValue();
                 }
             }
         }
