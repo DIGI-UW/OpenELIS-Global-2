@@ -198,6 +198,7 @@ services:
           volume:
             nocopy: true
         - ./volume/nginx/nginx-prod.conf:/etc/nginx/nginx.conf.template:ro
+        - ${REVIEW_CONFIG_DIR:-./volume/review}:/etc/nginx/review:ro
     networks:
         - default  
     restart: unless-stopped
