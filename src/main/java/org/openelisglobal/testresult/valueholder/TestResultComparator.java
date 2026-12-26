@@ -14,6 +14,7 @@
 package org.openelisglobal.testresult.valueholder;
 
 import java.util.Comparator;
+import org.apache.commons.validator.GenericValidator;
 
 public class TestResultComparator implements Comparable {
     String name;
@@ -31,5 +32,28 @@ public class TestResultComparator implements Comparable {
 
             return (((tr_a.getValue()).toLowerCase()).compareTo((tr_b.getValue()).toLowerCase()));
         }
+    };
+
+    public static final Comparator<TestResult> SORT_ORDER_COMPARATOR = (o1, o2) -> {
+        boolean o1Blank = GenericValidator.isBlankOrNull(o1.getSortOrder());
+        boolean o2Blank = GenericValidator.isBlankOrNull(o2.getSortOrder());
+        if (o1Blank && o2Blank) {
+            return 0;
+        }
+        if (o1Blank) {
+            return 1;
+        }
+        if (o2Blank) {
+            return -1;
+        }
+        return Integer.compare(Integer.parseInt(o1.getSortOrder()), Integer.parseInt(o2.getSortOrder()));
+    };
+
+    public static final Comparator<TestResult> TEST_ID_AND_SORT_ORDER_COMPARATOR = (o1, o2) -> {
+        int result = o1.getTest().getId().compareTo(o2.getTest().getId());
+        if (result != 0) {
+            return result;
+        }
+        return SORT_ORDER_COMPARATOR.compare(o1, o2);
     };
 }
