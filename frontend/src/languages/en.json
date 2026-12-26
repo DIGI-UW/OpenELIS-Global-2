@@ -14619,6 +14619,8 @@
   "siteInformation.description.National ID required": "When on, a national ID is required on the patient entry screen.",
   "siteInformation.name.patientGpsCaptureEnabled": "Capture GPS coordinates for patients",
   "siteInformation.description.patientGpsCaptureEnabled": "When on, the patient registration form shows GPS latitude and longitude fields so a location can be recorded.",
+  "siteInformation.name.patientImageUploadEnabled": "Allow patient image file upload",
+  "siteInformation.description.patientImageUploadEnabled": "When off, patient photos can only be added using the camera; file upload and drag-and-drop are disabled.",
   "siteInformation.name.Patient ID required": "Require a patient ID",
   "siteInformation.description.Patient ID required": "When on, a patient ID is required when new patient information is entered.",
   "siteInformation.name.Subject number required": "Require a subject number",
