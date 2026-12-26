@@ -175,9 +175,66 @@ public class RunExceptionServiceIntegrationTest extends BaseWebContextSensitiveT
 
         assertEquals(ResultRunExceptionKind.UNMAPPED, exception.kind());
         assertEquals("TBIL-2", exception.code());
-        assertEquals(new ResultRunException.MappingTarget(ANALYZER, "TBIL-2", "7.1"), exception.mapping());
+        assertEquals(new ResultRunException.MappingTarget(ANALYZER, "TBIL-2", null, "7.1"), exception.mapping());
         assertEquals("a value awaiting placement is resolved on the import page, not listed here", 2,
                 resultRunService.getHeader(run.getId(), viewer()).orElseThrow().chipCounts().exceptions());
+    }
+
+    @Test
+    public void anUnmappedRecordOfACodeThatReportsSeveralOpensTheMappingOnThatRecord() {
+        AnalyzerResults unmapped = valueFor(orderWithTheTest().getSample().getAccessionNumber(), "38.4");
+        unmapped.setImportIssueReason(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST);
+        unmapped.setRawTestCode("HIVVL");
+        unmapped.setRawSubIdentity("HIV-1&Ct");
+        unmapped.setSourceProfileId("profile-1200");
+        unmapped.setSourceProfileRevision(3);
+        unmapped.setTestId(null);
+        ResultRun run = open("m-unmapped-record", List.of(unmapped));
+
+        ResultRunException exception = onlyException(run);
+        assertEquals("the record is named apart from the code's other records", "HIVVL HIV-1&Ct", exception.code());
+        assertEquals(new ResultRunException.MappingTarget(ANALYZER, "HIVVL", "HIV-1&Ct", "38.4"), exception.mapping());
+        assertEquals("HIVVL HIV-1&Ct", resultRunService.getRows(run.getId(), viewer(), ResultRunChip.ALL, 1, 25)
+                .orElseThrow().rows().get(0).code());
+    }
+
+    @Test
+    public void recordsOfACodeThatReportTheSameValueAreEachTheirOwnException() {
+        String accession = orderWithTheTest().getSample().getAccessionNumber();
+        AnalyzerResults ct = unmappedRecord(accession, "HIV-1&Ct", "0.0");
+        AnalyzerResults endPoint = unmappedRecord(accession, "HIV-1&EndPt", "0.0");
+        ResultRun run = open("m-same-value-records", List.of(ct, endPoint));
+
+        List<ResultRunException> exceptions = resultRunService.getHeader(run.getId(), viewer()).orElseThrow()
+                .exceptions();
+        assertEquals("one exception per record", 2, exceptions.size());
+        ResultRunException ctException = exceptionNamed(exceptions, "HIVVL HIV-1&Ct");
+        assertEquals(List.of(ct.getId()), ctException.rowIds());
+        assertEquals(new ResultRunException.MappingTarget(ANALYZER, "HIVVL", "HIV-1&Ct", "0.0"), ctException.mapping());
+        ResultRunException endPointException = exceptionNamed(exceptions, "HIVVL HIV-1&EndPt");
+        assertEquals(List.of(endPoint.getId()), endPointException.rowIds());
+        assertEquals(new ResultRunException.MappingTarget(ANALYZER, "HIVVL", "HIV-1&EndPt", "0.0"),
+                endPointException.mapping());
+    }
+
+    @Test
+    public void aHoldPutBeforeRecordsWereKeyedApartStillShowsOnTheRecordItWasPutOn() {
+        String accession = orderWithTheTest().getSample().getAccessionNumber();
+        AnalyzerResults ct = unmappedRecord(accession, "HIV-1&Ct", "0.0");
+        AnalyzerResults endPoint = unmappedRecord(accession, "HIV-1&EndPt", "0.0");
+        ResultRun run = open("m-hold-before-records", List.of(ct, endPoint));
+        List<ResultRunException> exceptions = resultRunService.getHeader(run.getId(), viewer()).orElseThrow()
+                .exceptions();
+        runExceptionService.hold(run.getId(), viewer(), List.of(ct.getId()),
+                exceptionNamed(exceptions, "HIVVL HIV-1&Ct").key(), "Waiting for the vendor's code list", "1");
+        entityManager.flush();
+        jdbc.update("UPDATE clinlims.result_run_event SET record_key = ? WHERE run_id = ?",
+                "UNMAPPED|" + AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST + "|HIVVL|0.0", run.getId());
+        entityManager.clear();
+
+        List<ResultRunException> shown = resultRunService.getHeader(run.getId(), viewer()).orElseThrow().exceptions();
+        assertEquals("Waiting for the vendor's code list", exceptionNamed(shown, "HIVVL HIV-1&Ct").hold().reason());
+        assertNull("the hold was put on the Ct record only", exceptionNamed(shown, "HIVVL HIV-1&EndPt").hold());
     }
 
     @Test
@@ -406,6 +463,21 @@ public class RunExceptionServiceIntegrationTest extends BaseWebContextSensitiveT
                 .exceptions();
         assertEquals(1, exceptions.size());
         return exceptions.get(0);
+    }
+
+    private static ResultRunException exceptionNamed(List<ResultRunException> exceptions, String record) {
+        return exceptions.stream().filter(exception -> record.equals(exception.code())).findFirst().orElseThrow();
+    }
+
+    private AnalyzerResults unmappedRecord(String accessionNumber, String subIdentity, String value) {
+        AnalyzerResults row = valueFor(accessionNumber, value);
+        row.setImportIssueReason(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST);
+        row.setRawTestCode("HIVVL");
+        row.setRawSubIdentity(subIdentity);
+        row.setSourceProfileId("profile-1200");
+        row.setSourceProfileRevision(3);
+        row.setTestId(null);
+        return row;
     }
 
     private SampleItem orderWithTheTest() {

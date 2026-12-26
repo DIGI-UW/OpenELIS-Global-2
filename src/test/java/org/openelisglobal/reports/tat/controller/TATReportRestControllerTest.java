@@ -3,6 +3,9 @@ package org.openelisglobal.reports.tat.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -105,6 +108,38 @@ public class TATReportRestControllerTest {
         Assert.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
     }
 
+    @Test
+    public void getSummary_rejectsInvalidPriority() {
+        ResponseEntity<?> response = controller.getSummary("2026-03-01", "2026-03-31", "RECEIPT_TO_VALIDATION",
+                "CALENDAR", null, null, null, "INVALID_PRIORITY", null, null, false, "LAB_UNIT", request);
+
+        Assert.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+    }
+
+    @Test
+    public void getSummary_normalizesPriorityAndBlankPriority() {
+        TATSummaryResponse mockResponse = new TATSummaryResponse();
+        mockResponse.setCalculationMode("CALENDAR");
+        mockResponse.setTotalCount(0);
+        mockResponse.setHistogram(new ArrayList<>());
+        mockResponse.setBreakdown(new ArrayList<>());
+
+        when(tatReportService.getSummary(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                anyBoolean(), any())).thenReturn(mockResponse);
+
+        ResponseEntity<?> response = controller.getSummary("2026-03-01", "2026-03-31", "RECEIPT_TO_VALIDATION",
+                "CALENDAR", null, null, null, " stat ", null, null, false, "LAB_UNIT", request);
+        Assert.assertEquals(HttpStatus.OK, response.getStatusCode());
+        verify(tatReportService).getSummary(any(), any(), any(), any(), isNull(), isNull(), isNull(), eq("STAT"),
+                isNull(), isNull(), eq(false), eq("LAB_UNIT"));
+
+        ResponseEntity<?> blankResponse = controller.getSummary("2026-03-01", "2026-03-31", "RECEIPT_TO_VALIDATION",
+                "CALENDAR", null, null, null, "   ", null, null, false, "LAB_UNIT", request);
+        Assert.assertEquals(HttpStatus.OK, blankResponse.getStatusCode());
+        verify(tatReportService).getSummary(any(), any(), any(), any(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), eq(false), eq("LAB_UNIT"));
+    }
+
     // ========== Detail endpoint ==========
 
     @Test
@@ -167,6 +202,33 @@ public class TATReportRestControllerTest {
 
         controller.export("bad-date", "2026-03-31", "RECEIPT_TO_VALIDATION", "CALENDAR", null, null, null, null, null,
                 null, false, "CSV", request, httpResponse);
+
+        Assert.assertEquals(400, httpResponse.getStatus());
+    }
+
+    @Test
+    public void getDetail_rejectsInvalidPriority() {
+        ResponseEntity<?> response = controller.getDetail("2026-03-01", "2026-03-31", "RECEIPT_TO_VALIDATION",
+                "CALENDAR", null, null, null, "INVALID_PRIORITY", null, null, false, 0, 25, null, null, null, null,
+                request);
+
+        Assert.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+    }
+
+    @Test
+    public void getTrend_rejectsInvalidPriority() {
+        ResponseEntity<?> response = controller.getTrend("2026-03-01", "2026-03-31", "RECEIPT_TO_VALIDATION",
+                "CALENDAR", null, null, null, "INVALID_PRIORITY", null, null, false, "DAILY", null, request);
+
+        Assert.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+    }
+
+    @Test
+    public void export_rejectsInvalidPriority() throws Exception {
+        MockHttpServletResponse httpResponse = new MockHttpServletResponse();
+
+        controller.export("2026-03-01", "2026-03-31", "RECEIPT_TO_VALIDATION", "CALENDAR", null, null, null,
+                "INVALID_PRIORITY", null, null, false, "CSV", request, httpResponse);
 
         Assert.assertEquals(400, httpResponse.getStatus());
     }

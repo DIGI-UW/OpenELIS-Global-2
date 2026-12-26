@@ -42,7 +42,7 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
     public AnalyzerInstanceView create(AnalyzerInstanceRequest request, String actor) {
         AnalyzerInstanceState localState = localStateService.create(request, actor);
         try {
-            ObjectNode connection = bridgeClient.createConnection(createConnectionRequest(localState, request));
+            ObjectNode connection = client(localState).createConnection(createConnectionRequest(localState, request));
             requireExactConnection(localState, connection);
             try {
                 AnalyzerInstanceState connectedState = localStateService.attachBridgeConnection(localState.analyzerId(),
@@ -83,11 +83,11 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
         // transaction back, and a connection that may have moved is put back first.
         // An active connection keeps running its old configuration until it is
         // re-activated on the new one.
-        ObjectNode current = bridgeClient.getConnection(state.bridgeConnectionId());
+        ObjectNode current = client(state).getConnection(state.bridgeConnectionId());
         boolean moving = !pinnedTo(state, current);
         try {
             ObjectNode connection = moving
-                    ? bridgeClient.updateConnection(state.bridgeConnectionId(),
+                    ? client(state).updateConnection(state.bridgeConnectionId(),
                             updateConnectionRequest(state, pin(state), objectMapper.createObjectNode(), current))
                     : current;
             requireExactConnection(state, connection);
@@ -116,6 +116,21 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
                 : reactivated.blockers().get(0).code();
     }
 
+    /** Null once setup reception runs again, otherwise why it does not. */
+    private String restartSetupReception(AnalyzerInstanceState state, String actor) {
+        AnalyzerSetupReceptionResult reception = activationService.startSetupReception(state.analyzerId(), actor);
+        if (reception.receiving()) {
+            return null;
+        }
+        return reception.blockers().isEmpty() ? "analyzer.activation.blocker.bridgeAcknowledgement"
+                : reception.blockers().get(0).code();
+    }
+
+    private static boolean runsSavedSettings(ObjectNode connection) {
+        return connection.path("activeRuntimeRef").path("configRevision").asInt() == connection.path("configRevision")
+                .asInt();
+    }
+
     /**
      * Puts the connection back on {@code previous}'s pin if this request moved it.
      * The Bridge can make a change whose answer is then lost, so the connection is
@@ -127,7 +142,7 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
     private void putBack(AnalyzerInstanceState state, ObjectNode previous, RuntimeException original) {
         ObjectNode now;
         try {
-            now = bridgeClient.getConnection(state.bridgeConnectionId());
+            now = client(state).getConnection(state.bridgeConnectionId());
         } catch (RuntimeException rereadFailure) {
             throw reconcileRequired(original, rereadFailure);
         }
@@ -138,7 +153,7 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
             throw reconcileRequired(original, null);
         }
         try {
-            bridgeClient.updateConnection(state.bridgeConnectionId(),
+            client(state).updateConnection(state.bridgeConnectionId(),
                     updateConnectionRequest(state, previous.path("profileRef"), objectMapper.createObjectNode(), now));
         } catch (RuntimeException putBackFailure) {
             throw reconcileRequired(original, putBackFailure);
@@ -160,6 +175,10 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
                 : request.getConnectionValues().deepCopy();
     }
 
+    private BridgeAnalyzerConnectionClient client(AnalyzerInstanceState state) {
+        return state.bridgeId() == null ? bridgeClient : bridgeClient.remote(state.bridgeId());
+    }
+
     private ObjectNode pin(AnalyzerInstanceState state) {
         ObjectNode profileRef = objectMapper.createObjectNode();
         profileRef.put("profileId", state.profileId()).put("revision", state.profileRevision()).put("fingerprint",
@@ -178,7 +197,7 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
             return new AnalyzerInstanceView(state, null, null);
         }
         try {
-            ObjectNode connection = bridgeClient.getConnection(state.bridgeConnectionId());
+            ObjectNode connection = client(state).getConnection(state.bridgeConnectionId());
             requireExactConnection(state, connection);
             return new AnalyzerInstanceView(state, connection, null);
         } catch (BridgeAnalyzerConnectionException exception) {
@@ -197,7 +216,7 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
             return createMissingConnection(state, request, actor);
         }
         try {
-            ObjectNode current = bridgeClient.getConnection(state.bridgeConnectionId());
+            ObjectNode current = client(state).getConnection(state.bridgeConnectionId());
             // A migrated or reset analyzer is set up on its new type before anything is
             // applied. It is not running, so its connection moves now, with the values
             // just entered; a running analyzer moves only through Apply.
@@ -206,19 +225,20 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
             if (!moving) {
                 requireExactConnection(state, current);
             }
-            ObjectNode updated = bridgeClient.updateConnection(state.bridgeConnectionId(),
+            ObjectNode updated = client(state).updateConnection(state.bridgeConnectionId(),
                     updateConnectionRequest(state, pin(state), connectionValues(request), current));
             requireExactConnection(state, updated);
-            if (state.status() == Analyzer.AnalyzerStatus.VALIDATION
-                    && "ACTIVE".equals(current.path("actualRuntimeState").asText())) {
-                AnalyzerSetupReceptionResult reception = activationService.startSetupReception(analyzerId, actor);
-                if (!reception.receiving()) {
-                    String blocker = reception.blockers().isEmpty()
-                            ? "analyzer.activation.blocker.bridgeAcknowledgement"
-                            : reception.blockers().get(0).code();
+            // The Bridge keeps a receiving connection on its earlier settings until it is
+            // started again, and stays on them when it cannot start on the new ones.
+            boolean inSetup = state.status() == Analyzer.AnalyzerStatus.VALIDATION;
+            boolean active = state.status() == Analyzer.AnalyzerStatus.ACTIVE;
+            if ("ACTIVE".equals(current.path("actualRuntimeState").asText())
+                    && (inSetup || (active && !runsSavedSettings(updated)))) {
+                String blocker = inSetup ? restartSetupReception(state, actor) : reactivate(state, actor);
+                if (blocker != null) {
                     return new AnalyzerInstanceView(state, updated, blocker);
                 }
-                updated = bridgeClient.getConnection(state.bridgeConnectionId());
+                updated = client(state).getConnection(state.bridgeConnectionId());
                 requireExactConnection(state, updated);
             }
             return new AnalyzerInstanceView(state, updated, null);
@@ -240,7 +260,7 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
     private AnalyzerInstanceView createMissingConnection(AnalyzerInstanceState state, AnalyzerInstanceRequest request,
             String actor) {
         try {
-            ObjectNode connection = bridgeClient.createConnection(createConnectionRequest(state, request));
+            ObjectNode connection = client(state).createConnection(createConnectionRequest(state, request));
             requireExactConnection(state, connection);
             AnalyzerInstanceState connected = localStateService.attachBridgeConnection(state.analyzerId(),
                     connection.path("connectionId").asText(), actor);

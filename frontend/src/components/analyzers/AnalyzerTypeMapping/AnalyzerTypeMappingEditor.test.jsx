@@ -10,6 +10,7 @@ import messages from "../../../languages/en.json";
 import {
   applyAnalyzerMapping,
   confirmAnalyzerMapping,
+  getAnalyzer,
   getAnalyzerMapping,
   getAnalyzerMappingComponents,
   getAnalyzerMappingResultOptions,
@@ -24,6 +25,7 @@ import AnalyzerTypeMappingEditor from "./AnalyzerTypeMappingEditor";
 vi.mock("../../../services/analyzerService", () => ({
   applyAnalyzerMapping: vi.fn(),
   confirmAnalyzerMapping: vi.fn(),
+  getAnalyzer: vi.fn(),
   getAnalyzerMapping: vi.fn(),
   getAnalyzerMappingComponents: vi.fn(),
   getAnalyzerMappingResultOptions: vi.fn(),
@@ -341,6 +343,9 @@ describe("AnalyzerTypeMappingEditor", () => {
   });
 
   it("explains text delivered to a numeric test without asking for categorical options", async () => {
+    getAnalyzer.mockImplementation((id, callback) =>
+      callback({ id, bridgeId: "2" }),
+    );
     const row = {
       ...mapping.tests[0],
       resultType: "quantitative",
@@ -378,8 +383,8 @@ describe("AnalyzerTypeMappingEditor", () => {
       screen.getByRole("table", { name: "Received values for RAW-A" }),
     ).toHaveTextContent("1,4");
     expect(
-      screen.getByRole("link", { name: "Review analyzer type" }),
-    ).toHaveAttribute("href", expect.stringContaining("/analyzers/types?"));
+      await screen.findByRole("link", { name: "Review analyzer type" }),
+    ).toHaveAttribute("href", expect.stringContaining("bridgeId=2"));
     expect(
       screen.getByRole("link", { name: "Review connection number format" }),
     ).toHaveAttribute("href", expect.stringContaining("setup=connect"));
@@ -762,7 +767,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       });
     });
 
-    it("requires a numeric target when a declared main result would default to a coded primary", async () => {
+    it("asks for a numeric target when a declared main result would default to a coded primary", async () => {
       getAnalyzerMapping.mockImplementation((_id, callback) =>
         callback({
           ...viralLoadMapping,
@@ -781,9 +786,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       const number = await screen.findByRole("combobox", {
         name: "Numeric result for HIVVL goes to",
       });
-      expect(
-        screen.getByRole("button", { name: "Confirm mapping" }),
-      ).toBeDisabled();
+      expect(within(rowFor("HIVVL")).getByText("Needs mapping")).toBeVisible();
       await userEvent.click(number);
       await userEvent.click(
         await screen.findByRole("option", { name: "Copies/mL" }),
@@ -791,6 +794,102 @@ describe("AnalyzerTypeMappingEditor", () => {
       expect((await saveAndReadPayload()).tests[0]).toMatchObject({
         componentId: "vl",
         callComponentId: "primary",
+      });
+    });
+
+    describe("a test that takes only a number, for a code that reports a call", () => {
+      const numberOnly = [
+        {
+          id: "number",
+          code: "PRIMARY",
+          label: "Viral load",
+          resultType: "N",
+          primary: true,
+        },
+      ];
+      const otherCode = {
+        ...recordRow(""),
+        sourceRowKey: "HCVVL",
+        rawCode: "HCVVL",
+        testNameHint: "HCV viral load",
+        mappingState: "UNRESOLVED",
+        testId: null,
+        selectedTest: null,
+      };
+      const noPlace =
+        /HIV-1 viral load has no place for the call HIVVL reports/;
+      const open = async (main) => {
+        getAnalyzerMapping.mockImplementation((_id, callback) =>
+          callback({
+            ...viralLoadMapping,
+            tests: [
+              recordRow("", { callComponentCode: "call", ...main }),
+              otherCode,
+            ],
+          }),
+        );
+        getAnalyzerMappingComponents.mockImplementation((_id, callback) =>
+          callback(numberOnly),
+        );
+        renderEditor();
+        await showAllRows();
+      };
+      const button = (name) => screen.getByRole("button", { name });
+      const actions = () => screen.getByTestId("analyzer-mapping-actions");
+
+      it("keeps the row as saved, says why, and saves a change to another row", async () => {
+        await open({ callComponentId: "number" });
+        expect(within(rowFor("HIVVL")).getByText(noPlace)).toBeVisible();
+        expect(
+          within(rowFor("HIVVL")).queryByRole("combobox", {
+            name: "Call result for HIVVL goes to",
+          }),
+        ).not.toBeInTheDocument();
+        expect(button("Confirm mapping")).toBeEnabled();
+
+        await userEvent.click(
+          screen.getByRole("checkbox", { name: "Do not receive HCVVL" }),
+        );
+        const payload = await saveAndReadPayload();
+        expect(payload.tests).toEqual([
+          expect.objectContaining({
+            sourceRowKey: "HIVVL",
+            mappingState: "BOUND",
+            testId: "9801",
+            callComponentId: "number",
+          }),
+          expect.objectContaining({
+            sourceRowKey: "HCVVL",
+            mappingState: "EXCLUDED",
+          }),
+        ]);
+      });
+
+      it("names the row that stops the save when the operator has just chosen that test", async () => {
+        await open({
+          mappingState: "UNRESOLVED",
+          testId: null,
+          selectedTest: null,
+        });
+        const picker = within(rowFor("HIVVL")).getByRole("combobox", {
+          name: "OpenELIS test for HIVVL",
+        });
+        await userEvent.type(picker, "HIVVL");
+        await userEvent.click(
+          await screen.findByRole("option", { name: /^HIV-1 viral load ·/ }),
+        );
+
+        expect(await within(rowFor("HIVVL")).findByText(noPlace)).toBeVisible();
+        expect(button("Save mapping")).toBeDisabled();
+        expect(actions()).toHaveTextContent(
+          "Not ready to save. Finish or clear: HIVVL",
+        );
+
+        await userEvent.click(
+          screen.getByRole("checkbox", { name: "Do not receive HIVVL" }),
+        );
+        expect(button("Save mapping")).toBeEnabled();
+        expect(actions()).not.toHaveTextContent("Not ready to save");
       });
     });
 
@@ -1138,6 +1237,74 @@ describe("AnalyzerTypeMappingEditor", () => {
     expect(
       await within(rawA).findByText(
         "Not mapped: no answer for this test carries this value's code.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for the test of a record the profile ships with no code, and offers the catalog for it", async () => {
+    const shippedWithoutCode = {
+      sourceRowKey: "MGIT",
+      rawCode: "MGIT",
+      aliases: [],
+      testNameHint: "MGIT culture",
+      loinc: null,
+      unit: null,
+      resultType: "qualitative",
+      codings: [],
+      mappingState: "UNRESOLVED",
+      unresolvedReason: "NO_MATCH",
+      enabled: true,
+      declared: true,
+      testId: null,
+      selectedTest: null,
+      suggestedTest: null,
+      results: [],
+    };
+    const coded = {
+      ...shippedWithoutCode,
+      sourceRowKey: "FLU",
+      rawCode: "FLU",
+      testNameHint: "Influenza",
+      loinc: "92142-9",
+      codings: [{ system: "http://loinc.org", code: "92142-9" }],
+    };
+    const heldCodeNotInProfile = {
+      ...shippedWithoutCode,
+      sourceRowKey: "NOTINPROFILE",
+      rawCode: "NOTINPROFILE",
+      testNameHint: null,
+      declared: false,
+    };
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [shippedWithoutCode, coded, heldCodeNotInProfile],
+      }),
+    );
+    renderEditor();
+
+    const rows = await screen.findAllByTestId("analyzer-type-mapping-row");
+    const mgit = rows.find((row) => within(row).queryByText("MGIT"));
+    const flu = rows.find((row) => within(row).queryByText("FLU"));
+    const held = rows.find((row) => within(row).queryByText("NOTINPROFILE"));
+    expect(
+      within(held).getByText(
+        "Not mapped: no test in this lab's catalog carries its code.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(held).queryByText(/the profile gives it no standard code/),
+    ).not.toBeInTheDocument();
+    expect(
+      within(mgit).getByText(
+        "Not mapped: the profile gives it no standard code. Choose the test in this lab that receives it.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(mgit).queryByText(/LOINC/)).not.toBeInTheDocument();
+    expect(within(mgit).getByRole("combobox")).toBeEnabled();
+    expect(
+      within(flu).getByText(
+        "Not mapped: no test in this lab's catalog carries its code.",
       ),
     ).toBeInTheDocument();
   });
@@ -1604,6 +1771,98 @@ describe("AnalyzerTypeMappingEditor", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", {
+          name: "OpenELIS result for NOT DETECTED",
+        }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("focuses the held value named in the bookmark when the test's components arrive after its answers", async () => {
+    getAnalyzerMappingComponents.mockImplementation((testId, callback) =>
+      setTimeout(() => callback(componentsByTest[testId] || []), 50),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusValue=NOT+DETECTED",
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", {
+          name: "OpenELIS result for NOT DETECTED",
+        }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("focuses the test picker of the held record named in the bookmark while its test is not mapped", async () => {
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          ...mapping.tests,
+          {
+            ...mapping.tests[2],
+            sourceRowKey: "RAW-A",
+            rawCode: "RAW-A",
+            subIdentity: "HIV-1",
+            results: [
+              {
+                rawValue: "POS",
+                mappingState: "UNRESOLVED",
+                unresolvedReason: "NO_MATCH",
+                resultOptionId: null,
+                selectedOption: null,
+                observed: true,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusSubIdentity=HIV-1&focusValue=POS",
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "OpenELIS test for RAW-A HIV-1" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("focuses the value on the record named in the bookmark, not the same value on another record of its code", async () => {
+    const notDetected = {
+      rawValue: "NOT DETECTED",
+      mappingState: "UNRESOLVED",
+      unresolvedReason: "NO_MATCH",
+      resultOptionId: null,
+      selectedOption: null,
+      observed: true,
+    };
+    const [main, ...others] = mapping.tests;
+    getAnalyzerMapping.mockImplementation((_id, callback) =>
+      callback({
+        ...mapping,
+        tests: [
+          { ...main, subIdentity: "HIV-1", results: [notDetected] },
+          { ...main, results: [main.results[0], notDetected] },
+          ...others,
+        ],
+      }),
+    );
+
+    renderEditor(
+      "/analyzers/501/mapping?returnTo=%2Fanalyzers%2F2001%2Fresults&focusTest=RAW-A&focusSubIdentity=HIV-1&focusValue=NOT+DETECTED",
+    );
+
+    const record = (
+      await screen.findAllByTestId("analyzer-type-mapping-row")
+    ).find((row) => within(row).queryByText("RAW-A HIV-1"));
+    await waitFor(() =>
+      expect(
+        within(record).getByRole("combobox", {
           name: "OpenELIS result for NOT DETECTED",
         }),
       ).toHaveFocus(),
@@ -2135,6 +2394,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       "shipped.genexpert",
       2,
       expect.any(Function),
+      null,
     );
     expect(
       await screen.findByText(/Defaults for new analyzers of this type/),
@@ -2173,6 +2433,7 @@ describe("AnalyzerTypeMappingEditor", () => {
       "shipped.genexpert",
       2,
       expect.any(Function),
+      null,
     );
     expect(getAnalyzerMapping).not.toHaveBeenCalled();
     expect(screen.getByText("GeneXpert - Main Lab")).toBeVisible();

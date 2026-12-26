@@ -30,6 +30,7 @@ import org.hl7.fhir.r4.model.Task;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.ExternalOrderStatus;
 import org.openelisglobal.common.servlet.validation.AjaxServlet;
@@ -83,6 +84,7 @@ public class LabOrderSearchProviderCollectorTest {
         when(factory.getBean(FhirPersistanceService.class)).thenReturn(fhirPersistanceService);
         when(factory.getBean(OrganizationService.class)).thenReturn(mock(OrganizationService.class));
         when(factory.getBean(IStatusService.class)).thenReturn(statusService);
+        when(factory.getBean(ClinicalFindingService.class)).thenReturn(mock(ClinicalFindingService.class));
 
         ReflectionTestUtils.setField(SpringContext.class, "factory", factory);
     }
@@ -155,6 +157,6 @@ public class LabOrderSearchProviderCollectorTest {
         provider.processRequest(request, response);
 
         assertSame(collector, ReflectionTestUtils.getField(provider, "collector"));
-        verify(ajaxServlet).sendData(anyString(), anyString(), eq(request), eq(response));
+        verify(ajaxServlet).sendXmlData(anyString(), anyString(), eq(request), eq(response));
     }
 }
