@@ -3,11 +3,13 @@ import { Button, Select, SelectItem, TextInput } from "@carbon/react";
 import { useIntl } from "react-intl";
 import { profileAuthoringMessage } from "./profileAuthoringMessages";
 import ProfileStringList from "./ProfileStringList";
+import useFocusAfterChange from "./useFocusAfterChange";
 
 const ProfileTestDefinitions = ({ rows, onChange }) => {
   const intl = useIntl();
   // i18n-keys: analyzerType.editor.*
   const text = (key, values) => profileAuthoringMessage(intl, key, values);
+  const focusAfterChange = useFocusAfterChange(rows);
   const update = (index, key, value) =>
     onChange(
       rows.map((row, current) => {
@@ -96,15 +98,28 @@ const ProfileTestDefinitions = ({ rows, onChange }) => {
           <Button
             kind="ghost"
             size="sm"
-            onClick={() =>
-              onChange(rows.filter((_, current) => current !== index))
-            }
+            onClick={() => {
+              focusAfterChange(
+                rows.length === 1
+                  ? "profile-test-add"
+                  : `profile-test-${Math.min(index, rows.length - 2)}-test_code`,
+              );
+              onChange(rows.filter((_, current) => current !== index));
+            }}
           >
             {text("removeTest")}
           </Button>
         </fieldset>
       ))}
-      <Button kind="tertiary" size="sm" onClick={() => onChange([...rows, {}])}>
+      <Button
+        id="profile-test-add"
+        kind="tertiary"
+        size="sm"
+        onClick={() => {
+          focusAfterChange(`profile-test-${rows.length}-test_code`);
+          onChange([...rows, {}]);
+        }}
+      >
         {text("addTest")}
       </Button>
     </section>
