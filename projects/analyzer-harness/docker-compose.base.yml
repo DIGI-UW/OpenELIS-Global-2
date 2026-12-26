@@ -95,12 +95,6 @@ services:
       - "8081:8080"
       - "8444:8443"
 
-  frontend.openelis.org:
-    container_name: openelisglobal-front-end
-    environment:
-      CHOKIDAR_USEPOLLING: "true"
-    tty: true
-
   # Shared by CI and local development; all durable Bridge state survives
   # container replacement and ordinary down/up (only --volumes removes it).
   openelis-analyzer-bridge:
@@ -124,8 +118,6 @@ services:
     depends_on:
       certs:
         condition: service_completed_successfully
-      frontend.openelis.org:
-        condition: service_started
       oe.openelis.org:
         condition: service_healthy
 

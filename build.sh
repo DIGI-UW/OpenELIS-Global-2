@@ -98,17 +98,8 @@ then
     echo build failed hapi-fhir-jpaserver
     exit $SUCCESS
 fi
-#create the frontend docker image
-bash ${INSTALL_DIR}/buildProject.sh -dl ${PROJECT_DIR}/frontend -t openelisglobal-frontend
-SUCCESS=$?
-if [ $SUCCESS != 0 ]
-then
-    echo
-    echo build failed openelisglobal-frontend
-    exit $SUCCESS
-fi
-#create the frontend docker image
-bash ${INSTALL_DIR}/buildProject.sh -dl ${PROJECT_DIR}/nginx-proxy -t nginx-proxy
+#create the combined outer proxy + frontend image
+docker build -f ${PROJECT_DIR}/nginx-proxy/Dockerfile -t nginx-proxy ${PROJECT_DIR}
 SUCCESS=$?
 if [ $SUCCESS != 0 ]
 then
@@ -139,7 +130,6 @@ createLinuxInstaller() {
     cp JPAServer_DockerImage.tar.gz ${INSTALLER_CREATION_DIR}/linux/${installerName}/dockerImage/JPAServer_DockerImage.tar.gz
     cp AutoHeal_DockerImage.tar.gz ${INSTALLER_CREATION_DIR}/linux/${installerName}/dockerImage/AutoHeal_DockerImage.tar.gz
     cp NGINX_DockerImage.tar.gz ${INSTALLER_CREATION_DIR}/linux/${installerName}/dockerImage/NGINX_DockerImage.tar.gz
-    cp ReactFrontend_DockerImage.tar.gz ${INSTALLER_CREATION_DIR}/linux/${installerName}/dockerImage/ReactFrontend_DockerImage.tar.gz
 
 
     chmod +x ${INSTALLER_CREATION_DIR}/linux/${installerName}/scripts/*.sh
@@ -163,8 +153,6 @@ then
 
     echo "saving docker image as OpenELIS-Global_DockerImage.tar.gz"
     docker save openelisglobal:latest | gzip > OpenELIS-Global_DockerImage.tar.gz
-    echo "saving React frontend docker image"
-    docker save openelisglobal-frontend:latest | gzip > ReactFrontend_DockerImage.tar.gz
     echo "saving JPA Server docker image"
     docker save hapi-fhir-jpaserver:latest | gzip > JPAServer_DockerImage.tar.gz
     echo "saving Postgres docker image"
@@ -185,7 +173,6 @@ then
     rm JPAServer_DockerImage.tar.gz
     rm AutoHeal_DockerImage.tar.gz
     rm NGINX_DockerImage.tar.gz
-    rm ReactFrontend_DockerImage.tar.gz
 
     rm -r ${STAGING_DIR}
 

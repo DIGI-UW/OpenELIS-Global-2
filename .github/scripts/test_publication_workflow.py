@@ -117,7 +117,7 @@ elif args[0] == 'push':
                     if step.get("name") == "Validate deployment request")
         images = {service: "test-org/openelis-global-2" + suffix + "@sha256:" + "b" * 64
                   for service, suffix in [("oe.openelis.org", ""), ("db.openelis.org", "-database"),
-                                          ("fhir.openelis.org", "-fhir"), ("frontend.openelis.org", "-frontend"),
+                                          ("fhir.openelis.org", "-fhir"),
                                           ("proxy", "-proxy"), ("certs", "-certs"),
                                           ("openelis-analyzer-bridge", "-analyzer-bridge"),
                                           ("astm-simulator", "-analyzer-mock")]}
