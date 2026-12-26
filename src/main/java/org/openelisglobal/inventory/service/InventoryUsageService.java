@@ -28,6 +28,11 @@ public interface InventoryUsageService extends BaseObjectService<InventoryUsage,
      */
     List<InventoryUsage> getByAnalysisId(Long analysisId);
 
+    /**
+     * Get usage records by analysis ID chronologically with item &amp; lot fetched.
+     */
+    List<InventoryUsage> getByAnalysisIdChronological(Long analysisId);
+
     /** Usage with startDate <= usageDate < endDate. */
     List<InventoryUsage> getByDateRange(Timestamp startDate, Timestamp endDate);
 
@@ -48,4 +53,11 @@ public interface InventoryUsageService extends BaseObjectService<InventoryUsage,
     /** Records usage for an already validated, managed lot. */
     InventoryUsage recordUsage(InventoryLot lot, Double quantityUsed, Long testResultId, Long analysisId,
             String sysUserId);
+
+    /**
+     * Records an immutable consumption (> 0) or compensating credit (< 0) event
+     * with source provenance and superseded event IDs.
+     */
+    InventoryUsage recordUsageEvent(InventoryLot lot, Double quantityUsed, Long testResultId, Long analysisId,
+            String sourceType, String sourceTestId, String unit, String voidedEventIds, String sysUserId);
 }

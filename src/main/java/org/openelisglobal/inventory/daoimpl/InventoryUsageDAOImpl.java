@@ -74,6 +74,20 @@ public class InventoryUsageDAOImpl extends BaseDAOImpl<InventoryUsage, Long> imp
 
     @Override
     @Transactional(readOnly = true)
+    public List<InventoryUsage> getByAnalysisIdChronological(Long analysisId) throws LIMSRuntimeException {
+        try {
+            String hql = "FROM InventoryUsage u JOIN FETCH u.inventoryItem JOIN FETCH u.lot"
+                    + " WHERE u.analysisId = :analysisId ORDER BY u.usageDate ASC, u.id ASC";
+            Query<InventoryUsage> query = entityManager.unwrap(Session.class).createQuery(hql, InventoryUsage.class);
+            query.setParameter("analysisId", analysisId);
+            return query.list();
+        } catch (Exception e) {
+            throw new LIMSRuntimeException("Error getting chronological usage by analysis ID", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<InventoryUsage> getByDateRange(Timestamp startDate, Timestamp endDate) throws LIMSRuntimeException {
         try {
             String hql = "FROM InventoryUsage u JOIN FETCH u.inventoryItem JOIN FETCH u.lot"

@@ -674,4 +674,43 @@ describe("ReagentsQcSection (R5/R6)", () => {
     expect(screen.queryByText(/Recorded 1 mL/)).toBeNull();
     expect(screen.queryByText("Failed to fetch")).toBeNull();
   });
+
+  it("renders fallback reagent picker under the run summary when a saved row has a run and no linked reagents", () => {
+    respondWith({
+      "/rest/results-entry/test/6/reagents": [],
+      "/rest/results-entry/runs/2": {
+        id: 2,
+        qcStatus: "PASSED",
+        controlCount: 0,
+        reagentLotCount: 0,
+      },
+      "/rest/inventory/reagent-consumption-events/analysis/28": {
+        activeEntries: [
+          {
+            lotId: 11,
+            lotNumber: "WGR-OLD",
+            reagentId: 1,
+            reagentName: "Glucose HK",
+            quantityUsed: 2,
+            unit: "mL",
+            remainingQuantity: 3,
+          },
+        ],
+        events: [],
+      },
+    });
+    wrap(
+      <ReagentsQcSection
+        testId="6"
+        analysisId="28"
+        runId={2}
+        hasSavedResult
+        editable
+        open
+        onToggle={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("reagent-fallback-picker")).toBeInTheDocument();
+    expect(screen.getByText(/WGR-OLD/)).toBeInTheDocument();
+  });
 });

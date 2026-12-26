@@ -27,6 +27,10 @@ import CriticalCallbackAction from "./CriticalCallbackAction";
 import HistorySection from "./HistorySection";
 import InterpretationSection from "./InterpretationSection";
 import ReagentsQcSection from "./ReagentsQcSection";
+import type {
+  ReagentSyncFailure,
+  ReagentUsageEntryDraft,
+} from "./ReagentFallbackPicker";
 import type { WaitingRun } from "./runs/WaitingTag";
 import AliquotsSection from "./AliquotsSection";
 import ReferralAction, {
@@ -191,6 +195,16 @@ interface ExpandedPanelProps {
   ) => void;
   /** OGC-1200: a control recorded on the row held or released it. */
   onRowHoldChange?: (waitingRun: WaitingRun | null) => void;
+  /** #3530 fallback reagent usage entries for unlinked tests. */
+  reagentEntries?: ReagentUsageEntryDraft[];
+  onReagentEntriesChange?: (
+    entries: ReagentUsageEntryDraft[],
+    validationError: string | null,
+    isUserEdit?: boolean,
+    hasSavedUsage?: boolean,
+  ) => void;
+  reagentSyncFailures?: ReagentSyncFailure[];
+  reagentReloadVersion?: number;
   /**
    * Called with true while a phrase code in the note or the interpretation
    * waits for the phrases, then false; the row's saves wait meanwhile.
@@ -263,6 +277,10 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   onNceRejectReasonChange,
   onNceApplyDisposition,
   onRowHoldChange,
+  reagentEntries,
+  onReagentEntriesChange,
+  reagentSyncFailures,
+  reagentReloadVersion,
   onPhrasePendingChange,
 }) => {
   const intl = useIntl();
@@ -865,6 +883,10 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
         hasSavedResult={Boolean(row.resultId)}
         runOfOneOpen={Boolean(row.runOfOneOpen)}
         onRowHoldChange={onRowHoldChange}
+        reagentEntries={reagentEntries}
+        onReagentEntriesChange={onReagentEntriesChange}
+        reagentSyncFailures={reagentSyncFailures}
+        reagentReloadVersion={reagentReloadVersion}
         editable={editable}
         resultType={row.resultType}
         testSectionId={testSectionId}
