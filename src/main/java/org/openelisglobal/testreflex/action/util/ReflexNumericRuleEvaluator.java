@@ -4,6 +4,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
@@ -13,7 +14,7 @@ import org.openelisglobal.testreflex.valueholder.TestReflex;
  * {@link TestReflexUtil} so numeric boundary and range parsing can be verified
  * without initializing Spring static state.
  */
-final class ReflexNumericRuleEvaluator {
+public final class ReflexNumericRuleEvaluator {
 
     private static final Pattern NUMERIC_RANGE_PATTERN = Pattern.compile(
             "^\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)\\s*-\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)\\s*$");
@@ -21,7 +22,7 @@ final class ReflexNumericRuleEvaluator {
     private ReflexNumericRuleEvaluator() {
     }
 
-    static double[] parseNumericRange(String encodedRange) {
+    public static double[] parseNumericRange(String encodedRange) {
         if (GenericValidator.isBlankOrNull(encodedRange)) {
             return null;
         }
@@ -36,7 +37,7 @@ final class ReflexNumericRuleEvaluator {
         }
     }
 
-    static boolean matches(TestReflex reflexTest, Result result) {
+    public static boolean matches(TestReflex reflexTest, Result result) {
         if (reflexTest == null || result == null || reflexTest.getRelation() == null) {
             return false;
         }
@@ -70,6 +71,9 @@ final class ReflexNumericRuleEvaluator {
         case BETWEEN:
             double[] bounds = parseNumericRange(reflexTest.getNonDictionaryValue());
             if (bounds == null) {
+                LogEvent.logWarn(ReflexNumericRuleEvaluator.class.getSimpleName(), "matches",
+                        "Could not parse BETWEEN range for TestReflex " + reflexTest.getId() + ": "
+                                + reflexTest.getNonDictionaryValue());
                 return false;
             }
             return numericResult >= bounds[0] && numericResult <= bounds[1];

@@ -1,4 +1,4 @@
-package org.openelisglobal.testreflex.action.util;
+package org.openelisglobal.testReflex.action.util;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions.NumericRelationOptions;
+import org.openelisglobal.testreflex.action.util.ReflexNumericRuleEvaluator;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
 
 public class ReflexNumericRuleEvaluatorTest {
@@ -22,6 +23,13 @@ public class ReflexNumericRuleEvaluatorTest {
     private static Result result(String value) {
         Result result = new Result();
         result.setValue(value);
+        return result;
+    }
+
+    private static Result resultWithRange(String value, Double minNormal, Double maxNormal) {
+        Result result = result(value);
+        result.setMinNormal(minNormal);
+        result.setMaxNormal(maxNormal);
         return result;
     }
 
@@ -88,5 +96,29 @@ public class ReflexNumericRuleEvaluatorTest {
         assertFalse(ReflexNumericRuleEvaluator.matches(rule, result("<5")));
         assertFalse(ReflexNumericRuleEvaluator.matches(rule, result("")));
         assertFalse(ReflexNumericRuleEvaluator.matches(rule, result(null)));
+    }
+
+    @Test
+    public void insideNormalRange_checksInclusiveBoundsAndRequiresBothBounds() {
+        TestReflex rule = reflex(NumericRelationOptions.INSIDE_NORMAL_RANGE, "0");
+
+        assertTrue(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("10.0", 10.0, 20.0)));
+        assertTrue(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("15.0", 10.0, 20.0)));
+        assertTrue(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("20.0", 10.0, 20.0)));
+        assertFalse(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("9.9", 10.0, 20.0)));
+        assertFalse(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("15.0", null, 20.0)));
+        assertFalse(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("15.0", 10.0, null)));
+    }
+
+    @Test
+    public void outsideNormalRange_checksOutsideBoundsAndRequiresBothBounds() {
+        TestReflex rule = reflex(NumericRelationOptions.OUTSIDE_NORMAL_RANGE, "0");
+
+        assertTrue(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("9.9", 10.0, 20.0)));
+        assertTrue(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("20.1", 10.0, 20.0)));
+        assertFalse(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("10.0", 10.0, 20.0)));
+        assertFalse(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("20.0", 10.0, 20.0)));
+        assertFalse(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("9.9", null, 20.0)));
+        assertFalse(ReflexNumericRuleEvaluator.matches(rule, resultWithRange("20.1", 10.0, null)));
     }
 }
