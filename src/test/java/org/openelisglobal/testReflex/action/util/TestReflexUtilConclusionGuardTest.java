@@ -1,4 +1,4 @@
-package org.openelisglobal.testreflex.action.util;
+package org.openelisglobal.testReflex.action.util;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -29,6 +29,9 @@ import org.openelisglobal.scriptlet.service.ScriptletService;
 import org.openelisglobal.scriptlet.valueholder.Scriptlet;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
+import org.openelisglobal.testreflex.action.util.TestReflexBean;
+import org.openelisglobal.testreflex.action.util.TestReflexResolver;
+import org.openelisglobal.testreflex.action.util.TestReflexUtil;
 import org.openelisglobal.testreflex.service.TestReflexService;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
 import org.openelisglobal.testresult.service.TestResultService;

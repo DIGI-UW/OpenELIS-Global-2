@@ -856,7 +856,7 @@ public class TestReflexUtil {
         return null;
     }
 
-    boolean noConclusionInModifiedResult(List<TestReflexBean> reflexBeanList) {
+    public boolean noConclusionInModifiedResult(List<TestReflexBean> reflexBeanList) {
         for (TestReflexBean bean : reflexBeanList) {
             if (isConclusion(bean.getResult())) {
                 return false;
