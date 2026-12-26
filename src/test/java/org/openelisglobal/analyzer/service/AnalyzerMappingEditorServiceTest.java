@@ -205,6 +205,20 @@ public class AnalyzerMappingEditorServiceTest {
     }
 
     @Test
+    public void getDefaultsForALabBridgeReadsThatBridgesProfile() throws Exception {
+        BridgeProfileCatalogService labCatalog = org.mockito.Mockito.mock(BridgeProfileCatalogService.class);
+        when(bridgeProfileCatalogService.remote("2")).thenReturn(labCatalog);
+        when(labCatalog.getProfile("site.mock-analyzer", 2)).thenReturn(profileRevision());
+        when(mappingCatalogService.searchActiveTests(null)).thenReturn(activeTests());
+
+        service.getDefaults("site.mock-analyzer", 2, "2");
+
+        verify(labCatalog).getProfile("site.mock-analyzer", 2);
+        org.mockito.Mockito.verify(bridgeProfileCatalogService, org.mockito.Mockito.never())
+                .getProfile(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
     public void getDefaultsPreviewsWhatANewAnalyzerWouldBindWithoutSavingAnything() throws Exception {
         when(bridgeProfileCatalogService.getProfile("site.mock-analyzer", 2)).thenReturn(profileRevision());
         when(mappingCatalogService.searchActiveTests(null)).thenReturn(activeTests());
@@ -213,7 +227,7 @@ public class AnalyzerMappingEditorServiceTest {
         when(testResultService.getActiveTestResultsByTest("9702")).thenReturn(List.of(numericResult()));
         when(testResultService.getActiveTestResultsByTest("9703")).thenReturn(List.of(numericResult()));
 
-        AnalyzerMappingView view = service.getDefaults("site.mock-analyzer", 2);
+        AnalyzerMappingView view = service.getDefaults("site.mock-analyzer", 2, null);
 
         assertNull(view.analyzerId());
         assertNull(view.mappingId());
@@ -299,6 +313,26 @@ public class AnalyzerMappingEditorServiceTest {
 
         assertTrue("a profile assay stored on stays on", view.tests().get(0).enabled());
         assertFalse("the lab never chose to run a code nobody declared", view.tests().get(3).enabled());
+    }
+
+    @Test
+    public void eachRowSaysWhetherTheProfileDeclaresItSoAHeldCodeIsNotTakenForACodelessProfileTest() throws Exception {
+        AnalyzerResults held = new AnalyzerResults();
+        held.setRawTestCode("VENDOR-NEW-42");
+        held.setRawResultValue("INDETERMINATE");
+        held.setResult("INDETERMINATE");
+        held.setResultType("A");
+        held.setImportIssueReason(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST);
+        analyzerWithLatest(currentMapping());
+        when(analyzerResultsService.findHeldMappingResultsByAnalyzer("42")).thenReturn(List.of(held));
+        when(mappingCatalogService.searchActiveTests(null)).thenReturn(activeTests());
+
+        AnalyzerMappingView view = service.getMapping("42");
+
+        assertEquals(List.of("RAW-A", "RAW-B", "RAW-C", "VENDOR-NEW-42"),
+                view.tests().stream().map(AnalyzerMappingView.TestRow::rawCode).toList());
+        assertEquals(List.of(true, true, true, false),
+                view.tests().stream().map(AnalyzerMappingView.TestRow::declared).toList());
     }
 
     @Test
@@ -603,7 +637,7 @@ public class AnalyzerMappingEditorServiceTest {
         when(bridgeProfileCatalogService.getProfile("site.viral-load", 1)).thenReturn(viralLoadRevision());
         viralLoadCatalog();
 
-        AnalyzerMappingView view = service.getDefaults("site.viral-load", 1);
+        AnalyzerMappingView view = service.getDefaults("site.viral-load", 1, null);
 
         AnalyzerMappingView.TestRow main = recordRow(view, "");
         assertEquals("9701", main.testId());
@@ -670,7 +704,7 @@ public class AnalyzerMappingEditorServiceTest {
         when(bridgeProfileCatalogService.getProfile("site.viral-load", 1)).thenReturn(revision);
         viralLoadCatalog();
 
-        List<AnalyzerMappingView.ResultRow> results = recordRow(service.getDefaults("site.viral-load", 1), "")
+        List<AnalyzerMappingView.ResultRow> results = recordRow(service.getDefaults("site.viral-load", 1, null), "")
                 .results();
 
         assertEquals(List.of("DETECTED", "NOT DETECTED"),
@@ -690,7 +724,7 @@ public class AnalyzerMappingEditorServiceTest {
                 new AnalyzerMappingCatalogService.ResultOption("opt-detected", "1301", "Detected", loinc("LA11882-0"),
                         "comp-qualitative")));
 
-        AnalyzerMappingView.TestRow main = recordRow(service.getDefaults("site.viral-load", 1), "");
+        AnalyzerMappingView.TestRow main = recordRow(service.getDefaults("site.viral-load", 1, null), "");
 
         assertEquals(AnalyzerMappingState.UNRESOLVED, main.mappingState());
         assertNull(main.results().get(0).suggestedOption());
@@ -879,8 +913,8 @@ public class AnalyzerMappingEditorServiceTest {
                   "protocol":{"name":"ASTM","version":"LIS2-A2"},
                   "transport":["TCP/IP"],
                   "communication":{"mode":"ANALYZER_INITIATED","supports_lis_initiated":false},
-                  "capabilities":{"inboundResults":true,"outboundOrders":false,"connectionTest":true},
-                  "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP","aggregationMode":"PER_MESSAGE"},
+                  "capabilities":{"outboundOrders":false},
+                  "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP"},
                   "catalog":{
                     "revision":2,
                     "revisionFingerprint":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

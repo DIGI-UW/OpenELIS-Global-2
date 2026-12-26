@@ -190,6 +190,35 @@ public class SampleManagementRestControllerSecurityTest extends SecuritySliceMoc
                 .with(user("adm").roles("ADMIN"))).andExpect(status().isOk());
     }
 
+    // --- retestTest (POST /rest/sample-management/retest-test) ---
+
+    @Test
+    public void retestTest_unauthenticated_returns401() throws Exception {
+        mockMvc.perform(post("/rest/sample-management/retest-test").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"analysisId\":\"1\",\"sampleItemId\":\"2\"}")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    public void retestTest_unrelatedRole_returns403() throws Exception {
+        mockMvc.perform(post("/rest/sample-management/retest-test").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"analysisId\":\"1\",\"sampleItemId\":\"2\"}").with(user("rep").roles("REPORTS")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void retestTest_resultsRole_returns200() throws Exception {
+        mockMvc.perform(post("/rest/sample-management/retest-test").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"analysisId\":\"1\",\"sampleItemId\":\"2\"}").session(sessionForSysUser(1))
+                .with(user("res").roles("RESULTS"))).andExpect(status().isOk());
+    }
+
+    @Test
+    public void retestTest_adminRole_returns200() throws Exception {
+        mockMvc.perform(post("/rest/sample-management/retest-test").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"analysisId\":\"1\",\"sampleItemId\":\"2\"}").session(sessionForSysUser(1))
+                .with(user("adm").roles("ADMIN"))).andExpect(status().isOk());
+    }
+
     @Configuration
     @EnableWebMvc
     @EnableWebSecurity
@@ -216,6 +245,7 @@ public class SampleManagementRestControllerSecurityTest extends SecuritySliceMoc
             cancelResp.setSuccess(true);
             cancelResp.setTestName("Test1");
             when(service.cancelTest(any(), anyString())).thenReturn(cancelResp);
+            when(service.retest(any(), anyString())).thenReturn(cancelResp);
             return service;
         }
 

@@ -108,6 +108,127 @@ public class ContainerTypeServiceIntegrationTest extends BaseWebContextSensitive
         assertTrue(containerTypeService.setActive(added.id(), true, "1").orElseThrow().active());
     }
 
+    /**
+     * OGC-1797: order entry records a sample's container by its id, so the list and
+     * the deactivation warning count those samples; an older sample that names the
+     * container only in words still counts, and one recorded against another
+     * container counts there, whatever its words say.
+     */
+    @Test
+    public void theSamplesTakenInAContainerAreCountedByTheContainerTheyRecord() {
+        ContainerTypeView tube = containerTypeService.save(null,
+                form("QA-BYID", "QA counted tube", List.of("CLINICAL"), null), "1");
+        ContainerTypeView other = containerTypeService.save(null,
+                form("QA-OTHER", "QA other tube", List.of("CLINICAL"), null), "1");
+        SampleItem byId = fixtures.createSampleWithSampleItem("CTI");
+        jdbcTemplate.update("UPDATE clinlims.sample_item SET container_type_id = ? WHERE id = ?::numeric", tube.id(),
+                byId.getId());
+        SampleItem byName = fixtures.createSampleWithSampleItem("CTN");
+        jdbcTemplate.update("UPDATE clinlims.sample_item SET container = ? WHERE id = ?::numeric", "QA counted tube",
+                byName.getId());
+        SampleItem elsewhere = fixtures.createSampleWithSampleItem("CTE");
+        jdbcTemplate.update(
+                "UPDATE clinlims.sample_item SET container_type_id = ?, container = ? WHERE id = ?::numeric",
+                other.id(), "QA counted tube", elsewhere.getId());
+
+        assertEquals(2, containerTypeService.usage(tube.id()).orElseThrow().samples());
+        assertEquals(2, only(containerTypeService.list("QA counted", null, null, true)).samplesUsing());
+        assertEquals(1, containerTypeService.usage(other.id()).orElseThrow().samples());
+        assertEquals(1, only(containerTypeService.list("QA other", null, null, true)).samplesUsing());
+    }
+
+    /**
+     * OGC-1797: the environmental order form and the culture set record a sample's
+     * container in the words of its Sample Container entry, so a container imported
+     * from that entry keeps those samples when it is renamed here.
+     */
+    @Test
+    public void anEnvironmentalContainerKeepsItsSamplesWhenItIsRenamed() {
+        ContainerTypeView jerryCan = importedEnvironmentalContainer(96121, "QA jerry can 5 L");
+        SampleItem item = fixtures.createSampleWithSampleItem("CTV");
+        jdbcTemplate.update("UPDATE clinlims.sample_item SET container = ? WHERE id = ?::numeric", "QA jerry can 5 L",
+                item.getId());
+        assertEquals(1, containerTypeService.usage(jerryCan.id()).orElseThrow().samples());
+
+        ContainerTypeView renamed = containerTypeService.save(jerryCan.id(),
+                form(jerryCan.code(), "QA field jerry can", List.of("ENVIRONMENTAL"), null), "1");
+
+        assertEquals("QA field jerry can", renamed.name());
+        assertEquals(1, renamed.samplesUsing());
+        assertEquals(1, containerTypeService.usage(jerryCan.id()).orElseThrow().samples());
+        assertEquals(1, only(containerTypeService.list("QA field jerry can", null, null, true)).samplesUsing());
+    }
+
+    /**
+     * OGC-1797: an imported environmental container's code links it to its Sample
+     * Container entry. Changing it would lose the samples that name the entry, and
+     * the next configuration load would import the entry again as a second
+     * container, so the code is kept; another container's code can still change.
+     */
+    @Test
+    public void anImportedEnvironmentalContainerKeepsItsCode() {
+        ContainerTypeView bottle = importedEnvironmentalContainer(96122, "QA amber bottle");
+        assertTrue("the page shows the code read-only", bottle.codeLocked());
+
+        ContainerTypeRefusedException refused = assertThrows(ContainerTypeRefusedException.class,
+                () -> containerTypeService.save(bottle.id(),
+                        form("QA-AMBER", "QA amber bottle", List.of("ENVIRONMENTAL"), null), "1"));
+        assertEquals("code", refused.getField());
+        assertEquals("codeLocked", refused.getCode());
+        assertEquals("ENV-96122", containerTypeDAO.get(bottle.id()).orElseThrow().getCode());
+        assertEquals("a second load adds nothing", 0, containerTypeService.importEnvironmentalContainers());
+
+        ContainerTypeView own = containerTypeService.save(null,
+                form("ENV-QA", "QA own bottle", List.of("ENVIRONMENTAL"), null), "1");
+        assertEquals("QA-OWN", containerTypeService
+                .save(own.id(), form("QA-OWN", "QA own bottle", List.of("ENVIRONMENTAL"), null), "1").code());
+    }
+
+    /**
+     * OGC-1797: only the code the import gives an entry of the Sample Container
+     * list links a container to that entry. A code typed in the same shape links
+     * nothing: the container keeps its own domains through an import, does not
+     * count the samples that name an entry of another list, and its code can
+     * change.
+     */
+    @Test
+    public void aCodeTypedLikeAnImportedOneLinksNothing() {
+        jdbcTemplate.update("INSERT INTO clinlims.dictionary_category (id, name, description, lastupdated)"
+                + " VALUES (9613, 'QA other list', 'QA other list', now())");
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.dictionary (id, dictionary_category_id, dict_entry, is_active, lastupdated)"
+                        + " VALUES (96131, 9613, 'QA other words', 'Y', now())");
+        ContainerTypeView typed = containerTypeService.save(null,
+                form("ENV-96131", "QA typed tube", List.of("CLINICAL"), null), "1");
+        SampleItem item = fixtures.createSampleWithSampleItem("CTW");
+        jdbcTemplate.update("UPDATE clinlims.sample_item SET container = ? WHERE id = ?::numeric", "QA other words",
+                item.getId());
+
+        containerTypeService.importEnvironmentalContainers();
+
+        assertEquals(List.of("CLINICAL"),
+                jdbcTemplate.queryForList(
+                        "SELECT domain FROM clinlims.container_type_domain WHERE container_type_id = ?", String.class,
+                        typed.id()));
+        assertEquals(0, containerTypeService.get(typed.id()).orElseThrow().samplesUsing());
+        assertFalse(containerTypeService.get(typed.id()).orElseThrow().codeLocked());
+        assertEquals("QA-TYPED", containerTypeService
+                .save(typed.id(), form("QA-TYPED", "QA typed tube", List.of("CLINICAL"), null), "1").code());
+    }
+
+    private ContainerTypeView importedEnvironmentalContainer(int dictionaryId, String entry) {
+        jdbcTemplate.update("INSERT INTO clinlims.dictionary_category (id, name, description, lastupdated)"
+                + " VALUES (9612, 'Sample Container', 'Sample Container', now()) ON CONFLICT (id) DO NOTHING");
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.dictionary (id, dictionary_category_id, dict_entry, is_active, lastupdated)"
+                        + " VALUES (?, 9612, ?, 'Y', now())",
+                dictionaryId, entry);
+        containerTypeService.importEnvironmentalContainers();
+        ContainerTypeView imported = only(containerTypeService.list(entry, "ENVIRONMENTAL", null, true));
+        assertEquals("ENV-" + dictionaryId, imported.code());
+        return imported;
+    }
+
     private ContainerTypeForm form(String code, String name, List<String> domains, String hex) {
         return new ContainerTypeForm(code, name, "Other", "None", "Plastic", new BigDecimal("10"), "mL", hex, null,
                 null, domains, List.of(sampleType.getId()));
