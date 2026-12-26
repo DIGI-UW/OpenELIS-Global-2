@@ -114,6 +114,8 @@
   <include relativeToChangelogFile="true" file="062-organization-supervising-facility.xml"/>
   <!-- OGC-1753: areas the areas file loaded before it gave them a FHIR id -->
   <include relativeToChangelogFile="true" file="063-backfill-area-fhir-uuid.xml"/>
+  <!-- #5487: names are no longer limited to a French character set; an empty setting means any printable character but math symbols -->
+  <include relativeToChangelogFile="true" file="065-blank-name-charset-defaults.xml"/>
   <!-- OGC-1603: an AST reading can be marked entered in error -->
   <include relativeToChangelogFile="true" file="060-microbiology-ast-reading-entered-in-error.xml"/>
   <!-- OGC-1738: on TB sites, the Classic Bacteriology report entry says why it has no page -->
