@@ -7,6 +7,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import org.openelisglobal.batchworkplan.valueholder.BatchQcStatus;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.openelisglobal.qc.valueholder.QCFrequencyType;
 import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.QCRuleViolation;
@@ -24,8 +25,8 @@ import org.openelisglobal.qc.valueholder.QCRuleViolation;
  */
 public final class BatchQcEvaluator {
 
-    static final String LOT_ACTIVE = "ACTIVE";
-    static final String LOT_ESTABLISHMENT = "ESTABLISHMENT";
+    static final QCControlLotStatus LOT_ACTIVE = QCControlLotStatus.ACTIVE;
+    static final QCControlLotStatus LOT_ESTABLISHMENT = QCControlLotStatus.ESTABLISHMENT;
     static final String RESULT_ACCEPTED = "ACCEPTED";
     static final String RESULT_REJECTED = "REJECTED";
 

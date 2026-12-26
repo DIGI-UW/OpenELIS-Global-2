@@ -3,6 +3,7 @@ package org.openelisglobal.qc.builder;
 import java.sql.Timestamp;
 import java.util.UUID;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 
 /**
  * Builder for creating QCControlLot test data using fluent interface.
@@ -25,7 +26,7 @@ public class QCControlLotBuilder {
         controlLot.setCalculationMethod("INITIAL_RUNS");
         controlLot.setInitialRunsCount(20);
         controlLot.setActivationDate(new Timestamp(System.currentTimeMillis()));
-        controlLot.setStatus("ESTABLISHMENT");
+        controlLot.setStatus(QCControlLotStatus.ESTABLISHMENT);
     }
 
     public static QCControlLotBuilder create() {
@@ -97,18 +98,18 @@ public class QCControlLotBuilder {
         return this;
     }
 
-    public QCControlLotBuilder withStatus(String status) {
+    public QCControlLotBuilder withStatus(QCControlLotStatus status) {
         controlLot.setStatus(status);
         return this;
     }
 
     public QCControlLotBuilder asActive() {
-        controlLot.setStatus("ACTIVE");
+        controlLot.setStatus(QCControlLotStatus.ACTIVE);
         return this;
     }
 
     public QCControlLotBuilder asExpired() {
-        controlLot.setStatus("EXPIRED");
+        controlLot.setStatus(QCControlLotStatus.EXPIRED);
         return this;
     }
 

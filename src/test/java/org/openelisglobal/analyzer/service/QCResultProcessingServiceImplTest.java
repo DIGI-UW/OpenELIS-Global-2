@@ -22,6 +22,7 @@ import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.qc.dao.QCControlLotDAO;
 import org.openelisglobal.qc.service.QCResultService;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.testcatalog.service.TestQcTargetService;
 import org.openelisglobal.testcatalog.valueholder.TestQcTarget;
@@ -100,7 +101,7 @@ public class QCResultProcessingServiceImplTest {
 
     @Test
     public void retiredExactLotCannotRedirectToAnotherLotAtTheSameLevel() {
-        lpcLot.setStatus("RETIRED");
+        lpcLot.setStatus(QCControlLotStatus.EXPIRED);
         when(controlLotDAO.getByTestAndInstrument(TEST_ID_INT, INSTRUMENT_ID))
                 .thenReturn(List.of(lpcLot, duplicateLpcLot));
         assertEquals(QCResultProcessingService.Outcome.NO_LOT,
@@ -277,7 +278,7 @@ public class QCResultProcessingServiceImplTest {
 
     @Test
     public void retiredLotCannotReceiveAControl() {
-        lpcLot.setStatus("INACTIVE");
+        lpcLot.setStatus(QCControlLotStatus.EXPIRED);
         when(controlLotDAO.getByTestAndInstrument(TEST_ID, INSTRUMENT_ID)).thenReturn(List.of(lpcLot));
         assertEquals(QCResultProcessingService.Outcome.NO_LOT,
                 service.processQCResult(ANALYZER_ID, TEST_ID, lpcLot.getLotNumber(), "LPC", RESULT, UNIT, TS));
