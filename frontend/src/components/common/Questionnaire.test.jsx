@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
+import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
@@ -63,7 +64,95 @@ const conditionsWith = (getAnswer, onAnswerChange = vi.fn()) => (
 
 const conditionBox = () => screen.getByRole("combobox", { name: /^Condition/ });
 
+const lastTest = {
+  id: "cytology",
+  item: [{ linkId: "lastTest", text: "Date of Last test", type: "date" }],
+};
+
+// A page that keeps the answer the way the order pages do.
+const renderDateQuestion = (stored = "") => {
+  const onAnswer = vi.fn();
+  const Page = () => {
+    const [answer, setAnswer] = React.useState(stored);
+    return (
+      <IntlProvider
+        locale="en"
+        messages={{
+          ...messages,
+          "datepicker.invalidDate": "Enter a date as {format}",
+        }}
+      >
+        <Questionnaire
+          questionnaire={lastTest}
+          getAnswer={() => answer}
+          onAnswerChange={({ target }) => {
+            onAnswer(target.id, target.value);
+            setAnswer(target.value);
+          }}
+        />
+      </IntlProvider>
+    );
+  };
+  render(<Page />);
+  return onAnswer;
+};
+
+const dateBox = () => screen.getByLabelText("Date of Last test");
+
+// Type over the box, then click elsewhere on the page.
+const typeDate = async (text) => {
+  const user = userEvent.setup();
+  await user.tripleClick(dateBox());
+  await user.keyboard(text || "{Delete}");
+  await user.click(document.body);
+};
+
 describe("Questionnaire", () => {
+  it("shows a stored date in the site's format", () => {
+    renderDateQuestion("2026-03-05");
+
+    expect(dateBox()).toHaveValue("03/05/2026");
+  });
+
+  it("answers a typed date as YYYY-MM-DD", async () => {
+    const onAnswer = renderDateQuestion();
+
+    await typeDate("03/05/2026");
+
+    expect(onAnswer).toHaveBeenLastCalledWith("lastTest", "2026-03-05");
+    expect(dateBox()).toHaveValue("03/05/2026");
+  });
+
+  it("flags an impossible date and keeps no answer for it", async () => {
+    const onAnswer = renderDateQuestion("2026-03-05");
+
+    await typeDate("02/31/2026");
+
+    expect(onAnswer.mock.calls.every(([, value]) => value === "")).toBe(true);
+    expect(onAnswer).toHaveBeenLastCalledWith("lastTest", "");
+    expect(dateBox()).toHaveValue("02/31/2026");
+    expect(screen.getByText("Enter a date as mm/dd/yyyy")).toBeInTheDocument();
+  });
+
+  it("keeps an impossible date in an unanswered box and marks it", async () => {
+    const onAnswer = renderDateQuestion();
+
+    await typeDate("02/31/2026");
+
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(dateBox()).toHaveValue("02/31/2026");
+    expect(screen.getByText("Enter a date as mm/dd/yyyy")).toBeInTheDocument();
+  });
+
+  it("removes the stored answer when the date is cleared", async () => {
+    const onAnswer = renderDateQuestion("2026-03-05");
+
+    await typeDate("");
+
+    expect(onAnswer).toHaveBeenLastCalledWith("lastTest", "");
+    expect(dateBox()).toHaveValue("");
+  });
+
   it("shows a one-answer choice question's stored answer without a controlled/uncontrolled warning", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const onAnswerChange = vi.fn();

@@ -6,6 +6,9 @@ import {
   SelectItem,
   TextInput,
 } from "@carbon/react";
+import { format } from "date-fns";
+import CustomDatePicker from "./CustomDatePicker";
+import useSiteDateFormat from "./useSiteDateFormat";
 
 /**
  * The choices of each multi-select question, by linkId, built once per
@@ -61,6 +64,22 @@ const Questionnaire = ({
   },
 }) => {
   const intl = useIntl();
+  const { formatIsoDate, parseDate } = useSiteDateFormat();
+
+  // The picker speaks the site's date format, the answer is stored as
+  // YYYY-MM-DD. Text that names no real date is not passed on.
+  const handleDateChange = (linkId, text) => {
+    if (text === "") {
+      onAnswerChange({ target: { id: linkId, value: "" } });
+      return;
+    }
+    const date = parseDate(text);
+    if (date) {
+      onAnswerChange({
+        target: { id: linkId, value: format(date, "yyyy-MM-dd") },
+      });
+    }
+  };
 
   const getSelectOption = (answerOption, index) => {
     if ("valueString" in answerOption) {
@@ -195,12 +214,13 @@ const Questionnaire = ({
             />
           )}
           {item.type == "date" && (
-            <TextInput
+            <CustomDatePicker
               id={item.linkId}
+              className="questionnaireDate"
               labelText={item.text}
-              onChange={onAnswerChange}
-              value={getAnswer(item.linkId) || ""}
-              type="date"
+              onChange={(text) => handleDateChange(item.linkId, text)}
+              value={formatIsoDate(getAnswer(item.linkId))}
+              updateStateValue
             />
           )}
           {item.type == "time" && (
