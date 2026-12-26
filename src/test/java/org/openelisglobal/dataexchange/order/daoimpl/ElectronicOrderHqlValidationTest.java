@@ -10,6 +10,10 @@ import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
+import org.openelisglobal.patient.valueholder.Patient;
+import org.openelisglobal.patientidentity.valueholder.PatientIdentity;
+import org.openelisglobal.patientidentitytype.valueholder.PatientIdentityType;
+import org.openelisglobal.person.valueholder.Person;
 
 /**
  * Validates that all refactored HQL queries in ElectronicOrderDAOImpl
@@ -23,10 +27,10 @@ public class ElectronicOrderHqlValidationTest {
     @BeforeClass
     public static void setUp() {
         Configuration configuration = new Configuration();
-        configuration.addResource("hibernate/hbm/Person.hbm.xml");
-        configuration.addResource("hibernate/hbm/Patient.hbm.xml");
-        configuration.addResource("hibernate/hbm/PatientIdentityType.hbm.xml");
-        configuration.addResource("hibernate/hbm/PatientIdentity.hbm.xml");
+        configuration.addAnnotatedClass(Person.class);
+        configuration.addAnnotatedClass(Patient.class);
+        configuration.addAnnotatedClass(PatientIdentityType.class);
+        configuration.addAnnotatedClass(PatientIdentity.class);
         configuration.addResource("hibernate/hbm/ElectronicOrder.hbm.xml");
 
         configuration.setProperty("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect");
