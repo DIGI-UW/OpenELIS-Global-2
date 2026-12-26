@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ca.uhn.fhir.context.FhirContext;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import org.hl7.fhir.r4.model.Bundle;
 import org.junit.Before;
 import org.junit.Test;
@@ -25,7 +26,10 @@ import org.openelisglobal.analyzerimport.service.AnalyzerNormalizedResultImportS
 import org.openelisglobal.analyzerimport.service.AnalyzerNormalizedResultImportSummary;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -43,12 +47,13 @@ public class AnalyzerFhirImportControllerTest {
     @Mock
     private AnalyzerNormalizedResultImportService importService;
 
+    private AnalyzerFhirImportController controller;
     private MockMvc mockMvc;
     private UserSessionData actor;
 
     @Before
     public void setUp() {
-        AnalyzerFhirImportController controller = new AnalyzerFhirImportController();
+        controller = new AnalyzerFhirImportController();
         ReflectionTestUtils.setField(controller, "importService", importService);
         ReflectionTestUtils.setField(controller, "fhirContext", FhirContext.forR4());
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
@@ -120,6 +125,72 @@ public class AnalyzerFhirImportControllerTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.errorKey").value("analyzer.fhirImport.error.invalidPayload"));
 
+        verifyZeroInteractions(importService);
+    }
+
+    @Test
+    public void bodyAtTheLimitIsImported() throws Exception {
+        byte[] fixture = Files.readAllBytes(FIXTURE);
+        ReflectionTestUtils.setField(controller, "maxBodyBytes", fixture.length);
+        when(importService.importBundle(any(Bundle.class), eq("47"), eq("verified-pin")))
+                .thenReturn(new AnalyzerNormalizedResultImportSummary("receipt-8", "42", 1, 0, 0));
+
+        mockMvc.perform(post("/analyzer/fhir").requestAttr(IActionConstants.USER_SESSION_DATA, actor)
+                .contentType(MediaType.APPLICATION_JSON).content(fixture)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.receiptId").value("receipt-8"));
+    }
+
+    @Test
+    public void bodyOverTheLimitIsRefusedWithoutCallingTheDomainService() throws Exception {
+        byte[] fixture = Files.readAllBytes(FIXTURE);
+        ReflectionTestUtils.setField(controller, "maxBodyBytes", fixture.length - 1);
+
+        mockMvc.perform(post("/analyzer/fhir").requestAttr(IActionConstants.USER_SESSION_DATA, actor)
+                .contentType(MediaType.APPLICATION_JSON).content(fixture)).andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.errorKey").value("analyzer.fhirImport.error.payloadTooLarge"));
+
+        verifyZeroInteractions(importService);
+    }
+
+    @Test
+    public void bodyWithoutContentLengthIsStillLimitedWhileReading() throws Exception {
+        byte[] fixture = Files.readAllBytes(FIXTURE);
+        ReflectionTestUtils.setField(controller, "maxBodyBytes", fixture.length - 1);
+        // A chunked request declares no length, so only the read itself can stop it.
+        MockHttpServletRequest chunked = new MockHttpServletRequest("POST", "/analyzer/fhir") {
+            @Override
+            public long getContentLengthLong() {
+                return -1;
+            }
+        };
+        chunked.setContent(fixture);
+
+        ResponseEntity<Map<String, Object>> response = controller.importFhirBundle(chunked);
+
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
+        assertEquals("analyzer.fhirImport.error.payloadTooLarge", response.getBody().get("errorKey"));
+        verifyZeroInteractions(importService);
+    }
+
+    @Test
+    public void declaredLengthOverTheLimitIsRefusedBeforeReading() throws Exception {
+        ReflectionTestUtils.setField(controller, "maxBodyBytes", 10);
+        MockHttpServletRequest declared = new MockHttpServletRequest("POST", "/analyzer/fhir") {
+            @Override
+            public long getContentLengthLong() {
+                return 11;
+            }
+
+            @Override
+            public jakarta.servlet.ServletInputStream getInputStream() {
+                throw new AssertionError("the body must not be read");
+            }
+        };
+
+        ResponseEntity<Map<String, Object>> response = controller.importFhirBundle(declared);
+
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
         verifyZeroInteractions(importService);
     }
 }

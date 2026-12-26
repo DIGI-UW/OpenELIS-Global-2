@@ -29,6 +29,15 @@ public class AnalyzerFhirImportController extends BaseRestController {
 
     private static final String CLASS_NAME = "AnalyzerFhirImportController";
 
+    /**
+     * The largest body read, the same as {@code SecurityFilter}'s limit. That
+     * filter leaves this path out, so without this check a body of any size is held
+     * in memory.
+     */
+    static final int MAX_BODY_BYTES = 50 * 1024 * 1024;
+
+    private int maxBodyBytes = MAX_BODY_BYTES;
+
     @Autowired
     private FhirContext fhirContext;
 
@@ -43,8 +52,17 @@ public class AnalyzerFhirImportController extends BaseRestController {
             return error(HttpStatus.UNAUTHORIZED, "analyzer.fhirImport.error.unknownConnection",
                     "Bridge certificate required");
         }
+        if (request.getContentLengthLong() > maxBodyBytes) {
+            return payloadTooLarge();
+        }
         try {
-            String body = new String(request.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            // A chunked request declares no length, so the read stops one byte past the
+            // limit.
+            byte[] content = request.getInputStream().readNBytes(maxBodyBytes + 1);
+            if (content.length > maxBodyBytes) {
+                return payloadTooLarge();
+            }
+            String body = new String(content, StandardCharsets.UTF_8);
             Bundle bundle = fhirContext.newJsonParser().parseResource(Bundle.class, body);
             String actor = getSysUserId(request);
             AnalyzerNormalizedResultImportSummary summary = importService.importBundle(bundle,
@@ -73,6 +91,11 @@ public class AnalyzerFhirImportController extends BaseRestController {
             return error(HttpStatus.INTERNAL_SERVER_ERROR, "analyzer.fhirImport.error.importFailed",
                     "Analyzer result import failed");
         }
+    }
+
+    private ResponseEntity<Map<String, Object>> payloadTooLarge() {
+        return error(HttpStatus.PAYLOAD_TOO_LARGE, "analyzer.fhirImport.error.payloadTooLarge",
+                "Request body is larger than " + maxBodyBytes + " bytes");
     }
 
     private ResponseEntity<Map<String, Object>> error(HttpStatus status, String errorKey, String message) {
