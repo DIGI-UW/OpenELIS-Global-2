@@ -159,6 +159,53 @@ public class BridgeProfileManagementServiceTest {
     }
 
     @Test
+    public void listDraftsReadsEveryBridgeOwnedDraft() throws Exception {
+        when(bridgeHttpClient.get(eq("https://bridge.example/api/profiles/drafts"), any(Duration.class)))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(200, "[{\"draftId\":\"draft-1\"}]"));
+
+        JsonNode drafts = service.listDrafts();
+
+        assertEquals(1, drafts.size());
+        assertEquals("draft-1", drafts.get(0).path("draftId").asText());
+    }
+
+    @Test
+    public void deleteDraftDiscardsTheExactBridgeOwnedDraftWithoutParsingAnEmptyBody() throws Exception {
+        when(bridgeHttpClient.delete(eq("https://bridge.example/api/profiles/drafts/draft-1"), any(Duration.class)))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(204, ""));
+
+        service.deleteDraft("draft-1");
+
+        verify(bridgeHttpClient).delete(eq("https://bridge.example/api/profiles/drafts/draft-1"),
+                any(Duration.class));
+    }
+
+    @Test
+    public void deleteDraftOfAnUnknownDraftKeepsTheBridgeNotFound() throws Exception {
+        when(bridgeHttpClient.delete(eq("https://bridge.example/api/profiles/drafts/gone"), any(Duration.class)))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(404, "{\"error\":\"Unknown profile draft: gone\"}"));
+
+        BridgeProfileManagementException exception = assertThrows(BridgeProfileManagementException.class,
+                () -> service.deleteDraft("gone"));
+
+        assertEquals(404, exception.getStatus());
+        assertEquals("Unknown profile draft: gone", exception.getMessage());
+    }
+
+    @Test
+    public void deleteDraftExplainsThatAnOlderBridgeCannotDiscardDrafts() throws Exception {
+        when(bridgeHttpClient.delete(eq("https://bridge.example/api/profiles/drafts/draft-1"), any(Duration.class)))
+                .thenReturn(new BridgeHttpClient.BridgeResponse(405, "{\"error\":\"Method Not Allowed\"}"));
+
+        BridgeProfileManagementException exception = assertThrows(BridgeProfileManagementException.class,
+                () -> service.deleteDraft("draft-1"));
+
+        assertEquals(405, exception.getStatus());
+        assertEquals("Discarding the draft failed: this Analyzer Bridge version does not support discarding drafts. Update Analyzer Bridge.",
+                exception.getMessage());
+    }
+
+    @Test
     public void historyReadsRetainedBridgeRevisions() throws Exception {
         when(bridgeHttpClient.get(eq("https://bridge.example/api/profiles/site.mock/history"), any(Duration.class)))
                 .thenReturn(new BridgeHttpClient.BridgeResponse(200, "[]"));
@@ -250,5 +297,14 @@ public class BridgeProfileManagementServiceTest {
 
         assertEquals(503, exception.getStatus());
         assertEquals("Bridge URL is not configured", exception.getMessage());
+    }
+
+    @Test
+    public void draftListAndDiscardAreUnavailableWithoutABridgeUrl() {
+        service = new BridgeProfileManagementServiceImpl(bridgeHttpClient, " ");
+
+        assertEquals(503, assertThrows(BridgeProfileManagementException.class, () -> service.listDrafts()).getStatus());
+        assertEquals(503,
+                assertThrows(BridgeProfileManagementException.class, () -> service.deleteDraft("draft-1")).getStatus());
     }
 }

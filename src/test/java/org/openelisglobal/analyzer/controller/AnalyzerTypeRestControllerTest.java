@@ -106,6 +106,22 @@ public class AnalyzerTypeRestControllerTest {
     }
 
     @Test
+    public void aLabBridgesDraftsAreListedAndDiscardedOnThatBridge() throws Exception {
+        BridgeProfileManagementService lab = org.mockito.Mockito.mock(BridgeProfileManagementService.class);
+        when(managementService.remote("2")).thenReturn(lab);
+        when(lab.listDrafts()).thenReturn(drafts(draft("lab-draft", "Lab Type", "2026-08-01T10:00:00Z")));
+
+        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts(null, "2").getBody();
+        controller.discardDraft("lab-draft", "2");
+
+        assertEquals("lab-draft", page.get(0).draftId());
+        verify(lab).deleteDraft("lab-draft");
+        org.mockito.Mockito.verify(managementService, org.mockito.Mockito.never()).listDrafts();
+        org.mockito.Mockito.verify(managementService, org.mockito.Mockito.never())
+                .deleteDraft(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     public void searchMappingTestsReturnsCompleteActiveCatalogMatches() {
         List<AnalyzerMappingCatalogService.TestOption> expected = List.of(new AnalyzerMappingCatalogService.TestOption(
                 "1", "HIV Viral Load", "HIVVL", List.of(Coding.loinc("25836-8"))));
@@ -248,11 +264,63 @@ public class AnalyzerTypeRestControllerTest {
     }
 
     @Test
-    public void controllerExposesNoHardDeleteOrLegacyInstanceCrud() {
+    public void controllerDeletesOnlyDraftsAndExposesNoLegacyInstanceCrud() {
         for (Method method : AnalyzerTypeRestController.class.getDeclaredMethods()) {
-            assertFalse(method.isAnnotationPresent(DeleteMapping.class));
+            DeleteMapping delete = method.getAnnotation(DeleteMapping.class);
+            if (delete != null) {
+                assertEquals("/drafts/{draftId}", delete.value()[0]);
+            }
             assertFalse(method.getName().toLowerCase().contains("instance"));
         }
+    }
+
+    @Test
+    public void listDraftsReturnsSummariesNewestFirstWithoutTheProfileBodies() throws Exception {
+        when(managementService.listDrafts()).thenReturn(drafts(draft("old", "Alpha", "2026-08-01T10:00:00Z"),
+                draft("new", "Beta", "2026-08-03T10:00:00Z"), draft("mid", "Gamma", "2026-08-02T10:00:00Z")));
+
+        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts(null, null).getBody();
+
+        assertEquals(List.of("new", "mid", "old"),
+                page.stream().map(AnalyzerTypeRestController.DraftSummary::draftId).toList());
+        AnalyzerTypeRestController.DraftSummary first = page.get(0);
+        assertEquals("Beta", first.displayName());
+        assertEquals("CREATE", first.kind());
+        assertEquals("17", first.updatedBy());
+        assertEquals("2026-08-03T10:00:00Z", first.updatedAt());
+    }
+
+    @Test
+    public void listDraftsSearchMatchesTheDraftNameIgnoringCase() throws Exception {
+        when(managementService.listDrafts()).thenReturn(drafts(draft("a", "Site Mindray", "2026-08-01T10:00:00Z"),
+                draft("b", "GeneXpert", "2026-08-02T10:00:00Z")));
+
+        List<AnalyzerTypeRestController.DraftSummary> page = controller.listDrafts("  mindRAY ", null).getBody();
+
+        assertEquals(1, page.size());
+        assertEquals("a", page.get(0).draftId());
+    }
+
+    @Test
+    public void discardDraftForwardsTheIdAndAnswersNoContent() {
+        ResponseEntity<Void> result = controller.discardDraft("draft-1", null);
+
+        assertEquals(HttpStatus.NO_CONTENT, result.getStatusCode());
+        verify(managementService).deleteDraft("draft-1");
+    }
+
+    @Test
+    public void discardDraftPassesABridgeNotFoundThrough() {
+        org.mockito.Mockito.doThrow(new BridgeProfileManagementException(404, "Unknown profile draft: gone"))
+                .when(managementService).deleteDraft("gone");
+
+        BridgeProfileManagementException thrown = org.junit.Assert.assertThrows(BridgeProfileManagementException.class,
+                () -> controller.discardDraft("gone", null));
+        ResponseEntity<AnalyzerTypeRestController.ErrorResponse> result = controller
+                .handleProfileManagementError(thrown);
+
+        assertEquals(HttpStatus.NOT_FOUND, result.getStatusCode());
+        assertEquals("Unknown profile draft: gone", result.getBody().error());
     }
 
     @Test
@@ -262,6 +330,16 @@ public class AnalyzerTypeRestControllerTest {
 
         assertEquals(HttpStatus.BAD_GATEWAY, result.getStatusCode());
         assertEquals("Bridge unavailable", result.getBody().error());
+    }
+
+    private JsonNode draft(String draftId, String displayName, String updatedAt) throws Exception {
+        return objectMapper.readTree(("{\"draftId\":\"%s\",\"kind\":\"CREATE\",\"updatedBy\":\"17\","
+                + "\"updatedAt\":\"%s\",\"profile\":{\"profileMeta\":{\"displayName\":\"%s\"}}}")
+                .formatted(draftId, updatedAt, displayName));
+    }
+
+    private JsonNode drafts(JsonNode... drafts) {
+        return objectMapper.valueToTree(drafts);
     }
 
     private static MockHttpServletRequest authenticatedRequest(int systemUserId) {
