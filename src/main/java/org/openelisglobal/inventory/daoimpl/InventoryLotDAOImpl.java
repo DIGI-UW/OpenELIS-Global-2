@@ -203,14 +203,14 @@ public class InventoryLotDAOImpl extends BaseDAOImpl<InventoryLot, Long> impleme
 
     @Override
     @Transactional(readOnly = true)
-    public Integer getTotalCurrentQuantity(Long itemId) throws LIMSRuntimeException {
+    public Double getTotalCurrentQuantity(Long itemId) throws LIMSRuntimeException {
         try {
             String sql = "SELECT COALESCE(SUM(current_quantity), 0.0) FROM clinlims.inventory_lot "
                     + "WHERE inventory_item_id = ?1 " + "AND status IN ('ACTIVE', 'IN_USE')";
 
             Number result = (Number) entityManager.createNativeQuery(sql).setParameter(1, itemId).getSingleResult();
 
-            return result != null ? result.intValue() : 0;
+            return result != null ? result.doubleValue() : 0.0;
         } catch (Exception e) {
             throw new LIMSRuntimeException("Error getting total current quantity", e);
         }
