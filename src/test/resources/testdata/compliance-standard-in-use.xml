@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dataset>
+
+    <!-- A standard without thresholds that one order already uses. -->
+    <compliance_standard id="9801"
+        fhir_uuid="cd000098-0000-0000-0000-000000000001"
+        name="In-use Standard" version="2024"
+        description="Standard that an order uses" issuing_body="Government"
+        regulation_number="IU 1/2024" country_region="Indonesia"
+        status="ACTIVE" effective_date="2024-01-01" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+
+    <sample id="9801" accession_number="TST-IU-0001" domain="E"
+        next_item_sequence="1" revision="0" entered_date="2024-06-01 08:00:00"
+        received_date="2024-06-01 08:00:00"
+        collection_date="2024-06-01 07:00:00" status="R"
+        lastupdated="2024-06-01 08:00:00" spec_or_isolate="S"
+        is_confirmation="false" />
+
+    <sample_compliance_standards id="9801"
+        sample_id="9801" compliance_standard_id="9801" priority="0"
+        created_date="2024-06-01 08:00:00" last_updated="2024-06-01 08:00:00" />
+
+</dataset>

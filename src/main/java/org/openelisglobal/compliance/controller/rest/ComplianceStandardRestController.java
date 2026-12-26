@@ -15,6 +15,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.util.ControllerUtills;
 import org.openelisglobal.compliance.form.ComplianceStandardListQuery;
+import org.openelisglobal.compliance.service.ComplianceStandardInUseException;
 import org.openelisglobal.compliance.service.ComplianceStandardService;
 import org.openelisglobal.compliance.service.ComplianceThresholdService;
 import org.openelisglobal.compliance.service.ParameterGroupService;
@@ -202,7 +203,7 @@ public class ComplianceStandardRestController extends BaseRestController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<Void> deleteStandard(@PathVariable String id) {
+    public ResponseEntity<?> deleteStandard(@PathVariable String id) {
         try {
             ComplianceStandard standard = complianceStandardService.get(id);
             if (standard == null) {
@@ -221,6 +222,8 @@ public class ComplianceStandardRestController extends BaseRestController {
             return ResponseEntity.notFound().build();
         } catch (jakarta.persistence.OptimisticLockException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        } catch (ComplianceStandardInUseException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }

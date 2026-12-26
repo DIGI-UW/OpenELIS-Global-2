@@ -33,4 +33,12 @@ public class SampleComplianceStandardDAOImpl extends BaseDAOImpl<SampleComplianc
         String hql = "delete from SampleComplianceStandard s where s.sample.id = :sampleId";
         entityManager.unwrap(Session.class).createQuery(hql).setParameter("sampleId", sampleId).executeUpdate();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean existsForStandard(String standardId) {
+        String hql = "select s.id from SampleComplianceStandard s where s.complianceStandard.id = :standardId";
+        return !entityManager.unwrap(Session.class).createQuery(hql, Object.class)
+                .setParameter("standardId", standardId).setMaxResults(1).getResultList().isEmpty();
+    }
 }
