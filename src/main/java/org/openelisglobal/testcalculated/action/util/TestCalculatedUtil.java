@@ -18,6 +18,7 @@ import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -75,6 +76,8 @@ public class TestCalculatedUtil {
     }
 
     private String CALCULATION_SUBJECT = "Calculated Result Note";
+
+    private static final String CORRECTED_RESULT_SUBJECT = "Result Note";
 
     public List<Analysis> addNewTestsToDBForCalculatedTests(List<ResultSet> resultSetList, String sysUserId)
             throws IllegalStateException {
@@ -382,6 +385,8 @@ public class TestCalculatedUtil {
             if (result == null) {
                 result = new Result();
             }
+            Result current = currentResult(resultCalculation, resultSet, calculation);
+            String previousValue = current == null ? null : current.getValue();
             result.setTestResult(testResult);
             if (testResult.getReportingDecimalPlaces() != null) {
                 result.setReportingDecimalPlaces(Integer.valueOf(testResult.getReportingDecimalPlaces()));
@@ -414,7 +419,8 @@ public class TestCalculatedUtil {
             analysis = createCalculatedAnalysis(resultCalculation.getResult() == null ? null : result.getAnalysis(),
                     test, resultSet.result, value, calculation.getName(), systemUserId, resultCalculated,
                     calculation.getNote(),
-                    calculation.getSampleId() == null ? null : calculation.getSampleId().toString());
+                    calculation.getSampleId() == null ? null : calculation.getSampleId().toString(),
+                    replacesValue(resultCalculation, previousValue, result.getValue()));
             if (analysis == null) {
                 return null;
             }
@@ -462,14 +468,37 @@ public class TestCalculatedUtil {
     // Rules share a coded result; one whose condition fails clears only its own
     // answer.
     private boolean holdsOwnAnswer(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
+        Result current = currentResult(resultCalculation, resultSet, calculation);
+        return current != null && StringUtils.isNotBlank(current.getValue())
+                && current.getValue().equals(calculation.getResult());
+    }
+
+    /** The result this calculation is about to write over, if there is one. */
+    private Result currentResult(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
         Result current = storedResult(resultCalculation);
         if (current == null) {
             Analysis destination = orderedDestination(resultSet.result, calculation);
             current = destination == null || destination.getId() == null ? null
                     : recordedResultFor(destination, getTestResultForCalculation(calculation));
         }
-        return current != null && StringUtils.isNotBlank(current.getValue())
-                && current.getValue().equals(calculation.getResult());
+        return current;
+    }
+
+    /**
+     * Whether this save replaces a recorded value with a different one. A rule that
+     * has no result of its own yet never clears a recorded value.
+     */
+    private static boolean replacesValue(ResultCalculation resultCalculation, String previous, String value) {
+        if (StringUtils.isBlank(previous)) {
+            return false;
+        }
+        if (StringUtils.isBlank(value)) {
+            return resultCalculation.getResult() != null;
+        }
+        if (BoundedDecimal.isBoundedDecimal(previous) && BoundedDecimal.isBoundedDecimal(value)) {
+            return new BigDecimal(previous).compareTo(new BigDecimal(value)) != 0;
+        }
+        return !previous.equals(value);
     }
 
     private void createInternalNote(Analysis newAnalysis, Analysis currentAnalysis, String calculatioName,
@@ -820,13 +849,31 @@ public class TestCalculatedUtil {
      * the calculation changes is touched: the analysis moves out of NotStarted once
      * a value is calculated, and is flagged as calculated; it keeps its own test,
      * specimen, revision and lineage.
+     *
+     * <p>
+     * A released analysis whose value changes goes back for validation, because
+     * nobody has checked the new value. If a patient report already showed the old
+     * value it is also marked as corrected, like a change made by hand. The
+     * analysis being saved keeps the status that save gave it.
      */
     private Analysis fillOrderedAnalysis(Analysis ordered, Analysis currentAnalysis, String calculationName,
-            String systemUserId, Boolean resultCalculated, String externalNote) {
+            String systemUserId, Boolean resultCalculated, String externalNote, boolean valueReplaced) {
         Analysis target = analysisService.get(ordered.getId());
         IStatusService statusService = SpringContext.getBean(IStatusService.class);
         if (resultCalculated && statusService.getStatusID(AnalysisStatus.NotStarted).equals(target.getStatusId())) {
             target.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        } else if (valueReplaced && !target.getId().equals(currentAnalysis.getId())
+                && statusService.getStatusID(AnalysisStatus.Finalized).equals(target.getStatusId())) {
+            target.setStatusId(statusService
+                    .getStatusID(resultCalculated ? AnalysisStatus.TechnicalAcceptance : AnalysisStatus.NotStarted));
+            if (analysisService.releasedResultHasBeenReported(target)) {
+                target.setCorrectedSincePatientReport(true);
+                Note corrected = noteService.createSavableNote(target, NoteType.EXTERNAL,
+                        MessageUtil.getMessage("note.corrected.result"), CORRECTED_RESULT_SUBJECT, systemUserId);
+                if (!noteService.duplicateNoteExists(corrected)) {
+                    noteService.save(corrected);
+                }
+            }
         }
         if (target.getStartedDate() == null) {
             target.setStartedDate(DateUtil.getNowAsTimestamp());
@@ -851,12 +898,12 @@ public class TestCalculatedUtil {
 
     private Analysis createCalculatedAnalysis(Analysis existingAnalysis, Test test, Result result, String value,
             String calculationName, String systemUserId, Boolean resultCalculated, String externalNote,
-            String targetSampleTypeId) {
+            String targetSampleTypeId, boolean valueReplaced) {
         Analysis currentAnalysis = result.getAnalysis();
         if (existingAnalysis != null && (existingAnalysis.getParentAnalysis() == null
                 || existingAnalysis.getId().equals(currentAnalysis.getId()))) {
             return fillOrderedAnalysis(existingAnalysis, currentAnalysis, calculationName, systemUserId,
-                    resultCalculated, externalNote);
+                    resultCalculated, externalNote, valueReplaced);
         }
         if (existingAnalysis == null) {
             SampleItem targetItem = ruleResultScope.resolveOrCreateSampleItemForTarget(
@@ -865,7 +912,7 @@ public class TestCalculatedUtil {
             Analysis ordered = orderedTargetAnalysis(currentAnalysis, test, targetItem);
             if (ordered != null) {
                 return fillOrderedAnalysis(ordered, currentAnalysis, calculationName, systemUserId, resultCalculated,
-                        externalNote);
+                        externalNote, valueReplaced);
             }
         }
         Analysis generatedAnalysis = null;

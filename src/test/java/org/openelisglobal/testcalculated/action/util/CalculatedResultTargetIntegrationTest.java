@@ -1,6 +1,8 @@
 package org.openelisglobal.testcalculated.action.util;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -13,19 +15,24 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.services.IReportTrackingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
+import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.testcalculated.service.TestCalculationService;
 import org.openelisglobal.testcalculated.valueholder.Calculation;
 import org.openelisglobal.testcalculated.valueholder.Operation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -330,6 +337,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
     }
 
     private void cleanup() {
+        jdbc.update("DELETE FROM clinlims.document_track WHERE name = 'CalcTarget'");
         String analyses = "SELECT a.id FROM clinlims.analysis a WHERE a.test_id IN (" + PCR_TEST + ", " + GLUCOSE_TEST
                 + ")";
         jdbc.update("DELETE FROM clinlims.note WHERE reference_id IN (" + analyses + ")");
@@ -492,6 +500,102 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         runCalculations();
 
         assertEquals(30.0, Double.parseDouble(glucoseValue()), 0.0);
+    }
+
+    /**
+     * A released value that changes because its input was corrected has not been
+     * checked by anyone, so it waits for validation again like a corrected input.
+     */
+    @Test
+    public void aReleasedCalculatedValueThatChangesWaitsForValidation() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        release(glucoseAnalysis);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals(30.0, Double.parseDouble(glucoseValue()), 0.0);
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), statusOf(glucoseAnalysis));
+    }
+
+    /** Losing an input clears the value, and an empty result is not released. */
+    @Test
+    public void aReleasedCalculatedValueThatIsClearedIsNoLongerReleased() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        release(glucoseAnalysis);
+
+        jdbc.update("UPDATE clinlims.result SET value = '' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals("", glucoseValue());
+        assertEquals(notStarted, statusOf(glucoseAnalysis));
+    }
+
+    @Test
+    public void aReleasedCalculatedValueThatStaysTheSameStaysReleased() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        release(glucoseAnalysis);
+
+        runCalculations();
+
+        assertEquals(24.0, Double.parseDouble(glucoseValue()), 0.0);
+        assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), statusOf(glucoseAnalysis));
+    }
+
+    /** Same rule as a correction made by hand. */
+    @Test
+    public void aReplacedReleasedValueIsACorrectionOnlyWhenItWasReported() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        release(glucoseAnalysis);
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+        assertFalse("no report showed the old value", isCorrected(glucoseAnalysis));
+        assertEquals("no amendment note before a report", 0, correctedNotes(glucoseAnalysis));
+
+        release(glucoseAnalysis);
+        printPatientReport();
+        jdbc.update("UPDATE clinlims.result SET value = '20' WHERE id = ?", operandResult);
+        runCalculations();
+        assertTrue("a report showed the old value", isCorrected(glucoseAnalysis));
+        assertEquals("the Amendment Rate report counts the corrected-result note", 1, correctedNotes(glucoseAnalysis));
+    }
+
+    private int correctedNotes(long analysisId) {
+        return jdbc.queryForObject(
+                "SELECT COUNT(*) FROM clinlims.note WHERE reference_id = ? AND note_type = 'E' AND text = ?",
+                Integer.class, analysisId, MessageUtil.getMessage("note.corrected.result"));
+    }
+
+    private boolean isCorrected(long analysisId) {
+        return Boolean.TRUE.equals(
+                jdbc.queryForObject("SELECT corrected FROM clinlims.analysis WHERE id = ?", Boolean.class, analysisId));
+    }
+
+    private void printPatientReport() {
+        Object tracking = AopTestUtils.getTargetObject(SpringContext.getBean(IReportTrackingService.class));
+        int typeId = Integer.parseInt((String) ReflectionTestUtils.getField(tracking, "PATIENT_DOCUMENT_TYPE_ID"));
+        jdbc.update("INSERT INTO clinlims.document_type (id, name, description, lastupdated)"
+                + " SELECT ?, 'patientReport', 'Patient report', now() WHERE NOT EXISTS"
+                + " (SELECT 1 FROM clinlims.document_type WHERE id = ?)", typeId, typeId);
+        jdbc.update(
+                "INSERT INTO clinlims.document_track (id, table_id, row_id, document_type_id, report_generation_time,"
+                        + " name) VALUES (nextval('clinlims.document_track_seq'), ?, ?, ?, NOW() + interval '1 second',"
+                        + " 'CalcTarget')",
+                Integer.valueOf(ensureReferenceTable("SAMPLE")), sampleId, typeId);
+    }
+
+    private void release(long analysisId) {
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric, released_date = NOW() WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Finalized), analysisId);
+    }
+
+    private String statusOf(long analysisId) {
+        return jdbc.queryForObject("SELECT status_id::text FROM clinlims.analysis WHERE id = ?", String.class,
+                analysisId);
     }
 
     /**
