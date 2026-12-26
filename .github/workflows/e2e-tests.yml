@@ -184,15 +184,13 @@ jobs:
               CHECKOUT_REF="$HEAD_SHA"
             else
               ARTIFACT_SOURCE_MODE="same_run"
-              # The pull request number comes from the same artifact; the
-              # merge ref is checked out only when that pull request is at
-              # this run's commit.
+              # Confirm the fork handoff still belongs to this pull request.
               PR_HEAD="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha 2>/dev/null || echo '')"
               if [ -z "$PR_NUMBER" ] || [ "$PR_HEAD" != "$HEAD_SHA" ]; then
                 echo "::error::Pull request #${PR_NUMBER} from the build context is not at $HEAD_SHA"
                 exit 1
               fi
-              CHECKOUT_REF="refs/pull/${PR_NUMBER}/merge"
+              CHECKOUT_REF="$HEAD_SHA"
             fi
           elif [ "$IMAGE_TRANSFER" = "ghcr" ]; then
             ARTIFACT_SOURCE_MODE="cross_run"
