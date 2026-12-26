@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
+import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../../languages/en.json";
 import {
@@ -12,7 +13,7 @@ import {
   postToOpenElisServerJsonResponse,
 } from "../../../utils/Utils";
 import { createQueryClient } from "../../../utils/queryClient";
-import { NotificationContext } from "../../../layout/Layout";
+import { NotificationContext } from "../../../layout/contexts";
 import ResultReportingConfiguration from "../ResultReportingConfiguration";
 
 vi.mock("../../../utils/Utils", async () => {
@@ -22,9 +23,9 @@ vi.mock("../../../utils/Utils", async () => {
     ...actual,
     getFromOpenElisServer,
     fetchFromOpenElisServer: vi.fn(
-      (url) =>
+      (url: string) =>
         new Promise((resolve, reject) =>
-          getFromOpenElisServer(url, (response) =>
+          getFromOpenElisServer(url, (response: unknown) =>
             response === undefined
               ? reject(new Error("read failed"))
               : resolve(response),
@@ -35,7 +36,23 @@ vi.mock("../../../utils/Utils", async () => {
   };
 });
 
-const config = (enabled) => ({
+interface ResultReportingConfigFixture {
+  cancelMethod: string;
+  cancelAction: string;
+  formMethod: string;
+  formName: string;
+  hourList: { id: string; value: string }[];
+  minList: { id: string; value: string }[];
+  reports: {
+    title: string;
+    enabled: string;
+    url: string;
+    hour: string;
+    min: string;
+  }[];
+}
+
+const config = (enabled: string): ResultReportingConfigFixture => ({
   cancelMethod: "GET",
   cancelAction: "",
   formMethod: "POST",
@@ -48,8 +65,8 @@ const config = (enabled) => ({
 });
 
 describe("ResultReportingConfiguration", () => {
-  let reload;
-  let onServer;
+  let reload: Mock;
+  let onServer: ResultReportingConfigFixture;
 
   const renderScreen = () =>
     render(
@@ -60,7 +77,9 @@ describe("ResultReportingConfiguration", () => {
               value={{
                 notificationVisible: false,
                 setNotificationVisible: vi.fn(),
+                notifications: [],
                 addNotification: vi.fn(),
+                removeNotification: vi.fn(),
               }}
             >
               <ResultReportingConfiguration />
@@ -72,13 +91,13 @@ describe("ResultReportingConfiguration", () => {
 
   beforeEach(() => {
     onServer = config("disable");
-    getFromOpenElisServer.mockReset();
-    getFromOpenElisServer.mockImplementation((url, callback) =>
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) =>
       url.startsWith("/rest/ResultReportingConfiguration")
         ? callback(onServer)
         : callback(undefined),
     );
-    postToOpenElisServerJsonResponse.mockReset();
+    vi.mocked(postToOpenElisServerJsonResponse).mockReset();
     reload = vi.fn();
     Object.defineProperty(window, "location", {
       configurable: true,
@@ -101,9 +120,9 @@ describe("ResultReportingConfiguration", () => {
     );
 
     // Turning the report on is what enables saving.
-    fireEvent.click(document.getElementById("enabled-0-yes"));
-    let answer;
-    postToOpenElisServerJsonResponse.mockImplementation(
+    fireEvent.click(document.getElementById("enabled-0-yes")!);
+    let answer!: () => void;
+    vi.mocked(postToOpenElisServerJsonResponse).mockImplementation(
       (url, payload, callback) => {
         answer = () => {
           onServer = config("enable");
