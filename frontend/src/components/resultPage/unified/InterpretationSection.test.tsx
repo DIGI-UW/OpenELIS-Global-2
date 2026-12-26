@@ -12,9 +12,7 @@ vi.mock("../../utils/Utils", () => ({
 vi.mock("../../common/textMacro/TextMacroService", () => ({
   getTextMacros: vi.fn(),
 }));
-// eslint-disable-next-line import/first
 import { getFromOpenElisServer } from "../../utils/Utils";
-// eslint-disable-next-line import/first
 import InterpretationSection from "./InterpretationSection";
 
 const getMock = getFromOpenElisServer as ReturnType<typeof vi.fn>;
