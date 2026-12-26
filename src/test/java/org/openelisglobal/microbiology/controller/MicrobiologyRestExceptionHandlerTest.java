@@ -12,11 +12,14 @@ import org.junit.Test;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.config.ControllerSetup;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.microbiology.controller.rest.MicroCaseNonconformanceRestController;
 import org.openelisglobal.microbiology.controller.rest.MicroIsolateRestController;
 import org.openelisglobal.microbiology.controller.rest.MicrobiologyRestExceptionHandler;
 import org.openelisglobal.microbiology.service.MicroAmendmentConflictException;
 import org.openelisglobal.microbiology.service.MicroAstConflictException;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
+import org.openelisglobal.microbiology.service.MicroCaseNonconformanceService;
+import org.openelisglobal.sampleacceptance.service.SampleAcceptanceBlockedException;
 import org.openelisglobal.test.service.TestNotOrderableException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +27,25 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 public class MicrobiologyRestExceptionHandlerTest {
+
+    @Test
+    public void rejectingAReleasedSpecimenReturnsTheNamedConflict() throws Exception {
+        var service = org.mockito.Mockito.mock(MicroCaseNonconformanceService.class);
+        String message = "This specimen has a released result and cannot be rejected or recollected.";
+        when(service.report(any(), any(), any())).thenThrow(new SampleAcceptanceBlockedException(message));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new MicroCaseNonconformanceRestController(service))
+                .setControllerAdvice(new MicrobiologyRestExceptionHandler(), new ControllerSetup()).build();
+        UserSessionData session = new UserSessionData();
+        session.setSytemUserId(42);
+
+        mvc.perform(post("/rest/microbiology/cases/case-1/nonconformances")
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, session).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"disposition":"REJECT_TEST"}
+                        """)).andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("SPECIMEN_REJECTION_BLOCKED"))
+                .andExpect(jsonPath("$.message").value(message));
+    }
 
     @Test
     public void amendmentConflictAndValidationReturnStableErrorCodes() {
