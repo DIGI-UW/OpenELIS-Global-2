@@ -8,6 +8,16 @@ import messages from "../../../languages/en.json";
 import CaseIncomingWorkspace from "../CaseIncomingWorkspace";
 import CultureWorklist from "../CultureWorklist";
 import useContainerScanner from "../useContainerScanner";
+import { getFromOpenElisServer } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
+
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 const detail = {
   id: "case-1",
   canWrite: true,
@@ -460,4 +470,78 @@ test("printing awaiting inoculation retains the pending specimen grain", async (
       awaitingInoculation: true,
     }),
   );
+});
+
+describe("bench inoculation on a lab clock in another zone", () => {
+  beforeEach(async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Pacific/Kiritimati" }),
+    );
+    await loadLabClock();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-09T20:00:05.123Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetLabClock();
+  });
+
+  test("defaults to and saves the lab's wall-clock time", async () => {
+    const service = {
+      searchBench: vi.fn().mockResolvedValue({
+        rows: [
+          {
+            id: "case-1",
+            caseId: "case-1",
+            sampleItemId: "tube-1",
+            sampleTypeId: "blood",
+            accessionNumber: "OWNED-001",
+            canWrite: true,
+            attention: [],
+            cultureTests: [{ id: "culture-test", value: "Blood culture" }],
+          },
+        ],
+        labUnits: [],
+        total: 1,
+      }),
+      getCultureOptions: vi
+        .fn()
+        .mockResolvedValue({ media: [], atmospheres: [] }),
+      benchAction: vi
+        .fn()
+        .mockResolvedValue([{ caseId: "case-1", actionId: "action-1" }]),
+    };
+    renderPage(
+      <CultureWorklist service={service} />,
+      "/Microbiology/worklist?cultureFilter=AWAITING_INOCULATION",
+    );
+    await screen.findByText("OWNED-001");
+    fireEvent.click(screen.getAllByRole("checkbox").at(-1));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Inoculate selected cases" }),
+    );
+    await screen.findByRole("option", { name: "Blood culture" });
+    const inoculatedAt = document.getElementById("bench-inoculatedAt");
+    expect(inoculatedAt).toHaveValue("2026-10-10T10:00:05.123");
+    fireEvent.change(document.getElementById("bench-cultureTestId"), {
+      target: { value: "culture-test" },
+    });
+    fireEvent.change(inoculatedAt, { target: { value: "2026-10-10T08:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+    await waitFor(() =>
+      expect(service.benchAction).toHaveBeenCalledWith({
+        action: "INOCULATE",
+        cases: [{ caseId: "case-1", sampleItemId: "tube-1", cultureIds: [] }],
+        sampleTypeId: "blood",
+        cultureTestId: "culture-test",
+        culture: {
+          mediumItemId: null,
+          lotId: null,
+          duration: "24",
+          durationUnit: "HOURS",
+          inoculatedAt: "2026-10-09T18:30:00.000Z",
+        },
+      }),
+    );
+  });
 });
