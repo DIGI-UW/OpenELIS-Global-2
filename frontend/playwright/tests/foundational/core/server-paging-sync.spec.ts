@@ -66,7 +66,9 @@ test.describe("Server paging through Carbon", () => {
     await expect(carbon).toContainText("41-60 of");
   });
 
-  test("a session-paged worklist asks the server for the page Carbon moves to", async ({
+  // /WorkPlanByTestSection redirects to Batch Workplan (#3491); re-enable when
+  // paging is covered on /Workplan or legacy UI is reachable for this spec.
+  test.skip("a session-paged worklist asks the server for the page Carbon moves to", async ({
     page,
   }) => {
     // Every lab unit is opened until one spans two server pages, or none does
