@@ -234,3 +234,84 @@ describe("SecureRoute permission prop", () => {
     );
   });
 });
+
+describe("SecureRoute lab unit at login", () => {
+  const originalLocation = window.location;
+
+  beforeEach(() => {
+    delete window.location;
+    window.location = { ...originalLocation, href: "/guarded" };
+  });
+
+  afterEach(() => {
+    window.location = originalLocation;
+  });
+
+  const session = (extra = {}) => ({
+    authenticated: true,
+    roles: ["Results"],
+    permissions: [],
+    ...extra,
+  });
+
+  const tree = (userSessionDetails, configurationProperties) => (
+    <IntlProvider locale="en" messages={messages}>
+      <UserSessionDetailsContext.Provider
+        value={{
+          userSessionDetails,
+          errorLoadingSessionDetails: false,
+          isCheckingLogin: () => false,
+          logout: vi.fn(),
+        }}
+      >
+        <ConfigurationContext.Provider value={{ configurationProperties }}>
+          <MemoryRouter initialEntries={["/guarded"]}>
+            <SecureRoute
+              path="/guarded"
+              exact
+              role="Results"
+              component={() => <div>GUARDED CONTENT</div>}
+            />
+          </MemoryRouter>
+        </ConfigurationContext.Provider>
+      </UserSessionDetailsContext.Provider>
+    </IntlProvider>
+  );
+
+  test("a lab unit requirement that loads after the session still sends the user to choose one", () => {
+    const details = session();
+    const { rerender } = render(tree(details, {}));
+    expect(window.location.href).toBe("/guarded");
+
+    rerender(tree(details, { REQUIRE_LAB_UNIT_AT_LOGIN: "true" }));
+
+    expect(window.location.href).toBe("/landing");
+  });
+
+  test("a user who has chosen a lab unit stays where they are", () => {
+    const details = session({ loginLabUnit: "Biochemistry" });
+    const { rerender } = render(tree(details, {}));
+
+    rerender(tree(details, { REQUIRE_LAB_UNIT_AT_LOGIN: "true" }));
+
+    expect(window.location.href).toBe("/guarded");
+  });
+
+  test("an administrator is never asked for a lab unit", () => {
+    const details = session({ roles: ["Results", Roles.GLOBAL_ADMIN] });
+    const { rerender } = render(tree(details, {}));
+
+    rerender(tree(details, { REQUIRE_LAB_UNIT_AT_LOGIN: "true" }));
+
+    expect(window.location.href).toBe("/guarded");
+  });
+
+  test("with the requirement off, nobody is sent to choose a lab unit", () => {
+    const details = session();
+    const { rerender } = render(tree(details, {}));
+
+    rerender(tree(details, { REQUIRE_LAB_UNIT_AT_LOGIN: "false" }));
+
+    expect(window.location.href).toBe("/guarded");
+  });
+});

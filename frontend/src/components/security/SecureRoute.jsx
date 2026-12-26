@@ -47,15 +47,7 @@ function SecureRoute(props) {
     if (userSessionDetails.authenticated) {
       const allowed = routeAccessAllowed(userSessionDetails);
       setPermissionGranted(allowed);
-      if (allowed) {
-        if (
-          configurationProperties.REQUIRE_LAB_UNIT_AT_LOGIN === "true" &&
-          !userSessionDetails.loginLabUnit &&
-          !userSessionDetails.roles.includes(Roles.GLOBAL_ADMIN)
-        ) {
-          window.location.href = "/landing";
-        }
-      } else {
+      if (!allowed) {
         const options = {
           title: intl.formatMessage({ id: "accessDenied.title" }),
           message: intl.formatMessage({ id: "accessDenied.message" }),
@@ -76,6 +68,28 @@ function SecureRoute(props) {
       window.location.href = config.loginRedirect;
     }
   }, [userSessionDetails, errorLoadingSessionDetails, location.pathname]);
+
+  const requireLabUnitAtLogin =
+    configurationProperties?.REQUIRE_LAB_UNIT_AT_LOGIN;
+  useEffect(() => {
+    if (!errorLoadingSessionDetails && isCheckingLogin()) {
+      return;
+    }
+    if (
+      userSessionDetails.authenticated &&
+      requireLabUnitAtLogin === "true" &&
+      !userSessionDetails.loginLabUnit &&
+      !userSessionDetails.roles?.includes(Roles.GLOBAL_ADMIN) &&
+      routeAccessAllowed(userSessionDetails)
+    ) {
+      window.location.href = "/landing";
+    }
+  }, [
+    userSessionDetails,
+    errorLoadingSessionDetails,
+    location.pathname,
+    requireLabUnitAtLogin,
+  ]);
 
   const routeAccessAllowed = (userDetails = userSessionDetails) => {
     // role and permission are OR'd: either grants access. With neither prop,

@@ -6,7 +6,7 @@
  */
 import { Locator, Page, expect } from "@playwright/test";
 import { UI_TIMEOUT, NAV_TIMEOUT } from "../helpers/timeouts";
-import { settingLabel } from "../helpers/app-messages";
+import { settingLabel, text } from "../helpers/app-messages";
 
 /**
  * The admin settings menus that share the same table + Modify + Save screen.
@@ -56,6 +56,23 @@ export class SiteInformationPage {
         exact: true,
       }),
     });
+  }
+
+  /**
+   * The table shows one page of settings at a time, so a setting past the
+   * first page is brought into view by typing its name into the settings
+   * search. Returns the setting's row.
+   */
+  private async shownSettingRow(settingName: string) {
+    const search = this.page.getByRole("searchbox", {
+      name: text("admin.page.configuration.search"),
+    });
+    if (await search.count()) {
+      await search.fill(settingLabel(settingName));
+    }
+    const row = this.settingRow(settingName);
+    await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
+    return row;
   }
 
   /**
@@ -115,8 +132,7 @@ export class SiteInformationPage {
       return;
     }
     // Find the row containing the setting name and click its radio label
-    const row = this.settingRow(settingName);
-    await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
+    const row = await this.shownSettingRow(settingName);
     // Carbon TableSelectRow renders radio inside a label — click the label
     await row.locator("label").first().click();
 
@@ -162,8 +178,7 @@ export class SiteInformationPage {
       await this.saveGroupOf(block);
       return;
     }
-    const row = this.settingRow(settingName);
-    await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
+    const row = await this.shownSettingRow(settingName);
     await row.locator("label").first().click();
     await this.page
       .getByRole("button", { name: "Modify", exact: true })
@@ -185,8 +200,7 @@ export class SiteInformationPage {
    * site_information row): select its row, Modify, pick the value, Save.
    */
   async setDictionarySetting(settingName: string, value: string) {
-    const row = this.settingRow(settingName);
-    await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
+    const row = await this.shownSettingRow(settingName);
     await row.locator("label").first().click();
     await this.page
       .getByRole("button", { name: "Modify", exact: true })
@@ -211,8 +225,7 @@ export class SiteInformationPage {
         ? (await toggle.getAttribute("aria-checked")) || ""
         : await block.getByRole("textbox").inputValue();
     }
-    const row = this.settingRow(settingName);
-    await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
+    const row = await this.shownSettingRow(settingName);
     // Value is in the third cell (after select radio and name)
     const cells = row.locator("td");
     const valueCell = cells.nth(3); // select, name, description, value

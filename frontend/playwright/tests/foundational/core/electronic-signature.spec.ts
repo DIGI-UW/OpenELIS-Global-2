@@ -96,6 +96,7 @@ test.describe
 
   // Ensure e-sig is enabled before running API tests.
   // The Liquibase default is 'false', so toggle it via the admin UI.
+  let esigWasOn = false;
   test.beforeAll(async ({ browser }) => {
     const ctx = await browser.newContext({
       storageState: "playwright/.auth/user.json",
@@ -103,12 +104,18 @@ test.describe
     const page = await ctx.newPage();
     const siteInfo = new SiteInformationPage(page);
     await siteInfo.goto();
-    await siteInfo.setBooleanSetting("electronicSignatureEnabled", true);
+    esigWasOn = /true/i.test(
+      await siteInfo.getSettingValue("electronicSignatureEnabled"),
+    );
+    if (!esigWasOn) {
+      await siteInfo.setBooleanSetting("electronicSignatureEnabled", true);
+    }
     await ctx.close();
   });
 
-  // Always restore certification after this suite, even if a test fails,
-  // so that other specs (esig-result-validation) are not affected.
+  // Always restore the setting and certification after this suite, even if a
+  // test fails: specs that run later and enter results do not expect a
+  // signing dialog, and esig-result-validation expects certification.
   test.afterAll(async ({ browser }) => {
     const ctx = await browser.newContext({
       storageState: "playwright/.auth/user.json",
@@ -127,6 +134,11 @@ test.describe
           certificationText: CERTIFICATION_TEXT,
         },
       });
+    }
+    if (!esigWasOn) {
+      const siteInfo = new SiteInformationPage(page);
+      await siteInfo.goto();
+      await siteInfo.setBooleanSetting("electronicSignatureEnabled", false);
     }
     await ctx.close();
   });

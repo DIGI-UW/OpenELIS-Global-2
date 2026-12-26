@@ -3,6 +3,8 @@ package org.openelisglobal.testalertrule.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -15,10 +17,17 @@ import org.openelisglobal.alert.valueholder.Alert;
 import org.openelisglobal.alert.valueholder.AlertSeverity;
 import org.openelisglobal.alert.valueholder.AlertStatus;
 import org.openelisglobal.alert.valueholder.AlertType;
+import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
+import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.RuleResultScope;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
@@ -41,8 +50,11 @@ import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.resultvalidation.util.ValidationSignals;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.role.valueholder.Role;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
+import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.valueholder.Test;
+import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.userrole.service.UserRoleService;
@@ -99,6 +111,15 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
     @Autowired
     private DistributionListService distributionListService;
 
+    @Autowired
+    private IStatusService statusService;
+
+    @Autowired
+    private UserService userService;
+
+    @Autowired
+    private AnalysisAnchorService analysisAnchorService;
+
     @Override
     @Transactional
     public void evaluateAndDispatch(Result result, String sysUserId) {
@@ -123,10 +144,160 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             recordCriticalResultAlert(result, test,
                     "D".equals(result.getResultType()) ? answerLabel(result) : result.getEnteredValue());
         }
-        for (TestAlertRule rule : matchingRules(result, test, critical)) {
+        List<TestAlertRule> matching = matchingRules(result, test, critical);
+        for (TestAlertRule rule : matching) {
             String message = message(rule, test, result);
             if (raised.add(result.getAnalysis().getId() + "|" + alertKey(rule, result, message))) {
                 dispatchHeader(rule, message, sysUserId);
+            }
+        }
+        if (matching.stream().anyMatch(rule -> sendsOutsideTheLab(rule, result))
+                && isAwaitingValidation(result.getAnalysis())
+                && raised.add(awaitingValidationKey(result.getAnalysis().getId()))) {
+            alertValidators(result.getAnalysis(), test);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> priorityAlertAnalysisIds(Collection<String> analysisIds) {
+        Set<String> priority = new HashSet<>();
+        if (analysisIds == null) {
+            return priority;
+        }
+        Map<String, Boolean> testHasOutsideRule = new HashMap<>();
+        for (String analysisId : new LinkedHashSet<>(analysisIds)) {
+            try {
+                Analysis analysis = analysisService.getAnalysisById(analysisId);
+                Test test = analysis == null ? null : analysis.getTest();
+                if (test == null || !testHasOutsideRule.computeIfAbsent(test.getId(), this::hasOutsideRule)) {
+                    continue;
+                }
+                for (Result result : resultService.getResultsByAnalysis(analysis)) {
+                    boolean critical = isCriticalValue(result, result.getValue());
+                    if (matchingRules(result, test, critical).stream()
+                            .anyMatch(rule -> sendsOutsideTheLab(rule, result))) {
+                        priority.add(analysisId);
+                        break;
+                    }
+                }
+            } catch (RuntimeException e) {
+                LogEvent.logError(e);
+            }
+        }
+        return priority;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> raisedBeforeSave(Collection<String> analysisIds) {
+        Set<String> raised = new HashSet<>();
+        if (analysisIds == null) {
+            return raised;
+        }
+        List<String> waiting = new ArrayList<>();
+        for (String analysisId : new LinkedHashSet<>(analysisIds)) {
+            try {
+                Analysis analysis = analysisService.getAnalysisById(analysisId);
+                if (analysis != null && isAwaitingValidation(analysis)) {
+                    waiting.add(analysisId);
+                }
+            } catch (RuntimeException e) {
+                LogEvent.logError(e);
+            }
+        }
+        if (!waiting.isEmpty()) {
+            priorityAlertAnalysisIds(waiting).forEach(analysisId -> raised.add(awaitingValidationKey(analysisId)));
+        }
+        return raised;
+    }
+
+    private static String awaitingValidationKey(String analysisId) {
+        return analysisId + "|awaitingValidation";
+    }
+
+    private boolean hasOutsideRule(String testId) {
+        List<TestAlertRule> rules = alertRuleService.getByTestId(testId);
+        return rules != null && rules.stream()
+                .anyMatch(rule -> Boolean.TRUE.equals(rule.getEnabled()) && mayReachOutsideTheLab(rule));
+    }
+
+    /**
+     * Whether validating a result the rule matches sends a message outside the
+     * laboratory: a channel the rule ticks has someone to reach on it, the rule's
+     * typed address for that channel, an active member of one of its active lists
+     * with an address for it, or the result's patient with an address for it. The
+     * ordering clinician and the facility count once their messages are sent.
+     */
+    private boolean sendsOutsideTheLab(TestAlertRule rule, Result result) {
+        boolean sms = Boolean.TRUE.equals(rule.getNotifySms());
+        boolean email = Boolean.TRUE.equals(rule.getNotifyEmail());
+        if (!reachesSomeoneBesidesThePatient(rule, sms, email)) {
+            return Boolean.TRUE.equals(rule.getNotifyPatient()) && ((sms && notBlank(patientContact(result, true)))
+                    || (email && notBlank(patientContact(result, false))));
+        }
+        return true;
+    }
+
+    /**
+     * {@link #sendsOutsideTheLab(TestAlertRule, Result)} for any result of the
+     * test: a rule that messages the patient may, whichever patient it is.
+     */
+    private boolean mayReachOutsideTheLab(TestAlertRule rule) {
+        boolean sms = Boolean.TRUE.equals(rule.getNotifySms());
+        boolean email = Boolean.TRUE.equals(rule.getNotifyEmail());
+        return reachesSomeoneBesidesThePatient(rule, sms, email)
+                || ((sms || email) && Boolean.TRUE.equals(rule.getNotifyPatient()));
+    }
+
+    private boolean reachesSomeoneBesidesThePatient(TestAlertRule rule, boolean sms, boolean email) {
+        if (!sms && !email) {
+            return false;
+        }
+        if ((sms && notBlank(rule.getNotifyCustomPhone())) || (email && notBlank(rule.getNotifyCustomEmail()))) {
+            return true;
+        }
+        return listMembers(rule).stream()
+                .anyMatch(member -> (sms && notBlank(member.getPhone())) || (email && notBlank(member.getEmail())));
+    }
+
+    /**
+     * A result on the validation queue: technically accepted, or technically
+     * rejected where the site validates rejected tests too.
+     */
+    private boolean isAwaitingValidation(Analysis analysis) {
+        String statusId = analysis.getStatusId();
+        if (statusId == null) {
+            return false;
+        }
+        if (statusId.equals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance))) {
+            return true;
+        }
+        return ConfigurationProperties.getInstance().isPropertyValueEqual(Property.VALIDATE_REJECTED_TESTS, "true")
+                && statusId.equals(statusService.getStatusID(AnalysisStatus.TechnicalRejected));
+    }
+
+    /**
+     * Tells every validator of the result's lab unit, in-app, that a result whose
+     * validation will message people outside the laboratory is waiting for them.
+     * The unit is the analysis's own, falling back to its test's.
+     */
+    private void alertValidators(Analysis analysis, Test test) {
+        TestSection section = analysis.getTestSection() != null ? analysis.getTestSection() : test.getTestSection();
+        if (section == null || section.getId() == null) {
+            return;
+        }
+        Sample sample = analysisAnchorService.resolveSample(analysis);
+        String labNumber = sample == null ? ""
+                : AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(sample.getAccessionNumber());
+        String message = MessageUtil.getMessage("message.delivery.alert.awaitingValidation",
+                new String[] { testName(test), labNumber });
+        for (String userId : userService.getActiveUserIdsWithRoleForLabUnit(section.getId(),
+                Constants.ROLE_VALIDATION)) {
+            try {
+                headerNotificationService.notifyUser(userId, message);
+            } catch (RuntimeException e) {
+                LogEvent.logError(e);
             }
         }
     }

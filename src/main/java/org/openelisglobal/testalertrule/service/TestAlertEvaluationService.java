@@ -1,12 +1,16 @@
 package org.openelisglobal.testalertrule.service;
 
+import java.util.Collection;
 import java.util.Set;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 
 /**
  * Evaluates a test's alert rules: the in-app alert when a result is entered,
- * email and SMS outside the laboratory only once the result is finalized.
+ * email and SMS outside the laboratory only once the result is finalized. A
+ * result waiting for validation that a rule will message people outside the
+ * laboratory about is a priority result: its lab unit's validators are alerted
+ * in-app when it is entered, and the validation page lists it first.
  */
 public interface TestAlertEvaluationService {
 
@@ -21,4 +25,23 @@ public interface TestAlertEvaluationService {
     void evaluateAndDispatch(Result result, String sysUserId, Set<String> raised);
 
     void dispatchFinalized(ResultsValidatedEvent event);
+
+    /**
+     * The analyses among {@code analysisIds} whose result, validated as it stands,
+     * would send a rule's message outside the laboratory. Read from the current
+     * result and the rules as they are now, so a correction that stops the result
+     * matching, or a rule turned off, takes the analysis out.
+     */
+    Set<String> priorityAlertAnalysisIds(Collection<String> analysisIds);
+
+    /**
+     * Read before a save, for that save's {@code raised} set: a key for each
+     * analysis among {@code analysisIds} that already waits for validation as a
+     * priority result. Its validators were told when it became one, so a save that
+     * keeps it one, such as another part of its test or a correction, tells them
+     * nothing new. An id that names no analysis is left out. A read that fails can
+     * still end in an exception, also when its transaction ends, so a caller goes
+     * ahead with an empty set: at worst the save repeats a notice.
+     */
+    Set<String> raisedBeforeSave(Collection<String> analysisIds);
 }
