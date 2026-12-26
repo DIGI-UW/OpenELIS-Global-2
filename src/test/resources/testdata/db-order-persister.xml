@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dataset>
+    <status_of_sample id="9100" code="1" name="Entered"
+        status_type="EXTERNAL_ORDER" description="Entered"
+        display_key="status.sample.entered" is_active="Y"
+        lastupdated="2024-03-03" />
+    <address_part id="9102" part_name="commune"
+        display_order="2" />
+    <person id="5001" first_name="Alex" last_name="River"
+        lastupdated="2024-03-03" />
+    <person id="5002" first_name="Jo" last_name="Lake"
+        lastupdated="2024-03-03" />
+    <patient id="1001" person_id="5001" gender="F"
+        external_id="EMR-A" lastupdated="2024-03-03" />
+    <patient id="1002" person_id="5002" gender="F"
+        external_id="EMR-B" lastupdated="2024-03-03" />
+</dataset>

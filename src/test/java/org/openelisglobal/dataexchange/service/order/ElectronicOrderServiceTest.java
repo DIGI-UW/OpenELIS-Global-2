@@ -13,11 +13,14 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.services.StatusService;
+import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.dataexchange.order.dao.ElectronicOrderDAO;
 import org.openelisglobal.dataexchange.order.form.ElectronicOrderViewForm;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
+@Transactional
 public class ElectronicOrderServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
@@ -91,18 +94,14 @@ public class ElectronicOrderServiceTest extends BaseWebContextSensitiveTest {
     public void getAllElectronicOrdersContainingValueOrderedBy_ShouldReturnElectronicOrders_WhenSortOrderIsLAST_UPDATED_ASC() {
         electronicOrders = electronicOrderService.getAllElectronicOrdersContainingValueOrderedBy("details",
                 ElectronicOrder.SortOrder.LAST_UPDATED_ASC);
-        assertNotNull(electronicOrders);
-        assertEquals(3, electronicOrders.size());
-        assertEquals("3", electronicOrders.get(2).getId());
+        assertEquals(List.of("1", "2", "3"), electronicOrders.stream().map(ElectronicOrder::getId).toList());
     }
 
     @Test
     public void getAllElectronicOrdersContainingValueOrderedBy_ShouldReturnElectronicOrders_WhenSortOrderIsLAST_UPDATED_DESC() {
         electronicOrders = electronicOrderService.getAllElectronicOrdersContainingValueOrderedBy("details",
                 ElectronicOrder.SortOrder.LAST_UPDATED_DESC);
-        assertNotNull(electronicOrders);
-        assertEquals(3, electronicOrders.size());
-        assertEquals("3", electronicOrders.get(2).getId());
+        assertEquals(List.of("2", "1", "3"), electronicOrders.stream().map(ElectronicOrder::getId).toList());
     }
 
     @Test
@@ -112,6 +111,26 @@ public class ElectronicOrderServiceTest extends BaseWebContextSensitiveTest {
         assertNotNull(electronicOrders);
         assertEquals(3, electronicOrders.size());
         assertEquals("3", electronicOrders.get(2).getId());
+    }
+
+    @Test
+    public void sampleNumberSearch_findsParentOrderWhenFullNumberHasNoMatch() {
+        String sampleNumber = "EXT789012.01";
+
+        List<ElectronicOrder> orders = electronicOrderService
+                .getAllElectronicOrdersContainingValueOrderedBy(sampleNumber, ElectronicOrder.SortOrder.EXTERNAL_ID);
+
+        assertEquals(List.of("3"), orders.stream().map(ElectronicOrder::getId).toList());
+    }
+
+    @Test
+    public void sampleNumberSearch_returnsOnlyFullMatchesWhenDottedNumberExists() {
+        String sampleNumber = "EXT123456.01";
+
+        List<ElectronicOrder> orders = electronicOrderService
+                .getAllElectronicOrdersContainingValueOrderedBy(sampleNumber, ElectronicOrder.SortOrder.EXTERNAL_ID);
+
+        assertEquals(List.of("2"), orders.stream().map(ElectronicOrder::getId).toList());
     }
 
     @Test
@@ -344,6 +363,28 @@ public class ElectronicOrderServiceTest extends BaseWebContextSensitiveTest {
         assertNotNull(electronicOrders);
         assertEquals(3, electronicOrders.size());
         assertEquals("1", electronicOrders.get(0).getId());
+    }
+
+    @Test
+    public void searchForElectronicOrders_returnsOnlyOrdersOnStartDateWhenEndDateIsAbsent() {
+        ElectronicOrderViewForm form = new ElectronicOrderViewForm();
+        form.setSearchType(ElectronicOrderViewForm.SearchType.DATE_STATUS);
+        form.setStartDate(DateUtil.convertSqlDateToStringDate(Date.valueOf("2024-03-03")));
+
+        List<ElectronicOrder> orders = electronicOrderService.searchForElectronicOrders(form);
+
+        assertEquals(List.of("1"), orders.stream().map(ElectronicOrder::getId).toList());
+    }
+
+    @Test
+    public void searchForElectronicOrders_returnsOnlyOrdersOnEndDateWhenStartDateIsAbsent() {
+        ElectronicOrderViewForm form = new ElectronicOrderViewForm();
+        form.setSearchType(ElectronicOrderViewForm.SearchType.DATE_STATUS);
+        form.setEndDate(DateUtil.convertSqlDateToStringDate(Date.valueOf("2024-03-03")));
+
+        List<ElectronicOrder> orders = electronicOrderService.searchForElectronicOrders(form);
+
+        assertEquals(List.of("1"), orders.stream().map(ElectronicOrder::getId).toList());
     }
 
     @Test
