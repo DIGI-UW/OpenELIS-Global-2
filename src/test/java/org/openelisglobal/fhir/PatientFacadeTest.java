@@ -24,6 +24,8 @@ import org.springframework.test.annotation.Rollback;
 @Rollback
 public class PatientFacadeTest extends BaseWebContextSensitiveTest {
 
+    private static final String UNKNOWN_UUID = "2d335c87-1def-42e9-a610-2748b9872a8c";
+
     @Autowired
     private DataSource dataSource;
 
@@ -89,6 +91,24 @@ public class PatientFacadeTest extends BaseWebContextSensitiveTest {
         assertEquals("Patient", json.get("resourceType").asText());
         assertEquals(patientUuid, json.get("id").asText());
         assertEquals("male", json.get("gender").asText());
+    }
+
+    @Test
+    public void readPatient_withInvalidFhirId_shouldReturn400() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        fhirServlet.service(buildRequest("GET", "/Patient/00000000-000000-0000000-000000"), response);
+
+        assertEquals(400, response.getStatus());
+    }
+
+    @Test
+    public void readPatient_withUnknownFhirId_shouldReturn404() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        fhirServlet.service(buildRequest("GET", "/Patient/" + UNKNOWN_UUID), response);
+
+        assertEquals(404, response.getStatus());
     }
 
     @Test
