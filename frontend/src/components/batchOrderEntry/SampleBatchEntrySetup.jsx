@@ -28,6 +28,7 @@ import {
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import SampleBatchEntry from "./SampleBatchEntry";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
+import { isClockTime } from "../order/dateUtils";
 
 // Each study form maps its checkbox ids to project-data flags; the study's
 // single test is ordered exactly when its own flag is ticked.
@@ -107,13 +108,13 @@ const SampleBatchEntrySetup = () => {
   }
 
   function handleRequesterDept(e) {
-    var depart = departments.find((depart) => depart.id == e.target.value);
+    const depart = departments.find((depart) => depart.id == e.target.value);
     setOrderFormValues({
       ...orderFormValues,
       sampleOrderItems: {
         ...orderFormValues.sampleOrderItems,
         referringSiteDepartmentId: e.target.value,
-        referringSiteDepartmentName: depart.value,
+        referringSiteDepartmentName: depart ? depart.value : "",
       },
     });
   }
@@ -278,19 +279,34 @@ const SampleBatchEntrySetup = () => {
   }
 
   function handleAutoCompleteSiteName(siteId) {
-    var site = siteNames.find((site) => site.id == siteId);
+    const site = siteNames.find((site) => site.id == siteId);
     setOrderFormValues({
       ...orderFormValues,
       sampleOrderItems: {
         ...orderFormValues.sampleOrderItems,
         referringSiteId: siteId,
-        referringSiteName: site.value,
+        referringSiteName: site ? site.value : "",
       },
       facilityID: siteId,
     });
   }
 
+  const currentTimeValue = innitialized
+    ? orderFormValues.currentTime
+    : orderFormValues.currentTime ||
+      configurationProperties.currentTimeAsText ||
+      "";
+  const receptionTimeValue =
+    orderFormValues.sampleOrderItems.receivedTime ??
+    configurationProperties.currentTimeAsText ??
+    "";
+  const currentTimeInvalid = !isClockTime(currentTimeValue);
+  const receptionTimeInvalid = !isClockTime(receptionTimeValue);
+
   async function handleSubmitButton1() {
+    if (currentTimeInvalid || receptionTimeInvalid) {
+      return;
+    }
     try {
       const body = JSON.stringify(orderFormValues);
       await postToOpenElisServerFullResponse(
@@ -387,11 +403,11 @@ const SampleBatchEntrySetup = () => {
                         defaultMessage: "Current Time",
                       })}
                       onChange={handleCurrentTime}
-                      value={
-                        orderFormValues.currentTime
-                          ? orderFormValues.currentTime
-                          : configurationProperties.currentTimeAsText
-                      }
+                      value={currentTimeValue}
+                      invalid={currentTimeInvalid}
+                      invalidText={intl.formatMessage({
+                        id: "sample.time.invalid",
+                      })}
                     />
                   </Column>
                   <Column lg={8}></Column>
@@ -423,11 +439,11 @@ const SampleBatchEntrySetup = () => {
                         defaultMessage: "Reception Time",
                       })}
                       onChange={handleReceptionTime}
-                      value={
-                        orderFormValues.sampleOrderItems.receivedTime
-                          ? orderFormValues.sampleOrderItems.receivedTime
-                          : configurationProperties.currentTimeAsText
-                      }
+                      value={receptionTimeValue}
+                      invalid={receptionTimeInvalid}
+                      invalidText={intl.formatMessage({
+                        id: "sample.time.invalid",
+                      })}
                     />
                   </Column>
                   <Column lg={8}></Column>
@@ -706,7 +722,9 @@ const SampleBatchEntrySetup = () => {
                       onClick={handleSubmitButton1}
                       disabled={
                         !orderFormValues.tests?.length > 0 ||
-                        !orderFormValues.method
+                        !orderFormValues.method ||
+                        currentTimeInvalid ||
+                        receptionTimeInvalid
                       }
                       data-testid="next-button-BatchOrderEntry"
                     >
