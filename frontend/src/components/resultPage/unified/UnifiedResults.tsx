@@ -105,7 +105,7 @@ import SearchableSelect from "../../common/SearchableSelect";
 import { PatientRecord } from "../../patient/types";
 import "./unified-results.scss";
 import RunsChip from "./runs/RunsChip";
-import { clearMethodChoices } from "./methodChoices";
+import { clearMethodChoices, getDefaultMethodId } from "./methodChoices";
 import WaitingTag, { WaitingRun } from "./runs/WaitingTag";
 import BatchTheseBar, { BatchPick } from "./runs/BatchTheseBar";
 import { displayRange, rangeNotAppliedKey } from "../../common/rangeNotApplied";
@@ -449,6 +449,13 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const resultAlertRef = useRef(resultAlert);
   resultAlertRef.current = resultAlert;
   const otherChangesRef = useRef<Set<string>>(new Set());
+  /**
+   * #2891: the rows whose Method the user set or cleared. The worklist sends
+   * every row's method, "" when none is recorded, so the row's value alone
+   * cannot tell an untouched method from a cleared one; only an untouched
+   * one takes the test's default on save.
+   */
+  const methodSetRef = useRef<Set<string>>(new Set());
   const confirmedRef = useRef<
     Record<string, { value: string; kinds: string[] }>
   >({});
@@ -1063,6 +1070,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     ) => {
       const key = worklistRowKey(target);
       otherChangesRef.current.add(key);
+      if (field === "testMethod") {
+        methodSetRef.current.add(key);
+      }
       setRows((current) =>
         current.map((row) =>
           worklistRowKey(row) === key ? { ...row, [field]: value } : row,
@@ -1656,6 +1666,20 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       // TestResultItem serializes reportable as "Y"/"N" but deserializes it
       // as boolean — same normalization the legacy page applies before POST
       item.reportable = item.reportable !== "N";
+      // If the user didn't explicitly pick or clear a method, persist the test's
+      // defaultMethodId (matching what ExpandedPanel visually pre-selected)
+      if (
+        !item.testMethod &&
+        !methodSetRef.current.has(worklistRowKey(row)) &&
+        writesResultValue(rowStates[worklistRowKey(row)] || "EMPTY")
+      ) {
+        const defaultMethodId = getDefaultMethodId(
+          row.testId as string | undefined,
+        );
+        if (defaultMethodId) {
+          item.testMethod = defaultMethodId;
+        }
+      }
       const key = worklistRowKey(row);
       const incomplete = incompleteReferral(key);
       if (incomplete) {
@@ -2882,6 +2906,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               onSectionLayoutChange={setSectionLayout}
                               onFieldChange={(field, value) =>
                                 handleFieldChange(row, field, value)
+                              }
+                              methodCleared={
+                                methodSetRef.current.has(key) && !row.testMethod
                               }
                               onValueChange={(field, value) =>
                                 handleValueChange(row, field, value)
