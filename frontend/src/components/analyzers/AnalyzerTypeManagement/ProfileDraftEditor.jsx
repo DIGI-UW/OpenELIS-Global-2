@@ -122,6 +122,15 @@ const ProfileDraftEditor = ({
   const [recognition, setRecognition] = useState(null);
   const [recognitionVersion, setRecognitionVersion] = useState(0);
   const recognitionEditor = useRef(null);
+  // After a failed save the user is taken to the message (or to Reload when the
+  // draft changed), and back into the editor once the draft is reloaded.
+  const editorHeading = useRef(null);
+  const errorRegion = useRef(null);
+  const reloadButton = useRef(null);
+  useEffect(() => {
+    if (!error) return;
+    (conflict ? reloadButton.current : errorRegion.current)?.focus();
+  }, [error, conflict]);
   const draftId = initialDraft.draftId;
   const columnsChanged = encode(columns) !== encode(columnsOf(draft.profile));
   const dirty =
@@ -185,7 +194,13 @@ const ProfileDraftEditor = ({
   const saveDraft = (profile, callback) =>
     updateAnalyzerTypeDraft(draftId, profile, callback, bridgeId);
 
-  const reload = () => {
+  /**
+   * Reads the saved draft again. Only the Reload button after a conflict takes
+   * the user back to the top of the editor; a reload after the control
+   * recognition is saved leaves focus where it is.
+   */
+  const reload = ({ returnToEditor = false } = {}) => {
+    setError(null);
     setSaving(true);
     loadDraft((response) => {
       setSaving(false);
@@ -197,6 +212,9 @@ const ProfileDraftEditor = ({
         setError(response?.error || text("loadError"));
         setConflict(true);
         return;
+      }
+      if (returnToEditor) {
+        editorHeading.current?.focus();
       }
       accept(response);
       setError(null);
@@ -405,7 +423,9 @@ const ProfileDraftEditor = ({
     >
       {!draft.profile?.protocol?.name && <p>{text("newProtocolHelp")}</p>}
       <fieldset disabled={fieldsLocked} className="analyzer-type-modal__form">
-        <legend>{text("heading")}</legend>
+        <legend ref={editorHeading} tabIndex={-1}>
+          {text("heading")}
+        </legend>
         {input(["profileMeta", "displayName"], "name")}
         {input(["profileMeta", "version"], "version")}
         {select(["profileMeta", "confidence"], "confidence", [
@@ -817,16 +837,23 @@ const ProfileDraftEditor = ({
         </Button>
       </fieldset>
       {error && (
-        <InlineNotification
-          kind="error"
-          lowContrast
-          hideCloseButton
-          title={text("error")}
-          subtitle={error}
-        />
+        <div ref={errorRegion} role="alert" tabIndex={-1}>
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title={text("error")}
+            subtitle={error}
+          />
+        </div>
       )}
       {conflict && (
-        <Button kind="tertiary" onClick={reload} disabled={saving}>
+        <Button
+          ref={reloadButton}
+          kind="tertiary"
+          onClick={() => reload({ returnToEditor: true })}
+          disabled={saving}
+        >
           {text("reload")}
         </Button>
       )}
@@ -866,8 +893,13 @@ const ProfileDraftEditor = ({
             lowContrast
             hideCloseButton
             title={text("validation")}
-            subtitle={validationIssues.join(" ")}
-          />
+          >
+            <ul>
+              {validationIssues.map((issue, index) => (
+                <li key={`${index}-${issue}`}>{issue}</li>
+              ))}
+            </ul>
+          </InlineNotification>
         )}
       <div
         className="analyzer-type-draft-page__bar"
