@@ -216,7 +216,7 @@ public class MicrobiologyTestFixtures {
         Method method = new Method();
         method.setMethodName("Micro " + suffix);
         method.setDescription("Service-created microbiology integration test method");
-        method.setCode("MCR" + suffix);
+        method.setCode("MCR" + suffix.toUpperCase());
         method.setIsActive(IActionConstants.YES);
         method.setSysUserId(defaultUserId());
         return methodService.insert(method);

@@ -28,7 +28,10 @@
             <column name="IS_ACTIVE" length="1" />
         </property>
         <property name="code" type="java.lang.String">
-            <column name="CODE" length="20" />
+            <column name="CODE" length="20" not-null="true" />
+        </property>
+        <property name="source" type="java.lang.String">
+            <column name="SOURCE" length="10" not-null="true" />
         </property>
         <property name="activeBeginDate" type="java.sql.Date">
             <column name="ACTIVE_BEGIN" length="7" />

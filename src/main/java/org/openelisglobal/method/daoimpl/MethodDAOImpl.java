@@ -14,7 +14,9 @@
 package org.openelisglobal.method.daoimpl;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Vector;
 import org.hibernate.HibernateException;
 import org.hibernate.Session;
@@ -122,5 +124,62 @@ public class MethodDAOImpl extends BaseDAOImpl<Method, String> implements Method
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in duplicateMethodExists()", e);
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Method getManualMethod() {
+        Query<Method> query = entityManager.unwrap(Session.class)
+                .createQuery("from Method m where m.source = :source order by m.id", Method.class);
+        query.setParameter("source", Method.SOURCE_MANUAL);
+        query.setMaxResults(1);
+        return query.uniqueResult();
+    }
+
+    /**
+     * What can refer to a method, except links already removed. instrument_analyte,
+     * method_analyte and method_result refer to it too but have no entity; their
+     * foreign keys refuse the delete instead.
+     */
+    private static final List<String> USAGE_QUERIES = List.of(
+            "select count(*) from TestMethod tm where tm.isActive = 'Y' and tm.methodId = :id",
+            "select count(*) from TestMethodRange r where r.methodId = :id",
+            "select count(*) from Test t where t.method.id = :id",
+            "select count(*) from Analysis a where a.method.id = :id",
+            "select count(*) from MicroCase c where c.cultureMethodId = :id",
+            "select count(*) from MicroCaseOrderDetail d where d.cultureMethodId = :id",
+            "select count(*) from MicroCaseInoculation i where i.methodId = :id");
+
+    @Override
+    @Transactional(readOnly = true)
+    public int countUsage(String methodId) {
+        long count = 0;
+        for (String hql : USAGE_QUERIES) {
+            count += entityManager.unwrap(Session.class).createQuery(hql, Long.class).setParameter("id", methodId)
+                    .uniqueResult();
+        }
+        return Math.toIntExact(count);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Integer> countLinkedTestsByMethod() {
+        List<Object[]> rows = entityManager.unwrap(Session.class)
+                .createQuery(
+                        "select tm.methodId, count(tm) from TestMethod tm where tm.isActive = 'Y' group by tm.methodId",
+                        Object[].class)
+                .list();
+        Map<String, Integer> counts = new HashMap<>();
+        for (Object[] row : rows) {
+            counts.put((String) row[0], ((Number) row[1]).intValue());
+        }
+        return counts;
+    }
+
+    @Override
+    public void deleteRemovedTestLinks(String methodId) {
+        entityManager.unwrap(Session.class)
+                .createQuery("delete from TestMethod tm where tm.methodId = :methodId and tm.isActive = 'N'")
+                .setParameter("methodId", methodId).executeUpdate();
     }
 }

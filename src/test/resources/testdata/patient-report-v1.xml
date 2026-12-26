@@ -208,9 +208,9 @@
         test_section_id="9301" name_localization_id="9305"
         reporting_name_localization_id="9305" in_lab_only="false" />
 
-    <method id="9301" name="Hexokinase" description="Hexokinase"
-        reporting_description="" active_begin="2025-01-01"
-        lastupdated="2026-01-01 12:00:00" />
+    <method id="9301" name="Hexokinase" code="HEXOKINASE"
+        description="Hexokinase" reporting_description=""
+        active_begin="2025-01-01" lastupdated="2026-01-01 12:00:00" />
 
     <sample id="9301" accession_number="V1RPT0000009301"
         status_id="2" received_date="2026-10-01 09:00:00"

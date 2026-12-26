@@ -14,6 +14,7 @@
 package org.openelisglobal.method.dao;
 
 import java.util.List;
+import java.util.Map;
 import org.openelisglobal.common.dao.BaseDAO;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.method.valueholder.Method;
@@ -34,4 +35,13 @@ public interface MethodDAO extends BaseDAO<Method, String> {
     boolean duplicateMethodExists(Method method) throws LIMSRuntimeException;
 
     List<Method> getAllActiveMethods() throws LIMSRuntimeException;
+
+    Method getManualMethod();
+
+    int countUsage(String methodId);
+
+    Map<String, Integer> countLinkedTestsByMethod();
+
+    /** Deletes the links to a method that were already removed from their tests. */
+    void deleteRemovedTestLinks(String methodId);
 }

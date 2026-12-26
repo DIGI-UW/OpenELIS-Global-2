@@ -15,6 +15,9 @@ public class TestMethod extends EnumValueItemImpl {
 
     private static final long serialVersionUID = 1L;
 
+    /** Added to the test by a user. */
+    public static final String SOURCE_USER_ADDED = "USER_ADDED";
+
     @Id
     @Column(name = "id", length = 36)
     private String id;
@@ -35,6 +38,9 @@ public class TestMethod extends EnumValueItemImpl {
 
     @Column(name = "is_active", nullable = false)
     private String isActive = "Y";
+
+    @Column(name = "source", nullable = false, length = 20)
+    private String source = SOURCE_USER_ADDED;
 
     public TestMethod() {
         super();
@@ -91,5 +97,13 @@ public class TestMethod extends EnumValueItemImpl {
     @Override
     public void setIsActive(String isActive) {
         this.isActive = isActive;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
     }
 }

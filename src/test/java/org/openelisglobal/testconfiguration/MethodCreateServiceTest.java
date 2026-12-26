@@ -47,6 +47,7 @@ public class MethodCreateServiceTest extends BaseWebContextSensitiveTest {
 
         Method method = new Method();
         method.setMethodName("hydro-therapy");
+        method.setCode("HYDRO");
         method.setDescription("using therapy");
         method.setLocalization(localization);
 

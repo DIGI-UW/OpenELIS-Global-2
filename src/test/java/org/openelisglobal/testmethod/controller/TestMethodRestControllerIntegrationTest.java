@@ -50,6 +50,9 @@ public class TestMethodRestControllerIntegrationTest extends BaseWebContextSensi
     private TestMethodService testMethodService;
 
     @Autowired
+    private org.openelisglobal.method.service.MethodService methodService;
+
+    @Autowired
     private javax.sql.DataSource dataSource;
 
     private TestMethodRestController controller;
@@ -263,9 +266,21 @@ public class TestMethodRestControllerIntegrationTest extends BaseWebContextSensi
     public void getMethodDisplayList_emptyReturnsNull_thenListsLinked() {
         assertNull(testMethodService.getMethodDisplayListForTest(String.valueOf(TEST_ID)));
         link(TEST_ID, "8001", false);
-        List<IdValuePair> display = testMethodService.getMethodDisplayListForTest(String.valueOf(TEST_ID));
-        assertEquals(1, display.size());
-        assertEquals("8001", display.get(0).getId());
+        // The manual method is offered too, when this database has one.
+        String manualId = methodService.getManualMethod() == null ? "" : methodService.getManualMethod().getId();
+        List<String> linked = testMethodService.getMethodDisplayListForTest(String.valueOf(TEST_ID)).stream()
+                .map(IdValuePair::getId).filter(id -> !id.equals(manualId)).toList();
+        assertEquals(List.of("8001"), linked);
+    }
+
+    @org.junit.Test
+    public void inlineCreateMakesAUserMethodAddedByAUser() {
+        ResponseEntity<?> created = controller.inlineCreateAndLink(String.valueOf(TEST_ID),
+                inlineReq("First Method", "SAMECODE"), authedRequest());
+
+        assertEquals("USER_ADDED", ((TestMethodDto) created.getBody()).source);
+        assertEquals("USER",
+                jdbc.queryForObject("SELECT source FROM clinlims.method WHERE code = 'SAMECODE'", String.class));
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
