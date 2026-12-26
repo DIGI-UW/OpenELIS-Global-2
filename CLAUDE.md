@@ -75,7 +75,7 @@ mvn clean install -DskipTests
 mvn spotless:apply
 
 # Frontend formatting
-cd frontend && npm run format && cd ..
+cd frontend && pnpm run format && cd ..
 ```
 
 **Spotless cache caveat:** spotless tracks "already-clean" files in
@@ -162,7 +162,7 @@ this, work targets the wrong branch/directory.
 
 > See [AGENTS.md](AGENTS.md) "E2E Tests (Playwright)" for the full execution
 > contract, scripts, and project descriptions. Key invariant: always use
-> `npm run pw:test` scripts, never raw `npx playwright test`.
+> `pnpm run pw:test` scripts, never raw `pnpm exec playwright test`.
 
 ### Playwright Anti-Patterns (CRITICAL)
 

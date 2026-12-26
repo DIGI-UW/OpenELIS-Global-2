@@ -98,19 +98,24 @@ jobs:
       - name: Check out the pinned Analyzer Bridge
         run: git submodule update --init --depth 1 tools/openelis-analyzer-bridge
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 20
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: pnpm install --frozen-lockfile
         working-directory: frontend
 
       - name: Check Format
-        run: npx prettier ./ --check
+        run: pnpm exec prettier ./ --check
         working-directory: frontend
 
       - name: Run ESLint (Playwright — blocking)
@@ -118,14 +123,14 @@ jobs:
         # pw-demo-ui-only-guard, and pw-retry-assertion-guard — all
         # migrated to AST-based ESLint rules (upstream eslint-plugin-
         # playwright + local rules in frontend/eslint-local-rules/).
-        run: npm run lint
+        run: pnpm run lint
         working-directory: frontend
 
       - name: Run ESLint on src/ (advisory — non-blocking)
         # Surfaces latent src/ lint debt without blocking the frontend
         # gate. Tracked separately for wholesale cleanup; see the
         # Frontend Modernization epic (#3449).
-        run: npm run lint:all
+        run: pnpm run lint:all
         working-directory: frontend
         continue-on-error: true
 
@@ -133,11 +138,11 @@ jobs:
         # Cross-file config check — every spec must match exactly one
         # testMatch bucket in playwright.config.ts. Not a per-file lint
         # task (cross-file state), so it remains a standalone script.
-        run: npm run pw:guard
+        run: pnpm run pw:guard
         working-directory: frontend
 
       - name: Run Frontend Unit Tests (Vitest)
-        run: npm test
+        run: pnpm test
         working-directory: frontend
         env:
           CI: true

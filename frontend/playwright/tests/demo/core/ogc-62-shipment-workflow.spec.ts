@@ -13,7 +13,7 @@ import { UI_TIMEOUT, LONG_TIMEOUT } from "../../../helpers/timeouts";
  *
  * Run with:
  *   cd frontend && TEST_USER=admin TEST_PASS='adminADMIN!' \
- *     npx playwright test ogc-62-shipment-workflow --project=core-demo-video
+ *     pnpm exec playwright test ogc-62-shipment-workflow --project=core-demo-video
  */
 type PauseFn = (ms: number) => Promise<void>;
 

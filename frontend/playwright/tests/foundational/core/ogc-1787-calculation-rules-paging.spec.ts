@@ -12,7 +12,7 @@ import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
  * runs on a long-lived server do not pile up rules (the app has no delete).
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1787-calculation-rules-paging
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1787-calculation-rules-paging
  */
 
 const API = "/api/OpenELIS-Global";

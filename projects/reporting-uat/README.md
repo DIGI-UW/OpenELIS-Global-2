@@ -322,7 +322,7 @@ still available in the queue:
 ```sh
 BASE_URL=http://127.0.0.1:18489 \
 REPORTING_WORKLOAD_RECEIPT=/tmp/reporting-workload-evidence/verified.json \
-npm run pw:test -- playwright/tests/performance/core/reporting-workload.spec.ts \
+pnpm run pw:test playwright/tests/performance/core/reporting-workload.spec.ts \
   --project=core-performance --reporter=line \
   --output=/tmp/reporting-workload-browser
 ```

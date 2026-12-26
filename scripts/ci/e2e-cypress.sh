@@ -23,4 +23,4 @@ print(','.join(selected))
 PY
 )"
 printf 'code\n' > "$OE_CI_PHASE_FILE"
-npm run cy:spec -- "$SPECS"
+pnpm run cy:spec "$SPECS"

@@ -13,7 +13,7 @@ Read in this order before changing selectors:
 Before editing:
 
 1. Inspect screenshot(s) from `test-results/`
-2. Inspect trace (`npx playwright show-trace ...`) when available
+2. Inspect trace (`pnpm exec playwright show-trace ...`) when available
 3. If still ambiguous, run headed/UI mode and inspect DOM state
 
 ## 3) Root Cause Statement
@@ -39,6 +39,6 @@ Do not proceed with "guess-and-retry" locator churn.
 
 1. Validate project registration:
    `python .ai/skills/playwright/scripts/validate-playwright-project.py <spec>`
-2. Run narrow scope (never raw `npx playwright test`):
-   `cd frontend && npm run pw:test -- <spec> --project=<project>`
+2. Run narrow scope (never raw `pnpm exec playwright test`):
+   `cd frontend && pnpm run pw:test <spec> --project=<project>`
 3. Expand only after narrow scope passes.

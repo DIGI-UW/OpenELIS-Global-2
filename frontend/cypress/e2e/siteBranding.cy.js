@@ -23,8 +23,8 @@
  * Task Reference: T020
  *
  * Execution:
- * - Development: npm run cy:run -- --spec "cypress/e2e/siteBranding.cy.js"
- * - CI/CD: npm run cy:run (full suite)
+ * - Development: pnpm run cy:run --spec "cypress/e2e/siteBranding.cy.js"
+ * - CI/CD: pnpm run cy:run (full suite)
  */
 
 /**

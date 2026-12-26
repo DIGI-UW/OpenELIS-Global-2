@@ -8,7 +8,7 @@ import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
  * save that writes nothing answers 400 and the page says why.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1545-user-save-refusals
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1545-user-save-refusals
  */
 
 const API = "/api/OpenELIS-Global";

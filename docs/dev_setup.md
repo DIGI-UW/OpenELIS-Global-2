@@ -72,7 +72,8 @@ older than the latest commit on `develop`.
 Run `up --build` to build those images from the checkout instead. That is only
 needed when a change lives inside an image rather than in the mounted WAR or
 frontend source: `Dockerfile.dev`, the frontend `Dockerfile`, frontend
-dependencies (`package.json`, `package-lock.json`) or build configuration
+dependencies (`package.json`, `pnpm-lock.yaml`,
+`pnpm-workspace.yaml`) or build configuration
 (`vite.config.ts`, `module-federation.config.js`, `index.html`,
 `tsconfig.json`), or Bridge and mock changes in `tools/<submodule>`. A light
 `up --build` builds only the images the light setup runs: the certificates, the
@@ -100,7 +101,7 @@ the last `up` ran (published or built); it neither pulls nor builds.
 scripts/dev-stack status
 scripts/dev-stack logs -f oe.openelis.org
 eval "$(scripts/dev-stack env)"
-(cd frontend && npm run pw:test -- --project=core-app <spec-path>)
+(cd frontend && pnpm run pw:test --project=core-app <spec-path>)
 scripts/dev-stack down
 scripts/dev-stack down --volumes --yes  # explicit reset of this worktree's data
 ```
@@ -210,8 +211,8 @@ scripts/run-java21 mvn -f dataexport/pom.xml install -DskipTests -Dmaven.test.sk
 scripts/run-java21 mvn -f module-contracts/pom.xml install -DskipTests -Dmaven.test.skip=true
 scripts/run-java21 mvn package -DskipTests -Dmaven.test.skip=true
 cd frontend
-npm ci --legacy-peer-deps
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
 ```
 
 The backend artifact is `target/OpenELIS-Global.war`; frontend output is

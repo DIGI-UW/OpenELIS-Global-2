@@ -55,7 +55,7 @@ test.describe("Feature Name", () => {
  * [ ] Validation passed:
  *     python3 .ai/skills/playwright/scripts/validate-playwright-project.py playwright/tests/<spec>.spec.ts
  * [ ] Ran narrow scope:
- *     cd frontend && npm run pw:test -- playwright/tests/<spec>.spec.ts --project=<project>
+ *     cd frontend && pnpm run pw:test playwright/tests/<spec>.spec.ts --project=<project>
  * [ ] Ran /audit-playwright before finalizing
  * [ ] Use /debug-playwright if runtime failures persist
  */

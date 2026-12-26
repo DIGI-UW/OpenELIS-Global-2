@@ -2,9 +2,7 @@
   "name": "openelis-global-react-app",
   "version": "0.1.0",
   "private": true,
-  "workspaces": [
-    "packages/*"
-  ],
+  "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": "^20.1.0 || ^22.0.0 || >=24.0.0"
   },
@@ -20,6 +18,7 @@
     "@testing-library/react": "^9.5.0",
     "@testing-library/user-event": "^14.6.1",
     "bwip-js": "^4.9.0",
+    "classnames": "^2.5.1",
     "d3": "^7.6.1",
     "date-fns": "^2.8.1",
     "dayjs": "^1.10.4",
@@ -33,6 +32,7 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
     "lodash-es": "^4.18.1",
+    "prop-types": "^15.8.1",
     "qs": "6.16.1",
     "react": "^17.0.2",
     "react-avatar": "5.0.3",
@@ -64,14 +64,14 @@
     "lint:all": "eslint playwright/ src/ || exit 0",
     "cy:run": "unset ELECTRON_RUN_AS_NODE && cypress run --headless --browser chrome",
     "cy:open": "unset ELECTRON_RUN_AS_NODE && cypress open --browser chrome",
-    "cy:spec": "unset ELECTRON_RUN_AS_NODE && npx cypress run --browser chrome --headless --spec",
-    "cy:admin": "unset ELECTRON_RUN_AS_NODE && npx cypress run --browser chrome --headless --spec 'cypress/e2e/AdminE2E/**/*.cy.js'",
-    "cy:failfast": "unset ELECTRON_RUN_AS_NODE && CYPRESS_FAIL_FAST_ENABLED=true npx cypress run --browser chrome --headless",
-    "cy:failfast:spec": "unset ELECTRON_RUN_AS_NODE && CYPRESS_FAIL_FAST_ENABLED=true npx cypress run --browser chrome --headless --spec",
+    "cy:spec": "unset ELECTRON_RUN_AS_NODE && cypress run --browser chrome --headless --spec",
+    "cy:admin": "unset ELECTRON_RUN_AS_NODE && cypress run --browser chrome --headless --spec 'cypress/e2e/AdminE2E/**/*.cy.js'",
+    "cy:failfast": "unset ELECTRON_RUN_AS_NODE && CYPRESS_FAIL_FAST_ENABLED=true cypress run --browser chrome --headless",
+    "cy:failfast:spec": "unset ELECTRON_RUN_AS_NODE && CYPRESS_FAIL_FAST_ENABLED=true cypress run --browser chrome --headless --spec",
     "cy:quick": "cypress run --browser electron --config video=false,defaultCommandTimeout=10000",
     "cy:single": "cypress run --browser electron --config video=false,defaultCommandTimeout=10000 --spec",
     "cy:debug": "ELECTRON_ENABLE_LOGGING=1 cypress run --browser electron --config video=false,defaultCommandTimeout=10000",
-    "ci:deps": "node -e \"console.log('npm ci (~2–8 min): Cypress postinstall is large; use this script for progress + logs.\\n')\" && npm ci --progress=true --loglevel=info",
+    "ci:deps": "pnpm install --frozen-lockfile",
     "pw:install": "playwright install --only-shell chromium",
     "pw:test": "playwright test",
     "pw:guard": "node scripts/pw-bucket-guard.mjs && node scripts/pw-harness-demo-dependency-guard.mjs",
@@ -92,7 +92,7 @@
     "pw:bundle-report": "node scripts/pw-bundle-report.mjs",
     "pw:test:ui": "playwright test --ui",
     "pw:test:headed": "playwright test --headed",
-    "pw:test:video": "npm run pw:test:harness-demo-video",
+    "pw:test:video": "pnpm run pw:test:harness-demo-video",
     "help:refresh": "node scripts/help-refresh.mjs"
   },
   "devDependencies": {
@@ -128,11 +128,6 @@
     "vite": "^8.3.6",
     "vite-plugin-svgr": "^5.2.0",
     "vitest": "^4.1.4"
-  },
-  "overrides": {
-    "dompurify": "3.4.17",
-    "qs": "6.16.1",
-    "lodash": "4.18.1"
   },
   "type": "module"
 }

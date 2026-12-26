@@ -65,6 +65,6 @@ git config core.hooksPath
 
 **Required runtime or formatter not found?**
 
-- Install Maven for Spotless-managed files and Node.js/npm for frontend files
+- Install Maven for Spotless-managed files and Node.js/pnpm for frontend files
 - Install the Java version named in `.sdkmanrc`, or activate another Java 21 JDK
 - A missing required tool or formatter failure stops the commit

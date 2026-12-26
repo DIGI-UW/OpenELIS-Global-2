@@ -10,7 +10,7 @@ import { createDemoPresentation } from "../../../helpers/demo-presentation";
  * reconcile) are proven by the backend integration + vitest suites; this demo
  * stays non-mutating so it is safely repeatable against the shared build stack.
  *
- * Run the recording with: npm run pw:test:core-demo-video
+ * Run the recording with: pnpm run pw:test:core-demo-video
  * (the core-demo project runs the same spec without video as a CI-safe check.)
  *
  * Assumes the build stack's seeded catalog has at least one test (standard OE

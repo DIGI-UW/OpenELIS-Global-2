@@ -25,7 +25,7 @@ import {
  * → CALLBACK indicator enabled via /rest/qi-config → dashboard tile shows
  * compliance → detail page lists the result with its status tag.
  *
- * Run: cd frontend && npm run pw:test:core-foundational
+ * Run: cd frontend && pnpm run pw:test:core-foundational
  */
 
 const API_PREFIX = "/api/OpenELIS-Global";

@@ -17,7 +17,7 @@ import {
  * state has been checked, so the race is reproduced on every run.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1543-modify-order-slow-load
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1543-modify-order-slow-load
  */
 
 const API = "/api/OpenELIS-Global";

@@ -46,7 +46,7 @@ After creating the spec:
 3. Validate registration:
    `python3 .ai/skills/playwright/scripts/validate-playwright-project.py <spec>`
 4. Run narrow scope:
-   `cd frontend && npm run pw:test -- <spec> --project=<project>`
+   `cd frontend && pnpm run pw:test <spec> --project=<project>`
 
 ## 6) Lifecycle Handoff
 

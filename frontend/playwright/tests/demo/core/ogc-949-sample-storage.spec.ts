@@ -9,7 +9,7 @@ import { createDemoPresentation } from "../../../helpers/demo-presentation";
  * upsert (one row per test), so the save is idempotent and safe to record
  * repeatedly against the shared build stack.
  *
- * Run the recording with: npm run pw:test:core-demo-video
+ * Run the recording with: pnpm run pw:test:core-demo-video
  * (the core-demo project runs the same spec without video as a CI-safe check.)
  *
  * Assumes the build stack's seeded catalog has at least one test.

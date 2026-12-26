@@ -21,7 +21,7 @@ import { chooseCarbonOption } from "../../../helpers/carbon-select";
  * appearing under a null site (or absent), not a value drift.
  *
  * Runs under the `core-demo` (CI) and `core-demo-video` (local) projects:
- *   npm run pw:test:core-demo -- ogc-372-vector-add-order-density.spec.ts
+ *   pnpm run pw:test:core-demo ogc-372-vector-add-order-density.spec.ts
  *
  * Self-seeding: the sampling site is created via the admin REST API
  * (seedVectorSite) and the vector sample type is config-imported from the

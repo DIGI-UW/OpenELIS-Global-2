@@ -16,7 +16,7 @@ import { chooseCarbonOption } from "../../../helpers/carbon-select";
  *
  * Record against the real demo dataset:
  *   BASE_URL=https://vector-demo.openelis-global.org TEST_USER=admin \
- *   TEST_PASS='adminADMIN!' npm run pw:test:core-demo-video -- \
+ *   TEST_PASS='adminADMIN!' pnpm run pw:test:core-demo-video \
  *   vector-surveillance-full-story.spec.ts
  *
  * The assertions make a passing recording a true proof: the new site shows a

@@ -103,7 +103,7 @@ if (mode === "--duplicates") {
   const findings = duplicateFindings(base, head);
   for (const f of findings)
     console.log(
-      `::warning file=${EN_REL}::New key "${f.key}" duplicates existing value "${f.value}" — reuse "${f.reuse}" instead (${f.others} existing key(s) share this value). Run: npm run i18n:find -- "${f.value}"`,
+      `::warning file=${EN_REL}::New key "${f.key}" duplicates existing value "${f.value}" — reuse "${f.reuse}" instead (${f.others} existing key(s) share this value). Run: pnpm run i18n:find "${f.value}"`,
     );
   console.log(`i18n duplicate-value check: ${findings.length} finding(s).`);
   process.exit(findings.length && !WARN_ONLY ? 1 : 0);
