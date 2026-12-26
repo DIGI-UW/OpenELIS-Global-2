@@ -437,7 +437,7 @@ public class OrganizationRestController extends BaseController {
                         .body("Another transaction has updated the organization. Please refresh and try again.");
             } else if
             // bugzilla 1482
-            (e.getCause() instanceof LIMSDuplicateRecordException) {
+            (e instanceof LIMSDuplicateRecordException || e.getCause() instanceof LIMSDuplicateRecordException) {
                 String messageKey = "organization.organization";
                 String msg = MessageUtil.getMessage(messageKey);
                 result.reject("errors.DuplicateRecord.activeonly", new String[] { msg },
