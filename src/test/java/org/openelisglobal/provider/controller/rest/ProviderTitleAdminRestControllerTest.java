@@ -27,6 +27,9 @@ public class ProviderTitleAdminRestControllerTest extends BaseWebContextSensitiv
 
     private static final String BASE = "/rest/admin/provider-titles";
 
+    private static final String INACTIVE_SISTER = "\"Sister\" is already in the list as an inactive title. "
+            + "Show inactive titles and activate it instead.";
+
     @Autowired
     private DictionaryService dictionaryService;
 
@@ -85,8 +88,23 @@ public class ProviderTitleAdminRestControllerTest extends BaseWebContextSensitiv
     public void create_nameOfInactiveTitle_isRefusedAndPointsToActivating() throws Exception {
         mockMvc.perform(post(BASE).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
                 .contentType(MediaType.APPLICATION_JSON).content(titleJson("sister", "Sis")))
-                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$")
-                        .value("\"Sister\" is already in the list as an inactive title. Activate it instead."));
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$").value(INACTIVE_SISTER));
+    }
+
+    @Test
+    public void create_nameStoredWithOuterSpaces_isRefused() throws Exception {
+        mockMvc.perform(post(BASE).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+                .contentType(MediaType.APPLICATION_JSON).content(titleJson("Matron", "Mtr")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$").value("\"Matron\" is already in the list"));
+    }
+
+    @Test
+    public void create_abbreviationStoredWithOuterSpaces_isRefused() throws Exception {
+        mockMvc.perform(post(BASE).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
+                .contentType(MediaType.APPLICATION_JSON).content(titleJson("Material Officer", "Mat")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$").value("\"Mat\" is already in the list"));
     }
 
     @Test
@@ -101,7 +119,7 @@ public class ProviderTitleAdminRestControllerTest extends BaseWebContextSensitiv
     public void update_toNameOfInactiveTitle_isRefusedAndLeavesTheTitleAlone() throws Exception {
         mockMvc.perform(put(BASE + "/1").sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
                 .contentType(MediaType.APPLICATION_JSON).content(titleJson("Sister", "Dr")))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$").value(INACTIVE_SISTER));
 
         assertEquals("Doctor", dictionaryService.getDictionaryById("1").getDictEntry());
     }

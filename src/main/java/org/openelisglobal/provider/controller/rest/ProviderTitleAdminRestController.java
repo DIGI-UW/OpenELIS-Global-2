@@ -156,18 +156,26 @@ public class ProviderTitleAdminRestController extends BaseRestController {
                 continue;
             }
             boolean active = "Y".equals(existing.getIsActive());
-            if (body.title.trim().equalsIgnoreCase(existing.getDictEntry())) {
+            if (isSameText(body.title, existing.getDictEntry())) {
                 return active ? "\"" + body.title.trim() + "\" is already in the list"
-                        : "\"" + existing.getDictEntry()
-                                + "\" is already in the list as an inactive title. Activate it instead.";
+                        : "\"" + existing.getDictEntry().trim() + "\" is already in the list as an inactive title. "
+                                + "Show inactive titles and activate it instead.";
             }
-            if (body.abbreviation.trim().equalsIgnoreCase(existing.getLocalAbbreviation())) {
+            if (isSameText(body.abbreviation, existing.getLocalAbbreviation())) {
                 return active ? "\"" + body.abbreviation.trim() + "\" is already in the list"
                         : "\"" + body.abbreviation.trim() + "\" is already used by the inactive title \""
                                 + existing.getDictEntry() + "\"";
             }
         }
         return null;
+    }
+
+    /**
+     * Compares as the dictionary's own duplicate check does: no case, no outer
+     * spaces.
+     */
+    private static boolean isSameText(String entered, String stored) {
+        return stored != null && entered.trim().equalsIgnoreCase(stored.trim());
     }
 
     private ProviderTitleForm toForm(Dictionary entry) {
