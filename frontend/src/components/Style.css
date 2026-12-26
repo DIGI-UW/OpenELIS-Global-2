@@ -482,10 +482,12 @@ button {
 
 @media screen and (max-width: 792px) {
   .banner h5 {
-    font-size: 1.8vw;
+    font-size: clamp(10px, 2vw, 14px);
+    line-height: 1.2;
   }
   .banner p {
-    font-size: 1.4vw;
+    font-size: clamp(10px, 1.9vw, 12px);
+    line-height: 1.2;
   }
   .formInlineDiv {
     grid-template-columns: 1fr;
@@ -520,15 +522,20 @@ button {
   #header-logo {
     margin-left: 0px;
   }
-
-  .banner p {
-    font-size: 1.6vw;
-  }
 }
 
 @media screen and (max-width: 375px) {
   .headerPanel {
     width: 14rem;
+  }
+}
+
+/* Keep header action icons visible on narrow screens */
+@media screen and (max-width: 350px) {
+  #mainHeader .cds--header__action {
+    width: 40px;
+    min-width: 40px;
+    flex: 0 0 40px;
   }
 }
 
