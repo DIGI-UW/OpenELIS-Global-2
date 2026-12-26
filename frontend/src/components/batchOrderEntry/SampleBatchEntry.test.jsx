@@ -334,3 +334,70 @@ describe("SampleBatchEntry notifications", () => {
     expect(screen.getAllByText("Order saved once")).toHaveLength(1);
   });
 });
+
+describe("SampleBatchEntry referring site departments effect", () => {
+  const buildOrderFormValues = (referringSiteId) => ({
+    ...baseOrderFormValues,
+    sampleOrderItems: {
+      ...baseOrderFormValues.sampleOrderItems,
+      referringSiteId,
+    },
+  });
+
+  const renderWithSite = (referringSiteId) => (
+    <BrowserRouter>
+      <IntlProvider locale="en" messages={messages}>
+        <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+          <NotificationContext.Provider
+            value={{
+              notificationVisible: false,
+              setNotificationVisible: vi.fn(),
+              addNotification: vi.fn(),
+            }}
+          >
+            <SampleBatchEntry
+              orderFormValues={buildOrderFormValues(referringSiteId)}
+              setOrderFormValues={vi.fn()}
+            />
+          </NotificationContext.Provider>
+        </ConfigurationContext.Provider>
+      </IntlProvider>
+    </BrowserRouter>
+  );
+
+  beforeEach(() => {
+    window.scrollTo = vi.fn();
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
+      if (endpoint === "/rest/SamplePatientEntry") {
+        callback({ sampleOrderItems: { referringSiteList: [] } });
+      } else {
+        callback([]);
+      }
+    });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test("does not fetch departments when rendering or when orderFormValues.sampleOrderItems.referringSiteId changes", async () => {
+    const { rerender } = render(renderWithSite("1"));
+
+    await waitFor(() =>
+      expect(getFromOpenElisServer).toHaveBeenCalledWith(
+        "/rest/SamplePatientEntry",
+        expect.any(Function),
+      ),
+    );
+
+    rerender(renderWithSite("2"));
+
+    const departmentCalls = getFromOpenElisServer.mock.calls.filter(
+      ([endpoint]) =>
+        typeof endpoint === "string" &&
+        endpoint.startsWith("/rest/departments-for-site"),
+    );
+    expect(departmentCalls).toEqual([]);
+  });
+});
