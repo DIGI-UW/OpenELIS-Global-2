@@ -2,6 +2,7 @@ package org.openelisglobal.patient.merge.service;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -252,5 +253,66 @@ public class FhirPatientLinkServiceImplTest {
 
         assertTrue("Primary patient should reference merged patient", primaryLinkRef.contains("merged-fhir-uuid"));
         assertTrue("Merged patient should reference primary patient", mergedLinkRef.contains("primary-fhir-uuid"));
+    }
+
+    /**
+     * Test: validateFhirResourcesExist() should succeed when both FHIR resources
+     * exist.
+     */
+    @Test
+    public void testValidateFhirResourcesExist_BothExist_ShouldPass() throws FhirLocalPersistingException {
+        // Arrange
+        when(fhirPersistanceService.getPatientByUuid("primary-fhir-uuid"))
+                .thenReturn(Optional.of(primaryFhirPatient));
+        when(fhirPersistanceService.getPatientByUuid("merged-fhir-uuid"))
+                .thenReturn(Optional.of(mergedFhirPatient));
+
+        // Act
+        fhirPatientLinkService.validateFhirResourcesExist("primary-fhir-uuid", "merged-fhir-uuid");
+
+        // Assert
+        verify(fhirPersistanceService).getPatientByUuid("primary-fhir-uuid");
+        verify(fhirPersistanceService).getPatientByUuid("merged-fhir-uuid");
+        verify(fhirPersistanceService, never()).updateFhirResourceInFhirStore(any(Patient.class));
+    }
+
+    /**
+     * Test: validateFhirResourcesExist() should throw when primary patient FHIR
+     * resource is missing.
+     */
+    @Test
+    public void testValidateFhirResourcesExist_PrimaryMissing_ShouldThrowException() {
+        // Arrange
+        when(fhirPersistanceService.getPatientByUuid("primary-fhir-uuid")).thenReturn(Optional.empty());
+
+        // Act & Assert
+        try {
+            fhirPatientLinkService.validateFhirResourcesExist("primary-fhir-uuid", "merged-fhir-uuid");
+            fail("Expected FhirLocalPersistingException for missing primary FHIR resource");
+        } catch (FhirLocalPersistingException e) {
+            assertTrue("Error message should indicate primary patient FHIR resource not found",
+                    e.getMessage().contains("Primary patient FHIR resource not found"));
+        }
+    }
+
+    /**
+     * Test: validateFhirResourcesExist() should throw when merged patient FHIR
+     * resource is missing.
+     */
+    @Test
+    public void testValidateFhirResourcesExist_MergedMissing_ShouldThrowException() {
+        // Arrange
+        when(fhirPersistanceService.getPatientByUuid("primary-fhir-uuid"))
+                .thenReturn(Optional.of(primaryFhirPatient));
+        when(fhirPersistanceService.getPatientByUuid("merged-fhir-uuid")).thenReturn(Optional.empty());
+
+        // Act & Assert
+        try {
+            fhirPatientLinkService.validateFhirResourcesExist("primary-fhir-uuid", "merged-fhir-uuid");
+            fail("Expected FhirLocalPersistingException for missing merged FHIR resource");
+        } catch (FhirLocalPersistingException e) {
+            assertTrue("Error message should indicate merged patient FHIR resource not found",
+                    e.getMessage().contains("Merged patient FHIR resource not found"));
+        }
     }
 }
