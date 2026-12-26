@@ -16,9 +16,11 @@ if (!fs.existsSync(resultsDir)) {
 
 const blobEntries = fs.existsSync(blobDir) ? fs.readdirSync(blobDir) : [];
 if (blobEntries.length > 0) {
-  execSync("npx playwright merge-reports --reporter html ./blob-report", {
-    stdio: "inherit",
-  });
+  execFileSync(
+    path.join(frontendDir, "node_modules", ".bin", "playwright"),
+    ["merge-reports", "--reporter", "html", "./blob-report"],
+    { stdio: "inherit" },
+  );
 }
 
 if (!fs.existsSync(path.join(htmlDir, "index.html"))) {

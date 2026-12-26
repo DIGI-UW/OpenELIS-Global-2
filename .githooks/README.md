@@ -15,8 +15,9 @@ Run once per clone (or worktree) so commits use these hooks:
 
 Or manually: `git config core.hooksPath .githooks`
 
-**Cursor IDE:** Worktrees created via Cursor automatically run this setup via
-`.cursor/worktrees.json`.
+`scripts/setup-workspace.sh` does this too, and installs the frontend packages
+the hook formats with. Worktrees created via Cursor run it automatically
+(`.cursor/worktrees.json`).
 
 ### What It Does
 
@@ -66,5 +67,6 @@ git config core.hooksPath
 **Required runtime or formatter not found?**
 
 - Install Maven for Spotless-managed files and Node.js/npm for frontend files
+- Run `scripts/setup-workspace.sh` if `node_modules/.bin/prettier` is missing
 - Install the Java version named in `.sdkmanrc`, or activate another Java 21 JDK
 - A missing required tool or formatter failure stops the commit
