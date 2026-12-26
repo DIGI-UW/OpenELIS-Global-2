@@ -1,0 +1,28 @@
+name: Validation / Dependency review
+
+# Fails a pull request that adds a dependency version with a known high or
+# critical vulnerability, or moves a dependency to one. Only the pull request's
+# own dependency changes count, so alerts already open on develop block nothing.
+on:
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels that PR's run still in progress.
+concurrency:
+  group: dependency-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          # List every scope: the action checks only runtime dependencies by default,
+          # which would let vulnerable build and test tooling through.
+          fail-on-scopes: runtime, development, unknown
