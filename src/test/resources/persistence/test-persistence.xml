@@ -42,6 +42,8 @@
         <class>org.openelisglobal.dictionaryterminology.valueholder.DictionaryTerminologyMapping</class>
         <class>org.openelisglobal.testreagentlink.valueholder.TestReagentLink</class>
         <class>org.openelisglobal.testalertrule.valueholder.TestAlertRule</class>
+        <class>org.openelisglobal.distributionlist.valueholder.DistributionList</class>
+        <class>org.openelisglobal.distributionlist.valueholder.DistributionListMember</class>
         <class>org.openelisglobal.testsamplehandling.valueholder.TestSampleHandlingHistory</class>
         <!-- Batch Workplan foundation (OGC-427) -->
         <class>org.openelisglobal.batchworkplan.valueholder.BatchWorkplan</class>
@@ -98,6 +100,7 @@
         <class>org.openelisglobal.microbiology.valueholder.MicroInventoryUsageLink</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroWhonetExportRun</class>
         <class>org.openelisglobal.textmacro.valueholder.TextMacro</class>
+        <class>org.openelisglobal.clinicalfinding.valueholder.SampleClinicalFinding</class>
         <class>org.openelisglobal.login.valueholder.LoginUser</class>
         <class>org.openelisglobal.gender.valueholder.Gender</class>
         <class>org.openelisglobal.externalconnections.valueholder.ExternalConnection</class>

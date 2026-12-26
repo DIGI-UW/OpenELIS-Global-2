@@ -10,10 +10,12 @@ import { Tag, Loading } from "@carbon/react";
 import { useIntl } from "react-intl";
 import PropTypes from "prop-types";
 import { getFromOpenElisServer } from "../../utils/Utils";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import { getSeverityTagType, formatTimestamp } from "./qcDashboardUtils";
 
 const ActivityTimelineTab = ({ instrument, open }) => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
 
   // Activity Timeline state
   const [violations, setViolations] = useState([]);
@@ -140,7 +142,7 @@ const ActivityTimelineTab = ({ instrument, open }) => {
                   </>
                 )}
                 <span className="instrument-detail-timeline__item-time">
-                  {formatTimestamp(item.timestamp)}
+                  {formatTimestamp(item.timestamp, pattern)}
                 </span>
               </div>
               <div className="instrument-detail-timeline__item-status">

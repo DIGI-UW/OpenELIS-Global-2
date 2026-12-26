@@ -40,9 +40,9 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Programs REST endpoints. Authorization is per method rather than per class:
  * {@code /program/{id}} and {@code /program/{id}/questionnaire} are read by
- * order entry and so stay open to any authenticated user, while the
- * administration endpoints are restricted to ADMIN like every other Test
- * Management controller, including the {@code /rest/lab-units-management}
+ * order entry, modify order, and program administration (RECEPTION or ADMIN),
+ * while the administration endpoints are restricted to ADMIN like every other
+ * Test Management controller, including the {@code /rest/lab-units-management}
  * endpoint the Programs screen already calls.
  */
 @RestController
@@ -61,6 +61,7 @@ public class ProgramController extends BaseRestController {
     private ProgramSampleService programSampleService;
 
     @GetMapping(value = "/program/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public EditProgramForm createProgram(@PathVariable String id) {
         Program program = requireProgram(id);
@@ -132,6 +133,7 @@ public class ProgramController extends BaseRestController {
     }
 
     @GetMapping(value = "/program/{id}/questionnaire", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
     @ResponseBody
     public Questionnaire getAdditionalEntryQuestions(HttpServletRequest request, @PathVariable String id) {
         Program program = findProgram(id);

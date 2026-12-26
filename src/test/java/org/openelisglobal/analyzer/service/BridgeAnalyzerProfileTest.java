@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.junit.Test;
+import org.openelisglobal.analyzer.valueholder.AnalyzerMapping;
 import org.openelisglobal.terminology.Coding;
 
 public class BridgeAnalyzerProfileTest {
@@ -19,7 +20,7 @@ public class BridgeAnalyzerProfileTest {
                   "profileMeta":{"id":"site.mock-analyzer","displayName":"Mock Analyzer"},
                   "protocol":{"name":"ASTM","version":"LIS2-A2"},
                   "communication":{"mode":"ANALYZER_INITIATED","supports_lis_initiated":true},
-                  "configDefaults":{"connectionRole":"SERVER","aggregationMode":"PER_MESSAGE"},
+                  "configDefaults":{"connectionRole":"SERVER"},
                   "catalog":{
                     "revision":2,
                     "revisionFingerprint":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -31,8 +32,6 @@ public class BridgeAnalyzerProfileTest {
                       "test_code":"RAW-A",
                       "aliases":["RAW-A1","RAW-A2"],
                       "test_name_hint":"First result",
-                      "specimen_type_hint":"Plasma",
-                      "result_value_hints":{"POS":"Detected"},
                       "loinc":"94500-6",
                       "unit":"copies/mL",
                       "result_type":"qualitative",
@@ -90,11 +89,31 @@ public class BridgeAnalyzerProfileTest {
         assertEquals(null, test.loinc());
     }
 
-    @Test(expected = IllegalArgumentException.class)
-    public void rejectsATestNamedByNoCoding() throws Exception {
-        BridgeAnalyzerProfile.from(objectMapper.readTree(withTest("""
+    @Test
+    public void readsATestNamedByNoCodingWithNoCodings() throws Exception {
+        BridgeAnalyzerProfile profile = BridgeAnalyzerProfile.from(objectMapper.readTree(withTest("""
                 {"test_code":"VL","result_type":"quantitative"}
                 """)));
+
+        BridgeAnalyzerProfile.TestDefinition test = profile.testDefinitions().get(0);
+        assertEquals("VL", test.analyzerCode());
+        assertEquals(List.of(), test.codings());
+        assertEquals(null, test.loinc());
+    }
+
+    @Test
+    public void aTestNamedByNoCodingKeepsNoCodingInTheSavedMappingDefinition() throws Exception {
+        BridgeAnalyzerProfile profile = BridgeAnalyzerProfile.from(objectMapper.readTree(withTest("""
+                {"test_code":"VL","result_type":"quantitative"}
+                """)));
+        AnalyzerMapping mapping = new AnalyzerMapping();
+        mapping.setSourceDefinitionJson(AnalyzerMappingDefinition.from(profile).toJson());
+
+        BridgeAnalyzerProfile.TestDefinition saved = AnalyzerMappingDefinition.of(mapping).testDefinitions().get(0);
+
+        assertEquals("VL", saved.analyzerCode());
+        assertEquals(List.of(), saved.codings());
+        assertEquals(null, saved.loinc());
     }
 
     private static String withTest(String test) {

@@ -53,6 +53,7 @@ const DeliveryIssuesPanel = () => {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadError, setLoadError] = useState(null);
+  const [unavailable, setUnavailable] = useState(0);
   const [bridgeState, setBridgeState] = useState(null);
   const [pendingId, setPendingId] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -64,6 +65,7 @@ const DeliveryIssuesPanel = () => {
       const valid =
         Array.isArray(data?.rows) && data.count === data.rows.length;
       setRows(valid ? data.rows : []);
+      setUnavailable(valid ? data.unavailableBridgeIds?.length || 0 : 0);
       if (valid) {
         setRetryReceiptId((id) =>
           data.rows.some((row) => row.id === id) ? id : null,
@@ -142,11 +144,12 @@ const DeliveryIssuesPanel = () => {
   const tableRows = rows.map((row) => ({
     id: row.id,
     analyzer:
-      row.analyzerName ||
-      intl.formatMessage(
-        { id: "analyzer.deliveryIssues.unrecognizedSender" },
-        { source: row.sourceId || "-" },
-      ),
+      (row.bridgeName ? row.bridgeName + " · " : "") +
+      (row.analyzerName ||
+        intl.formatMessage(
+          { id: "analyzer.deliveryIssues.unrecognizedSender" },
+          { source: row.sourceId || "-" },
+        )),
     sender: row.sender || "-",
     received: row.receivedAt
       ? intl.formatDate(new Date(row.receivedAt), {
@@ -212,6 +215,16 @@ const DeliveryIssuesPanel = () => {
         {intl.formatMessage({ id: "analyzer.deliveryIssues.title" })}
       </Heading>
       <p>{intl.formatMessage({ id: "analyzer.deliveryIssues.description" })}</p>
+      {unavailable > 0 && (
+        <InlineNotification
+          kind="warning"
+          hideCloseButton
+          title={intl.formatMessage(
+            { id: "analyzer.deliveryIssues.partial" },
+            { count: unavailable },
+          )}
+        />
+      )}
       <p>
         {intl.formatMessage({ id: "analyzer.deliveryIssues.retryGuidance" })}{" "}
         <Link href="/analyzers">

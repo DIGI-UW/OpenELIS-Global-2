@@ -85,7 +85,7 @@ public class PatientSearchPopulateProvider extends BaseQueryProvider {
             result = MessageUtil.getMessage("patient.message.patientNotFound");
             xml.append("empty");
         }
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     /**

@@ -286,6 +286,9 @@ test.describe("OGC-1587 calculated value rule integrity", () => {
       await page.goto("/MasterListsPage/calculatedValue", {
         waitUntil: "domcontentloaded",
       });
+      await page
+        .getByRole("searchbox", { name: "Search calculation rules" })
+        .fill(loopName);
       const panel = page
         .locator("div.rules")
         .filter({ has: page.locator(`input[value="${loopName}"]`) });

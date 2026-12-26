@@ -89,9 +89,9 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
     }
 
     @Override
-    public AnalyzerMappingView getDefaults(String profileId, int profileRevision) {
-        BridgeProfileCatalog.ProfileRevision revision = bridgeProfileCatalogService.getProfile(profileId,
-                profileRevision);
+    public AnalyzerMappingView getDefaults(String profileId, int profileRevision, String bridgeId) {
+        BridgeProfileCatalog.ProfileRevision revision = (bridgeId == null ? bridgeProfileCatalogService
+                : bridgeProfileCatalogService.remote(bridgeId)).getProfile(profileId, profileRevision);
         BridgeAnalyzerProfile profile = BridgeAnalyzerProfile.from(revision.profile());
         return compose(null, revision, AnalyzerMappingDefinition.from(profile),
                 CurrentRows.of(mappingDefaults.resolve(profile)), List.of(), null);
@@ -100,7 +100,8 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
     @Override
     public AnalyzerMappingView preview(String analyzerId, int profileRevision, AnalyzerMappingDraft decisions) {
         Analyzer analyzer = find(analyzerId);
-        BridgeProfileCatalog.ProfileRevision revision = bridgeProfileCatalogService
+        BridgeProfileCatalog.ProfileRevision revision = (analyzer.getBridgeId() == null ? bridgeProfileCatalogService
+                : bridgeProfileCatalogService.remote(analyzer.getBridgeId()))
                 .getProfile(latest(analyzer).mapping().getProfileId(), profileRevision);
         return compose(analyzer, revision,
                 AnalyzerMappingDefinition.from(BridgeAnalyzerProfile.from(revision.profile())),
@@ -128,6 +129,7 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
                 .filter(key -> key.rawValue() != null).collect(Collectors.toCollection(LinkedHashSet::new));
 
         Map<AnalyzerMappingRowKey, ReportedRecord> records = declaredRecords(profile);
+        Set<AnalyzerMappingRowKey> declared = Set.copyOf(records.keySet());
         for (AnalyzerResults row : observed) {
             if (row.getRawTestCode() != null && !row.getRawTestCode().isBlank()) {
                 records.putIfAbsent(recordOf(row),
@@ -137,8 +139,9 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
         }
         current.tests().keySet().forEach(key -> records.putIfAbsent(key, ReportedRecord.undeclared(key)));
         List<AnalyzerMappingView.TestRow> rows = records.entrySet().stream()
-                .map(entry -> composeTestRow(entry.getKey(), entry.getValue(), current.tests().get(entry.getKey()),
-                        current.results(), observedHeldValues, activeTests, activeTestsById, observed))
+                .map(entry -> composeTestRow(entry.getKey(), entry.getValue(), declared.contains(entry.getKey()),
+                        current.tests().get(entry.getKey()), current.results(), observedHeldValues, activeTests,
+                        activeTestsById, observed))
                 .toList();
         AnalyzerMappingConfirmationView confirmation = snapshot == null ? AnalyzerMappingConfirmationView.unconfirmed()
                 : confirmationService.getStatus(snapshot);
@@ -241,7 +244,7 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
     }
 
     private AnalyzerMappingView.TestRow composeTestRow(AnalyzerMappingRowKey key, ReportedRecord record,
-            CurrentTest current, Map<ResultSourceKey, CurrentResult> currentResults,
+            boolean declared, CurrentTest current, Map<ResultSourceKey, CurrentResult> currentResults,
             Set<ResultSourceKey> observedHeldValues, List<AnalyzerMappingCatalogService.TestOption> activeTests,
             Map<String, AnalyzerMappingCatalogService.TestOption> activeTestsById, List<AnalyzerResults> observed) {
         BridgeAnalyzerProfile.TestDefinition definition = record.test();
@@ -308,7 +311,8 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
                 key.subIdentity(), callComponentId, record.componentCode(),
                 key.subIdentity().isEmpty() ? definition.callComponent() : null, current != null && current.enabled(),
                 observed.stream().filter(row -> key.equals(recordOf(row))).flatMap(row -> receivedValues(row).stream())
-                        .distinct().toList());
+                        .distinct().toList(),
+                declared);
     }
 
     private static List<AnalyzerMappingView.ReceivedValue> receivedValues(AnalyzerResults row) {
