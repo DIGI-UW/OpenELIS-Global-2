@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useContext, useState, useMemo } from "react";
 import {
   Grid,
   Column,
@@ -11,6 +11,10 @@ import {
 import { Add, Chemistry, CheckboxChecked, Printer } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import PageBreadCrumb from "../common/PageBreadCrumb";
+import { AlertDialog } from "../common/CustomNotification";
+import { PopupBlockedLinks } from "../common/PopupBlockedLinks";
+import { usePopupWithFallback } from "../common/usePopupWithFallback";
+import { NotificationContext } from "../layout/contexts";
 import SampleSearch from "./SampleSearch";
 import SampleResultsTable from "./SampleResultsTable";
 import CreateAliquotModal from "./CreateAliquotModal";
@@ -34,6 +38,9 @@ import config from "../../config.json";
  */
 export default function SampleManagement() {
   const intl = useIntl();
+  const { notificationVisible } = useContext(NotificationContext) ?? {};
+  const { openPopups, blockedItems, clearBlockedItems } =
+    usePopupWithFallback();
 
   // Breadcrumb navigation
   const breadcrumbs = [
@@ -123,6 +130,8 @@ export default function SampleManagement() {
   const handleSearchResults = (response, error) => {
     setSearchResponse(response);
     setSearchError(error);
+    // A link left from the previous search would print another sample's labels
+    clearBlockedItems();
 
     // Clear selection when new search results arrive
     setSelectedSampleIds([]);
@@ -309,7 +318,7 @@ export default function SampleManagement() {
       const barcodesPdf =
         config.serverBaseUrl +
         `/LabelMakerServlet?labNo=${searchResponse.accessionNumber}`;
-      window.open(barcodesPdf);
+      openPopups([{ url: barcodesPdf, label: searchResponse.accessionNumber }]);
     }
   };
 
@@ -350,6 +359,7 @@ export default function SampleManagement() {
 
   return (
     <>
+      {notificationVisible && <AlertDialog />}
       {/* Breadcrumb Navigation */}
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
 
@@ -610,6 +620,7 @@ export default function SampleManagement() {
                     <FormattedMessage id="print.barcode" />
                   </Button>
                 </div>
+                <PopupBlockedLinks items={blockedItems} />
               </Column>
             </Grid>
           )}

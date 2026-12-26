@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import {
   Grid,
   Column,
@@ -18,6 +18,10 @@ import {
 import { Printer } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import PageBreadCrumb from "../common/PageBreadCrumb";
+import { AlertDialog } from "../common/CustomNotification";
+import { PopupBlockedLinks } from "../common/PopupBlockedLinks";
+import { usePopupWithFallback } from "../common/usePopupWithFallback";
+import { NotificationContext } from "../layout/contexts";
 import config from "../../config.json";
 
 /**
@@ -56,6 +60,9 @@ export default function GenericSampleOrderImport({
   renderCustomContent,
 }) {
   const intl = useIntl();
+  const { notificationVisible } = useContext(NotificationContext) ?? {};
+  const { openPopups, blockedItems, clearBlockedItems } =
+    usePopupWithFallback();
   const [file, setFile] = useState(null);
   const [validating, setValidating] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -63,36 +70,24 @@ export default function GenericSampleOrderImport({
   const [importResult, setImportResult] = useState(null);
   const [error, setError] = useState(null);
 
-  /**
-   * Handle printing barcode for a single sample.
-   * Opens the LabelMakerServlet in a new window to generate and print the barcode PDF.
-   */
-  const handlePrintBarCode = (accessionNumber) => {
-    const barcodesPdf =
-      config.serverBaseUrl +
-      `/LabelMakerServlet?labNo=${encodeURIComponent(accessionNumber)}&type=order&quantity=1`;
-    window.open(barcodesPdf);
-  };
+  const barcodeUrl = (accessionNumber) =>
+    config.serverBaseUrl +
+    `/LabelMakerServlet?labNo=${encodeURIComponent(accessionNumber)}&type=order&quantity=1`;
 
   /**
    * Handle printing barcodes for all created samples.
-   * Opens a new window for each accession number.
+   * Opens a new window for each accession number. Browsers often allow only one
+   * window per click, so each one that is blocked is offered as a link.
    */
   const handlePrintAllBarcodes = (accessionNumbers) => {
     if (!accessionNumbers || accessionNumbers.length === 0) return;
 
-    // Open first one immediately, then stagger the rest to avoid popup blockers
-    handlePrintBarCode(accessionNumbers[0]);
-
-    // For remaining samples, open with slight delay
-    accessionNumbers.slice(1).forEach((accNo, index) => {
-      setTimeout(
-        () => {
-          handlePrintBarCode(accNo);
-        },
-        (index + 1) * 500,
-      ); // 500ms delay between each
-    });
+    openPopups(
+      accessionNumbers.map((accNo) => ({
+        url: barcodeUrl(accNo),
+        label: accNo,
+      })),
+    );
   };
 
   const formatImportError = (error) =>
@@ -107,6 +102,7 @@ export default function GenericSampleOrderImport({
       setValidationResult(null);
       setImportResult(null);
       setError(null);
+      clearBlockedItems();
     }
   };
 
@@ -165,6 +161,7 @@ export default function GenericSampleOrderImport({
     setImporting(true);
     setError(null);
     setImportResult(null);
+    clearBlockedItems();
 
     const formData = new FormData();
     formData.append("file", file);
@@ -257,6 +254,8 @@ export default function GenericSampleOrderImport({
 
   return (
     <>
+      {/* Embedded without breadcrumbs, the host page shows the toasts itself */}
+      {showBreadcrumbs && notificationVisible && <AlertDialog />}
       {showBreadcrumbs && <PageBreadCrumb breadcrumbs={breadcrumbs} />}
       <Grid fullWidth={true}>
         <Column lg={16} md={8} sm={4}>
@@ -543,6 +542,7 @@ export default function GenericSampleOrderImport({
                               }}
                             />
                           </Button>
+                          <PopupBlockedLinks items={blockedItems} />
                         </div>
                       )}
                     </div>
