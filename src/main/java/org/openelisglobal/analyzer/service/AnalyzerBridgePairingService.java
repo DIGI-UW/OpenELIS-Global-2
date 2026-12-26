@@ -40,6 +40,22 @@ public interface AnalyzerBridgePairingService {
     record PairedBridge(String bridgeCertificateSha256, SSLContext sslContext) {
     }
 
+    record Remote(String id, String name, String url, String fingerprint) {
+    }
+
+    record Destination(String url, PairedBridge credentials) {
+    }
+
+    java.util.List<Remote> remotes();
+
+    Remote pairRemote(String id, String name, String url, String code, String fingerprint, String actor);
+
+    Status remoteStatus(String id);
+
+    Destination destination(String id);
+
+    boolean ownsConnection(String bridgeId, String certificateSha256);
+
     Status getStatus();
 
     /**

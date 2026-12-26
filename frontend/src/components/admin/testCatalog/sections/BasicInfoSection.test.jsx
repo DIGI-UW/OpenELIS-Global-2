@@ -42,6 +42,7 @@ import {
   putToOpenElisServerJsonResponse,
 } from "../../../utils/Utils";
 import messages from "../../../../languages/en.json";
+import { onTestSaved } from "../testSavedSignal";
 
 const renderSection = (testId = "42") =>
   render(
@@ -98,6 +99,29 @@ beforeEach(() => {
   putToOpenElisServerJsonResponse.mockImplementation((url, payload, cb) =>
     cb({ testId: "42" }),
   );
+});
+
+describe("BasicInfoSection save", () => {
+  /** The editor heading and side navigation re-read the test after a save. */
+  it("announces a successful save, and not a refused one", async () => {
+    const saves = [];
+    const stop = onTestSaved("42", () => saves.push("42"));
+    renderSection();
+    await screen.findByLabelText("Clinical");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saves).toEqual(["42"]));
+
+    putToOpenElisServerJsonResponse.mockImplementation((url, payload, cb) =>
+      cb({ status: 409, conflict: "stale" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(putToOpenElisServerJsonResponse).toHaveBeenCalledTimes(2),
+    );
+    expect(saves).toEqual(["42"]);
+    stop();
+  });
 });
 
 describe("BasicInfoSection domain-switch modal", () => {
