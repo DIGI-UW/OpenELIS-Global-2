@@ -45,6 +45,7 @@
         <class>org.openelisglobal.distributionlist.valueholder.DistributionList</class>
         <class>org.openelisglobal.distributionlist.valueholder.DistributionListMember</class>
         <class>org.openelisglobal.testsamplehandling.valueholder.TestSampleHandlingHistory</class>
+        <class>org.openelisglobal.patienttype.valueholder.PatientType</class>
         <!-- Batch Workplan foundation (OGC-427) -->
         <class>org.openelisglobal.batchworkplan.valueholder.BatchWorkplan</class>
         <class>org.openelisglobal.batchworkplan.valueholder.BatchWorkplanItem</class>

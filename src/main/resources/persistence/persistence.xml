@@ -18,6 +18,7 @@
         <!-- entities -->
         <class>org.openelisglobal.projectorganization.valueholder.ProjectOrganization</class>
         <class>org.openelisglobal.patient.valueholder.PatientIdDocument</class>
+        <class>org.openelisglobal.patienttype.valueholder.PatientType</class>
         <class>org.openelisglobal.menu.valueholder.Menu</class>
         <class>org.openelisglobal.localization.valueholder.Localization</class>
         <class>org.openelisglobal.localization.valueholder.LocalizationValue</class>
