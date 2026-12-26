@@ -25,7 +25,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletConfig;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.transaction.annotation.Transactional;
 
+@Transactional
 public class ServiceRequestFacadeTest extends BaseWebContextSensitiveTest {
 
     private static final String ANALYSIS1_FHIRID = "f8b9e2c1-7a2d-4e8b-b3a4-9c1e7f6d2b01";
