@@ -64,7 +64,7 @@ public class UserModuleServiceImpl implements UserModuleService, IActionConstant
     UserRoleService userRoleService;
 
 @Override
-    public boolean isSessionExpired(HttpServletRequest request) throws LIMSRuntimeException {
+  public boolean isSessionExpired(HttpServletRequest request) throws LIMSRuntimeException {
         HttpSession session = request.getSession(false);
         if (session == null) {
             return true;
