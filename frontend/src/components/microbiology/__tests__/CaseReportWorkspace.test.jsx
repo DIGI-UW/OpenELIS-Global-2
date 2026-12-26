@@ -232,7 +232,7 @@ it("identifies the program and missing question when final release is blocked", 
 });
 
 const unavailable =
-  "No Program is available for microbiology cases. An administrator can turn on 'Show on Microbiology case' for a Program in Admin > Program.";
+  "No Program for this order's domain is shown on microbiology cases. In Admin > Program, give a Program this domain and turn on 'Show on Microbiology case'.";
 it("links an administrator to Admin > Program when no Program is available", async () => {
   show(undefined, { blockers: ["PROGRAM_UNAVAILABLE"] }, undefined, [
     "Global Administrator",
