@@ -122,7 +122,7 @@ function ExternalConnectionMenu() {
   // is read follows the search box.
   const { data: connectionList } = useServerData(
     searchTerm
-      ? `/rest/SearchExternalConnectionMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${searchTerm}`
+      ? `/rest/SearchExternalConnectionMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${encodeURIComponent(searchTerm)}`
       : `/rest/ExternalConnectionMenu?startingRecNo=${startingRecNo}`,
   );
   const invalidateServerData = useInvalidateServerData();
