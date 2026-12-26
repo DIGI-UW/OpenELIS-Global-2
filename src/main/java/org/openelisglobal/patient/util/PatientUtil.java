@@ -15,13 +15,11 @@
  */
 package org.openelisglobal.patient.util;
 
-import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.InvocationTargetException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.commons.beanutils.PropertyUtils;
-import org.openelisglobal.common.util.ControllerUtills;
 import org.openelisglobal.gender.service.GenderService;
 import org.openelisglobal.gender.valueholder.Gender;
 import org.openelisglobal.patient.action.IPatientUpdate.PatientUpdateStatus;
@@ -144,7 +142,7 @@ public class PatientUtil {
         return SpringContext.getBean(SampleHumanService.class).getPatientForSample(sample);
     }
 
-    public static void preparePatientData(Errors errors, HttpServletRequest request, PatientManagementInfo patientInfo,
+    public static void preparePatientData(Errors errors, String sysUserId, PatientManagementInfo patientInfo,
             Patient patient) throws IllegalAccessException, InvocationTargetException, NoSuchMethodException {
 
         ValidatePatientInfo.validatePatientInfo(errors, patientInfo);
@@ -162,7 +160,7 @@ public class PatientUtil {
 
         copyFormBeanToValueHolders(patientInfo, patient);
 
-        setSystemUserID(patientInfo, patient, request);
+        setSystemUserID(patientInfo, patient, sysUserId);
 
         setLastUpdatedTimeStamps(patientInfo, patient);
     }
@@ -185,14 +183,14 @@ public class PatientUtil {
         PatientGpsCoordinates.applyToPerson(gpsLatitudeRaw, gpsLongitudeRaw, patient.getPerson());
     }
 
-    public static void setSystemUserID(PatientManagementInfo patientInfo, Patient patient, HttpServletRequest request) {
-        patient.setSysUserId(ControllerUtills.getSysUserId(request));
-        patient.getPerson().setSysUserId(ControllerUtills.getSysUserId(request));
+    public static void setSystemUserID(PatientManagementInfo patientInfo, Patient patient, String sysUserId) {
+        patient.setSysUserId(sysUserId);
+        patient.getPerson().setSysUserId(sysUserId);
 
         for (PatientIdentity identity : patientInfo.getPatientIdentities()) {
-            identity.setSysUserId(ControllerUtills.getSysUserId(request));
+            identity.setSysUserId(sysUserId);
         }
-        patientInfo.getPatientContact().setSysUserId(ControllerUtills.getSysUserId(request));
+        patientInfo.getPatientContact().setSysUserId(sysUserId);
     }
 
     public static void initMembers(Patient patient) {
