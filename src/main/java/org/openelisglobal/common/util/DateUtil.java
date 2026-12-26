@@ -23,10 +23,13 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
 import java.time.chrono.IsoChronology;
+import java.time.chrono.IsoEra;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
 import java.time.format.FormatStyle;
+import java.time.format.ResolverStyle;
+import java.time.temporal.ChronoField;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -42,6 +45,8 @@ import org.openelisglobal.internationalization.MessageUtil;
 
 public class DateUtil {
 
+    private static final DateTimeFormatter DAY_FIRST = strictDisplayDate("dd/MM/yyyy");
+    private static final DateTimeFormatter MONTH_FIRST = strictDisplayDate("MM/dd/yyyy");
     private static final int EPIC = 1970;
     private static final String AMBIGUOUS_DATE_REGEX;
     public static final String AMBIGUOUS_DATE_CHAR;
@@ -764,10 +769,8 @@ public class DateUtil {
         if (dateStr == null || dateStr.isBlank()) {
             return "";
         }
-        DateTimeFormatter dayFirst = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-        DateTimeFormatter monthFirst = DateTimeFormatter.ofPattern("MM/dd/yyyy");
-        DateTimeFormatter[] inputs = isDayFirst(siteLocale) ? new DateTimeFormatter[] { dayFirst, monthFirst }
-                : new DateTimeFormatter[] { monthFirst, dayFirst };
+        DateTimeFormatter[] inputs = isDayFirst(siteLocale) ? new DateTimeFormatter[] { DAY_FIRST, MONTH_FIRST }
+                : new DateTimeFormatter[] { MONTH_FIRST, DAY_FIRST };
         for (DateTimeFormatter input : inputs) {
             try {
                 return LocalDate.parse(dateStr.trim(), input).format(DateTimeFormatter.ofPattern(outputFormat));
@@ -776,6 +779,13 @@ public class DateUtil {
             }
         }
         return dateStr;
+    }
+
+    private static DateTimeFormatter strictDisplayDate(String pattern) {
+        // Strict parsing needs an era for yyyy (year of era). Keep year zero invalid.
+        return new DateTimeFormatterBuilder().appendPattern(pattern)
+                .parseDefaulting(ChronoField.ERA, IsoEra.CE.getValue()).toFormatter()
+                .withResolverStyle(ResolverStyle.STRICT);
     }
 
     private static boolean isDayFirst(Locale locale) {
