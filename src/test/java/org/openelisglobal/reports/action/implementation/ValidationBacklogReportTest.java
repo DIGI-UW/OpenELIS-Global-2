@@ -1,5 +1,6 @@
 package org.openelisglobal.reports.action.implementation;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.After;
@@ -36,5 +37,19 @@ public class ValidationBacklogReportTest extends BaseWebContextSensitiveTest {
         assertTrue(text, text.contains("Test Section Total"));
         assertTrue("only technically accepted tests count: " + text, text.contains("Hematology 2"));
         assertTrue("a section with nothing waiting still lists 0: " + text, text.contains("Biochemistry 0"));
+    }
+
+    @Test
+    public void listsAnInactiveSectionWithPendingTestsAndSkipsTheUserSection() throws Exception {
+        ValidationBacklogReport report = new ValidationBacklogReport();
+        report.initializeReport(new ReportForm());
+        report.setReportPath(getClass().getClassLoader().getResource("reports/").getPath());
+
+        String text = PdfText.of(report.runReport());
+
+        assertTrue("active section count should be unaffected: " + text, text.contains("Hematology 2"));
+        assertTrue("an inactive section with a test awaiting validation is listed: " + text,
+                text.contains("Microbiology 1"));
+        assertFalse("user section should not appear: " + text, text.contains("user"));
     }
 }
