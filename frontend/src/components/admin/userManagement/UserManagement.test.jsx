@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
@@ -56,11 +56,11 @@ const payload = (menuList) => ({
   testSections: [{ id: "10", value: "Serology" }],
 });
 
-const renderScreen = () =>
+const renderScreen = (client = createQueryClient()) =>
   render(
     <MemoryRouter>
       <IntlProvider locale="en" messages={messages}>
-        <QueryClientProvider client={createQueryClient()}>
+        <QueryClientProvider client={client}>
           <NotificationContext.Provider
             value={{
               notificationVisible: false,
@@ -185,6 +185,115 @@ describe("UserManagement", () => {
     expect(addNotification.mock.calls[0][0]).toMatchObject({
       kind: "error",
       message: messages["server.error.msg"],
+    });
+  });
+
+  // A filter changes which users are listed, as a search does, so it has to
+  // leave the same things behind: the page and the ticked rows.
+  describe("the filters", () => {
+    const PAGE = 2;
+    const everyone = [
+      { ...user("1", "Ada", "Lovelace", "ada"), active: "N" },
+      user("2", "Grace", "Hopper", "grace"),
+      { ...user("3", "Alan", "Turing", "alan"), active: "N" },
+    ];
+
+    const lastRead = () => getFromOpenElisServer.mock.calls.at(-1)[0];
+
+    // Answers the way the endpoint does: narrow the list, then cut the page
+    // that starts at startingRecNo, which is empty past the end of the list.
+    // Grace is the only active user, the only administrator and the only one
+    // with a role in the lab unit.
+    let listed;
+    beforeEach(() => {
+      listed = everyone;
+      getFromOpenElisServer.mockImplementation((url, cb) => {
+        const params = new URLSearchParams(url.split("?")[1]);
+        const from = Number(params.get("startingRecNo"));
+        const matching =
+          params.get("filter") || params.get("roleFilter")
+            ? listed.filter((item) => item.firstName === "Grace")
+            : listed;
+        const rows = matching.slice(from - 1, from - 1 + PAGE);
+        cb({
+          ...payload(rows),
+          fromRecordCount: from,
+          toRecordCount: from + rows.length - 1,
+          totalRecordCount: matching.length,
+        });
+      });
+    });
+
+    const FILTERS = [
+      ["Only Active", () => userEvent.click(screen.getByText("Only Active"))],
+      [
+        "Only Administrator",
+        () => userEvent.click(document.getElementById("only-administrator")),
+      ],
+      [
+        "lab unit role",
+        () => userEvent.selectOptions(document.getElementById("filters"), "10"),
+      ],
+    ];
+
+    it.each(FILTERS)(
+      "%s goes back to the first page, so the matches are not past the end",
+      async (_name, applyFilter) => {
+        renderScreen();
+        await screen.findByText("Ada");
+        await userEvent.click(screen.getByRole("button", { name: "next" }));
+        await screen.findByText("Alan");
+
+        await applyFilter();
+
+        expect(await screen.findByText("Grace")).toBeInTheDocument();
+        expect(screen.queryByText("Alan")).not.toBeInTheDocument();
+        expect(lastRead()).toContain("startingRecNo=1&");
+      },
+    );
+
+    it.each(FILTERS)(
+      "%s clears the ticked rows, so a user it hides cannot be acted on",
+      async (_name, applyFilter) => {
+        renderScreen();
+        await userEvent.click((await screen.findByText("Ada")).closest("tr"));
+        expect(
+          screen.getByRole("button", { name: "Deactivate" }),
+        ).toBeEnabled();
+
+        await applyFilter();
+
+        await waitFor(() =>
+          expect(screen.queryByText("Ada")).not.toBeInTheDocument(),
+        );
+        expect(screen.getByText("Grace")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Modify" })).toBeDisabled();
+        expect(
+          screen.getByRole("button", { name: "Deactivate" }),
+        ).toBeDisabled();
+      },
+    );
+
+    it("unticks a user who is gone when the list is read again", async () => {
+      const client = createQueryClient();
+      renderScreen(client);
+      await userEvent.click((await screen.findByText("Ada")).closest("tr"));
+      await userEvent.click(screen.getByText("Grace").closest("tr"));
+
+      listed = everyone.filter((item) => item.firstName !== "Ada");
+      await act(() => client.invalidateQueries());
+
+      await waitFor(() =>
+        expect(screen.queryByText("Ada")).not.toBeInTheDocument(),
+      );
+      // Grace is still listed and still ticked, now on her own.
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Modify" })).toBeEnabled(),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Deactivate" }));
+      expect(postToOpenElisServerJsonResponse.mock.calls[0][0]).toContain(
+        "ID=2&",
+      );
     });
   });
 });
