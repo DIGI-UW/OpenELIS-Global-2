@@ -222,12 +222,14 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
     }
 
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    private static final Pattern DISPLAY_DATE = Pattern.compile("\\d{2}/\\d{2}/\\d{4}");
 
     /**
      * Reads the date a corrective action was completed. The React page sends it as
-     * ISO {@code yyyy-MM-dd}. A date in the site's display format is still read, in
-     * that order and strictly, so a month-first date is never taken day-first
-     * (12/25/2026 used to be saved as 12 January 2028).
+     * ISO {@code yyyy-MM-dd}. A date written {@code nn/nn/nnnn} is still read, in
+     * the site's display order and as a real calendar date, so a month-first date
+     * is never taken day-first (12/25/2026 used to be saved as 12 January 2028).
+     * Any other shape, such as a two-digit year or trailing text, is refused.
      *
      * @return the date, or null when the value is blank or not a real date
      */
@@ -239,6 +241,9 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
         try {
             if (ISO_DATE.matcher(trimmed).matches()) {
                 return Date.valueOf(LocalDate.parse(trimmed));
+            }
+            if (!DISPLAY_DATE.matcher(trimmed).matches()) {
+                return null;
             }
             return DateUtil.convertStringDateToSqlDate(trimmed);
         } catch (DateTimeParseException | LIMSRuntimeException e) {
