@@ -98,7 +98,7 @@ public class PatientMergeServiceImpl implements PatientMergeService {
         PatientMergeValidationResultDTO result = new PatientMergeValidationResultDTO();
 
         // Validation 1: Check if same patient ID
-        if (request.getPatient1Id().equals(request.getPatient2Id())) {
+        if (request.getPatient1Id() != null && request.getPatient1Id().equals(request.getPatient2Id())) {
             result.addError("Cannot merge same patient with itself");
             return result;
         }
@@ -107,39 +107,9 @@ public class PatientMergeServiceImpl implements PatientMergeService {
         Patient patient1 = patientDAO.getData(request.getPatient1Id());
         Patient patient2 = patientDAO.getData(request.getPatient2Id());
 
-        if (patient1 == null) {
-            result.addError("Patient 1 not found: " + request.getPatient1Id());
-            return result;
-        }
-
-        if (patient2 == null) {
-            result.addError("Patient 2 not found: " + request.getPatient2Id());
-            return result;
-        }
-
-        // Validation 3: Check if either patient is already merged
-        if (Boolean.TRUE.equals(patient1.getIsMerged())) {
-            result.addError("Patient 1 is already merged into patient " + patient1.getMergedIntoPatientId());
-            return result;
-        }
-
-        if (Boolean.TRUE.equals(patient2.getIsMerged())) {
-            result.addError("Patient 2 is already merged into patient " + patient2.getMergedIntoPatientId());
-            return result;
-        }
-
-        // Validation 4: Check for circular references
-        // If patient1 was previously merged into patient2, this would create circular
-        // reference
-        if (patient1.getMergedIntoPatientId() != null
-                && patient1.getMergedIntoPatientId().equals(request.getPatient2Id())) {
-            result.addError("Circular merge reference detected");
-            return result;
-        }
-
-        if (patient2.getMergedIntoPatientId() != null
-                && patient2.getMergedIntoPatientId().equals(request.getPatient1Id())) {
-            result.addError("Circular merge reference detected");
+        String validationError = validateMergePatients(request, patient1, patient2);
+        if (validationError != null) {
+            result.addError(validationError);
             return result;
         }
 
@@ -148,6 +118,39 @@ public class PatientMergeServiceImpl implements PatientMergeService {
         result.setDataSummary(createDataSummary(patient1, patient2));
 
         return result;
+    }
+
+    /**
+     * Validates shared merge invariants for both validateMerge and executeMerge.
+     *
+     * @return error message if invalid, or null if valid
+     */
+    private String validateMergePatients(PatientMergeRequestDTO request, Patient patient1, Patient patient2) {
+        if (patient1 == null) {
+            return "Patient 1 not found: " + request.getPatient1Id();
+        }
+        if (patient2 == null) {
+            return "Patient 2 not found: " + request.getPatient2Id();
+        }
+        if (request.getPrimaryPatientId() == null || (!request.getPrimaryPatientId().equals(patient1.getId())
+                && !request.getPrimaryPatientId().equals(patient2.getId()))) {
+            return "Primary patient ID must match one of the patients being merged";
+        }
+        if (Boolean.TRUE.equals(patient1.getIsMerged())) {
+            return "Patient 1 is already merged into patient " + patient1.getMergedIntoPatientId();
+        }
+        if (Boolean.TRUE.equals(patient2.getIsMerged())) {
+            return "Patient 2 is already merged into patient " + patient2.getMergedIntoPatientId();
+        }
+        if (patient1.getMergedIntoPatientId() != null
+                && patient1.getMergedIntoPatientId().equals(request.getPatient2Id())) {
+            return "Circular merge reference detected";
+        }
+        if (patient2.getMergedIntoPatientId() != null
+                && patient2.getMergedIntoPatientId().equals(request.getPatient1Id())) {
+            return "Circular merge reference detected";
+        }
+        return null;
     }
 
     /**
@@ -347,12 +350,18 @@ public class PatientMergeServiceImpl implements PatientMergeService {
             return PatientMergeExecutionResultDTO.failure("Merge operation must be confirmed");
         }
 
-        // Validation 2: Fetch both patients
+        // Validation 2: Prevent self-merge
+        if (request.getPatient1Id() != null && request.getPatient1Id().equals(request.getPatient2Id())) {
+            return PatientMergeExecutionResultDTO.failure("Cannot merge same patient with itself");
+        }
+
+        // Validation 3: Fetch both patients and enforce merge invariants
         Patient patient1 = patientDAO.getData(request.getPatient1Id());
         Patient patient2 = patientDAO.getData(request.getPatient2Id());
 
-        if (patient1 == null || patient2 == null) {
-            return PatientMergeExecutionResultDTO.failure("Patient not found");
+        String validationError = validateMergePatients(request, patient1, patient2);
+        if (validationError != null) {
+            return PatientMergeExecutionResultDTO.failure(validationError);
         }
 
         // Determine primary and merged patients

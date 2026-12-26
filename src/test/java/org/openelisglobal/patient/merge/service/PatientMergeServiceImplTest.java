@@ -228,4 +228,17 @@ public class PatientMergeServiceImplTest {
                 result.getErrors().stream()
                         .anyMatch(err -> err.toLowerCase().contains("not found")));
     }
+
+    @Test
+    public void testValidateMerge_UnmatchedPrimaryPatientId_ShouldFail() {
+        validRequest.setPrimaryPatientId("999");
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+
+        PatientMergeValidationResultDTO result = patientMergeService.validateMerge(validRequest);
+
+        assertFalse("Validation should fail when primaryPatientId matches neither patient", result.isValid());
+        assertTrue("Should have error about primary patient",
+                result.getErrors().stream().anyMatch(err -> err.toLowerCase().contains("primary patient")));
+    }
 }

@@ -239,4 +239,42 @@ public class PatientMergeExecutionTest {
         assertFalse("Primary patient should NOT be marked as merged", patient1.getIsMerged());
         assertEquals("Primary patient ID should be unchanged", "1", patient1.getId());
     }
+
+    @Test
+    public void testExecuteMerge_SamePatient_ShouldFail() {
+        validRequest.setPatient2Id("1");
+
+        PatientMergeExecutionResultDTO result = patientMergeService.executeMerge(validRequest, "1");
+
+        assertFalse("Self-merge should fail", result.isSuccess());
+        assertTrue("Error message should mention same patient",
+                result.getMessage().toLowerCase().contains("same patient"));
+    }
+
+    @Test
+    public void testExecuteMerge_AlreadyMergedPatient_ShouldFail() {
+        patient2.setIsMerged(true);
+        patient2.setMergedIntoPatientId("99");
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+
+        PatientMergeExecutionResultDTO result = patientMergeService.executeMerge(validRequest, "1");
+
+        assertFalse("Re-merging an already-merged patient should fail", result.isSuccess());
+        assertTrue("Error message should mention already merged",
+                result.getMessage().toLowerCase().contains("already merged"));
+    }
+
+    @Test
+    public void testExecuteMerge_UnmatchedPrimaryPatientId_ShouldFail() {
+        validRequest.setPrimaryPatientId("999");
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+
+        PatientMergeExecutionResultDTO result = patientMergeService.executeMerge(validRequest, "1");
+
+        assertFalse("Unmatched primaryPatientId should fail", result.isSuccess());
+        assertTrue("Error message should mention primary patient",
+                result.getMessage().toLowerCase().contains("primary patient"));
+    }
 }
