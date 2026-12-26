@@ -69,10 +69,6 @@ services:
         host_ip: 127.0.0.1
         protocol: tcp
 
-  frontend.openelis.org:
-    container_name: !reset null
-    image: ${E2E_STACK_PROJECT:-oe2-e2e}-frontend
-
   proxy:
     container_name: !reset null
     image: ${E2E_STACK_PROJECT:-oe2-e2e}-proxy

@@ -20,7 +20,6 @@ module.exports = async function publishReleaseManifest({
     "oe.openelis.org": "",
     "db.openelis.org": "-database",
     "fhir.openelis.org": "-fhir",
-    "frontend.openelis.org": "-frontend",
     proxy: "-proxy",
     certs: "-certs",
     "openelis-analyzer-bridge": "-analyzer-bridge",

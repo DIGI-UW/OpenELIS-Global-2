@@ -29,7 +29,6 @@ SERVICES = {
     "oe.openelis.org": "openelis-global-2",
     "db.openelis.org": "openelis-global-2-database",
     "fhir.openelis.org": "openelis-global-2-fhir",
-    "frontend.openelis.org": "openelis-global-2-frontend",
     "proxy": "openelis-global-2-proxy",
     "certs": "openelis-global-2-certs",
     "openelis-analyzer-bridge": "openelis-global-2-analyzer-bridge",

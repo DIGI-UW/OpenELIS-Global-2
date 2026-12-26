@@ -1,0 +1,32 @@
+# BuildKit per-Dockerfile ignore file for nginx-proxy/Dockerfile (context: .)
+# Only nginx-proxy/ and frontend/ are needed to build the combined edge image.
+*
+!nginx-proxy/
+!frontend/
+
+# Mirror frontend/.dockerignore so local artifacts never enter the build.
+frontend/node_modules
+frontend/.npm
+frontend/.pnpm-store
+frontend/build
+frontend/dist
+frontend/.vite
+frontend/coverage
+frontend/test-results
+frontend/playwright-report
+frontend/blob-report
+frontend/playwright
+frontend/cypress
+frontend/.git
+frontend/.gitignore
+frontend/.vscode
+frontend/.idea
+frontend/.DS_Store
+frontend/**/*.log
+frontend/**/*.swp
+frontend/current_failures.txt
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+# Translation overrides are mounted at runtime, never baked into the image.
+frontend/public/translation
