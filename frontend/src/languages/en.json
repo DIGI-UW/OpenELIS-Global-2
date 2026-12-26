@@ -1252,7 +1252,6 @@
   "analyzerType.mappingEditor.reason.test.incompatible": "Not mapped: a test in this lab's catalog carries its code but cannot hold these results.",
   "analyzerType.mappingEditor.reason.test.no_coding": "Not mapped: the profile gives it no standard code. Choose the test in this lab that receives it.",
   "analyzerType.mappingEditor.reason.test.no_match": "Not mapped: no test in this lab's catalog carries its code.",
-  "analyzerType.mappingEditor.return": "Back",
   "analyzerType.mappingEditor.save": "Save mapping",
   "analyzerType.mappingEditor.saved": "Mappings saved",
   "analyzerType.mappingEditor.origin.override": "Edited",
