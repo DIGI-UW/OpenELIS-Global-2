@@ -103,6 +103,11 @@ public class ControllerSetupExceptionHandlingTest {
         public String serverErrorStatus() {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "upstream failed");
         }
+
+        @GetMapping("/bad-argument")
+        public String badArgument() {
+            throw new IllegalArgumentException("testId must be a number");
+        }
     }
 
     private MockMvc mockMvc;
@@ -127,6 +132,13 @@ public class ControllerSetupExceptionHandlingTest {
         mockMvc.perform(get("/attachment-invalid")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.messageKey").value("clinicalAttachment.uploadHint"));
+    }
+
+    @Test
+    public void illegalArgumentException_answers400WithMessage() throws Exception {
+        mockMvc.perform(get("/bad-argument")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400)).andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("testId must be a number"));
     }
 
     @Test
