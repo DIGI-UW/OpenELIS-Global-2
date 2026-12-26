@@ -50,8 +50,6 @@ public class ReportNonConformingEventController extends BaseController {
     @Autowired
     private SystemUserService systemUserService;
     @Autowired
-    private RequesterService requesterService;
-    @Autowired
     private NceCategoryService nceCategoryService;
     @Autowired
     private NonConformingEventWorker nonConformingEventWorker;
@@ -128,9 +126,9 @@ public class ReportNonConformingEventController extends BaseController {
         form.setReportingUnits(
                 DisplayListService.getInstance().getList(DisplayListService.ListType.TEST_SECTION_ACTIVE));
 
-        requesterService.setSampleId(sample == null ? null : sample.getId());
-        form.setSite(requesterService.getReferringSiteName());
-        form.setPrescriberName(requesterService.getRequesterLastFirstName());
+        RequesterService requester = new RequesterService(sample == null ? null : sample.getId());
+        form.setSite(requester.getReferringSiteName());
+        form.setPrescriberName(requester.getRequesterLastFirstName());
 
         form.setNceCategories(nceCategoryService.getActiveCategoriesAsIdValuePairs());
 

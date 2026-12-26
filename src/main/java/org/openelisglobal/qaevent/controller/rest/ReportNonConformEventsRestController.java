@@ -46,7 +46,6 @@ public class ReportNonConformEventsRestController extends BaseRestController {
     private final SearchResultsService searchResultsService;
     private final NceReportService nceReportService;
     private final NceCategoryService nceCategoryService;
-    private final RequesterService requesterService;
     private final NceAttachmentService nceAttachmentService;
 
     @Autowired
@@ -58,14 +57,13 @@ public class ReportNonConformEventsRestController extends BaseRestController {
 
     public ReportNonConformEventsRestController(SampleService sampleService, SampleItemService sampleItemService,
             SearchResultsService searchResultsService, NceReportService nceReportService,
-            NceCategoryService nceCategoryService, RequesterService requesterService,
-            NceAttachmentService nceAttachmentService, NceNumberGeneratorService nceNumberGeneratorService) {
+            NceCategoryService nceCategoryService, NceAttachmentService nceAttachmentService,
+            NceNumberGeneratorService nceNumberGeneratorService) {
         this.sampleService = sampleService;
         this.sampleItemService = sampleItemService;
         this.searchResultsService = searchResultsService;
         this.nceReportService = nceReportService;
         this.nceCategoryService = nceCategoryService;
-        this.requesterService = requesterService;
         this.nceAttachmentService = nceAttachmentService;
         this.nceNumberGeneratorService = nceNumberGeneratorService;
     }
@@ -118,12 +116,15 @@ public class ReportNonConformEventsRestController extends BaseRestController {
             eventData.setNceNumber(nceNumberGeneratorService.generateNceNumber());
 
             Sample sample = getSampleForLabNumber(params.get("labOrderNumber"));
-            if (sample != null) {
+            String specimenIdParam = params.get("specimenId");
+            if (sample != null && specimenIdParam != null && !specimenIdParam.isBlank()) {
                 List<SampleItem> sampleItems = new ArrayList<>();
-                String[] sampleItemIdArray = params.get("specimenId").split(",");
-                for (String s : sampleItemIdArray) {
-                    SampleItem si = sampleItemService.getData(s);
-                    sampleItems.add(si);
+                for (String s : specimenIdParam.split(",")) {
+                    String trimmed = s.trim();
+                    if (!trimmed.isEmpty()) {
+                        SampleItem si = sampleItemService.getData(trimmed);
+                        sampleItems.add(si);
+                    }
                 }
                 eventData.setSpecimens(sampleItems);
             }
@@ -133,9 +134,9 @@ public class ReportNonConformEventsRestController extends BaseRestController {
             eventData.setReportingUnits(
                     DisplayListService.getInstance().getList(DisplayListService.ListType.TEST_SECTION_ACTIVE));
 
-            requesterService.setSampleId(sample == null ? null : sample.getId());
-            eventData.setSite(requesterService.getReferringSiteName());
-            eventData.setPrescriberName(requesterService.getRequesterLastFirstName());
+            RequesterService requester = createRequesterService(sample == null ? null : sample.getId());
+            eventData.setSite(requester.getReferringSiteName());
+            eventData.setPrescriberName(requester.getRequesterLastFirstName());
             eventData.setNceCategories(nceCategoryService.getActiveCategoriesAsIdValuePairs());
             eventData.setReportDate(DateUtil.formatDateAsText(Calendar.getInstance().getTime()));
 
@@ -144,6 +145,10 @@ public class ReportNonConformEventsRestController extends BaseRestController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body("An error occurred while processing the request.");
         }
+    }
+
+    RequesterService createRequesterService(String sampleId) {
+        return new RequesterService(sampleId);
     }
 
     @PostMapping(value = "/rest/reportnonconformingevent", produces = MediaType.APPLICATION_JSON_VALUE)
