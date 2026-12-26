@@ -267,4 +267,48 @@ describe("ProviderMenu", () => {
       await waitFor(() => expect(titleOn("add")).toHaveValue(""));
     });
   });
+
+  // Both forms are mounted at once. Fields that shared an id left the page
+  // with duplicate ids, and a label in the update form pointed at the input of
+  // the add form, so clicking it focused a field in a hidden dialog.
+  describe("the ids on the provider forms", () => {
+    const forms = () => [...document.querySelectorAll(".cds--modal")];
+    const formTitled = (heading) =>
+      forms().find((form) =>
+        form.textContent.includes(
+          messages[`provider.modal.${heading}.heading`],
+        ),
+      );
+
+    it("gives every control in the add and update forms its own id", async () => {
+      renderScreen();
+      await screen.findByText("Lovelace");
+
+      const ids = forms().flatMap((form) =>
+        [...form.querySelectorAll("[id]")].map((element) => element.id),
+      );
+      const repeated = ids.filter((id, index) => ids.indexOf(id) !== index);
+
+      expect(forms()).toHaveLength(2);
+      expect(ids.length).toBeGreaterThan(10);
+      expect(repeated).toEqual([]);
+    });
+
+    it.each(["add", "update"])(
+      "points each label in the %s form at a control in that form",
+      async (heading) => {
+        renderScreen();
+        await screen.findByText("Lovelace");
+
+        const form = formTitled(heading);
+        const labels = [...form.querySelectorAll("label[for]")];
+
+        expect(labels.length).toBeGreaterThan(5);
+        labels.forEach((label) => {
+          const control = document.getElementById(label.htmlFor);
+          expect(form.contains(control)).toBe(true);
+        });
+      },
+    );
+  });
 });
