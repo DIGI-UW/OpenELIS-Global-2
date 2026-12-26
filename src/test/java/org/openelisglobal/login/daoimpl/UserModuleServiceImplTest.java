@@ -1,15 +1,52 @@
 package org.openelisglobal.login.daoimpl;
 
-import org.junit.Before;
-import org.junit.Ignore;
-import org.junit.runner.RunWith;
-import org.mockito.junit.MockitoJUnitRunner;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.when;
 
-@Ignore("Out of scope for this PR: no core/admin semantics changes under login module")
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.login.valueholder.UserSessionData;
+
 @RunWith(MockitoJUnitRunner.class)
 public class UserModuleServiceImplTest {
-    @Before
-    public void setUp() {
-        // intentionally empty
+
+    @Mock
+    private HttpServletRequest request;
+
+    @Mock
+    private HttpSession session;
+    
+
+    @InjectMocks
+    private UserModuleServiceImpl userModuleService;
+
+    @Test
+    public void isSessionExpired_shouldReturnTrueWhenSessionIsNull() {
+        when(request.getSession(false)).thenReturn(null);
+
+        assertTrue(userModuleService.isSessionExpired(request));
+    }
+
+    @Test
+    public void isSessionExpired_shouldReturnTrueWhenUserSessionDataIsNull() {
+        when(request.getSession(false)).thenReturn(session);
+        when(session.getAttribute(IActionConstants.USER_SESSION_DATA)).thenReturn(null);
+
+        assertTrue(userModuleService.isSessionExpired(request));
+    }
+
+    @Test
+    public void isSessionExpired_shouldReturnFalseWhenUserSessionDataExists() {
+        when(request.getSession(false)).thenReturn(session);
+        when(session.getAttribute(IActionConstants.USER_SESSION_DATA)).thenReturn(new UserSessionData());
+
+        assertFalse(userModuleService.isSessionExpired(request));
     }
 }
