@@ -174,21 +174,16 @@ public class WorkplanByTestSectionRestController extends WorkplanRestController 
                 if (nfsTestIdList.contains(testResultItem.getTestId())) {
                     isNFSTest = true;
                     nfsTestItemList.add(testResultItem);
-                }
-                if (isNFSTest) {
-
                     if (allNFSTestsRequested(testIdList)) {
                         testResultItem.setTestName("NFS");
                         workplanTestList.add(testResultItem);
-                    } else if (!nfsTestItemList.isEmpty() && (testList.size() - 1) == testList.indexOf(analysis)) {
-                        // add nfs subtests
-                        for (TestResultItem nfsTestItem : nfsTestItemList) {
-                            workplanTestList.add(nfsTestItem);
-                        }
                     }
                 } else {
                     workplanTestList.add(testResultItem);
                 }
+            }
+            if (isNFSTest && !allNFSTestsRequested(testIdList)) {
+                workplanTestList.addAll(nfsTestItemList);
             }
         }
 
