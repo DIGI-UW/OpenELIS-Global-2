@@ -267,4 +267,93 @@ describe("ProviderMenu", () => {
       await waitFor(() => expect(titleOn("add")).toHaveValue(""));
     });
   });
+
+  // The filter narrows the list the way a search does, so it has to leave the
+  // same things behind: the page the reader was on, and the rows they ticked.
+  describe("the title filter", () => {
+    const PAGE = 2;
+    const everyone = [
+      ...Array.from({ length: 3 }, (_, index) => ({
+        lastName: `Nurse${index + 1}`,
+        titleCode: "RN",
+      })),
+      { lastName: "Lovelace", titleCode: "Prof" },
+    ].map((person, index) => ({
+      id: String(index + 1),
+      fhirUuid: `uuid-${index + 1}`,
+      active: true,
+      person: { ...person, firstName: "Ada" },
+    }));
+
+    const reads = () =>
+      getFromOpenElisServer.mock.calls
+        .map(([url]) => url)
+        .filter((url) => url.startsWith("/rest/ProviderMenu"));
+
+    // Answers the way the endpoint does: narrow by title, then cut the page
+    // that starts at startingRecNo, which is empty past the end of the list.
+    beforeEach(() => {
+      getFromOpenElisServer.mockImplementation((url, callback) => {
+        if (url.startsWith("/rest/dictionary/categories/providerTitle")) {
+          return callback([
+            { code: "RN", label: "Nurse" },
+            { code: "Prof", label: "Professor" },
+          ]);
+        }
+        if (!url.startsWith("/rest/ProviderMenu")) {
+          return callback(undefined);
+        }
+        const params = new URLSearchParams(url.split("?")[1]);
+        const from = Number(params.get("startingRecNo"));
+        const code = params.get("titleCode");
+        const matching = everyone.filter(
+          (provider) => !code || provider.person.titleCode === code,
+        );
+        const rows = matching.slice(from - 1, from - 1 + PAGE);
+        return callback({
+          providers: rows,
+          fromRecordCount: String(from),
+          toRecordCount: String(from + rows.length - 1),
+          totalRecordCount: String(matching.length),
+        });
+      });
+    });
+
+    const filterBy = (label) =>
+      userEvent.selectOptions(
+        screen.getByLabelText(messages["provider.title.filter"]),
+        label,
+      );
+
+    it("goes back to the first page, so the matches are not past the end", async () => {
+      renderScreen();
+      await screen.findByText("Nurse1");
+      await userEvent.click(screen.getByRole("button", { name: "next" }));
+      await screen.findByText("Nurse3");
+
+      await filterBy("Professor");
+
+      await waitFor(() =>
+        expect(screen.queryByText("Nurse3")).not.toBeInTheDocument(),
+      );
+      expect(screen.getByText("Lovelace")).toBeInTheDocument();
+      expect(reads().at(-1)).toBe(
+        "/rest/ProviderMenu?startingRecNo=1&titleCode=Prof",
+      );
+    });
+
+    it("clears the row selection, so no button acts on a provider out of view", async () => {
+      renderScreen();
+      await screen.findByText("Nurse1");
+      fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+      expect(screen.getByRole("button", { name: "Deactivate" })).toBeEnabled();
+
+      await filterBy("Professor");
+      await screen.findByText("Lovelace");
+      expect(screen.queryByText("Nurse1")).not.toBeInTheDocument();
+
+      expect(screen.getByRole("button", { name: "Modify" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Deactivate" })).toBeDisabled();
+    });
+  });
 });
