@@ -27,10 +27,14 @@ public class PrintWorkplanReportRestController extends BaseRestController {
     public void showRestPrintWorkplanReport(HttpServletRequest request, HttpServletResponse response,
             @RequestBody @Validated(PrintWorkplan.class) WorkplanForm form, BindingResult result) {
 
-        String workplanType = form.getType();
+        String workplanType = form == null ? null : form.getType();
+        if ((result != null && result.hasErrors()) || workplanType == null || workplanType.isBlank()) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            return;
+        }
         String workplanName;
 
-        if (workplanType.equals("test")) {
+        if ("test".equals(workplanType)) {
             String testID = form.getTestTypeID();
             workplanName = getTestTypeName(testID);
         } else {
