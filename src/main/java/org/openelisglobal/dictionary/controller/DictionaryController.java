@@ -177,12 +177,13 @@ public class DictionaryController extends BaseController {
             // 1482
             if (e.getCause() instanceof org.hibernate.StaleObjectStateException) {
                 result.reject("errors.OptimisticLockException");
-            } else if (e.getCause() instanceof LIMSDuplicateRecordException) {
+            } else if (e instanceof LIMSDuplicateRecordException
+                    || e.getCause() instanceof LIMSDuplicateRecordException) {
                 String messageKey = "dictionary.dictEntryByCategory";
                 String msg = MessageUtil.getMessage(messageKey);
                 result.reject("errors.DuplicateRecord.activate", new String[] { msg },
                         "errors.DuplicateRecord.activate");
-            } else if (e.getCause() instanceof LIMSFrozenRecordException) {
+            } else if (e instanceof LIMSFrozenRecordException || e.getCause() instanceof LIMSFrozenRecordException) {
                 String messageKey = "dictionary.dictEntry";
                 String msg = MessageUtil.getMessage(messageKey);
                 result.reject("errors.FrozenRecord", new String[] { msg }, "errors.FrozenRecord");
