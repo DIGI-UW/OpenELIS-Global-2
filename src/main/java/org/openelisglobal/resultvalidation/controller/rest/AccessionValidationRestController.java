@@ -1048,11 +1048,20 @@ public class AccessionValidationRestController extends BaseResultValidationContr
     /**
      * Read before the save: the analyses that already wait for validation as
      * priority results. Their validators were told when they became one, so a
-     * correction that keeps them one does not tell them again (OGC-1506).
+     * correction that keeps them one does not tell them again (OGC-1506). A read
+     * that fails leaves the set empty, so the save goes ahead and at worst repeats
+     * a notice.
      */
     private Set<String> priorityRaisedBefore(List<String> analysisIds) {
-        return testAlertEvaluationService == null ? new HashSet<>()
-                : testAlertEvaluationService.raisedBeforeSave(analysisIds);
+        if (testAlertEvaluationService == null) {
+            return new HashSet<>();
+        }
+        try {
+            return testAlertEvaluationService.raisedBeforeSave(analysisIds);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return new HashSet<>();
+        }
     }
 
     /**

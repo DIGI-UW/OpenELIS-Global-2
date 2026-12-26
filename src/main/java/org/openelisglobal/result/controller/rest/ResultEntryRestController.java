@@ -449,8 +449,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
         }
 
-        Set<String> raised = testAlertEvaluationService == null ? new HashSet<>()
-                : testAlertEvaluationService.raisedBeforeSave(Collections.singletonList(analysisId));
+        Set<String> raised = priorityRaisedBefore(Collections.singletonList(analysisId));
         ResultUtil.createResultsFromItems(dataSet, supportReferrals, alwaysValidate, useTechnicianName, statusRuleSet,
                 request);
         ResultUtil.createAnalysisOnlyUpdates(dataSet, request);
@@ -576,6 +575,24 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                                     : resultService.formatResultForDisplay(r, false));
                 });
         return ResponseEntity.ok(body);
+    }
+
+    /**
+     * Read before the save: the analyses that already wait for validation as
+     * priority results, whose validators were told when they became one (OGC-1506).
+     * A read that fails leaves the set empty, so the save goes ahead and at worst
+     * repeats a notice.
+     */
+    private Set<String> priorityRaisedBefore(List<String> analysisIds) {
+        if (testAlertEvaluationService == null) {
+            return new HashSet<>();
+        }
+        try {
+            return testAlertEvaluationService.raisedBeforeSave(analysisIds);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return new HashSet<>();
+        }
     }
 
     /**

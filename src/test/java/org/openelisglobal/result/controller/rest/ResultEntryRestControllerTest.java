@@ -9,7 +9,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
@@ -63,6 +65,7 @@ import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.test.service.TestSectionService;
+import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -76,6 +79,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.UnexpectedRollbackException;
 
 /**
  * OGC-1020 (R1) — unified Results worklist REST surface: per-analysis save
@@ -2248,6 +2252,57 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
             removeCase(caseId);
         }
         assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    /**
+     * OGC-1506: before the save, the controller reads which priority results the
+     * validators were already told about. When that read fails, the save still goes
+     * ahead.
+     */
+    @Test
+    public void save_goesAheadWhenTheReadOfPriorityResultsFails() throws Exception {
+        withAFailingReadOfPriorityResults(ResultEntryRestController.class,
+                () -> mockMvc
+                        .perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                                .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                        .andExpect(status().isOk()));
+
+        assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    @Test
+    public void bulkSave_goesAheadWhenTheReadOfPriorityResultsFails() throws Exception {
+        List<List<TestResultItem>> pages = new ArrayList<>();
+        pages.add(new ArrayList<>(List.of(new TestResultItem())));
+        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
+        String item = single.substring("{\"testResult\":".length(), single.length() - 1);
+
+        withAFailingReadOfPriorityResults(LogbookResultsRestController.class, () -> mockMvc
+                .perform(post("/rest/LogbookResults").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"testResult\":[" + item
+                                + "],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}")
+                        .session(session))
+                .andExpect(status().isOk()));
+
+        assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    private interface Save {
+        void run() throws Exception;
+    }
+
+    private void withAFailingReadOfPriorityResults(Class<?> controllerType, Save save) throws Exception {
+        Object controller = AopTestUtils.getTargetObject(webApplicationContext.getBean(controllerType));
+        Object real = ReflectionTestUtils.getField(controller, "testAlertEvaluationService");
+        TestAlertEvaluationService failing = mock(TestAlertEvaluationService.class);
+        when(failing.raisedBeforeSave(any())).thenThrow(new UnexpectedRollbackException("marked rollback-only"));
+        ReflectionTestUtils.setField(controller, "testAlertEvaluationService", failing);
+        try {
+            save.run();
+        } finally {
+            ReflectionTestUtils.setField(controller, "testAlertEvaluationService", real);
+        }
     }
 
     @Test

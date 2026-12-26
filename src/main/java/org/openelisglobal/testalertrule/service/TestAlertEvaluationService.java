@@ -39,8 +39,9 @@ public interface TestAlertEvaluationService {
      * analysis among {@code analysisIds} that already waits for validation as a
      * priority result. Its validators were told when it became one, so a save that
      * keeps it one, such as another part of its test or a correction, tells them
-     * nothing new. Never throws: what cannot be read is left out, so the save goes
-     * ahead and at worst repeats a notice.
+     * nothing new. An id that names no analysis is left out. A read that fails can
+     * still end in an exception, also when its transaction ends, so a caller goes
+     * ahead with an empty set: at worst the save repeats a notice.
      */
     Set<String> raisedBeforeSave(Collection<String> analysisIds);
 }

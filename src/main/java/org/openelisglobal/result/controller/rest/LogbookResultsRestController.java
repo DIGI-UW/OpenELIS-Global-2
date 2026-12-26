@@ -554,9 +554,8 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
         updaters.add(acknowledgementService.acknowledgementRecorder(alerts,
                 ResultEntryAcknowledgement.SOURCE_RESULTS_ENTRY, getSysUserId(request)));
 
-        Set<String> raised = testAlertEvaluationService == null ? new HashSet<>()
-                : testAlertEvaluationService.raisedBeforeSave(actionDataSet.getModifiedItems().stream()
-                        .map(TestResultItem::getAnalysisId).filter(Objects::nonNull).toList());
+        Set<String> raised = priorityRaisedBefore(actionDataSet.getModifiedItems().stream()
+                .map(TestResultItem::getAnalysisId).filter(Objects::nonNull).toList());
         ResultUtil.createResultsFromItems(actionDataSet, supportReferrals, alwaysValidate, useTechnicianName,
                 statusRuleSet, request);
         ResultUtil.createAnalysisOnlyUpdates(actionDataSet, request);
@@ -822,6 +821,24 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             } catch (RuntimeException e) {
                 LogEvent.logError("recording the EQA analyst for analysis " + item.getAnalysisId(), e);
             }
+        }
+    }
+
+    /**
+     * Read before the save: the analyses that already wait for validation as
+     * priority results, whose validators were told when they became one (OGC-1506).
+     * A read that fails leaves the set empty, so the save goes ahead and at worst
+     * repeats a notice.
+     */
+    private Set<String> priorityRaisedBefore(List<String> analysisIds) {
+        if (testAlertEvaluationService == null) {
+            return new HashSet<>();
+        }
+        try {
+            return testAlertEvaluationService.raisedBeforeSave(analysisIds);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return new HashSet<>();
         }
     }
 

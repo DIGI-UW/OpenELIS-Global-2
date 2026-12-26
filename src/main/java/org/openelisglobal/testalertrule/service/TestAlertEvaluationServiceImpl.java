@@ -168,7 +168,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         Map<String, Boolean> testHasOutsideRule = new HashMap<>();
         for (String analysisId : new LinkedHashSet<>(analysisIds)) {
             try {
-                Analysis analysis = analysisId == null ? null : analysisService.get(analysisId);
+                Analysis analysis = analysisService.getAnalysisById(analysisId);
                 Test test = analysis == null ? null : analysis.getTest();
                 if (test == null || !testHasOutsideRule.computeIfAbsent(test.getId(), this::hasOutsideRule)) {
                     continue;
@@ -198,7 +198,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         List<String> waiting = new ArrayList<>();
         for (String analysisId : new LinkedHashSet<>(analysisIds)) {
             try {
-                Analysis analysis = analysisId == null ? null : analysisService.get(analysisId);
+                Analysis analysis = analysisService.getAnalysisById(analysisId);
                 if (analysis != null && isAwaitingValidation(analysis)) {
                     waiting.add(analysisId);
                 }

@@ -1,9 +1,13 @@
 package org.openelisglobal.resultvalidation;
 
 import static org.junit.Assert.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -17,6 +21,7 @@ import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.services.IStatusService;
@@ -28,6 +33,7 @@ import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.entity.Notification;
 import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.resultvalidation.controller.rest.AccessionValidationRestController;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
@@ -36,6 +42,7 @@ import org.openelisglobal.testalertrule.service.TestAlertRuleService;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
@@ -43,6 +50,9 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -81,6 +91,9 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
 
     @Autowired
     private ResultService resultService;
+
+    @Autowired
+    private AnalysisService analysisService;
 
     @Autowired
     private UserService userService;
@@ -264,6 +277,32 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
         entityManager.clear();
 
         assertEquals(Set.of(), alertEvaluationService.raisedBeforeSave(List.of("102")));
+    }
+
+    @Test
+    public void aValidatorsModify_goesAheadWhenTheReadOfPriorityResultsFails() throws Exception {
+        Object controller = AopTestUtils
+                .getTargetObject(webApplicationContext.getBean(AccessionValidationRestController.class));
+        Object real = ReflectionTestUtils.getField(controller, "testAlertEvaluationService");
+        TestAlertEvaluationService failing = mock(TestAlertEvaluationService.class);
+        when(failing.raisedBeforeSave(any())).thenThrow(new UnexpectedRollbackException("marked rollback-only"));
+        ReflectionTestUtils.setField(controller, "testAlertEvaluationService", failing);
+        long token = analysisService.get("100").getLastupdated().getTime();
+        try {
+            mockMvc.perform(post("/rest/AccessionValidation/analysis/100/modify").session(session)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"analysisId\":\"100\",\"accessionNumber\":\"" + ACCESSION + "\",\"resultId\":\"100\","
+                            + "\"testId\":\"1\",\"resultType\":\"N\",\"result\":\"12\",\"note\":\"\","
+                            + "\"noteVisibility\":\"I\",\"noteContext\":\"VALIDATION\",\"isAccepted\":false,"
+                            + "\"isRejected\":false,\"criticalAcknowledged\":true,\"analysisLastupdated\":\"" + token
+                            + "\"}"))
+                    .andExpect(status().isOk());
+        } finally {
+            ReflectionTestUtils.setField(controller, "testAlertEvaluationService", real);
+        }
+        entityManager.flush();
+        assertEquals("12",
+                jdbcTemplate.queryForObject("SELECT value FROM clinlims.result WHERE id = 100", String.class));
     }
 
     @Test
