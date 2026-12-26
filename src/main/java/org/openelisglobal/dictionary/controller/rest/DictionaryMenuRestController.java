@@ -77,6 +77,10 @@ public class DictionaryMenuRestController extends BaseMenuController<Dictionary>
     public ResponseEntity<?> showDeleteDictionary(HttpServletRequest request,
             @RequestParam(value = ID, required = false) String id) {
 
+        if (id == null || id.isBlank()) {
+            return ResponseEntity.badRequest().body("No ID provided.");
+        }
+
         String[] IDs = id.split(",");
         List<String> selectedIDs = new ArrayList<>();
         for (int i = 0; i < IDs.length; i++) {
