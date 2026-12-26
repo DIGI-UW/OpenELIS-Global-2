@@ -1128,7 +1128,9 @@ describe("RequesterSection", () => {
 
       expect(await screen.findByText("Central Hospital")).toBeInTheDocument();
       expect(
-        screen.queryByText("Used for this order only"),
+        screen.queryByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
       ).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByText("Edit details"));
@@ -1138,14 +1140,20 @@ describe("RequesterSection", () => {
       await user.type(email, "order.only@example.org");
       expect(
         within(email.closest(".cds--form-item")).getByText(
-          "Used for this order only",
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
         ),
       ).toBeInTheDocument();
-      expect(screen.getAllByText("Used for this order only")).toHaveLength(1);
+      expect(
+        screen.getAllByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).toHaveLength(1);
 
       await user.clear(email);
       expect(
-        screen.queryByText("Used for this order only"),
+        screen.queryByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
       ).not.toBeInTheDocument();
     });
 
@@ -1195,7 +1203,9 @@ describe("RequesterSection", () => {
       });
 
       expect(
-        await screen.findByText("Used for this order only"),
+        await screen.findByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
       ).toBeInTheDocument();
     });
 

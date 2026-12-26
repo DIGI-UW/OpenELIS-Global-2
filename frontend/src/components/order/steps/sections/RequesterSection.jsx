@@ -1455,7 +1455,7 @@ const RequesterSection = ({
               <span data-testid="site-contact-this-order-only">
                 <FormattedMessage
                   id="delivery.order.thisOrderOnly"
-                  defaultMessage="Used for this order only"
+                  defaultMessage="Used for this order only. Change the facility's addresses in Locations & Organizations."
                 />
               </span>
             ) : undefined;

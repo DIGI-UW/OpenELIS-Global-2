@@ -1454,7 +1454,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
     /**
      * A later save of the order (a step save) carries the site's contact typed for
      * this order again; the existing link row takes it, or drops it when it is now
-     * blank or the site's own (OGC-1506 FR-B8).
+     * blank or the site's own (OGC-1506 FR-B8). The change is recorded in the
+     * link's history, so the address an order used before is on record.
      */
     private void keepSiteContactOnTheLink(SampleRequester linked, SampleRequester saved, String sysUserId) {
         if (Objects.equals(linked.getContactPhone(), saved.getContactPhone())
@@ -1462,11 +1463,12 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
                 && Objects.equals(linked.getContactEmail(), saved.getContactEmail())) {
             return;
         }
+        SampleRequester storedState = linked.storedCopy();
         linked.setContactPhone(saved.getContactPhone());
         linked.setContactFax(saved.getContactFax());
         linked.setContactEmail(saved.getContactEmail());
         linked.setSysUserId(sysUserId);
-        sampleRequesterService.update(linked);
+        sampleRequesterService.updateAgainst(linked, storedState);
     }
 
     void persistRequesterData(SamplePatientUpdateData updateData) {

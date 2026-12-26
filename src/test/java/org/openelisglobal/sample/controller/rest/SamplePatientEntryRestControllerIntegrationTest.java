@@ -366,10 +366,12 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
 
     /**
      * A later save of the order, such as the next step of order entry, changes the
-     * address kept for it, and a blank one goes back to the site's own.
+     * address kept for it, and a blank one goes back to the site's own. The address
+     * it had before is kept in the link's history.
      */
     @Test
     public void post_aLaterSaveOfTheOrder_changesOrClearsItsSiteAddress() throws Exception {
+        ensureReferenceTables("SAMPLE_REQUESTER");
         String labNo = nextAccessionNumber();
         ObjectNode order = clinicalOrder(labNo);
         ObjectNode items = (ObjectNode) order.get("sampleOrderItems");
@@ -386,10 +388,12 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         resaveItems.put("referringSiteEmail", "second@example.org");
         save(resave, 200);
         assertEquals("second@example.org", siteLink(labNo).get("contact_email"));
+        assertTrue(siteLinkHistory(labNo).contains("<contactEmail>first@example.org</contactEmail>"));
 
         resaveItems.put("referringSiteEmail", "");
         save(resave, 200);
         assertNull(siteLink(labNo).get("contact_email"));
+        assertTrue(siteLinkHistory(labNo).contains("<contactEmail>second@example.org</contactEmail>"));
         assertNull(jdbc.queryForObject("SELECT email FROM clinlims.organization WHERE id = 1", String.class));
     }
 
@@ -894,6 +898,15 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     private Map<String, Object> siteLink(String accessionNumber) {
         return jdbc.queryForMap("SELECT contact_phone, contact_fax, contact_email FROM clinlims.sample_requester"
                 + " WHERE sample_id = ?::numeric AND requester_id = 1", sampleIdFor(accessionNumber));
+    }
+
+    private String siteLinkHistory(String accessionNumber) {
+        return String.join("\n",
+                jdbc.queryForList("SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h"
+                        + " JOIN clinlims.reference_tables r ON r.id = h.reference_table"
+                        + " JOIN clinlims.sample_requester sr ON sr.id = h.reference_id"
+                        + " WHERE upper(r.name) = 'SAMPLE_REQUESTER' AND h.activity = 'U' AND sr.sample_id = ?::numeric"
+                        + " AND sr.requester_id = 1", String.class, sampleIdFor(accessionNumber)));
     }
 
     private String sampleIdFor(String accessionNumber) {

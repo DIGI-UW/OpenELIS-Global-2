@@ -9,7 +9,8 @@ import { chooseCarbonOption } from "../../../helpers/carbon-select";
 
 /**
  * OGC-1506 FR-B8, RD-X4: an address typed for the referring site at order
- * entry is used for that order only. The form says "Used for this order only",
+ * entry is used for that order only. The form says "Used for this order
+ * only" and points to Locations & Organizations for the site's own addresses,
  * the site's own record keeps its address for every other order, and the order
  * opened again shows the address typed for it.
  *
@@ -124,7 +125,9 @@ test.describe("OGC-1506 FR-B8: a site address typed at order entry", () => {
     const email = page.locator("#siteContactEmail");
     await expect(email).toBeEnabled({ timeout: UI_TIMEOUT });
     await email.fill(typed);
-    await expect(note).toHaveText("Used for this order only");
+    await expect(note).toHaveText(
+      "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+    );
     await email.fill("");
     await expect(note).toHaveCount(0);
     await email.fill(typed);

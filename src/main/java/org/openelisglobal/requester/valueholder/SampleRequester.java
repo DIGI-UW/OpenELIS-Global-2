@@ -93,6 +93,40 @@ public class SampleRequester extends BaseObject<String> {
         this.contactEmail = contactEmail;
     }
 
+    /**
+     * Points the link at another requester. A phone, fax or email typed for this
+     * order belongs to the site it was typed for, so moving the link drops them and
+     * the new site's own apply (OGC-1506 FR-B8). Pointing it at the same requester
+     * keeps them.
+     */
+    public void moveTo(String newRequesterId) {
+        if (!String.valueOf(requesterId).equals(newRequesterId)) {
+            contactPhone = null;
+            contactFax = null;
+            contactEmail = null;
+        }
+        setRequesterId(newRequesterId);
+    }
+
+    /**
+     * A detached copy of the row as it stands, for the audit trail to compare a
+     * change against ({@code updateAgainst}). The session's own instance already
+     * holds the change by the time the update reads the stored state, so without
+     * this copy a change leaves no history row.
+     */
+    public SampleRequester storedCopy() {
+        SampleRequester copy = new SampleRequester();
+        copy.setId(id);
+        copy.setSampleId(sampleId);
+        copy.setRequesterId(requesterId);
+        copy.setRequesterTypeId(requesterTypeId);
+        copy.setContactPhone(contactPhone);
+        copy.setContactFax(contactFax);
+        copy.setContactEmail(contactEmail);
+        copy.setLastupdated(getLastupdated());
+        return copy;
+    }
+
     @Override
     public boolean equals(Object obj) {
         if (obj == this) {

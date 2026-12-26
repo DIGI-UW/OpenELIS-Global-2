@@ -407,9 +407,14 @@ public class SampleEditServiceImpl implements SampleEditService {
         if (orderArtifacts.getSampleOrganizationRequester() != null) {
             if (orderArtifacts.getProviderOrganization() != null) {
                 orderArtifacts.getSampleOrganizationRequester()
-                        .setRequesterId(orderArtifacts.getProviderOrganization().getId());
+                        .moveTo(orderArtifacts.getProviderOrganization().getId());
             }
-            sampleRequesterService.save(orderArtifacts.getSampleOrganizationRequester());
+            if (orderArtifacts.getStoredSampleOrganizationRequester() == null) {
+                sampleRequesterService.save(orderArtifacts.getSampleOrganizationRequester());
+            } else {
+                sampleRequesterService.updateAgainst(orderArtifacts.getSampleOrganizationRequester(),
+                        orderArtifacts.getStoredSampleOrganizationRequester());
+            }
         }
 
         if (orderArtifacts.getSampleOrganizationDepartRequester() != null) {
