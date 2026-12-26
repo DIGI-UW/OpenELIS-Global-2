@@ -23,6 +23,8 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -45,6 +47,7 @@ public class ExportTrendsByDate extends CSVSampleExportReport implements IReport
     private Project project;
     private String indicStr;
     protected static final SimpleDateFormat postgresDateFormat = new SimpleDateFormat("yyyy-MM-dd");
+    private static final Pattern NUMERIC_VALUE_PATTERN = Pattern.compile("[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+");
     // private String indicLabel;
 
     // @Override
@@ -165,27 +168,41 @@ public class ExportTrendsByDate extends CSVSampleExportReport implements IReport
         String[] splitLine = indicStr.split(":");
         String indic = splitLine[1];
         if (indic.equals("Unsuppressed VL")) {
-            try {
-                return workingResult.contains("Log7") || !workingResult.contains("L") && !workingResult.contains("X")
-                        && !workingResult.contains("<") && workingResult.length() > 0
-                        && (workingResult.replaceAll("[^0-9]", "").length() > 0
-                                ? Double.parseDouble(workingResult.replaceAll("[^0-9]", "")) >= 1000
-                                : false);
-            } catch (Exception e) {
+            if (workingResult.contains("Log7")) {
+                return true;
+            }
+            if (workingResult.contains("L") || workingResult.contains("X") || workingResult.contains("<")
+                    || workingResult.isEmpty()) {
                 return false;
             }
+            Double value = parseNumericResult(workingResult);
+            return value != null && value >= 1000;
         } else if (indic.equals("Suppressed VL")) {
-            try {
-                return workingResult.contains("L") || workingResult.contains("<")
-                        || (workingResult.length() > 0 && !workingResult.toUpperCase().contains("X")
-                                && !workingResult.toLowerCase().contains("invalid")
-                                && Double.parseDouble(workingResult.replaceAll("[^0-9]", "")) < 1000);
-            } catch (Exception e) {
+            if (workingResult.contains("L") || workingResult.contains("<")) {
+                return true;
+            }
+            if (workingResult.isEmpty() || workingResult.toUpperCase().contains("X")
+                    || workingResult.toLowerCase().contains("invalid")) {
                 return false;
             }
+            Double value = parseNumericResult(workingResult);
+            return value != null && value < 1000;
         }
 
         return false;
+    }
+
+    private static Double parseNumericResult(String workingResult) {
+        String normalized = workingResult.replace(",", "").replaceAll("\\s+", "");
+        Matcher matcher = NUMERIC_VALUE_PATTERN.matcher(normalized);
+        if (!matcher.find()) {
+            return null;
+        }
+        String token = matcher.group();
+        if (matcher.find()) {
+            return null;
+        }
+        return Double.parseDouble(token);
     }
 
     private void merge(String[] base, String[] line) {
